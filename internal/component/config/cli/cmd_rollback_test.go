@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,6 +74,47 @@ func TestCmdRollbackOutOfRange(t *testing.T) {
 	require.NoError(t, store.Close())
 	code := cmdRollback([]string{"99", configPath})
 	assert.Equal(t, exitError, code)
+}
+
+// TestCmdRollbackLooseRefusalsEndWithFix checks the loose-file refusals of
+// `ze config rollback` against ai/rules/user-facing-errors.md.
+//
+// GOAL: each refusal of a loose-file rollback says what is wrong and ends
+// with the command that fixes it.
+// METHOD: a folder with a store and no stored config of the file's name;
+// cmdRollback runs as `ze config rollback <N> <file>` does, with a revision
+// below and above the empty history, and with a file that does not exist.
+//
+// VALIDATES: a revision outside the history names the revision and the count,
+// and ends with `ze config history <file>`; a file that does not read is
+// named, and the refusal ends with `ze config list`.
+// PREVENTS: a bare Go error with no next step (the old "error: %v").
+func TestCmdRollbackLooseRefusalsEndWithFix(t *testing.T) {
+	configPath := writeTestConfig(t, "bgp {}\n")
+	store, err := storage.Create(filepath.Dir(configPath))
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	missing := filepath.Join(filepath.Dir(configPath), "absent.conf")
+
+	tests := []struct {
+		name     string
+		revision string
+		file     string
+		problem  string
+		fix      string
+	}{
+		{name: "zero", revision: "0", file: configPath, problem: "revision 0 not found (have 0 revisions)", fix: configRollbackHistoryLine(configPath)},
+		{name: "past the history", revision: "99", file: configPath, problem: "revision 99 not found (have 0 revisions)", fix: configRollbackHistoryLine(configPath)},
+		{name: "file does not read", revision: "1", file: missing, problem: "cannot read " + missing, fix: "ze config list"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			code, stderr := captureStderr(t, func() int { return cmdRollback([]string{test.revision, test.file}) })
+			assert.Equal(t, exitError, code)
+			assert.Contains(t, stderr, test.problem, "the refusal names what is wrong")
+			assert.True(t, strings.HasSuffix(stderr, "\nfix: "+test.fix+"\n"), "the refusal ends with the command that fixes it: %q", stderr)
+		})
+	}
 }
 
 // TestCmdRollbackRestores verifies that rollback replaces config with backup content.

@@ -73,6 +73,13 @@ func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, erro
 		return commandResult{}, errors.New(refusal)
 	}
 
+	// Nothing pending is no commit: no window opens over it, because one
+	// would revert nothing, and a nested one inside the window leaves its
+	// countdown as it was, as the daemon's window does (AC-29).
+	if m.fileCommitHasNothingPending() {
+		return commandResult{statusMessage: contract.NothingToCommit(contract.CommitRequest{Action: contract.CommitConfirmed, Seconds: seconds, Force: force})}, nil
+	}
+
 	// The auto-revert restores .conf from the backup this commit records in
 	// the config history. An editor with no history (a loose file whose folder
 	// holds no store) records none, so it refuses here, before .live.conf or

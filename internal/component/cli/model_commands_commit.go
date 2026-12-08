@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -24,6 +25,14 @@ var (
 	// The refusal names both forms the session discard takes, so the operator
 	// types the fix rather than looking it up.
 	errDiscardRequiresPathOrAllIn = errors.New("discard needs a target in an editing session: type 'discard all' to drop every pending change, or 'discard <path>' to drop the changes under one path")
+	// errRollbackInConfirmWindow refuses `rollback <N>` inside file mode's own
+	// confirmed-commit window. The window's abort or timeout restores the
+	// backup its first commit recorded, so a rollback written meanwhile would
+	// be undone with no word. The daemon's window refuses the same rollback
+	// (Editor.Rollback) and points its owner to the same fix.
+	errRollbackInConfirmWindow = opererr.New("rollback refused while your confirmed commit is pending",
+		"the commit's abort or timeout restores the configuration from before it and would undo the rollback; revert the commit first, then roll back",
+		contract.CommitCommand(contract.CommitAbort))
 )
 
 func (m *Model) cmdHistory() (commandResult, error) {
@@ -54,6 +63,13 @@ func (m *Model) cmdRollback(args []string) (commandResult, error) {
 	n, err := strconv.Atoi(args[0])
 	if err != nil {
 		return commandResult{}, fmt.Errorf("invalid backup number: %s", args[0])
+	}
+
+	// File mode keeps its window in this Model, not in a daemon, so the
+	// editor's window check (Editor.Rollback) cannot see it. The window's own
+	// abort and timeout revert through Editor.Rollback, never this command.
+	if m.confirmTimerActive {
+		return commandResult{}, errRollbackInConfirmWindow
 	}
 
 	backups, err := m.editor.ListBackups()
@@ -293,6 +309,8 @@ func appendIssueSummary(b *textbuf.Buffer, issues []ConfigValidationError, opera
 // If a ReloadNotifier is set, stages a transactional candidate and asks the daemon to reload.
 // Reload failure fails the commit and leaves the editor dirty.
 // Both errors and warnings block commit — config must be fully correct.
+// With nothing pending it answers contract.NothingToCommit and saves,
+// records and reloads nothing (fileCommitHasNothingPending).
 func (m *Model) cmdCommit() (commandResult, error) {
 	// Validate inline - don't rely on m.validationErrors which may be stale
 	// (m is captured by value in the tea.Cmd closure)
@@ -300,8 +318,33 @@ func (m *Model) cmdCommit() (commandResult, error) {
 	if refusal, blocked := m.commitValidationRefusal(result, false, commitNowForce); blocked {
 		return refusal, nil
 	}
+	if m.fileCommitHasNothingPending() {
+		return commandResult{statusMessage: contract.NothingToCommit(contract.CommitRequest{Action: contract.CommitNow})}, nil
+	}
 
 	return m.commitSaveAndReload()
+}
+
+// fileCommitHasNothingPending answers whether a file-mode commit would apply
+// nothing: the editor holds no change since its last commit, so Save writes
+// nothing and a reload would run the config the daemon already runs. Every
+// file-mode commit (commit now, commit now force, commit confirmed) asks it
+// after validation and before any save, record or reload, and answers
+// contract.NothingToCommit, the words the session path (runCommitSession) and
+// the web terminal give (AC-29), never a commit that did not happen.
+//
+// A session editor answers false: its commit counts what it applied
+// (CommitResult.Applied) and says so itself. A stdin-sourced editor ("-")
+// answers false too: its commit emits the working config to stdout even
+// unchanged (Editor.Save), so the pipeline stage always produces its config.
+func (m *Model) fileCommitHasNothingPending() bool {
+	if m.editor.HasSession() {
+		return false
+	}
+	if m.editor.stdoutSink != nil {
+		return false
+	}
+	return !m.editor.Dirty()
 }
 
 // tryReload attempts a config reload and directs the operator to its details.
@@ -319,6 +362,9 @@ func (m *Model) cmdCommitForce() (commandResult, error) {
 	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
 	if refusal, blocked := m.commitValidationRefusal(result, true, commitNowForce); blocked {
 		return refusal, nil
+	}
+	if m.fileCommitHasNothingPending() {
+		return commandResult{statusMessage: contract.NothingToCommit(contract.CommitRequest{Action: contract.CommitNow, Force: true})}, nil
 	}
 
 	committed, err := m.commitSaveAndReload()

@@ -552,10 +552,13 @@ type loadStage struct {
 	// written is set once a step recorded an edit, so flush has a file to write.
 	written bool
 
-	// committedRead is set once committed holds readCommittedTree's answer,
-	// which may be nil: a committed config that does not read has no Previous.
+	// committedRead is set once committed and committedErr hold
+	// readCommittedTreeFrom's answer: a committed config that does not read
+	// or parse refuses every step that asks for it, as it refuses a step
+	// outside a load.
 	committedRead bool
 	committed     *config.Tree
+	committedErr  error
 }
 
 var _ storage.WriteGuard = (*loadStage)(nil)
@@ -587,11 +590,12 @@ func (s *loadStage) record(changePath string, tree *config.Tree, meta *config.Me
 }
 
 // committedTree answers the committed config, read once per load.
-func (s *loadStage) committedTree(e *Editor) *config.Tree {
+func (s *loadStage) committedTree(e *Editor) (*config.Tree, error) {
 	if !s.committedRead {
-		s.committed, s.committedRead = e.readCommittedTreeFrom(s.guard), true
+		s.committed, s.committedErr = e.readCommittedTreeFrom(s.guard)
+		s.committedRead = true
 	}
-	return s.committed
+	return s.committed, s.committedErr
 }
 
 // flush serializes and writes the staged change file, if any step edited it.

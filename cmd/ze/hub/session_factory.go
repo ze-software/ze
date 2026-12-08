@@ -177,6 +177,10 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					if startOperational {
 						m.SetStartMode(cli.ModeOperational)
 					}
+					// An earlier session of this user that was lost (an SSH
+					// drop) left its pending changes behind: the new session
+					// opens on the offer to adopt them.
+					m.OfferAdoption()
 					return m, nil
 				}
 

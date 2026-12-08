@@ -252,7 +252,7 @@ func cmdImportNames(store storage.Storage, files []string, name string) ([]cmdIm
 				Str("; import separately with --name").String())
 		}
 		seen[key] = path
-		exists, err := cmdImportExists(store, key)
+		exists, err := storeHoldsConfig(store, key)
 		if err != nil {
 			return nil, err
 		}
@@ -261,11 +261,15 @@ func cmdImportNames(store storage.Storage, files []string, name string) ([]cmdIm
 	return targets, nil
 }
 
-// cmdImportExists reports whether the store already holds the config name.
-// The active pointer decides first, because the daemon reads a config through
-// it: a config with versions and no file key is still replaced, never
-// written beside its pointer, where the pointer would shadow it.
-func cmdImportExists(store storage.Storage, name string) (bool, error) {
+// storeHoldsConfig reports whether the store holds the config name as a
+// stored config, the one `ze config cat` prints and the daemon boots. The
+// active pointer decides first, because the daemon reads a config through it:
+// a config with versions and no file key is still held, so import replaces it
+// rather than writing beside its pointer, where the pointer would shadow it,
+// and rollback and a numbered diff read it (fileNamesStoredConfig). History alone is
+// not holding: an offline loose-file save records versions under the same name
+// and writes neither the pointer nor the file key.
+func storeHoldsConfig(store storage.Storage, name string) (bool, error) {
 	pointed, err := storage.HasActivePointer(store, name)
 	if err != nil {
 		return false, err

@@ -30,6 +30,7 @@ const emptyConfiguration = "(empty configuration)"
 var (
 	errWhoRequiresAnActiveEditingSession        = errors.New("who requires an active editing session")
 	errDisconnectRequiresAnActiveEditingSession = errors.New("disconnect requires an active editing session")
+	errAdoptRequiresAnActiveEditingSession      = errors.New("adopt requires an active editing session")
 	errUsageEditPath                            = errors.New("usage: edit <path>")
 	errTemplateEditingWildcardNotYetSupported   = errors.New("template editing (wildcard *) not yet supported in tree mode")
 )
@@ -291,6 +292,12 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 			return commandResult{}, errDisconnectRequiresAnActiveEditingSession
 		}
 		return m.cmdDisconnectSession(args)
+
+	case cmdAdopt:
+		if !m.editor.HasSession() {
+			return commandResult{}, errAdoptRequiresAnActiveEditingSession
+		}
+		return m.cmdAdopt(args)
 	case cmdRename:
 		return m.cmdRename(args)
 	case cmdCopy:
@@ -519,16 +526,26 @@ func joinTokensWithQuotes(tokens []string) string {
 }
 
 // filterOutSessionCommands removes session-dependent commands
-// (who, disconnect) from completions when no editing session is active.
+// (who, disconnect, adopt) from completions when no editing session is active.
 func filterOutSessionCommands(completions []Completion) []Completion {
 	result := make([]Completion, 0, len(completions))
 	for _, c := range completions {
-		if c.Text == cmdWho || c.Text == cmdDisconnect {
+		if isSessionCommand(c.Text) {
 			continue
 		}
 		result = append(result, c)
 	}
 	return result
+}
+
+// isSessionCommand reports whether word names a command that needs an
+// editing session: who, disconnect or adopt.
+func isSessionCommand(word string) bool {
+	switch word {
+	case cmdWho, cmdDisconnect, cmdAdopt:
+		return true
+	}
+	return false
 }
 
 // appendNewCompletions appends only completions whose Text is not already present.

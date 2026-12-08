@@ -7,7 +7,6 @@ package hub
 import (
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -52,26 +51,16 @@ func stopConfirmWindow(window *confirm.Window) {
 	window.Stop()
 }
 
-// confirmRevert is the running daemon's revert: the rollback is staged as the
-// candidate and accepted through the same reload a commit uses, so the
-// daemon runs it before it is promoted. Editor.Rollback is not used: it writes
-// the config without the candidate and reload path (A-6).
-//
-// No operator decides a revert, so it stages through the store's machine
-// entry: a device that joined a fleet while its window was open still reverts
-// (storage.StageMachineCandidate).
+// confirmRevert is the running daemon's revert: the rollback is staged and
+// accepted through the reload a commit uses (confirm.StagedReloadRevert).
+// Editor.Rollback is not used: it writes the config without the candidate and
+// reload path (A-6).
 func confirmRevert(store storage.Storage, configPath string, reload func() error) confirm.Reverter {
-	return func(rollback []byte) error {
-		if _, err := storage.StageMachineCandidate(store, configPath, rollback, time.Now()); err != nil {
-			return fmt.Errorf("revert unconfirmed commit: %w", err)
-		}
-		if err := reload(); err != nil {
-			// The reload's error already names the reload; the cleanup failure
-			// goes above any fix line the refusal carries.
-			return withUnwind(fmt.Errorf("revert unconfirmed commit: %w", err), unwindStep{unwindCandidateCleanup, storage.ClearCandidate(store, configPath)})
-		}
-		return nil
-	}
+	return confirm.StagedReloadRevert(store, configPath, reload, func(refusal, cleanup error) error {
+		// The reload's error already names the reload; the cleanup failure
+		// goes above any fix line the refusal carries.
+		return withUnwind(refusal, unwindStep{unwindCandidateCleanup, cleanup})
+	})
 }
 
 // recoverConfirmWindow reverts a window the last daemon left open, before the

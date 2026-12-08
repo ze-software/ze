@@ -70,7 +70,10 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 		return err
 	}
 
-	committedTree := e.readCommittedTree(guard)
+	committedTree, err := e.readCommittedTree(guard)
+	if err != nil {
+		return err
+	}
 
 	// A whole bracket leaf-list replaces this session's member changes to it.
 	var replacedEntry func(config.MetaEntry) bool
@@ -225,14 +228,15 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 	// Read committed value for Previous field, at the path the session's
 	// renames started from, as writeThroughSet does.
 	metaPath := append(path, key) //nolint:gocritic // intentional new slice
-	previous := ""
-	if committedTree := e.readCommittedTree(guard); committedTree != nil {
-		original, err := committedPathOf(e.schema, changeOps, metaPath)
-		if err != nil {
-			return err
-		}
-		previous = getValueAtPath(committedTree, e.schema, original)
+	committedTree, err := e.readCommittedTree(guard)
+	if err != nil {
+		return err
 	}
+	original, err := committedPathOf(e.schema, changeOps, metaPath)
+	if err != nil {
+		return err
+	}
+	previous := getValueAtPath(committedTree, e.schema, original)
 
 	// Create the parent path in the change tree so the serializer can navigate
 	// to the metadata node. The leaf itself is NOT set (it's a delete), and a
@@ -713,6 +717,22 @@ func renameTreeListEntry(target *config.Tree, listName, oldKey, newKey string) e
 	return target.RenameListEntry(listName, oldKey, newKey)
 }
 
+// deletionParentAbsent judges a deletion whose parent the tree does not hold.
+// What it removes is then already absent, which is its whole effect: a session
+// that created an entry's parent, deleted the entry and kept the parent replays
+// the deletion before its assignments rebuild that parent. Strict replay still
+// refuses a parent the schema cannot address, since such a record names
+// nothing a commit could ever remove.
+func deletionParentAbsent(schema *config.Schema, op config.StructuralOp, allowAlreadyApplied bool) error {
+	if allowAlreadyApplied {
+		return nil
+	}
+	if _, err := config.CanonicalEditPath(schema, op.ParentPath); err != nil {
+		return fmt.Errorf("path not found: %s: %w", op.ParentPath, err)
+	}
+	return nil
+}
+
 func filterStructuralOps(ops []config.StructuralOp, sessionID string) []config.StructuralOp {
 	if sessionID == "" {
 		return append([]config.StructuralOp(nil), ops...)
@@ -752,19 +772,19 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 		case config.StructuralOpDeleteEntry:
 			target := walkPath(tree, schema, parentPath)
 			if target == nil {
-				if allowAlreadyApplied {
-					continue
+				if err := deletionParentAbsent(schema, ops[i], allowAlreadyApplied); err != nil {
+					return err
 				}
-				return fmt.Errorf("path not found: %s", ops[i].ParentPath)
+				continue
 			}
 			target.RemoveListEntry(ops[i].ListName, ops[i].OldKey)
 		case config.StructuralOpDeleteContainer, config.StructuralOpDeleteList:
 			target := walkPath(tree, schema, parentPath)
 			if target == nil {
-				if allowAlreadyApplied {
-					continue
+				if err := deletionParentAbsent(schema, ops[i], allowAlreadyApplied); err != nil {
+					return err
 				}
-				return fmt.Errorf("path not found: %s", ops[i].ParentPath)
+				continue
 			}
 			if ops[i].Type == config.StructuralOpDeleteList {
 				target.DeleteList(ops[i].ListName)
@@ -1448,9 +1468,9 @@ func (e *Editor) readDraftOrConfig(guard storage.WriteGuard, draftPath string) (
 		// runs. The view already holds those changes, and replaying them onto
 		// it applies each twice, which a delete followed by a re-add of the
 		// same member does not survive.
-		committed := e.readCommittedTree(guard)
-		if committed == nil {
-			return nil, nil, fmt.Errorf("%s does not read or parse, so there is no base to save onto; fix the file, then save again", e.originalPath)
+		committed, err := e.readCommittedTree(guard)
+		if err != nil {
+			return nil, nil, fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
 		}
 		return committed, config.NewMetaTree(), nil
 	}
@@ -1470,30 +1490,40 @@ func (e *Editor) readDraftOrConfig(guard storage.WriteGuard, draftPath string) (
 // Re-reads each time to capture external commits between write-through calls.
 // A load holds the lock for all its steps, so no commit lands between them,
 // and it reads the file once (loadStage.committedTree).
-// Returns nil if the file cannot be read or parsed.
-func (e *Editor) readCommittedTree(guard storage.WriteGuard) *config.Tree {
+// A committed config that does not read or parse is an error (see
+// readCommittedTreeFrom).
+func (e *Editor) readCommittedTree(guard storage.WriteGuard) (*config.Tree, error) {
 	if e.loadStage != nil {
 		return e.loadStage.committedTree(e)
 	}
 	return e.readCommittedTreeFrom(guard)
 }
 
-// readCommittedTreeFrom reads and parses the committed config through guard,
-// answering nil when it does not read or parse.
-func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) *config.Tree {
+// readCommittedTreeFrom reads and parses the committed config through guard.
+// A config that does not read or parse is an error, never an empty answer:
+// an open session editor always has a committed config (NewEditorWithStorage
+// refuses one that does not read or parse), so no caller may take its absence
+// as a config that holds nothing. Doing so would record a wrong Previous
+// value, or judge a committed member absent.
+func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, error) {
 	data, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read committed config %s: %w", e.originalPath, err)
 	}
 	tree, _, err := parseConfigWithFormat(string(data), e.schema)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("parse committed config %s: %w", e.originalPath, err)
 	}
-	return tree
+	return tree, nil
 }
 
 // AdoptSession rewrites all entries belonging to oldSessionID to the current session.
 // Used when a user reconnects and wants to take over an orphaned session's changes.
+// It moves what the old session saved to the draft, and what it left unsaved
+// in this account's change file: its assignments and its structural
+// operations. A session that never ran `save` has no draft, and an SSH drop
+// leaves exactly that, so a missing draft is an empty one here. Which sessions
+// an operator may adopt is AdoptEarlierSession's question (editor_adopt.go).
 func (e *Editor) AdoptSession(oldSessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet
@@ -1506,15 +1536,9 @@ func (e *Editor) AdoptSession(oldSessionID string) error {
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
 	draftPath := DraftPath(e.originalPath)
-	draftData, err := guard.ReadFile(draftPath)
+	tree, meta, err := e.readResumeDraft(guard)
 	if err != nil {
-		return fmt.Errorf("read draft: %w", err)
-	}
-
-	setParser := config.NewSetParser(e.schema)
-	tree, meta, err := setParser.ParseWithMeta(string(draftData))
-	if err != nil {
-		return fmt.Errorf("parse draft: %w", err)
+		return err
 	}
 
 	// Find all entries for the old session and rewrite to current session.
@@ -1525,8 +1549,26 @@ func (e *Editor) AdoptSession(oldSessionID string) error {
 		return err
 	}
 	oldOps := filterStructuralOps(changeOps, oldSessionID)
-	if len(oldEntries) == 0 && len(oldOps) == 0 {
+	unsavedEntries := changeMeta.SessionEntriesOrdered(e.schema, oldSessionID, changeTree)
+	if len(oldEntries) == 0 && len(oldOps) == 0 && len(unsavedEntries) == 0 {
 		return nil // Nothing to adopt.
+	}
+
+	// The unsaved assignments move whole, in their recorded order. Only the
+	// owner changes: SetEntry replaces an assignment this session already
+	// made to the same leaf, as resumeSessionMetadata does.
+	for _, se := range unsavedEntries {
+		if len(se.Path) == 0 {
+			continue
+		}
+		leafName := se.Path[len(se.Path)-1]
+		entry := se.Entry
+		entry.User = e.session.User
+		entry.Source = e.session.Origin
+		entry.Time = e.session.StartTime
+		metaTarget := walkOrCreateMeta(changeMeta, e.schema, se.Path[:len(se.Path)-1])
+		metaTarget.RemoveSessionEntry(leafName, oldSessionID)
+		metaTarget.SetEntry(leafName, entry)
 	}
 
 	for _, se := range oldEntries {
@@ -1561,10 +1603,13 @@ func (e *Editor) AdoptSession(oldSessionID string) error {
 	}
 	changeOps = config.CoalesceRenameOps(changeOps)
 
-	// Serialize and write updated draft.
-	output := config.SerializeSetWithMeta(tree, meta, e.schema)
-	if err := guard.WriteFile(draftPath, []byte(output), 0o600); err != nil {
-		return fmt.Errorf("write draft: %w", err)
+	// Serialize and write updated draft. A session that saved nothing changed
+	// no saved ownership, so no draft is written for it, or created.
+	if len(oldEntries) > 0 {
+		output := config.SerializeSetWithMeta(tree, meta, e.schema)
+		if err := guard.WriteFile(draftPath, []byte(output), 0o600); err != nil {
+			return fmt.Errorf("write draft: %w", err)
+		}
 	}
 	changeOutput := config.SerializeChangeFile(changeTree, changeMeta, changeOps, e.schema)
 	if rewroteOps || strings.TrimSpace(changeOutput) != "" {
@@ -1575,7 +1620,17 @@ func (e *Editor) AdoptSession(oldSessionID string) error {
 		_ = guard.Remove(changePath)
 	}
 
-	// Update in-memory state.
+	// Update in-memory state. Adopted unsaved assignments live in the change
+	// file, so the working tree is rebuilt from the draft and that file, as
+	// after a disconnect. The same holds when no saved entry moved: the draft
+	// read above may be the empty stand-in of a missing one, which is no
+	// working tree. Saved ownership alone is the draft just written.
+	if len(unsavedEntries) > 0 {
+		return e.reloadSessionView(guard)
+	}
+	if len(oldEntries) == 0 {
+		return e.reloadSessionView(guard)
+	}
 	e.tree = tree
 	e.meta = meta
 	e.dirty.Store(true)

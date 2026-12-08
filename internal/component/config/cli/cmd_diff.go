@@ -166,11 +166,25 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 			return diffInputs{}, exitError
 		}
 	}
+	// A revision compares against the current config its history belongs to:
+	// the stored config when the folder's store holds that name, whether or
+	// not a file of the same name sits beside it, and the loose file otherwise.
+	secondStore := store
+	if secondStore == nil && fromRevision {
+		stored, heldErr := fileNamesStoredConfig(revisionStore, file2)
+		if heldErr != nil {
+			diag.Str("error: config diff: ").Err(heldErr).Byte('\n')
+			return diffInputs{}, exitError
+		}
+		if stored {
+			secondStore = revisionStore
+		}
+	}
 	// Read each source once before selecting the schema. A failed second read
 	// contributes no declaration; compareDiffInputs reports it after any
 	// refusal of the first source, preserving the existing precedence over a
 	// later stdin error.
-	secondData, secondReadErr := readDiffSource(store, file2)
+	secondData, secondReadErr := readDiffSource(secondStore, file2)
 	return diffInputs{
 		first:        firstData,
 		second:       secondData,

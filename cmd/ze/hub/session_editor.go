@@ -9,11 +9,10 @@ package hub
 
 import (
 	"context"
-	"fmt"
 	"os"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/cli"
-	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -27,36 +26,21 @@ const (
 	sessionOriginLocal = "local"
 )
 
-// newSessionEditor builds the storage-backed editor for one edit session. It
-// validates the user and stamps the given origin into the session identity. A
-// reload function, when one is given, becomes the editor's reload notifier.
-//
-// The notifier routes `commit` through the transactional
-// CommitSessionCandidate + NotifyReload path. A session commit then reaches the
-// running daemons instead of only writing config.conf. With a reload the editor
-// also gets the daemon's confirmed-commit window.
+// newSessionEditor builds the storage-backed editor for one edit session
+// starting now, through cli.NewSessionEditor, the one definition of a session
+// editor. A reload function, when one is given, becomes the editor's reload
+// notifier, and the editor then commits through the daemon's confirmed-commit
+// window (confirm_window.go).
 func newSessionEditor(store storage.Storage, configPath, username, origin string, reloadFn func() error) (*cli.Editor, error) {
-	if err := cli.ValidateUser(username); err != nil {
-		return nil, fmt.Errorf("invalid username: %w", err)
-	}
-	ed, err := cli.NewEditorWithStorage(store, configPath)
-	if err != nil {
-		return nil, err
-	}
-	ed.SetValidationContext(zeconfig.DaemonValidationContext(store != nil))
-	ed.SetSession(cli.NewEditSession(username, origin))
-	if ed.HasDraft() {
-		if !ed.LoadDraft() {
-			return nil, fmt.Errorf("load saved draft for %s", configPath)
-		}
-	}
-	if reloadFn != nil {
-		ed.SetReloadNotifier(reloadFn)
-		// The daemon's own config: commits go through its confirmed-commit
-		// window, read at each commit (confirm_window.go).
-		ed.SetConfirmWindow(daemonConfirmWindow.Load)
-	}
-	return ed, nil
+	return cli.NewSessionEditor(cli.SessionEditorSpec{
+		Store:         store,
+		ConfigPath:    configPath,
+		User:          username,
+		Origin:        origin,
+		Start:         time.Now(),
+		Reload:        reloadFn,
+		ConfirmWindow: daemonConfirmWindow.Load,
+	})
 }
 
 // attachedCLIExecutor is the operational executor of the `ze start --cli`

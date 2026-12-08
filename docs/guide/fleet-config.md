@@ -325,12 +325,15 @@ own configuration does not declare, as it refuses to import one. Add the
 client that is away gets the change the next time it connects.
 <!-- source: cmd/ze/hub/session_factory.go -- undeclaredClientSessionRefusal -->
 
-The history and the archive of a client's configuration use the same name:
+The history of a client's configuration uses the same name:
 
 ```bash
 ze config history client-edge-01.conf
-ze config archive backup client-edge-01.conf
 ```
+
+`ze config archive <name>` is not per client: it asks the running hub to
+archive its own configuration to the named destination, and it refuses a
+configuration name after the destination.
 <!-- source: internal/component/config/cli/cmd_edit.go -- runStoredEditor -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: internal/component/cli/editor_commit.go -- publishCommitted -->

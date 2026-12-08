@@ -33,6 +33,7 @@ var configPermissions = map[string]string{
 	cmdCommit:     plugin.ConfigAuthCommit,
 	cmdDiscard:    plugin.ConfigAuthDiscard,
 	cmdDisconnect: plugin.ConfigAuthDiscard,
+	cmdAdopt:      plugin.ConfigAuthSet,
 	cmdRollback:   plugin.ConfigAuthRollback,
 	cmdRename:     plugin.ConfigAuthRename,
 	cmdCopy:       plugin.ConfigAuthAdd,

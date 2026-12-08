@@ -151,9 +151,9 @@ func (e *Editor) sessionDeletesMember(changeMeta *config.MetaTree, path []string
 // any state, in the leaf-list key under path, read where the session's
 // renames (changeOps) started from.
 func (e *Editor) committedHoldsMember(guard storage.WriteGuard, changeOps []config.StructuralOp, path []string, key, member string) (bool, error) {
-	committedTree := e.readCommittedTree(guard)
-	if committedTree == nil {
-		return false, nil
+	committedTree, err := e.readCommittedTree(guard)
+	if err != nil {
+		return false, err
 	}
 	original, err := committedPathOf(e.schema, changeOps, path)
 	if err != nil {

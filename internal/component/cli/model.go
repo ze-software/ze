@@ -327,6 +327,7 @@ const (
 	cmdMatch      = "match"
 	cmdWho        = "who"
 	cmdDisconnect = "disconnect"
+	cmdAdopt      = "adopt"
 	cmdAll        = "all"
 	cmdBlame      = "blame"
 	cmdImplied    = "implied"

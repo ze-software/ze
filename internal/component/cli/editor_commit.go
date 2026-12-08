@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/migration"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -519,7 +520,7 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		// The CLI retains its explicit escape from a corrupt change file.
 		// Browser callers refuse the unreadable audit snapshot before this
 		// point. Unknown ownership cannot be selectively retained here.
-		if err := e.discardSavedSessionPath(guard, pathPrefix); err != nil {
+		if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix); err != nil {
 			return fmt.Errorf("discard saved changes: %w", err)
 		}
 		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -528,23 +529,13 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		return e.reloadSessionView(guard)
 	}
 
-	if err := e.discardSavedSessionPath(guard, pathPrefix); err != nil {
+	if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix); err != nil {
 		return fmt.Errorf("discard saved changes: %w", err)
 	}
 
 	if pathPrefix == "" {
-		if err := e.consumeSessionChangeEntries(changeTree, changeMeta); err != nil {
-			return fmt.Errorf("discard session entries: %w", err)
-		}
-		kept := slices.DeleteFunc(slices.Clone(beforeOps), func(op config.StructuralOp) bool {
-			return op.SessionKey() == e.session.ID
-		})
-		// Prune while ownership still exists, so a failed write is retryable.
-		if err := e.pruneDiscardedCreations(guard, changePath, beforeOps, kept, changeMeta); err != nil {
-			return fmt.Errorf("discard created entries: %w", err)
-		}
-		if err := e.writeChangeFileRemainder(guard, changePath, changeTree, changeMeta, kept); err != nil {
-			return fmt.Errorf("discard remaining changes: %w", err)
+		if err := e.dropChangeFileSession(guard, e.session.ID, changePath, changeTree, changeMeta, beforeOps); err != nil {
+			return err
 		}
 	} else {
 		// Partial discard: remove matching entries from change file.
@@ -968,20 +959,97 @@ func structuralOpUnderDiscard(schema *config.Schema, op config.StructuralOp, pat
 	return config.EditPathHasPrefix(schema, op.DestinationPath(schema), pathPrefix)
 }
 
-// DisconnectSession removes another user's change file.
-// In the per-user change file model, each user has their own file,
-// so disconnect simply deletes the other user's change file.
+// dropChangeFileSession removes every leaf and structural operation sessionID
+// holds from a parsed change file, then publishes the remainder: the other
+// sessions of the same account share the file and keep theirs. The caller
+// MUST hold guard, and tree, meta and ops MUST be changePath as read under it.
+func (e *Editor) dropChangeFileSession(guard storage.WriteGuard, sessionID, changePath string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
+	if err := e.consumeChangeEntriesOf(tree, meta, sessionID); err != nil {
+		return fmt.Errorf("discard session entries: %w", err)
+	}
+	kept := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
+		return op.SessionKey() == sessionID
+	})
+	// Prune while ownership still exists, so a failed write is retryable.
+	if err := e.pruneDiscardedCreations(guard, changePath, ops, kept, meta); err != nil {
+		return fmt.Errorf("discard created entries: %w", err)
+	}
+	if err := e.writeChangeFileRemainder(guard, changePath, tree, meta, kept); err != nil {
+		return fmt.Errorf("discard remaining changes: %w", err)
+	}
+	return nil
+}
+
+// errDisconnectOwnSession refuses disconnecting the caller's own session:
+// disconnect is for another session's changes, and `discard all` drops your
+// own while the session stays open.
+func errDisconnectOwnSession(sessionID string) error {
+	var tb textbuf.Buffer
+	return opererr.New(tb.Str("cannot disconnect own session ").Str(sessionID).String(),
+		"disconnect drops the pending changes of another editing session; your own changes are dropped with discard",
+		cmdDiscard+" "+cmdAll)
+}
+
+// errDisconnectUnknownSession refuses an id that no editing session holds, so
+// a mistyped id never reads as a disconnect that happened.
+func errDisconnectUnknownSession(sessionID string) error {
+	var tb textbuf.Buffer
+	return opererr.New(tb.Str("no editing session ").Str(sessionID).Str(" holds pending changes, so there is nothing to disconnect").String(),
+		"disconnect takes a session id exactly as who lists it",
+		cmdWho)
+}
+
+// DisconnectSession drops every pending change the editing session sessionID
+// holds, as that session's own `discard all` would: its leaves and structural
+// operations in its account's change file, and its saved ownership in the
+// draft. Sessions of one account share that change file, so the account's
+// other sessions keep their changes. The caller's own session is refused
+// (discard drops its changes), and so is an id that no session holds. A store
+// failure is returned, never reported as a disconnect.
 func (e *Editor) DisconnectSession(sessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet
 	}
+	if sessionID == e.session.ID {
+		return errDisconnectOwnSession(sessionID)
+	}
+	// A session id is "user@origin%time" (NewEditSession).
+	user, _, found := strings.Cut(sessionID, "@")
+	if !found {
+		return errDisconnectUnknownSession(sessionID)
+	}
 
-	// Extract user from session ID (format: "user@origin%time").
-	otherUser, _, _ := strings.Cut(sessionID, "@")
+	guard, err := e.store.AcquireLock(e.originalPath)
+	if err != nil {
+		return fmt.Errorf("disconnect lock: %w", err)
+	}
+	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
-	changePath := ChangePath(e.originalPath, otherUser)
-	_ = e.store.Remove(changePath) // Best effort — file may not exist.
-	return nil
+	changePath := ChangePath(e.originalPath, user)
+	changeTree, changeMeta, ops, err := e.readChangeFile(guard, changePath)
+	if err != nil {
+		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+	}
+	held := changeMeta.HasSession(sessionID)
+	if !held {
+		held = slices.ContainsFunc(ops, func(op config.StructuralOp) bool { return op.SessionKey() == sessionID })
+	}
+	// The draft is read even when the change file holds the session: a session
+	// that saved keeps its saved changes there. A false answer wrote nothing.
+	saved, err := e.discardSavedSessionPath(guard, sessionID, "")
+	if err != nil {
+		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+	}
+	if !held {
+		if !saved {
+			return errDisconnectUnknownSession(sessionID)
+		}
+		return e.reloadSessionView(guard)
+	}
+	if err := e.dropChangeFileSession(guard, sessionID, changePath, changeTree, changeMeta, ops); err != nil {
+		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+	}
+	return e.reloadSessionView(guard)
 }
 
 // plaintextPasswordLeafPrefix is the leaf-name prefix used by the Junos-style

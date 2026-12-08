@@ -703,8 +703,9 @@ func (e *Editor) DisplayMessageAtPath(path []string, message, value string) stri
 }
 
 // PendingChangeSummary answers the one-line form of a pending change, read
-// against this editor's schema. The adoption prompt of `ze config edit` writes
-// one per change, and a set summary carries the value the operator typed.
+// against this editor's schema. The adoption offer a session opens on and the
+// answer of `adopt` (model_commands_adopt.go) write one per change, and a set
+// summary carries the value the operator typed.
 func (e *Editor) PendingChangeSummary(change config.PendingChange) string {
 	return change.Summary(e.schema)
 }

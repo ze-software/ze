@@ -14,33 +14,35 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// discardSavedSessionPath removes saved ownership before its change records
-// disappear. The caller MUST hold the configuration guard. Whole and path
-// discard select this session only, preserving other owners of the same account.
+// discardSavedSessionPath removes the saved ownership of sessionID before its
+// change records disappear, and answers whether the draft held any under
+// prefix: false means it wrote nothing. The caller MUST hold the configuration
+// guard. Whole and path discard select that one session, preserving the other
+// owners of the same account; a disconnect names another session.
 // All loops are bounded by the parsed draft's saved entries.
-func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, prefix string) error {
+func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, prefix string) (bool, error) {
 	path := DraftPath(e.originalPath)
 	data, err := guard.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // Unsaved intent has no shared draft to clean up.
+		return false, nil // Unsaved intent has no shared draft to clean up.
 	}
 	if err != nil {
-		return discardSavedFailure(err)
+		return false, discardSavedFailure(err)
 	}
 	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
 	if err != nil {
-		return discardSavedFailure(err)
+		return false, discardSavedFailure(err)
 	}
 	affected := make(map[string]config.EditTokens)
 	for _, session := range meta.AllSessions() {
-		if session != e.session.ID {
+		if session != sessionID {
 			continue
 		}
 		for _, entry := range meta.SessionEntries(e.schema, session) {
 			if prefix != "" {
 				within, err := config.EditPathHasPrefix(e.schema, entry.Path.String(), prefix)
 				if err != nil {
-					return discardSavedFailure(err)
+					return false, discardSavedFailure(err)
 				}
 				if !within {
 					continue
@@ -53,22 +55,22 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, prefix string
 		}
 	}
 	if len(affected) == 0 {
-		return nil
+		return false, nil
 	}
 	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
 	if err != nil {
-		return discardSavedFailure(err)
+		return false, discardSavedFailure(err)
 	}
 	committed, _, err := parseEditingConfig(string(committedData), e.schema)
 	if err != nil {
-		return discardSavedFailure(err)
+		return false, discardSavedFailure(err)
 	}
 	for _, parts := range affected {
 		parent := parts[:len(parts)-1]
 		leaf := parts[len(parts)-1]
 		target, err := e.walkOrCreateIn(tree, parent)
 		if err != nil {
-			return discardSavedFailure(err)
+			return false, discardSavedFailure(err)
 		}
 		target.RestoreValue(leaf, walkPath(committed, e.schema, parent))
 		// A contested leaf keeps the other owners' actual values as well as
@@ -76,16 +78,16 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, prefix string
 		if remaining := walkMetaReadOnly(meta, e.schema, parent); remaining != nil {
 			for _, kept := range remaining.GetAllEntries(leaf) {
 				if err := e.applySessionEntryToTree(tree, parent, leaf, kept); err != nil {
-					return discardSavedFailure(err)
+					return false, discardSavedFailure(err)
 				}
 			}
 		}
 	}
 	content := config.SerializeSetWithMeta(tree, meta, e.schema)
 	if err := guard.WriteFile(path, []byte(content), 0o600); err != nil {
-		return discardSavedFailure(fmt.Errorf("write saved draft %s: %w", path, err))
+		return false, discardSavedFailure(fmt.Errorf("write saved draft %s: %w", path, err))
 	}
-	return nil
+	return true, nil
 }
 
 // discardSavedFailure retains the cause while giving every editing surface

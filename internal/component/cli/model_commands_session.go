@@ -5,7 +5,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -153,17 +152,17 @@ func (m *Model) cmdWho() (commandResult, error) {
 	return commandResult{output: b.String()}, nil
 }
 
-// cmdDisconnectSession removes another session's pending changes from the draft.
-// Unrestricted for this spec -- any session can disconnect any other session.
-// RBAC gating deferred to a future spec when ze gains a role/permission system.
+// cmdDisconnectSession drops another session's pending changes and keeps
+// every other session's, the other sessions of its account included. The
+// editor refuses this session's own id and an id no session holds
+// (Editor.DisconnectSession), so the web editor, which runs this same command,
+// gets the same refusals. Who may run it is the profile's `edit` section under
+// the discard permission (ConfigPermission).
 func (m *Model) cmdDisconnectSession(args []string) (commandResult, error) {
 	if len(args) == 0 {
 		return commandResult{}, errUsageDisconnectSessionId
 	}
 	targetSession := args[0]
-	if targetSession == m.editor.SessionID() {
-		return commandResult{}, fmt.Errorf("cannot disconnect own session (use 'discard %s' instead)", cmdAll)
-	}
 
 	if err := m.editor.DisconnectSession(targetSession); err != nil {
 		return commandResult{}, err

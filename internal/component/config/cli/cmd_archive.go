@@ -9,8 +9,10 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -48,6 +50,18 @@ func cmdArchiveImpl(args []string) int {
 	}
 
 	archiveName := fs.Arg(0)
+
+	// The daemon archives its own config, so a config file named after the
+	// archive name would be ignored while the command reported success.
+	if fs.NArg() > 1 {
+		var what textbuf.Buffer
+		what.Str("ze config archive takes one archive name; ").Quoted(textbuf.Join(fs.Args()[1:], " ")).Str(" is not used")
+		var out textbuf.Buffer
+		out.Str(command.LocalErrorLine(opererr.New(what.String(),
+			"the running daemon archives its own config, so no config file can be named",
+			"ze config archive "+archiveName))).StdErr() //nolint:errcheck // terminal output
+		return exitError
+	}
 
 	creds, err := sshclient.LoadCredentialsWithFlags(*user)
 	if err != nil {

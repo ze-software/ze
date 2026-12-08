@@ -1088,6 +1088,9 @@ func TestCLIConfigCommitAuditRecord(t *testing.T) {
 	require.NoError(t, err)
 	defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup in test
 	ed.setWorkingContent(strings.Replace(testValidBGPConfig, "router-id 1.2.3.4", "router-id 5.6.7.8", 1))
+	// setWorkingContent replaces the text without marking a change pending;
+	// an edit command marks it, and a commit with nothing pending is no commit.
+	ed.MarkDirty()
 
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)

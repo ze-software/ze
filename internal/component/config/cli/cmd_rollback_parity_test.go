@@ -3,6 +3,9 @@
 package cli
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -171,5 +174,154 @@ func TestConfigRollbackRootPreservesStoppedWindowRemedy(t *testing.T) {
 	}
 	if string(active) != validConfig {
 		t.Fatalf("refused rollback changed the active configuration: %s", active)
+	}
+}
+
+// importedTwiceFolder builds what `ze config import router.conf` and then
+// `ze config import --yes --name router.conf <replacement>` leave: a folder
+// whose store holds router.conf at the replacement, with the first import as
+// revision 2. The store is closed, so the command under test opens it as the
+// binary does. It returns the folder and the first import's content.
+func importedTwiceFolder(t *testing.T) (folder, first string) {
+	t.Helper()
+	folder = t.TempDir()
+	first = validConfig
+	replacement := strings.Replace(validConfig, "203.0.113.253", "203.0.113.254", 1)
+	store, err := storage.Create(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile("router.conf", []byte(first), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storage.RestoreConfig(store, "router.conf", []byte(replacement)); err != nil {
+		t.Fatal(err)
+	}
+	versions, err := store.ListVersions("router.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != 2 {
+		t.Fatalf("positive control has %d versions, want two", len(versions))
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return folder, first
+}
+
+// readStoredRouter reopens folder's store read-only and answers router.conf's
+// active config, its file mirror and its revision count.
+func readStoredRouter(t *testing.T, folder string) (active, mirror string, revisions int) {
+	t.Helper()
+	store, err := storage.OpenReadOnly(folder, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // Read-only inspection.
+	data, err := storage.ReadActiveConfig(store, "router.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := store.ReadFile("router.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions, err := store.ListVersions("router.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), string(file), len(versions)
+}
+
+// TestConfigRollbackOfStoredConfigWithNoFileOnDisk proves the binary's route
+// (no injected store) rolls back a config the store holds when no file of its
+// name sits in the folder.
+//
+// VALIDATES: `ze config rollback 2 <folder>/router.conf` exits 0, publishes the
+// first import as the active version and file mirror, grows the history by
+// one, and writes no file into the folder.
+// PREVENTS: the stored config read as a loose file, refused with "cannot read
+// config file".
+func TestConfigRollbackOfStoredConfigWithNoFileOnDisk(t *testing.T) {
+	folder, first := importedTwiceFolder(t)
+	path := filepath.Join(folder, "router.conf")
+
+	code, stdout, stderr := captureBlobStdio(t, func() int { return cmdRollback([]string{"2", path}) })
+	if code != exitOK {
+		t.Fatalf("stored rollback refused: %d: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "Rolled back to revision 2") {
+		t.Fatalf("successful rollback lost its result: %s", stdout)
+	}
+	active, mirror, revisions := readStoredRouter(t, folder)
+	if active != first {
+		t.Fatalf("active config = %q, want the first import %q", active, first)
+	}
+	if mirror != first {
+		t.Fatalf("file mirror = %q, want the first import %q", mirror, first)
+	}
+	if revisions != 3 {
+		t.Fatalf("history holds %d revisions after the rollback, want 3", revisions)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("rollback of a stored config created a file on disk: %v", err)
+	}
+}
+
+// TestConfigRollbackOfStoredConfigBesideSameNamedFile proves a same-named file
+// in the folder does not turn a stored config's rollback into a file rewrite.
+//
+// VALIDATES: the stored active version and mirror move to revision 2, and the
+// file on disk keeps its bytes.
+// PREVENTS: "Rolled back" reported while the config `ze start` boots stays as
+// it was and the file on disk is rewritten instead.
+func TestConfigRollbackOfStoredConfigBesideSameNamedFile(t *testing.T) {
+	folder, first := importedTwiceFolder(t)
+	path := filepath.Join(folder, "router.conf")
+	const loose = "# the file the first import read\n"
+	if err := os.WriteFile(path, []byte(loose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := captureBlobStdio(t, func() int { return cmdRollback([]string{"2", path}) })
+	if code != exitOK {
+		t.Fatalf("stored rollback refused: %d: %s", code, stderr)
+	}
+	active, mirror, _ := readStoredRouter(t, folder)
+	if active != first {
+		t.Fatalf("active config = %q, want the first import %q", active, first)
+	}
+	if mirror != first {
+		t.Fatalf("file mirror = %q, want the first import %q", mirror, first)
+	}
+	disk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(disk) != loose {
+		t.Fatalf("the file on disk was rewritten to %q", disk)
+	}
+}
+
+// TestConfigDiffRevisionOfStoredConfigReadsTheStoredSide proves a numbered
+// diff of a stored config compares the revision against the stored active
+// config, not against a file of the same name.
+//
+// VALIDATES: with no file on disk, `ze config diff 2 <folder>/router.conf`
+// exits 0 and prints the router-id change from the first import to the
+// replacement.
+// PREVENTS: the current side read from disk, refused when no file is there
+// and compared against a stale file when one is.
+func TestConfigDiffRevisionOfStoredConfigReadsTheStoredSide(t *testing.T) {
+	folder, _ := importedTwiceFolder(t)
+	path := filepath.Join(folder, "router.conf")
+
+	code, stdout, stderr := captureBlobStdio(t, func() int { return cmdDiff([]string{"2", path}) })
+	if code != exitOK {
+		t.Fatalf("numbered diff refused: %d: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "203.0.113.253 -> 203.0.113.254") {
+		t.Fatalf("diff lost the change from revision 2 to the active config: %s", stdout)
 	}
 }

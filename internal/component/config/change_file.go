@@ -322,7 +322,7 @@ func (pc PendingChange) ConflictPaths() []string {
 // It takes the schema because set-style summaries echo Value, which is what
 // the operator typed at Path. A schema that marks that leaf ze:sensitive or
 // ze:bcrypt makes the summary a display path for a credential, and the
-// adoption prompt of `ze config edit` writes one line of it per change. A nil
+// adoption offer of the session editor writes one line of it per change. A nil
 // schema masks every value, because it cannot tell a credential from a timer.
 func (pc PendingChange) Summary(schema *Schema) string {
 	var tb textbuf.Buffer

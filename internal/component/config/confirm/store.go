@@ -65,6 +65,30 @@ func (r *StoreRecorder) Clear() error {
 	return nil
 }
 
+// StagedReloadRevert is a running daemon's revert of an unconfirmed commit:
+// the rollback is staged as the candidate of configPath and accepted through
+// reload, the same reload a commit uses, so the daemon runs it before it is
+// promoted. A reload that fails would leave that candidate staged, so it is
+// cleared, and unwind answers the revert's error from the reload's refusal and
+// the clearing's own error (nil when the candidate was cleared). The running
+// daemon (cmd/ze/hub confirmRevert) and the headless editor harness's
+// simulated daemon (internal/component/cli/testing) both revert through it.
+//
+// No operator decides a revert, so it stages through the store's machine
+// entry: a device that joined a fleet while its window was open still reverts
+// (storage.StageMachineCandidate).
+func StagedReloadRevert(store storage.Storage, configPath string, reload func() error, unwind func(refusal, cleanup error) error) Reverter {
+	return func(rollback []byte) error {
+		if _, err := storage.StageMachineCandidate(store, configPath, rollback, time.Now()); err != nil {
+			return fmt.Errorf("revert unconfirmed commit: %w", err)
+		}
+		if err := reload(); err != nil {
+			return unwind(fmt.Errorf("revert unconfirmed commit: %w", err), storage.ClearCandidate(store, configPath))
+		}
+		return nil
+	}
+}
+
 // WriteOutsideRecorded is WriteOutside for a writer that runs outside the
 // daemon, such as `ze config rollback`, and so cannot reach its window: it
 // reads the window's persisted record for configPath instead. store MUST be

@@ -66,7 +66,7 @@ func secretAtPath(schema *Schema, path []string) bool {
 // Editor.DisplayTreeAtPath each clean a tree, and an acknowledgement is written
 // from the operator's own tokens before any tree is read: `set %s %s` in
 // cmdSetImpl, the status line of the SSH CLI's set, the dry-run line, the
-// adoption prompt of `ze config edit`.
+// adoption offer of the session editor and the answer of its `adopt`.
 //
 // An empty value stays empty, so an unset leaf echoes no placeholder.
 func DisplayValueAtPath(schema *Schema, path []string, value string) string {

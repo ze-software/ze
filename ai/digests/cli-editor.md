@@ -160,8 +160,15 @@ the editor does not infer live reload versus offline promotion from a store.
   operational mode auto-switches (`configModeCommands`, `model_mode.go`); `run <cmd>` runs one
   operational command from config mode. Pending changes gate exit/quit behind a y/N confirm.
 - **Editor guard.** `dispatchCommand` rejects config commands when `m.editor == nil` except
-  `exit/quit/help/?/run` (`model_commands.go`); session-only commands (`who`, `disconnect`)
-  need `editor.HasSession()`.
+  `exit/quit/help/?/run` (`model_commands.go`); session-only commands (`who`, `disconnect`,
+  `adopt`) need `editor.HasSession()`.
+- **Adoption is by identity, not liveness.** A session whose connection dropped leaves its
+  pending changes under its own id. `Model.OfferAdoption` (`model_commands_adopt.go`), called
+  by the SSH factory and the attached console after `SetStartMode`, lists the other sessions
+  of the same `user@origin` (`Editor.AdoptableSessions`, `editor_adopt.go`) in the opening
+  viewport; `adopt <id>` / `adopt all` (`config set`) rewrites them to this session through
+  `Editor.AdoptSession` (`editor_draft.go`). No registry of open sessions exists: the web
+  editor instead resumes on open (`ResumeSession`), having one session per user.
 - **`tokenizeCommand` ≠ shell.** Double-quotes group tokens; there are no backslash escapes
   (`model_commands.go`). The daemon dispatcher has its own `tokenize` (`server/command.go`).
 - **State flows through `commandResult`, not direct mutation.** Handlers run inside a `tea.Cmd`

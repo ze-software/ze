@@ -64,8 +64,10 @@ func TestCmdHistoryNoBackups(t *testing.T) {
 
 // TestCmdHistoryListsBackups verifies backups are listed when present.
 //
-// VALIDATES: History lists rollback revisions in the correct directory.
-// PREVENTS: Failure to find backups in rollback/ subdirectory.
+// VALIDATES: History prints exactly one row for the one stored revision: its
+// number, the time it was written and its history entry, as the store lists it.
+// PREVENTS: a history that exits 0 while it lists nothing, or reports an empty
+// history beside a revision the store holds.
 func TestCmdHistoryListsBackups(t *testing.T) {
 	configPath := writeTestConfig(t, "bgp {\n\tpeer peer1 {\n\t\tremote {\n\t\t\tip 127.0.0.1;\n\t\t\tas 2;\n\t\t}\n\t\tlocal {\n\t\t\tas 1;\n\t\t}\n\t}\n}\n")
 
@@ -76,10 +78,19 @@ func TestCmdHistoryListsBackups(t *testing.T) {
 	if err := store.WriteVersion(configPath, []byte("old config"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	versions, err := store.ListVersions(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != 1 {
+		t.Fatalf("positive control has %d versions, want one", len(versions))
+	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	code := cmdHistory([]string{configPath})
-	assert.Equal(t, exitOK, code)
+	code, stdout, stderr := captureBlobStdio(t, func() int { return cmdHistory([]string{configPath}) })
+	assert.Equal(t, exitOK, code, stderr)
+	want := "1  " + versions[0].Date.Format("2006-01-02 15:04:05") + "  " + versions[0].Path + "\n"
+	assert.Equal(t, want, stdout, "history lists the one stored revision")
 }

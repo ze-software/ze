@@ -109,12 +109,14 @@ func WriteCandidateVersionWithGuard(store Storage, guard WriteGuard, configPath 
 // device too.
 //
 // The permitted callers are the writers that change a device's own
-// configuration with no operator deciding it, all in cmd/ze/hub:
+// configuration with no operator deciding it, all in cmd/ze/hub but the one
+// in confirm:
 //
 //   - applyManagedPush: the hub's push, which is what a managed device follows,
 //     an ordinary one and the revert its hub's operator decided, always
 //     through StageMachineCandidateOver
-//   - confirmRevert: the revert of an unconfirmed commit on a running daemon
+//   - confirm.StagedReloadRevert: the revert of an unconfirmed commit on a
+//     running daemon (cmd/ze/hub confirmRevert)
 //   - publishRecoveredConfig: the same revert at boot (restoreConfirmOnStart)
 //     and the schema recovery of a configuration an older Ze wrote
 //   - initializeConfigSource: the boot record of an explicit file

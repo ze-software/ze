@@ -31,14 +31,21 @@ type EditSession struct {
 // The user is sanitized via filepath.Base to prevent path traversal.
 // Callers should validate user with ValidateUser at input boundaries.
 func NewEditSession(user, origin string) *EditSession {
+	return NewEditSessionAt(user, origin, time.Now())
+}
+
+// NewEditSessionAt is NewEditSession for a session that started at start. The
+// identity is the one fact both share: the editor test harness names a start
+// so that a test can type the session id (`disconnect <id>`), and a restarted
+// harness editor keeps the id it had.
+func NewEditSessionAt(user, origin string, start time.Time) *EditSession {
 	safe := sanitizeUser(user)
-	now := time.Now()
 	var tb textbuf.Buffer
 	return &EditSession{
 		User:      safe,
 		Origin:    origin,
-		ID:        tb.Str(safe).Byte('@').Str(origin).Byte('%').Str(now.UTC().Format(time.RFC3339)).String(),
-		StartTime: now,
+		ID:        tb.Str(safe).Byte('@').Str(origin).Byte('%').Str(start.UTC().Format(time.RFC3339)).String(),
+		StartTime: start,
 	}
 }
 

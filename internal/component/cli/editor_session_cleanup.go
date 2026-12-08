@@ -27,13 +27,19 @@ func sessionCleanupWarning(err error) *opererr.Error {
 }
 
 // consumeSessionChangeEntries removes the current session's leaves from a
-// parsed sparse change file. Rebuild each affected leaf from its surviving
-// metadata using the normal entry producer: another session can own another
-// value or member at that same path. The caller MUST hold the config guard.
-// Loops are bounded by the parsed change file's entries and members.
+// parsed sparse change file (consumeChangeEntriesOf).
 func (e *Editor) consumeSessionChangeEntries(tree *config.Tree, meta *config.MetaTree) error {
-	entries := meta.SessionEntriesOrdered(e.schema, e.session.ID, tree)
-	meta.RemoveSession(e.session.ID)
+	return e.consumeChangeEntriesOf(tree, meta, e.session.ID)
+}
+
+// consumeChangeEntriesOf removes the leaves of sessionID from a parsed sparse
+// change file. Rebuild each affected leaf from its surviving metadata using
+// the normal entry producer: another session can own another value or member
+// at that same path. The caller MUST hold the config guard.
+// Loops are bounded by the parsed change file's entries and members.
+func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree, sessionID string) error {
+	entries := meta.SessionEntriesOrdered(e.schema, sessionID, tree)
+	meta.RemoveSession(sessionID)
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		key := entry.Path.String()

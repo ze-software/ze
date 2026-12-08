@@ -15,6 +15,22 @@ func TestCmdArchive_NoArgs(t *testing.T) {
 	assert.Equal(t, exitError, code)
 }
 
+// TestCmdArchive_RefusesAConfigFile verifies a config file after the archive
+// name is refused before the daemon is asked.
+//
+// VALIDATES: `ze config archive local test.conf` exits 2, names the unused
+// argument, ends with the command that archives, and never reaches the
+// credential lookup.
+// PREVENTS: the file argument ignored while the daemon archives its own config
+// and the command reports success.
+func TestCmdArchive_RefusesAConfigFile(t *testing.T) {
+	code, stderr := captureStderr(t, func() int { return cmdArchiveImpl([]string{"local", "test.conf"}) })
+	assert.Equal(t, exitError, code)
+	assert.Contains(t, stderr, `"test.conf" is not used`)
+	assert.Contains(t, stderr, "\nfix: ze config archive local\n")
+	assert.NotContains(t, stderr, "no credentials", "the refusal comes before the daemon is asked")
+}
+
 // TestCmdArchive_NoDaemon verifies error when daemon is not running.
 //
 // VALIDATES: Archive command fails gracefully when daemon is unreachable.

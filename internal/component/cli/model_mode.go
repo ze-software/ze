@@ -131,7 +131,7 @@ var configModeCommands = map[string]bool{
 	cmdCommit: true, cmdSave: true, cmdDiscard: true,
 	cmdRollback: true, cmdLoad: true,
 	cmdTop: true, cmdUp: true,
-	cmdWho: true, cmdDisconnect: true,
+	cmdWho: true, cmdDisconnect: true, cmdAdopt: true,
 	cmdCompare: true, cmdHistory: true, cmdRename: true, cmdCopy: true, cmdInsert: true,
 }
 

@@ -494,7 +494,9 @@ selection keeps its identity when a newer revision is saved.
 
 **Editing sessions** lists session identifiers and pending-change counts.
 Accounts with edit permission can disconnect another session; use Discard for
-your own changes. **Display preferences** changes the shared editor's columns
+your own changes. A disconnect drops only that session's pending changes, and
+the account's other sessions keep theirs. An id that no session holds, and
+your own session, are refused with the fix. **Display preferences** changes the shared editor's columns
 and diagnostic presentation for your account. These inspection and preference
 controls are available to read-only accounts.
 

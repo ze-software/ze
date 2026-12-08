@@ -187,9 +187,9 @@ func (e *Editor) discardFromDraft(guard storage.WriteGuard, owned []liveOverlap)
 	if !slices.Contains(removed, true) {
 		return removed, nil
 	}
-	committed := e.readCommittedTreeFrom(guard)
-	if committed == nil {
-		return nil, fmt.Errorf("forced commit: read the committed config to restore %s", draftPath)
+	committed, err := e.readCommittedTreeFrom(guard)
+	if err != nil {
+		return nil, fmt.Errorf("forced commit: restore %s: %w", draftPath, err)
 	}
 	for i := range owned {
 		if removed[i] {

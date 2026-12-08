@@ -85,6 +85,10 @@ var editorCommands = []editorCommand{
 	}},
 	{name: cmdWho, help: "List active editing sessions"},
 	{name: cmdDisconnect, help: "Remove another session"},
+	{name: cmdAdopt, help: "Take over the pending changes of your earlier session", forms: []editorHelpForm{
+		{"adopt all", "Take over every earlier session of your account"},
+		{"adopt <session-id>", "Take over one earlier session, named as who lists it"},
+	}},
 	{name: cmdDeactivate, help: "Mark a config block inactive"},
 	{name: cmdActivate, help: "Reactivate an inactive config block"},
 	{name: cmdRename, help: "Rename a list entry", forms: []editorHelpForm{

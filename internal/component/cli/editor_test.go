@@ -3106,10 +3106,12 @@ func TestEditorDiscardAfterOtherCommit(t *testing.T) {
 	assert.Equal(t, "65000", val, "local asn should revert to committed value")
 }
 
-// TestEditorDisconnectNoDraft verifies DisconnectSession succeeds even when no change file exists.
+// TestEditorDisconnectNoDraft verifies DisconnectSession refuses an id whose
+// account has no change file, since no session holds pending changes there.
 //
-// VALIDATES: DisconnectSession is a no-op when the other user has no change file.
-// PREVENTS: Error on disconnect when other user made no changes.
+// VALIDATES: DisconnectSession refuses a session id that no session holds,
+// naming `who`, when the other user has no change file.
+// PREVENTS: A mistyped or stale session id reading as a disconnect that happened.
 func TestEditorDisconnectNoDraft(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -3121,10 +3123,12 @@ func TestEditorDisconnectNoDraft(t *testing.T) {
 	session := NewEditSession("thomas", "local")
 	ed.SetSession(session)
 
-	// No change file exists for alice (she made no changes).
-	// DisconnectSession should succeed (best-effort file removal).
+	// No change file exists for alice (she made no changes), so no session
+	// holds the id and the disconnect is refused rather than reported done.
 	err = ed.DisconnectSession("alice@ssh:12345")
-	require.NoError(t, err, "disconnect with no change file should succeed (no-op)")
+	require.Error(t, err, "disconnect of an id no session holds is refused")
+	assert.Contains(t, err.Error(), "no editing session alice@ssh:12345 holds pending changes")
+	assert.Contains(t, err.Error(), "fix: who")
 }
 
 // TestCommitSessionNilSession verifies CommitSession errors when no session is set.
@@ -3652,6 +3656,44 @@ func TestWriteThroughPreviousTracksCommits(t *testing.T) {
 	changeContent := string(changeData)
 	assert.Contains(t, changeContent, "^5.6.7.8", "Previous should be the committed value from first commit")
 	assert.NotContains(t, changeContent, "^1.2.3.4", "Previous should NOT be the original value before any commits")
+}
+
+// TestWriteThroughRefusesUnreadableCommitted checks that a write-through set
+// or delete refuses when the committed config no longer parses.
+//
+// VALIDATES: readCommittedTreeFrom answers its parse error and writeThroughSet
+// and writeThroughDelete return it, so the change file is left as it was.
+// PREVENTS: a committed config that does not parse read as one that holds
+// nothing: the edit recorded an empty Previous value, so commit's conflict
+// detection (editor_commit.go) judged it against an empty committed value.
+func TestWriteThroughRefusesUnreadableCommitted(t *testing.T) {
+	configPath := writeTestConfig(t, validBGPConfig)
+
+	store := newTestTreeStore(t, configPath)
+	ed, err := NewEditorWithStorage(store, configPath)
+	require.NoError(t, err)
+	defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup
+
+	session := NewEditSession("thomas", "local")
+	ed.SetSession(session)
+
+	// Another writer leaves a committed config that does not parse.
+	require.NoError(t, store.WriteFile(configPath, []byte("bgp {\n\trouter-id\n"), 0o600))
+
+	err = ed.DeleteValue([]string{"bgp"}, "router-id")
+	require.Error(t, err, "a delete over an unparsable committed config is refused")
+	assert.Contains(t, err.Error(), "parse committed config")
+
+	err = ed.SetValue([]string{"bgp"}, "router-id", "9.9.9.9")
+	require.Error(t, err, "a set over an unparsable committed config is refused")
+	assert.Contains(t, err.Error(), "parse committed config")
+
+	changePath := ChangePath(configPath, session.User)
+	if store.Exists(changePath) {
+		changeData, readErr := store.ReadFile(changePath)
+		require.NoError(t, readErr)
+		assert.NotContains(t, string(changeData), "router-id", "a refused write-through records no change")
+	}
 }
 
 // TestDisconnectDeletesNewlyAddedValue verifies that disconnecting a session that

@@ -46,6 +46,7 @@ func TestEveryMutatingEditorVerbHasAPermission(t *testing.T) {
 		"commit":     "config commit",
 		"discard":    "config discard",
 		"disconnect": "config discard",
+		"adopt":      "config set",
 		"rollback":   "config rollback",
 		"rename":     "config rename",
 		"copy":       "config add",
