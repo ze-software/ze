@@ -9,7 +9,7 @@
 | Scope | cli |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Depends | `plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` |
+| Depends | `spec-cli-catalog-and-pipe-gates` |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-08 |
@@ -54,7 +54,7 @@ This spec was originally opened as a skeleton for two deferred operators (`| hid
 - [ ] `docs/architecture/cli/output-and-pipes.md` - full tree model, Nushell-inspired vocabulary, depth summaries, auto-transpose/vertical fitting, and grouped completion rules → Decision: primary behavioral specification for every deliverable.
 - [ ] `docs/architecture/api/commands.md` - `## Design decisions` (2026-08-21 through 2026-12-08), pipe catalog, shape contracts, overrides, and aliases → Constraint: every generic operator works on any supported answer; presentation operators are never overridable.
 - [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` - owner rulings of 2026-12-07 → Decision: authoritative naming (`select`, `hide`, `get`, `where`, `exclude`, `sort`, `status`, `summary`, `depth`, `recursive`, `transpose`, `vertical`, `wide`, `limit`).
-- [ ] `plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` - Stage 1 prerequisite defining `commandtest.CheckCommandPayloadContract` / `AssertCommandPayloadContract` → Decision: Stage 2 appends `| transpose` to Stage 1's renderer matrix.
+- [ ] `spec-cli-catalog-and-pipe-gates` - Stage 1 prerequisite defining `commandtest.CheckCommandPayloadContract` / `AssertCommandPayloadContract` → Decision: Stage 2 appends `| transpose` to Stage 1's renderer matrix.
 - [ ] `ai/patterns/cli-command.md` - registration patterns for pipe filters, aliases, shapes, and column orders → Constraint: keep registration pure data in `init()`.
 
 ## Current Behavior
@@ -327,7 +327,7 @@ This spec was originally opened as a skeleton for two deferred operators (`| hid
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Existing tests asserting `\| display`, `pipeDisplay`, `show bgp rpki` `summary` as `PipeSourceAlias` (`catalog_test.go`), or synthetic `wide`/`summary` aliases (`alias_test.go`) must be updated to match the 2026-12-07 rulings, and any edit to existing assertions requires `ze-test-judge` approval before editing | Read `pipe_catalog_test.go`, `alias_test.go`, `catalog_test.go`, `test/ui/pipe-operators.ci`, `test/web/cli-session-format.wb`, and `ai/rules/testing.md` | Implementing agent hits `writeWeakening` hook or alters tests without judge review | Independent `ze-test-judge` review during implementation before updating renamed/migrated assertions | unvalidated |
-| A-2 | Stage 1 (`plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md`) lands before Stage 2 implementation begins, providing `commandtest.CheckCommandPayloadContract` / `AssertCommandPayloadContract` and `cligrammar` Gates 1-3 | `Depends` header and Stage 1 spec | Stage 2 cannot append `\| transpose` to `commandtest` until Stage 1 is merged | Verified at start of `/ze-implement` by confirming `commandtest.CheckCommandPayloadContract` exists in `internal/component/command/commandtest/` | unvalidated |
+| A-2 | Stage 1 (`spec-cli-catalog-and-pipe-gates`) lands before Stage 2 implementation begins, providing `commandtest.CheckCommandPayloadContract` / `AssertCommandPayloadContract` and `cligrammar` Gates 1-3 | `Depends` header and Stage 1 spec | Stage 2 cannot append `\| transpose` to `commandtest` until Stage 1 is merged | Verified at start of `/ze-implement` by confirming `commandtest.CheckCommandPayloadContract` exists in `internal/component/command/commandtest/` | unvalidated |
 | A-3 | Non-TTY / redirected callers (`Width == 0`, including REST, MCP, gRPC, browser CLI, and non-TTY `.ci` tests) expect unbounded horizontal tables by default unless explicit `\| transpose` or `\| vertical` is requested | Inspected `internal/component/web/cli_terminal.go`, `api/rest`, `api/grpc`, `mcp`, and `test/ui/display-fill-remainder.ci`; surfaced as Choice C-1 for Thomas | If Thomas wants a fixed non-TTY cap (e.g., 120 cols), `RenderOptions` applies it when `Width == 0` and wide `.ci` tests add `\| wide` | Owner decision on Choice C-1 before implementation | unvalidated |
 | A-4 | Setting default depth limits to `2` for a single vertical record and `1` for a multi-row table preserves existing single-record nested output (`TestApplyTableNested`, `TestApplyTableBGPCapabilities`, `show bgp` scalar+peers view) while summarizing nested objects/lists inside table cells and depth >= 2 subtrees | Read `pipe_table_test.go` and `pipe_table.go` (`renderRecord`, `renderList`, `renderMapOfMaps`) | An existing `.ci` test expects an uncollapsed depth-3 nested object without `\| recursive` | Scoped unit tests (`internal/component/command/`) and UI `.ci` suite (`./le test ui`) | unvalidated |
 | A-5 | `golang.org/x/term` is already a direct/indirect dependency in `go.mod` and compiles cleanly on Linux and darwin | Read `internal/component/cli/sshclient/terminal.go` (already imports `golang.org/x/term`) | Would need an alternative TTY ioctl helper or dependency | `./le go vet-platforms darwin` and package unit tests | unvalidated |
@@ -349,7 +349,7 @@ This spec was originally opened as a skeleton for two deferred operators (`| hid
 |----------|--------|
 | What breaks if this is wrong? | Operational CLI pipe parsing, filtering, sorting, text/table rendering, SSH/CLI width adaptation, Tab completion, `show bgp` / `show bgp rpki` `\| summary`, `ze pipe`, and any caller still using `\| display`. No BGP/IGP wire encoding, RIB/FIB forwarding, or config commit path is affected. |
 | How is it reverted? | Single commit revert restores `display`, old `pipeCatalog`, old `pipe_table.go`, and the two `summary` aliases cleanly; `ZE_CLI_WIDTH` and `ExecuteCommandInput.Pipe` usage are additive and non-breaking. |
-| Who else touches this path? | Stage 1 (`spec-cli-catalog-and-pipe-gates.md`, prerequisite) and Stage 3 (`spec-show-bgp-structured-tree.md`, `spec-cli-command-rationalization-families.md`), which build directly on `\| get`, `\| depth`, `\| recursive`, `\| status`, `\| summary`, `\| select`, `\| hide`, `\| where`, `\| sort`, and `commandtest` with `\| transpose`. |
+| Who else touches this path? | Stage 1 (`spec-cli-catalog-and-pipe-gates`, prerequisite) and Stage 3 (`spec-show-bgp-structured-tree.md`, `spec-cli-command-rationalization-families.md`), which build directly on `\| get`, `\| depth`, `\| recursive`, `\| status`, `\| summary`, `\| select`, `\| hide`, `\| where`, `\| sort`, and `commandtest` with `\| transpose`. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -466,7 +466,7 @@ This spec was originally opened as a skeleton for two deferred operators (`| hid
 | 14 | `ai/INDEX.md` / `ai/rules/` | No | Existing pointers (`output-and-pipes.md`, `cli.md`) already cover pipes |
 | 15 | `plan/learned/` / `plan/journal/` | No | No new recurring defect pattern introduced |
 | 16 | Source-anchor citations (`./le spec citation anchors`) | Yes | Ran `./le spec citation anchors spec plan/post-release/features/spec-cli-pipe-column-modifiers.md`; the derived pages touching the modified pipe, renderer, completion, CLI width, SSH width, and plugin server files (`docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-completion.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, `docs/guide/rpki.md`, `docs/plugin-development/commands.md`, `docs/architecture/api/process-protocol.md`) will be checked and updated with `./le doc check all` during implementation |
-| 17 | `plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` | No | Cross-reference to Stage 2 appending `\| transpose` is already recorded in Stage 1's `A-2` |
+| 17 | `spec-cli-catalog-and-pipe-gates` | No | Cross-reference to Stage 2 appending `\| transpose` is already recorded in Stage 1's `A-2` |
 
 ## Discovery
 
@@ -474,7 +474,7 @@ Checked `ai/rules/repo-maintenance.md`, `ai/INDEX.md`, `ai/CODE-TO-DOCS.md`, and
 - **New/changed user-facing surfaces:** Operational pipe language (`select`, `hide`, `get`, `where`, `exclude`, `sort`, `status`, `summary`, `depth`, `recursive`, `transpose`, `vertical`, `wide`), human text/table depth summaries and screen-width auto-fitting, grouped Tab completion, and `ze pipe`.
 - **Generated files requiring regeneration:** `docs/features/pipe-operators.generated.md` via `./le doc yang-contract update` (verified by `./le doc check all`).
 - **Existing tests affected by intentional contract evolution:** `| display` -> `| select` across 27 Go test/fixture files, 9 `.ci` files, 1 `.wb` file, and 2 demo files; `show bgp rpki` `summary` moving from `PipeSourceAlias` to `PipeSourceOverride` in `internal/le/cli/catalog/catalog_test.go`; synthetic `wide`/`summary` alias names in `internal/component/command/alias_test.go`. All test edits that alter existing expectations require independent `ze-test-judge` approval before editing (`ai/rules/testing.md`).
-- **Sibling specs coordinated with:** Depends on Stage 1 (`plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md`, extending its `commandtest` helper with `| transpose`), and unblocks Stage 3 (`plan/post-release/features/spec-show-bgp-structured-tree.md`, `plan/post-release/features/spec-cli-command-rationalization-families.md`).
+- **Sibling specs coordinated with:** Depends on Stage 1 (`spec-cli-catalog-and-pipe-gates`, extending its `commandtest` helper with `| transpose`), and unblocks Stage 3 (`plan/post-release/features/spec-show-bgp-structured-tree.md`, `plan/post-release/features/spec-cli-command-rationalization-families.md`).
 
 ## Design presentation
 

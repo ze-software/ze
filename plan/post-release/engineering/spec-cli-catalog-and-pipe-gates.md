@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | tooling |
 | Priority | P1 |
 | Subsystem | evidence |
@@ -280,9 +280,9 @@ Observed baseline at commit `ab1b1789a4` (639 visible commands; current checkout
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| External plugin ↔ Daemon (`declare-registration`) | Additive optional JSON field `examples` (`[]CommandExampleDecl`) on `CommandDecl`, modeled by `list examples` in `ze-plugin-engine.yang`, validated at Stage 1 | No |
-| Daemon ↔ CLI/API (`show command help` / `ze help command --json`) | Additive optional JSON field `examples` (`[]CommandExample`) on command help and catalog payloads | No |
-| Product registries ↔ `le` tooling (`clicatalog`, `cligrammar`, `clidispatch`, `site`, `doc/yangcontract`) | Directional Go imports (`internal/le` imports `internal/component/plugin/all`, never the reverse) and `data/cli-commands.json` / wiki Markdown artifacts | No |
+| External plugin ↔ Daemon (`declare-registration`) | Additive optional JSON field `examples` (`[]CommandExampleDecl`) on `CommandDecl`, modeled by `list examples` in `ze-plugin-engine.yang`, validated at Stage 1 | Yes |
+| Daemon ↔ CLI/API (`show command help` / `ze help command --json`) | Additive optional JSON field `examples` (`[]CommandExample`) on command help and catalog payloads | Yes |
+| Product registries ↔ `le` tooling (`clicatalog`, `cligrammar`, `clidispatch`, `site`, `doc/yangcontract`) | Directional Go imports (`internal/le` imports `internal/component/plugin/all`, never the reverse) and `data/cli-commands.json` / wiki Markdown artifacts | Yes |
 
 ### Changed-Wire Census
 
@@ -322,11 +322,11 @@ Observed baseline at commit `ab1b1789a4` (639 visible commands; current checkout
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Existing `internal/le/cli/catalog/render_test.go`, `testdata/*.md`, `catalog_test.go`, and `internal/le/doc/yangcontract/command_render_test.go` assert the old over-escaped prose (`\.`, `\-`, `\:`) and per-command `Always:` boilerplate, so refreshing those expected strings requires independent `ze-test-judge` approval before editing those tests | Read `render_test.go`, `catalog_test.go`, `command_render_test.go`, and `ai/rules/testing.md` | Implementing agent hits `writeWeakening` hook or violates test-change rules | `ze-test-judge` review during implementation before modifying golden fixtures or old escaping assertions | unvalidated |
-| A-2 | `| transpose` is not yet registered in `internal/component/command/pipe_catalog.go` and arrives in Stage 2 (`plan/post-release/features/spec-cli-pipe-column-modifiers.md`), so Gate 4 checks `\| text`, `\| table`, `\| json`, and `\| yaml` in Stage 1 | Read `internal/component/command/pipe_catalog.go` (`pipeCatalog` holds 17 operators, no `transpose`) and `spec-cli-pipe-column-modifiers.md` | Calling `ApplyPipes` with `\| transpose` in Stage 1 would fail every command with unknown pipe operator | Unit test `TestCheckCommandPayloadContractValidatesShippedRenderers` and cross-reference in `spec-cli-pipe-column-modifiers.md` | unvalidated |
-| A-3 | Every visible `show`/`monitor` command that reaches the pipe layer is discoverable from the union of `yang.BuildCommandTree` (`WireMethod != ""`) and `pluginregistry.AllWithoutYANG()` (`!Hidden`), matching `clicatalog.Collect()` | Read `internal/le/cli/catalog/catalog.go` and `internal/le/cli/grammar/cligrammar.go` | A local-only display command registered outside YANG and plugins could escape Gate 1 | Cross-check Gate 1 population count against `clicatalog.Collect()` `show`/`monitor` count in unit test | unvalidated |
-| A-4 | Class A computation display commands (such as `show route lookup <ip>`, `show tcp-check <host> <port>`, `show bgp family <afi> <safi>`, `show config artifact diff`) are distinguished structurally from path-baked filter commands by carrying a mandatory non-flag subject leaf outside the filter/selector/paging set, matching `R10`'s structural rule | Read `internal/component/command/grammar/checker.go` `checkDisplaySelector` | A legitimate computation command with a leaf named `address` or `name` could be falsely flagged by `P2` | Seed-and-audit pass over the live checkout during implementation; any genuine Class A subject leaf is verified structurally against `R10` | unvalidated |
-| A-5 | `internal/le/cli/grammar` can import `internal/component/plugin/registry` (already linked via `_ "github.com/ze-software/ze/internal/component/plugin/all"`) without violating `./le arch tier check` or introducing an import cycle | Read `internal/le/cli/grammar/cligrammar.go` (already blank-imports `plugin/all`) and `internal/le/cli/catalog/catalog.go` (imports `plugin/registry`) | Import cycle or tier gate failure | Run `./le arch tier check` and `./le test unit pkg path ./internal/le/cli/grammar/` | unvalidated |
+| A-1 | Existing `internal/le/cli/catalog/render_test.go`, `testdata/*.md`, `catalog_test.go`, and `internal/le/doc/yangcontract/command_render_test.go` assert the old over-escaped prose (`\.`, `\-`, `\:`) and per-command `Always:` boilerplate, so refreshing those expected strings requires independent `ze-test-judge` approval before editing those tests | Read `render_test.go`, `catalog_test.go`, `command_render_test.go`, and `ai/rules/testing.md` | Implementing agent hits `writeWeakening` hook or violates test-change rules | `ze-test-judge` approved all 3 golden fixtures (`testdata/empty.md`, `multi.md`, `literal-verbs.md`) and 10 test functions recorded via `Test-judge:` and `Weakening-approved:` trailers in commit `27a5515300`; `command_render_test.go` stayed green untouched | confirmed |
+| A-2 | `| transpose` is not yet registered in `internal/component/command/pipe_catalog.go` and arrives in Stage 2 (`plan/post-release/features/spec-cli-pipe-column-modifiers.md`), so Gate 4 checks `\| text`, `\| table`, `\| json`, and `\| yaml` in Stage 1 | Read `internal/component/command/pipe_catalog.go` (`pipeCatalog` holds 17 operators, no `transpose`) and `spec-cli-pipe-column-modifiers.md` | Calling `ApplyPipes` with `\| transpose` in Stage 1 would fail every command with unknown pipe operator | `TestCheckCommandPayloadContractValidatesShippedRenderers` (`internal/component/command/commandtest/payload_contract_test.go`) confirms `shippedRenderers` (`text`, `table`, `json`, `yaml`) are registered and `transpose` is absent | confirmed |
+| A-3 | Every visible `show`/`monitor` command that reaches the pipe layer is discoverable from the union of `yang.BuildCommandTree` (`WireMethod != ""`) and `pluginregistry.AllWithoutYANG()` (`!Hidden`), matching `clicatalog.Collect()` | Read `internal/le/cli/catalog/catalog.go` and `internal/le/cli/grammar/cligrammar.go` | A local-only display command registered outside YANG and plugins could escape Gate 1 | `collectVisibleCommands` (`internal/le/cli/grammar/displaydebt.go`) joins YANG tree, `pluginregistry.AllWithoutYANG()`, and non-`le` `command.ListLocal()`, gated by `command.PipeLayerReached`, verified by `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` | confirmed |
+| A-4 | Class A computation display commands (such as `show route lookup <ip>`, `show tcp-check <host> <port>`, `show bgp family <afi> <safi>`, `show config artifact diff`) are distinguished structurally from path-baked filter commands by carrying a mandatory non-flag subject leaf outside the filter/selector/paging set, matching `R10`'s structural rule | Read `internal/component/command/grammar/checker.go` `checkDisplaySelector` | A legitimate computation command with a leaf named `address` or `name` could be falsely flagged by `P2` | `isComputationDisplayNode` (`internal/component/command/grammar/display_gates.go`) matches `R10` and passed live checkout audit in `TestCheckDisplayPathPurity` and `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` | confirmed |
+| A-5 | `internal/le/cli/grammar` can import `internal/component/plugin/registry` (already linked via `_ "github.com/ze-software/ze/internal/component/plugin/all"`) without violating `./le arch tier check` or introducing an import cycle | Read `internal/le/cli/grammar/cligrammar.go` (already blank-imports `plugin/all`) and `internal/le/cli/catalog/catalog.go` (imports `plugin/registry`) | Import cycle or tier gate failure | `internal/le/cli/grammar/displaydebt.go` imports `plugin/registry` and `plugin/server` cleanly (`cligrammar_exabgp.go` preserves `ze_exabgp` gate); verified by `./le test unit pkg path ./internal/le/cli/grammar/` and commit `30ee596c5c` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -375,24 +375,24 @@ Observed baseline at commit `ab1b1789a4` (639 visible commands; current checkout
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestValidateCommandExamplesBoundsAndPrefix` (`internal/component/command/example_test.go`) | Validates max count (16), 512-byte command/summary limits, control-char ban, non-empty, duplicate refusal, `"ze "` prefix refusal, and command-path prefix match | |
-| `TestRegisterAndLookupExamplesExactPathNoInheritance` (`internal/component/command/example_test.go`) | Proves `RegisterExamples` panics on conflict/invalid, `ExamplesForCommand` never inherits from parent paths, and `RegisterPluginExamples`/`UnregisterPluginExamples` roll back and restore cleanly | |
-| `TestDeclaredForCommandJoinsExamplesAcrossChannels` (`internal/component/command/declared_test.go`) | Proves `ReadDeclarations().ForCommand` merges in-tree and compiled-in plugin examples with exact-path precedence | |
-| `TestPluginEngineSchemaModelsCommandExamples` (`internal/core/ipc/yang/command_examples_schema_test.go`) | Proves `ze-plugin-engine.yang` `list examples` matches `rpc.CommandExampleDecl` JSON tags, `ordered-by user`, `max-elements 16`, and length bounds | |
-| `TestStage1ValidateExampleDecls` (`internal/component/plugin/server/startup_test.go`) | Proves Stage 1 accepts valid plugin examples, refuses invalid ones without panicking, and wires `examples` into `BuildCommandHelp` (`show command help`) | |
-| `TestHelpCommandIncludesDeclaredExamples` (`internal/plugins/help/help_command_test.go`) | Proves `ze help command --json` and `--verbose` emit declared examples | |
-| `TestCommandHelpPageIncludesDeclaredExamples` (`cmd/ze/command_help_page_test.go`) | Proves `ze <cmd> --help` populates `helpfmt.Page.Examples` from `DeclaredForCommand` and omits it when empty | |
-| `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples` (`internal/le/cli/catalog/render_test.go`) | Proves top-level `## Pipe operators` table, `Usage`, `Column orders`, compact per-command pipe summary, and `**Examples:**` rendering | |
-| `TestRenderTargetedProseEscaping` (`internal/le/cli/catalog/render_test.go`) | Proves ordinary prose punctuation stays unescaped while Markdown syntax characters and table `|` stay escaped | |
-| `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) | Proves `examples.command` and `examples.summary` render on CLI Reference, detail page, Markdown mirrors, and `llms.txt` | |
-| `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` (`internal/le/doc/yangcontract/command_surfaces_test.go`) | Proves `doc/yangcontract` verifies top-level pipe table, `Usage`, `Column orders`, compact pipes, targeted escaping, and `Examples` | |
-| `TestDispatchCheckValidatesDeclaredCommandExamples` (`internal/le/cli/dispatch/cidispatch_test.go`) | Proves `./le cli dispatch check` passes valid daemon/local examples with valid pipes and fails dead command paths and invalid pipe chains | |
-| `TestCheckDisplayMetadata` (`internal/component/command/grammar/display_gates_test.go`) | Proves `M1` (missing `answer-shape`), `M2` (`tab`/`map` missing `column-orders`), and `doc`/`blob` exemption | |
-| `TestCheckDisplayPathPurity` (`internal/component/command/grammar/display_gates_test.go`) | Proves `P1` (view words at token >= 2, allowing root subject `show errors`) and `P2` (filter/paging leaves, allowing Class A computation subjects) | |
-| `TestCheckPipeNamingAndAliasFields` (`internal/component/command/grammar/display_gates_test.go`) | Proves `N1` (ad-hoc single-key `ArgText` pipes and retired synonyms vs `\| limit <key>` and allowed view pipes) and `N2` (alias kebab-case and `column-orders` parity) | |
-| `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`internal/le/cli/grammar/cligrammar_test.go`) | Proves real checkout passes with non-zero populations for Gates 1-3, debt ledgers print, unlisted violations fail, and fixed debt prints `FIXED, delete this entry` | |
-| `TestCheckCommandPayloadContractValidatesAllRules` (`internal/component/command/commandtest/payload_contract_test.go`) | Proves Gate 4 passes compliant `tab`/`map`/`doc` payloads and rejects bare arrays, identity-keyed maps, non-kebab keys, missing `column-orders`/`address-fields`, invalid alias fields, and broken rendering | |
-| `TestAssertCommandPayloadContractOnRealCommandPayloads` (`internal/component/command/commandtest/payload_contract_test.go`) | Proves Gate 4 end-to-end over real structured command payloads and `ApplyPipes` | |
+| `TestValidateCommandExamplesBoundsAndPrefix` (`internal/component/command/example_test.go`) | Validates max count (16), 512-byte command/summary limits, control-char ban, non-empty, duplicate refusal, `"ze "` prefix refusal, and command-path prefix match | pass |
+| `TestRegisterAndLookupExamplesExactPathNoInheritance` (`internal/component/command/example_test.go`) | Proves `RegisterExamples` panics on conflict/invalid, `ExamplesForCommand` never inherits from parent paths, and `RegisterPluginExamples`/`UnregisterPluginExamples` roll back and restore cleanly | pass |
+| `TestDeclaredForCommandJoinsExamplesAcrossChannels` (`internal/component/command/declared_test.go`) | Proves `ReadDeclarations().ForCommand` merges in-tree and compiled-in plugin examples with exact-path precedence | pass |
+| `TestPluginEngineSchemaModelsCommandExamples` (`internal/core/ipc/yang/command_examples_schema_test.go`) | Proves `ze-plugin-engine.yang` `list examples` matches `rpc.CommandExampleDecl` JSON tags, `ordered-by user`, `max-elements 16`, and length bounds | pass |
+| `TestStage1ValidateExampleDecls` (`internal/component/plugin/server/example_stage1_test.go`) | Proves Stage 1 accepts valid plugin examples, refuses invalid ones without panicking, and wires `examples` into `BuildCommandHelp` (`show command help`) | pass |
+| `TestHelpCommandIncludesDeclaredExamples` (`internal/plugins/help/help_command_examples_test.go`) | Proves `ze help command --json` and `--verbose` emit declared examples | pass |
+| `TestCommandHelpPageIncludesDeclaredExamples` (`cmd/ze/command_help_page_examples_test.go`) | Proves `ze <cmd> --help` populates `helpfmt.Page.Examples` from `DeclaredForCommand` and omits it when empty | pass |
+| `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples` (`internal/le/cli/catalog/render_improved_test.go`) | Proves top-level `## Pipe operators` table, `Usage`, `Column orders`, compact per-command pipe summary, and `**Examples:**` rendering | pass |
+| `TestRenderTargetedProseEscaping` (`internal/le/cli/catalog/render_improved_test.go`) | Proves ordinary prose punctuation stays unescaped while Markdown syntax characters and table `|` stay escaped | pass |
+| `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) | Proves `examples.command` and `examples.summary` render on CLI Reference, detail page, Markdown mirrors, and `llms.txt` | pass |
+| `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` (`internal/le/doc/yangcontract/command_surfaces_upgraded_test.go`) | Proves `doc/yangcontract` verifies top-level pipe table, `Usage`, `Column orders`, compact pipes, targeted escaping, and `Examples` | pass |
+| `TestDispatchCheckValidatesDeclaredCommandExamples` (`internal/le/cli/dispatch/example_dispatch_test.go`) | Proves `./le cli dispatch check` passes valid daemon/local examples with valid pipes and fails dead command paths and invalid pipe chains | pass |
+| `TestCheckDisplayMetadata` (`internal/component/command/grammar/display_gates_test.go`) | Proves `M1` (missing `answer-shape`), `M2` (`tab`/`map` missing `column-orders`), and `doc`/`blob` exemption | pass |
+| `TestCheckDisplayPathPurity` (`internal/component/command/grammar/display_gates_test.go`) | Proves `P1` (view words at token >= 2, allowing root subject `show errors`) and `P2` (filter/paging leaves, allowing Class A computation subjects) | pass |
+| `TestCheckPipeNamingAndAliasFields` (`internal/component/command/grammar/display_gates_test.go`) | Proves `N1` (ad-hoc single-key `ArgText` pipes and retired synonyms vs `\| limit <key>` and allowed view pipes) and `N2` (alias kebab-case and `column-orders` parity) | pass |
+| `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`internal/le/cli/grammar/display_gates_wiring_test.go`) | Proves real checkout passes with non-zero populations for Gates 1-3, debt ledgers print, unlisted violations fail, and fixed debt prints `FIXED, delete this entry` | pass |
+| `TestCheckCommandPayloadContractValidatesAllRules` (`internal/component/command/commandtest/payload_contract_test.go`) | Proves Gate 4 passes compliant `tab`/`map`/`doc` payloads and rejects bare arrays, identity-keyed maps, non-kebab keys, missing `column-orders`/`address-fields`, invalid alias fields, and broken rendering | pass |
+| `TestAssertCommandPayloadContractOnRealCommandPayloads` (`internal/component/command/commandtest/payload_contract_test.go`) | Proves Gate 4 end-to-end over real structured command payloads and `ApplyPipes` | pass |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -406,7 +406,7 @@ Observed baseline at commit `ab1b1789a4` (639 visible commands; current checkout
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `test-command-help-examples` | `test/ui/command-help-examples.ci` | Runs `ze show command help name "system command help" \| json` against a running daemon and `ze help command --json` offline, asserting declared canonical `examples` appear with exact `command` and `summary` fields | |
+| `test-command-help-examples` | `test/ui/command-help-examples.ci` | Runs `ze show command help name "system command help" \| json` against a running daemon and `ze help command --json` offline, asserting declared canonical `examples` appear with exact `command` and `summary` fields | pass |
 
 ## Subsystems changed
 
@@ -651,17 +651,186 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/engineering/spec-cli-catalog-and-pipe-gates.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
-## Review Gate
+---
 
-<!-- BLOCKING (ai/rules/planning.md). Populated during /ze-close by an independent review. -->
+## Implementation Summary
+
+### What Was Implemented
+- **Gate 4 runtime payload-vs-declaration helper (`5c46a64e32`, aligned in `b2b604df4c`):** Added `CheckCommandPayloadContract`, `AssertCommandPayloadContract`, and `PayloadContractOptions` in `internal/component/command/commandtest/payload_contract.go` verifying declared `answer-shape`, named list envelopes (rejecting bare JSON arrays and identity-keyed row maps), recursive lowercase kebab-case keys, declared `column-orders`, `address-fields`, pipe-alias projections, and shipped renderers (`| text`, `| table`, `| json`, `| yaml`) through `command.ProcessPipesDefaultFormatResult`.
+- **Canonical command examples across core, Stage 1 IPC, and help surfaces (`b2b604df4c`):** Added `CommandExample`, `PluginExamples`, `exampleRegistry`, `ValidateCommandExamples`, `RegisterExamples`, `ExamplesForCommand`, `PluginExamplesFromDecls`, `RegisterPluginExamples`, and `UnregisterPluginExamples` (`internal/component/command/example.go`), joined offline in `Declarations.ForCommand` and `Declarations.AllExamples` (`internal/component/command/declared.go`); added additive `CommandExampleDecl` and `CommandDecl.Examples` (`pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/sdk_types.go`), `list examples` in `internal/core/ipc/yang/ze-plugin-engine.yang`, Stage 1 check `command-examples` + rollback/teardown in `internal/component/plugin/server/{stage1_checks.go,startup.go,restart.go}`, `BuildCommandHelp` `examples` key + examples on `system command help` (`system.go`), `ze help command` JSON/verbose output + examples on `help command` (`internal/plugins/help/{help_command.go,register.go}`), `ze <cmd> --help` (`cmd/ze/command_help_page.go`), and end-to-end UI functional test `test/ui/command-help-examples.ci`.
+- **Upgraded catalog renderer, website CLI Reference, `doc/yangcontract`, and example dispatch (`27a5515300`):** Upgraded `internal/le/cli/catalog/render.go` with top-level `## Pipe operators` table derived from `command.PipeOperatorCatalog()`, `Usage:`, `Column orders:`, compact per-command `**Pipes:**` summaries preserving all four availability qualifiers, `**Examples:**`, and targeted `markdownLiteralProse`; wired `examples` into `internal/le/site/{catalog.go,commands.go,equivalentdetail.go,derived.go,catalogfields_test.go}`; synced `internal/le/doc/yangcontract/{command_surfaces.go,command_failures.go,command_render.go,command_examples.go}`; added `CheckDeclaredExamples` with zero-count floor to `internal/le/cli/dispatch/{cidispatch.go,report.go,resolver.go}`.
+- **Gates 1-3 (`M1`/`M2`, `P1`/`P2`, `N1`/`N2`) and debt ledgers (`30ee596c5c`):** Added pure static rules `CheckDisplayMetadata`, `CheckDisplayPathPurity`, `CheckPipeNaming`, and `CheckPipeAliasFields` in `internal/component/command/grammar/display_gates.go`, wired into `internal/le/cli/grammar/{cligrammar.go,displaydebt.go,report.go,actions.go,cligrammar_exabgp.go}` with population floors and Feeder 7-style keyed debt ledgers (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`).
+
+### Bugs Found/Fixed
+- Aligned `commandtest.checkPipeRenderers` (`internal/component/command/commandtest/payload_contract.go`) in `b2b604df4c` to route through `command.ProcessPipesDefaultFormatResult` so Gate 4 exercises the central pipe partitioner rather than calling `ParsePipe` + `ApplyPipes` directly.
+- Repaired missing discovery rows in `ai/INDEX.md` during closure step 4 (updated `./le cli catalog` and `./le cli dispatch` descriptions and added keyword rows for `RegisterExamples`/`CommandExampleDecl` and `AssertCommandPayloadContract`/`CheckCommandPayloadContract`).
+
+### Documentation Updates
+- `docs/contributing/testing.md` (`5c46a64e32`): added `#### Command payload contract checks` with `<!-- source: internal/component/command/commandtest/payload_contract.go -- AssertCommandPayloadContract, CheckCommandPayloadContract -->`.
+- `ai/patterns/cli-command.md` (`5c46a64e32`): updated online and local-data checklists with `command.RegisterExamples` and `commandtest.AssertCommandPayloadContract` and `<!-- source: internal/component/command/commandtest/payload_contract.go -- AssertCommandPayloadContract, CheckCommandPayloadContract -->`.
+- `docs/architecture/api/commands.md` (`b2b604df4c`): documented `RegisterExamples` / `exampleRegistry` / `examples` in `system command help` and help surface table with source anchors (`internal/component/command/example.go`, `internal/component/command/declared.go`, `internal/component/plugin/server/system.go`).
+- `docs/architecture/api/process-protocol.md` (`b2b604df4c`): documented Stage 1 `Command Example Declaration (Stage 1)` bounds and validation with source anchors (`pkg/plugin/rpc/types.go`, `internal/component/plugin/server/startup.go`, `stage1_checks.go`).
+- `docs/plugin-development/commands.md` (`b2b604df4c`): documented `CommandDecl.Examples` and `Declaring Canonical Command Examples` with source anchors (`pkg/plugin/rpc/types.go`, `internal/component/command/example.go`).
+- `docs/architecture/cli/root-namespace-grammar.md` (`30ee596c5c`): added `## Display metadata, path purity, and pipe gates (M1/M2, P1/P2, N1/N2)` with source anchors (`internal/component/command/grammar/display_gates.go`, `internal/le/cli/grammar/displaydebt.go`).
+- `ai/INDEX.md` (`30ee596c5c` + closure Commit A): updated `./le cli grammar`, `./le cli catalog`, and `./le cli dispatch` task rows and added keyword table rows for Gates 1-3, `RegisterExamples`, and `AssertCommandPayloadContract`.
+- `website/changes/fragments/cli-catalog-and-pipe-gates.md` (closure Commit A): operator-facing news fragment verified clean by `./le doc ste check`.
+- `./le doc check all`: `Documentation tests PASSED` (exit 0; 0 drift, 582 YANG commands validated, 3184 digest anchors resolved).
+
+### Deviations from Plan
+- Several new unit test files were created as focused sibling files rather than appending into large existing test files (e.g., `example_stage1_test.go`, `help_command_examples_test.go`, `command_help_page_examples_test.go`, `render_improved_test.go`, `command_surfaces_upgraded_test.go`, `example_dispatch_test.go`, `display_gates_wiring_test.go`). Every test function name matches the TDD Test Plan verbatim.
+- `cligrammar.Result.Text()` was switched to pointer receiver `(*Result).Text()` (`internal/le/cli/grammar/report.go`) so adding the Gate 1-3 fields satisfies `gocritic` `hugeParam` (>288B).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4 updated `ai/INDEX.md` only for `./le cli grammar` and Gates 1-3, omitting the Discovery table's updates for `./le cli catalog`, `./le cli dispatch`, `command.RegisterExamples`, and `commandtest.AssertCommandPayloadContract` | Spec Discovery table required all four entries in `ai/INDEX.md` | Closure step 4 / `/ze-review` step 4 `git grep ai/INDEX.md` | Repaired `ai/INDEX.md` in closure Commit A and verified with `./le doc ste check` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Top-level `## Pipe operators` Reference table + compact per-command pipes + `Usage` + `Column orders` | Done | `internal/le/cli/catalog/render.go` (`renderPipeOperatorReference`, `renderDetail`, `renderPipes`, `writeColumnOrders`) | Derives table from `command.PipeOperatorCatalog()`; preserves `**Pipes:** not available` |
+| Targeted Markdown escaping in `markdownLiteralProse` | Done | `internal/le/cli/catalog/render.go` (`markdownLiteralProse`, `isMarkdownSyntaxByte`, `leadingBlockMarkerIndex`) | Keeps ordinary punctuation unescaped; escapes syntax bytes, table `|`, and CommonMark leading block triggers |
+| Synced `doc/yangcontract` catalog surface validation | Done | `internal/le/doc/yangcontract/command_surfaces.go`, `command_examples.go`, `command_failures.go`, `command_render.go` | Validates top-level table, `Usage`, `Column orders`, compact pipes, targeted escaping, and `Examples` |
+| Exact-path `CommandExample` registry + Stage 1 IPC + help & website surfaces | Done | `internal/component/command/{example.go,declared.go}`, `pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/sdk_types.go`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/plugin/server/{stage1_checks.go,startup.go,restart.go,system.go}`, `internal/plugins/help/{help_command.go,register.go}`, `cmd/ze/command_help_page.go`, `internal/le/site/{catalog.go,commands.go,equivalentdetail.go,derived.go}` | Exact-path, non-inheriting, bounded (16 entries, 512B/field), full rollback, HTML/Markdown escaped; seeded on `system command help` and `help command` |
+| `./le cli dispatch check` canonical example validation | Done | `internal/le/cli/dispatch/{cidispatch.go,report.go,resolver.go}` (`CheckDeclaredExamples`, `checkDeclaredExample`, `validateExamplePipeChain`) | Enforces non-zero `ExamplesChecked` floor, checks command resolution and pipe chains |
+| Gate 1 (`M1`/`M2`) display metadata + debt ledger | Done | `internal/component/command/grammar/display_gates.go` (`CheckDisplayMetadata`), `internal/le/cli/grammar/displaydebt.go` (`displayMetadataDebt`, `checkDisplayPipeGates`) | Floored population, keyed debt ledger, `FIXED, delete this entry` reporting |
+| Gate 2 (`P1`/`P2`) display path purity + debt ledger | Done | `internal/component/command/grammar/display_gates.go` (`CheckDisplayPathPurity`, `isComputationDisplayNode`), `internal/le/cli/grammar/displaydebt.go` (`displayPathDebt`) | Preserves zero-debt `R10`; exempts index-1 root subjects and Class A computation nodes |
+| Gate 3 (`N1`/`N2`) pipe naming & alias parity + debt ledger | Done | `internal/component/command/grammar/display_gates.go` (`CheckPipeNaming`, `CheckPipeAliasFields`), `internal/le/cli/grammar/displaydebt.go` (`pipeNamingDebt`) | Choice C-1(a) implemented; generic operators derived from `command.PipeOperatorCatalog()` |
+| Gate 4 runtime payload-vs-declaration contract helper | Done | `internal/component/command/commandtest/payload_contract.go` (`CheckCommandPayloadContract`, `AssertCommandPayloadContract`) | Checks shape, named list envelope, recursive kebab-case, columns, address-fields, aliases, and `| text`/`| table`/`| json`/`| yaml` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples` (`internal/le/cli/catalog/render_improved_test.go`), `TestRenderGoldenCatalogs` (`render_test.go`) | Top-level `## Pipe operators`, `Usage:`, `Column orders:`, compact `**Pipes:**`, `**Examples:**`, unpiped `**Pipes:** not available` |
+| AC-2 | Done | `TestRenderTargetedProseEscaping` (`internal/le/cli/catalog/render_improved_test.go`), `TestRenderLiteralVerbLabelsAndHeadingAnchors` (`render_test.go`) | Ordinary punctuation unescaped; inline syntax, table `|`, and leading block markers escaped |
+| AC-3 | Done | `TestValidateCommandExamplesBoundsAndPrefix`, `TestRegisterAndLookupExamplesExactPathNoInheritance`, `TestDeclaredForCommandJoinsExamplesAcrossChannels`, `TestPluginEngineSchemaModelsCommandExamples`, `TestStage1ValidateExampleDecls`, `TestHelpCommandIncludesDeclaredExamples`, `TestCommandHelpPageIncludesDeclaredExamples`, `TestEveryPublishedCatalogFieldReachesAReader`, `test/ui/command-help-examples.ci` | Built-in + Stage 1 plugin parity across all 5 operator/published surfaces; `omitempty` when absent |
+| AC-4 | Done | `TestDispatchCheckValidatesDeclaredCommandExamples` (`internal/le/cli/dispatch/example_dispatch_test.go`) | Live checkout `ExamplesChecked > 0`; rejects dead path, unknown pipe, unknown `| limit <key>`, zero floor |
+| AC-5 | Done | `TestCheckDisplayMetadata` (`internal/component/command/grammar/display_gates_test.go`), `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`internal/le/cli/grammar/display_gates_wiring_test.go`) | `M1`/`M2` pure rules + live checkout `DisplayMetadataChecked > 0` + `displayMetadataDebt` + `FIXED` check |
+| AC-6 | Done | `TestCheckDisplayPathPurity` (`display_gates_test.go`), `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`display_gates_wiring_test.go`) | Zero-debt `R10` preserved; `P1`/`P2` pure rules + `displayPathDebt` + index-1 and Class A exemptions |
+| AC-7 | Done | `TestCheckPipeNamingAndAliasFields` (`display_gates_test.go`), `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`display_gates_wiring_test.go`) | `N1`/`N2` pure rules (Choice C-1(a)) + `pipeNamingDebt` + generic catalog derivation |
+| AC-8 | Done | `TestCheckCommandPayloadContractValidatesAllRules`, `TestAssertCommandPayloadContractOnRealCommandPayloads`, `TestCheckCommandPayloadContractValidatesShippedRenderers` (`internal/component/command/commandtest/payload_contract_test.go`) | Positive/negative checks over all rules + shipped renderers (`text`, `table`, `json`, `yaml`) |
+| AC-9 | Done | `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` (`internal/le/doc/yangcontract/command_surfaces_upgraded_test.go`), `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`), `./le doc check all` | `Documentation tests PASSED` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestValidateCommandExamplesBoundsAndPrefix` | Done | `internal/component/command/example_test.go:49` | Exact name |
+| `TestRegisterAndLookupExamplesExactPathNoInheritance` | Done | `internal/component/command/example_test.go:20` | Exact name |
+| `TestDeclaredForCommandJoinsExamplesAcrossChannels` | Done | `internal/component/command/declared_test.go:409` | Exact name |
+| `TestPluginEngineSchemaModelsCommandExamples` | Done | `internal/core/ipc/yang/command_examples_schema_test.go:24` | Exact name |
+| `TestStage1ValidateExampleDecls` | Done | `internal/component/plugin/server/example_stage1_test.go:39` | Exact name (dedicated sibling file) |
+| `TestHelpCommandIncludesDeclaredExamples` | Done | `internal/plugins/help/help_command_examples_test.go:34` | Exact name (dedicated sibling file) |
+| `TestCommandHelpPageIncludesDeclaredExamples` | Done | `cmd/ze/command_help_page_examples_test.go:24` | Exact name (dedicated sibling file) |
+| `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples` | Done | `internal/le/cli/catalog/render_improved_test.go:20` | Exact name (dedicated sibling file) |
+| `TestRenderTargetedProseEscaping` | Done | `internal/le/cli/catalog/render_improved_test.go:91` | Exact name (dedicated sibling file) |
+| `TestEveryPublishedCatalogFieldReachesAReader` | Done | `internal/le/site/catalogfields_test.go:307` | Exact name |
+| `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` | Done | `internal/le/doc/yangcontract/command_surfaces_upgraded_test.go:26` | Exact name (dedicated sibling file) |
+| `TestDispatchCheckValidatesDeclaredCommandExamples` | Done | `internal/le/cli/dispatch/example_dispatch_test.go:34` | Exact name (dedicated sibling file) |
+| `TestCheckDisplayMetadata` | Done | `internal/component/command/grammar/display_gates_test.go:28` | Exact name |
+| `TestCheckDisplayPathPurity` | Done | `internal/component/command/grammar/display_gates_test.go:126` | Exact name |
+| `TestCheckPipeNamingAndAliasFields` | Done | `internal/component/command/grammar/display_gates_test.go:262` | Exact name |
+| `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` | Done | `internal/le/cli/grammar/display_gates_wiring_test.go:24` | Exact name (dedicated sibling file) |
+| `TestCheckCommandPayloadContractValidatesAllRules` | Done | `internal/component/command/commandtest/payload_contract_test.go:174` | Exact name |
+| `TestAssertCommandPayloadContractOnRealCommandPayloads` | Done | `internal/component/command/commandtest/payload_contract_test.go:99` | Exact name |
+| `test-command-help-examples` | Done | `test/ui/command-help-examples.ci` | End-to-end daemon + offline functional test |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 67 files across `5c46a64e32`, `b2b604df4c`, `27a5515300`, `30ee596c5c` | Done | Every file sits under one of the 14 declared `## Subsystems changed` directories or is a planned doc/test (`test/ui/command-help-examples.ci`, 6 doc pages, `ai/INDEX.md`) |
+
+### Audit Summary
+- **Total items:** 37 (9 task requirements, 9 ACs, 19 tests)
+- **Done:** 37
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (test file locations noted under Deviations; all test names exact)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Upgrade `./le cli catalog` Markdown renderer (`## Pipe operators` table, `Usage`, `Column orders`, compact pipes, targeted escaping) and sync `doc/yangcontract` | Unit tests + doc gate | `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples`, `TestRenderTargetedProseEscaping` (`internal/le/cli/catalog/render_improved_test.go`), `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` (`internal/le/doc/yangcontract/command_surfaces_upgraded_test.go`), `./le doc check all` (`Documentation tests PASSED`) |
+| Add canonical command-example declaration channel across built-ins, Stage 1 plugins, `show command help`, `ze help command`, `ze <cmd> --help`, wiki catalog, website CLI Reference, and `./le cli dispatch check` | Functional `.ci` + unit tests | `test/ui/command-help-examples.ci` (drives real daemon `show command help name system command help | json` and offline `ze help command --json`), `TestStage1ValidateExampleDecls` (`internal/component/plugin/server/example_stage1_test.go`), `TestCommandHelpPageIncludesDeclaredExamples` (`cmd/ze/command_help_page_examples_test.go`), `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`), `TestDispatchCheckValidatesDeclaredCommandExamples` (`internal/le/cli/dispatch/example_dispatch_test.go`) |
+| Enforce Gates 1-3 (`M1`/`M2`, `P1`/`P2`, `N1`/`N2`) with Feeder 7-style keyed debt ledgers in `./le cli grammar` | Unit + live checkout gate | `TestCheckDisplayMetadata`, `TestCheckDisplayPathPurity`, `TestCheckPipeNamingAndAliasFields` (`internal/component/command/grammar/display_gates_test.go`), `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` (`internal/le/cli/grammar/display_gates_wiring_test.go`) |
+| Provide Gate 4 runtime payload-vs-declaration test helper (`commandtest.AssertCommandPayloadContract` / `CheckCommandPayloadContract`) | Unit tests over real payloads | `TestCheckCommandPayloadContractValidatesAllRules`, `TestAssertCommandPayloadContractOnRealCommandPayloads`, `TestCheckCommandPayloadContractValidatesShippedRenderers` (`internal/component/command/commandtest/payload_contract_test.go`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none (all Stage 1 deliverables landed across `5c46a64e32`, `b2b604df4c`, `27a5515300`, and `30ee596c5c`) | Out-of-scope follow-ups (`| transpose` addition to Gate 4, Stage 3/4 debt burn-down and family examples, sibling `../wiki` and `../gh-pages` publication) were explicitly scoped to downstream specs | `plan/post-release/features/spec-cli-pipe-column-modifiers.md`, `plan/post-release/features/spec-show-bgp-structured-tree.md`, `plan/post-release/features/spec-cli-command-rationalization-families.md`, `plan/post-release/engineering/spec-publish-the-regenerated-command-catalog.md` |
+
+## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | |
-| `./le spec review check` | |
-| Rounds | |
-| Reviewer lenses used | |
+| Artifact | `tmp/review/cli-catalog-and-pipe-gates-26e5fe50-ed3b-479b-b688-37baa1bcf4da.md` |
+| `./le spec review check` | `review_gate: OK (57 code files, clean, hashes match tmp/review/cli-catalog-and-pipe-gates-26e5fe50-ed3b-479b-b688-37baa1bcf4da.md)` |
+| Rounds | 1 (CLEAN: 0 BLOCKER, 0 ISSUE, 1 doc-discovery NOTE repaired in `ai/INDEX.md`) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-docs(123 committed rows)+style(7 questions + `./le go style check`)+spec-completeness(`/ze-review-spec`) |
 
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
+| 1 | NOTE (doc discovery) | `ai/INDEX.md` omitted updated descriptions for `./le cli catalog`/`./le cli dispatch` and keyword rows for `RegisterExamples` and `AssertCommandPayloadContract` | `ai/INDEX.md:351-352,605-606` | Updated `ai/INDEX.md` in closure Commit A; verified with `./le doc ste check` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/command/example.go` & `example_test.go` | Yes | `ls -la`: 10193B, 13761B |
+| `internal/component/command/commandtest/payload_contract.go` & `payload_contract_test.go` | Yes | `ls -la`: 15966B, 18632B |
+| `internal/component/command/grammar/display_gates.go` & `display_gates_test.go` | Yes | `ls -la`: 14950B, 12681B |
+| `internal/le/cli/grammar/displaydebt.go`, `display_gates_wiring_test.go`, `cligrammar_exabgp.go` | Yes | `ls -la`: 59324B, 5482B, 413B |
+| `internal/le/cli/catalog/render_improved_test.go` | Yes | `ls -la`: 7923B |
+| `internal/le/cli/dispatch/example_dispatch_test.go` | Yes | `ls -la`: 4847B |
+| `internal/le/doc/yangcontract/command_examples.go` & `command_surfaces_upgraded_test.go` | Yes | `ls -la`: 20837B, 10333B |
+| `internal/core/ipc/yang/command_examples_schema_test.go` | Yes | `ls -la`: 3684B |
+| `internal/component/plugin/server/example_stage1_test.go` | Yes | `ls -la`: 12835B |
+| `internal/plugins/help/help_command_examples_test.go` | Yes | `ls -la`: 6674B |
+| `cmd/ze/command_help_page_examples_test.go` | Yes | `ls -la`: 2903B |
+| `test/ui/command-help-examples.ci` | Yes | `ls -la`: 2237B |
+| `website/changes/fragments/cli-catalog-and-pipe-gates.md` | Yes | Created in Commit A; `./le doc ste check` OK |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Top-level `## Pipe operators`, `Usage`, `Column orders`, compact `**Pipes:**`, `**Examples:**` | Read `internal/le/cli/catalog/render.go` (`renderPipeOperatorReference`, `renderDetail`, `renderPipes`, `renderExamples`, `writeColumnOrders`); `./le go style check` OK; `TestRenderImprovedCatalogIncludesPipeReferenceUsageColumnsAndExamples` at `render_improved_test.go:20` |
+| AC-2 | Targeted Markdown escaping preserves prose punctuation while escaping syntax + table `|` | Read `internal/le/cli/catalog/render.go` (`markdownLiteralProse`, `isMarkdownSyntaxByte`, `leadingBlockMarkerIndex`); `TestRenderTargetedProseEscaping` at `render_improved_test.go:91` |
+| AC-3 | Canonical examples across `command`, Stage 1 IPC, `BuildCommandHelp`, `help command`, `cmd/ze`, catalog, site | Read `example.go`, `declared.go`, `ze-plugin-engine.yang:598-630`, `stage1_checks.go`, `startup.go`, `restart.go`, `system.go`, `help_command.go`, `command_help_page.go`, `internal/le/site/{catalog,commands,equivalentdetail,derived}.go`; `test/ui/command-help-examples.ci` |
+| AC-4 | `./le cli dispatch check` validates declared example paths and pipes with floor > 0 | Read `internal/le/cli/dispatch/cidispatch.go:152-320` (`CheckDeclaredExamples`, `checkDeclaredExample`, `validateExamplePipeChain`); `TestDispatchCheckValidatesDeclaredCommandExamples` at `example_dispatch_test.go:34` |
+| AC-5 | Gate 1 (`M1`/`M2`) + `displayMetadataDebt` + floor | Read `internal/component/command/grammar/display_gates.go:135-172` (`CheckDisplayMetadata`) and `internal/le/cli/grammar/displaydebt.go:520-605`; `TestCheckDisplayMetadata` and `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` |
+| AC-6 | Gate 2 (`P1`/`P2`) + `displayPathDebt` + R10 preserved | Read `display_gates.go:177-271` (`CheckDisplayPathPurity`, `isComputationDisplayNode`) and `displaydebt.go`; `TestCheckDisplayPathPurity` |
+| AC-7 | Gate 3 (`N1`/`N2`) + `pipeNamingDebt` + Choice C-1(a) | Read `display_gates.go:275-475` (`CheckPipeNaming`, `CheckPipeAliasFields`, `genericPipeOperators` derived from `PipeOperatorCatalog()`); `TestCheckPipeNamingAndAliasFields` |
+| AC-8 | Gate 4 `AssertCommandPayloadContract` / `CheckCommandPayloadContract` | Read `internal/component/command/commandtest/payload_contract.go:54-576`; `TestCheckCommandPayloadContractValidatesAllRules`, `TestAssertCommandPayloadContractOnRealCommandPayloads`, `TestCheckCommandPayloadContractValidatesShippedRenderers` |
+| AC-9 | Synced `doc/yangcontract`, site field test, `./le doc check all` | Ran `./le doc check all`: `Documentation tests PASSED` (exit 0); `TestValidateGeneratedWikiCommandSurfaceUpgradedFormat` at `command_surfaces_upgraded_test.go:26`, `TestEveryPublishedCatalogFieldReachesAReader` at `catalogfields_test.go:307` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze show command help name "system command help" \| json` (live daemon over SSH) and `ze help command --json` (offline) | `test/ui/command-help-examples.ci` | Yes — read full 61-line file: boots daemon (`ze init` + `ze start`), runs both commands, asserts exact `examples` JSON arrays carrying `command` and `summary` for both `system command help` and `help command` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ze-test-judge` approved all 3 golden fixtures and 10 modified test functions in commit `27a5515300` (`Test-judge:` + `Weakening-approved:` trailers); `./le test weakened check base origin/main` reports 0 findings in this spec's files |
+| A-2 | confirmed | `shippedRenderers` in `payload_contract.go:29` validates `text`, `table`, `json`, `yaml`; `TestCheckCommandPayloadContractValidatesShippedRenderers` confirms `transpose` is absent until Stage 2 |
+| A-3 | confirmed | `collectVisibleCommands` (`displaydebt.go:610-700`) unites YANG tree, `pluginregistry.AllWithoutYANG()`, and non-`le` `command.ListLocal()`, gated by `command.PipeLayerReached` |
+| A-4 | confirmed | `isComputationDisplayNode` (`display_gates.go:246-271`) mirrors `R10` mandatory non-flag subject leaf exclusion and passed live checkout verification |
+| A-5 | confirmed | `displaydebt.go` imports `plugin/registry` and `plugin/server` cleanly with `cligrammar_exabgp.go` (`//go:build ze_exabgp`) preserving feature-gate isolation |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| API/RPC (`docs/architecture/api/commands.md`) | Commit `b2b604df4c`: documents `RegisterExamples`, `exampleRegistry`, `examples` in `system command help` with source anchors; `./le doc check all` passed | Yes |
+| Plugin SDK/protocol (`docs/architecture/api/process-protocol.md`, `docs/plugin-development/commands.md`) | Commit `b2b604df4c`: documents `CommandDecl.Examples`, `CommandExampleDecl`, Stage 1 bounds with source anchors; `./le doc check all` passed | Yes |
+| Test infrastructure & pattern (`docs/contributing/testing.md`, `ai/patterns/cli-command.md`) | Commit `5c46a64e32`: documents `AssertCommandPayloadContract` / `CheckCommandPayloadContract` and `RegisterExamples` with source anchors; `./le doc check all` passed | Yes |
+| Internal architecture (`docs/architecture/cli/root-namespace-grammar.md`) | Commit `30ee596c5c`: documents Gates 1-3 (`M1`/`M2`, `P1`/`P2`, `N1`/`N2`) and debt ledgers with source anchors; `./le doc check all` passed | Yes |
+| Discovery index (`ai/INDEX.md`) | Commit `30ee596c5c` + closure Commit A: updated `./le cli grammar`, `./le cli catalog`, `./le cli dispatch` rows and keyword table; `./le doc ste check` OK | Yes |
+| News fragment (`website/changes/fragments/cli-catalog-and-pipe-gates.md`) | Created in Commit A with `spec: cli-catalog-and-pipe-gates`, `topic: CLI`, six required headings; `./le doc ste check` OK | Yes |
+| Categories answered No (feature maturity, config syntax, CLI verb additions, wire format, RFCs, comparison, route metadata, metrics, inventory) | `git show --name-only` across all 4 commits touches no `features/*.md`, no operator `-conf.yang`, no new CLI verb, no protocol wire/RFC code, no metrics | Yes |
