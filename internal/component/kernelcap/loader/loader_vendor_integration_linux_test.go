@@ -16,6 +16,13 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/kernelrelease"
+
+	// The traffic backend brings the interface component, whose backend
+	// selector then validates every config's implied `interface backend
+	// kernel`. Without the kernel interface backend this test binary would
+	// refuse that default, and every config-parsing test beside this one
+	// (cmd_kernel_module_test.go) would fail only under the integration tag.
+	_ "github.com/ze-software/ze/internal/plugins/iface/netlink"
 	_ "github.com/ze-software/ze/internal/plugins/traffic/netlink"
 )
 
