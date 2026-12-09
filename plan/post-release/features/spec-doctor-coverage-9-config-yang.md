@@ -50,6 +50,10 @@ the config changes again (journal row in "Owned journal rows", fixed by AC-12).
   → Constraint: the local route never reads empty daemon state as healthy: a check reading daemon memory registers at `runtime`
 - [ ] `docs/architecture/config/transaction-protocol.md` - verify, apply, rollback, the events plugins receive
   → Constraint: the abort, rollback, committed and applied events are what a plugin uses to keep its applied config equal to the running one; a lost event is the `doctor-plugin-config-unapplied` class
+- [ ] `docs/architecture/hub-architecture.md` - the `// Design:` page of `cmd/ze/hub/main_reload.go`, the reload that saves an applied commit
+  → Constraint: one reload path; SIGHUP and every daemon-authored commit reach `runReloadContext`, so the save-failed raise (AC-17) is made there once, never per trigger (`ai/doors/hub-engine.md`, "One reload path")
+- [ ] `docs/architecture/storage-backends.md` - the `// Design:` page of `config/storage/tree.go` and `open.go`, the store the sweep and the promotion write
+  → Constraint: the live store has one owner, which holds its lifetime lock (`ai/doors/core.md`); the staged-leftover listing (AC-18) reads with the sweep's own predicates and writes nothing
 - [ ] `docs/guide/config-archive.md`, `docs/guide/config-editor.md` - the operator pages for archives and commit confirmed
   → Constraint: each gets the new doctor rows in the same change (documentation rule)
 - [ ] `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0a, AC-2, AC-3, AC-9, AC-22) and `spec-doctor-coverage-11-hub-engine.md` (AC-20, AC-23, AC-34)
@@ -58,7 +62,7 @@ the config changes again (journal row in "Owned journal rows", fixed by AC-12).
 **Key insights:**
 - The parent's AC-9 (checks reading daemon state outside `runtime`) has no row in this area: `config-semantics` reads the config tree, `archive-destinations` probes over the network, and the store checks read the store on disk.
 - Every one of the 57 log and raise sites reports a real problem, so no Warn line in this area drops to Info. The other 6 sites are existing doctor findings that set no `Fix` (AC-29).
-- No health row in this area, and no health-row filter keys on `commit-aborted`, `commit-rollback` or `commit-save-failed` (searched `HealthProbe` users); the renamed codes' only readers are `internal/test/fixture/plugin_fixture_06_events.go` and `test/plugin/errors-config-abort-show.ci`.
+- No health row in this area, and no health-row filter keys on `commit-aborted` or `commit-rollback` (searched `HealthProbe` users); the renamed codes' only readers are `internal/test/fixture/plugin_fixture_06_events.go` and `test/plugin/errors-config-abort-show.ci`.
 
 ## Current Behavior (MANDATORY)
 
@@ -82,7 +86,8 @@ the config changes again (journal row in "Owned journal rows", fixed by AC-12).
 - [ ] `internal/component/config/storage/pointer.go` - `PromoteCandidate` mirrors the active version into the config file and only Warns when that write fails; `ReadActiveConfig`
 - [ ] `internal/component/config/storage/tree.go` - `sweepStages` and `warnLeftover`: a staged frame the sweep cannot remove is a Warn carrying `why` and `fix`; `stagePrefix`
 - [ ] `internal/component/config/storage/open.go` - the two `sweepStages` callers at store open: the offline tree sweeps `stagedFor` its own name, the live owner sweeps `liveLeftover` under its lock
-- [ ] `internal/component/config/transaction/orchestrator.go` - `publishAbort`, `publishRollback`, `publishCommitted`, `publishApplied`, `collectRollbackAcks`, `handleRollbackAck`, `writeConfigFile`; report codes `reportCodeCommitAborted`, `reportCodeCommitRollback`, `reportCodeCommitSaveFail`
+- [ ] `internal/component/config/transaction/orchestrator.go` - `publishAbort`, `publishRollback`, `publishCommitted`, `publishApplied`, `collectRollbackAcks`, `handleRollbackAck`; report codes `reportCodeCommitAborted`, `reportCodeCommitRollback`. The coordinator writes no config file: `SetConfigWriter`, `writeConfigFile` and `reportCodeCommitSaveFail` were deleted on 2026-12-09, because no production code set the writer
+- [ ] `cmd/ze/hub/main_reload.go` - `runReloadContext` saves an applied commit through `promoteReloadCandidate`; on failure it restores the previous runtime (`rollbackReload`) and refuses the commit with the operator error `promotionRefusal`. It raises nothing on the report bus
 - [ ] `internal/component/config/transaction/executor.go` - the five `trySend*Ack` drop lines
 - [ ] `internal/component/api/config_session.go` - `logCommitWarnings` (api-surfaces child's line)
 - [ ] `internal/component/doctor/doctor_checks.go` - `store-integrity` (pre-config, `doctorCheckStoreIntegrity`), `disk-space`
@@ -92,7 +97,7 @@ the config changes again (journal row in "Owned journal rows", fixed by AC-12).
 - [ ] `internal/test/fixture/plugin_fixture_06_events.go` - `fixture06ErrorsConfigAbort` matches `code == "commit-aborted"` in `show errors`
 
 **Behavior to preserve:**
-- `show errors` keeps listing every aborted, rolled-back and save-failed commit with its phase and reason
+- `show errors` keeps listing every aborted and rolled-back commit with its phase and reason
 - the load still hashes plaintext passwords and accepts weak ones (a config ze accepted keeps working)
 - `insecure` and `bind-remote false` still force loopback
 - `RecoverConfig` still recovers the newest compatible version and keeps the newer one as a backup version
@@ -154,7 +159,8 @@ the config changes again (journal row in "Owned journal rows", fixed by AC-12).
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| report-bus `code` field | writer | `internal/component/config/transaction/orchestrator.go` `publishAbort`, `publishRollback`, `writeConfigFile` | `report.RaiseError` with `reportCodeCommitAborted`, `reportCodeCommitRollback`, `reportCodeCommitSaveFail` | change: renamed to `doctor-commit-aborted`, `doctor-commit-rollback`, `doctor-commit-save-failed` (no release shipped the old names) |
+| report-bus `code` field | writer | `internal/component/config/transaction/orchestrator.go` `publishAbort`, `publishRollback` | `report.RaiseError` with `reportCodeCommitAborted`, `reportCodeCommitRollback` | change: renamed to `doctor-commit-aborted`, `doctor-commit-rollback` (no release shipped the old names) |
+| report-bus `code` field | writer | `cmd/ze/hub/main_reload.go` `runReloadContext`, where `promoteReloadCandidate` fails | none today: the hub refuses the commit with `promotionRefusal` and raises nothing on the bus | new: the raise of `doctor-commit-save-failed` is owed there (AC-17); the code is new, since the coordinator's `commit-save-failed` raise was deleted with `writeConfigFile` on 2026-12-09 |
 | report-bus `code` field | reader | `internal/test/fixture/plugin_fixture_06_events.go` `fixture06ErrorsConfigAbort` | matches the literal `commit-aborted` in `show errors` JSON | change: converted in the same commit |
 | report-bus `code` field | reader | `test/plugin/errors-config-abort-show.ci` | names the code | change: converted in the same commit |
 | report-bus `code` field | reader | `internal/component/config/transaction/orchestrator_test.go` (asserts the raised codes) and the `PREVENTS:` comment in `orchestrator_shutdown_test.go` | name the old codes | change: converted in the same commit |
@@ -221,7 +227,7 @@ Every row: severity, code, the fix line, the state read, and the route. "Event" 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | `ze show diagnostic <code>` for each code this spec names: `doctor-config-password-plaintext`, `doctor-config-password-weak`, `doctor-config-listen-host-overridden`, `doctor-config-newer-release`, `doctor-config-recovered-from-rollback`, `doctor-archive-write-failed`, `doctor-archive-prune-failed`, `doctor-config-confirm-revert-failed`, `doctor-config-confirm-pending`, `doctor-authz-match-unknown-command`, `doctor-commit-save-failed`, `doctor-config-file-out-of-sync`, `doctor-store-staged-leftover`, `doctor-commit-aborted`, `doctor-commit-rollback` | answers title, description and example; each is declared by the check its AC names, by child 11 `hub-runtime` (the two confirm codes), or by child 12's event-code registration (the event codes) | the shared codes are child 12's and are not re-registered here |
-| AC-2 | a commit aborts, rolls back, or applies and cannot write the file | the bus carries `doctor-commit-aborted`, `doctor-commit-rollback`, `doctor-commit-save-failed` (renamed from `commit-aborted`, `commit-rollback`, `commit-save-failed`), registered as event codes, each raise carrying its fix: the refusal's own fix line when the reason carries one, else `ze config validate` (aborted, rollback), and AC-16's fix (save failed); the fixture and `errors-config-abort-show.ci` match the new names; the comment in `writeConfigFile` names the new code | none: no release shipped the old names, and no health-row filter keys on them |
+| AC-2 | a commit aborts, rolls back, or applies and cannot be saved | the bus carries `doctor-commit-aborted`, `doctor-commit-rollback` (renamed from `commit-aborted`, `commit-rollback`) and `doctor-commit-save-failed` (new, raised by the hub, AC-17), registered as event codes, each raise carrying its fix: the refusal's own fix line when the reason carries one, else `ze config validate` (aborted, rollback), and AC-16's fix (save failed); the fixture and `errors-config-abort-show.ci` match the new names | none: no release shipped the old names, and no health-row filter keys on them |
 | AC-3 | the archive scheduler finishes an archive or a prune | it keeps, per archive name, the last attempt time, the last delivered time, the last write error and the last prune error, published as a value-type snapshot from the `archive` package that the runtime check of AC-10 and AC-11 reads; with no scheduler running the snapshot answers "not running", never an empty healthy list | none |
 
 ### Config load (P1)
@@ -256,7 +262,7 @@ Every row: severity, code, the fix line, the state read, and the route. "Event" 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-16 | the config file differs from the store's active version (`ReadActiveConfig`) | local post-config check `config-file-sync` (`internal/component/config`) reports Error "`<file>` differs from the committed version `<stamp>` that ze runs; a restart loads the file, not the running config", code `doctor-config-file-out-of-sync`, fix the commit that rewrites the file (A-4) after the write cause is fixed (`disk-space` and the directory permissions name it); both `PromoteCandidate` mirror lines carry the code | a config with no store history is not judged, because there is no committed version |
-| AC-17 | a commit applied and `writeConfigFile` failed | the Warn line and the raise carry `doctor-commit-save-failed`; `show doctor` shows the event row with AC-16's fix, and AC-16 reports the file locally once the daemon is down | none |
+| AC-17 | a commit applied and `promoteReloadCandidate` failed in `runReloadContext` | the hub restores the previous runtime and refuses the commit with `promotionRefusal`, as today; that refusal and a raise on the report bus carry `doctor-commit-save-failed` (the hub raises nothing today: the raise is owed there); `show doctor` shows the event row with AC-16's fix, and AC-16 reports the file locally once the daemon is down | none |
 | AC-18 | the store folder holds a staged frame (`stagePrefix`, matched by the sweep's own `stagedFor` and `liveLeftover` predicates) that the open sweep could not remove | `store-integrity` declares `doctor-store-staged-leftover` and reports Warning per path, read from a storage function that lists leftovers with the sweep's predicates, "a crashed write left `<path>`; it holds no published data", fix with ze stopped `rm <path>`; `warnLeftover` carries the code | a frame the sweep removed is gone and not reported |
 
 ### Transaction (P5)
@@ -287,7 +293,8 @@ Every row: severity, code, the fix line, the state read, and the route. "Event" 
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestConfigYangCodesDescribed` | `internal/core/diagnostic/codes_test.go` | AC-1 | |
-| `TestCommitReportCodesRenamed` | `internal/component/config/transaction/orchestrator_test.go` | AC-2, AC-17, AC-19, AC-20 | |
+| `TestCommitReportCodesRenamed` | `internal/component/config/transaction/orchestrator_test.go` | AC-2, AC-19, AC-20 | |
+| `TestCommitSaveFailedRaisedByHub` | `cmd/ze/hub/main_reload_lifecycle_test.go` | AC-2, AC-17 | |
 | `TestArchiveSnapshotRecordsLastResult` | `internal/component/config/archive/scheduler_test.go` | AC-3 | |
 | `TestConfigPasswordsPlaintext` | `internal/component/config/doctor_test.go` | AC-4 | |
 | `TestConfigPasswordsWeakRecord` | `internal/component/config/doctor_test.go` | AC-5, R-2 | |
@@ -321,7 +328,8 @@ N-A: no protocol behavior changes.
 
 ## Files to Modify
 - `internal/core/diagnostic/codes.go` - constants and metadata for the AC-1 codes
-- `internal/component/config/transaction/orchestrator.go` - renamed codes, raise fixes, coded lines, rollback record (AC-2, AC-17, AC-19 to AC-22, AC-25 to AC-27)
+- `internal/component/config/transaction/orchestrator.go` - renamed codes, raise fixes, coded lines, rollback record (AC-2, AC-19 to AC-22, AC-25 to AC-27)
+- `cmd/ze/hub/main_reload.go` - the `doctor-commit-save-failed` raise and coded refusal where `promoteReloadCandidate` fails in `runReloadContext` (AC-17)
 - `internal/component/config/transaction/executor.go` - coded lines (AC-26)
 - `internal/component/config/archive/archive.go`, `scheduler.go`, `doctor.go`, `register.go` - snapshot, retry fix, runtime check (AC-3, AC-10 to AC-12)
 - `internal/component/config/loader.go`, `loader_extract.go`, `password_hash.go`, `stamp.go`, `yang_schema.go`, `listener.go`, `doctor.go` - coded lines, weak record, local checks (AC-4 to AC-9, AC-16, AC-23)

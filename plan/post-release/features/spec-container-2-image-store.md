@@ -441,6 +441,8 @@ What this child needs from the operator-surface child's tables. Each need is a r
 
 Where the codes live: the container plugin registers every code of this table that this child owns from its own package, the two kernel capability codes included, as the gated VRRP plugin does (`internal/plugins/vrrp/register.go` `registerVRRPDiagnosticCodes`, which calls `diagnostic.Register`). None is added to the core table `internal/core/diagnostic/codes.go`, so a build without the gate holds no container code (assumption A-10).
 
+Owed with the capped-storage phase: `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` and `doctor-container-storage-full` are not registered today, because nothing set a cap or measured a layer or a volume, and an explanation of a check that never ran told the operator Ze enforced it (removed 2026-12-09); each is registered, with its explanation, in the change that lands the `container-quota` probe or the `container-storage-usage` check that emits it, and is tested through that emission.
+
 ### State keys
 
 | Key pattern | Value | Written when |

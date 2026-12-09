@@ -13,6 +13,11 @@ out to need a design of its own gets a spec and leaves this file.
 
 ## How the audit was run (re-run it to refresh the lists)
 
+Once `./le arch reachability report` is built
+(`plan/post-release/engineering/spec-reachability-from-ze-main.md`, AC-7 and
+AC-17), it replaces this recipe and this section shrinks to that one command.
+Until then, the recipe below is the way to refresh the lists.
+
 The Go `deadcode` tool computes whole-program reachability (RTA) from `main`.
 
 ```
@@ -38,21 +43,36 @@ re-reads the producer before acting, because code may have moved.
 
 | # | Defect | Where | Status |
 |---|--------|-------|--------|
-| 1 | IS-IS and OSPFv3 transport loggers are never set, so every transport warning (including the panic guard's "circuit stopped receiving") is discarded. OSPFv2 and VRRP call `transport.SetLogger` from their register.go | `plugins/isis/register.go`, `plugins/ospf/v3` | verified |
-| 2 | BMP receiver ignores the per-peer A flag (2-byte AS), so AS_PATH from such a router is decoded as 4-byte. The L and O flags are not in the RIB key, so pre-policy, post-policy and Adj-RIB-Out feeds of one peer overwrite each other (RFC 7854 Section 4.2) | `bgp/plugins/bmp` (`header.go`, `processRouteMonitoring`, `bmpCompositeKey`) | A flag verified, L/O read only |
-| 3 | Built-in `admin` and `read-only` authz profiles are promised by `docs/guide/authorization.md` ("Built-in profiles") and do not exist: the leafref refuses an undefined profile name. Existing journal row 2026-09-05 in `plan/journal/unwired-feature.md` says the repair is a choice: install them as defaults or move them to the tests and correct the page | `component/authz`, `config/infra/authz.go` | verified. The choice is Thomas's unless a ruling settles it |
-| 4 | Event attribute and family selection (`ContentConfig.Attributes`, `.NLRI`) documented in `docs/architecture/api/architecture.md` and `api/commands.md` is never set: `parseAttributeFilter` has no caller. Wire it or correct both pages | `bgp/filter`, `bgp/server/events.go` | verified |
-| 5 | L2TP: `ReleasePrefix` is never set, so a DHCPv6 Release does not return a delegated prefix to the pool until the session ends. The pool's registered releaser (`GetPrefixReleaser`) is never read | `l2tp/ppp/ipv6_service.go`, `l2tp/pool` | read only |
-| 6 | Adj-RIB-Out withheld, suppressed and held-for-RIB counters are counted and never exported; `docs/architecture/update-building.md` says an operator sees them | `bgp/reactor/adj_rib_out.go` | read only |
-| 7 | Container doctor codes `doctor-container-kernel-quota-unavailable`, `-unknown`, `-storage-full` describe enforcement that does not exist; nothing emits them | `plugins/container/doctor_store.go` | read only |
-| 8 | `TxCoordinator.SetConfigWriter` is never called, so the `commit-save-failed` report can never fire | `config/transaction/orchestrator.go` | read only |
-| 9 | Plugin SDK `OnDecodeCapability` is documented and never invoked (`sendDecodeCapability` has no caller); decode goes through the text request instead | `plugin/ipc/rpc.go`, `pkg/plugin/sdk` | read only |
-| 10 | Reversible source-grant transaction (`source_receipt_transaction.go`) is unwired; `process-protocol.md` and `memory/lifetime-contracts.md` describe its rollback | `bgp/reactor` | read only |
+| 1 | IS-IS and OSPFv3 transport loggers are never set, so every transport warning (including the panic guard's "circuit stopped receiving") is discarded. OSPFv2 and VRRP call `transport.SetLogger` from their register.go | `plugins/isis/register.go`, `plugins/ospf/v3` | committed ("isis, ospf: wire the IS-IS and OSPFv3 transport loggers") |
+| 2 | BMP receiver ignores the per-peer A flag (2-byte AS), so AS_PATH from such a router is decoded as 4-byte. The L and O flags are not in the RIB key, so pre-policy, post-policy and Adj-RIB-Out feeds of one peer overwrite each other (RFC 7854 Section 4.2) | `bgp/plugins/bmp` (`header.go`, `processRouteMonitoring`, `bmpCompositeKey`) | fixed in tree, testing |
+| 3 | Built-in `admin` and `read-only` authz profiles are promised by `docs/guide/authorization.md` ("Built-in profiles") and do not exist: the leafref refuses an undefined profile name. Existing journal row 2026-09-05 in `plan/journal/unwired-feature.md` says the repair is a choice: install them as defaults or move them to the tests and correct the page | `component/authz`, `config/infra/authz.go` | fixed in tree, testing |
+| 4 | Event attribute and family selection (`ContentConfig.Attributes`, `.NLRI`) documented in `docs/architecture/api/architecture.md` and `api/commands.md` is never set: `parseAttributeFilter` has no caller. Wire it or correct both pages | `bgp/filter`, `bgp/server/events.go` | dead parser deleted, pages corrected; selection feature needs a post-release spec only if Thomas wants it |
+| 5 | L2TP: `ReleasePrefix` is never set, so a DHCPv6 Release does not return a delegated prefix to the pool until the session ends. The pool's registered releaser (`GetPrefixReleaser`) is never read | `l2tp/ppp/ipv6_service.go`, `l2tp/pool` | fixed in tree, testing |
+| 6 | Adj-RIB-Out withheld, suppressed and held-for-RIB counters are counted and never exported; `docs/architecture/update-building.md` says an operator sees them | `bgp/reactor/adj_rib_out.go` | fixed in tree, testing |
+| 7 | Container doctor codes `doctor-container-kernel-quota-unavailable`, `-unknown`, `-storage-full` describe enforcement that does not exist; nothing emits them | `plugins/container/doctor_store.go` | three quota codes deleted; `doctor-container-store-full` still registered and never emitted: owed (connect it to the store reserve) |
+| 8 | `TxCoordinator.SetConfigWriter` is never called, so the `commit-save-failed` report can never fire | `config/transaction/orchestrator.go` | verified: wrong design, not a missing call. The save is the hub's candidate promotion after the whole reload (`promoteReloadCandidate`), whose failure restores the runtime and refuses the commit. Setter, writer, `commit-save-failed` raise and the always-true `saved` flag deleted; the promotion refusal is now an operator error (`promotionRefusal`). Open: ze-test-judge on deleting `TestOrchestratorFileWriteFailure` and `TestCommitSaveFailedRaisesReportError`, and the matching edit of `spec-doctor-coverage-9-config-yang.md` (AC-2, AC-17, census rows) |
+| 9 | Plugin SDK `OnDecodeCapability` is documented and never invoked (`sendDecodeCapability` has no caller); decode goes through the text request instead | `plugin/ipc/rpc.go`, `pkg/plugin/sdk` | typed callback deleted, text route is the one way |
+| 10 | Reversible source-grant transaction (`source_receipt_transaction.go`) is unwired; `process-protocol.md` and `memory/lifetime-contracts.md` describe its rollback | `bgp/reactor` | verified: never integrated, and not wireable alone (needs a journal commit hook for finalize and a plugin-side abort settlement). Transaction, grants map and record pins deleted; pages now describe the live barrier (`revokeRemovedSourceGrants` -> `revokePeerOwner`, permanent). Three tests retargeted at `revokePeerOwner`, six restore/pin tests deleted: owe ze-test-judge. Residual defect to home: a rolled-back grant removal leaves a source already DOWN with no retained authority for that process |
 | 11 | PKI `ExportPEM`, `CleanupPEM`, `CAPool` documented in `pki-store.md`, unused; IKE uses `GetCA` | `component/pki/store.go` | read only |
 | 12 | PPPoE `RefuseAccess` recovery contract documented in `l2tp/bng-5-pppoe.md`; no provider calls it | `l2tp/pppoe/dataplane` | read only |
 | 13 | Web Workbench BGP peer detail panel (`buildBGPPeerDetailData`) unreachable; the interfaces sibling is wired | `component/web/page_bgp_peers.go` | read only, experimental surface |
 | 14 | RFC-tagged test RFC8247-2.1-2 proves AES-CBC through `encryptAESCBC`, a helper the product never runs. Re-point it at the production CBC path; the change goes to `ze-test-judge` | `ike/crypto` | read only |
 | 15 | `web.RegisterCLIRoutes` wires `/cli` with plain auth instead of `mutationWrap`. Not called, but a trap: delete it | `component/web/handler.go` | read only |
+
+### Defects found on the way
+
+| # | Defect | Where | Status |
+|---|--------|-------|--------|
+| 16 | RADIUS Filter-Id failed open: a filter the box could not apply let the session through | RADIUS subscriber sessions | fixed in tree |
+| 17 | RIB inject did not treat a malformed attribute as a withdraw (treat-as-withdraw) | `bgp/plugins/rib` | fixed in tree |
+| 18 | RIB inject attribute-discard handling | `bgp/plugins/rib` | in progress |
+| 19 | DHCPv6-PD prefix allocation was never wired to the pool | `l2tp/ppp`, `l2tp/plugins/pool` | fixed in tree |
+| 20 | DHCPv6 Renew and Rebind did not follow RFC 9915 | `l2tp/ppp` | fixed in tree |
+| 21 | DHCPv6-PD binding ignores multiple IA_PDs and the client DUID | `l2tp/ppp` | in progress |
+| 22 | Panic guards in 11 plugins logged without following the plugin's log level | 11 plugins | fixed in tree |
+| 23 | The `ppp` package logger re-registers its level on every cleanup warning | `internal/component/l2tp/ppp/start_session.go` | open |
+| 24 | No interop test covers DHCPv6-PD over L2TP | L2TP interop suite | open |
+| 25 | PPPoE has no prefix delegation | `l2tp/pppoe` | open |
 
 ## 2. Superseded leftovers (delete; Thomas approved)
 
@@ -90,11 +110,7 @@ Correct each with the item it belongs to: `hub-architecture.md`,
 
 ## 4. The check that keeps it from coming back
 
-Proposed to Thomas with the audit: a check that a new production function is
-reached from `ze`'s main, not only from tests. The whole-program run is too heavy
-for every commit, so it runs scoped to the packages a change touches, or in CI.
-It belongs in `./le` (read `ai/META-DECISIONS-SITUATIONAL.md`, "Developer
-tooling", first). Not yet designed.
+Owned by `plan/post-release/engineering/spec-reachability-from-ze-main.md` since 2026-12-09.
 
 ## Order
 
