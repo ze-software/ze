@@ -34,6 +34,10 @@ const (
 	// codeDoctorBGPInjectNoSession fires when a route is injected for a peer that
 	// has no active session or negotiated encoding context.
 	codeDoctorBGPInjectNoSession = "doctor-bgp-inject-no-session"
+	// codeDoctorBGPInjectedUpdateMalformed fires when a monitored peer's UPDATE,
+	// injected under a protocol such as bmp, is malformed and RFC 7606 discards an
+	// attribute, treats it as withdraw, or refuses it.
+	codeDoctorBGPInjectedUpdateMalformed = "doctor-bgp-injected-update-malformed"
 	// codeDoctorBGPSessionReadyFailed fires when a plugin cannot deliver its
 	// session-ready report or peer-up receipt, leaving live forwards fenced.
 	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
@@ -156,6 +160,19 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPInjectNoSession},
 	},
 	{
+		Code:  codeDoctorBGPInjectedUpdateMalformed,
+		Title: "A monitored peer sent a malformed UPDATE, handled under RFC 7606",
+		Description: "A router monitored over BMP sent an UPDATE from one of its peers with a malformed path attribute. " +
+			"This is a fault of the monitored router or its peer, not of Ze. Ze handled the UPDATE as RFC 7606 requires: " +
+			"it stored the routes without a malformed optional attribute (attribute-discard), withdrew the routes the " +
+			"UPDATE named (treat-as-withdraw), or did not store the UPDATE (session-reset). The event names the monitored " +
+			"peer key, the protocol, the verdict and the fault, and is raised at most once a minute for each peer and " +
+			"verdict, with a count of the UPDATEs not reported in between. Inspect what was stored for that peer with " +
+			"ze show bgp rib | limit protocol bmp | limit peer <peer-key>, and report the fault to the operator of the " +
+			"monitored router.",
+		Examples: []string{exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPInjectedUpdateMalformed},
+	},
+	{
 		Code:  codeDoctorBGPSessionReadyFailed,
 		Title: "BGP session-ready report or peer-up receipt was not delivered",
 		Description: "A BGP plugin could not deliver its session-ready report or did not receive a peer-up receipt, so live " +
@@ -188,6 +205,7 @@ var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPNLRIUnsplittable},
 	{Code: codeDoctorBGPRIBEventNotEmitted},
 	{Code: codeDoctorBGPInjectNoSession},
+	{Code: codeDoctorBGPInjectedUpdateMalformed},
 	{Code: codeDoctorBGPSessionReadyFailed},
 	{Code: codeDoctorBGPForwardRefused},
 	{Code: codeDoctorBGPRecoveryDestinationUntracked},

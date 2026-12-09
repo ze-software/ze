@@ -659,6 +659,16 @@ other looking glass frontends.
   that peer with one address keep separate routes and a Peer Down for one
   withdraws only its own.
   `ze show bmp peers` reports this key as `rib-peer`.
+- **Malformed UPDATEs:** an injected UPDATE that RFC 7606 treats as withdraw
+  removes the routes it names, one with a malformed optional attribute is
+  stored without that attribute, and one RFC 7606 answers with a session reset
+  is not stored, because only the monitored router can reset its session. Each
+  is a fault of the monitored router or its peer. Ze logs a warning and raises
+  `doctor-bgp-injected-update-malformed` under `doctor-recent-events`, naming
+  the peer key, the verdict and the fault, at most once a minute for each peer
+  key and verdict, with the count of UPDATEs left unreported in between. Its
+  fix shows what was stored for that peer:
+  `ze show bgp rib | limit protocol bmp | limit peer <peer-key>`.
 - **Streams:** that key holds the peer's pre-policy Adj-RIB-In routes (L=0,
   O=0). The router's other streams for the peer are stored under the key
   followed by the stream's name: `<key>:adj-rib-in-post-policy` (L=1, O=0),
@@ -672,6 +682,9 @@ other looking glass frontends.
 - **Best-path isolation:** BMP routes are stored under a separate ProtocolID.
   The best-path algorithm only iterates BGP peers, so BMP routes are
   automatically excluded with zero filter code.
+<!-- source: internal/component/bgp/plugins/rib/rib_inject.go -- handleInjectWireRoute, repairInjectedAttrs -->
+<!-- source: internal/component/bgp/plugins/rib/rib_inject_report.go -- reportInjectedUpdateMalformed, injectMalformedLimiter -->
+<!-- test: internal/component/bgp/plugins/rib/rib_inject_report_test.go TestInjectAttributeDiscardRaisesDoctorCodeOncePerPeer -->
 
 ## Limitations
 

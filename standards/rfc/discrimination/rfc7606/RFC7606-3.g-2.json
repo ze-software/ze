@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606",
     "producer-sha": "08cad94dbcc5b75b",
     "break": "body of ValidateUpdateRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7606-3.g-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectDuplicateAttributeKeepsFirst",
+    "unit-sha": "023c610be3ce1d56",
+    "claim-sha": "cb1386ac3e775839",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_inject.go::repairInjectedAttrs",
+    "producer-sha": "52d61d6f06c25dce",
+    "break": "line 178: \"if len(result.DuplicateRanges) \u003e 0 {\" -\u003e \"if false {\""
   }
 ]

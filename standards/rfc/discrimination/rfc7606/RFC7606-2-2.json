@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/message/attr_discard.go::ApplyAttrDiscard",
     "producer-sha": "def8ce77be70c41e",
     "break": "body of ApplyAttrDiscard replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7606-2-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectAttributeDiscardStoresRouteWithoutAttribute",
+    "unit-sha": "753b63442e29f1f5",
+    "claim-sha": "fb2b8a60f901e114",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_inject.go::repairInjectedAttrs",
+    "producer-sha": "52d61d6f06c25dce",
+    "break": "line 201: \"if result.Action == message.RFC7606ActionAttributeDiscard {\" -\u003e \"if false {\""
   }
 ]

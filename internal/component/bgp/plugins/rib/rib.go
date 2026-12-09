@@ -503,6 +503,11 @@ type RIBManager struct {
 	// (rib_received_drop.go).
 	receivedDrops receivedDrops
 
+	// injectMalformed rate-limits the WARN and the report-bus event of a
+	// malformed injected UPDATE, per monitored peer and RFC 7606 verdict
+	// (rib_inject_report.go).
+	injectMalformed injectMalformedLimiter
+
 	// unresolvedSRv6SIDs records routes currently excluded from Phase 2 by an
 	// unresolvable SRv6 Service SID (RFC 9252 Sections 5 and 6) with the same
 	// 4096-entry bound and lock discipline (rib_next_hop_doctor.go).

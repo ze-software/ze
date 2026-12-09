@@ -2,6 +2,28 @@
   {
     "rid": "RFC7606-2-1",
     "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectTreatAsWithdrawRemovesStoredMPRoute",
+    "unit-sha": "0c835ddd22cd3ecd",
+    "claim-sha": "b8dfdd972f731339",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_inject.go::handleInjectWireRoute",
+    "producer-sha": "84c3e38df34f6163",
+    "break": "line 112: \"treatAsWithdraw = true\" -\u003e \"treatAsWithdraw = false\""
+  },
+  {
+    "rid": "RFC7606-2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectTreatAsWithdrawRemovesStoredRoute",
+    "unit-sha": "b33ea00916305af8",
+    "claim-sha": "337da9b653f25d3c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_inject.go::handleInjectWireRoute",
+    "producer-sha": "84c3e38df34f6163",
+    "break": "line 112: \"treatAsWithdraw = true\" -\u003e \"treatAsWithdraw = false\""
+  },
+  {
+    "rid": "RFC7606-2-1",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc7606_rib_structured_test.go::TestRIBTreatAsWithdrawRemovesInstalledRoute",
     "unit-sha": "4ded054be07343e1",
     "claim-sha": "369ad3c69a692b79",

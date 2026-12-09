@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/bufpool"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -38,7 +39,10 @@ var (
 // updateBody is the BGP UPDATE payload (RFC 4271 Section 4.3, without
 // the 19-byte BGP header). Parsing uses the same WireUpdate path as
 // handleReceivedStructured. No encoding context is available (BMP does
-// not negotiate capabilities), so add-path is always false.
+// not negotiate capabilities), so add-path is always false. RFC 7606 applies
+// as on a BGP session: an UPDATE treated as withdraw removes the routes it
+// names, a discarded attribute is stored as an ATTR_TOMBSTONE marker, and a
+// repeated attribute keeps its first occurrence. updateBody is never written.
 func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody []byte) error {
 	if len(updateBody) < 4 {
 		msg := textbuf.New().Str("bgp-rib: monitored UPDATE for protocol ").Str(protocol).
@@ -77,15 +81,40 @@ func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody 
 		attrBytes = attrs.Packed()
 	}
 
-	// RFC 7606: validate path attributes before storing.
-	// BMP does not negotiate capabilities, so assume eBGP + ASN4.
-	nlriData, err := wu.NLRI()
-	hasNLRI := len(nlriData) > 0
+	// RFC 7606: validate path attributes before storing, as for an eBGP session that
+	// negotiated four-octet AS numbers. BMP negotiates no capabilities, so the message
+	// does not say what the monitored session negotiated. The four-octet reading holds
+	// for every body that reaches here: the BMP receiver widens an UPDATE whose per-peer
+	// header sets the RFC 7854 Section 4.2 A flag (2-byte AS_PATH) to four-octet form
+	// before injecting it (bmp.go, fourOctetUpdate).
+	nlriData, nlriErr := wu.NLRI()
+	hasNLRI := nlriErr == nil && len(nlriData) > 0
+	treatAsWithdraw := false
 	if len(attrBytes) > 0 || hasNLRI {
 		result := message.ValidateUpdateRFC7606(attrBytes, hasNLRI, false, true)
-		if result.Action >= message.RFC7606ActionTreatAsWithdraw {
-			logger().Debug("inject-wire-route: RFC 7606 treat-as-withdraw",
-				"protocol", protocol, "peer", peerKey, "description", result.Description)
+		switch result.Action {
+		case message.RFC7606ActionNone, message.RFC7606ActionAttributeDiscard:
+			if result.Action == message.RFC7606ActionAttributeDiscard {
+				r.reportInjectedUpdateMalformed(protocol, peerKey, result.Action, result.Description,
+					"the UPDATE is stored without the attribute, and an ATTR_TOMBSTONE marker stands in its place")
+			}
+			var scratch []byte
+			wu, attrBytes, scratch = repairInjectedAttrs(updateBody, wu, attrBytes, result)
+			if scratch != nil {
+				// The scratch buffer holds only the attribute section, and storage keeps none
+				// of it past the insert (storage.ParseAttributes interns each value into its
+				// pool), so the buffer is free again once this call returns.
+				defer injectAttrScratch.Put(scratch)
+			}
+		case message.RFC7606ActionTreatAsWithdraw:
+			r.reportInjectedUpdateMalformed(protocol, peerKey, result.Action, result.Description,
+				"the routes the UPDATE names are withdrawn")
+			treatAsWithdraw = true
+		case message.RFC7606ActionSessionReset:
+			// Nothing here can reset the monitored session. Its router does, and reports
+			// it with a BMP Peer Down, which withdraws every route of that peer.
+			r.reportInjectedUpdateMalformed(protocol, peerKey, result.Action, result.Description,
+				"the UPDATE is not stored; only the monitored router can reset its session, and the peer's routes stay until it reports the peer down")
 			return nil
 		}
 	}
@@ -103,24 +132,99 @@ func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody 
 	}
 	r.peerMu.Unlock()
 
+	if treatAsWithdraw {
+		// RFC 7606 Section 2: "the UPDATE message containing the path attribute in
+		// question MUST be treated as though all contained routes had been withdrawn
+		// just as if they had been listed in the WITHDRAWN ROUTES field (or in the
+		// MP_UNREACH_NLRI attribute if appropriate) of the UPDATE message, thus causing
+		// them to be removed from the Adj-RIB-In according to the procedures of
+		// [RFC4271]."
+		//
+		// Returning without storing is not that: a prefix stored by an earlier UPDATE
+		// would keep its old route. The UPDATE is rewritten into withdraw-only bodies by
+		// the synthesis the BGP session ingest uses for the same verdict (session_read.go),
+		// and each body takes the path below. Every MP family is accepted (nothing was
+		// negotiated to filter on), and no NLRI carries an ADD-PATH identifier, as for
+		// every injected UPDATE.
+		for _, withdrawal := range message.SynthesizeWithdrawFamilies(updateBody, nil, nil) {
+			r.applyInjectedUpdate(peerRIB, wireu.NewWireUpdate(withdrawal, 0), nil)
+		}
+	} else {
+		r.applyInjectedUpdate(peerRIB, wu, attrBytes)
+	}
+
+	return nil
+}
+
+// injectAttrScratch holds the copy of an injected attribute section that
+// RFC 7606 attribute discard rewrites. The section's own two-octet length
+// field bounds it at 65535 octets, which is message.ExtMsgLen, so every
+// section fits one buffer. Not seeded: a discard is malformed input, and a
+// clean UPDATE never takes a buffer.
+var injectAttrScratch = bufpool.New(0, message.ExtMsgLen, "bgp-rib-inject-attr-discard")
+
+// repairInjectedAttrs applies the attribute repairs RFC 7606 makes of an UPDATE
+// whose verdict is none or attribute-discard, as the BGP session ingest does
+// (reactor applyRFC7606), and answers the UPDATE to read routes from, the
+// attribute section to store, and the pooled scratch buffer to return to
+// injectAttrScratch once the routes are stored (nil when none was taken).
+//
+// body is the caller's buffer (the BMP receiver's message), so it is never
+// written: each repair writes into a buffer this function owns.
+func repairInjectedAttrs(body []byte, wu *wireu.WireUpdate, attrBytes []byte,
+	result *message.RFC7606ValidationResult,
+) (*wireu.WireUpdate, []byte, []byte) {
+	var scratch []byte
+	if len(result.DuplicateRanges) > 0 {
+		// RFC 7606 Section 3.g: "If any other attribute (whether recognized or
+		// unrecognized) appears more than once in an UPDATE message, then all the
+		// occurrences of the attribute other than the first one SHALL be discarded and
+		// the UPDATE message will continue to be processed."
+		//
+		// Left in place, the storage parser refuses the duplicate code and stores no
+		// route, and the attribute index refuses it too, so the MP_REACH_NLRI routes
+		// are lost with them. The section is stripped keep-first into a fresh buffer, as
+		// the session ingest does, which is the section stored, and the routes are read
+		// from an UPDATE rebuilt around it.
+		stripped := message.StripAttrRanges(attrBytes, result.DuplicateRanges)
+		wu = wireu.NewWireUpdate(message.RebuildUpdateBody(body, stripped), 0)
+		attrBytes = stripped
+	} else if result.Action == message.RFC7606ActionAttributeDiscard {
+		// ApplyAttrDiscard may overwrite the attribute in place, and attrBytes is still
+		// the caller's buffer here, so it works on a copy. The routes are read from the
+		// caller's UPDATE unchanged: a discard never touches MP_REACH_NLRI or
+		// MP_UNREACH_NLRI, whose errors are treat-as-withdraw or session reset.
+		scratch = injectAttrScratch.Get()
+		attrBytes = scratch[:copy(scratch, attrBytes)]
+	}
+
+	if result.Action == message.RFC7606ActionAttributeDiscard {
+		// RFC 7606 Section 2: "Attribute discard: In this approach, the malformed
+		// attribute MUST be discarded and the UPDATE message continues to be processed."
+		//
+		// draft-mangin-idr-attr-tombstone-00 Section 5.1: the attribute is replaced by
+		// an ATTR_TOMBSTONE marker naming its code and the reason, as on a BGP session,
+		// so a reader of the stored route tells a discarded attribute from an absent one.
+		attrBytes, _ = message.ApplyAttrDiscard(attrBytes, result.DiscardEntries)
+	}
+	return wu, attrBytes, scratch
+}
+
+// applyInjectedUpdate applies one injected UPDATE body to peerRIB: its withdrawals
+// remove routes, then its announcements store routes carrying attrBytes.
+func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.WireUpdate, attrBytes []byte) {
 	ipv4Family := family.Family{AFI: 1, SAFI: 1}
-	withdrew := false
 
 	// Withdrawals first, for the reason handleReceivedStructured spells out: RFC 4271
 	// Section 4.3 says an UPDATE naming the same prefix in WITHDRAWN ROUTES and NLRI is
 	// treated as though WITHDRAWN did not name it, so the announce has to land last
 	// (RFC4271-4.3-5, RFC4271-4.3-7). This is the injection sibling of that path and had
 	// the same ordering.
-	//
-	// The withdrawal blocks carry their OWN error variables. `err` here still holds the
-	// result of the wu.NLRI() call above, which the announce block below tests; reusing
-	// it would silently make that block read the withdrawal's error instead.
 	wdData, wdErr := wu.Withdrawn()
 	if wdErr == nil && len(wdData) > 0 && nlrisplit.Supported(ipv4Family) {
 		withdrawns, _ := nlrisplit.Split(ipv4Family, wdData, false)
 		for _, wd := range withdrawns {
 			peerRIB.Remove(ipv4Family, wd)
-			withdrew = true
 		}
 	}
 
@@ -133,7 +237,6 @@ func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody 
 				withdrawns, _ := nlrisplit.SplitWithdrawn(fam, wdBytes, false)
 				for _, wd := range withdrawns {
 					peerRIB.Withdraw(fam, wd)
-					withdrew = true
 				}
 			}
 		}
@@ -143,8 +246,8 @@ func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody 
 	// as handleReceivedStructured takes one per received UPDATE.
 	changedAt := r.routeClock.now()
 
-	// nlriData already fetched above for validation.
-	if err == nil && len(nlriData) > 0 && nlrisplit.Supported(ipv4Family) {
+	nlriData, nlriErr := wu.NLRI()
+	if nlriErr == nil && len(nlriData) > 0 && nlrisplit.Supported(ipv4Family) {
 		prefixes, _ := nlrisplit.Split(ipv4Family, nlriData, false)
 		for _, wirePrefix := range prefixes {
 			peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt)
@@ -164,18 +267,6 @@ func (r *RIBManager) handleInjectWireRoute(protocol, peerKey string, updateBody 
 			}
 		}
 	}
-
-	if withdrew {
-		if protoID == bgpProtocolID {
-			if r.hasAnyUnresolved() {
-				if peerRIB.Len() == 0 {
-					r.purgeUnresolvedByOwner(bestPeer{owner: 0, address: peerKey})
-				}
-			}
-		}
-	}
-
-	return nil
 }
 
 // registerInjectCommands registers commands for protocol-scoped route management.
