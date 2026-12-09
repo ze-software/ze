@@ -22,7 +22,10 @@
 # turns only a `ze -` command's stdin into a config FILE in the test's work
 # directory, and two daemons opening that directory's store collide ("store is
 # owned by another process", measured 2026-10-10). Through `env` its config is
-# piped and it opens no store.
+# piped. It still reads the work directory as its config dir, so it opens no
+# store only because the initiator has not created one yet: the initiator
+# starts once the responder is running (`ready=`), never on a start-time guess,
+# which lost the race in the QEMU guest where both daemons take about 1 s.
 option=storage:value=disk
 option=skip-os:value=darwin
 option=env:var=ze_test_ike_port:value=$PORT2
@@ -174,7 +177,7 @@ has aes-cbc
 has sha256
 EOF_SCRIPT
 
-cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder
+cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 cmd=foreground:seq=2:exec=ze start ipsec-added-live.conf:timeout=80s
