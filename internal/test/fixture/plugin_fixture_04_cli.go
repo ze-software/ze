@@ -633,8 +633,9 @@ func readPTYUntil04(file *os.File, initial []byte, eofOK bool, needles ...string
 }
 
 // readPTYUntilContext04 shares the PTY matcher while its caller owns the wait's
-// lifetime. A session-editor observer uses its case-owned process lifetime,
-// rather than a separate deadline that can expire during a durable commit.
+// lifetime. The session-editor driver bounds each wait with
+// sessionEditorWaitBound, which is wide enough for a durable commit under load,
+// rather than with the 20-second ptyReadTimeout04 that once expired during one.
 func readPTYUntilContext04(ctx context.Context, file *os.File, initial []byte, eofOK bool, needles ...string) (string, error) {
 	buf := append([]byte(nil), initial...)
 	pollFD := []unix.PollFd{{Fd: int32(file.Fd()), Events: unix.POLLIN}}

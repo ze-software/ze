@@ -1,6 +1,7 @@
 // Design: docs/functional-tests.md -- compiled fixtures a .ci drives
 // Related: plugin_fixture_04_cli.go -- driveEditor04, the SSH editor pattern this generalises
 // Related: register_session_editor.go -- registers the driver
+// Related: plugin_fixture_session_editor_bound.go -- the bound on each step's wait and daemon read
 
 package fixture
 
@@ -425,7 +426,7 @@ func sessionEditorDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", args[2], err)
 	}
-	script := sessionEditorScript{port: args[0], config: args[1]}
+	script := sessionEditorScript{port: args[0], config: args[1], waitBound: sessionEditorWaitBound}
 	if daemon {
 		script.env, err = sessionEditorClientEnv(ctx, args[0], user)
 		if err != nil {
@@ -518,14 +519,23 @@ func sessionEditorClientEnv(ctx context.Context, port, user string) ([]string, e
 	}
 	var last string
 	var lastErr error
-	if !Poll(ctx, 50, 200*time.Millisecond, func() bool {
-		last, lastErr = runCommandProcess04(ctx, env, nil, "cli", "-c", sessionEditorProbe)
+	// Poll ends on an answer, or on a probe the daemon took and never
+	// answered: another probe would wait the same way. Only an answer leaves
+	// lastErr nil, so lastErr, not Poll's verdict, says which ended it.
+	if Poll(ctx, 50, 200*time.Millisecond, func() bool {
+		last, lastErr = sessionEditorDaemonRead(ctx, env, sessionEditorWaitBound, "cli", "-c", sessionEditorProbe)
+		if lastErr == nil {
+			return true
+		}
+		_, expired := errors.AsType[*sessionEditorReadExpired](lastErr)
 		// refuse-by-default: guards Poll -- false asks Poll to try again; the error itself is kept in lastErr and reported below
-		return lastErr == nil
+		return expired
 	}) {
-		return nil, fmt.Errorf("daemon did not become reachable: %w: %s", lastErr, last)
+		if lastErr == nil {
+			return env, nil
+		}
 	}
-	return env, nil
+	return nil, fmt.Errorf("daemon did not become reachable: %w: %s", lastErr, last)
 }
 
 // sessionEditorClientInit writes user's SSH credentials with `ze init` into a
@@ -539,8 +549,10 @@ func sessionEditorClientInit(ctx context.Context, port, user string) ([]string, 
 	if err := os.MkdirAll(clientDir, 0o750); err != nil {
 		return nil, err
 	}
+	// Dotted, as operators export it: it outranks ZE_CONFIG_DIR, so no-daemon
+	// runs prove ephemeralDaemonEnv hands the config's own folder over it.
 	env := overrideEnv04(os.Environ(),
-		"ZE_CONFIG_DIR="+clientDir,
+		"ze.config.dir="+clientDir,
 		"ZE_SSH_PASSWORD=testpass",
 		"ZE_SSH_HOST=127.0.0.1",
 		"ZE_SSH_PORT="+port,
@@ -592,6 +604,9 @@ type sessionEditorScript struct {
 	dir    string
 	config string
 	env    []string
+	// waitBound is the longest a wait or a first frame waits for its text:
+	// sessionEditorWaitBound, or a short bound a unit test sets.
+	waitBound time.Duration
 }
 
 // sessionEditorRun opens the editor over a PTY, runs the steps, and quits.
@@ -606,7 +621,7 @@ func sessionEditorRun(ctx context.Context, env []string, config string, steps []
 // path it is given (resolve.StoreDir), so a bare stored name reaches the store
 // of the directory it is typed in.
 func sessionEditorRunIn(ctx context.Context, env []string, dir, config string, steps []sessionEditorStep) error {
-	return sessionEditorScript{dir: dir, config: config, env: env}.run(ctx, steps)
+	return sessionEditorScript{dir: dir, config: config, env: env, waitBound: sessionEditorWaitBound}.run(ctx, steps)
 }
 
 // start opens one editor as env's user and waits for its first frame.
@@ -619,7 +634,7 @@ func (script sessionEditorScript) start(ctx context.Context, name string, env []
 		return nil, err
 	}
 	session := &sessionEditorSession{name: name, cmd: cmd, terminal: terminal}
-	session.pending, err = sessionEditorWaitFor(ctx, terminal, nil, &session.transcript, "\x1b[?1049h")
+	err = session.waitFor(ctx, "\x1b[?1049h", script.waitBound)
 	if err != nil {
 		return session, fmt.Errorf("config editor did not draw its first frame: %w", err)
 	}
@@ -694,7 +709,7 @@ func (script sessionEditorScript) run(ctx context.Context, steps []sessionEditor
 		case sessionEditorSend:
 			_, err = session.terminal.WriteString(step.text + "\r")
 		case sessionEditorWait:
-			session.pending, err = sessionEditorWaitFor(ctx, session.terminal, session.pending, &session.transcript, step.text)
+			err = session.waitFor(ctx, step.text, script.waitBound)
 		case sessionEditorCLI:
 			command = step.text
 		case sessionEditorHas:
@@ -715,15 +730,19 @@ func (script sessionEditorScript) run(ctx context.Context, steps []sessionEditor
 			session.transcript.WriteString(tail)
 			session.ended = true
 		case sessionEditorStop:
-			_, err = runCommandProcess04(ctx, script.env, nil, "signal", ownedRunnerStop)
+			_, err = sessionEditorDaemonRead(ctx, script.env, sessionEditorWaitBound, "signal", ownedRunnerStop)
 		case sessionEditorOpen:
 			panic("BUG: the open step was handled before the switch")
 		case sessionEditorUnspecified:
 			panic("BUG: parseSessionEditorScript produced an unspecified step")
 		}
-		if err != nil {
-			return fmt.Errorf("step %d (%q): %w\n%s", i+1, step.text, err, sessionEditorTranscripts(sessions))
+		if err == nil {
+			continue
 		}
+		if expired, isExpired := errors.AsType[*sessionEditorWaitExpired](err); isExpired {
+			return sessionEditorWaitFailure(i+1, session, expired)
+		}
+		return fmt.Errorf("step %d (%q): %w\n%s", i+1, step.text, err, sessionEditorTranscripts(sessions))
 	}
 	if first.ended {
 		return nil
@@ -770,19 +789,40 @@ func sessionEditorWaitFor(ctx context.Context, terminal *os.File, pending []byte
 	return rest, nil
 }
 
+func (expired *sessionEditorWaitExpired) Error() string {
+	return strconv.Quote(expired.needle) + " did not appear within " + expired.bound.String()
+}
+
+func (expired *sessionEditorReadExpired) Error() string {
+	return "`ze " + expired.command + "` gave no answer within " + expired.bound.String() +
+		", so the daemon took the command and never replied; its log in the test output shows what it was doing"
+}
+
 // sessionEditorPoll runs `ze cli -c command` until its output holds needle
 // (want true) or no longer holds it (want false). The daemon applies a commit
-// after the editor reports it, so one read could see the previous state.
+// after the editor reports it, so one read could see the previous state. A
+// read the daemon never answers ends the poll at once: another read would
+// wait the same way.
 func sessionEditorPoll(ctx context.Context, env []string, command, needle string, want bool) error {
 	var last string
-	if Poll(ctx, 100, 100*time.Millisecond, func() bool {
-		output, err := runCommandProcess04(ctx, env, nil, "cli", "-c", command)
+	var unanswered error
+	matched := Poll(ctx, 100, 100*time.Millisecond, func() bool {
+		output, err := sessionEditorDaemonRead(ctx, env, sessionEditorWaitBound, "cli", "-c", command)
 		last = output
-		if err != nil {
-			return false
+		if err == nil {
+			return strings.Contains(output, needle) == want
 		}
-		return strings.Contains(output, needle) == want
-	}) {
+		if _, expired := errors.AsType[*sessionEditorReadExpired](err); expired {
+			unanswered = err
+			// true only ends Poll: unanswered, read below, is the answer.
+			return true
+		}
+		return false
+	})
+	if unanswered != nil {
+		return unanswered
+	}
+	if matched {
 		return nil
 	}
 	if want {
@@ -795,7 +835,7 @@ func sessionEditorPoll(ctx context.Context, env []string, command, needle string
 // fails at the first read that disagrees with want (sessionEditorHoldRead).
 func sessionEditorHold(ctx context.Context, env []string, command, needle string, want bool, duration time.Duration) error {
 	return sessionEditorHoldRead(ctx, command, needle, want, duration, sessionEditorHoldInterval, func() (string, error) {
-		return runCommandProcess04(ctx, env, nil, "cli", "-c", command)
+		return sessionEditorDaemonRead(ctx, env, sessionEditorWaitBound, "cli", "-c", command)
 	})
 }
 

@@ -900,7 +900,7 @@ and `#` lines are skipped:
 | Verb | Step |
 |------|------|
 | `send` | type the text and press Enter |
-| `wait` | read the editor's output until the text appears; output after it stays for the next `wait` |
+| `wait` | read the editor's output until the text appears, for at most 60 seconds; output after it stays for the next `wait` |
 | `cli` | name the `ze cli -c` command the following `has` and `lacks` run |
 | `has` | run that command until its output holds the text |
 | `lacks` | run that command until its output no longer holds the text |
@@ -963,13 +963,28 @@ changes still pending, `quit` asks for confirmation and the editor never exits,
 so a script that leaves its changes pending ends with `kill`, as both users in
 `session-editor-load-conflict.ci` do. The `test/plugin/session-editor-*.ci` files use it.
 
-A `wait` reads until its text appears or the case ends. The runner's original
-case timeout still bounds the observer process.
+Every step that waits for an answer has its own bound of 60 seconds
+(`sessionEditorWaitBound`): a `wait` for its text, an editor started by the
+driver or by `open` for its first frame, and each `ze` command a `has`,
+`lacks`, `hold` or `stop` runs against the daemon. Without it, a text that
+never appears holds the driver until the runner's case timeout, and the runner
+ends the driver with SIGKILL, so the failure carries no transcript. A `wait`
+that reaches the bound fails with its step number, the session, the text, the
+bound and the last 4096 bytes of that session's output, and its last line says
+what to check. A daemon command that reaches the bound is killed, and the step
+fails with the command that gave no answer; a `has` or `lacks` does not poll
+again after such a read. The bound is three times the 20-second bound that
+once expired while the editor wrote its durable config under load, the same
+widening the runner gives a test budget under parallel load, and a third of
+the 3-minute budget a 60-second test gets in a parallel run. No script waits
+on a timed event longer than a few seconds, so no step sets a bound of its own.
 After typing `quit`, the driver requires the client to close its terminal within
 the separate 20-second drain bound. A client that stays alive fails with the
 terminal transcript and is killed and reaped; the driver does not ignore that
 read timeout and then wait indefinitely for process exit.
 <!-- source: internal/test/fixture/plugin_fixture_session_editor.go -- sessionEditorRun, sessionEditorWaitFor -->
+<!-- source: internal/test/fixture/plugin_fixture_session_editor_bound.go -- sessionEditorWaitBound, sessionEditorWaitFailure, sessionEditorDaemonRead -->
+<!-- test: internal/test/fixture/plugin_fixture_session_editor_bound_test.go -- TestSessionEditorWaitFailsAtItsBound, TestSessionEditorWaitFailsAtItsBoundInANamedSession, TestSessionEditorFirstFrameFailsAtItsBound, TestSessionEditorDaemonReadFailsAtItsBound -->
 <!-- source: internal/test/fixture/plugin_fixture_04_cli.go -- readPTYUntil04, readPTYUntilContext04 -->
 <!-- source: internal/test/runner/runner_exec.go -- runOrchestrated -->
 
