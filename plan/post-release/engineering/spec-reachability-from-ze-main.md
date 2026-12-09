@@ -1,4 +1,4 @@
-# Spec: unused-code-hidden-behind-exported-symbols
+# Spec: reachability-from-ze-main
 
 | Field | Value |
 |-------|-------|
