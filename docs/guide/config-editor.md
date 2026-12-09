@@ -497,9 +497,9 @@ anyway. Each other user's pending change that it overrides is removed from that
 user's change file, or from the shared draft when they already ran `save`, and
 nothing else of theirs is touched. Their next commit does not bring it back. Every
 editor session of theirs, SSH or web, reports "Your change at <path> was
-discarded by <you>'s forced commit" once: an SSH session at its next check for
-changes by other sessions (every two seconds, a check that waits while one of
-their own commands runs, or when they next connect), a web
+discarded by <you>'s forced commit" once: an SSH session on its status line at
+its next check for changes by other sessions (every two seconds, a check that
+waits while one of their own commands runs, or when they next connect), a web
 session in the notification bar of each open page within a second, or when a
 page next opens if none was open, and again at the next second for a page whose
 event stream was too full to take it. From then on each session shows the
@@ -1248,7 +1248,14 @@ status line shows "A confirmed commit by <user> is pending:
 <N>s left." A session that saw the window open reports how it closed: a
 timeout says "Timeout: configuration automatically rolled back", and an accept
 or abort from another of your sessions says the window "was closed by another
-session". A web user with a page open sees the same lines in the
+session". In an SSH session these lines, like every notice of the two-second
+check for changes by other sessions, take the status line and never replace a
+command's answer on screen: a conflict list, a `show` or an error with its fix
+stays until your next command or Esc, and the configuration view drawn then
+holds the configuration the window left.
+<!-- source: internal/component/cli/model.go -- handleDraftPoll -->
+
+A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
 the countdown or whose window is pending, and how a window ended unless the
 web user closed it themselves. Inside your own window, `commit confirmed <seconds> force` applies

@@ -1100,8 +1100,14 @@ func (m Model) hasPendingChanges() bool {
 	return m.editor.Dirty()
 }
 
-// handleDraftPoll checks if the draft file was modified by another session.
-// Editor.CheckDraftChanged handles re-read internally. Reschedules the next poll.
+// handleDraftPoll checks if the draft file was modified by another session,
+// and looks at the daemon's confirmed-commit window. Editor.checkDraftChanged
+// re-reads the draft into the editor and pollDaemonWindow rebuilds the tree
+// over a reverted window, whatever the viewport shows. Their notice takes the
+// status line. The viewport is redrawn only while it shows the config: a
+// command's answer on screen (a conflict list, a show, an error with its fix)
+// stays until the operator moves on, and the next config view draws the
+// refreshed tree. Reschedules the next poll.
 func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 	if !m.hasEditor() || !m.editor.HasSession() {
 		return m, nil
@@ -1118,11 +1124,15 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 	changed, notification := m.editor.checkDraftChanged()
 	if changed {
 		m.statusMessage = notification
-		m.showConfigContent()
+		if m.showingConfig {
+			m.showConfigContent()
+		}
 	}
 	if notice, ok := m.pollDaemonWindow(); ok {
 		m.statusMessage = notice
-		m.showConfigContent()
+		if m.showingConfig {
+			m.showConfigContent()
+		}
 	}
 
 	return m, next

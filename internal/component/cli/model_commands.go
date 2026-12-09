@@ -419,6 +419,9 @@ func (m *Model) showConfigContent() {
 	view := m.configViewAtPath(m.contextPath)
 	if view.content == "" && view.renderError == nil {
 		m.setViewportText(emptyConfiguration)
+		// The placeholder is the config view of an empty tree, so the draft
+		// poll still redraws it when another session adds to the draft.
+		m.showingConfig = true
 		return
 	}
 	m.setViewportData(*view)
