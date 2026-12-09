@@ -278,16 +278,16 @@ func importStaticReload(ctx context.Context, p *sdk.Plugin) error {
 	if chain == nil {
 		return errors.New("static fixture omitted its import chain")
 	}
+	set, err := importStaticSlowSet(tree)
+	if err != nil {
+		return err
+	}
 	chain.SetSlice("filters", []string{"SLOW"})
 	if err := policyFinalReload(ctx, p, config.Serialize(tree, schema), "applied"); err != nil {
 		return err
 	}
 	if err := importStaticOutcome(ctx, p, protocolStatic, 5, false); err != nil {
 		return err
-	}
-	set := tree.GetContainer(importPolicyRoot).GetList("modify")["SLOW"].GetContainer("set")
-	if set == nil {
-		return errors.New("static fixture omitted SLOW set")
 	}
 	set.Set("distance", "40")
 	if err := policyFinalReload(ctx, p, config.Serialize(tree, schema), "applied"); err != nil {
@@ -327,6 +327,31 @@ func importStaticReload(ctx context.Context, p *sdk.Plugin) error {
 		return errors.New("refused import reload changed durable active configuration")
 	}
 	return importSay("static re-admission, selective distance reload and actual rollback preserve both stored producers without reinjection")
+}
+
+// importStaticSlowSet returns the `set` container of the SLOW statement's
+// `apply` rule (policy { statement SLOW { rule apply { set { distance 5; } } } }),
+// the node the reloads rewrite. Each level is checked, so a .ci config that
+// drifts from that shape names the missing node rather than panicking on a nil
+// tree.
+func importStaticSlowSet(tree *config.Tree) (*config.Tree, error) {
+	policy := tree.GetContainer(importPolicyRoot)
+	if policy == nil {
+		return nil, errors.New("static fixture omitted its policy root")
+	}
+	statement := policy.GetList("statement")["SLOW"]
+	if statement == nil {
+		return nil, errors.New("static fixture omitted policy statement SLOW")
+	}
+	rule := statement.GetList("rule")["apply"]
+	if rule == nil {
+		return nil, errors.New("static fixture omitted rule apply of statement SLOW")
+	}
+	set := rule.GetContainer("set")
+	if set == nil {
+		return nil, errors.New("static fixture omitted the set block of statement SLOW rule apply")
+	}
+	return set, nil
 }
 
 func importStaticOutcome(ctx context.Context, p *sdk.Plugin, winner string, distance uint8, hidden bool) error {

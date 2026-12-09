@@ -1,5 +1,5 @@
 # Test: do actual forked static and SDK producer disconnects remove their paths
-# through an external system RIB while independent owners survive and recover?
+# through a forked system RIB while independent owners survive and recover?
 # A unit test cannot authenticate and kill both real child processes or inspect
 # the real kernel FIB beside OS-owned, foreign and withheld selections.
 # VALIDATES: spec-route-policy-1-gate-proof-and-forked-sysrib AC-3/11/20/23 producer leg.
@@ -20,17 +20,13 @@ bus {
         encoding json;
     }
     endpoint sysrib-owner {
-        external {
-            run "ze plugin rib";
-            respawn false;
-        }
+        internal rib;
+        process separate;
         encoding json;
     }
     endpoint static-owner {
-        external {
-            run "ze plugin static";
-            respawn false;
-        }
+        internal static;
+        process separate;
         encoding json;
     }
     endpoint route-producer {

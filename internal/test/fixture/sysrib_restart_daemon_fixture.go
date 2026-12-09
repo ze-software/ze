@@ -220,7 +220,9 @@ func sysribRestartDoctorFailed(ctx context.Context, p *sdk.Plugin) error {
 			return false
 		}
 		for _, finding := range report.Diagnostics {
-			if finding.Code != "doctor-plugin-unreachable" {
+			// show doctor asks only running plugins for their checks, so the
+			// killed owner is reported by the lifecycle check's stopped row.
+			if finding.Code != "doctor-plugin-stopped" {
 				continue
 			}
 			if !strings.Contains(finding.Message, sysribExecutionOwner) {

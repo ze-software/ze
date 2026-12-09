@@ -57,11 +57,14 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=le test fixture firewall/firewall-legacy-table-removed-with-no-config-seed
 cmd=background:seq=2:exec=ze -:stdin=ze-bgp
+# The daemon under test logs the removal, naming the table it took out. The
+# line is the daemon's (seq=2), never the fixture's: the fixture only prints the
+# settled ruleset. The pattern holds the message and the table on one log line,
+# so a "flowspec" written anywhere else in the daemon's stderr cannot satisfy it.
+expect=stderr:contains=deleting a table an earlier ze build left without the ownership prefix
+expect=stderr:pattern=deleting a table an earlier ze build left without the ownership prefix.* table=flowspec(\s|$)
 cmd=foreground:seq=3:exec=le test fixture firewall/firewall-legacy-table-removed-with-no-config:timeout=35s
 expect=exit:code=0
 # The survivor, printed from the settled ruleset.
 expect=stdout:contains=table ip anomaly-shape
 expect=stdout:contains=203.0.113.0/24
-# The removal says so, naming the table it took out.
-expect=stderr:contains=deleting a table an earlier ze build left without the ownership prefix
-expect=stderr:contains=flowspec

@@ -1,4 +1,4 @@
-# Test: can insertion progress while the actual external routing child is
+# Test: can insertion progress while the actual forked routing child is
 # stopped, and does bounded-feed reset recover the complete current kernel table?
 # A unit cannot stop the configured TLS child, require real RPC acknowledgements
 # during that stop, or observe scoped withdrawal/reconstruction in the kernel.
@@ -20,10 +20,8 @@ bus {
         encoding json;
     }
     endpoint sysrib-owner {
-        external {
-            run "ze plugin rib";
-            respawn false;
-        }
+        internal rib;
+        process separate;
         encoding json;
     }
 }
