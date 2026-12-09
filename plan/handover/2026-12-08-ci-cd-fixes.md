@@ -182,11 +182,31 @@ Test-judge trailers already carried by 106156bd8a (kept for reference):
 
 The lint commit landed in 64cfbe2ee4. Status on 2026-12-09:
 
-1. Refresh the local-pref lab recording, with its own test judge. Blocked by
-   the rename: the bgp-local-pref-strip-gobgp readiness probe uses the retired
-   `show bgp peer`.
-2. Re-take the RFC4271-5.1.5-2 record. Blocked by the rename, as 1.
-3. Commit the local-pref piece (item 8). Blocked by the rename, as 1.
+1. Refresh the local-pref lab recording: done, uncommitted. The rename landed
+   in 2cb19200b4. bgp-local-pref-strip-gobgp passed on 2026-12-09 (11m20s,
+   `./le --name session`, because plain `./le` runs HEAD's checker, which still
+   expects next hop 172.30.0.9). The new recording
+   bgp-local-pref-strip-gobgp-W3O6ETOY4K26EEVSXQWOSW4QXI.jsonl is in the
+   testdata folder; the old ...UIYSVYU5KP45REAV3CAV7EZJQQ.jsonl goes through the
+   commit's `remove`, and the test file's pre-migration projection helpers are
+   deleted. Judged APPROVE in commit namespace 0a9b1343 (weakening ledger: the
+   replay test and both projection helpers; RFC ledger: checkLocalPrefStrip).
+   Commit body trailer: `Test-judge: internal/le/interoplab/bgp/testdata/bgp-local-pref-strip-gobgp/bgp-local-pref-strip-gobgp-W3O6ETOY4K26EEVSXQWOSW4QXI.jsonl: APPROVE (b): the old recording carries NEXT_HOP 172.30.0.9, which the checker refuses; the new one is a passing run with 172.30.0.2 on all three GoBGP routes and all four wire UPDATEs, and the old batched frames stay in localPrefTestObservedCapture.`
+2. Re-take the RFC4271-5.1.5-2 record. Blocked: the shared tree does not
+   compile (other sessions' in-flight edits in internal/component/cmd/show,
+   l2tp/ppp and the bgp/filter tests), and the record builds the working tree.
+   The hand-written break report is
+   tmp/session/2026-12-09-090553/scratch/localpref-gomu.json, the same
+   LOCAL_PREF suppress break in applyFactsLocalPref the old record used. The
+   commit body says the break was written by hand. The command:
+
+   ```
+   ./le rfc record id RFC4271-5.1.5-2 polarity positive unit internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip route mutant report tmp/session/2026-12-09-090553/scratch/localpref-gomu.json mutant internal/component/bgp/reactor/forward_local_pref.go:120:2#1 citation 13
+   ```
+3. Commit the local-pref piece (item 8): check_rfc.go,
+   check_local_pref_wire_test.go, the new recording, the scenario's ze.conf,
+   `remove` the old recording, plus the re-taken record. The dry run passes
+   every gate but the stale record.
 4. Python and ExaBGP in the test guest image: done. The image is built, the
    two packages' unit tests and lint are clean, and the python3 tests passed in
    the guest.
@@ -199,7 +219,9 @@ The lint commit landed in 64cfbe2ee4. Status on 2026-12-09:
    the guest; ipsec-added-live passes after 34f2e8e1c8.
 8. Rerun filter-wire-batch, then remove its trace draft
    test/draft/plugin/filter-wire-batch-trace.ci and tmp/fwb-trace/ (item 5).
-   Blocked by the rename.
+   The rename converted the test. It is blocked now only by the uncompilable
+   tree, as are paths-limit, both SRv6 scenarios and the ADD-PATH functional
+   tests.
 
 ## Not fixed, found on the way
 
