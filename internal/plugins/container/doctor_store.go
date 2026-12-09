@@ -59,6 +59,8 @@ const (
 	FixShowImageList = fixShowImageList
 	// FixShowDoctor reports what keeps the store from working.
 	FixShowDoctor = exampleShowDoctor
+	// FixShowKernelLog shows why the store's filesystem did not answer.
+	FixShowKernelLog = exampleShowKernelLog
 )
 
 // FixFetch answers the command that fetches reference.
@@ -86,12 +88,12 @@ type storeDoctorCheck struct {
 // registration's DoctorChecks and the doctor callback both read it, beside
 // runtimeDoctorChecks, so a declared check is an answered check.
 //
-// container-store answers today whether the store root can be used. Its
-// second code, the free-space reserve (codeStoreFull), joins it with the
-// store's free-space rule.
+// container-store answers whether the store root can be used
+// (codeStoreUnwritable) and, for a root that can, whether its filesystem
+// holds the free-space reserve a fetch leaves (codeStoreFull).
 var storeDoctorChecks = []storeDoctorCheck{
 	{
-		decl:   rpc.DoctorCheckDecl{Name: "container-store", Phase: rpc.DoctorPhaseRuntime, Order: 796, Codes: []string{codeStoreUnwritable}},
+		decl:   rpc.DoctorCheckDecl{Name: "container-store", Phase: rpc.DoctorPhaseRuntime, Order: 796, Codes: []string{codeStoreUnwritable, codeStoreFull}},
 		answer: answerStoreUsable,
 	},
 }
@@ -108,43 +110,75 @@ func storeDoctorCheckNamed(name string) *storeDoctorCheck {
 }
 
 // answerStoreUsable answers container-store: no finding when the store root
-// can be used, and one error finding, with the store's own problem, cause
-// and fix, when it cannot.
+// can be used and its filesystem holds the reserve; one error finding under
+// codeStoreUnwritable when the root cannot be used; and, for a root that
+// can, one warning finding under codeStoreFull when its filesystem holds
+// less than the reserve or its space cannot be read. Each finding carries
+// the store's own problem, cause and fix.
+//
+// The reserve is a warning: the store still serves every image it holds and
+// every container still starts, and only a fetch of a new image is refused.
+// A space that cannot be read is reported under the same code, at the same
+// severity, because a fetch refuses on it as it refuses on a full one: no
+// finding would say the space was read and is enough. The space is read only
+// for a usable root: an unusable one is already the error finding, and its
+// filesystem is not the store's.
 //
 // A store that is no StoreChecker answers no finding. That is a guard, not a
 // default: such a store keeps no folder of its own (the runtime's fixture
 // store of a functional-test build), so there is no store root to be
-// unusable, and with no store at all the supervisor refuses every start with
-// its own reason.
+// unusable or to fill, and with no store at all the supervisor refuses every
+// start with its own reason.
 func answerStoreUsable(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	checker, ok := store.(StoreChecker)
 	if !ok {
 		return []rpc.DoctorCheckDiagnostic{}, nil
 	}
-	err := checker.CheckStore()
-	if err == nil {
-		return []rpc.DoctorCheckDiagnostic{}, nil
+	if refused := checker.CheckStore(); refused != nil {
+		return storeFindings(refused, codeStoreUnwritable, severityError)
 	}
+	if refused := checker.CheckStoreSpace(); refused != nil {
+		return storeFindings(refused, codeStoreFull, severityWarning)
+	}
+	return []rpc.DoctorCheckDiagnostic{}, nil
+}
+
+// storeFindings answers the one finding storeFinding builds for refused, or
+// the Ze defect it reports.
+func storeFindings(refused error, code, severity string) ([]rpc.DoctorCheckDiagnostic, error) {
+	finding, err := storeFinding(refused, code, severity)
+	if err != nil {
+		return nil, err
+	}
+	return []rpc.DoctorCheckDiagnostic{finding}, nil
+}
+
+// storeFinding answers the finding of one refusal of the store's check under
+// code and severity: the store's problem, why and cause as the message, and
+// its fix. A refusal that is no operator error carries no fix, which only a
+// Ze defect produces, so it is answered as an error, never as a finding.
+func storeFinding(refused error, code, severity string) (rpc.DoctorCheckDiagnostic, error) {
 	var refusal *opererr.Error
-	if !errors.As(err, &refusal) {
-		return nil, errors.New("container: the image store answered its check with no fix, which is a Ze defect: " + err.Error())
+	if !errors.As(refused, &refusal) {
+		return rpc.DoctorCheckDiagnostic{}, errors.New("container: the image store answered its check with no fix, which is a Ze defect: " + refused.Error())
 	}
 	message := refusal.Problem() + ": " + refusal.Why()
 	if cause := refusal.Unwrap(); cause != nil {
 		message += ": " + cause.Error()
 	}
-	return []rpc.DoctorCheckDiagnostic{{
-		Code:     codeStoreUnwritable,
-		Severity: severityError,
+	return rpc.DoctorCheckDiagnostic{
+		Code:     code,
+		Severity: severity,
 		Message:  message,
 		Fix:      refusal.Fix(),
-	}}, nil
+	}, nil
 }
 
 // The commands the explanations name.
 const (
 	exampleDeleteAllImages = "ze delete container image all"
 	exampleFetchImage      = "ze create container image reference REFERENCE"
+	exampleShowKernelLog   = "ze show system kernel-log"
 )
 
 // storeDiagnosticCodes is the explanation of each code of the image store.
@@ -161,8 +195,8 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeStoreFull,
 		Title:       "The container image store is below its free-space reserve",
-		Description: "The filesystem of the data directory holds less free space than the store keeps in reserve, so a fetch is refused rather than fill the filesystem the configuration also lives on. Delete the images no container holds.",
-		Examples:    []string{exampleShowDoctor, exampleDeleteAllImages, "ze show diagnostic " + codeStoreFull},
+		Description: "The filesystem of the data directory holds less free space than the store keeps in reserve, the larger of 64 MiB and 5% of the filesystem, so a fetch of a new image is refused rather than fill the filesystem the configuration also lives on. The images the store holds still serve their containers. Delete the images no container holds. When the finding says the free space cannot be read, the fetch is refused for the same reason: read the kernel log for the filesystem's error.",
+		Examples:    []string{exampleShowDoctor, exampleDeleteAllImages, exampleShowKernelLog, "ze show diagnostic " + codeStoreFull},
 	},
 	{
 		Code:        codeRegistryUnreachable,

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diskspace"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container"
@@ -195,7 +196,7 @@ func (s *Store) download(root *storeRoot, job *fetchJob, client *registry.Client
 // read refuses the fetch too: a fetch that does not know the space it may
 // take could fill the filesystem the configuration lives on.
 func (s *Store) checkSpace(root *storeRoot, reference registry.Reference, needed uint64) error {
-	blocks, err := s.space(root.path)
+	space, err := s.readSpace(root.path)
 	if err != nil {
 		return &fetchError{code: container.CodeFetchNoSpace, err: opererr.Wrap(err,
 			"image "+reference.String()+" was not fetched: the free space of the container store "+root.path+" cannot be read",
@@ -203,15 +204,49 @@ func (s *Store) checkSpace(root *storeRoot, reference registry.Reference, needed
 			container.FixShowDoctor,
 		)}
 	}
-	free := blocks.Available * blocks.Size
-	reserve := storeReserve(blocks.Total * blocks.Size)
-	if free < reserve {
-		return noSpace(reference, needed, free, reserve)
+	if space.free < space.reserve {
+		return noSpace(reference, needed, space.free, space.reserve)
 	}
-	if free-reserve < needed {
-		return noSpace(reference, needed, free, reserve)
+	if space.free-space.reserve < needed {
+		return noSpace(reference, needed, space.free, space.reserve)
 	}
 	return nil
+}
+
+// storeSpace is one read of the store's filesystem under the free-space
+// rule: the bytes an unprivileged writer can use, and the reserve the rule
+// keeps of them.
+type storeSpace struct {
+	free    uint64
+	reserve uint64
+}
+
+// errZeroSize is the cause of a space read that answered a filesystem of no
+// bytes: no reserve can be judged against it.
+var errZeroSize = errors.New("the filesystem reports a size of zero bytes")
+
+// readSpace reads, once, the space of the filesystem that holds path, and
+// the reserve the free-space rule keeps on it. A fetch (checkSpace) and the
+// doctor check (CheckStoreSpace) both ask it, so the rule has one reading. A
+// statfs that fails, a byte count past uint64 and a filesystem of zero bytes
+// are each an error: a space Ze cannot read is never answered as some.
+func (s *Store) readSpace(path string) (storeSpace, error) {
+	blocks, err := s.space(path)
+	if err != nil {
+		return storeSpace{}, err
+	}
+	total, err := diskspace.Bytes(blocks.Total, blocks.Size)
+	if err != nil {
+		return storeSpace{}, err
+	}
+	if total == 0 {
+		return storeSpace{}, errZeroSize
+	}
+	free, err := diskspace.Bytes(blocks.Available, blocks.Size)
+	if err != nil {
+		return storeSpace{}, err
+	}
+	return storeSpace{free: free, reserve: storeReserve(total)}, nil
 }
 
 // storeReserve answers the free space a fetch leaves on a filesystem of total

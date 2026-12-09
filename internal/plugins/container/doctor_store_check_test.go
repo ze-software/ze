@@ -5,6 +5,7 @@ package container
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,10 +15,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// checkedStore is a store whose check answers refusal. It resolves nothing:
-// the doctor check never asks it to.
+// checkedStore is a store whose check of its root answers refusal and whose
+// check of its free space answers spaceRefusal. spaceAsked records that the
+// space was asked. It resolves nothing: the doctor check never asks it to.
 type checkedStore struct {
-	refusal error
+	refusal      error
+	spaceRefusal error
+	spaceAsked   *bool
 }
 
 func (checkedStore) Resolve(context.Context, ResolveRequest) (Resolution, error) {
@@ -27,6 +31,13 @@ func (checkedStore) Resolve(context.Context, ResolveRequest) (Resolution, error)
 func (checkedStore) Hold(string, Ready) func() { return func() {} }
 
 func (c checkedStore) CheckStore() error { return c.refusal }
+
+func (c checkedStore) CheckStoreSpace() error {
+	if c.spaceAsked != nil {
+		*c.spaceAsked = true
+	}
+	return c.spaceRefusal
+}
 
 // uncheckedStore is a store with no folder of its own, as the runtime's
 // fixture store is: it is no StoreChecker.
@@ -39,7 +50,8 @@ func (uncheckedStore) Resolve(context.Context, ResolveRequest) (Resolution, erro
 func (uncheckedStore) Hold(string, Ready) func() { return func() {} }
 
 // TestStoreDoctorCheckAnswersTheStoresRefusal proves the runtime check
-// container-store is declared at Stage 1 under the store-unwritable code and
+// container-store is declared at Stage 1 under the store-unwritable and the
+// store-full codes and
 // answers through the doctor callback what the store's own check answers:
 // nothing for a usable root, one error finding with the store's problem,
 // cause and fix for a refused one, and a refusal of its own for a store that
@@ -66,11 +78,13 @@ func TestStoreDoctorCheckAnswersTheStoresRefusal(t *testing.T) {
 	if decl.Phase != rpc.DoctorPhaseRuntime {
 		t.Errorf("check %s is declared at phase %s, want %s", name, decl.Phase, rpc.DoctorPhaseRuntime)
 	}
-	if len(decl.Codes) != 1 || decl.Codes[0] != codeStoreUnwritable {
-		t.Fatalf("check %s declares codes %v, want [%s]", name, decl.Codes, codeStoreUnwritable)
+	if !slices.Equal(decl.Codes, []string{codeStoreUnwritable, codeStoreFull}) {
+		t.Fatalf("check %s declares codes %v, want [%s %s]", name, decl.Codes, codeStoreUnwritable, codeStoreFull)
 	}
-	if diagnostic.Lookup(codeStoreUnwritable) == nil {
-		t.Errorf("code %s is not in the code registry", codeStoreUnwritable)
+	for _, code := range decl.Codes {
+		if diagnostic.Lookup(code) == nil {
+			t.Errorf("code %s is not in the code registry", code)
+		}
 	}
 
 	answer := func(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
@@ -93,7 +107,11 @@ func TestStoreDoctorCheckAnswersTheStoresRefusal(t *testing.T) {
 		"an image holds set-user files",
 		"chmod 0700 /data/container",
 	)
-	findings, err := answer(checkedStore{refusal: refusal})
+	spaceAsked := false
+	findings, err := answer(checkedStore{refusal: refusal, spaceAsked: &spaceAsked})
+	if spaceAsked {
+		t.Error("the free space of an unusable store root was read, want only the root's refusal")
+	}
 	if err != nil {
 		t.Fatalf("the check refused instead of reporting the store's refusal: %v", err)
 	}
@@ -127,5 +145,98 @@ func TestStoreDoctorCheckAnswersTheStoresRefusal(t *testing.T) {
 	}
 	if len(none) != 0 {
 		t.Errorf("a store with no folder of its own answered %v, want no finding", none)
+	}
+}
+
+// TestStoreDoctorCheckReportsTheReserve proves container-store reports the
+// store's free-space reserve under the store-full code, at warning severity:
+// a usable store root whose filesystem holds less than the reserve answers
+// one finding with the store's numbers and the fix that frees space; a
+// filesystem that holds the reserve answers none; and a filesystem whose
+// space cannot be read answers a finding too, never silence.
+//
+// Method: answerDoctorCheck on supervisors built over stores whose root
+// check passes and whose space check answers each case, the refusals worded
+// as the image store words them (imagestore CheckStoreSpace).
+//
+// MUTATION: drop the CheckStoreSpace call from answerStoreUsable and the
+// below-reserve and unreadable cases answer no finding; answer them at error
+// severity and the severity assertion fails.
+func TestStoreDoctorCheckReportsTheReserve(t *testing.T) {
+	answer := func(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
+		t.Helper()
+		sup := newSupervisor(slogutil.DiscardLogger(), nil, func(StoreNotices) Store { return store }, nil)
+		return sup.answerDoctorCheck("container-store")
+	}
+
+	spaceAsked := false
+	above, err := answer(checkedStore{spaceAsked: &spaceAsked})
+	if err != nil {
+		t.Fatalf("a store that holds its reserve was refused: %v", err)
+	}
+	if !spaceAsked {
+		t.Error("the check did not read the free space of a usable store root")
+	}
+	if len(above) != 0 {
+		t.Errorf("a store that holds its reserve answered %v, want no finding", above)
+	}
+
+	unreadable := errors.New("input/output error")
+	cases := []struct {
+		name    string
+		refusal *opererr.Error
+		cause   error
+	}{
+		{
+			name: "below the reserve",
+			refusal: opererr.New(
+				"the filesystem of the container store /data/container has 1048576 bytes free, below its reserve of 67108864 bytes",
+				"a fetch of an image the store does not hold is refused, so the filesystem the configuration lives on stays writable",
+				FixDeleteAllImages,
+			),
+		},
+		{
+			name: "space unreadable",
+			refusal: opererr.Wrap(unreadable,
+				"the free space of the container store /data/container cannot be read",
+				"a fetch that does not know the space it takes could fill the filesystem the configuration lives on, so a fetch of an image the store does not hold is refused",
+				FixShowKernelLog,
+			),
+			cause: unreadable,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			findings, err := answer(checkedStore{spaceRefusal: tc.refusal})
+			if err != nil {
+				t.Fatalf("the check refused instead of reporting the store's space: %v", err)
+			}
+			if len(findings) != 1 {
+				t.Fatalf("answered %d findings, want 1: %v", len(findings), findings)
+			}
+			finding := findings[0]
+			if finding.Code != codeStoreFull {
+				t.Errorf("the finding's code is %s, want %s", finding.Code, codeStoreFull)
+			}
+			if finding.Severity != severityWarning {
+				t.Errorf("the finding's severity is %q, want %q", finding.Severity, severityWarning)
+			}
+			parts := []string{tc.refusal.Problem(), tc.refusal.Why()}
+			if tc.cause != nil {
+				parts = append(parts, tc.cause.Error())
+			}
+			for _, part := range parts {
+				if !strings.Contains(finding.Message, part) {
+					t.Errorf("the finding's message %q does not hold %q", finding.Message, part)
+				}
+			}
+			if finding.Fix != tc.refusal.Fix() {
+				t.Errorf("the finding's fix is %q, want the store's %q", finding.Fix, tc.refusal.Fix())
+			}
+		})
+	}
+
+	if _, err := answer(checkedStore{spaceRefusal: errors.New("no fix")}); err == nil {
+		t.Error("a space check that answered no operator error was reported as a finding, want a refusal naming the defect")
 	}
 }

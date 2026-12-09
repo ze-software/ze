@@ -67,6 +67,14 @@ type StoreChecker interface {
 	// that fixes it when it cannot. It MUST change nothing, because doctor
 	// only reads. Safe for concurrent use.
 	CheckStore() error
+	// CheckStoreSpace answers nil when the store's filesystem holds at
+	// least the free-space reserve a fetch leaves, and an operator error
+	// that names the free bytes, the reserve and the command that frees
+	// space when it holds less. A filesystem whose space cannot be read is
+	// an operator error too, never nil: nil says the space was read and is
+	// enough. It is asked after CheckStore answered nil, and like it MUST
+	// change nothing. Safe for concurrent use.
+	CheckStoreSpace() error
 }
 
 // ImageState is the state of one row of the image listing. Zero is

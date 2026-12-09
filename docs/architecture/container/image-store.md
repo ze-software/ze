@@ -340,7 +340,7 @@ at a time, and ends when none waits.
 | Client | `engineClientConfig`: how the registry list of the running config says the registry the reference names is reached (the section below), for the running architecture. A registry with no entry is reached over verified TLS through the system roots, anonymously, with no mirror. In a `zetest` daemon a registry with no entry is reached through the loopback mirror `ze.test.container.registry.port` names, over plain HTTP; an entry wins over the key |
 | Resolve | The client resolves the manifest and reads the image configuration. A digest already in the store downloads no layer: the answer says it was not new |
 | Leftover blobs | Every blob in `blobs/` that is no layer of this image is removed: the blobs of a stopped fetch of another image |
-| Free space | The bytes to download (manifest, configuration and each layer not kept) must leave the reserve free: the larger of 64 MiB and 5% of the filesystem. Otherwise the fetch is refused before any layer is asked for, naming the three numbers, under `doctor-container-fetch-no-space`. A filesystem whose space cannot be read refuses the fetch too |
+| Free space | The bytes to download (manifest, configuration and each layer not kept) must leave the reserve free: the larger of 64 MiB and 5% of the filesystem. Otherwise the fetch is refused before any layer is asked for, naming the three numbers, under `doctor-container-fetch-no-space`. A filesystem whose space cannot be read refuses the fetch too, and so does one that reports zero bytes or a byte count past 64 bits. The doctor check `container-store` reads the same reserve (the section "Doctor codes") |
 | Download | Each missing layer is written to `staging/blob-sha256-<hex>`, counted into the bytes received, and renamed into `blobs/` once the client checked its digest and size |
 | Apply | The layers are applied in order into `staging/image-sha256-<hex>`, each checked against the configuration's `diff_ids`; the manifest and the configuration are written beside the root, byte for byte |
 | Publish | `publish`, then the image's blobs are removed |
@@ -386,7 +386,7 @@ from `register.go`), the same for an internal and a forked plugin. No
 failure is raised on the report bus yet.
 
 <!-- source: internal/plugins/container/imagestore/fetch.go -- FetchImage, enqueueFetch, runFetches, fetchQueue, fetchError, failedRow, fetchingRow -->
-<!-- source: internal/plugins/container/imagestore/fetch_steps.go -- fetchInto, download, checkSpace, storeReserve, downloadBlob, countedBlobFile, diffIDs, defaultClientConfig, registryFailed -->
+<!-- source: internal/plugins/container/imagestore/fetch_steps.go -- fetchInto, download, checkSpace, readSpace, storeReserve, downloadBlob, countedBlobFile, diffIDs, defaultClientConfig, registryFailed -->
 <!-- source: internal/plugins/container/imagestore/fetch_apply_linux.go -- applyLayers, applyFailed -->
 <!-- source: internal/plugins/container/imagestore/registry_config.go -- engineClientConfig -->
 <!-- source: internal/plugins/container/imagestore/registry_config_zetest.go -- engineClientConfig -->
@@ -495,7 +495,7 @@ storage". Each code is registered with the probe or the check that reports it.
 | Code | Problem | Reported by |
 |------|---------|-------------|
 | `doctor-container-store-unwritable` | The store folder is absent, cannot be written, or is open to group or others | The runtime check `container-store`, from the store's `CheckStore`: no data directory, an absent root, a symbolic link, not a folder, another owner, or access for group or others. A read-only filesystem is not probed yet. Also the WARN line of a start whose preparation failed |
-| `doctor-container-store-full` | The data filesystem is below the store's reserve | Not reported yet: a fetch applies the reserve (`doctor-container-fetch-no-space`), and the check `container-store` does not read free space |
+| `doctor-container-store-full` | The data filesystem is below the store's reserve | The runtime check `container-store`, as a warning, from the store's `CheckStoreSpace`, for a root `CheckStore` accepts: the free bytes, the reserve and `ze delete container image all`. A space that cannot be read (statfs failed, a filesystem of zero bytes, a byte count past 64 bits) is the same warning, with `ze show system kernel-log`, never no finding. The reserve is read by `readSpace`, the one reading a fetch refuses on (`doctor-container-fetch-no-space`) |
 | `doctor-container-registry-unreachable` | A fetch could not reach the registry | An event of the fetch |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | An event of the fetch |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | An event of the fetch |
@@ -503,9 +503,19 @@ storage". Each code is registered with the probe or the check that reports it.
 | `doctor-container-image-refused` | An image was refused: an unsafe entry, a bound, a type, no entry for this platform | An event of the fetch |
 | `doctor-container-fetch-no-space` | A fetch was refused for lack of space | An event of the fetch |
 
-<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable -->
-<!-- source: internal/plugins/container/imagestore/store.go -- CheckStore -->
-<!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal -->
+The two findings of `container-store` differ in severity on purpose. An
+unusable root is an error: no image can be fetched and no container can
+start on a new image. A filesystem below the reserve is a warning: the
+images the store holds still serve their containers, and only a fetch of an
+image the store does not hold is refused, as `ze doctor` warns below 5% free
+on the config filesystem. The space is read only once the root is usable:
+an unusable root is already the error, and its path may name no folder.
+
+<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, storeFinding -->
+<!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
+<!-- source: internal/plugins/container/imagestore/fetch_steps.go -- readSpace, storeReserve -->
+<!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal, TestStoreDoctorCheckReportsTheReserve -->
+<!-- test: internal/plugins/container/imagestore/space_test.go TestCheckStoreSpaceAnswersTheReserve -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->
 <!-- test: internal/plugins/container/doctor_store_test.go TestStoreDiagnosticCodesRegisterFromThePlugin -->
 

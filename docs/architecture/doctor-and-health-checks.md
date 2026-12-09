@@ -342,13 +342,16 @@ records, through the store's side of the seam (`StoreChecker`):
 | Check | Reports | Code |
 |-------|---------|------|
 | `container-store` | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, or open to group or others, as an error, with the store's own fix | `doctor-container-store-unwritable` |
+| `container-store` | for a usable root, a filesystem holding less free space than the store's reserve (the larger of 64 MiB and 5% of the filesystem), or whose free space cannot be read, as a warning naming the free bytes and the reserve, with the store's own fix | `doctor-container-store-full` |
 
 The check opens and checks the root and changes nothing. A store with no
 folder of its own, such as the runtime's fixture store in a functional-test
-build, answers no finding. The free-space reserve, `doctor-container-store-full`,
-is not checked yet (`docs/architecture/container/image-store.md`).
-<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, answerStoreUsable -->
-<!-- source: internal/plugins/container/imagestore/store.go -- CheckStore -->
+build, answers no finding. The reserve is the one a fetch refuses on, read
+by the same store function, and is a warning because the images already in
+the store keep serving their containers
+(`docs/architecture/container/image-store.md`, "Doctor codes").
+<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, answerStoreUsable, storeFinding -->
+<!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
 
 The plugin's network package declares one more runtime check through the
 plugin's sibling seam (`RegisterSiblingDoctorCheck`), answered in the plugin's

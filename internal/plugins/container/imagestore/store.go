@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 )
@@ -181,6 +182,35 @@ func (s *Store) CheckStore() error {
 	}
 	if err := root.close(); err != nil {
 		return storeCannotOpen(s.path, err)
+	}
+	return nil
+}
+
+// CheckStoreSpace answers whether the store's filesystem holds the reserve a
+// fetch leaves, for the doctor check container-store: nil when it does, the
+// free bytes, the reserve and the command that frees space when it does not,
+// and a refusal when the space cannot be read. It reads the space through
+// readSpace, the reading checkSpace refuses a fetch on, so the doctor and a
+// fetch never disagree about the reserve. It changes nothing.
+func (s *Store) CheckStoreSpace() error {
+	if s.pathErr != nil {
+		return s.pathErr
+	}
+	space, err := s.readSpace(s.path)
+	if err != nil {
+		return opererr.Wrap(err,
+			"the free space of the container store "+s.path+" cannot be read",
+			"a fetch that does not know the space it takes could fill the filesystem the configuration lives on, so a fetch of an image the store does not hold is refused",
+			container.FixShowKernelLog,
+		)
+	}
+	if space.free < space.reserve {
+		return opererr.New(
+			"the filesystem of the container store "+s.path+" has "+textbuf.StringUint(space.free)+
+				" bytes free, below its reserve of "+textbuf.StringUint(space.reserve)+" bytes",
+			"a fetch of an image the store does not hold is refused, so the filesystem the configuration lives on stays writable",
+			container.FixDeleteAllImages,
+		)
 	}
 	return nil
 }
