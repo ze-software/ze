@@ -61,3 +61,4 @@ EOF_CONF
 # Process orchestration
 cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=45s
 expect=exit:code=0
+expect=stderr:contains=OK: show doctor reports doctor-bgp-session-stuck for 127.0.0.1 with fix ze show bgp | limit peer 127.0.0.1 | extensive
