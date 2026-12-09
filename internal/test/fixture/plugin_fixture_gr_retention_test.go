@@ -26,12 +26,12 @@ func TestCheckGRRetainedStatus(t *testing.T) {
 		"running":      true,
 		"routes-in":    3,
 		"stale-routes": 3,
-		"route-counts": map[string]any{
-			"127.0.0.1": map[string]any{"in": 3, "out": 0},
+		"route-counts": []any{
+			map[string]any{"address": "127.0.0.1", "in": 3, "out": 0},
 		},
-		"gr-state": map[string]any{
-			"7": map[string]any{
-				"peer-address": "127.0.0.1",
+		"gr-state": []any{
+			map[string]any{
+				"address":      "127.0.0.1",
 				"restart-time": 120,
 			},
 		},
@@ -49,8 +49,8 @@ func TestCheckGRRetainedStatus(t *testing.T) {
 			body: map[string]any{
 				"routes-in":    0,
 				"stale-routes": 0,
-				"route-counts": map[string]any{"127.0.0.1": map[string]any{"in": 0}},
-				"gr-state":     map[string]any{"7": map[string]any{"peer-address": "127.0.0.1", "restart-time": 120}},
+				"route-counts": []any{map[string]any{"address": "127.0.0.1", "in": 0}},
+				"gr-state":     []any{map[string]any{"address": "127.0.0.1", "restart-time": 120}},
 			},
 		},
 		{
@@ -58,7 +58,7 @@ func TestCheckGRRetainedStatus(t *testing.T) {
 			body: map[string]any{
 				"routes-in":    3,
 				"stale-routes": 3,
-				"route-counts": map[string]any{"127.0.0.1": map[string]any{"in": 3}},
+				"route-counts": []any{map[string]any{"address": "127.0.0.1", "in": 3}},
 			},
 		},
 		{
@@ -66,8 +66,8 @@ func TestCheckGRRetainedStatus(t *testing.T) {
 			body: map[string]any{
 				"routes-in":    3,
 				"stale-routes": 0,
-				"route-counts": map[string]any{"127.0.0.1": map[string]any{"in": 3}},
-				"gr-state":     map[string]any{"7": map[string]any{"peer-address": "127.0.0.1", "restart-time": 120}},
+				"route-counts": []any{map[string]any{"address": "127.0.0.1", "in": 3}},
+				"gr-state":     []any{map[string]any{"address": "127.0.0.1", "restart-time": 120}},
 			},
 		},
 		{
@@ -75,8 +75,8 @@ func TestCheckGRRetainedStatus(t *testing.T) {
 			body: map[string]any{
 				"routes-in":    3,
 				"stale-routes": 3,
-				"route-counts": map[string]any{"127.0.0.1": map[string]any{"in": 3}},
-				"gr-state":     map[string]any{"7": map[string]any{"peer-address": "127.0.0.1", "restart-time": 60}},
+				"route-counts": []any{map[string]any{"address": "127.0.0.1", "in": 3}},
+				"gr-state":     []any{map[string]any{"address": "127.0.0.1", "restart-time": 60}},
 			},
 		},
 	} {
@@ -123,7 +123,7 @@ func TestCheckGRNotificationClearedStatus(t *testing.T) {
 		"running":      true,
 		"routes-in":    0,
 		"stale-routes": 0,
-		"route-counts": map[string]any{},
+		"route-counts": []any{},
 	})
 	if err := checkGRNotificationClearedStatus(clean, "127.0.0.1"); err != nil {
 		t.Fatalf("clean cleared status should pass: %v", err)
@@ -134,14 +134,14 @@ func TestCheckGRNotificationClearedStatus(t *testing.T) {
 	}{
 		{
 			name: "retained routes",
-			body: map[string]any{"routes-in": 3, "stale-routes": 3, "route-counts": map[string]any{"127.0.0.1": map[string]any{"in": 3}}},
+			body: map[string]any{"routes-in": 3, "stale-routes": 3, "route-counts": []any{map[string]any{"address": "127.0.0.1", "in": 3}}},
 		},
 		{
 			name: "gr-state row present",
 			body: map[string]any{
 				"routes-in":    0,
 				"stale-routes": 0,
-				"gr-state":     map[string]any{"7": map[string]any{"peer-address": "127.0.0.1", "restart-time": 120}},
+				"gr-state":     []any{map[string]any{"address": "127.0.0.1", "restart-time": 120}},
 			},
 		},
 	} {

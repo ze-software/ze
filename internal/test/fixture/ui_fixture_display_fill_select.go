@@ -162,18 +162,21 @@ system {
 		displayFillSelectEnvVar{envConfigDir, workDir},
 	)
 
-	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select state name | text")
+	// `| get peers` re-roots onto the peer array before `| select` (unlike
+	// `| peers`, which expands to `select peers`), and selecting address keeps
+	// the peer IP beside state and peer.
+	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | get peers | select address state peer | text")
 	if err != nil {
 		return err
 	}
-	header, err := displayFillSelectTableHeader(out, "state")
+	header, err := displayFillSelectTableHeader(out, summaryHeadingState)
 	if err != nil {
 		return err
 	}
-	if !displayFillSelectEqualStrings(header, []string{columnState, columnName}) {
-		return fmt.Errorf("peer columns %q, want the two selected ones", header)
+	if !displayFillSelectEqualStrings(header, []string{columnAddress, columnState, fieldPeer}) {
+		return fmt.Errorf("peer columns %q, want the three selected ones", header)
 	}
-	for _, absent := range []string{columnRemoteAS, columnGroup, columnUptime} {
+	for _, absent := range []string{summaryHeadingRemoteAS, columnGroup, "Uptime"} {
 		if strings.Contains(out, absent) {
 			return fmt.Errorf("a column nobody selected survived: %q in %q", absent, out)
 		}
@@ -186,11 +189,11 @@ system {
 
 	// The same command with no | select still answers with every column, so
 	// the assertions above are a cut rather than a command that answers little.
-	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | text")
+	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | peers | wide | text")
 	if err != nil {
 		return err
 	}
-	for _, present := range []string{columnRemoteAS, columnGroup, columnUptime, columnName, columnState} {
+	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, "Uptime", "Peer", summaryHeadingState} {
 		if !strings.Contains(whole, present) {
 			return fmt.Errorf("the unfiltered answer is missing %q: %q", present, whole)
 		}
@@ -198,15 +201,18 @@ system {
 
 	// A program reads | json. Selection is data, so it travels; sequence is
 	// presentation, so it does not.
-	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select state name | json")
+	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | get peers | select state peer | json")
 	if err != nil {
 		return err
 	}
 	if strings.Contains(asJSON, "┌") {
 		return fmt.Errorf("| json answered a table: %q", asJSON)
 	}
-	if !strings.Contains(asJSON, `"state"`) || !strings.Contains(asJSON, `"name"`) {
-		return fmt.Errorf("| json dropped a selected field: %q", asJSON)
+	if !strings.Contains(asJSON, `"state"`) {
+		return fmt.Errorf("| json dropped selected field state: %q", asJSON)
+	}
+	if !strings.Contains(asJSON, `"peer"`) {
+		return fmt.Errorf("| json dropped selected field peer: %q", asJSON)
 	}
 	for _, absent := range []string{`"remote-as"`, `"group"`, `"uptime"`} {
 		if strings.Contains(asJSON, absent) {
@@ -314,16 +320,20 @@ func displayFillSelectCLI(ctx context.Context, dir string, env []string, command
 
 func displayFillSelectTableHeader(text, marker string) ([]string, error) {
 	// The peer table is the value of a key, so its header row can share a line
-	// with that key. marker names the header unambiguously.
+	// with that key. marker names the rendered heading unambiguously.
 	for line := range strings.SplitSeq(text, "\n") {
 		if !strings.Contains(line, marker) {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) > 0 && (fields[0] == aliasPeers || fields[0] == fieldPeer) {
-			return fields[1:], nil
+		cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
+		if len(cells) > 0 && (cells[0] == aliasPeers || cells[0] == fieldPeer) {
+			cells = cells[1:]
 		}
-		return fields, nil
+		keys := make([]string, 0, len(cells))
+		for _, cell := range cells {
+			keys = append(keys, bgpStage3HeadingKey(cell))
+		}
+		return keys, nil
 	}
 	return nil, fmt.Errorf("no header row carrying %q in: %q", marker, text)
 }

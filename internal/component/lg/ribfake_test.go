@@ -23,7 +23,7 @@ import (
 // and green in every test. `test/plugin/lg-best-table.ci` drives the real plugin
 // and is the check that these copies still match it.
 
-// fakeBestPathAnswer is what `show bgp rib best | family ipv4/unicast` answers:
+// fakeBestPathAnswer is what `show bgp rib | best | limit family ipv4/unicast` answers:
 // rows under bestPathEnvelopeKey, each one bestResult
 // (internal/component/bgp/plugins/rib/rib_pipeline_best.go), its attributes
 // rendered by enrichRouteMapFromEntry.
@@ -81,14 +81,13 @@ var fakeScopeAnswers = map[string]map[string]string{
 }
 
 // The pipe operations parsePipelineOperations and parseBestPipelineOperations
-// accept (rib_pipeline.go: scopeKeywords, filterKeywords, terminalKeywords,
-// and bestTerminalReason in rib_pipeline_best.go). The three source
-// selectors, `limit peer`, `covering` and `exact`, are not in filterKeywords:
-// the plugin reads each one by name, and so does fakeRIBPipeline. The `json`
-// word is not a RIB terminal: `| json` is the engine's format.
+// accept (rib_pipeline.go and rib_pipeline_best.go). Stage 3 routes keyed
+// filters through `| limit <key> <value>` and selects the best-path view via
+// `| best`. Legacy bare filters and positional subcommands after `show bgp rib`
+// are refused.
 var (
-	fakeRIBScopes    = map[string]bool{"advertised": true, "sent": true, "received": true, "sent-received": true}
-	fakeRIBFilters   = map[string]bool{"path": true, "aspath": true, "prefix": true, "community": true, "family": true, "match": true, "first": true, "last": true}
+	fakeRIBScopes    = map[string]bool{"advertised": true, "sent": true, "received": true, "sent-received": true, "candidates": true}
+	fakeRIBFilters   = map[string]bool{"match": true, "first": true, "last": true}
 	fakeRIBTerminals = map[string]bool{"count": true, "histogram": true, "graph": true}
 )
 
@@ -101,11 +100,13 @@ type fakeRIBOperation struct {
 }
 
 // The selectors and filters the fake applies rather than only parses, each
-// with the meaning the plugin gives it. Every other filter is parsed and
+// with the meaning the plugin gives it. Every other limit key is parsed and
 // ignored, which a test cannot mistake for a result, because the fixed rows
 // carry only one prefix per direction.
 const (
-	// fakeRIBLimit selects the peers via `limit peer <sel>`, and the fake reads only its key/value.
+	// fakeRIBBest selects the best-path view via `| best`.
+	fakeRIBBest = "best"
+	// fakeRIBLimit selects keyed filters via `| limit <key> <value>`.
 	fakeRIBLimit = "limit"
 	// fakeRIBCovering keeps the rows whose prefix contains one address, the
 	// most specific first within each peer.
@@ -115,20 +116,19 @@ const (
 	// fakeRIBPrefix keeps a row whose prefix text starts with the value
 	// (prefixFilter in rib_pipeline.go).
 	fakeRIBPrefix = "prefix"
-	// fakeRIBPath is validated as validatePathPattern does, and both it and
-	// fakeRIBASPath keep the rows matchASPath keeps.
-	fakeRIBPath   = "path"
-	fakeRIBASPath = "aspath"
+	// fakeRIBPath is validated as validatePathPattern does and keeps the rows
+	// matchASPath keeps.
+	fakeRIBPath = "path"
 )
 
 // fakeRIBQuery is what fakeRIBPipeline read from one command.
 type fakeRIBQuery struct {
 	scope    string
 	terminal string
-	covering netip.Addr   // valid only when the command carried `covering`
-	exact    netip.Prefix // valid only when the command carried `exact`
-	prefixes []string     // the value of every `prefix` text filter
-	paths    []string     // the value of every `path` and `aspath` filter
+	covering netip.Addr   // valid only when the command carried `limit covering`
+	exact    netip.Prefix // valid only when the command carried `limit exact`
+	prefixes []string     // the value of every `limit prefix` text filter
+	paths    []string     // the value of every `limit path` filter
 }
 
 // selects reports whether the query keeps only some of the fixed rows.
@@ -141,11 +141,11 @@ func (q fakeRIBQuery) selects() bool {
 
 // fakeRIBAnswer answers one `show bgp rib ...` line as bgp-rib would.
 //
-// It refuses what the plugin refuses, with the plugin's error envelope: a word
-// on the command path after `show bgp rib` or `show bgp rib best` (the
-// argument form, refuseRouteReadArguments in rib_commands.go), an operation it
-// does not know, and anything after a terminal. A fake that answers every
-// spelling cannot catch a caller that sends the wrong one.
+// It refuses what the plugin refuses, with the plugin's error envelope: any
+// positional word on the command path after `show bgp rib` (including retired
+// `best`, `status`, `protocol`), legacy bare filter names outside `| limit`,
+// an operation it does not know, and anything after a terminal. A fake that
+// answers every spelling cannot catch a caller that sends the wrong one.
 func fakeRIBAnswer(cmd string) string {
 	query, best, refusal := fakeRIBRead(cmd)
 	if refusal != "" {
@@ -181,35 +181,28 @@ func fakeRIBAnswer(cmd string) string {
 
 // fakeRIBRead splits one `show bgp rib` line the way the engine's partition
 // and the plugin's command lookup do: the command part before the first `|`
-// names `show bgp rib` or `show bgp rib best`, and each `|` after it starts one
-// pipe operation, its first word the name and the rest its argument words.
+// must be exactly `show bgp rib`, and each `|` after it starts one pipe
+// operation, its first word the name and the rest its argument words.
 // It answers what fakeRIBPipeline reads from those operations, whether the
-// line is the best-path read, or the reason the plugin refuses it. A word on
-// the command path past the reader's own is the argument form, refused as
-// refuseRouteReadArguments refuses it: the fake carries the problem alone.
+// line carried `| best`, or the reason the plugin refuses it. Any word on
+// the command path past `show bgp rib` (such as retired `best` or `protocol`)
+// is refused.
 func fakeRIBRead(cmd string) (fakeRIBQuery, bool, string) {
 	segments := strings.Split(cmd, "|")
 	path := strings.Fields(strings.TrimPrefix(strings.TrimSpace(segments[0]), "show bgp rib"))
-	best := len(path) > 0 && path[0] == "best"
-	reader := "show bgp rib"
-	if best {
-		path = path[1:]
-		reader = "show bgp rib best"
-	}
 	if len(path) > 0 {
-		return fakeRIBQuery{}, best, reader + " takes its selection after a pipe, and was given the argument " + path[0]
+		return fakeRIBQuery{}, false, "show bgp rib takes its selection after a pipe, and was given the argument " + path[0]
 	}
 
 	operations := make([]fakeRIBOperation, 0, len(segments)-1)
 	for _, segment := range segments[1:] {
 		words := strings.Fields(segment)
 		if len(words) == 0 {
-			return fakeRIBQuery{}, best, "empty pipe operation"
+			return fakeRIBQuery{}, false, "empty pipe operation"
 		}
 		operations = append(operations, fakeRIBOperation{name: words[0], args: words[1:]})
 	}
-	query, refusal := fakeRIBPipeline(operations, best)
-	return query, best, refusal
+	return fakeRIBPipeline(operations)
 }
 
 // fakeRIBValue reads the one value of a value-taking operation as
@@ -229,8 +222,8 @@ func fakeRIBValue(operation fakeRIBOperation, missing string) (string, string) {
 		operation.name + ` "` + strings.Join(operation.args, " ") + `"`
 }
 
-// fakeRIBNoValue refuses an argument word on a scope or a terminal, as
-// operationTakesNoValue does.
+// fakeRIBNoValue refuses an argument word on a scope, `best`, or a terminal,
+// as operationTakesNoValue does.
 func fakeRIBNoValue(operation fakeRIBOperation) string {
 	if len(operation.args) == 0 {
 		return ""
@@ -238,106 +231,110 @@ func fakeRIBNoValue(operation fakeRIBOperation) string {
 	return operation.name + " takes no value, and was given " + operation.args[0]
 }
 
-// fakeRIBPipeline walks the operations the way the plugin's parser does and
-// answers the scope, the terminal it ends in and the rows it selects, or the
-// reason it refuses them. The best-path walk takes no scope operation and
-// accepts the `reason` terminal. The plugin accepts one scope operation
-// anywhere before the terminal and refuses a second.
-//
-// `covering` and `exact` are refused where the plugin refuses them, in the
-// plugin's words (rib_pipeline_covering.go): by name on `show bgp rib best`,
-// before anything else of the operation is read (coveringOnBestRefusal,
-// exactOnBestRefusal in parseBestPipelineOperations); a second one of the same
-// operation, a missing value, and a value that is not the address or the
-// prefix each takes (parsePipelineOperations, parseCoveringAddress,
-// parseExactPrefix); both together, at the second one once its value parsed
-// (walkConflictRefusal); and on any scope but `received`, after the parse
-// (refuseCoveringScope, refuseExactScope, checked by showPipeline). The fake
-// carries the reason alone: refusePipeline wraps it in an operator error
-// whose second and third lines are its why and its fix.
-func fakeRIBPipeline(operations []fakeRIBOperation, best bool) (fakeRIBQuery, string) {
+// fakeRIBPipeline walks the operations the way the Stage 3 plugin parser does
+// and answers the scope, the terminal it ends in, the rows it selects, and
+// whether `| best` was requested, or the reason it refuses them. The best-path
+// walk takes no scope operation and accepts the `reason` terminal. Keyed
+// filters (`peer`, `family`, `prefix`, `exact`, `covering`, `path`, `regexp`,
+// `community`, `community-list`, `as-path-list`, `protocol`) must be written
+// as `| limit <key> <value>`.
+func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string) {
+	best := false
+	for _, operation := range operations {
+		if operation.name == fakeRIBBest {
+			best = true
+			break
+		}
+	}
+
 	var query fakeRIBQuery
 	peerSelected := false
 	for _, operation := range operations {
 		keyword := operation.name
-		if !best && fakeRIBScopes[keyword] {
+		if keyword == fakeRIBBest {
 			if refusal := fakeRIBNoValue(operation); refusal != "" {
-				return fakeRIBQuery{}, refusal
+				return fakeRIBQuery{}, best, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, "filter after terminal: " + keyword
+				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
+			}
+			continue
+		}
+		if !best && fakeRIBScopes[keyword] {
+			if refusal := fakeRIBNoValue(operation); refusal != "" {
+				return fakeRIBQuery{}, best, refusal
+			}
+			if query.terminal != "" {
+				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
 			}
 			if query.scope != "" {
-				return fakeRIBQuery{}, "multiple route direction filters: " + query.scope + " and " + keyword
+				return fakeRIBQuery{}, best, "multiple route direction filters: " + query.scope + " and " + keyword
 			}
 			query.scope = keyword
 			continue
 		}
 		if fakeRIBTerminals[keyword] || (best && keyword == "reason") {
 			if refusal := fakeRIBNoValue(operation); refusal != "" {
-				return fakeRIBQuery{}, refusal
+				return fakeRIBQuery{}, best, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, "multiple terminals not allowed"
+				return fakeRIBQuery{}, best, "multiple terminals not allowed"
 			}
 			query.terminal = keyword
 			continue
 		}
-		if best {
-			if keyword == fakeRIBCovering {
-				return fakeRIBQuery{}, "covering is not available on show bgp rib best: " +
-					"it reads received routes, so use show bgp rib | received | covering <address>"
+		if keyword == fakeRIBLimit {
+			if query.terminal != "" {
+				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
 			}
-			if keyword == fakeRIBExact {
-				return fakeRIBQuery{}, "exact is not available on show bgp rib best: " +
-					"it reads received routes, so use show bgp rib | received | exact <prefix>"
+			if refusal := fakeRIBLimitFilter(&query, operation, best, &peerSelected); refusal != "" {
+				return fakeRIBQuery{}, best, refusal
 			}
+			continue
 		}
-		known := keyword == fakeRIBLimit || fakeRIBFilters[keyword]
-		if !best {
-			known = known || keyword == fakeRIBCovering || keyword == fakeRIBExact
-		}
-		if !known {
-			return fakeRIBQuery{}, "unknown keyword: " + keyword
+		if !fakeRIBFilters[keyword] {
+			return fakeRIBQuery{}, best, "unknown keyword: " + keyword
 		}
 		if query.terminal != "" {
-			return fakeRIBQuery{}, "filter after terminal: " + keyword
+			return fakeRIBQuery{}, best, "filter after terminal: " + keyword
 		}
-		refusal := fakeRIBFilter(&query, operation, &peerSelected)
-		if refusal != "" {
-			return fakeRIBQuery{}, refusal
+		if _, refusal := fakeRIBValue(operation, keyword+" requires a value"); refusal != "" {
+			return fakeRIBQuery{}, best, refusal
 		}
 	}
 	if query.covering.IsValid() && query.scope != "received" {
-		return fakeRIBQuery{}, "covering reads received routes only, not sent routes"
+		return fakeRIBQuery{}, best, "covering reads received routes only, not sent routes"
 	}
 	if query.exact.IsValid() && query.scope != "received" {
-		return fakeRIBQuery{}, "exact reads received routes only, not sent routes"
+		return fakeRIBQuery{}, best, "exact reads received routes only, not sent routes"
 	}
-	return query, ""
+	return query, best, ""
 }
 
-// fakeRIBFilter reads one value-taking operation into query: a source
-// selector (`peer`, `covering`, `exact`) or a filter, refusing a second
-// selector of one kind and a value its producer refuses.
-func fakeRIBFilter(query *fakeRIBQuery, operation fakeRIBOperation, peerSelected *bool) string {
-	keyword := operation.name
-	switch keyword {
-	case fakeRIBLimit:
+// fakeRIBLimitFilter reads one keyed `| limit <key> <value>` operation into
+// query, refusing duplicate selectors, covering/exact on `| best`, unknown
+// keys, and invalid values.
+func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, best bool, peerSelected *bool) string {
+	if len(operation.args) < 2 || operation.args[1] == "" {
+		return "limit requires <key> <value>"
+	}
+	if len(operation.args) > 2 {
+		return "limit takes one key and one value"
+	}
+	key, value := operation.args[0], operation.args[1]
+	switch key {
+	case "peer":
 		if *peerSelected {
 			return "duplicate limit peer filter"
 		}
-		if len(operation.args) != 2 || operation.args[0] != "peer" || operation.args[1] == "" {
-			return "limit requires peer <selector>"
-		}
 		*peerSelected = true
 	case fakeRIBCovering:
+		if best {
+			return "covering is not available on show bgp rib | best: " +
+				"it reads received routes, so use show bgp rib | received | limit covering <address>"
+		}
 		if query.covering.IsValid() {
 			return "duplicate covering filter: one address per lookup"
-		}
-		value, refusal := fakeRIBValue(operation, "covering requires a value: an IP address such as 192.0.2.1")
-		if refusal != "" {
-			return refusal
 		}
 		addr, refusal := fakeCoveringAddress(value)
 		if refusal != "" {
@@ -348,12 +345,12 @@ func fakeRIBFilter(query *fakeRIBQuery, operation fakeRIBOperation, peerSelected
 		}
 		query.covering = addr
 	case fakeRIBExact:
+		if best {
+			return "exact is not available on show bgp rib | best: " +
+				"it reads received routes, so use show bgp rib | received | limit exact <prefix>"
+		}
 		if query.exact.IsValid() {
 			return "duplicate exact filter: one prefix per lookup"
-		}
-		value, refusal := fakeRIBValue(operation, "exact requires a value: a prefix with its mask such as 10.0.0.0/8")
-		if refusal != "" {
-			return refusal
 		}
 		prefix, refusal := fakeExactPrefix(value)
 		if refusal != "" {
@@ -363,22 +360,16 @@ func fakeRIBFilter(query *fakeRIBQuery, operation fakeRIBOperation, peerSelected
 			return fakeWalkConflictRefusal(query.covering, prefix)
 		}
 		query.exact = prefix
-	default:
-		value, refusal := fakeRIBValue(operation, keyword+" requires a value")
-		if refusal != "" {
+	case fakeRIBPrefix:
+		query.prefixes = append(query.prefixes, value)
+	case fakeRIBPath:
+		if refusal := fakePathPatternRefusal(value); refusal != "" {
 			return refusal
 		}
-		switch keyword {
-		case fakeRIBPrefix:
-			query.prefixes = append(query.prefixes, value)
-		case fakeRIBPath:
-			if refusal := fakePathPatternRefusal(value); refusal != "" {
-				return refusal
-			}
-			query.paths = append(query.paths, value)
-		case fakeRIBASPath:
-			query.paths = append(query.paths, value)
-		}
+		query.paths = append(query.paths, value)
+	case "family", "community", "regexp", "community-list", "as-path-list", "protocol":
+	default:
+		return "limit does not accept key " + strconv.Quote(key)
 	}
 	return ""
 }

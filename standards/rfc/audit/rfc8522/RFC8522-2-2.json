@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact \"show ping 192.0.2.1\", while negative unknown commands, POST method, shell/pipe/space injection payloads, and unknown router/routerindex return HTTP 400 JSend error with len(calls) == 0.",
   "requirement_sha": "b31938d699a143b3",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "1fa7cf97cc76844e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "1fa7cf97cc76844e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "f9138b95bf84684a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "f9138b95bf84684a"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "a4b03f1ee6a1e457",

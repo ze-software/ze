@@ -160,7 +160,7 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireAbsent, peer: peerGoBGP, command: []string{cmdGoBGPPaths, gobgpAFIBGPLS, gobgpSAFIBGPLS}, absent: []string{bgplsReceivedNodeMalformed}, proof: []string{bgplsReceivedNodeControl, bgplsReceivedLinkControl, bgplsReceivedNodeSurvivor}},
 		{kind: opGoBGPSession, argument: zeLabAddress},
 		// RFC 9552 Section 8.2.2
-		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
+		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
 	},
 	// RFC 9830 Section 5: A, B and the control C arrive well-formed; A beside
 	// a 13-octet NLRI is treat-as-withdraw, then B without attribute 23 is.
@@ -186,7 +186,7 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireContains, peer: peerGoBGP, command: []string{cmdGoBGPPaths, gobgpAFIIPv4, gobgpSAFISRPolicy}, contains: []string{srPolicyReceivedControl}},
 		{kind: opGoBGPSession, argument: zeLabAddress},
 		// RFC 9830 Section 5
-		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
+		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show bgp | limit peer " + gobgpLabAddress + " | extensive"), fields: map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0"}},
 	},
 	scenarioFlowspecFRR: {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"ipv4Flowspec", frrCapabilityNegotiated}},
@@ -236,12 +236,12 @@ var scenarioExtras = map[string][]operation{
 		// next-hop:auto and preserves RFC 1997 NO_EXPORT suppression.
 		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtPrimaryPrefix + " all"}, contains: []string{policyStmtPrimaryPrefix, policyStmtBirdNextHopZe, "(65000,200)"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtRegionalPrefix + " all"}, contains: []string{policyStmtRegionalPrefix, policyStmtBirdNextHopZe, "(65000,150)"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtPrimaryPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtPrimaryPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200}`}, timeout: 30 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtRegionalPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtRegionalPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":150}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtPrimaryPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtPrimaryPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtRegionalPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtRegionalPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":150}`}, timeout: 30 * time.Second},
 		// Confirm 192.0.2.0/24 entered Ze's RIB with LP 120 and NO_EXPORT
 		// before asserting BIRD never received it, so RFC 1997 suppression is
 		// non-vacuous.
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtNoExportPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtNoExportPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":120}`, `"community":{"optional":true,"partial":false,"transitive":true,"value":["no-export"]}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtNoExportPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtNoExportPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":120}`, `"community":{"optional":true,"partial":false,"transitive":true,"value":["no-export"]}`}, timeout: 30 * time.Second},
 		{kind: opBIRDRouteAbsent, argument: policyStmtDeniedPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
 		{kind: opBIRDRouteAbsent, argument: policyStmtNoExportPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
 	},

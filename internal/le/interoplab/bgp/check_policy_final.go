@@ -41,7 +41,7 @@ func checkPolicyFinalFRR(ctx context.Context, check *interoplab.CheckContext) er
 	// The injector sends one EOR and one UPDATE, then only KEEPALIVEs.
 	// Neither reconciliation phase may solicit another source announcement.
 	sourceUnchanged := operation{kind: opRequireJSONFields, peer: "ze",
-		command: zeCommand("show bgp peer | limit peer 172.30.0.9 | extensive"),
+		command: zeCommand("show bgp | limit peer 172.30.0.9 | extensive"),
 		fields:  map[string]string{zeFieldConnectionsEstablished: "1", zeFieldConnectionsDropped: "0", zeFieldUpdatesReceived: "2"}}
 	destinationUnchanged := operation{kind: opRequireJSONFields, peer: peerFRR,
 		command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON},

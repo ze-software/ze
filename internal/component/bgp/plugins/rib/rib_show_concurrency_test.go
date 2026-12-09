@@ -134,7 +134,7 @@ func TestShowPipelineWalkSurvivesConcurrentUpdates(t *testing.T) {
 }
 
 // TestShowProtocolPipelineWalkSurvivesConcurrentUpdates runs
-// `show bgp rib protocol` beside the same writer.
+// `show bgp rib | limit protocol` beside the same writer.
 //
 // VALIDATES: AC-5, for the protocol-scoped source. A BMP monitored peer's RIB is
 // written by the BMP feed and read by this command, on two goroutines.

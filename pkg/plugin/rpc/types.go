@@ -579,7 +579,8 @@ type ParticipantFilterInput struct {
 //     no argument and it names no other alias.
 //   - A pipe OPERATION states Argument: the plugin's handler runs it. The
 //     daemon records it as an operation of the command, validates the words
-//     typed after it against Argument, and hands it to the handler in the Pipe
+//     typed after it against Argument (and against Keys when Argument is
+//     "text" and Keys is non-empty), and hands it to the handler in the Pipe
 //     list of ExecuteCommandInput, in the order typed. A name that is a generic
 //     operator's (count, first, last, match) is an override, held to the
 //     generic's argument kind and answer shape; another generic name is
@@ -587,6 +588,7 @@ type ParticipantFilterInput struct {
 //
 // JSON, an alias: {"command":"show x","name":"brief","expansion":"table"}.
 // An operation: {"command":"show x","name":"top-talkers","argument":"count"}.
+// A keyed operation: {"command":"show x","name":"limit","argument":"text","keys":["peer"]}.
 type PipeDecl struct {
 	Command string `json:"command"` // Command path the word sits on (one of this plugin's own declared commands)
 	Name    string `json:"name"`    // The word an operator types after the pipe character (kebab-case)
@@ -601,6 +603,12 @@ type PipeDecl struct {
 	// catalog's closed argument vocabulary, the one a compiled-in command's
 	// operation states, and any other spelling is refused.
 	Argument string `json:"argument,omitempty"`
+	// Keys names the key tokens accepted as the first word of a keyed pipe
+	// operation (`| <name> <key> <value>`, such as `| limit peer <sel>`).
+	// Permitted only when Argument is "text" (never on an alias or any other
+	// argument kind). Bounded to 16 entries, each a unique 1..64-byte lowercase
+	// ASCII token matching `[a-z][a-z0-9-]*` (matching ze-plugin-engine.yang).
+	Keys []string `json:"keys,omitempty"`
 }
 
 // EnricherDecl declares a show enricher the plugin provides.

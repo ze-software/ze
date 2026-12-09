@@ -101,16 +101,16 @@ bgp {
 EOF_CACHE
 
 tmpfs=bgp-rpki-added-live.script:terminator=EOF_SCRIPT
-cli show bgp adj-rib-in | no-more | yaml
+cli show bgp rib | adj-rib-in | no-more | yaml
 has 10.43.0.0/24
 lacks validation-state: 3
 send load file absolute merge rpki-cache.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-cli show bgp rpki status | yaml
+cli show bgp rpki | status | yaml
 has vrp-count-ipv4: 2
-cli show bgp adj-rib-in | no-more | yaml
+cli show bgp rib | adj-rib-in | no-more | yaml
 has validation-state: 3
 has validation-state: 1
 has validation-state: 2

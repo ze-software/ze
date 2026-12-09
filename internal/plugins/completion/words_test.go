@@ -46,18 +46,44 @@ func TestWordsShowProducesOutput(t *testing.T) {
 
 func TestWordsDeepPath(t *testing.T) {
 	var buf bytes.Buffer
-	code := writeWords(&buf, []string{"show", "bgp", "peer"})
+	code := writeWords(&buf, []string{"show", "bgp", "rib", "rpf"})
 	if code != 0 {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
 
 	output := buf.String()
 	if output == "" {
-		t.Fatal("expected non-empty output for 'show bgp peer' subcommands")
+		t.Fatal("expected non-empty output for 'show bgp rib rpf' keywords")
+	}
+	for _, want := range []string{"family\t", "address\t"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("expected %q in show bgp rib rpf completions, got: %s", want, output)
+		}
 	}
 
-	if !strings.Contains(output, "history\t") {
-		t.Errorf("expected 'history' in show bgp peer subcommands, got: %s", output)
+	// Verify surviving show bgp children are offered and retired subcommands stay absent.
+	buf.Reset()
+	code = writeWords(&buf, []string{"show", "bgp"})
+	if code != 0 {
+		t.Fatalf("expected exit 0 for 'show bgp', got %d", code)
+	}
+	bgpOut := buf.String()
+	if !strings.Contains(bgpOut, "rib\t") {
+		t.Errorf("expected 'rib' in show bgp subcommands, got: %s", bgpOut)
+	}
+	for _, retired := range []string{"peer\t", "family\t", "health\t"} {
+		if strings.Contains(bgpOut, retired) {
+			t.Errorf("retired subcommand %q must not appear in show bgp completions, got: %s", retired, bgpOut)
+		}
+	}
+
+	buf.Reset()
+	code = writeWords(&buf, []string{"show", "bgp", "peer"})
+	if code != 0 {
+		t.Fatalf("expected exit 0 for retired 'show bgp peer', got %d", code)
+	}
+	if buf.String() != "" {
+		t.Errorf("expected empty output for retired 'show bgp peer', got: %q", buf.String())
 	}
 }
 
@@ -104,9 +130,14 @@ func TestWordsShowBGPRibIncludesFamilyHints(t *testing.T) {
 
 	output := buf.String()
 
-	// Static children should be present.
-	if !strings.Contains(output, "best\t") {
-		t.Error("show bgp rib output missing static child 'best'")
+	// Surviving static child should be present, and retired subcommands absent.
+	if !strings.Contains(output, "rpf\t") {
+		t.Error("show bgp rib output missing static child 'rpf'")
+	}
+	for _, retired := range []string{"best\t", "status\t", "protocol\t"} {
+		if strings.Contains(output, retired) {
+			t.Errorf("show bgp rib output must not include retired subcommand %q", retired)
+		}
 	}
 	// ValueHints families should be present.
 	if !strings.Contains(output, "ipv4/mpls-vpn\t") {

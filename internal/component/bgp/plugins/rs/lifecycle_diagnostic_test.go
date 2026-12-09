@@ -144,7 +144,7 @@ func TestRSLifecycleProblemReportsThroughActualSDK(t *testing.T) {
 			rows, err := engine.DoctorCheck(ctx, lifecycleDoctorName)
 			require.NoError(t, err)
 			require.Empty(t, rows, "refused input must not manufacture current actors or output debt")
-			peers, err := engine.Execute(ctx, "show bgp rs peers", nil)
+			peers, err := engine.Execute(ctx, "show bgp rs", nil)
 			require.NoError(t, err)
 			var snapshots struct {
 				Peers []map[string]any `json:"peers"`

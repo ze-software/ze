@@ -56,11 +56,11 @@ var dispatchEndpoints = []struct {
 	{"/api/looking-glass/protocols/bgp", cmdBGPOverview, "protocols", false},
 	{"/api/looking-glass/protocols/short", cmdBGPOverview, "protocols", false},
 	{"/api/looking-glass/protocols/bmp", cmdShowBMPPeers, "protocols", false},
-	{"/api/looking-glass/routes/prefix?prefix=10.0.0.0/24", "show bgp rib | received | exact 10.0.0.0/24", "routes", false},
+	{"/api/looking-glass/routes/prefix?prefix=10.0.0.0/24", "show bgp rib | received | limit exact 10.0.0.0/24", "routes", false},
 	{"/api/looking-glass/routes/protocol/peer1", cmdBGPOverview, "routes", true},
 	{"/api/looking-glass/routes/peer/192.0.2.1", "show bgp rib | received | limit peer 192.0.2.1", "routes", true},
 	{"/api/looking-glass/routes/export/peer1", cmdBGPOverview, "routes", true},
-	{"/api/looking-glass/routes/bmp/peer1", "show bgp rib protocol bmp | limit peer peer1", "routes", true},
+	{"/api/looking-glass/routes/bmp/peer1", "show bgp rib | limit protocol bmp | limit peer peer1", "routes", true},
 }
 
 // errorBody decodes a refusal and returns its message, failing the test when
@@ -238,11 +238,11 @@ func TestAPIDispatchSuccessAnswers(t *testing.T) {
 //
 // VALIDATES: protocols/bmp names each peer by the rib-peer key `show bmp peers`
 // reports, and routes/bmp/{name} dispatches exactly
-// `show bgp rib protocol bmp | limit peer <name>`, for an IPv4 router, a bracketed
+// `show bgp rib | limit protocol bmp | limit peer <name>`, for an IPv4 router, a bracketed
 // IPv6 router and a Loc-RIB instance.
 // PREVENTS: the name being rebuilt from the router and BGP ID, which the RIB
 // never stores routes under, and the command spelling the retired
-// `show bgp rib-protocol`.
+// `show bgp rib-protocol` or `show bgp rib protocol`.
 // Method: a dispatcher that answers only the two commands the walk needs and
 // records what it was asked.
 func TestAPIBMPRoutesNameIsTheRIBKey(t *testing.T) {
@@ -262,7 +262,7 @@ func TestAPIBMPRoutesNameIsTheRIBKey(t *testing.T) {
 				switch cmd {
 				case cmdShowBMPPeers:
 					out = `{"peers":[{"router":"r","rib-peer":"` + key + `","peer-as":65001,"up":true}]}`
-				case "show bgp rib protocol bmp | limit peer " + key:
+				case "show bgp rib | limit protocol bmp | limit peer " + key:
 					out = fakeRouteRowsAnswer
 				default:
 					return nil, errUnknownCommand
@@ -295,7 +295,7 @@ func TestAPIBMPRoutesNameIsTheRIBKey(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("routes/bmp status = %d; body %s; asked %q", rec.Code, rec.Body.String(), asked)
 			}
-			if got, want := asked[len(asked)-1], "show bgp rib protocol bmp | limit peer "+key; got != want {
+			if got, want := asked[len(asked)-1], "show bgp rib | limit protocol bmp | limit peer "+key; got != want {
 				t.Errorf("dispatched %q, want %q", got, want)
 			}
 			var routes struct {

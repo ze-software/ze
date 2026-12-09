@@ -30,6 +30,7 @@ func pluginSetup() {
 		YANG:         yang.ZeHealthcheckConf,
 		RunEngine:    runHealthcheckPlugin,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        healthcheckBusSends(),
 		DoctorChecks: []registry.DoctorCheckDef{{
 			Name:         healthcheckConfigDoctorName,

@@ -37,7 +37,7 @@ func grRetentionBIRDCheckerBranches(t *testing.T) {
 }
 
 func grRetentionPeerDetailBranches(t *testing.T) {
-	const valid = `{"peers":{"172.30.0.4":{"state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}}}`
+	const valid = `{"peers":[{"address":"172.30.0.4","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}]}`
 	detail, err := decodeGRRetentionPeerDetail(valid, grRetentionTestBIRDAddr)
 	if err != nil {
 		t.Fatalf("valid peer detail refused: %v", err)
@@ -87,7 +87,7 @@ func grRetentionPeerDetailBranches(t *testing.T) {
 		reason string
 	}{
 		{"wrong peer", strings.Replace(valid, grRetentionTestBIRDAddr, "172.30.0.9", 1), "omits peer"},
-		{"missing peers map", `{}`, "omits peers map"},
+		{"missing peers list", `{}`, "omits peers list"},
 		{"missing state", strings.Replace(strings.Replace(valid, `"state":"established",`, "", 1), `"peer-state":"established",`, "", 1), "omits state"},
 		{"missing connections-established", strings.Replace(valid, `"connections-established":1,`, "", 1), "connections-established"},
 		{"missing connections-dropped", strings.Replace(valid, `"connections-dropped":0,`, "", 1), "connections-dropped"},
@@ -143,7 +143,7 @@ func grRetentionCleanDropLogsBranches(t *testing.T) {
 }
 
 func grRetentionRIBStatusBranches(t *testing.T) {
-	const staleStatus = `{"running":true,"peers":0,"routes-in":3,"routes-out":0,"stale-routes":3,"route-counts":{"172.30.0.4":{"in":3,"out":0}},"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}}`
+	const staleStatus = `{"running":true,"peers":0,"routes-in":3,"routes-out":0,"stale-routes":3,"route-counts":[{"address":"172.30.0.4","in":3,"out":0}],"gr-state":[{"address":"172.30.0.4","restart-time":120}]}`
 	status, err := decodeGRRetentionRIBStatus(staleStatus, grRetentionTestBIRDAddr)
 	if err != nil {
 		t.Fatalf("stale rib status refused: %v", err)
@@ -152,7 +152,7 @@ func grRetentionRIBStatusBranches(t *testing.T) {
 		t.Fatalf("valid stale rib status refused: %v", err)
 	}
 
-	const afterStatus = `{"running":true,"peers":1,"routes-in":2,"routes-out":0,"stale-routes":0,"route-counts":{"172.30.0.4":{"in":2,"out":0}}}`
+	const afterStatus = `{"running":true,"peers":1,"routes-in":2,"routes-out":0,"stale-routes":0,"route-counts":[{"address":"172.30.0.4","in":2,"out":0}]}`
 	after, err := decodeGRRetentionRIBStatus(afterStatus, grRetentionTestBIRDAddr)
 	if err != nil {
 		t.Fatalf("post-EOR rib status refused: %v", err)
@@ -172,10 +172,10 @@ func grRetentionRIBStatusBranches(t *testing.T) {
 	}{
 		{"routes dropped on TCP loss", strings.Replace(strings.Replace(staleStatus, `"routes-in":3`, `"routes-in":0`, 1), `"stale-routes":3`, `"stale-routes":0`, 1), 3, 3, true, 120, "routes-in = 0, want 3"},
 		{"stale count zero during GR", strings.Replace(staleStatus, `"stale-routes":3`, `"stale-routes":0`, 1), 3, 3, true, 120, "stale-routes = 0, want 3"},
-		{"missing gr-state during GR", strings.Replace(staleStatus, `,"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}`, "", 1), 3, 3, true, 120, "omits gr-state"},
+		{"missing gr-state during GR", strings.Replace(staleStatus, `,"gr-state":[{"address":"172.30.0.4","restart-time":120}]`, "", 1), 3, 3, true, 120, "omits gr-state"},
 		{"wrong restart-time in gr-state", strings.Replace(staleStatus, `"restart-time":120`, `"restart-time":60`, 1), 3, 3, true, 120, "restart-time = 60, want 120"},
 		{"stale remaining after EOR", strings.Replace(afterStatus, `"stale-routes":0`, `"stale-routes":1`, 1), 2, 0, false, 0, "stale-routes = 1, want 0"},
-		{"gr-state still present after EOR", strings.Replace(afterStatus, `}}}`, `}},"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}}`, 1), 2, 0, false, 0, "still holds gr-state"},
+		{"gr-state still present after EOR", strings.Replace(afterStatus, `}]}`, `}],"gr-state":[{"address":"172.30.0.4","restart-time":120}]}`, 1), 2, 0, false, 0, "still holds gr-state"},
 		{"per-peer count mismatch", strings.Replace(afterStatus, `"in":2`, `"in":1`, 1), 2, 0, false, 0, "route-counts[bird].in = 1, want 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -303,22 +303,29 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 }
 
 // projectGRRetentionPeerDetail maps the pre-migration `show bgp peer <bird> detail`
-// argv recorded in the committed BIRD lab capture onto the converted
-// `show bgp peer | limit peer <bird> | extensive` argv while leaving every
-// recorded stdout payload and verdict unchanged.
+// and `show bgp rib status` argvs and map-shaped envelopes recorded in the
+// committed BIRD lab capture onto the converted `show bgp | limit peer <bird> |
+// extensive` and `show bgp rib | status` argvs and row-array envelopes while
+// leaving the checked-in recording, all other answers, and the verdict unchanged.
 func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 	t.Helper()
 	raw, err := os.ReadFile(recording)
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldArgv := zeCommand("show bgp peer " + grRetentionTestBIRDAddr + " detail")
-	newArgv, err := json.Marshal(zeCommand("show bgp peer | limit peer " + grRetentionTestBIRDAddr + " | extensive"))
+	oldPeerArgv := zeCommand("show bgp peer " + grRetentionTestBIRDAddr + " detail")
+	newPeerArgv, err := json.Marshal(zeCommand("show bgp | limit peer " + grRetentionTestBIRDAddr + " | extensive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldRIBArgv := zeCommand("show bgp rib status")
+	newRIBArgv, err := json.Marshal(zeCommand(zeShowBGPRIBStatus))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var projected bytes.Buffer
-	queries := 0
+	peerQueries := 0
+	ribStatusQueries := 0
 	for line := range bytes.Lines(raw) {
 		var call struct {
 			Method string   `json:"method"`
@@ -328,25 +335,24 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 		if err := json.Unmarshal(line, &call); err != nil {
 			t.Fatal(err)
 		}
-		if call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, oldArgv) {
-			var record map[string]json.RawMessage
-			if err := json.Unmarshal(line, &record); err != nil {
-				t.Fatal(err)
-			}
-			record["argv"] = newArgv
-			encoded, err := json.Marshal(record)
-			if err != nil {
-				t.Fatal(err)
-			}
-			projected.Write(encoded)
+		switch {
+		case call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, oldPeerArgv):
+			projected.Write(projectGRRetentionPeerDetailLine(t, line, newPeerArgv))
 			projected.WriteByte('\n')
-			queries++
-		} else {
+			peerQueries++
+		case call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, oldRIBArgv):
+			projected.Write(projectGRRetentionRIBStatusLine(t, line, newRIBArgv))
+			projected.WriteByte('\n')
+			ribStatusQueries++
+		default:
 			projected.Write(line)
 		}
 	}
-	if queries != 3 {
-		t.Fatalf("projected %d Ze peer-detail queries, want all 3 recorded queries", queries)
+	if peerQueries != 3 {
+		t.Fatalf("projected %d Ze peer-detail queries, want all 3 recorded queries", peerQueries)
+	}
+	if ribStatusQueries != 3 {
+		t.Fatalf("projected %d Ze rib-status queries, want all 3 recorded queries", ribStatusQueries)
 	}
 	path := filepath.Join(t.TempDir(), filepath.Base(recording))
 	staging := path + ".tmp"
@@ -357,4 +363,114 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func projectGRRetentionPeerDetailLine(t *testing.T, line []byte, newArgv json.RawMessage) []byte {
+	t.Helper()
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(line, &record); err != nil {
+		t.Fatal(err)
+	}
+	var stdout string
+	if err := json.Unmarshal(record["stdout"], &stdout); err != nil {
+		t.Fatal(err)
+	}
+	var answer struct {
+		Peers map[string]map[string]json.RawMessage `json:"peers"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &answer); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]map[string]json.RawMessage, 0, len(answer.Peers))
+	for address, row := range answer.Peers {
+		encodedAddr, err := json.Marshal(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row["address"] = encodedAddr
+		rows = append(rows, row)
+	}
+	encodedStdout, err := json.Marshal(map[string]any{"peers": rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["argv"] = newArgv
+	record["stdout"], err = json.Marshal(string(encodedStdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func projectGRRetentionRIBStatusLine(t *testing.T, line []byte, newArgv json.RawMessage) []byte {
+	t.Helper()
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(line, &record); err != nil {
+		t.Fatal(err)
+	}
+	var stdout string
+	if err := json.Unmarshal(record["stdout"], &stdout); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if rawCounts, ok := doc["route-counts"]; ok {
+		var countsMap map[string]map[string]json.RawMessage
+		if err := json.Unmarshal(rawCounts, &countsMap); err != nil {
+			t.Fatal(err)
+		}
+		countRows := make([]map[string]json.RawMessage, 0, len(countsMap))
+		for address, row := range countsMap {
+			encodedAddr, err := json.Marshal(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row["address"] = encodedAddr
+			countRows = append(countRows, row)
+		}
+		encodedCounts, err := json.Marshal(countRows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc["route-counts"] = encodedCounts
+	}
+	if rawGR, ok := doc["gr-state"]; ok {
+		var grMap map[string]map[string]json.RawMessage
+		if err := json.Unmarshal(rawGR, &grMap); err != nil {
+			t.Fatal(err)
+		}
+		grRows := make([]map[string]json.RawMessage, 0, len(grMap))
+		for _, row := range grMap {
+			if peerAddr, hasPeerAddr := row["peer-address"]; hasPeerAddr {
+				row["address"] = peerAddr
+				delete(row, "peer-address")
+			}
+			grRows = append(grRows, row)
+		}
+		encodedGR, err := json.Marshal(grRows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc["gr-state"] = encodedGR
+	}
+	encodedStdout, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["argv"] = newArgv
+	record["stdout"], err = json.Marshal(string(encodedStdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }

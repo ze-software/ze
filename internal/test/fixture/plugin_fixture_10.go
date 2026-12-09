@@ -211,13 +211,28 @@ func fixture10Update(ctx context.Context, plugin *sdk.Plugin, selector, command 
 }
 
 func fixture10PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, bool) {
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
+	reply := fixture10Call(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
 	data, err := fixture10Object(reply, "peer detail")
 	if err != nil {
 		return nil, false
 	}
-	rows, ok := data["peers"].(map[string]any)
-	return rows, ok
+	list, ok := data["peers"].([]any)
+	if !ok {
+		return nil, false
+	}
+	rows := make(map[string]any, len(list))
+	for _, item := range list {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
+			rows[addr] = row
+		} else if peer, ok := row[fieldPeer].(string); ok && peer != "" {
+			rows[peer] = row
+		}
+	}
+	return rows, true
 }
 
 func fixture10PeerCounter(ctx context.Context, plugin *sdk.Plugin, selector, field string) (int, bool) { //nolint:unparam // the peer-wait guard (plugin_fixture_peer_wait_test.go) reads the selector at argument 2 to learn which peer each poll reads
@@ -254,7 +269,7 @@ func fixture10WaitEOR(ctx context.Context, plugin *sdk.Plugin, selector string, 
 
 func fixture10WaitAdjRIBIn(ctx context.Context, plugin *sdk.Plugin) error {
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		data, err := fixture10Object(fixture10Call(ctx, plugin, "show bgp adj-rib-in status"), "adj-rib-in status")
+		data, err := fixture10Object(fixture10Call(ctx, plugin, "show bgp rib | adj-rib-in | status"), "adj-rib-in status")
 		return err == nil && fixture10Number(data["total-routes"]) >= 1
 	}) {
 		return fmt.Errorf("adj-rib-in never reported the received route")
@@ -481,7 +496,7 @@ func fixture10MRTUpdates(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func fixture10BestPaths(reply fixture10Reply) ([]any, error) {
-	data, err := fixture10Object(reply, "show bgp rib best")
+	data, err := fixture10Object(reply, "show bgp rib | best")
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +532,7 @@ func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var found map[string]any
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib best"))
+		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib | best"))
 		if err != nil {
 			return false
 		}
@@ -572,7 +587,7 @@ func fixture10NextHopSelfIPv6(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer-src", 40); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer-src | extensive")
+	reply := fixture10Call(ctx, plugin, "show bgp | limit peer peer-src | extensive")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}
@@ -590,7 +605,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 	if err := bestNextHopCover.install(ctx, plugin); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer1 | extensive")
+	reply := fixture10Call(ctx, plugin, "show bgp | limit peer peer1 | extensive")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}
@@ -603,7 +618,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 		return fmt.Errorf("peer detail does not show export-policy %s: %.300s", wantRef, text)
 	}
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib best"))
+		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib | best"))
 		return err == nil && fixture10FindPrefix(rows, "10.1.0.0/24") != nil
 	}) {
 		return fmt.Errorf("route 10.1.0.0/24 not in RIB")

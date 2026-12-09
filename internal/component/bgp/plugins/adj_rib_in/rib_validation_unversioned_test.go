@@ -348,9 +348,11 @@ func TestEarlyDecisionBufferHoldsNoUnversionedEntry(t *testing.T) {
 	assert.Empty(t, r.earlyDecisions)
 }
 
-// TestAdjRIBInStatusCountsDroppedDecisions verifies show bgp adj-rib-in status
-// exposes the running dropped validation decision count across all entry points
-// and does not count applied or versioned-early decisions.
+// TestAdjRIBInStatusCountsDroppedDecisions verifies `request bgp adj-rib-in
+// query-status` (backing `show bgp rib | adj-rib-in | status`) exposes the
+// running dropped validation decision count alongside the `peers[]` row array
+// across all entry points and does not count applied or versioned-early
+// decisions.
 //
 // VALIDATES: AC-3 status counter (`validation-decisions-dropped`).
 // PREVENTS: Dropped unversioned decisions going unobserved in status output.
@@ -359,11 +361,13 @@ func TestAdjRIBInStatusCountsDroppedDecisions(t *testing.T) {
 	r.validationEnabled = true
 
 	readDropped := func() uint64 {
-		status, data, err := r.handleCommand("show bgp adj-rib-in status", nil, "")
+		status, data, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "")
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		m, ok := data.(map[string]any)
 		require.True(t, ok)
+		_, peersOK := m["peers"].([]map[string]any)
+		require.True(t, peersOK, "status peers must be []map[string]any row array, got %T", m["peers"])
 		v, ok := m[statusKeyValidationDecisionsDropped].(uint64)
 		require.True(t, ok, "status key %q must be uint64, got %T", statusKeyValidationDecisionsDropped, m[statusKeyValidationDecisionsDropped])
 		return v

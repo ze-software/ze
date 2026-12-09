@@ -118,20 +118,15 @@ func (r *RIBManager) autoExpireStale(peerOwner uint64, owner *peerGRState) {
 // is the table's only writer.
 type CommandHandler func(r *RIBManager, selector string, args []string) (string, any, error)
 
-// PipelineHandler is the signature of a RIB command that declares pipe
-// operations: the route reads `show bgp rib`, `show bgp rib best` and
-// `show bgp rib protocol`. pipe is the list the engine declared for the line,
-// in chain order (ExecuteCommandInput.Pipe), and the handler builds its stages
-// from it alone; args holds what the model bound on the path.
+// PipelineHandler is the signature of the unified RIB show command (`show bgp rib`).
+// pipe is the list the engine declared for the line, in chain order
+// (ExecuteCommandInput.Pipe), and the handler builds its stages from it alone;
+// args holds any leftover tokens on the path.
 type PipelineHandler func(r *RIBManager, selector string, args []string, pipe []sdk.PipeOperation) (string, any, error)
 
-// The paths of the three route reads, the commands whose stages are built
-// from the declared pipe operations.
-const (
-	cmdShowRIB         = "show bgp rib"
-	cmdShowRIBBest     = "show bgp rib best"
-	cmdShowRIBProtocol = "show bgp rib protocol"
-)
+// cmdShowRIB is the unified RIB inspection path whose views and stages are
+// driven by declared pipe operations.
+const cmdShowRIB = "show bgp rib"
 
 // ribCommandEntry holds a registered command handler and its help text. run
 // takes the declared list for every command: a command registered through
@@ -200,13 +195,47 @@ func refuseRouteReadArguments(path string, args []string) (pipelineRefusal, bool
 	if len(args) == 0 {
 		return pipelineRefusal{}, false
 	}
+	first := strings.ToLower(args[0])
+	switch first {
+	case pipeOpStatus:
+		return pipelineRefusal{reason: opererr.New(
+			"show bgp rib status is retired",
+			"RIB status moved onto show bgp rib as the | status pipe view",
+			"show bgp rib | status",
+		)}, true
+	case pipeOpBest:
+		if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
+			return pipelineRefusal{reason: opererr.New(
+				"show bgp rib best status is retired",
+				"Best-path status moved onto show bgp rib as | best | status",
+				"show bgp rib | best | status",
+			)}, true
+		}
+		return pipelineRefusal{reason: opererr.New(
+			"show bgp rib best is retired",
+			"Best-path inspection moved onto show bgp rib as the | best pipe view",
+			"show bgp rib | best",
+		)}, true
+	case limitKeyProtocol:
+		fix := "show bgp rib | limit protocol <proto>"
+		if len(args) >= 2 && args[1] != "" {
+			fix = "show bgp rib | limit protocol " + args[1]
+		}
+		return pipelineRefusal{reason: opererr.New(
+			"show bgp rib protocol is retired",
+			"Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>",
+			fix,
+		)}, true
+	case "commands", "events", "help":
+		return pipelineRefusal{reason: opererr.New(
+			"show bgp rib "+first+" is retired",
+			"RIB introspection subcommands were retired in favor of standard command help",
+			`show command help "show bgp rib"`,
+		)}, true
+	}
 	var problem, fix textbuf.Buffer
 	problem.Str(path).Str(" takes its selection after a pipe, and was given the argument ").Str(args[0])
-	fix.Str(path)
-	if path == cmdShowRIBProtocol {
-		fix.Str(" bmp")
-	}
-	fix.Str(" | count")
+	fix.Str(path).Str(" | count")
 	return pipelineRefusal{reason: opererr.New(problem.String(),
 		"The route list was not read because a word on the command path selects nothing.",
 		fix.String())}, true
@@ -233,19 +262,6 @@ func doRegisterBuiltinCommands() {
 		{[]string{ribevents.RefreshSelectedCommand}, "Run a settled selected-output refresh for one captured ordinary session and family", (*RIBManager).refreshSelectedCommand},
 		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
-		{[]string{"show bgp rib status"}, "Show RIB status (peer count, route counts)",
-			func(r *RIBManager, _ string, args []string) (string, any, error) {
-				// The summary requests distinct prefixes explicitly. The
-				// optional family is the first argument when present.
-				fam := ""
-				if len(args) > 0 && args[0] != "prefix-counts" {
-					fam = args[0]
-				}
-				if slices.Contains(args, "prefix-counts") {
-					return statusDone, r.statusWithPrefixCounts(fam, true), nil
-				}
-				return statusDone, r.status(fam), nil
-			}},
 		{[]string{"clear bgp rib in"}, "Clear Adj-RIB-In routes",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
@@ -305,22 +321,6 @@ func doRegisterBuiltinCommands() {
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.purgeStaleCommand(args)
 			}},
-		{[]string{"show bgp rib best status"}, "Show best-path computation status",
-			func(r *RIBManager, _ string, _ []string) (string, any, error) {
-				return statusDone, r.bestPathStatus(), nil
-			}},
-		{[]string{"show bgp rib help"}, "Show RIB subcommands",
-			func(_ *RIBManager, _ string, _ []string) (string, any, error) {
-				return statusDone, ribHelp(), nil
-			}},
-		{[]string{"show bgp rib commands"}, "List RIB commands",
-			func(_ *RIBManager, _ string, _ []string) (string, any, error) {
-				return statusDone, ribCommandList(), nil
-			}},
-		{[]string{"show bgp rib events"}, "List RIB event types",
-			func(_ *RIBManager, _ string, _ []string) (string, any, error) {
-				return statusDone, ribEventList(), nil
-			}},
 		{[]string{"request bgp rib inject"}, "Inject route into adj-rib-in: <peer> <family> <prefix> [origin <igp|egp|incomplete>] [nhop|nexthop <ip>] [aspath <asn,asn,...>] [localpref <n>] [med <n>]",
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.injectRoute(sel, args)
@@ -329,7 +329,7 @@ func doRegisterBuiltinCommands() {
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.withdrawRoute(sel, args)
 			}},
-		{[]string{"show bgp rib rpf"}, "RPF lookup: <family> <source-addr> (longest-prefix-match in Loc-RIB)",
+		{[]string{"show bgp rib rpf"}, "Reverse-path forwarding lookup in the Loc-RIB",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.rpfLookup(args)
 			}},
@@ -349,32 +349,17 @@ func doRegisterBuiltinCommands() {
 		}
 	}
 
-	// The two route reads build their stages from the declared pipe operations
-	// alone (parsePipelineOperations, parseBestPipelineOperations).
-	pipelines := []struct {
-		name    string
-		help    string
-		handler PipelineHandler
-	}{
-		{cmdShowRIB, "Show routes (scope: sent|received|sent-received, filters, terminals)",
-			func(r *RIBManager, sel string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
-				if refusal, refused := refuseRouteReadArguments(cmdShowRIB, args); refused {
-					return commandAnswer(refusal)
-				}
-				return commandAnswer(r.showPipeline(sel, pipe))
-			}},
-		{cmdShowRIBBest, "Show best-path per prefix (add the reason terminal to narrate the RFC 4271 §9.1.2 decision process)",
-			func(r *RIBManager, sel string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
-				if refusal, refused := refuseRouteReadArguments(cmdShowRIBBest, args); refused {
-					return commandAnswer(refusal)
-				}
-				return commandAnswer(r.bestPipeline(sel, pipe))
-			}},
-	}
-	for _, p := range pipelines {
-		if err := registerPipelineCommand(p.name, p.help, p.handler); err != nil {
-			panic("BUG: rib command " + p.name + " registered twice: " + err.Error())
-		}
+	// The unified RIB inspection command builds its view and filter stages from
+	// the declared pipe operations alone (showPipeline).
+	if err := registerPipelineCommand(cmdShowRIB,
+		"Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB",
+		func(r *RIBManager, sel string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+			if refusal, refused := refuseRouteReadArguments(cmdShowRIB, args); refused {
+				return commandAnswer(refusal)
+			}
+			return commandAnswer(r.showPipeline(sel, pipe))
+		}); err != nil {
+		panic("BUG: rib command " + cmdShowRIB + " registered twice: " + err.Error())
 	}
 
 	// Generic community manipulation commands. Plugins compose these
@@ -668,14 +653,18 @@ func (r *RIBManager) withdrawRoute(_ string, args []string) (string, any, error)
 }
 
 // rpfLookup performs a Reverse Path Forwarding lookup: longest-prefix-match
-// against the Loc-RIB for a given family and source address.
+// against the Loc-RIB for a given family and source address. Accepts the
+// canonical keyword-value pairs (`family <afi/safi> address <ip>`) forwarded by
+// cmd/rib as well as direct 2-token `[<family>, <address>]` calls.
 func (r *RIBManager) rpfLookup(args []string) (string, any, error) {
-	if len(args) < 2 {
-		return statusError, "", fmt.Errorf("usage: bgp rib rpf <family> <source-addr>")
+	familyStr, addrStr, ok := parseRPFArgs(args)
+	if !ok {
+		return statusError, "", opererr.New(
+			"show bgp rib rpf requires family and address",
+			"RPF lookup requires both an address family and a source IP address",
+			"show bgp rib rpf family ipv4/unicast address 192.0.2.1",
+		)
 	}
-
-	familyStr := args[0]
-	addrStr := args[1]
 
 	fam, ok := parseFamily(familyStr)
 	if !ok {
@@ -697,11 +686,12 @@ func (r *RIBManager) rpfLookup(args []string) (string, any, error) {
 	}
 
 	best, pfx, found := loc.LPM(fam, addr)
+	// refuse-by-default: guards doRegisterBuiltinCommands -- show bgp rib rpf explicitly reports found:false as a structured lookup answer
 	if !found {
 		return statusDone, map[string]any{
-			"source":     addrStr,
-			rowKeyFamily: familyStr,
-			"found":      false,
+			jsonKeySource: addrStr,
+			rowKeyFamily:  familyStr,
+			"found":       false,
 		}, nil
 	}
 
@@ -710,14 +700,42 @@ func (r *RIBManager) rpfLookup(args []string) (string, any, error) {
 		nextHop = best.NextHop.String()
 	}
 	return statusDone, map[string]any{
-		"source":         addrStr,
+		jsonKeySource:    addrStr,
 		rowKeyFamily:     familyStr,
 		"found":          true,
 		"matched-prefix": pfx.String(),
-		"next-hop":       nextHop,
+		rowKeyNextHop:    nextHop,
 		"distance":       best.AdminDistance,
 		"metric":         best.Metric,
 	}, nil
+}
+
+// parseRPFArgs reads either keyword-value pairs (`family <fam> address <ip>` in
+// either order) or positional `[<fam>, <ip>]` arguments.
+func parseRPFArgs(args []string) (fam, addr string, ok bool) {
+	if len(args) == 4 {
+		for i := 0; i < 4; i += 2 {
+			switch strings.ToLower(args[i]) {
+			case rowKeyFamily:
+				if fam != "" {
+					return "", "", false
+				}
+				fam = args[i+1]
+			case rowKeyAddress:
+				if addr != "" {
+					return "", "", false
+				}
+				addr = args[i+1]
+			default:
+				return "", "", false
+			}
+		}
+		return fam, addr, fam != "" && addr != ""
+	}
+	if len(args) == 2 {
+		return args[0], args[1], args[0] != "" && args[1] != ""
+	}
+	return "", "", false
 }
 
 // parseASNList parses a comma-separated list of ASNs into uint32 slice.
@@ -762,48 +780,6 @@ func (r *RIBManager) handleCommand(command, selector string, args []string, pipe
 		return entry.run(r, selector, args, pipe)
 	}
 	return statusError, "", fmt.Errorf("unknown command: %s", command)
-}
-
-// ribHelp returns RIB subcommands, built from the command registry.
-func ribHelp() any {
-	seen := make(map[string]bool)
-	var subs []string
-	for name := range registeredCommands {
-		// Strip any verb prefix to find the "bgp rib" subcommands.
-		for _, prefix := range []string{"show bgp rib ", "clear bgp rib ", "request bgp rib "} {
-			after, ok := strings.CutPrefix(name, prefix)
-			if !ok {
-				continue
-			}
-			parts := strings.SplitN(after, " ", 2)
-			if len(parts) > 0 && !seen[parts[0]] {
-				subs = append(subs, parts[0])
-				seen[parts[0]] = true
-			}
-		}
-	}
-	slices.Sort(subs)
-	return map[string]any{"subcommands": subs}
-}
-
-// ribCommandList returns all RIB commands, built from the command registry.
-func ribCommandList() any {
-	type entry struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	cmds := make([]entry, 0, len(registeredCommands))
-	for name, e := range registeredCommands {
-		cmds = append(cmds, entry{Name: name, Description: e.Description})
-	}
-	sort.Slice(cmds, func(i, j int) bool { return cmds[i].Name < cmds[j].Name })
-	return map[string]any{"commands": cmds}
-}
-
-// ribEventList returns RIB event types.
-func ribEventList() any {
-	events := []string{"cache", "route", "peer", "memory"}
-	return map[string]any{"events": events}
 }
 
 // inboundEmpty clears Adj-RIB-In routes for matching peers.
@@ -905,7 +881,7 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 		target, captured := r.replayDestinationLocked(peer, address)
 		if !captured {
 			logger().Warn("clear bgp rib out skipped a destination whose captured session names another peer",
-				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return true
 		}
 		destinations[peer] = target
@@ -1023,7 +999,7 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 		famGroups := byFamily[fam]
 		if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
 			logger().Warn("clear bgp rib out stopped before BoRR: its destination session ended", "peer", target.peer,
-				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			for i := range famGroups {
 				refused += len(famGroups[i].Prefixes)
 			}
@@ -1034,7 +1010,7 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 		refused += famRefused
 		if err := r.sendRefreshMarker(target, peerMarkerEoRR, fam); isReplaySessionEnded(err) {
 			logger().Warn("clear bgp rib out stopped before EoRR: its destination session ended", "peer", target.peer,
-				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		}
 	}
 	return resent, refused
@@ -1079,7 +1055,7 @@ func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool 
 			// The Session the refresh asked for has gone: the rest of its
 			// Adj-RIB-Out went with it.
 			logger().Warn("refresh replay stopped: its destination session ended", "peer", target.peer,
-				"session", target.session, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"session", target.session, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return false
 		}
 		// updateRouteRequest logs any other refusal; independent route commands still proceed.
@@ -1087,26 +1063,66 @@ func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool 
 	return true
 }
 
-// status returns RIB status.
-func (r *RIBManager) status(famFilter string) any {
-	return r.statusWithPrefixCounts(famFilter, false)
+// ribSummary returns a compact RIB overview object without per-peer tables.
+func (r *RIBManager) ribSummary(famFilter string) map[string]any {
+	scopeFam, scoped := family.Family{}, false
+	if famFilter != "" {
+		scopeFam, scoped = family.LookupFamily(famFilter)
+	}
+	haveTable := r.bestPrev != nil
+	var destinations, recordBytes, revision uint64
+	if haveTable {
+		destinations, recordBytes, revision = r.bestPrev.selectedTableStatus(scopeFam, scoped)
+	}
+	r.peerMu.RLock()
+	defer r.peerMu.RUnlock()
+
+	routesIn := 0
+	staleRoutes := 0
+	for _, peerRIB := range r.bgpPeers {
+		routesIn += peerRIB.Len()
+		staleRoutes += peerRIB.StaleCount()
+	}
+	for _, protoPeers := range r.ribInPool {
+		for _, peerRIB := range protoPeers {
+			routesIn += peerRIB.Len()
+			staleRoutes += peerRIB.StaleCount()
+		}
+	}
+	routesOut := 0
+	r.ribOut.RangePeers(func(owner uint64) bool {
+		r.ribOut.RangePeerFamilies(owner, func(_ family.Family, familyRoutes ribOutFamilyView) bool {
+			routesOut += familyRoutes.Len()
+			return true
+		})
+		return true
+	})
+
+	result := map[string]any{
+		jsonKeyRunning: true,
+		jsonKeyPeers:   len(r.peerUp),
+		"routes-in":    routesIn,
+		"routes-out":   routesOut,
+		"stale-routes": staleRoutes,
+	}
+	if haveTable {
+		result["rib-entries"] = destinations
+		result["rib-record-bytes"] = recordBytes
+		result["table-version"] = revision
+	}
+	return result
 }
 
 func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map[string]any {
-	// Per-peer Adj-RIB-In / Adj-RIB-Out sizes, keyed by peer address. summary.go
-	// merges these into `show bgp` (routes-received/accepted from "in",
-	// routes-sent from "out") via ForwardToPlugin, so the birdwatcher LG can show
-	// per-peer route counts without cmd/peer importing this plugin. Only BGP
-	// peers (bgpPeers/ribOut, keyed by netip.Addr) are per-peer; ribInPool holds
-	// non-BGP redistribution sources that do not map to a BGP peer row.
+	// Per-peer Adj-RIB-In / Adj-RIB-Out sizes emitted as row arrays holding
+	// address and owner fields (AC-K3). summary.go merges these into `show bgp`
+	// via ForwardToPlugin without cmd/peer importing this plugin.
 	// RFC 4271 Section 3.2: Adj-RIB-In holds routes advertised by a peer,
 	// Adj-RIB-Out holds routes advertised to a peer.
 	//
-	// famFilter scopes the per-peer counts to one family (so a family-filtered
-	// `show bgp <afi/safi>` reports family-scoped, not all-family,
-	// counts). Empty famFilter, or an unrecognized one, reports all-family
-	// totals. The global routes-in/routes-out stay all-family totals regardless,
-	// since other consumers depend on them.
+	// famFilter scopes the per-peer counts to one family. Empty famFilter, or
+	// an unrecognized one, reports all-family totals. The global
+	// routes-in/routes-out stay all-family totals regardless.
 	scopeFam, scoped := family.Family{}, false
 	if famFilter != "" {
 		scopeFam, scoped = family.LookupFamily(famFilter)
@@ -1119,18 +1135,13 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 	}
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
-	// A peer with routes only in other families gets a {in:0,out:0} entry under
-	// a family filter. That is intentional, not spurious: a peer that appears in
-	// a family-filtered `show bgp <fam>` (it negotiated <fam>) but holds
-	// no <fam> routes should report 0, a real count, not an omitted key. Entries
-	// for peers absent from the summary are simply never merged. Bounded by peer
-	// count either way.
+
 	counts := newRIBStatusCounts(len(r.bgpPeers))
 	// Keep a zero row for an up peer whose source and destination tables
 	// are both empty. Same-address peers remain distinct by owner.
 	for owner := range r.peerUp {
 		if addr, known := r.peerAddressLocked(owner); known {
-			counts.add(owner, addr, ribStatusCount{})
+			counts.add(owner, addr, r.peerNames[owner], ribStatusCount{})
 		}
 	}
 
@@ -1152,7 +1163,7 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 		if distinct {
 			count.accepted = peerRIB.DestinationLen(scopeFam)
 		}
-		counts.add(owner, addr, count)
+		counts.add(owner, addr, r.peerNames[owner], count)
 	}
 	for proto, protoPeers := range r.ribInPool {
 		for _, peerRIB := range protoPeers {
@@ -1168,7 +1179,7 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 				if distinct {
 					count.accepted = peerRIB.DestinationLen(scopeFam)
 				}
-				counts.add(0, peerRIB.PeerAddress(), count)
+				counts.add(0, peerRIB.PeerAddress(), "", count)
 			}
 		}
 	}
@@ -1192,19 +1203,19 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 			return true
 		})
 		if addr, known := r.peerAddressLocked(owner); known {
-			counts.add(owner, addr, peerCount)
+			counts.add(owner, addr, r.peerNames[owner], peerCount)
 		}
 		return true
 	})
 
 	result := map[string]any{
-		"running":               true,
+		jsonKeyRunning:          true,
 		jsonKeyPeers:            len(r.peerUp),
 		"routes-in":             routesIn,
 		"routes-out":            routesOut,
 		"stale-routes":          staleRoutes,
-		"route-counts":          encodeRIBStatusCounts(counts.byAddress, distinct),
-		"route-counts-by-owner": encodeRIBStatusCounts(counts.byOwner, distinct),
+		"route-counts":          counts.encodeAddressRows(distinct),
+		"route-counts-by-owner": counts.encodeOwnerRows(distinct),
 	}
 	if haveTable {
 		result["rib-entries"] = destinations
@@ -1215,22 +1226,36 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 		result["selected-output"] = r.selectedDispatch.unsettledStatus()
 	}
 
-	// Add per-peer GR state if any peers have stale routes.
+	// Add per-peer GR state as a row array if any peers have stale routes.
 	if len(r.grState) > 0 {
-		grPeers := make(map[string]any, len(r.grState))
-		for peer, state := range r.grState {
-			address, known := r.peerAddressLocked(peer)
+		owners := make([]uint64, 0, len(r.grState))
+		for owner := range r.grState {
+			owners = append(owners, owner)
+		}
+		slices.Sort(owners)
+
+		grRows := make([]map[string]any, 0, len(owners))
+		for _, owner := range owners {
+			state := r.grState[owner]
+			address, known := r.peerAddressLocked(owner)
 			if !known {
 				continue
 			}
-			grPeers[strconv.FormatUint(peer, 10)] = map[string]any{
-				"peer-address": address.String(),
+			row := map[string]any{
+				kwBoundOwner:   textbuf.StringUint(owner),
+				rowKeyAddress:  address.String(),
 				"stale-at":     state.StaleAt.Format(time.RFC3339),
 				"restart-time": state.RestartTime,
 				"expires-at":   state.ExpiresAt.Format(time.RFC3339),
 			}
+			if name := r.peerNames[owner]; name != "" {
+				row[rowKeyPeer] = name
+			}
+			grRows = append(grRows, row)
 		}
-		result["gr-state"] = grPeers
+		if len(grRows) > 0 {
+			result["gr-state"] = grRows
+		}
 	}
 
 	return result
@@ -1576,7 +1601,7 @@ func (r *RIBManager) bestPathStatus() any {
 	}
 
 	return map[string]any{
-		"running":        true,
+		jsonKeyRunning:   true,
 		"peers-with-rib": totalPeers,
 		"total-routes":   totalRoutes,
 	}
@@ -2131,7 +2156,7 @@ const (
 	kwBoundSession = "session"
 	kwBoundFamily  = "family"
 
-	fixShowRIBStatus      = "ze show bgp rib status"
+	fixShowRIBStatus      = "ze show bgp rib | status"
 	fixRefeedLocalCmd     = "ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
 	fixRefreshSelectedCmd = "ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
 )

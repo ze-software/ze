@@ -317,7 +317,7 @@ a plugin that does not take its events.
 | Where | What it shows |
 |-------|---------------|
 | `ze show errors`, `ze show doctor` | One event per close, code `doctor-bgp-peer-not-reading`, with the peer and the budget that passed |
-| `ze show bgp peer`, field `last-error` | `peer accepted no data for the write budget (no NOTIFICATION sent)`, until a later NOTIFICATION replaces it |
+| `ze show bgp`, field `last-error` | `peer accepted no data for the write budget (no NOTIFICATION sent)`, until a later NOTIFICATION replaces it |
 | `ze show diagnostic doctor-bgp-peer-not-reading` | The description of the code |
 
 What to do: on the peer, find why its BGP process stopped reading (CPU load,

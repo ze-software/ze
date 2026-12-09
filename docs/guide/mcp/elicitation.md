@@ -104,7 +104,7 @@ that client will get an error rather than a prompt.
               "command": {
                 "type": "string",
                 "title": "ze command",
-                "description": "The ze command to execute, for example 'show bgp peer'."
+                "description": "The ze command to execute, for example 'show bgp'."
               }
             },
             "required": ["command"]
@@ -235,7 +235,7 @@ le test mcp --port 8080 --elicit form
 with stdin directives:
 
 ```
-elicit-answer accept show bgp peer
+elicit-answer accept show bgp
 @ze_execute {}
 ```
 

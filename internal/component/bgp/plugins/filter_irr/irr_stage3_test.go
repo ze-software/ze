@@ -1,0 +1,255 @@
+// Design: docs/architecture/bgp/filter-irr.md — Stage 3 structured-tree verification for show bgp irr
+// Related: cmd_irr.go, command.go, filter_irr.go, readmit_engine.go, register.go
+
+package filter_irr
+
+import (
+	"encoding/json"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+)
+
+func registerIRRPipesForTest(t *testing.T) {
+	t.Helper()
+	const owner = "test-bgp-filter-irr-stage3"
+	var filters []command.PluginPipeFilter
+	var aliases []command.PluginAlias
+	for _, decl := range pipeDecls() {
+		if decl.Argument == "" {
+			aliases = append(aliases, command.PluginAlias{
+				Command: decl.Command,
+				Alias: command.Alias{
+					Name:        decl.Name,
+					Description: decl.Description,
+					Expansion:   decl.Expansion,
+				},
+			})
+			continue
+		}
+		kind, ok := command.PipeArgKindNamed(decl.Argument)
+		if !ok {
+			t.Fatalf("unknown pipe arg kind %q", decl.Argument)
+		}
+		filters = append(filters, command.PluginPipeFilter{
+			Command: decl.Command,
+			Filter: command.PipeFilter{
+				Name:        decl.Name,
+				Description: decl.Description,
+				Argument:    kind,
+				Keys:        decl.Keys,
+			},
+		})
+	}
+	decls := commandDecls()
+	cmds := make([]string, 0, len(decls))
+	for i := range decls {
+		cmds = append(cmds, decls[i].Name)
+	}
+	if err := command.RegisterPluginPipeFilters(owner, cmds, filters); err != nil {
+		t.Fatalf("RegisterPluginPipeFilters: %v", err)
+	}
+	if err := command.RegisterPluginAliases(owner, cmds, aliases); err != nil {
+		command.UnregisterPluginPipeFilters(owner)
+		t.Fatalf("RegisterPluginAliases: %v", err)
+	}
+	t.Cleanup(func() {
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+	})
+}
+
+func newStage3IRRPlugin() *irrPlugin {
+	return &irrPlugin{
+		byASN: map[uint32]*asnState{
+			1: {
+				asn:         1,
+				asSet:       "AS-ONE",
+				pointer:     store.Pointer{Server: "whois.example.net", Generation: 2},
+				checkedAt:   time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
+				refreshedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+				v4Count:     1,
+				peerAddrs:   []string{"192.0.2.1"},
+				list: &irrPrefixList{entries: []prefixEntry{
+					{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
+				}},
+			},
+			4294967295: {
+				asn:       4294967295,
+				asSet:     "AS-MAX",
+				readErr:   "irr dataset: digest mismatch",
+				peerAddrs: []string{"192.0.2.2"},
+			},
+		},
+	}
+}
+
+// TestShowBGPIRRStructuredWiring verifies Stage 3 Choice C-1(a) consolidation:
+// `show bgp irr prefix` retired into `show bgp irr | get prefixes | limit peer`,
+// ASN boundaries (`1..4294967295`; `0`/`-1`/`4294967296` refused), lazy prefixes,
+// `cli:show bgp` bus send declaration, `peers[]` decoding in `peerDetailAnswer`,
+// and payload contract compliance for `show bgp irr` and `show bgp irr check`.
+//
+// VALIDATES: AC-9, Choice C-1(a) for `filter_irr`.
+// PREVENTS: `show bgp irr prefix` surviving, AS 0 accepted on `| limit asn`,
+// bare `show bgp irr` dumping prefix lists, or stale `cli:show bgp peer` bus sends.
+func TestShowBGPIRRStructuredWiring(t *testing.T) {
+	registerIRRPipesForTest(t)
+
+	// 1. `show bgp irr prefix` removed from commandDecls().
+	decls := commandDecls()
+	if len(decls) != 2 {
+		t.Fatalf("commandDecls count = %d, want 2: %+v", len(decls), decls)
+	}
+	for i := range decls {
+		if decls[i].Name == "show bgp irr prefix" {
+			t.Errorf("retired command %q still declared", decls[i].Name)
+		}
+	}
+
+	// 2. Bus send migrated from `cli:show bgp peer` to `cli:show bgp`.
+	hasShowBGP := false
+	for _, send := range filterIRRBusSends() {
+		if send.Message == "cli:show bgp peer" {
+			t.Errorf("filterIRRBusSends still declares retired cli:show bgp peer")
+		}
+		if send.Message == "cli:show bgp" {
+			hasShowBGP = true
+		}
+	}
+	if !hasShowBGP {
+		t.Errorf("filterIRRBusSends missing cli:show bgp")
+	}
+
+	// 3. `peerDetailAnswer` decodes Stage 3 `peers[]` list.
+	var decoded peerDetailAnswer
+	if err := json.Unmarshal([]byte(`{"peers":[{"address":"192.0.2.1","state":"established","capabilities":{"route-refresh":true}}]}`), &decoded); err != nil {
+		t.Fatalf("peerDetailAnswer unmarshal peers[]: %v", err)
+	}
+	if len(decoded.Peers) != 1 || decoded.Peers[0].Address != "192.0.2.1" || !decoded.Peers[0].Capabilities.RouteRefresh {
+		t.Errorf("peerDetailAnswer = %+v", decoded.Peers)
+	}
+
+	plug := newStage3IRRPlugin()
+
+	// 4. Bare `show bgp irr` is lazy (no `prefixes` field on entries) and satisfies payload contract.
+	st, data, err := plug.handleCommandWithPipes(cmdShowIRR, nil, nil)
+	if err != nil || st != statusDone {
+		t.Fatalf("bare show bgp irr failed: (%q, %v)", st, err)
+	}
+	bareRawMsg, ok := data.(json.RawMessage)
+	if !ok {
+		t.Fatalf("bare show bgp irr returned %T, want json.RawMessage", data)
+	}
+	bareRaw := []byte(bareRawMsg)
+	commandtest.AssertCommandPayloadContract(t, cmdShowIRR, bareRaw)
+	var bare map[string]any
+	if err := json.Unmarshal(bareRaw, &bare); err != nil {
+		t.Fatalf("unmarshal bare: %v", err)
+	}
+	entries, ok := bare["entries"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("entries = %#v, want non-empty slice", bare["entries"])
+	}
+	firstEntry, ok := entries[0].(map[string]any)
+	if !ok {
+		t.Fatalf("entry[0] = %T, want map[string]any", entries[0])
+	}
+	if _, leaked := firstEntry["prefixes"]; leaked {
+		t.Errorf("bare show bgp irr leaked full prefixes array on entry[0]")
+	}
+
+	// 5. `show bgp irr check` satisfies payload contract.
+	st, checkData, err := plug.handleCommandWithPipes(cmdShowIRRCheck, []string{"192.0.2.1", "198.51.100.0/24"}, nil)
+	if err != nil || st != statusDone {
+		t.Fatalf("show bgp irr check failed: (%q, %v)", st, err)
+	}
+	checkRawMsg, ok := checkData.(json.RawMessage)
+	if !ok {
+		t.Fatalf("show bgp irr check returned %T, want json.RawMessage", checkData)
+	}
+	commandtest.AssertCommandPayloadContract(t, cmdShowIRRCheck, []byte(checkRawMsg))
+
+	// 6. Pipe partitioner accepts `| get prefixes | limit peer` and `| prefixes | limit asn`.
+	for _, line := range []string{
+		"show bgp irr | status",
+		"show bgp irr | summary",
+		"show bgp irr | get prefixes | limit peer 192.0.2.1",
+		"show bgp irr | prefixes | limit asn 65001",
+	} {
+		if _, _, errMsg := command.ProcessPipesDefaultFormatChecked(line, ""); errMsg != "" {
+			t.Errorf("pipe chain %q refused: %s", line, errMsg)
+		}
+	}
+
+	// 7. `| get prefixes | limit peer 192.0.2.1` materializes matching prefixes.
+	st, pfxData, err := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+		{Name: "get", Args: []string{"prefixes"}},
+		{Name: "limit", Args: []string{"peer", "192.0.2.1"}},
+	})
+	if err != nil || st != statusDone {
+		t.Fatalf("| get prefixes | limit peer failed: (%q, %v)", st, err)
+	}
+	pfxRawMsg, ok := pfxData.(json.RawMessage)
+	if !ok {
+		t.Fatalf("| get prefixes returned %T, want json.RawMessage", pfxData)
+	}
+	var pfxObj map[string]any
+	if err := json.Unmarshal(pfxRawMsg, &pfxObj); err != nil {
+		t.Fatalf("unmarshal prefixes: %v", err)
+	}
+	pfxs, ok := pfxObj["prefixes"].([]any)
+	if !ok || len(pfxs) != 1 {
+		t.Fatalf("prefixes = %#v, want [198.51.100.0/24]", pfxObj["prefixes"])
+	}
+	firstPfx, ok := pfxs[0].(map[string]any)
+	if !ok || firstPfx["prefix"] != "198.51.100.0/24" {
+		t.Errorf("prefixes = %#v, want [198.51.100.0/24]", pfxs)
+	}
+
+	// 8. ASN boundaries: 1 and 4294967295 succeed; 0, -1, 4294967296 refuse.
+	for _, validASN := range []string{"1", "4294967295"} {
+		st, data, err := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+			{Name: "limit", Args: []string{"asn", validASN}},
+		})
+		if err != nil || st != statusDone {
+			t.Errorf("| limit asn %s failed: (%q, %v)", validASN, st, err)
+			continue
+		}
+		rawMsg, ok := data.(json.RawMessage)
+		if !ok {
+			t.Fatalf("| limit asn %s returned %T, want json.RawMessage", validASN, data)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(rawMsg, &obj); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		asnEntries, ok := obj["entries"].([]any)
+		if !ok || len(asnEntries) != 1 {
+			t.Errorf("| limit asn %s returned %v, want 1 entry", validASN, obj["entries"])
+		}
+	}
+	for _, badASN := range []string{"0", "-1", "4294967296"} {
+		st, _, err := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+			{Name: "limit", Args: []string{"asn", badASN}},
+		})
+		if err == nil || st != statusError {
+			t.Errorf("| limit asn %s succeeded (%q, %v); want error", badASN, st, err)
+		}
+	}
+
+	// 9. Retired `show bgp irr prefix` positional argument refuses with exact Stage 3 fix.
+	st, _, err = plug.handleCommandWithPipes(cmdShowIRR, []string{"prefix", "192.0.2.1"}, nil)
+	if err == nil || st != statusError {
+		t.Fatalf("retired prefix arg succeeded; want error")
+	}
+	if !strings.Contains(err.Error(), "show bgp irr | get prefixes | limit peer 192.0.2.1") {
+		t.Errorf("refusal = %q, want Stage 3 fix", err.Error())
+	}
+}

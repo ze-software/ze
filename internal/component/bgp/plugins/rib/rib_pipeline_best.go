@@ -13,6 +13,7 @@ import (
 	"iter"
 	"net/netip"
 	"sort"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -325,7 +326,7 @@ const bestPathEnvelopeKey = "best-path"
 func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperation) any {
 	pipeSelector, stages, errMsg := parseBestPipelineOperations(operations)
 	if errMsg != "" {
-		return refusePipeline(errMsg, "show bgp rib best | count")
+		return refusePipeline(errMsg, "show bgp rib | best | count")
 	}
 	if pipeSelector != "" {
 		selector = pipeSelector
@@ -460,19 +461,40 @@ func hasReasonTerminal(stages []pipelineStage) bool {
 }
 
 // parseBestPipelineOperations reads the operations the engine declared for
-// `show bgp rib best` (no scope: filters and a terminal only).
-// Returns (peerSelector, stages, errorMessage).
-// Validates ordering: filters must precede terminals, and at most one terminal is allowed.
-//
-// Beside the terminals of terminalKeywords, this parser also takes
-// bestTerminalReason ("reason"), which is specific to the best-path pipeline:
-// it reports WHY a particular path won the per-prefix decision process.
+// `show bgp rib | best` (no scope: keyed `| limit` filters, reducers, and
+// optional `| reason` terminal).
 func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipelineStage, string) {
 	selector := ""
 	var stages []pipelineStage
 	sawTerminal := false
 	for _, operation := range operations {
 		keyword := operation.Name
+		if keyword == pipeOpBest {
+			if problem := operationTakesNoValue(operation); problem != "" {
+				return "", nil, problem
+			}
+			continue
+		}
+		if keyword == pipeOpRecursive {
+			if problem := operationTakesNoValue(operation); problem != "" {
+				return "", nil, problem
+			}
+			continue
+		}
+		if keyword == pipeOpDepth {
+			value, problem := operationValue(operation, errDepthRequiresPositiveNumber)
+			if problem != "" {
+				return "", nil, problem
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return "", nil, errDepthRequiresPositiveNumber
+			}
+			if n <= 0 {
+				return "", nil, errDepthRequiresPositiveNumber
+			}
+			continue
+		}
 		if terminalKeywords[keyword] || keyword == bestTerminalReason {
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", nil, problem
@@ -484,11 +506,8 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			stages = append(stages, pipelineStage{kind: keyword, terminal: true})
 			continue
 		}
-		if keyword == filterCovering {
-			return "", nil, coveringOnBestRefusal
-		}
-		if keyword == filterExact {
-			return "", nil, exactOnBestRefusal
+		if problem := retiredFilterRefusal(keyword); problem != "" {
+			return "", nil, problem
 		}
 		if keyword != filterLimit && keyword != filterCIDROnly && !filterKeywords[keyword] {
 			var tb textbuf.Buffer
@@ -499,22 +518,44 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			return "", nil, tb.Str("filter after terminal: ").Str(keyword).String()
 		}
 		if keyword == filterLimit {
-			if selector != "" {
-				return "", nil, "duplicate peer filter"
-			}
-			value, problem := parseLimitPeerOperation(operation)
+			key, value, problem := parseLimitOperation(operation)
 			if problem != "" {
 				return "", nil, problem
 			}
-			selector = value
+			switch key {
+			case rowKeyPeer:
+				if selector != "" {
+					return "", nil, "duplicate peer filter"
+				}
+				selector = value
+			case filterCovering:
+				return "", nil, coveringOnBestRefusal
+			case filterExact:
+				return "", nil, exactOnBestRefusal
+			case limitKeyProtocol:
+				return "", nil, "limit protocol is not available with | best; use show bgp rib | limit protocol <proto>"
+			case filterCommunityList, filterASPathList:
+				var tb textbuf.Buffer
+				return "", nil, tb.Str("limit ").Str(key).Str(" is not available with | best; use show bgp rib | limit ").
+					Str(key).Str(" <name>").String()
+			case rowKeyFamily, rowKeyPrefix, filterPath, filterRegexp, filterCommunity:
+				stage, stageErr := buildValueFilterStage(key, value)
+				if stageErr != "" {
+					return "", nil, stageErr
+				}
+				stage.row = bestRowJSON
+				stages = append(stages, stage)
+			default:
+				var tb textbuf.Buffer
+				return "", nil, tb.Str("limit does not accept key ").Quoted(key).
+					Str(" (valid keys: ").Str(validLimitKeysList).Byte(')').String()
+			}
 			continue
 		}
 		stage, problem := filterStage(operation)
 		if problem != "" {
 			return "", nil, problem
 		}
-		// `show bgp rib best` answers the rows bestResultFor writes, which
-		// carry no direction and hold the attributes under one key.
 		stage.row = bestRowJSON
 		stages = append(stages, stage)
 	}

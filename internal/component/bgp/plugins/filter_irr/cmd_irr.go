@@ -4,16 +4,26 @@
 package filter_irr
 
 import (
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
-	cmdShowIRR       = "show bgp irr"
-	cmdShowIRRPrefix = "show bgp irr prefix"
-	cmdShowIRRCheck  = "show bgp irr check"
-	columnASN        = "asn"
+	cmdShowIRR      = "show bgp irr"
+	cmdShowIRRCheck = "show bgp irr check"
+	columnASN       = "asn"
+)
+
+var (
+	irrEntryColumns = []string{
+		columnASN, "as-set", "status", "error",
+		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
+	}
+	irrCheckColumns = []string{"prefix", columnASN, "accepted", "matched-entry"}
 )
 
 func init() {
@@ -26,11 +36,6 @@ func init() {
 			PluginCommand: cmdShowIRR,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-bgp:show-irr-prefix",
-			Handler:       forwardShowIRRPrefix,
-			PluginCommand: cmdShowIRRPrefix,
-		},
-		pluginserver.RPCRegistration{
 			WireMethod:    "ze-bgp:show-irr-check",
 			Handler:       forwardShowIRRCheck,
 			PluginCommand: cmdShowIRRCheck,
@@ -38,82 +43,50 @@ func init() {
 	)
 }
 
-// registerIRRShapes declares what the three `show bgp irr` answers hold, so the
-// operators each one cannot support are refused before it runs and the ones it
-// can are published.
-//
-// The commands are served by the bgp-filter-irr plugin PROCESS and registered
-// here by an in-core shim, and a declaration is read in the process holding the
-// registry. So the three declare today, with no change to the plugin wire
-// contract and no change to the answers themselves.
-//
-// The BGP peer command plugin declares `show bgp irr` empty, as a child of
-// `show bgp`. An empty declaration is a floor and never overrides a value, so
-// the two agree whatever order the packages initialize in
-// (declarationRegistry.declare, internal/component/command/column_order.go).
+// registerIRRShapes declares what the `show bgp irr` and `show bgp irr check`
+// answers hold, matching commandDecls() so offline readers and the running
+// daemon agree.
 func registerIRRShapes() {
-	// `show bgp irr` answers one row for each configured ASN, under "entries"
-	// (showIRR, command.go). The refresh schedule is the irr plugin's, and
-	// `show irr` answers it.
+	command.RegisterChildBoundary(cmdShowIRR, nil)
 	command.RegisterShape([]string{cmdShowIRR}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowIRR}, command.ColumnOrder(irrEntryColumns))
 
-	// An entry reads as the answer to one question: whose prefixes, from which
-	// set, is a stored copy enforced, how many prefixes it holds, which stored
-	// copy it is (the server it came from, the generation the irr plugin gave
-	// it, when the server last answered and how old its oldest prefixes are),
-	// and which peers it filters. "error" follows "status" because it is the
-	// reason for it, and it is written only when the status is "error".
-	command.RegisterColumns([]string{cmdShowIRR},
-		command.ColumnOrder{
-			columnASN, "as-set", "status", "error",
-			"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
-		},
-	)
-
-	// `show bgp irr prefix` answers the prefixes one peer's ASN resolves to,
-	// under "prefixes", beside the ASN and the set they came from
-	// (renderPrefixes, command.go).
-	//
-	// The rows are bare PREFIX STRINGS rather than records, so there is nothing
-	// for a column order to read them against and the shape is `map` rather
-	// than `tab`. `| count` and `| first` still act on them; `| fill`, which
-	// re-sequences columns, is refused by name.
-	command.RegisterShape([]string{cmdShowIRRPrefix}, command.ShapeMap)
-	command.RegisterColumns([]string{cmdShowIRRPrefix},
-		command.ColumnOrder{columnASN, "as-set", "prefixes"},
-	)
-
-	// `show bgp irr check` answers ONE verdict for one peer and one prefix
-	// (showIRRCheck, command.go), so every row operator is refused by name
-	// before the command runs: `| first 1` used to answer the prefix alone,
-	// dropping the verdict the operator asked for.
 	command.RegisterShape([]string{cmdShowIRRCheck}, command.ShapeDoc)
-	command.RegisterColumns([]string{cmdShowIRRCheck},
-		command.ColumnOrder{"prefix", columnASN, "accepted", "matched-entry"},
-	)
+	command.RegisterColumns([]string{cmdShowIRRCheck}, command.ColumnOrder(irrCheckColumns))
 
-	// None of the three declares an address field, and each has a value that
-	// looks like one. "peers" is an ARRAY of address strings inside an entry
-	// row, "prefixes" is an array of prefix strings, and "prefix" is one prefix
-	// string. resolveJSON and originJSON decorate a map VALUE that passes
-	// netip.ParseAddr and nothing else (internal/component/command/pipe_resolve.go,
-	// pipe_origin.go): an array element is walked past and a prefix does not
-	// parse. Declaring any of them would publish `| resolve` and `| origin` on
-	// an answer neither operator can change.
-	command.RegisterAddressFields([]string{cmdShowIRR, cmdShowIRRPrefix, cmdShowIRRCheck})
+	// Neither command declares an address field: "peers" is an array inside an
+	// entry row, and "prefix" is a CIDR prefix rather than a bare IP address.
+	command.RegisterAddressFields([]string{cmdShowIRR, cmdShowIRRCheck})
 }
 
 func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, args, ctx.PeerSelector())
-}
-
-func forwardShowIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRPrefix, args, ctx.PeerSelector())
+	if len(args) > 0 {
+		return plugin.OperatorErrorResponse(refuseIRRPositionalArgs(args)), nil
+	}
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, nil, ctx.PeerSelector())
 }
 
 func forwardShowIRRCheck(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRCheck, args, ctx.PeerSelector())
+}
+
+func refuseIRRPositionalArgs(args []string) *opererr.Error {
+	if strings.EqualFold(args[0], "prefix") {
+		fix := "show bgp irr | get prefixes | limit peer <peer>"
+		if len(args) > 1 && args[1] != "" {
+			fix = "show bgp irr | get prefixes | limit peer " + args[1]
+		}
+		return opererr.New(
+			`"show bgp irr prefix" is retired`,
+			"IRR prefix list queries moved onto show bgp irr with | get prefixes (or | prefixes) and | limit peer / | limit asn",
+			fix,
+		)
+	}
+	return opererr.New(
+		"show bgp irr does not accept positional arguments",
+		"narrow IRR entries or prefix lists with | limit asn <asn> or | limit peer <sel>, or use | prefixes",
+		"show bgp irr | limit peer <peer>",
+	)
 }

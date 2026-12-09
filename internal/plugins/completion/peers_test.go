@@ -122,10 +122,10 @@ func TestWritePeersNeverPromptsOnTTY(t *testing.T) {
 // VALIDATES: AC-11 — ASN values are deduplicated across peers.
 // PREVENTS: Completion output with wrong format or missing selectors.
 func TestCompletionPeersOutput(t *testing.T) {
-	jsonData := `{"peers":{` +
-		`"10.0.0.1":{"name":"upstream","remote-as":65001,"state":"established"},` +
-		`"10.0.0.2":{"name":"downstream","remote-as":65002,"state":"established"}` +
-		`}}`
+	jsonData := `{"peers":[` +
+		`{"address":"10.0.0.1","peer":"upstream","remote-as":65001,"state":"established"},` +
+		`{"address":"10.0.0.2","peer":"downstream","remote-as":65002,"state":"established"}` +
+		`]}`
 
 	var buf strings.Builder
 	code := formatPeerCompletions(&buf, jsonData)
@@ -155,11 +155,11 @@ func TestCompletionPeersOutput(t *testing.T) {
 // VALIDATES: AC-11 — two peers with same ASN produce one as<N> entry.
 // PREVENTS: Duplicate ASN entries cluttering completion output.
 func TestCompletionPeersASNDedup(t *testing.T) {
-	jsonData := `{"peers":{` +
-		`"10.0.0.1":{"name":"ibgp-a","remote-as":65000,"state":"established"},` +
-		`"10.0.0.2":{"name":"ibgp-b","remote-as":65000,"state":"established"},` +
-		`"10.0.1.1":{"name":"ebgp","remote-as":65001,"state":"established"}` +
-		`}}`
+	jsonData := `{"peers":[` +
+		`{"address":"10.0.0.1","peer":"ibgp-a","remote-as":65000,"state":"established"},` +
+		`{"address":"10.0.0.2","peer":"ibgp-b","remote-as":65000,"state":"established"},` +
+		`{"address":"10.0.1.1","peer":"ebgp","remote-as":65001,"state":"established"}` +
+		`]}`
 
 	var buf strings.Builder
 	code := formatPeerCompletions(&buf, jsonData)
@@ -181,9 +181,9 @@ func TestCompletionPeersASNDedup(t *testing.T) {
 // VALIDATES: Peers without names still produce IP and ASN entries.
 // PREVENTS: Missing completions for unnamed peers.
 func TestCompletionPeersNoName(t *testing.T) {
-	jsonData := `{"peers":{` +
-		`"10.0.0.1":{"remote-as":65001,"state":"established"}` +
-		`}}`
+	jsonData := `{"peers":[` +
+		`{"address":"10.0.0.1","remote-as":65001,"state":"established"}` +
+		`]}`
 
 	var buf strings.Builder
 	code := formatPeerCompletions(&buf, jsonData)
@@ -205,7 +205,7 @@ func TestCompletionPeersNoName(t *testing.T) {
 // PREVENTS: Crash or error on empty peer list.
 func TestCompletionPeersEmptyJSON(t *testing.T) {
 	var buf strings.Builder
-	code := formatPeerCompletions(&buf, `{"peers":{}}`)
+	code := formatPeerCompletions(&buf, `{"peers":[]}`)
 	assert.Equal(t, 0, code)
 	assert.Empty(t, buf.String())
 }
@@ -226,9 +226,9 @@ func TestCompletionPeersInvalidJSON(t *testing.T) {
 // VALIDATES: RemoteAS=0 produces "as0" in completion output.
 // PREVENTS: Empty or missing ASN string for zero-value ASN.
 func TestCompletionPeersASNZero(t *testing.T) {
-	jsonData := `{"peers":{` +
-		`"10.0.0.1":{"name":"misconfigured","remote-as":0,"state":"Idle"}` +
-		`}}`
+	jsonData := `{"peers":[` +
+		`{"address":"10.0.0.1","peer":"misconfigured","remote-as":0,"state":"Idle"}` +
+		`]}`
 
 	var buf strings.Builder
 	code := formatPeerCompletions(&buf, jsonData)

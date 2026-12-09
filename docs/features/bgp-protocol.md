@@ -162,7 +162,7 @@ every AS number as `X.Y`.
 The leaf reaches every surface an operator reads an AS number on:
 
 - the route rows of `show bgp rib`
-- the peer rows of `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
+- the peer rows of `show bgp` and `show bgp | extensive`
 - the ROA and ASPA rows of `show bgp rpki`
 - the `show bgp irr` rows
 - the CLI dashboard
@@ -403,15 +403,15 @@ modifies or rejects them. The shared pool bounds total retained paths
 (`maximum-paths`, range 1..262144, default 32768) and wire bytes
 (`maximum-wire-bytes`, range 1024..268435456, default 33554432). Pre-policy
 copies never install routes into Loc-RIB or advertise routes to peers. Inspect
-retained paths with `show bgp adj-rib-in pre-policy`, using `| peer`,
-`| family`, or `| exact` pipes.
+retained paths with `show bgp rib | pre-policy`, using `| limit peer`,
+`| limit family`, or `| limit exact` pipes.
 
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
 ### Per-family peer overview and bulk session resets
 
-`show bgp family <afi> <safi>` lists sessions configured for one registered
+`show bgp | limit family <afi/safi>` lists sessions configured for one registered
 address family, including sessions that are down or have not negotiated that
 family.
 
@@ -423,7 +423,7 @@ per-peer results:
 - `request bgp reset peer-group hard <group> <afi> <safi>`: hard reset of group members configured for that family.
 - `request bgp reset peer-group soft in|out|both <group> <afi> <safi>`: soft Route Refresh or outbound replay for established group members that negotiated that family.
 
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp family -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, parseLimitFamilies -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request bgp reset -->
 
 ### Excluded by design: BGP route-flap dampening (RFC 2439)

@@ -120,7 +120,7 @@ func TestDispatchCheckValidatesDeclaredCommandExamples(t *testing.T) {
 		flooredTree := emptyScanTree(t)
 		writeFixtureFile(t, flooredTree, "internal/demo/emitter.go", `package demo
 func run(s interface{ SendCommand(string) }) {
-	s.SendCommand("show bgp health")
+	s.SendCommand("show bgp")
 }
 `)
 		if _, err := CheckWith(loaded, flooredTree, 1); err == nil {

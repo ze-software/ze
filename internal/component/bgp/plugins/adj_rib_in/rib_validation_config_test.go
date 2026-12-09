@@ -122,12 +122,18 @@ func TestReplayDelegatesFlowSpecToSelectingRIB(t *testing.T) {
 	body = append(body, attrs...)
 	body = append(body, 0, 0, 0, 0, 24, 198, 51, 100)
 	retainedReceive(t, r, 42, body)
-	_, snapshot, err := r.handleCommand("show bgp adj-rib-in status", nil, "")
+	_, snapshot, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "")
 	require.NoError(t, err)
 	statusBody, ok := snapshot.(map[string]any)
 	require.True(t, ok, "status is %T", snapshot)
-	peerCounts, ok := statusBody["peers"].(map[string]int)
+	peerRows, ok := statusBody["peers"].([]map[string]any)
 	require.True(t, ok, "peers are %T", statusBody["peers"])
+	peerCounts := make(map[string]int, len(peerRows))
+	for _, row := range peerRows {
+		addr, _ := row[routeKeyAddress].(string)
+		count, _ := row[routeKeyRoutes].(int)
+		peerCounts[addr] = count
+	}
 	require.Equal(t, 2, peerCounts["192.0.2.1"],
 		"both the unicast and FlowSpec routes must be present before replay")
 	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")

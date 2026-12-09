@@ -178,10 +178,11 @@ func TestShowAndRevalidateNameNLRIKeyedRoutes(t *testing.T) {
 	const identity = "580000fde9000000010a0003"
 	shown, ok := r.show("*").(map[string]any)
 	require.True(t, ok)
-	byPeer, ok := shown["adj-rib-in"].(map[string][]map[string]any)
+	shownRoutes, ok := shown[routeKeyRoutes].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, byPeer[source.String()], 1)
-	assert.Equal(t, ipv4VPN.String()+":"+identity, byPeer[source.String()][0]["key"])
+	require.Len(t, shownRoutes, 1)
+	assert.Equal(t, source.String(), shownRoutes[0][routeKeyAddress])
+	assert.Equal(t, ipv4VPN.String()+":"+identity, shownRoutes[0]["key"])
 
 	status, data, err := r.revalidateCommand([]string{ipv4VPN.String(), identity})
 	require.NoError(t, err)
@@ -245,10 +246,16 @@ func TestAddPathIdentifierZeroIsAnIdentifier(t *testing.T) {
 
 	shown, ok := r.show("*").(map[string]any)
 	require.True(t, ok)
-	byPeer, ok := shown["adj-rib-in"].(map[string][]map[string]any)
+	shownRoutes, ok := shown[routeKeyRoutes].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, byPeer[withAddPath.String()], 1)
-	require.Len(t, byPeer[withoutAddPath.String()], 1)
-	assert.Equal(t, "ipv4/unicast:10.0.0.0/24:0", byPeer[withAddPath.String()][0]["key"])
-	assert.Equal(t, "ipv4/unicast:10.0.0.0/24", byPeer[withoutAddPath.String()][0]["key"])
+	require.Len(t, shownRoutes, 2)
+	byAddr := make(map[string][]map[string]any, 2)
+	for _, row := range shownRoutes {
+		addr, _ := row[routeKeyAddress].(string)
+		byAddr[addr] = append(byAddr[addr], row)
+	}
+	require.Len(t, byAddr[withAddPath.String()], 1)
+	require.Len(t, byAddr[withoutAddPath.String()], 1)
+	assert.Equal(t, "ipv4/unicast:10.0.0.0/24:0", byAddr[withAddPath.String()][0]["key"])
+	assert.Equal(t, "ipv4/unicast:10.0.0.0/24", byAddr[withoutAddPath.String()][0]["key"])
 }

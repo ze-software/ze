@@ -201,7 +201,7 @@ func fixture06DispatchSingleDecode(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06WaitEOR(ctx, p, 1); err != nil {
 		return err
 	}
-	data, err := fixture06PollObject(ctx, p, "show bgp rib status", 60, func(map[string]any) bool { return true })
+	data, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true })
 	if err != nil {
 		return err
 	}

@@ -24,7 +24,7 @@ const doctorBGPSessionStuckAttempts = 120
 // carried (the command that shows the peer).
 func fixtureDoctorBGPSessionStuck(ctx context.Context, p *sdk.Plugin) error {
 	const code = "doctor-bgp-session-stuck"
-	const fix = "ze show bgp peer | limit peer " + addrLoopback + " | extensive"
+	const fix = "ze show bgp | limit peer " + addrLoopback + " | extensive"
 	var last map[string]any
 	var row map[string]any
 	Poll(ctx, doctorBGPSessionStuckAttempts, fixture06PollDelay, func() bool {

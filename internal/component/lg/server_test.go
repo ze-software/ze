@@ -32,11 +32,18 @@ func mockDispatch() CommandDispatcher {
 		var out string
 		switch {
 		case cmd == cmdBGPOverview:
-			// Match handleBgpSummary's encoded answer, including numeric AS
+			// Match handleBgpOverview's encoded answer, including numeric AS
 			// and count values, address, and duration-string uptime. The RIB
 			// adds equal received/accepted counts and no filtered count.
-			out = `{"router-id":"1.2.3.4","local-as":65000,"uptime":"1h0m0s","peers-configured":1,"peers-established":1,` +
-				`"peers":[{"name":"peer1","address":"10.0.0.1","remote-as":65001,"description":"","group":"","peer-type":"external",` +
+			out = `{"router-id":"1.2.3.4","local-as":65000,"uptime":"1h0m0s","peers-configured":1,"peers-established":1,"peers-not-established":0,` +
+				`"peers":[{"peer":"peer1","address":"10.0.0.1","remote-as":65001,"description":"","group":"","peer-type":"external",` +
+				`"accept":false,"connect":false,"connect-retry-counter":0,"flap-count":0,"router-id":"0.0.0.0",` +
+				`"capabilities":{"asn4":false,"enhanced-route-refresh":false,"extended-message":false,"negotiation-complete":false,"route-refresh":false},` +
+				`"messages":{"received":{"eor":0,"keepalives":0,"notifications":0,"opens":0,"route-refresh":0,"total":0,"updates":0},` +
+				`"sent":{"eor":0,"keepalives":0,"notifications":0,"opens":0,"route-refresh":0,"total":0,"updates":0}},` +
+				`"statistics":{"eor-received":0,"eor-sent":0,"keepalives-received":0,"keepalives-sent":0,` +
+				`"rate-keepalives-received":0,"rate-keepalives-sent":0,"rate-updates-received":0,"rate-updates-sent":0,"updates-received":0,"updates-sent":0},` +
+				`"timers":{"connect-retry":0,"keepalive":0,"receive-hold-time":0,"send-hold-time":0},` +
 				`"bgp-version":4,"local-as":65000,"administrative-down":false,"connections-established":1,` +
 				`"state":"established","peer-state":"established","state-reason":"none",` +
 				`"established-at":"2026-01-15T10:00:00Z","state-changed":"2026-01-15T10:00:00Z",` +
@@ -55,11 +62,11 @@ func mockDispatch() CommandDispatcher {
 			// monitors no peer. Without this arm the protocols/bmp golden
 			// captured a refusal of a command the daemon serves.
 			out = `{"peers":[]}`
-		case strings.HasPrefix(cmd, "show bgp rib protocol bmp | limit peer "):
+		case strings.HasPrefix(cmd, "show bgp rib | limit protocol bmp | limit peer "):
 			// The rows showProtocolPipeline (bgp/plugins/rib/rib_inject.go)
 			// answers for one BMP-monitored peer. Ahead of the generic arm
-			// below, which refuses this spelling, as it refuses the argument
-			// form `show bgp rib protocol bmp peer <key>`.
+			// below so BMP peer keys bypass the fixed peer selector check while
+			// retired forms such as `show bgp rib protocol bmp ...` still fail.
 			out = fakeRouteRowsAnswer
 		case cmd == "show bgp rib", strings.HasPrefix(cmd, "show bgp rib "):
 			// The answers bgp-rib produces, and the spellings it refuses

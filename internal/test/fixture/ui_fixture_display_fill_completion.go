@@ -151,12 +151,12 @@ system {
 		envNoColor:     "1",
 	})
 
-	// `show bgp peer` declares name, group, remote-as, state and uptime.
-	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | select ", columnName, columnGroup, columnRemoteAS, columnState, columnUptime)
+	// `show bgp` declares peer, group, remote-as, state and uptime.
+	first, err := displayFillTabAfter(ctx, cliEnv, "show bgp | select ", fieldPeer, columnGroup, columnRemoteAS, columnState, columnUptime)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{columnName, columnGroup, columnRemoteAS, columnState, columnUptime} {
+	for _, name := range []string{fieldPeer, columnGroup, columnRemoteAS, columnState, columnUptime} {
 		if !strings.Contains(first, name) {
 			return fmt.Errorf("tab after `| select ` did not offer %q:\n%s", name, first)
 		}
@@ -164,11 +164,11 @@ system {
 
 	// The match is on the last token typed, so a second field completes too,
 	// and the one already typed is gone from the list.
-	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | select state ", columnName, columnGroup, columnRemoteAS, columnUptime)
+	second, err := displayFillTabAfter(ctx, cliEnv, "show bgp | select state ", fieldPeer, columnGroup, columnRemoteAS, columnUptime)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{columnName, columnGroup, columnRemoteAS, columnUptime} {
+	for _, name := range []string{fieldPeer, columnGroup, columnRemoteAS, columnUptime} {
 		if !strings.Contains(second, name) {
 			return fmt.Errorf("tab after a first field did not offer %q:\n%s", name, second)
 		}
@@ -177,7 +177,7 @@ system {
 	// `| fill` completes its keywords and never a field name. `overall` was
 	// removed because it required buffering every rendered cell before the
 	// first row could be written; it must not be offered.
-	ways, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | fill ", "alpha", "reverse")
+	ways, err := displayFillTabAfter(ctx, cliEnv, "show bgp | fill ", "alpha", "reverse")
 	if err != nil {
 		return err
 	}

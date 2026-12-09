@@ -615,18 +615,18 @@ const maxPeerNameLen = 255
 // reservedPeerNames prevents peer names from colliding with subcommands under a
 // BGP `peer` container.
 //
-// `show bgp peer` no longer takes a path selector (`list` and `detail` were
-// retired in favor of `show bgp peer | limit peer <sel>` and `| extensive`), so
-// no BGP `peer` subcommand currently collides with a peer name slot. The
-// remaining names are reserved more widely than strict ambiguity: a peer named
-// after a peer subcommand still reads as one even where the mandatory selector
-// keeps the parse unambiguous.
+// `show bgp peer` (including `list`, `detail`, `history`, and `rib`) is
+// retired in favor of `show bgp | limit peer <sel>`, `| extensive`,
+// `| history`, and `show bgp rib | limit peer <sel>`, so no BGP `peer`
+// subcommand currently collides with a peer name slot. The remaining names are
+// reserved more widely than strict ambiguity: a peer named after a peer
+// subcommand still reads as one even where the mandatory selector keeps the
+// parse unambiguous.
 //
 // This map is a copy of what the merged command tree declares, so it names its
 // source. TestReservedPeerNamesSyncWithRPCs (loader_test.go) reads that tree and
 // refuses the map in both directions.
 var reservedPeerNames = map[string]bool{
-	"history": true, "rib": true,
 	"pause": true, "resume": true, "flush": true, "teardown": true,
 	"refresh": true, "borr": true, "eorr": true,
 	"clear": true, "plugin": true, "prefix": true,

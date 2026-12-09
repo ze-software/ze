@@ -44,9 +44,9 @@ func (r *releaseLab) Query(_ context.Context, peer string, argv []string, _ []in
 	r.queries = append(r.queries, strings.Join(argv, " "))
 	var peers []string
 	for address, state := range r.states {
-		peers = append(peers, `"`+address+`":{"state":"established","peer-state":"`+state+`"}`)
+		peers = append(peers, `{"address":"`+address+`","state":"established","peer-state":"`+state+`"}`)
 	}
-	return `{"peers":{` + strings.Join(peers, ",") + `}}`, nil
+	return `{"peers":[` + strings.Join(peers, ",") + `]}`, nil
 }
 
 func (r *releaseLab) Logs(context.Context, string, int) (interoplab.LogResult, error) {

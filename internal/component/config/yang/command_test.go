@@ -240,17 +240,10 @@ func TestPeerCmdModule(t *testing.T) {
 
 	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(bgp), "`show bgp` carries the command itself")
 	assert.Nil(t, bgp.Child("summary"), "the `summary` container is retired")
-
-	showPeer := bgp.Child("peer")
-	require.NotNil(t, showPeer)
-	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer), "`show bgp peer` carries the command itself")
-	assert.Nil(t, showPeer.Child("selector"), "peer display selector moved to `| limit peer <selector>`")
-	assert.Nil(t, showPeer.Child("list"), "the `list` container is retired")
-	assert.Nil(t, showPeer.Child("detail"), "the `detail` container is retired in favor of `| extensive`")
-	assert.Nil(t, showPeer.Child("capabilities"), "capabilities is a pipe operation, not a subcommand")
-	assert.Nil(t, showPeer.Child("statistics"), "statistics is a pipe operation, not a subcommand")
-	assert.Equal(t, "ze-bgp:peer-history", GetCommandExtension(showPeer.Child("history")))
-	assert.Equal(t, "ze-bgp:peer-rib", GetCommandExtension(showPeer.Child("rib")))
+	assert.Nil(t, bgp.Child("peer"), "the `peer` container is retired; peer inspection lives on `show bgp`")
+	assert.Nil(t, bgp.Child("health"), "the `health` container is retired in favor of `show bgp | status`")
+	assert.Nil(t, bgp.Child("family"), "the `family` container is retired in favor of `show bgp | limit family`")
+	assert.Equal(t, "ze-bgp:update-delay", GetCommandExtension(bgp.Child("update-delay")))
 
 	request := entry.Root("request")
 	require.NotNil(t, request)
@@ -682,14 +675,14 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 	require.NotNil(t, rib)
 	// show bgp rib is the routes command, owned by the BGP rib plugin schema.
 	assert.Equal(t, "ze-bgp:rib-routes", rib.WireMethod, "show bgp rib is the BGP-owned routes command")
-	assert.Contains(t, rib.ShortHelp, "Query routes in the BGP RIB", "show bgp rib has the routes description")
+	assert.Contains(t, rib.ShortHelp, "Query routes", "show bgp rib has the routes description")
 
 	rpf := rib.Children["rpf"]
 	require.NotNil(t, rpf)
 	assert.Equal(t, "ze-bgp:rib-rpf", rpf.WireMethod)
-	assert.Equal(t, "ze-bgp:rib-best", rib.Children["best"].WireMethod)
-	assert.Equal(t, "ze-bgp:rib-best-status", rib.Children["best"].Children["status"].WireMethod)
-	assert.Equal(t, "ze-bgp:rib-status", rib.Children["status"].WireMethod)
+	assert.Nil(t, rib.Children["best"], "show bgp rib best is retired in favor of `show bgp rib | best`")
+	assert.Nil(t, rib.Children["status"], "show bgp rib status is retired in favor of `show bgp rib | status`")
+	assert.Nil(t, rib.Children["protocol"], "show bgp rib protocol is retired in favor of `show bgp rib | limit protocol`")
 
 	clear := tree.Children["clear"]
 	require.NotNil(t, clear)

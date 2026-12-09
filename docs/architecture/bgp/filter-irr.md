@@ -254,8 +254,8 @@ one, beside a prefix the list admits.
 Replaying from Adj-RIB-In was the alternative that puts nothing on the wire, and
 it does not exist: the import chain runs before `bgp-adj-rib-in`, which stores
 only the routes the chain accepted, so the rejected route is held by nobody.
-ROUTE-REFRESH is the only path. The worker first reads `show bgp peer <peer>
-detail`: a peer that is not established, or that the answer no longer names,
+ROUTE-REFRESH is the only path. The worker first reads `show bgp | limit peer
+<peer> | extensive`: a peer that is not established, or that the answer no longer names,
 has its held prefixes dropped, because a session that comes back sends
 everything again. Route Refresh must be negotiated with the peer: ze
 advertises it only with `session { capability { route-refresh enable } }`

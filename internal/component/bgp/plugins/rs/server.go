@@ -114,6 +114,7 @@ const (
 	// Text format field tokens used in text event parsing.
 	tokenRemote       = "remote"
 	tokenAddress      = "address"
+	tokenPeer         = "peer"
 	tokenAS           = "as"
 	tokenCap          = "cap"
 	tokenRouterID     = "router-id"
@@ -121,6 +122,21 @@ const (
 	tokenHoldTime     = "hold-time"
 	tokenFamily       = "family"
 	tokenConnectionID = "connection-id"
+
+	// Show command path and declared pipe operations.
+	cmdShowBGPRS  = "show bgp rs"
+	pipeOpLimit   = "limit"
+	pipeOpStatus  = "status"
+	pipeOpSummary = "summary"
+	tokenNone     = "none"
+	tokenPeers    = "peers"
+	tokenRunning  = "running"
+
+	// Text format tokens of a peer event's source identity and session facts,
+	// which the show rows also use as their keys.
+	tokenPeerOwner          = "peer-owner"
+	tokenDestinationSession = "destination-session"
+	tokenUpdateSendDenied   = "update-send-denied"
 
 	// NLRI action tokens from text UPDATE parsing — shared with textparse.
 	actionAdd = textparse.KWAdd
@@ -340,33 +356,50 @@ type routeServer struct {
 // answer holds, so the engine publishes the operators a command supports and
 // refuses the ones it cannot before the command is dispatched
 // (pkg/plugin/rpc/types.go, CommandDecl).
-//
-// A column order names the keys of one ROW, in the order a person reads them,
-// and every name below is a key the producing function writes. A name no
-// producer writes orders nothing and publishes a field that does not exist to
-// `| display` completion, and NOTHING fails when it is wrong:
-// TestDeclaredColumnsExistInPayload drives each producer and holds the two
-// together.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "show bgp rs status",
-			ShortHelp: "Show RS status",
-			// handleCommand (server_handlers.go) answers {"running": true}. One
-			// key holding a scalar is no row set, so the answer is one document
-			// and the row operators are refused by name.
-			Shape: "doc",
+			Name:      cmdShowBGPRS,
+			ShortHelp: "Show route server status and peer states",
+			Description: "Shows route server running state, lifecycle diagnostics, and tracked " +
+				"peer rows holding both configured peer name and IP address. Narrow peers with " +
+				"| limit peer <sel>, or view | status or | summary.",
+			Shape:         "tab",
+			Columns:       []string{tokenPeer, tokenAddress, tokenRemote, "up"},
+			AddressFields: []string{tokenAddress},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowBGPRS, Summary: "Show route server status and all tracked peers"},
+				{Command: cmdShowBGPRS + " | limit peer edge1", Summary: "Show route server state narrowed to one peer"},
+				{Command: cmdShowBGPRS + " | status", Summary: "Show route server lifecycle and peer count rollups"},
+				{Command: cmdShowBGPRS + " | summary", Summary: "Show compact route server peer counts"},
+			},
+		},
+	}
+}
+
+// pipeDecls declares the pipe operations bgp-rs owns on `show bgp rs`.
+// Both registry.Registration (register.go) and sdk.Registration (rsRegistration)
+// call this single helper so Stage 1 and the compiled registry agree.
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowBGPRS,
+			Name:        pipeOpLimit,
+			Description: "Narrow route server peers by peer name or address",
+			Argument:    "text",
+			Keys:        []string{tokenPeer},
 		},
 		{
-			Name:      "show bgp rs peers",
-			ShortHelp: "Show peer states",
-			// peerStatus (server_handlers.go) writes the rows under "peers", in
-			// ascending peer address order. "remote" carries the peer's AS
-			// number in an object of its own, which is the spelling this answer
-			// has always used.
-			Shape:         "tab",
-			Columns:       []string{tokenAddress, tokenRemote, "up"},
-			AddressFields: []string{tokenAddress},
+			Command:     cmdShowBGPRS,
+			Name:        pipeOpStatus,
+			Description: "Show route server lifecycle status and peer counts",
+			Argument:    tokenNone,
+		},
+		{
+			Command:     cmdShowBGPRS,
+			Name:        pipeOpSummary,
+			Description: "Show compact route server summary counts",
+			Argument:    tokenNone,
 		},
 	}
 }
@@ -482,9 +515,9 @@ func RunRouteServer(conn net.Conn) int {
 		return nil
 	})
 
-	// Register command handler: responds to "show bgp rs status" and "show bgp rs peers".
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return rs.handleCommand(command)
+	// Register command handler: responds to "show bgp rs" and its declared pipes.
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return rs.handleCommandWithPipes(command, args, pipes)
 	})
 
 	// Register the config transaction for YANG-delivered worker-queue-size.
@@ -805,7 +838,7 @@ func (rs *routeServer) dispatchText(text string) {
 	}
 	if matched, err := rs.sealCleanup(text); matched {
 		if err != nil {
-			rs.warnLifecycle("RS retained cleanup refused; inspect ze show bgp rs status before retrying the original scope", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
+			rs.warnLifecycle("RS retained cleanup refused; inspect ze show bgp rs | status before retrying the original scope", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
 		}
 		return
 	}
@@ -1044,6 +1077,7 @@ func parseStructuredState(se *rpc.StructuredEvent) *Event {
 	event := &Event{
 		Type:         eventState,
 		PeerAddr:     se.PeerAddress,
+		PeerName:     se.PeerName,
 		ConnectionID: se.ConnectionID, DestinationSession: se.DestinationSession,
 		State:            se.State.String(),
 		Reason:           se.Reason,
@@ -1113,6 +1147,7 @@ func parseStructuredOpen(se *rpc.StructuredEvent, msg *bgptypes.RawMessage) *Eve
 	return &Event{
 		Type:      eventOpen,
 		PeerAddr:  se.PeerAddress,
+		PeerName:  se.PeerName,
 		PeerOwner: se.PeerOwner, ConnectionID: se.ConnectionID, DestinationSession: se.DestinationSession,
 		PeerASN: asn,
 		Open: &OpenInfo{
@@ -1255,6 +1290,7 @@ func routeServerRegistration() *sdk.Registration {
 		// listed for both internal and forked runs.
 		WantsConfig: []string{configRootBGP, policy.RootName},
 		Commands:    commandDecls(),
+		Pipes:       pipeDecls(),
 		// The same declarations register.go makes (rsFilterDecls,
 		// rsInsertions, busparticipant.RouteServer, rsBusSends, rsBusReceives), so
 		// Stage 1 and the compiled registry agree.

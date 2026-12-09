@@ -224,30 +224,52 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	if _, ok := half["cache-servers"]; ok {
 		return fmt.Errorf("a cache server row survived `| summary`: %v", half)
 	}
-	subcommand, err := cliJSON("show bgp rpki summary | json")
+	for _, retired := range []struct {
+		command string
+		wantFix string
+	}{
+		{"show bgp rpki summary", "show bgp rpki | summary"},
+		{"show bgp rpki status", "show bgp rpki | status"},
+	} {
+		code, out, stderr, runErr := cli(retired.command)
+		combined := out + stderr
+		if runErr != nil {
+			return fmt.Errorf("%s failed to execute: %w", retired.command, runErr)
+		}
+		if code == 0 {
+			return fmt.Errorf("%s unexpectedly succeeded: %s", retired.command, combined)
+		}
+		if !strings.Contains(combined, retired.wantFix) {
+			return fmt.Errorf("%s refusal did not name %q: %s", retired.command, retired.wantFix, combined)
+		}
+	}
+	statusView, err := cliJSON("show bgp rpki | status | json")
 	if err != nil {
-		return err
+		return fmt.Errorf("`show bgp rpki | status | json` failed: %w", err)
 	}
-	if !reflect.DeepEqual(subcommand, half) {
-		return fmt.Errorf("`show bgp rpki summary` and `show bgp rpki | summary` disagree: %v vs %v", subcommand, half)
+	if _, ok := statusView["aspa-enabled"]; !ok {
+		return fmt.Errorf("`show bgp rpki | status` omitted scalar aspa-enabled: %v", statusView)
 	}
-	statusSummary, err := cliJSON("show bgp rpki status | summary | json")
-	if err != nil {
-		return fmt.Errorf("`show bgp rpki status | summary | json` failed: %w", err)
+	if _, ok := statusView["sessions"]; !ok {
+		return fmt.Errorf("`show bgp rpki | status` omitted scalar sessions: %v", statusView)
 	}
-	if _, ok := statusSummary["aspa-enabled"]; !ok {
-		return fmt.Errorf("`show bgp rpki status | summary` omitted generic status scalar aspa-enabled: %v", statusSummary)
+	if _, ok := statusView["cache-servers"]; !ok {
+		return fmt.Errorf("`show bgp rpki | status` omitted cache-servers: %v", statusView)
 	}
-	if _, ok := statusSummary["sessions"]; !ok {
-		return fmt.Errorf("`show bgp rpki status | summary` omitted generic status scalar sessions: %v", statusSummary)
+	if _, leaked := statusView["sessions-total"]; leaked {
+		return fmt.Errorf("`show bgp rpki | status` unexpectedly carried summary field sessions-total: %v", statusView)
 	}
-	if _, leaked := statusSummary["sessions-total"]; leaked {
-		return fmt.Errorf("`show bgp rpki` summary override leaked onto child `show bgp rpki status`: %v", statusSummary)
+	code, out, stderr, runErr := cli("show bgp rpki | status | summary")
+	if runErr != nil {
+		return fmt.Errorf("`show bgp rpki | status | summary` failed to execute: %w", runErr)
 	}
-	if _, leaked := statusSummary["cache-servers"]; leaked {
-		return fmt.Errorf("generic `| summary` on `show bgp rpki status` retained nested cache-servers: %v", statusSummary)
+	if code == 0 {
+		return fmt.Errorf("`show bgp rpki | status | summary` must fail as mutually exclusive: exit=%d out=%s stderr=%s", code, out, stderr)
 	}
-	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", "show bgp rpki summary"} {
+	if !strings.Contains(strings.ToLower(out+stderr), "mutually exclusive") {
+		return fmt.Errorf("`show bgp rpki | status | summary` must fail as mutually exclusive: exit=%d out=%s stderr=%s", code, out, stderr)
+	}
+	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", "show bgp rpki | status"} {
 		code, out, stderr, runErr := cli(command)
 		if runErr != nil || code != 0 {
 			return fmt.Errorf("%s exit=%d: %w %s%s", command, code, runErr, out, stderr)

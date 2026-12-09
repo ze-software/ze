@@ -53,15 +53,12 @@ func bgpEORSent09(r commandResult09, expected int) bool {
 }
 
 func peerCounter09(ctx context.Context, p *sdk.Plugin, address, field string) int {
-	r := dispatch09(ctx, p, "show bgp peer | extensive")
-	root := map09(r.data)
-	if peers, ok := root["peers"].(map[string]any); ok {
-		if row := map09(peers[address]); row != nil {
+	r := dispatch09(ctx, p, "show bgp | extensive")
+	for _, row := range peerRows09(r) {
+		if row[fieldAddress] == address {
 			return number09(row[field])
 		}
-	}
-	for _, row := range peerRows09(r) {
-		if row["address"] == address || row["peer"] == address {
+		if row[fieldPeer] == address {
 			return number09(row[field])
 		}
 	}
@@ -78,7 +75,7 @@ func llgrReadvertise09(ctx context.Context, _ []string) error {
 		}
 		var best commandResult09
 		Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			best = dispatch09(ctx, p, "show bgp rib best")
+			best = dispatch09(ctx, p, "show bgp rib | best")
 			return done09(best) && strings.Contains(best.text, "10.0.0.0/24")
 		})
 		if !strings.Contains(best.text, "10.0.0.0/24") {
@@ -118,7 +115,7 @@ func localPrefStrip09(ctx context.Context, _ []string) error {
 		// The destination closes after the forwarded UPDATE, so its delivery,
 		// not a later initial-sync EOR, is the shutdown barrier.
 		if !Poll(ctx, 24, 250*time.Millisecond, func() bool {
-			r := dispatch09(ctx, p, "show bgp peer | limit peer dest-ebgp-peer | extensive")
+			r := dispatch09(ctx, p, "show bgp | limit peer dest-ebgp-peer | extensive")
 			for _, row := range peerRows09(r) {
 				if number09(row["updates-sent"])-number09(row["eor-sent"]) >= 1 {
 					return true
@@ -147,7 +144,7 @@ func rpkiOVBoundary09(ctx context.Context, _ []string) error {
 			{peer: "ebgp-send-dst", want: 3},
 		}
 		for _, target := range targets {
-			command := "show bgp peer | limit peer " + target.peer + " | extensive"
+			command := "show bgp | limit peer " + target.peer + " | extensive"
 			if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 				r := dispatch09(ctx, p, command)
 				for _, row := range peerRows09(r) {
@@ -344,7 +341,7 @@ func rsObserver09(_ string, expectedPeers int) Driver {
 					mu.Lock()
 					seen := forwardSeen
 					mu.Unlock()
-					return seen && bgpEORSent09(dispatch09(ctx, plugin, "show bgp peer | extensive"), expectedPeers)
+					return seen && bgpEORSent09(dispatch09(ctx, plugin, "show bgp | extensive"), expectedPeers)
 				})
 				if complete {
 					result <- nil
@@ -372,12 +369,12 @@ func medRemovalBeforeDecision09(ctx context.Context, _ []string) error {
 		if err := p12WaitPeersEOR(ctx, p, "filtered-peer"); err != nil {
 			return err
 		}
-		status := pollCommand09(ctx, p, "show bgp adj-rib-in status", 80, func(r commandResult09) bool { return done09(r) && strings.Contains(r.text, `"total-routes":1`) })
+		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 80, func(r commandResult09) bool { return done09(r) && strings.Contains(r.text, `"total-routes":1`) })
 		if !strings.Contains(status.text, `"total-routes":1`) {
 			return fmt.Errorf("adj-rib-in never stored the route: %s", status.text)
 		}
-		rib := dispatch09(ctx, p, "show bgp adj-rib-in")
-		peerRoutes := list09(map09(map09(rib.data)["adj-rib-in"])["127.0.0.1"])
+		rib := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
+		peerRoutes := adjRIBInPeerRows(rib.data, "127.0.0.1")
 		if len(peerRoutes) != 1 {
 			return fmt.Errorf("127.0.0.1 stored %d routes, expected 1: %s", len(peerRoutes), rib.text)
 		}
@@ -487,7 +484,7 @@ func metricsFlap09(ctx context.Context, _ []string) error {
 func metricsNameShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "metrics-name-show-test", func(ctx context.Context, p *sdk.Plugin) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | extensive"), 1)
+			return bgpEORSent09(dispatch09(ctx, p, "show bgp | extensive"), 1)
 		}) {
 			return fmt.Errorf("ze never sent its initial-sync End-of-Rib")
 		}

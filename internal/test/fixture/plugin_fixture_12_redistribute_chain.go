@@ -157,9 +157,9 @@ func redistChainBGPSourceReachesConsumer(ctx context.Context, plugin *sdk.Plugin
 	}
 	// Name the stage. The chain has two halves either side of the Loc-RIB, and
 	// the failure reads the same from the consumer whichever half broke.
-	status, statusErr := plugin01DispatchMapOrEmpty(ctx, plugin, "show bgp rib status")
+	status, statusErr := plugin01DispatchMapOrEmpty(ctx, plugin, "show bgp rib | status")
 	var tb textbuf.Buffer
-	tb.Str(err.Error()).Str("; `show bgp rib status` answered ")
+	tb.Str(err.Error()).Str("; `show bgp rib | status` answered ")
 	if statusErr != nil {
 		tb.Str("an error: ").Str(statusErr.Error())
 	} else {
@@ -318,7 +318,7 @@ func redistChainOperatorStateGrantServes(ctx context.Context, plugin *sdk.Plugin
 	var status map[string]any
 	var pollErr error
 	reached := Poll(ctx, redistChainAttempts, redistChainDelay, func() bool {
-		found, err := plugin01DispatchMapOrEmpty(ctx, plugin, "show bgp rib status")
+		found, err := plugin01DispatchMapOrEmpty(ctx, plugin, "show bgp rib | status")
 		if err != nil {
 			pollErr = err
 			return true
@@ -335,7 +335,7 @@ func redistChainOperatorStateGrantServes(ctx context.Context, plugin *sdk.Plugin
 		return p12WaitPeersEOR(ctx, plugin, peerNameOne)
 	}
 	var tb textbuf.Buffer
-	tb.Str("the Loc-RIB never counted the peer as up through the operator's `receive [ state ]` grant; `show bgp rib status` answered ")
+	tb.Str("the Loc-RIB never counted the peer as up through the operator's `receive [ state ]` grant; `show bgp rib | status` answered ")
 	tb.Str(fmt.Sprint(status))
 	return errors.New(tb.String())
 }

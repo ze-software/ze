@@ -269,8 +269,8 @@ func mupSegmentDiscoveryObserverDriver(ctx context.Context, args []string) error
 func waitMUPRouteServerPeersReady(ctx context.Context, plugin *sdk.Plugin) error {
 	var lastErr error
 	ok := Poll(ctx, 100, 100*time.Millisecond, func() bool {
-		peerStatus := command13(ctx, plugin, "show bgp peer | extensive")
-		if err := requireDone13("show bgp peer | extensive", peerStatus); err != nil {
+		peerStatus := command13(ctx, plugin, "show bgp | extensive")
+		if err := requireDone13("show bgp | extensive", peerStatus); err != nil {
 			lastErr = err
 			return false
 		}
@@ -285,8 +285,8 @@ func waitMUPRouteServerPeersReady(ctx context.Context, plugin *sdk.Plugin) error
 			lastErr = fmt.Errorf("only %d/2 peers have sent EOR", eorCount)
 			return false
 		}
-		rsStatus := command13(ctx, plugin, "show bgp rs peers")
-		if err := requireDone13("show bgp rs peers", rsStatus); err != nil {
+		rsStatus := command13(ctx, plugin, "show bgp rs")
+		if err := requireDone13("show bgp rs", rsStatus); err != nil {
 			lastErr = err
 			return false
 		}
@@ -308,7 +308,7 @@ func waitMUPRouteServerPeersReady(ctx context.Context, plugin *sdk.Plugin) error
 
 func checkMUPRSPeersReady(doc map[string]any, wantPeers int) error {
 	if doc == nil {
-		return errors.New("show bgp rs peers returned empty JSON object")
+		return errors.New("show bgp rs returned empty JSON object")
 	}
 	peers, _ := doc["peers"].([]any)
 	ready := make(map[string]struct{}, len(peers))
@@ -338,8 +338,8 @@ func checkMUPRSPeersReady(doc map[string]any, wantPeers int) error {
 func verifyMUPAdjRIBIn(ctx context.Context, plugin *sdk.Plugin, keepHex, absentHex []string) error {
 	var lastErr error
 	ok := Poll(ctx, 40, 100*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp adj-rib-in")
-		if err := requireDone13("show bgp adj-rib-in", result); err != nil {
+		result := command13(ctx, plugin, "show bgp rib | adj-rib-in")
+		if err := requireDone13("show bgp rib | adj-rib-in", result); err != nil {
 			lastErr = err
 			return false
 		}
@@ -354,27 +354,24 @@ func verifyMUPAdjRIBIn(ctx context.Context, plugin *sdk.Plugin, keepHex, absentH
 		if lastErr != nil {
 			return lastErr
 		}
-		return errors.New("show bgp adj-rib-in did not settle before timeout")
+		return errors.New("show bgp rib | adj-rib-in did not settle before timeout")
 	}
 	return nil
 }
 
 func checkMUPAdjRIBInData(doc map[string]any, keepHex, absentHex []string) error {
 	if doc == nil {
-		return errors.New("show bgp adj-rib-in returned empty JSON object")
+		return errors.New("show bgp rib | adj-rib-in returned empty JSON object")
 	}
-	adjMap, _ := doc["adj-rib-in"].(map[string]any)
-	present := make(map[string]struct{})
-	for _, rawList := range adjMap {
-		rows, _ := rawList.([]any)
-		for _, rawRow := range rows {
-			row, ok := rawRow.(map[string]any)
-			if !ok {
-				continue
-			}
-			if nlri, _ := row["nlri-hex"].(string); nlri != "" {
-				present[strings.ToLower(nlri)] = struct{}{}
-			}
+	rows, _ := doc["routes"].([]any)
+	present := make(map[string]struct{}, len(rows))
+	for _, rawRow := range rows {
+		row, ok := rawRow.(map[string]any)
+		if !ok {
+			continue
+		}
+		if nlri, _ := row["nlri-hex"].(string); nlri != "" {
+			present[strings.ToLower(nlri)] = struct{}{}
 		}
 	}
 	for _, want := range keepHex {

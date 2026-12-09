@@ -453,14 +453,14 @@ or API 6 `peer [<selector>] show [summary|extensive|configuration]`:
   established session ended.
 - **Per-script bus scoping.** Every neighbor inspection query (bare or
   addressed) and `status` returns only the peers admitted by the endpoint's
-  compiled `cli:show bgp peer` bus grant (`send { to [ ... ]; }`).
+  compiled `cli:show bgp` bus grant (`send { to [ ... ]; }`).
 - **Standalone refusal.** Invoking `show neighbor` or `peer show` under
   standalone stdin/stdout mode (`ze exabgp plugin <script>` with no hub token)
   refuses by name and answers `error`; run the script as a `bus { endpoint }`
   wrapper instead.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, errShowNeighborStandalone -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborConfiguration -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts -->
 
 When the script exits, the wrapper exits with the script's outcome, and Ze's
 process manager restarts the endpoint according to `external { respawn }`. See

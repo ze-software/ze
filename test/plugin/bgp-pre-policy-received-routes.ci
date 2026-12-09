@@ -92,19 +92,19 @@ cmd=background:seq=3:exec=ze start pre-policy.conf:name=daemon:ready=Ze running.
 # The accepted route follows the denied UPDATE on the same session. Wait for it in the accepted RIB and for End-of-RIB coverage in the original view.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 203.0.113.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all 'show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | json compact' '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all 'show bgp rib | pre-policy | limit peer upstream | limit family ipv4/unicast | json compact' '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=6:exec=ze cli -c "show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | exact 203.0.113.0/24 | json compact":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | pre-policy | limit peer upstream | limit family ipv4/unicast | limit exact 203.0.113.0/24 | json compact":exit=0
 expect=stdout:contains="prefix":"203.0.113.0/24"
-expect=stdout:contains="med":100
+expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":100}
 expect=stdout:contains="prefix-count":1
 expect=stdout:contains="path-count":1
 reject=stdout:contains=198.51.100.0/24
 
-cmd=foreground:seq=7:exec=ze cli -c "show bgp adj-rib-in pre-policy | peer upstream | family ipv4/unicast | exact 198.51.100.0/24 | json compact":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | pre-policy | limit peer upstream | limit family ipv4/unicast | limit exact 198.51.100.0/24 | json compact":exit=0
 expect=stdout:contains="prefix":"198.51.100.0/24"
-expect=stdout:contains="med":200
+expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":200}
 reject=stdout:contains=203.0.113.0/24
 
 cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | received | json compact":exit=0
@@ -112,7 +112,7 @@ expect=stdout:contains="prefix":"203.0.113.0/24"
 expect=stdout:pattern="med":\{[^{}]*"value":10\}|"med":10[,}]
 reject=stdout:contains=198.51.100.0/24
 
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | limit peer upstream | family ipv4/unicast | totals | json compact":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | limit peer upstream | limit family ipv4/unicast | totals | json compact":exit=0
 expect=stdout:contains="prefix-count":1
 expect=stdout:contains="path-count":1
 

@@ -11,11 +11,11 @@ func TestShowcasePeersRequireEachNamedSession(t *testing.T) {
 		document string
 		ready    bool
 	}{
-		{"ready", `{"peers":{"127.0.0.2":{"name":"transit","state":"established","peer-state":"established"},"172.29.0.2":{"name":"frr","state":"established","peer-state":"established"}}}`, true},
-		{"unrelated-established", `{"peers":{"127.0.0.2":{"name":"transit","state":"established","peer-state":"established"},"172.29.0.2":{"name":"frr","state":"active","peer-state":"passive"},"127.0.0.4":{"name":"customer","state":"established","peer-state":"established"}}}`, false},
-		{"fsm-established-before-admission", `{"peers":{"127.0.0.2":{"name":"transit","state":"established","peer-state":"established"},"172.29.0.2":{"name":"frr","state":"established","peer-state":"connecting"}}}`, false},
-		{"missing-lifecycle", `{"peers":{"127.0.0.2":{"name":"transit","state":"established","peer-state":"established"},"172.29.0.2":{"name":"frr","state":"established"}}}`, false},
-		{"missing-frr", `{"peers":{"127.0.0.2":{"name":"transit","state":"established","peer-state":"established"},"127.0.0.4":{"name":"customer","state":"established","peer-state":"established"}}}`, false},
+		{"ready", `{"peers":[{"address":"127.0.0.2","peer":"transit","state":"established","peer-state":"established"},{"address":"172.29.0.2","peer":"frr","state":"established","peer-state":"established"}]}`, true},
+		{"unrelated-established", `{"peers":[{"address":"127.0.0.2","peer":"transit","state":"established","peer-state":"established"},{"address":"172.29.0.2","peer":"frr","state":"active","peer-state":"passive"},{"address":"127.0.0.4","peer":"customer","state":"established","peer-state":"established"}]}`, false},
+		{"fsm-established-before-admission", `{"peers":[{"address":"127.0.0.2","peer":"transit","state":"established","peer-state":"established"},{"address":"172.29.0.2","peer":"frr","state":"established","peer-state":"connecting"}]}`, false},
+		{"missing-lifecycle", `{"peers":[{"address":"127.0.0.2","peer":"transit","state":"established","peer-state":"established"},{"address":"172.29.0.2","peer":"frr","state":"established"}]}`, false},
+		{"missing-frr", `{"peers":[{"address":"127.0.0.2","peer":"transit","state":"established","peer-state":"established"},{"address":"127.0.0.4","peer":"customer","state":"established","peer-state":"established"}]}`, false},
 		{"missing-envelope", `{}`, false},
 		{"malformed-answer", `not JSON`, false},
 	} {

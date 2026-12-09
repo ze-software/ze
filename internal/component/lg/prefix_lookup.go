@@ -102,9 +102,9 @@ func parseExactPrefixLookup(text string) (prefixLookup, *opererr.Error) {
 }
 
 // appendTo writes the lookup as one source selector pipe operation,
-// " | <keyword> <value>", after the scope operation the caller already wrote.
+// " | limit <keyword> <value>", after the scope operation the caller already wrote.
 func (l prefixLookup) appendTo(tb *textbuf.Buffer) {
-	tb.Str(" | ").Str(l.keyword).Byte(' ').Str(l.value)
+	tb.Str(" | limit ").Str(l.keyword).Byte(' ').Str(l.value)
 }
 
 // receivedCommand is the command that asks bgp-rib for the routes learned

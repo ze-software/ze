@@ -10,11 +10,11 @@
   "note": "Independent re-audit against RFC 9494 Section 4.2 ('The helper router MUST attach the LLGR_STALE community to the stale routes being retained') after attachPhysicalSourceCommunityCommand migrated sent-route iteration to r.ribOut.UpdateAll and structured partial-failure reporting via communityAttachIncomplete while still attaching communities, setting StaleLevel to DepreferenceThreshold, and calling reelectAdvertiseStale for all decorated routes. All 6 tagged tests (single restart, consecutive restart, reconnect-during-entry positive/negative, TestAttachCommunity, TestRFC9494_FreshRoutesDoNotGetLLGRStale) remain unchanged in body and assert exact 0xffff0006 presence at stale level 2 on retained routes and absence on fresh routes.",
   "requirement_sha": "22bb80e0584de1a8",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes": "cf7f9fb7147340c0",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "21a07e97a84b8f8a",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes": "dbf2211c45e2d485",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh": "396b8cbadaf32204",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale": "396b8cbadaf32204",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "4d7e784cb653f709",
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "9d77fa5c3d1c824b",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "697c85fcb4c13cb2"
   },
   "units": {

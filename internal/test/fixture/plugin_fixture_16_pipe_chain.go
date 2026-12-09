@@ -66,7 +66,7 @@ func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error 
 	tb.Str("OK: ").Quoted(formatted).Str(" answers its rendered text\n").
 		StdErr() //nolint:errcheck // fixture output; the .ci reads it
 
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1 | extensive", 40) {
+	if !plugin16WaitEOR(ctx, p, "show bgp | limit peer peer1 | extensive", 40) {
 		return fmt.Errorf("ze never sent EOR to the peer")
 	}
 	return nil

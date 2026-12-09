@@ -296,7 +296,7 @@ func rfc4271NextHopReceived(ctx context.Context, plugin *sdk.Plugin) error {
 func rfc4271NextHopBest(ctx context.Context, plugin *sdk.Plugin, prefix, peer string) error {
 	var last string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show bgp rib best")
+		data, err := requireDone02(ctx, plugin, "show bgp rib | best")
 		if err != nil {
 			last = err.Error()
 			return false
@@ -321,7 +321,7 @@ func rfc4271NextHopBest(ctx context.Context, plugin *sdk.Plugin, prefix, peer st
 	}) {
 		return nil
 	}
-	return fmt.Errorf("show bgp rib best: %s wanted peer %q, observed %s", prefix, peer, last)
+	return fmt.Errorf("show bgp rib | best: %s wanted peer %q, observed %s", prefix, peer, last)
 }
 
 func rfc4271NextHopWinner(ctx context.Context, plugin *sdk.Plugin, prefix, peer, nextHop, gateway string) error {

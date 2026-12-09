@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -25,7 +26,6 @@ import (
 )
 
 var (
-	errShowProtocolRequiresProtocol               = errors.New("show-protocol requires <protocol>")
 	errWithdrawProtocolRequiresProtocolPeerKey    = errors.New("withdraw-protocol requires <protocol> <peer-key>")
 	errWithdrawRouterRequiresProtocolRouterPrefix = errors.New("withdraw-router requires <protocol> <router-prefix>")
 	errInjectWireRouteBGPProtocol                 = errors.New("inject-wire-route rejected: protocol \"bgp\" must use the BGP UPDATE path, not protocol injection")
@@ -208,45 +208,23 @@ func registerInjectCommands() {
 			panic("BUG: rib command " + c.name + " registered twice: " + err.Error())
 		}
 	}
-	// The grammar is the model's, not this sentence's: ze-rib-cmd.yang
-	// declares the protocol leaf, which is the one argument, on both routes
-	// that reach here, the forwarder in cmd/rib and the plugin's own dispatch.
-	// The selection (`peer <selector>` and the filters `show bgp rib` takes)
-	// arrives as the operations the engine declared for the line.
-	if err := registerPipelineCommand(cmdShowRIBProtocol, "Show the routes one protocol feeds into the RIB",
-		func(r *RIBManager, _ string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
-			if len(args) < 1 {
-				return statusError, "", errShowProtocolRequiresProtocol
-			}
-			if refusal, refused := refuseRouteReadArguments(cmdShowRIBProtocol, args[1:]); refused {
-				return commandAnswer(refusal)
-			}
-			return r.showProtocolPipeline(args[0], pipe)
-		}); err != nil {
-		panic("BUG: rib command " + cmdShowRIBProtocol + " registered twice: " + err.Error())
-	}
 }
 
-// showProtocolPipeline runs the show pipeline filtered to a single protocol's peers.
-// Protocol "bgp" reads exact received owners and explicit synthetic forwarding
-// inputs; every other protocol reads its string-keyed ribInPool namespace.
-//
-// The peer selector arrives as the `peer <selector>` operation the engine
-// declared, beside the filters, so nothing here guesses whether a bare token
-// is a selector or a keyword (ai/rules/cli.md, keyword before value). A scope
-// operation is refused: a protocol RIB holds received routes only, so a scope
-// could only be ignored, and an ignored selection answers rows the operator
-// did not ask for.
-//
-// A protocol the registry does not hold is an error rather than an answer,
-// and the error names the registered protocols, because an operator who typed
-// a name Ze does not know needs the list rather than a verdict.
+// showProtocolPipeline runs the show pipeline filtered to a single protocol's
+// peers, reached through `show bgp rib | limit protocol <proto>`.
 func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.PipeOperation) (string, any, error) {
 	protoID, ok := redistevents.ProtocolIDOf(protocol)
 	if !ok {
-		return statusError, "", fmt.Errorf("show bgp rib protocol: %q is not a registered protocol (registered: %s)",
-			protocol, strings.Join(redistevents.ProtocolNames(), ", "))
+		return statusError, "", opererr.New(
+			"unknown RIB protocol "+protocol,
+			"registered protocols: "+strings.Join(redistevents.ProtocolNames(), ", "),
+			"show bgp rib | limit protocol bgp",
+		)
 	}
+
+	cmdOps := toCommandPipeOps(operations)
+	depthVal, recursive := command.PipeDepth(cmdOps)
+	expandProvenance := recursive || depthVal >= 2
 
 	// The operations are read before the RIB is, so a refused line is refused
 	// on an empty RIB too. A protocol RIB holds received routes only, so a
@@ -255,14 +233,14 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 		if _, isScope := scopeKeywords[operation.Name]; isScope {
 			return statusError, "", refuseProtocolScope(protocol, operation.Name)
 		}
-		if operation.Name == terminalDetail {
-			return statusError, "", errors.New("detail is available on show bgp rib; move the detail lookup to that command")
-		}
 		if operation.Name == terminalTotals {
-			return statusError, "", errors.New("totals is available on show bgp rib; move the totals operation to that command")
+			return statusError, "", errors.New("totals is not available with | limit protocol; run show bgp rib | totals")
 		}
-		if isInspectionPolicy(operation.Name) {
-			return statusError, "", fmt.Errorf("%s is available on show bgp rib", operation.Name)
+		if strings.EqualFold(operation.Name, filterLimit) && len(operation.Args) >= 1 {
+			key := strings.ToLower(operation.Args[0])
+			if isInspectionPolicy(key) {
+				return statusError, "", fmt.Errorf("limit %s is not available with | limit protocol", key)
+			}
 		}
 	}
 	_, selector, walk, stages, errMsg := parsePipelineOperations(operations)
@@ -270,11 +248,6 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 		return statusError, "", errors.New(errMsg)
 	}
 
-	// peerMu is taken for the map READS and given straight back. Holding it
-	// across the drain would nest a reader inside a reader: the sources take it
-	// again for themselves when they materialize a peer inside Next, and Go's
-	// RWMutex makes a later RLock wait behind a waiting writer, so the two
-	// together deadlock the moment an UPDATE arrives between them.
 	r.peerMu.RLock()
 	empty := len(r.ribInPool[protoID]) == 0
 	if protoID == bgpProtocolID {
@@ -282,16 +255,13 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 	}
 	r.peerMu.RUnlock()
 
-	// The empty answer carries the SAME shape as a populated one: flat rows
-	// under `routes` (owner ruling, 2026-08-23). It answered
-	// `{"adj-rib-in":{}}` here while the populated path answered flat rows, so
-	// a caller parsing the empty case saw a shape the command no longer uses.
 	if empty {
+		if hasTerminal(stages) && stages[len(stages)-1].kind == terminalCount {
+			return statusDone, map[string]any{jsonKeyCount: 0}, nil
+		}
 		return statusDone, json.RawMessage(`{"routes":[]}`), nil
 	}
 
-	// Construction reads the peer-keyed maps, so it takes the lock again, for
-	// itself and no longer.
 	r.peerMu.RLock()
 	var source pipelineIterator
 	var release func()
@@ -312,6 +282,12 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 		current = inspection.apply(stage, current)
 	}
 
+	_, isExact := walk.(exactRead)
+	_, isCovering := walk.(coveringRead)
+	if !hasTerminal(stages) && expandProvenance && (isExact || isCovering) {
+		return statusDone, r.enrichRouteProvenance(current), nil
+	}
+
 	if !hasTerminal(stages) {
 		jt := newRoutesDocument(current)
 		return statusDone, json.RawMessage(jt.Meta().JSON), nil
@@ -327,12 +303,12 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 	return statusDone, map[string]any{jsonKeyCount: meta.Count}, nil
 }
 
-// refuseProtocolScope refuses a scope operation on `show bgp rib protocol`. A
-// protocol RIB holds received routes only, so the scope would be ignored.
+// refuseProtocolScope refuses a scope operation combined with `| limit protocol`.
+// A protocol RIB holds received routes only, so a scope would be ignored.
 func refuseProtocolScope(protocol, scope string) error {
 	var problem, fix textbuf.Buffer
-	problem.Str(cmdShowRIBProtocol).Str(" takes no scope, and was given ").Str(scope)
-	fix.Str(cmdShowRIBProtocol).Byte(' ').Str(protocol).Str(" | count")
+	problem.Str("show bgp rib | limit protocol ").Str(protocol).Str(" takes no scope, and was given ").Str(scope)
+	fix.Str("show bgp rib | limit protocol ").Str(protocol).Str(" | count")
 	return opererr.New(problem.String(), "A protocol RIB holds received routes only, so a scope selects nothing.", fix.String())
 }
 

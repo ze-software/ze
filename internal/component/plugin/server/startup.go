@@ -1181,6 +1181,18 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	proc.ReleaseHeldFamilies()
 	startupRegistrationMu.Unlock()
 
+	pluginName := reg.Name
+	_, _ = s.OnStop(func() error {
+		startupRegistrationMu.Lock()
+		defer startupRegistrationMu.Unlock()
+		command.UnregisterPluginAliases(pluginName)
+		command.UnregisterPluginPipeFilters(pluginName)
+		command.UnregisterPluginShapes(pluginName)
+		command.UnregisterPluginFailures(pluginName)
+		command.UnregisterPluginExamples(pluginName)
+		return nil
+	})
+
 	// Register proxy enrichers for declared show enrichers.
 	if len(input.Enrichers) > 0 {
 		registerProxyEnrichers(proc.Config().Name, input.Enrichers, proc.Conn())
@@ -2024,7 +2036,8 @@ func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 			declared[path] = struct{}{}
 		}
 	}
-	for _, p := range pipes {
+	for i := range pipes {
+		p := &pipes[i]
 		if strings.TrimSpace(p.Command) == "" {
 			return fmt.Errorf("pipe alias %q declares no command path", p.Name)
 		}
@@ -2035,18 +2048,24 @@ func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 			return fmt.Errorf("invalid pipe alias name %q (must be kebab-case)", p.Name)
 		}
 		expands := strings.TrimSpace(p.Expansion) != ""
+		var argKind command.PipeArgKind
 		if p.Argument != "" {
 			if expands {
 				return fmt.Errorf("pipe word %q on %q states both an expansion and an argument; "+
 					"an alias states its expansion, an operation its argument", p.Name, p.Command)
 			}
-			if _, known := command.PipeArgKindNamed(p.Argument); !known {
+			var known bool
+			argKind, known = command.PipeArgKindNamed(p.Argument)
+			if !known {
 				return fmt.Errorf("pipe operation %q on %q states argument %q "+
 					"(must be one of none, optional, text, count, fields, path)", p.Name, p.Command, p.Argument)
 			}
 		} else if !expands {
 			return fmt.Errorf("pipe alias %q on %q expands to nothing, and states no argument "+
 				"that would make it an operation", p.Name, p.Command)
+		}
+		if err := validatePipeKeys(p, argKind); err != nil {
+			return err
 		}
 		// The alias description is a one-line summary, and completion writes it
 		// into the same tab-separated format a command summary goes into.
@@ -2058,6 +2077,78 @@ func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 		}
 	}
 	return nil
+}
+
+const (
+	maxPipeKeys   = 16
+	maxPipeKeyLen = 64
+)
+
+// validatePipeKeys validates PipeDecl.Keys for one Stage 1 pipe entry.
+// Keys are permitted only on operations whose argument kind is text (never on
+// an alias or any other argument kind), bounded to maxPipeKeys entries, each a
+// unique 1..64-byte lowercase ASCII token matching [a-z][a-z0-9-]*.
+func validatePipeKeys(p *rpc.PipeDecl, argKind command.PipeArgKind) error {
+	if len(p.Keys) == 0 {
+		return nil
+	}
+	if p.Argument == "" {
+		return fmt.Errorf("pipe alias %q on %q declares keys, which are permitted only on pipe operations with argument \"text\"",
+			p.Name, clampDeclared(p.Command))
+	}
+	if argKind != command.ArgText {
+		return fmt.Errorf("pipe operation %q on %q declares keys with argument %q (keys require argument \"text\")",
+			p.Name, clampDeclared(p.Command), p.Argument)
+	}
+	if len(p.Keys) > maxPipeKeys {
+		return fmt.Errorf("pipe operation %q on %q declares %d keys (max %d)",
+			p.Name, clampDeclared(p.Command), len(p.Keys), maxPipeKeys)
+	}
+	seen := make(map[string]struct{}, len(p.Keys))
+	for _, key := range p.Keys {
+		if !isValidPipeKey(key) {
+			return fmt.Errorf("pipe operation %q on %q declares invalid key %q (must be 1-%d lowercase ASCII chars [a-z0-9-] starting with [a-z])",
+				p.Name, clampDeclared(p.Command), clampDeclared(key), maxPipeKeyLen)
+		}
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("pipe operation %q on %q declares duplicate key %q",
+				p.Name, clampDeclared(p.Command), key)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+// isValidPipeKey reports whether key is a 1..64-byte lowercase ASCII token
+// starting with [a-z] and containing only [a-z0-9-].
+func isValidPipeKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	if len(key) > maxPipeKeyLen {
+		return false
+	}
+	first := key[0]
+	if first < 'a' {
+		return false
+	}
+	if first > 'z' {
+		return false
+	}
+	for i := 1; i < len(key); i++ {
+		ch := key[i]
+		if ch >= 'a' && ch <= 'z' {
+			continue
+		}
+		if ch >= '0' && ch <= '9' {
+			continue
+		}
+		if ch == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // commandPathKey is the one spelling of a command path the ownership check
@@ -2120,7 +2211,12 @@ func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.Comm
 		}
 		operations = append(operations, command.PluginPipeFilter{
 			Command: p.Command,
-			Filter:  command.PipeFilter{Name: p.Name, Description: p.Description, Argument: argument},
+			Filter: command.PipeFilter{
+				Name:        p.Name,
+				Description: p.Description,
+				Argument:    argument,
+				Keys:        slices.Clone(p.Keys),
+			},
 		})
 	}
 	declaredCommands := make([]string, 0, len(commands))

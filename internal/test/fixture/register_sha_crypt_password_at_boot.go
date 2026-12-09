@@ -60,7 +60,7 @@ func pluginSHACryptPasswordAtBoot(ctx context.Context, args []string) error {
 			envSSHHost:     addrLoopback,
 			envSSHPort:     port,
 			envSSHPassword: password,
-		}, "cli", "--user", user, "-c", "show bgp peer")
+		}, "cli", "--user", user, "-c", "show bgp")
 	}
 
 	var progress textbuf.Buffer

@@ -30,12 +30,11 @@ type wantShape struct {
 // that PRODUCES its answer. The producer is named on every row, because that
 // function is the only thing that can settle whether a column name exists.
 var wantShapes = map[string]wantShape{
-	// handleCommand (server_handlers.go): one key holding a scalar, so no rows.
-	"show bgp rs status": {shape: "doc"},
-	// peerStatus (server_handlers.go), rows under "peers".
-	"show bgp rs peers": {
+	// showRSCommand / peerRows (server_handlers.go): unified show bgp rs
+	// holding running, lifecycle, and peers[] rows.
+	"show bgp rs": {
 		shape:         "tab",
-		columns:       []string{"address", "remote", "up"},
+		columns:       []string{"peer", "address", "remote", "up"},
 		addressFields: []string{"address"},
 	},
 }
@@ -66,7 +65,7 @@ func declByName(t *testing.T, decls []sdk.CommandDecl, want map[string]wantShape
 // TestCommandDeclsDeclareTheAnswerShape holds every rs command to declaring what
 // its answer holds.
 //
-// VALIDATES: AC-17 for the two `show bgp rs` paths.
+// VALIDATES: AC-17 for the unified `show bgp rs` path.
 // PREVENTS: a command reaching no pre-dispatch check. validateDeclaredShape
 // (internal/component/command/pipe.go) returns at `if !declared`, so an
 // undeclared command accepts every operator until its answer is in hand, and
@@ -135,14 +134,17 @@ func TestDeclaredShapeSpellingIsOneTheEngineParses(t *testing.T) {
 // peerStatus writes rather than a fixture kept in step by hand.
 func TestDeclaredColumnsExistInPayload(t *testing.T) {
 	rs := newTestRouteServer(t)
-	rs.peers[rsFixtureKey("192.0.2.1", 1, 101)] = &PeerState{Address: "192.0.2.1", DestinationSession: 201, SessionGeneration: 3, ASN: 65001, Up: true}
-	rs.peers[rsFixtureKey("2001:db8::1", 21, 121)] = &PeerState{Address: "2001:db8::1", DestinationSession: 221, SessionGeneration: 3, ASN: 65002}
+	rs.peers[rsFixtureKey("192.0.2.1", 1, 101)] = &PeerState{Name: "edge1", Address: "192.0.2.1", DestinationSession: 201, SessionGeneration: 3, ASN: 65001, Up: true}
+	rs.peers[rsFixtureKey("2001:db8::1", 21, 121)] = &PeerState{Name: "edge2", Address: "2001:db8::1", DestinationSession: 221, SessionGeneration: 3, ASN: 65002}
 
-	decl := declByName(t, commandDecls(), wantShapes)["show bgp rs peers"]
-	require.NotEmpty(t, decl.Columns, "`show bgp rs peers` declares no column order")
+	decl := declByName(t, commandDecls(), wantShapes)["show bgp rs"]
+	require.NotEmpty(t, decl.Columns, "`show bgp rs` declares no column order")
 
-	envelope, isEnvelope := rs.peerStatus().(map[string]any)
-	require.True(t, isEnvelope, "peerStatus answers an envelope")
+	status, answer, err := rs.handleCommand("show bgp rs")
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+	envelope, isEnvelope := answer.(map[string]any)
+	require.True(t, isEnvelope, "show bgp rs answers an envelope")
 	rows, isRows := envelope["peers"].([]map[string]any)
 	require.True(t, isRows, "the envelope carries its rows under \"peers\"")
 	require.NotEmpty(t, rows, "the producer wrote no row; the fixture carries none")
@@ -150,7 +152,7 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 	for _, row := range rows {
 		for _, column := range decl.Columns {
 			_, written := row[column]
-			assert.True(t, written, "`show bgp rs peers` declares column %q; the producer writes %v",
+			assert.True(t, written, "`show bgp rs` declares column %q; the producer writes %v",
 				column, sortedRowKeys(row))
 		}
 		for _, field := range decl.AddressFields {
@@ -170,17 +172,17 @@ func assertHoldsAddress(t *testing.T, field string, row map[string]any) {
 	t.Helper()
 
 	value, written := row[field]
-	if !assert.True(t, written, "`show bgp rs peers` declares address field %q; the producer writes %v",
+	if !assert.True(t, written, "`show bgp rs` declares address field %q; the producer writes %v",
 		field, sortedRowKeys(row)) {
 		return
 	}
 	text, isText := value.(string)
-	if !assert.True(t, isText, "`show bgp rs peers` declares address field %q and the producer writes %T",
+	if !assert.True(t, isText, "`show bgp rs` declares address field %q and the producer writes %T",
 		field, value) {
 		return
 	}
 	_, err := netip.ParseAddr(text)
-	assert.NoError(t, err, "`show bgp rs peers` declares address field %q and the producer writes %q",
+	assert.NoError(t, err, "`show bgp rs` declares address field %q and the producer writes %q",
 		field, text)
 }
 
@@ -195,26 +197,22 @@ func sortedRowKeys(row map[string]any) string {
 	return strings.Join(keys, " ")
 }
 
-// TestStatusHoldsNoRowSet proves the `doc` declaration describes the answer
-// rather than hiding rows from an operator.
+// TestStatusHoldsNoRowSet proves the `show bgp rs | status` view carries
+// distinct lifecycle collections and peer rollup scalars (no single row set),
+// while retired `show bgp rs status` refuses with an actionable fix.
 //
-// VALIDATES: A-4 for `show bgp rs status`.
-// PREVENTS: declaring doc over an answer that does hold one row set, which
-// would refuse `| count` and `| first` on a command that can serve them.
-//
-// rowSet (internal/component/command/answer_shape.go) reads an array as rows,
-// and a map as rows only when every value is an object. The root includes
-// a scalar and the lifecycle document has distinct collections plus a scalar,
-// so neither level is a single row set. Keep the complete document exact.
+// VALIDATES: A-4 for `show bgp rs | status`.
+// PREVENTS: status view drifting from its structured lifecycle + rollup
+// document or silently re-accepting retired `show bgp rs status`.
 func TestStatusHoldsNoRowSet(t *testing.T) {
 	rs := newTestRouteServer(t)
 
-	status, answer, err := rs.handleCommand("show bgp rs status")
+	status, answer, err := rs.handleCommandWithPipes("show bgp rs", nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
 	envelope, isEnvelope := answer.(map[string]any)
-	require.True(t, isEnvelope, "`show bgp rs status` answers an envelope")
+	require.True(t, isEnvelope, "`show bgp rs | status` answers an envelope")
 	require.Equal(t, map[string]any{
 		"running": true,
 		"lifecycle": map[string]any{
@@ -223,5 +221,13 @@ func TestStatusHoldsNoRowSet(t *testing.T) {
 			"unknown-output":  []map[string]any{},
 			"settlement-owed": "",
 		},
+		"peers-total": 0,
+		"peers-up":    0,
+		"peers-down":  0,
 	}, envelope, "the complete status document holds distinct collections and scalar fields")
+
+	st, _, retiredErr := rs.handleCommand("show bgp rs status")
+	require.Error(t, retiredErr)
+	require.Equal(t, statusError, st)
+	require.Contains(t, retiredErr.Error(), "show bgp rs | status")
 }

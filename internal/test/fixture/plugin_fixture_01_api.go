@@ -415,7 +415,7 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 	if !plugin01WaitPeers(ctx, plugin, 1, 40) {
 		return errors.New("no peer reached established")
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer | limit peer peer1 | capabilities")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | capabilities")
 	if err != nil {
 		return err
 	}
@@ -425,7 +425,10 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 	}
 	row := plugin01Object(rows[0])
 	negotiated := plugin01Object(row["negotiated"])
-	if row["peer"] != addrLoopback || len(negotiated) == 0 {
+	if row[fieldAddress] != addrLoopback {
+		return fmt.Errorf("unexpected capability row: %v", row)
+	}
+	if len(negotiated) == 0 {
 		return fmt.Errorf("unexpected capability row: %v", row)
 	}
 	if err := plugin01WaitEORAndQuiesce(ctx, plugin); err != nil {
@@ -436,7 +439,7 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 }
 
 func plugin01APIPeerList(ctx context.Context, plugin *sdk.Plugin) error {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp")
 	if err != nil {
 		return err
 	}
@@ -457,7 +460,7 @@ func plugin01APIPeerPauseResume(ctx context.Context, plugin *sdk.Plugin) error {
 	if _, err := plugin01RequireDone(ctx, plugin, "request peer peer1 pause"); err != nil {
 		return err
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer | limit peer peer1 | extensive")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | extensive")
 	if err != nil {
 		return err
 	}
@@ -492,7 +495,7 @@ func plugin01APIPeerPrefixUpdate(ctx context.Context, plugin *sdk.Plugin) error 
 }
 
 func plugin01APIPeerRemove(ctx context.Context, plugin *sdk.Plugin) error {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp")
 	if err != nil {
 		return err
 	}
@@ -506,7 +509,7 @@ func plugin01APIPeerRemove(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if !Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, dispatchErr := plugin01DispatchMap(ctx, plugin, "show bgp peer")
+		current, status, dispatchErr := plugin01DispatchMap(ctx, plugin, "show bgp")
 		if dispatchErr != nil || status != rpc.StatusDone {
 			return false
 		}
@@ -520,7 +523,7 @@ func plugin01APIPeerRemove(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func plugin01APIPeerShow(ctx context.Context, plugin *sdk.Plugin) error {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer | limit peer peer1 | extensive")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | extensive")
 	if err != nil {
 		return err
 	}
@@ -576,7 +579,7 @@ func plugin01APIRaw(ctx context.Context, plugin *sdk.Plugin) error {
 // asking, and the caller names the failure when the attempts run out.
 func plugin01WaitSessionDown(ctx context.Context, plugin *sdk.Plugin, peer string) bool {
 	return Poll(ctx, 40, plugin01PollDelay, func() bool {
-		data, _, err := plugin01DispatchMap(ctx, plugin, "show bgp peer | limit peer "+peer+" | extensive")
+		data, _, err := plugin01DispatchMap(ctx, plugin, "show bgp | limit peer "+peer+" | extensive")
 		if err != nil {
 			return false
 		}

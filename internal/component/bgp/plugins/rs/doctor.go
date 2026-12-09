@@ -49,7 +49,7 @@ const (
 
 	fixShowDoctor     = "ze show doctor"
 	fixShowPluginList = "ze show plugin list"
-	fixShowBGPPeers   = "ze show bgp peer"
+	fixShowBGPPeers   = "ze show bgp"
 	fixConfigValidate = "ze config validate"
 
 	adjRIBInPluginName = "bgp-adj-rib-in"
@@ -173,7 +173,7 @@ func fitReportText(s string, maxBytes int) string {
 func peerDetailFix(peer string) string {
 	if _, err := netip.ParseAddr(peer); err == nil {
 		var tb textbuf.Buffer
-		return tb.Str("ze show bgp peer | limit peer ").Str(peer).Str(" | extensive").String()
+		return tb.Str("ze show bgp | limit peer ").Str(peer).Str(" | recursive").String()
 	}
 	return fixShowBGPPeers
 }

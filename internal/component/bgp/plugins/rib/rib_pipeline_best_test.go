@@ -138,7 +138,7 @@ func TestBestPipelineReason_WithPrefixFilter(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peer
 
-	result := r.bestPipeline("*", ribPipe("prefix", "10.0.0.0/24", "reason"))
+	result := r.bestPipeline("*", ribPipe("limit", "prefix", "10.0.0.0/24", "reason"))
 
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
@@ -299,7 +299,7 @@ func TestBestPipelineLockReduced(t *testing.T) {
 	assert.Equal(t, float64(2), parsed["count"])
 
 	// Path filter + count
-	result = r.bestPipeline("*", ribPipe("path", "65001", "count"))
+	result = r.bestPipeline("*", ribPipe("limit", "path", "65001", "count"))
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	assert.Equal(t, float64(2), parsed["count"])
 

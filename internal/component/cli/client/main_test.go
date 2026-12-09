@@ -355,34 +355,27 @@ func TestCommandTree(t *testing.T) {
 	} else if _, ok := reqPeer.Children["teardown"]; !ok {
 		t.Error("request peer missing teardown subcommand")
 	}
-	if show.Children["bgp"] == nil || show.Children["bgp"].Children["peer"] == nil {
-		t.Fatal("show bgp peer command missing")
+	if show.Children["bgp"] == nil {
+		t.Fatal("show bgp command missing")
 		return
 	}
-	showPeer := show.Children["bgp"].Children["peer"]
-	if _, ok := showPeer.Children["list"]; ok {
-		t.Error("show bgp peer must not carry retired list subcommand")
-	}
-	if _, ok := showPeer.Children["detail"]; ok {
-		t.Error("show bgp peer must not carry retired detail subcommand")
-	}
-	if _, ok := showPeer.Children["history"]; !ok {
-		t.Error("show bgp peer missing history subcommand")
-	}
-	if _, ok := showPeer.Children["rib"]; !ok {
-		t.Error("show bgp peer missing rib subcommand")
+	if _, ok := show.Children["bgp"].Children["peer"]; ok {
+		t.Error("show bgp must not carry retired peer subcommand")
 	}
 
 	// Check RIB subcommands (proxy handlers forwarding to bgp-rib plugin).
-	if show.Children["bgp"] == nil || show.Children["bgp"].Children["rib"] == nil {
+	if show.Children["bgp"].Children["rib"] == nil {
 		t.Fatal("show bgp rib command missing")
 		return
 	}
 	rib := show.Children["bgp"].Children["rib"]
-	for _, sub := range []string{"status", "best", "rpf"} {
-		if _, ok := rib.Children[sub]; !ok {
-			t.Errorf("show bgp rib missing subcommand: %s", sub)
+	for _, retired := range []string{"status", "best"} {
+		if _, ok := rib.Children[retired]; ok {
+			t.Errorf("show bgp rib must not carry retired subcommand: %s", retired)
 		}
+	}
+	if _, ok := rib.Children["rpf"]; !ok {
+		t.Error("show bgp rib missing subcommand: rpf")
 	}
 	clear := tree.Children["clear"]
 	if clear == nil || clear.Children["bgp"] == nil || clear.Children["bgp"].Children["rib"] == nil {
@@ -976,11 +969,11 @@ func TestFetchPeerSelectorsAsksForTheDispatcherJSON(t *testing.T) {
 	peerCache = peerSelectorCache{} // the TTL cache is package state; start cold.
 	t.Cleanup(func() { peerCache = peerSelectorCache{} })
 
-	client, sent := rawOnlyJSONClient(`{"peers":{"192.0.2.1":{"name":"transit-a"}}}`)
+	client, sent := rawOnlyJSONClient(`{"peers":[{"address":"192.0.2.1","peer":"transit-a"}]}`)
 
 	suggestions := fetchPeerSelectors(client)
-	if len(*sent) != 1 || (*sent)[0] != "show bgp peer | raw" {
-		t.Fatalf("fetchPeerSelectors sent %q, want [\"show bgp peer | raw\"]", *sent)
+	if len(*sent) != 1 || (*sent)[0] != "show bgp | raw" {
+		t.Fatalf("fetchPeerSelectors sent %q, want [\"show bgp | raw\"]", *sent)
 	}
 	var texts []string
 	for _, s := range suggestions {

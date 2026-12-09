@@ -1,6 +1,6 @@
-# Test: `show bgp peer | limit peer <sel> | raw` narrows server-side to one peer.
+# Test: `show bgp | limit peer <sel> | raw` narrows server-side to one peer.
 #
-# The one question: when an operator runs `show bgp peer | limit peer edge1 | raw`
+# The one question: when an operator runs `show bgp | limit peer edge1 | raw`
 # against a live daemon with three configured peers, does the raw wire payload
 # emitted by the daemon contain only `edge1` and exclude the other peers? Unit
 # tests prove handler filtering; only a live daemon over SSH proves server-side
@@ -78,16 +78,16 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
 # Server-side narrowing by peer name: raw daemon payload holds only edge1.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit peer edge1 | raw":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show bgp | limit peer edge1 | raw":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains=edge1
-reject=stdout:contains=192.0.2.2
+reject=stdout:contains="192.0.2.2"
 reject=stdout:contains=core2
 reject=stdout:contains=192.0.2.3
 reject=stdout:contains=transit3
 
 # Server-side narrowing by AS selector: raw payload holds only core2 (as65002).
-cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit peer as65002 | raw":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show bgp | limit peer as65002 | raw":exit=0
 expect=stdout:contains=192.0.2.2
 expect=stdout:contains=core2
 reject=stdout:contains=192.0.2.1

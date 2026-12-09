@@ -101,7 +101,7 @@ func bestRouteTransitBIRDCheckerBranches(t *testing.T) {
 // in for a candidate that the initial setup never delivered.
 func TestBestRouteTransitSourcePopulationRequiresBothOriginals(t *testing.T) {
 	source, backup := netip.MustParseAddr("172.30.0.3"), netip.MustParseAddr("172.30.0.14")
-	good := `{"adj-rib-in":{"172.30.0.3":[{"key":"ipv4/unicast:10.245.0.0/24"}],"172.30.0.14":[{"key":"ipv4/unicast:10.245.0.0/24"}]}}`
+	good := `{"routes":[{"address":"172.30.0.3","key":"ipv4/unicast:10.245.0.0/24"},{"address":"172.30.0.14","key":"ipv4/unicast:10.245.0.0/24"}]}`
 	for _, question := range []struct {
 		output string
 		valid  bool
@@ -119,9 +119,9 @@ func TestBestRouteTransitSourcePopulationRequiresBothOriginals(t *testing.T) {
 func TestBestRouteTransitExcludedRouteRequiresItsSelectedSource(t *testing.T) {
 	source := netip.MustParseAddr("172.30.0.3")
 	const rows = `[{"family":"ipv4/unicast","prefix":"10.245.2.0/24","best-peer":"172.30.0.3"}]`
-	// The document `show bgp rib best | prefix <p> | json` prints: the rows
+	// The document `show bgp rib | best | limit prefix <p> | json` prints: the rows
 	// under their envelope beside the chain (decodeZePipedRows).
-	selected := func(rows string) string { return zePipedRowsDocument(zeBestPathRowsKey, zePipePrefix, rows) }
+	selected := func(rows string) string { return zePipedRowsDocument(zeBestPathRowsKey, zePipeLimit, rows) }
 	good := selected(rows)
 	for _, question := range []struct {
 		output string

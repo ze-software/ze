@@ -450,7 +450,7 @@ func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.
 	if parsed.IsExclude() || strings.HasPrefix(strings.TrimSpace(sel), "!") {
 		var tb textbuf.Buffer
 		msg := tb.Str(action).Str(": selector ").Quoted(sel).
-			Str(" excludes peers instead of naming one; this command acts on a single peer, so give its address or configured name (see `show bgp peer`)").String()
+			Str(" excludes peers instead of naming one; this command acts on a single peer, so give its address or configured name (see `show bgp`)").String()
 		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errExcludePeerSelector
 	}
 
@@ -482,7 +482,7 @@ func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.
 		}
 		var tb textbuf.Buffer
 		msg := tb.Str(action).Str(": no peer matches selector ").Quoted(sel).
-			Str("; use a peer address or a configured peer name (see `show bgp peer`)").String()
+			Str("; use a peer address or a configured peer name (see `show bgp`)").String()
 		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errNoPeerMatchesSelector
 	default:
 		var tb textbuf.Buffer
@@ -1643,7 +1643,10 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 		// as typed, so a selector value inside the path stays where the
 		// operator put it.
 		var validated command.ValidatedArgs
-		argErr := command.RefusePipeOperationWords(matchedCmd.Name, typedCommandHead(tokens, args), args)
+		var argErr error
+		if len(matchedCmd.ArgDefs) > 0 || (len(args) > 0 && command.IsDeclaredPipeOperation(matchedCmd.Name, args[0])) {
+			argErr = command.RefusePipeOperationWords(matchedCmd.Name, typedCommandHead(tokens, args), args)
+		}
 		if argErr == nil {
 			validated, argErr = command.ValidateArgs(args, matchedCmd.ArgDefs, selectors)
 		}

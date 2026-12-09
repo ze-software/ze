@@ -19,16 +19,26 @@ func init() {
 // updates have been processed. The peer script checks the public OTC's exact
 // wire and rejects either NLRI form of the private-OTC route. This observer
 // independently requires both received routes and exactly one forwarded update.
+func rolePrivateOTCFindPeer(data map[string]any, address string) map[string]any {
+	rows, _ := data["peers"].([]any)
+	for _, item := range rows {
+		row := plugin14Map(item)
+		if row[columnAddress] == address {
+			return row
+		}
+	}
+	return nil
+}
+
 func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := p12WaitPeersEOR(ctx, plugin, "peer1", "dest-peer"); err != nil {
 		return err
 	}
-	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer | extensive", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp | extensive", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
-		rows := plugin14PeerRows(plugin14Map(value))
-		source := plugin14Map(rows["127.0.0.1"])
+		source := rolePrivateOTCFindPeer(plugin14Map(value), addrLoopback)
 		return plugin14Number(source["updates-received"]) >= 2
 	})
 	if err != nil {
@@ -37,17 +47,16 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return fmt.Errorf("the OTC forwarding decisions did not settle: %w", err)
 	}
-	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp peer | extensive")
+	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp | extensive")
 	if err != nil {
 		return err
 	}
-	rows := plugin14PeerRows(detail)
-	dest := plugin14Map(rows["127.0.0.2"])
+	dest := rolePrivateOTCFindPeer(detail, addrLoopbackSecond)
 	updates := plugin14Number(dest["updates-sent"]) - plugin14Number(dest["eor-sent"])
 	if updates != 1 {
 		return fmt.Errorf("public egress sent %d route updates, want exactly the public-OTC control", updates)
 	}
-	status, adj, err := plugin14DispatchMap(ctx, plugin, "show bgp adj-rib-in status")
+	status, adj, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
 	if err != nil {
 		return err
 	}

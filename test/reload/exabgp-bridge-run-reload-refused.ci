@@ -134,7 +134,7 @@ has show system reload status => "last-outcome":"failed"
 # are the two UPDATEs: this fences the shutdown behind the route, which the
 # peer expects, and shows the session and the helper still carry it after the
 # refused reload.
-has show bgp peer | limit peer 127.0.0.1 | extensive => "updates-sent":2,
+has show bgp | limit peer 127.0.0.1 | extensive => "updates-sent":2,
 say BRIDGE-RUN-REFUSED: reload refused, session kept
 EOF_SCRIPT
 

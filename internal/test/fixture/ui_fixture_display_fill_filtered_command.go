@@ -289,7 +289,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 	}
 
 	// A server-side filter of the command's own still folds beside them.
-	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | prefix 10.10 | select prefix | text")
+	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | limit prefix 10.10 | select prefix | text")
 	if err != nil {
 		return err
 	}

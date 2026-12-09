@@ -1273,7 +1273,7 @@ integration is in place.
 <!-- source: internal/component/bgp/plugins/rs/retained_settlement.go -- sealCleanup, settleRetainedEvents -->
 
 A failed settlement keeps its current obligation and names captured target
-identities. Its bounded receipt refers to `ze show bgp rs status` for the full
+identities. Its bounded receipt refers to `ze show bgp rs | status` for the full
 current cause, leases and active or unknown output. Completed ordinary refusal
 keeps its existing warning; a positive joined-failure receipt proves completion,
 not useful output success. Required replay and source-policy output failures

@@ -14,13 +14,13 @@ import (
 )
 
 func fibRIBEvent07(ctx context.Context, p *sdk.Plugin) error {
-	if status := done07(ctx, p, "show bgp rib status").status; status != statusDone {
+	if status := done07(ctx, p, "show bgp rib | status").status; status != statusDone {
 		return fmt.Errorf("rib plugin did not become ready: status=%s", status)
 	}
 	if result := command07(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.10.0.0/24 origin igp"); result.status != statusDone {
 		return fmt.Errorf("inject-route: status=%s error=%w", result.status, result.err)
 	}
-	result := command07(ctx, p, "show bgp rib best")
+	result := command07(ctx, p, "show bgp rib | best")
 	if result.status != statusDone {
 		return fmt.Errorf("show-best: status=%s error=%w", result.status, result.err)
 	}
@@ -57,7 +57,7 @@ func fibSRv6Kernel07(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func fibSysRIB07(ctx context.Context, p *sdk.Plugin) error {
-	if status := done07(ctx, p, "show bgp rib status").status; status != statusDone {
+	if status := done07(ctx, p, "show bgp rib | status").status; status != statusDone {
 		return fmt.Errorf("rib plugin did not become ready: status=%s", status)
 	}
 	if result := command07(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.20.0.0/24 origin igp"); result.status != statusDone {

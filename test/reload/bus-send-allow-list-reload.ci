@@ -1,7 +1,7 @@
 # Test: SIGHUP reloads of send > allow narrow a running external endpoint's CLI commands live without restarting the endpoint.
-# QUESTION: when an external endpoint `ops` declares `cli:show bgp peer` and
+# QUESTION: when an external endpoint `ops` declares `cli:show bgp` and
 # `cli:clear bgp rib`, does a live SIGHUP reload writing
-# `send { allow [ "cli:show bgp peer" ]; }` and then `send { allow none; }`
+# `send { allow [ "cli:show bgp" ]; }` and then `send { allow none; }`
 # immediately narrow `ops`'s compiled bus filter and authz profile (counting
 # refusals 1 -> 3 -> 6) without restarting `ops` (identical PID across all
 # three phases) and without blocking an SSH operator from running
@@ -80,7 +80,7 @@ bgp {
 }
 EOF_CONF0
 
-# Reload 1: narrow ops send allow-list to cli:show bgp peer only.
+# Reload 1: narrow ops send allow-list to cli:show bgp only.
 tmpfs=reload1.conf:terminator=EOF_CONF1
 system {
 	authentication {
@@ -117,7 +117,7 @@ bus {
 		}
 		encoding json;
 		send {
-			allow [ "cli:show bgp peer" ];
+			allow [ "cli:show bgp" ];
 		}
 	}
 }
@@ -200,14 +200,14 @@ expect=stderr:contains=OK: ops allow-list reload phases 0, 1, 2 verified with sa
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-# Phase 0: show bgp peer list & clear bgp rib in * succeed; show interface refused (counter = 1).
+# Phase 0: show bgp & clear bgp rib in * succeed; show interface refused (counter = 1).
 cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file phase0.done:exit=0
 expect=stdout:contains=OK: marker file phase0.done appeared
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/ops 1:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/ops = 1
 cmd=foreground:seq=5:exec=ze cli -c "clear bgp rib in *":exit=0
 
-# Reload 1: allow only cli:show bgp peer (counter = 1 + 2 = 3).
+# Reload 1: allow only cli:show bgp (counter = 1 + 2 = 3).
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload reload1.conf ze-bgp.conf reload1.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload reload1.conf applied
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file phase1.done:exit=0

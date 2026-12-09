@@ -446,7 +446,7 @@ A failed barrier names unresolved destination addresses and Session tokens.
 Its operator error fits the existing 4096-byte event-settlement failure field;
 the IPC limit is unchanged. When complete causes exceed that field, the reply
 keeps whole identities in address/Session order, explicitly counts omitted
-identities and cause details, and ends with `ze show bgp rib status` as its fix.
+identities and cause details, and ends with `ze show bgp rib | status` as its fix.
 The local error chain still retains the original deadline and every destination
 cause. `selected-output` in that existing status document lists every current
 unsettled destination, its pending and in-flight counts, readiness and any full
@@ -1848,9 +1848,9 @@ the configured maximum.
 
 `bgp pre-policy-rib peer <name> family <afi/safi>` enables an independent
 diagnostic copy for that exact peer name or address and family. Inspect it with
-`show bgp adj-rib-in pre-policy`. The `| peer`, `| family`, and `| exact`
-filters select a peer, family or exact prefix. `coverage.complete` reports
-whether every selected exchange is complete. `coverage.families` explains
+`show bgp rib | pre-policy`. The `| limit peer`, `| limit family`, and
+`| limit exact` filters select a peer, family, or exact prefix. `coverage.complete`
+reports whether every selected exchange is complete. `coverage.families` explains
 the state of each selected peer and family. The `routes` rows show the
 currently held paths, including paths that import policy denied.
 `selection-totals` counts distinct destinations and held paths after those
@@ -2036,7 +2036,7 @@ ignored; a versioned decision (non-zero `MsgID`) for a newer UPDATE waits for
 its route and removes the previous path from selection immediately. Zero means
 an unversioned decision that applies only to a pending or installed route
 currently stored; when no route is stored, it is not buffered, is dropped, and
-is counted in `dropped` (and in `show bgp adj-rib-in status` under
+is counted in `dropped` (and in `show bgp rib | adj-rib-in | status` under
 `validation-decisions-dropped`). The text batch command uses nine fields per
 decision: `action peer family prefix pathID state msgID peerOwner connectionID`.
 Its actions are `a` (accept), `r` (remove), and `i` (retain ineligible);
@@ -3170,8 +3170,9 @@ communities without RIB code changes. The RIB stores per-peer GR state
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go — markStaleCommand, registerCommunityCommands -->
 
 **Show output:** `show bgp rib | received` includes `"stale": true` and `"stale-level": N` on stale routes (omitted when level is 0).
-`show bgp rib status` includes aggregate `stale-routes` count and per-peer GR state with
-`stale-at` and `expires-at` absolute times.
+`show bgp rib | status` includes the aggregate `stale-routes` count and
+`gr-state` row array with `owner`, `address`, `stale-at`, and `expires-at`
+absolute times.
 
 ---
 
@@ -3338,7 +3339,7 @@ terminal took to drain a full table.
 stage that HOLDS items past the pull that produced them is outside that cover
 and takes a reference of its own. `last N` is that stage: it drains the whole
 walk into a ring of N and emits from the ring afterwards, so without one, every
-row `show bgp rib best | last N` produced but the final one would be encoded from
+row `show bgp rib | best | last N` produced but the final one would be encoded from
 a released slot. `applyBestStages` is where the ring is given its reference and
 where the release it owes is returned to the caller.
 
@@ -3370,8 +3371,8 @@ route holds no reading carries no `age`, and sent rows carry none: an
 Adj-RIB-Out copy keeps no time. The member is additive, so a reader that does
 not know it is unaffected.
 
-**A best row carries no `age`**, in the walk `show bgp rib best` answers with
-and under its `json` terminal alike. The RIB records when the winning route's
+**A best row carries no `age`**, in the walk `show bgp rib | best` answers with
+and under `| json` alike. The RIB records when the winning route's
 attributes last changed. It does not record when that route became the best
 one: a route unchanged for a week becomes best the second a better one is
 withdrawn. One `age` on a best row would be read as the time the path has been
@@ -3384,46 +3385,50 @@ received row.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- showPipeline, newShowSource, inboundSource, lastFilter -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markBestFacts, bestFactOf, writeBestFact -->
 
-The route reads (`show bgp rib`, `show bgp rib best`, `show bgp rib protocol`)
-build their stages from the pipe operations the engine declared for the line,
-handed to the plugin as the ordered list `ExecuteCommandInput.Pipe` on DirectBridge
-and on the forked transport alike; they read no selection from their
-arguments. A scope is taken at any position before the terminal, a second scope
-is refused naming both, and `show bgp rib protocol` refuses a scope. A selection
-word typed as an argument is refused by the engine's argument validator before
-the plugin is reached, and any other word left on the path by the plugin, with
-the pipe form as the fix. The `json` word the RIB once took as a terminal is
-gone: `| json` is the engine's format over the bare answer, which holds the same
-rows. Invalid operations produce an error verdict before the route walk starts.
-The `regexp` operation uses a bounded RE2 expression over decimal ASNs.
-`cidr-only` selects IPv4 unicast prefixes with non-classful lengths.
-`candidates` reads retained post-import paths and locally originated
-contributions. A local contribution names its destination and original
-receipt, because the same prefix can be originated under different
-destination-specific policies. The pipeline can apply its exact or covering
-lookup to both sources.
-`community-list` and `as-path-list` run the policy lists' existing match
-conditions against the retained attributes of those routes. They use the
-installed policy configuration, default to the candidate scope and also
-accept `received`. An unknown or wrong-type list name fails before the walk.
-The conditions read the attributes without applying policy actions or
-incrementing live policy counters.
-The `detail` query takes either an exact prefix or a bare address and uses
-the same trie walk. For an address it shows the longest matching prefix in
-each selected family, with all its paths. It reports the learned-path
-comparison, the advertisement destinations at prefix level, and the original
-source identity when known.
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- newCandidateTableSource -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_detail.go -- routeDetail, detailPath -->
+The route reads on `show bgp rib` (including `| best` and `| limit protocol <name>`)
+build their stages from the declared pipe operations. The engine sends those
+operations in `ExecuteCommandInput.Pipe` on DirectBridge and the forked
+transport, and handlers read no selection from arguments. A scope is taken at
+any position before the terminal. A second scope is refused naming both, and
+`| limit protocol` refuses a scope.
 
-RIB status reports accepted and sent path counts as `in` and `out`.
-The BGP summary asks for distinct `accepted-prefixes` and `sent-prefixes`
-as well. These count one destination per family even when it has multiple
-ADD-PATH paths. Ordinary status polling skips the outbound destination walk.
-The `route-counts-by-owner` rows distinguish configured sessions sharing
-an address. Address-keyed `route-counts` sums counts from those sessions.
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- status -->
-<!-- source: internal/component/bgp/plugins/rib/rib_status_counts.go -- ribStatusCounts, outDestinationCount -->
+A selection word typed as an argument is refused by the argument validator
+before the plugin runs. Any other leftover word is refused by the plugin with
+the pipe form as the fix. The `json` word the RIB once took as a terminal is
+gone: `| json` is the engine format over the bare answer. Invalid operations
+produce an error verdict before the route walk starts.
+
+The `| limit regexp <pattern>` operation uses a bounded RE2 expression over
+decimal ASNs. `| cidr-only` selects IPv4 unicast prefixes with non-classful
+lengths. `| candidates` reads retained post-import paths and locally originated
+contributions. A local contribution names its destination and original receipt,
+because the same prefix can originate under different destination policies. The
+pipeline can apply its exact or covering lookup to both sources.
+
+`| limit community-list` and `| limit as-path-list` run the policy lists'
+match conditions against the retained attributes. They use the installed policy
+configuration, default to the candidate scope, and also accept `received`. An
+unknown or wrong-type list name fails before the walk. The conditions read
+attributes without applying policy actions or incrementing policy counters.
+
+Combining `| limit exact <prefix>` or `| limit covering <address>` with
+`| recursive` (or `| depth 2`) attaches route provenance through the same trie
+walk. For an address it shows the longest matching prefix in each selected
+family, with all its paths. It reports the learned-path comparison, the
+advertisement destinations at prefix level, and the original source identity
+when known.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- newCandidateTableSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_detail.go -- enrichRouteProvenance, detailPath -->
+
+RIB status (`show bgp rib | status`) reports accepted and sent path counts as
+`in` and `out` in row arrays. The BGP summary asks for distinct
+`accepted-prefixes` and `sent-prefixes` as well. These count one destination
+per family even when it has multiple ADD-PATH paths. Ordinary status polling
+skips the outbound destination walk. The `route-counts-by-owner` array
+distinguishes configured sessions sharing an address (`owner`, `address`,
+`peer`). The `route-counts` array sums counts per `address`.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- statusWithPrefixCounts -->
+<!-- source: internal/component/bgp/plugins/rib/rib_status_counts.go -- ribStatusCounts, encodeAddressRows, encodeOwnerRows, outDestinationCount -->
 The refusal preserves the parser's reason and names a valid count command, in the
 pipe form, to start from. A JSON object containing an
 `error` member is not a successful route answer. Terminal failures, such as an
@@ -3434,7 +3439,7 @@ oversized graph, use the same refusal path.
 
 ### The covering read
 
-`show bgp rib | received | covering <address>` answers every received route whose
+`show bgp rib | received | limit covering <address>` answers every received route whose
 prefix contains one IPv4 or IPv6 address: within each peer the most specific
 prefix first, across the peer's families (two families holding a prefix of one
 length answer it in family order), with every ADD-PATH path of each prefix. It is
@@ -3459,8 +3464,8 @@ to the default backend.
 
 `covering` is a source selector, like `peer`, and not a filter stage:
 `parsePipelineOperations` reads the address once into a `receivedWalk`, and the
-received sources (`inboundSource`, and `protocolInboundSource` for `show bgp rib
-protocol`) read each peer through that walk. A stage would see every row the
+received sources (`inboundSource`, and `protocolInboundSource` for
+`show bgp rib | limit protocol <name>`) read each peer through that walk. A stage would see every row the
 source yields, which is the scan the read exists to avoid. The walk changes
 which entries a source reads and nothing else, so the locking and the pool
 references of the section above apply unchanged, and the filters and
@@ -3470,7 +3475,7 @@ The value is a bare address. A value with a mask, a zone, or anything that is
 not an address is refused at parse time with the value and a form that works;
 `prefix` keeps its text meaning, partial form included. The scopes that hold
 sent routes refuse `covering`, naming the received form, because the
-Adj-RIB-Out is held in maps with no trie to walk. `show bgp rib best` refuses it
+Adj-RIB-Out is held in maps with no trie to walk. `show bgp rib | best` refuses it
 too: its source collects prefixes with a whole-table walk of every peer.
 <!-- source: internal/core/rib/store/store_bart.go -- Store.Covering -->
 <!-- source: internal/core/rib/store/store_map.go -- Store.Covering -->
@@ -3481,7 +3486,7 @@ too: its source collects prefixes with a whole-table walk of every peer.
 
 ### The exact read
 
-`show bgp rib | received | exact <prefix>` answers the received routes whose prefix
+`show bgp rib | received | limit exact <prefix>` answers the received routes whose prefix
 is that prefix: within each peer, family by family, every ADD-PATH path of it.
 It is the read a looking glass needs when a user types a prefix with its mask.
 The `prefix` filter cannot answer that question. It is a text filter
@@ -3509,8 +3514,8 @@ a prefix with host bits set (naming the masked form, `10.0.0.1/8` gives
 `10.0.0.0/8`), because the store keys its entries by the masked prefix and
 masking silently would answer a prefix the operator did not write. One command
 takes `covering` or `exact`, never both (`walkConflictRefusal`). The scopes
-follow `covering`: `received` and `show bgp rib protocol` answer, while the
-scopes holding sent routes and `show bgp rib best` refuse with the received
+follow `covering`: `received` and `show bgp rib | limit protocol <name>` answer, while the
+scopes holding sent routes and `show bgp rib | best` refuse with the received
 form, since neither the sent sources nor the best-path source take a walk.
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- iterateExact -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateExact, appendAddressFamilies -->
@@ -4092,7 +4097,16 @@ and current output confirmation; a bounded failure reports unresolved obligation
 while retaining the uncertain frontier. Unrelated destinations are not canceled. Storage keeps current memberships and
 selected state plus actual acknowledged/in-flight obligations, without withdrawn
 history. Physical reconnect replays the configured owner's current selection.
+
+A contribution is one origin per scope, family and prefix, so intake never
+receives an NLRI that carries an explicit Path Identifier (0 included) toward a
+peer that advertises ADD-PATH send for its family: the reactor writes that NLRI
+on the direct rail (`originPathRail`), where it stands as an ADD-PATH direct
+path beside the selected path of the same prefix, and the rest of the command
+still reaches intake (`docs/architecture/api/architecture.md`, Design
+decisions, 2026-12-08).
 <!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originIntake, reelectOriginLocked -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- originPathRail, offerOriginBatch -->
 <!-- source: internal/component/bgp/plugins/rib/rib_origin_preferences.go -- installOriginPreferences -->
 <!-- source: internal/core/rib/locrib/preference.go -- PreferenceFor, Preference.Before -->
 
@@ -4471,7 +4485,7 @@ destinations on the problem line, listing one why line per failed destination
 naming its peer, family, and cause, and selecting one fix command by strict
 precedence (plugin restart on fatal `selectedDispatch`, `ze clear bgp rib out
 <peer> <afi/safi>` for one live failure, the command as typed for two or more
-live failures, or `ze show bgp peer | limit peer <peer> | extensive` when every failed session
+live failures, or `ze show bgp | limit peer <peer> | recursive` when every failed session
 ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.

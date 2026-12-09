@@ -56,7 +56,7 @@ const (
 
 	liHeaderLocation  = "Location"
 	liHeaderSetCookie = "Set-Cookie"
-	liHeaderCookie    = "Cookie"
+	liHeaderCookie    = headerCookie
 	liFormContentType = "application/x-www-form-urlencoded"
 	liLGCookiePrefix  = "ze-lg-session="
 	liBasicChallenge  = `Basic realm="looking glass"`

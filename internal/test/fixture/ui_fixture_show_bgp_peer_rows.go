@@ -348,14 +348,14 @@ system {
 		addressKey      string
 	}{
 		{
-			commandTemplate: "show bgp peer | limit peer %s | statistics",
+			commandTemplate: "show bgp | limit peer %s | statistics",
 			overviewCommand: "show bgp | statistics",
 			addressKey:      fieldAddress,
 		},
 		{
-			commandTemplate: "show bgp peer | limit peer %s | capabilities",
+			commandTemplate: "show bgp | limit peer %s | capabilities",
 			overviewCommand: "show bgp | capabilities",
-			addressKey:      fieldPeer,
+			addressKey:      fieldAddress,
 		},
 	}
 
@@ -508,7 +508,8 @@ system {
 
 		// Under the 2026-12-06 layout decision, selecting one peer renders
 		// vertically as key-value rows while selecting multiple peers renders
-		// horizontally as a columnar table.
+		// horizontally as a columnar table. `show bgp` labels "address" as
+		// "Neighbor" and "state" as "State" in human output.
 		oneRendered, err := cli(ctx, fixture, cliEnv, oneCommand+" | text")
 		if err != nil {
 			return err
@@ -516,7 +517,7 @@ system {
 		oneFirstLine, _, _ := strings.Cut(oneRendered, "\n")
 		oneFirstFields := strings.Fields(oneFirstLine)
 		if err := fixture.Observe(
-			len(oneFirstFields) >= 2 && oneFirstFields[0] == test.addressKey && oneFirstFields[1] == addrTestNet1First,
+			len(oneFirstFields) >= 2 && oneFirstFields[0] == "Neighbor" && oneFirstFields[1] == addrTestNet1First,
 			"%s | text did not render single peer vertically: first line = %q\nfull:\n%s",
 			oneCommand,
 			oneFirstLine,
@@ -525,15 +526,15 @@ system {
 			return err
 		}
 
-		severalRendered, err := cli(ctx, fixture, cliEnv, severalCommand+" | text")
+		severalRendered, err := cli(ctx, fixture, cliEnv, severalCommand+" | wide | text")
 		if err != nil {
 			return err
 		}
 		severalFirstLine, _, _ := strings.Cut(severalRendered, "\n")
 		severalFirstFields := strings.Fields(severalFirstLine)
 		if err := fixture.Observe(
-			slices.Contains(severalFirstFields, test.addressKey) && slices.Contains(severalFirstFields, fieldState),
-			"%s | text did not render multi-peer header horizontally: first line = %q\nfull:\n%s",
+			slices.Contains(severalFirstFields, "Neighbor") && slices.Contains(severalFirstFields, summaryHeadingState),
+			"%s | wide | text did not render multi-peer header horizontally: first line = %q\nfull:\n%s",
 			severalCommand,
 			severalFirstLine,
 			severalRendered,

@@ -83,7 +83,7 @@ func TestWebCLIViewActionsTrackRequestLifetime(t *testing.T) {
 		}
 		model.SetCommandExecutor(func(input string) (cli.CommandOutput, error) {
 			details <- input
-			return cli.CommandOutput{Text: `{"peers":{"10.0.0.10":{"description":"selected-peer"}}}`}, nil
+			return cli.CommandOutput{Text: `{"peers":[{"address":"10.0.0.10","description":"selected-peer"}]}`}, nil
 		})
 		return nil
 	}
@@ -114,7 +114,7 @@ func TestWebCLIViewActionsTrackRequestLifetime(t *testing.T) {
 	})
 	select {
 	case input := <-details:
-		assert.Equal(t, "show bgp peer | limit peer 10.0.0.10 | extensive", input)
+		assert.Equal(t, "show bgp | limit peer 10.0.0.10 | extensive", input)
 	case <-t.Context().Done():
 		t.Fatal("detail never reached the selected peer")
 	}

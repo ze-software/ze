@@ -36,5 +36,5 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=30s
 expect=exit:code=0
-expect=stderr:contains=OK: every plugin is ready and the daemon refused show bgp peer
+expect=stderr:contains=OK: every plugin is ready and the daemon refused show bgp
 reject=stderr:contains=missing required bgp

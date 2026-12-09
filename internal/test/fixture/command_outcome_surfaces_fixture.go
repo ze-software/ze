@@ -39,7 +39,7 @@ func init() {
 // listener configuration. They never come from an operator's environment.
 const (
 	commandOutcomeSurfaceToken        = "command-outcome-token"
-	commandOutcomeAuthorizationHeader = "Authorization"
+	commandOutcomeAuthorizationHeader = headerAuthorization
 )
 
 func commandOutcomeSurfaceArgs(args []string) (string, string, error) {

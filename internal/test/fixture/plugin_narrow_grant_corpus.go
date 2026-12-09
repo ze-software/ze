@@ -22,7 +22,7 @@ func redistExplicitSourceGrantDriver(ctx context.Context, _ []string) error {
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
 			{Message: "cli:show bgp rib"},
-			{Message: "cli:show bgp peer"},
+			{Message: "cli:show bgp"},
 			{Message: "cli:show event delivery"},
 		},
 	}

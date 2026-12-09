@@ -16,40 +16,39 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// VALIDATES: `show bgp` and `show bgp family` declare `summary` as a PipeFilter
-// override (ArgNone, not an alias) and keep `peers` as an alias expanding to
-// `select peers`.
+// VALIDATES: `show bgp` declares `summary` as a PipeFilter override (ArgNone,
+// not an alias) and keeps `peers` as an alias expanding to `select peers`, while
+// retired `show bgp family` carries neither.
 // PREVENTS: `summary` colliding with the catalog operator in checkAlias, or
 // `peers` retaining the retired `display` operator.
 func TestBgpSummaryRegisteredAsOverrideAndPeersAsSelectAlias(t *testing.T) {
-	for _, path := range []string{cmdBgp, cmdBgpFamily} {
-		t.Run(path, func(t *testing.T) {
-			filters := command.PipeFiltersForCommand(path)
-			foundSummary := false
-			for _, f := range filters {
-				if f.Name == pipeOpSummary {
-					foundSummary = true
-					assert.Equal(t, command.ArgNone, f.Argument)
-					assert.Empty(t, f.Keys)
-				}
-			}
-			assert.True(t, foundSummary, "%s must declare a summary override", path)
-
-			aliases := command.AliasesForCommand(path)
-			foundPeers := false
-			for _, a := range aliases {
-				assert.NotEqual(t, pipeOpSummary, a.Name, "summary must not remain an alias on %s", path)
-				if a.Name == "peers" {
-					foundPeers = true
-					assert.Equal(t, "select peers", a.Expansion)
-				}
-			}
-			assert.True(t, foundPeers, "%s must declare the peers alias", path)
-		})
+	filters := command.PipeFiltersForCommand(cmdBgp)
+	foundSummary := false
+	for _, f := range filters {
+		if f.Name == pipeOpSummary {
+			foundSummary = true
+			assert.Equal(t, command.ArgNone, f.Argument)
+			assert.Empty(t, f.Keys)
+		}
 	}
+	assert.True(t, foundSummary, "%s must declare a summary override", cmdBgp)
+
+	aliases := command.AliasesForCommand(cmdBgp)
+	foundPeers := false
+	for _, a := range aliases {
+		assert.NotEqual(t, pipeOpSummary, a.Name, "summary must not remain an alias on %s", cmdBgp)
+		if a.Name == "peers" {
+			foundPeers = true
+			assert.Equal(t, "select peers", a.Expansion)
+		}
+	}
+	assert.True(t, foundPeers, "%s must declare the peers alias", cmdBgp)
+
+	assert.Empty(t, command.PipeFiltersForCommand("show bgp family"), "retired show bgp family must not inherit show bgp pipe filters")
+	assert.Empty(t, command.AliasesForCommand("show bgp family"), "retired show bgp family must not inherit show bgp aliases")
 }
 
-// VALIDATES: `show bgp | summary`, `show bgp family ipv4 unicast | summary`,
+// VALIDATES: `show bgp | summary`, `show bgp | limit family ipv4/unicast | summary`,
 // and `show bgp | peers` work end-to-end through Dispatcher.Dispatch and the
 // pipe engine, emitting router/table aggregates plus compact 19-column peer
 // rows for `summary` and full peer rows alone for `peers`.
@@ -109,7 +108,7 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 		scoped bool
 	}{
 		{path: "show bgp", scoped: false},
-		{path: "show bgp family ipv4 unicast", scoped: true},
+		{path: "show bgp | limit family ipv4/unicast", scoped: true},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.path+" | summary | json")
@@ -138,7 +137,7 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			up, ok := peersRaw[0].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, "192.0.2.1", up[fieldAddress])
-			assert.Equal(t, "edge1", up[fieldName])
+			assert.Equal(t, "edge1", up[fieldPeer])
 			assert.Equal(t, "established", up[fieldState])
 			assert.Equal(t, "established", up[fieldPeerState])
 			assert.Equal(t, "none", up[fieldStateReason])
@@ -183,7 +182,13 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			peersJSON, ok := peersResp.Data.(plugin.RawJSON)
 			require.True(t, ok)
 			var fullRows []map[string]any
-			require.NoError(t, json.Unmarshal([]byte(peersJSON), &fullRows))
+			if err := json.Unmarshal([]byte(peersJSON), &fullRows); err != nil {
+				var wrapped struct {
+					Peers []map[string]any `json:"peers"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(peersJSON), &wrapped))
+				fullRows = wrapped.Peers
+			}
 			require.Len(t, fullRows, 2)
 			assert.EqualValues(t, 6, fullRows[0]["session-messages-received"])
 			assert.EqualValues(t, 2, fullRows[0][fieldConnectionsDropped])

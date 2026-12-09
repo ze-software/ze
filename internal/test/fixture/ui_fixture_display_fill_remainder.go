@@ -229,8 +229,10 @@ system {
 	})
 
 	// A bare | fill brings the rest back in the order the command declared.
-	// show bgp peer declares one, and it is not the alphabet.
-	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill | text")
+	// show bgp declares one, and it is not the alphabet. `| get peers` re-roots
+	// onto the peer array before `| select` (unlike `| peers`, which expands to
+	// `select peers`), and `| wide` keeps horizontal columns on a narrow pipe.
+	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill | wide | text")
 	if err != nil {
 		return err
 	}
@@ -250,7 +252,7 @@ system {
 	}
 
 	// | fill alpha forces name order over that declaration.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha | wide | text")
 	if err != nil {
 		return err
 	}
@@ -267,7 +269,7 @@ system {
 	}
 
 	// | fill alpha brings the rest back by name, behind the displayed column.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha | wide | text")
 	if err != nil {
 		return err
 	}
@@ -287,7 +289,7 @@ system {
 	filled := append([]string(nil), header...)
 
 	// reverse flips the way in force, and nothing else.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha reverse | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha reverse | wide | text")
 	if err != nil {
 		return err
 	}
@@ -342,19 +344,36 @@ func uiDisplayFillRemainderRunCLI(ctx context.Context, dir string, env []string,
 	return "", fmt.Errorf("%s exit=%d: %s%s", command, exitCode, stdout.String(), stderr.String())
 }
 
-// tableHeaderMarker names the column that marks the header row of a peer table.
-const tableHeaderMarker = "state"
+// tableHeaderMarker names the rendered heading that marks the header row of a
+// `show bgp` peer table.
+const tableHeaderMarker = summaryHeadingState
+
+// bgpStage3HeadingKey maps a rendered `show bgp` table column heading back to
+// its Stage 3 JSON key ("Peer" -> "peer").
+func bgpStage3HeadingKey(heading string) string {
+	if heading == "Peer" {
+		return fieldPeer
+	}
+	if key, ok := bgpPeerColumnHeadings[heading]; ok {
+		return key
+	}
+	return heading
+}
 
 func tableHeader(text string) ([]string, error) {
 	for line := range strings.SplitSeq(text, "\n") {
 		if !strings.Contains(line, tableHeaderMarker) {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) > 0 && (fields[0] == aliasPeers || fields[0] == fieldPeer) {
-			return fields[1:], nil
+		cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
+		if len(cells) > 0 && (cells[0] == aliasPeers || cells[0] == fieldPeer) {
+			cells = cells[1:]
 		}
-		return fields, nil
+		keys := make([]string, 0, len(cells))
+		for _, cell := range cells {
+			keys = append(keys, bgpStage3HeadingKey(cell))
+		}
+		return keys, nil
 	}
 	return nil, fmt.Errorf("no header row carrying %q in: %q", tableHeaderMarker, text)
 }

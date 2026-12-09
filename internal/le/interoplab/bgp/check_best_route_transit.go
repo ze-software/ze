@@ -119,7 +119,7 @@ func checkBestRouteTransit(ctx context.Context, check *interoplab.CheckContext, 
 func bestRouteTransitWaitSessions(ctx context.Context, check *interoplab.CheckContext, source uint8) error {
 	for _, host := range []uint8{source, 14, 15} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp | limit peer " + address + " | extensive")
 		last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "ordinary transit first physical session and initial EOR"},
 			func(probe context.Context) (string, error) {
 				return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))
@@ -133,7 +133,7 @@ func bestRouteTransitWaitSessions(ctx context.Context, check *interoplab.CheckCo
 }
 
 func bestRouteTransitWaitZe(ctx context.Context, check *interoplab.CheckContext, source, backup netip.Addr) error {
-	command := zeCommand("show bgp adj-rib-in")
+	command := zeCommand("show bgp rib | adj-rib-in")
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "both native transit candidates retained before source withdrawal"},
 		func(probe context.Context) (string, error) {
 			return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))
@@ -146,7 +146,7 @@ func bestRouteTransitWaitZe(ctx context.Context, check *interoplab.CheckContext,
 }
 
 func bestRouteTransitWaitDenied(ctx context.Context, check *interoplab.CheckContext, source netip.Addr) error {
-	command := zeCommand("show bgp rib best | prefix " + bestRouteTransitDenied)
+	command := zeCommand("show bgp rib | best | limit prefix " + bestRouteTransitDenied)
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "export-excluded transit route remains elected at its original source"},
 		func(probe context.Context) (string, error) {
 			return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))

@@ -16,7 +16,7 @@ import (
 
 const lifecycleDoctorName = "bgp-rs-lifecycle"
 const lifecycleDoctorCode = "doctor-bgp-rs-lifecycle"
-const lifecycleDoctorFix = "ze show bgp rs status"
+const lifecycleDoctorFix = "ze show bgp rs | status"
 const lifecycleDoctorWhy = "Some route-server input, replay or cleanup was refused; inspect the original peers and output before retrying."
 
 func init() {

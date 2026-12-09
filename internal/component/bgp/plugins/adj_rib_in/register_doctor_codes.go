@@ -20,7 +20,7 @@ const (
 	codeDoctorBGPPeerUpReplayIncomplete = "doctor-bgp-peer-up-replay-incomplete"
 
 	// fixShowAdjRIBIn is the operator command to inspect stored Adj-RIB-In state.
-	fixShowAdjRIBIn = "ze show bgp adj-rib-in"
+	fixShowAdjRIBIn = "ze show bgp rib | adj-rib-in"
 
 	exampleDoctorJSON     = "ze doctor --json"
 	exampleShowErrors     = "ze show errors"
@@ -35,7 +35,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "An announced or withdrawn NLRI for a complex address family (such as labeled unicast, VPN, EVPN, or FlowSpec) " +
 			"could not be converted into a storage key, so that NLRI was not installed or removed in Adj-RIB-In while other NLRIs in " +
 			"the UPDATE continued processing. ze_adjribin_nlri_key_errors_total counts every occurrence; warnings are rate-limited per " +
-			"peer, family, and operation. Remedy: inspect stored received routes with `ze show bgp adj-rib-in` and check peer session " +
+			"peer, family, and operation. Remedy: inspect stored received routes with `ze show bgp rib | adj-rib-in` and check peer session " +
 			"negotiation and wire encodings.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPAdjRIBInNLRIKeyFailed},
 	},

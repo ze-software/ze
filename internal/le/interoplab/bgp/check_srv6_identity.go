@@ -103,7 +103,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 		if err := waitZePeerState(readiness, check.Lab, address, 60*time.Second); err != nil {
 			return err
 		}
-		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp | limit peer " + address + " | extensive")
 		last, _, err := interoplab.Wait(readiness, interoplab.WaitOptions{
 			Timeout: 60 * time.Second, Interval: time.Second, Description: "SRv6 initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {
@@ -196,7 +196,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 	}
 	for _, host := range []uint8{9, 10, 11} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp | limit peer " + address + " | extensive")
 		output, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 		evidence["final-ze-"+address] = output
 		if err != nil {
@@ -281,18 +281,29 @@ func releaseSRv6IdentitySource(ctx context.Context, check *interoplab.CheckConte
 }
 
 func requireSRv6IdentityZeSession(output, address string) error {
+	type peerRow struct {
+		Address     string  `json:"address"`
+		PeerState   string  `json:"peer-state"`
+		EOR         *uint64 `json:"eor-sent"`
+		Established *uint64 `json:"connections-established"`
+		Dropped     *uint64 `json:"connections-dropped"`
+	}
 	var detail struct {
-		Peers map[string]struct {
-			PeerState   string  `json:"peer-state"`
-			EOR         *uint64 `json:"eor-sent"`
-			Established *uint64 `json:"connections-established"`
-			Dropped     *uint64 `json:"connections-dropped"`
-		} `json:"peers"`
+		Peers []peerRow `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &detail); err != nil {
 		return err
 	}
-	peer, found := detail.Peers[address]
+	var (
+		peer  peerRow
+		found bool
+	)
+	for _, entry := range detail.Peers {
+		if entry.Address == address {
+			peer, found = entry, true
+			break
+		}
+	}
 	if !found {
 		return errors.New("the Ze peer is absent")
 	}

@@ -78,8 +78,7 @@ func TestFleetSourceBGPRIBBuiltinCounts(t *testing.T) {
 		{Figure: fleet.FigureRoutesHeld, Unit: fleet.SampleUnitCount, Value: 3},
 	}, snap.Readings)
 
-	statusMap, ok := r.status("").(map[string]any)
-	require.True(t, ok)
+	statusMap := r.statusWithPrefixCounts("", false)
 	require.Equal(t, 3, statusMap["routes-in"])
 }
 

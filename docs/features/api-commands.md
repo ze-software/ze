@@ -6,17 +6,18 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp peer` | List peers (brief; narrow with `\| limit peer <sel>`) |
-| `show bgp peer \| extensive` | Show peer details and statistics (narrow with `\| limit peer <sel>`) |
+| `show bgp` | Speaker summary and peer list (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
+| `show bgp \| extensive` | Show full peer details and statistics (narrow with `\| limit peer <sel>`) |
 | `request peer <addr> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `create bgp peer <addr> asn <asn>` | Add a peer to the running daemon |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp peer \| limit peer <addr> \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
-| `show bgp peer \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
-| `show bgp` | BGP summary table with statistics |
+| `show bgp \| limit peer <addr> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
+| `show bgp \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
+| `show bgp \| status` | Speaker health rollups and non-established peer count |
+| `show bgp \| summary` | Compact BGP summary table with statistics |
 
 Read commands can select peers by IP, name, ASN (`as65001`), glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`), or `*` for all peers. Teardown, pause, resume and deletion take one peer. They refuse `*`, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in `ze show` and `ze cli` when the daemon is running.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- peer management RPC handlers -->

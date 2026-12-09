@@ -41,6 +41,7 @@ type PeerState struct {
 	// DestinationSession is the original UP output receipt, independent of physical identity.
 	DestinationSession uint64
 	Address            string // Peer IP address
+	Name               string // Configured peer name
 	ASN                uint32 // Peer AS number
 	Up                 bool   // Session is established
 	RSClient           bool   // Session is a route-server client (RFC 7947).

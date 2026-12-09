@@ -69,7 +69,7 @@ func TestQuiesceFailureProjectsLargeDestinationSet(t *testing.T) {
 	cancel()
 	require.Error(t, err)
 	require.ErrorContains(t, err, "destination "+held[0].String()+" Session 1")
-	require.ErrorContains(t, err, "fix: ze show bgp rib status")
+	require.ErrorContains(t, err, "fix: ze show bgp rib | status")
 	require.NotContains(t, err.Error(), "event settlement failure exceeds")
 	shown := 0
 	for i, peer := range held {
@@ -87,7 +87,11 @@ func TestQuiesceFailureProjectsLargeDestinationSet(t *testing.T) {
 	// Exercise the existing status command named by the failure while every
 	// writer remains held. Ordinary convergence remains neutral in doctor.
 	connection := manager.GetProcess("bgp-rib").Conn()
-	status, statusErr := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{Serial: "held-selected-status", Command: "show bgp rib status"})
+	status, statusErr := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
+		Serial:  "held-selected-status",
+		Command: cmdShowRIB,
+		Pipe:    []rpc.PipeOperation{{Name: pipeOpStatus}},
+	})
 	require.NoError(t, statusErr)
 	require.Equal(t, statusDone, status.Status)
 	var document struct {
@@ -117,7 +121,11 @@ func TestQuiesceFailureProjectsLargeDestinationSet(t *testing.T) {
 
 	releaseOnce.Do(func() { close(release) })
 	require.NoError(t, manager.DrainEventDelivery(ctx))
-	status, statusErr = connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{Serial: "settled-selected-status", Command: "show bgp rib status"})
+	status, statusErr = connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
+		Serial:  "settled-selected-status",
+		Command: cmdShowRIB,
+		Pipe:    []rpc.PipeOperation{{Name: pipeOpStatus}},
+	})
 	require.NoError(t, statusErr)
 	require.Equal(t, statusDone, status.Status)
 	require.NoError(t, json.Unmarshal(status.Data, &document))

@@ -84,13 +84,44 @@ type rpkiSelectedWire struct {
 	nlri       string
 }
 
+func rpkiSelectedFindRoute(data map[string]any, prefix string) map[string]any {
+	rows, ok := data["routes"].([]any)
+	if !ok {
+		return nil
+	}
+	wantKey := "ipv4/unicast:" + prefix
+	for _, item := range rows {
+		row, isMap := item.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if row[columnAddress] == addrLoopback && row["key"] == wantKey {
+			return row
+		}
+	}
+	return nil
+}
+
+func rpkiSelectedRouteMatches(route map[string]any, state int, ineligible bool) bool {
+	if route == nil {
+		return false
+	}
+	if plugin14Number(route["validation-state"]) != state {
+		return false
+	}
+	if route["ineligible"] != ineligible {
+		return false
+	}
+	return true
+}
+
 // rpkiSelectedRetained requires both exact verdicts and nonempty immutable
 // wire fields. A missing route or a malformed command answer cannot pass.
 func rpkiSelectedRetained(ctx context.Context, plugin *sdk.Plugin, phase string, subjectState int, subjectIneligible bool, controlState int) ([2]rpkiSelectedWire, error) {
 	var snapshots [2]rpkiSelectedWire
 	var last string
 	if Poll(ctx, 80, 100*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp adj-rib-in")
+		raw, err := requireDone02(ctx, plugin, "show bgp rib | adj-rib-in")
 		if err != nil {
 			last = err.Error()
 			return false
@@ -101,14 +132,17 @@ func rpkiSelectedRetained(ctx context.Context, plugin *sdk.Plugin, phase string,
 			return false
 		}
 		last = text02(raw)
-		if !plugin14RouteValidation(data, rpkiSelectedSubject, subjectState, subjectIneligible) {
+		subjectRoute := rpkiSelectedFindRoute(data, rpkiSelectedSubject)
+		if !rpkiSelectedRouteMatches(subjectRoute, subjectState, subjectIneligible) {
 			return false
 		}
-		if !plugin14RouteValidation(data, rpkiSelectedControl, controlState, false) {
+		controlRoute := rpkiSelectedFindRoute(data, rpkiSelectedControl)
+		if !rpkiSelectedRouteMatches(controlRoute, controlState, false) {
 			return false
 		}
+		routes := [2]map[string]any{subjectRoute, controlRoute}
 		for i, prefix := range []string{rpkiSelectedSubject, rpkiSelectedControl} {
-			snapshots[i], err = rpkiSelectedRouteWire(plugin14FindRoute(data, prefix))
+			snapshots[i], err = rpkiSelectedRouteWire(routes[i])
 			if err != nil {
 				last = err.Error()
 				return false
@@ -169,7 +203,7 @@ func rpkiSelectedWait(ctx context.Context, plugin *sdk.Plugin, subjectSelected b
 }
 
 func rpkiSelectedBest(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool) error {
-	raw, err := requireDone02(ctx, plugin, "show bgp rib best")
+	raw, err := requireDone02(ctx, plugin, "show bgp rib | best")
 	if err != nil {
 		return err
 	}
@@ -183,7 +217,7 @@ func rpkiSelectedBest(ctx context.Context, plugin *sdk.Plugin, subjectSelected b
 		return err
 	}
 	if answer.Paths == nil {
-		return fmt.Errorf("show bgp rib best has no path list: %s", text02(raw))
+		return fmt.Errorf("show bgp rib | best has no path list: %s", text02(raw))
 	}
 	subject, control := false, false
 	for _, path := range answer.Paths {

@@ -79,7 +79,7 @@ func captureRawStartRefusal(protocol string, started []string) *plugin.Response 
 	if protocol == capBGP {
 		return &plugin.Response{Status: plugin.StatusError, Error: "capture-raw start bgp: no running " +
 			"BGP reactor offers raw capture, so nothing would be captured; check BGP is configured " +
-			"and its peers are up with `ze show bgp peer`"}
+			"and its peers are up with `ze show bgp`"}
 	}
 	return &plugin.Response{Status: plugin.StatusError, Error: "capture-raw start bfd: the BFD plugin " +
 		"is not loaded, so nothing would be captured; configure a `bfd` block, then check its " +

@@ -83,11 +83,11 @@ func TestDispatchDocumentAcceptsObjectAndEncodedObject(t *testing.T) {
 	}
 }
 
-const rpkiRetainedObservation = `{"status":"ok","detail":{"rpki":{"sessions":1,"vrp-count-ipv4":171},"adj-rib-in":{"adj-rib-in":{"172.30.0.3":[
-	{"family":"ipv4/unicast","key":"ipv4/unicast:9.43.0.0/24","validation-state":1,"ineligible":false},
-	{"family":"ipv4/unicast","key":"ipv4/unicast:10.43.0.0/24","validation-state":3,"ineligible":true},
-	{"family":"ipv4/unicast","key":"ipv4/unicast:11.43.0.0/24","validation-state":2,"ineligible":false}
-]}}}}`
+const rpkiRetainedObservation = `{"status":"ok","detail":{"rpki":{"sessions":1,"vrp-count-ipv4":171},"adj-rib-in":{"routes":[
+	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:9.43.0.0/24","validation-state":1,"ineligible":false},
+	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:10.43.0.0/24","validation-state":3,"ineligible":true},
+	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:11.43.0.0/24","validation-state":2,"ineligible":false}
+]}}}`
 
 // An observer verdict cannot hide a missing or eligible Invalid path.
 func TestRPKIResultRequiresRetainedIneligibleInvalid(t *testing.T) {
@@ -98,8 +98,8 @@ func TestRPKIResultRequiresRetainedIneligibleInvalid(t *testing.T) {
 		name   string
 		mutate func(*testing.T, map[string]any, []any)
 	}{
-		{"invalid removed", func(_ *testing.T, peers map[string]any, routes []any) {
-			peers["172.30.0.3"] = []any{routes[0], routes[2]}
+		{"invalid removed", func(_ *testing.T, adjRIBIn map[string]any, routes []any) {
+			adjRIBIn["routes"] = []any{routes[0], routes[2]}
 		}},
 		{"invalid eligible", func(t *testing.T, _ map[string]any, routes []any) {
 			jsonObject(t, routes[1])["ineligible"] = false
@@ -116,9 +116,9 @@ func TestRPKIResultRequiresRetainedIneligibleInvalid(t *testing.T) {
 		{"eligibility missing", func(t *testing.T, _ map[string]any, routes []any) {
 			delete(jsonObject(t, routes[0]), "ineligible")
 		}},
-		{"eligible invalid sibling", func(_ *testing.T, peers map[string]any, routes []any) {
-			peers["172.30.0.3"] = append(routes, map[string]any{
-				"key": "ipv4/unicast:10.43.0.0/24:1", "validation-state": float64(3), "ineligible": false,
+		{"eligible invalid sibling", func(_ *testing.T, adjRIBIn map[string]any, routes []any) {
+			adjRIBIn["routes"] = append(routes, map[string]any{
+				"address": "172.30.0.3", "key": "ipv4/unicast:10.43.0.0/24:1", "validation-state": float64(3), "ineligible": false,
 			})
 		}},
 	} {
@@ -128,12 +128,12 @@ func TestRPKIResultRequiresRetainedIneligibleInvalid(t *testing.T) {
 				t.Fatal(err)
 			}
 			detail := jsonObject(t, result["detail"])
-			peers := jsonObject(t, jsonObject(t, detail["adj-rib-in"])["adj-rib-in"])
-			routes, ok := peers["172.30.0.3"].([]any)
+			adjRIBIn := jsonObject(t, detail["adj-rib-in"])
+			routes, ok := adjRIBIn["routes"].([]any)
 			if !ok {
-				t.Fatalf("peer 172.30.0.3 routes = %T, want []any", peers["172.30.0.3"])
+				t.Fatalf("adj-rib-in routes = %T, want []any", adjRIBIn["routes"])
 			}
-			test.mutate(t, peers, routes)
+			test.mutate(t, adjRIBIn, routes)
 			output, err := json.Marshal(result)
 			if err != nil {
 				t.Fatal(err)

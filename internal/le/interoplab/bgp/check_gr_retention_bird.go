@@ -28,8 +28,8 @@ import (
 // SIGKILL (no BGP NOTIFICATION).
 //
 // Assertions 5 to 7 verify that Ze leaves Established with zero NOTIFICATIONs
-// (both in `show bgp peer | limit peer <bird> | extensive` and Ze logs, R-7), retains all 3
-// routes marked stale in `show bgp rib status` (`routes-in=3`,
+// (both in `show bgp | limit peer <bird> | extensive` and Ze logs, R-7), retains all 3
+// routes marked stale in `show bgp rib | status` (`routes-in=3`,
 // `stale-routes=3`, `gr-state` entry with `restart-time=120`), and marks every
 // route `stale=true` at `stale-level=1` in `show bgp rib | received`.
 //
@@ -175,7 +175,7 @@ func checkGRRetentionBIRD(ctx context.Context, check *interoplab.CheckContext) e
 
 func waitGRRetentionPeerDetail(ctx context.Context, lab interoplab.CheckerLab, bird string, timeout time.Duration, description string, ready func(grRetentionPeerDetail) error) (grRetentionPeerDetail, error) {
 	var cmdBuf textbuf.Buffer
-	command := zeCommand(cmdBuf.Str("show bgp peer | limit peer ").Str(bird).Str(" | extensive").String())
+	command := zeCommand(cmdBuf.Str("show bgp | limit peer ").Str(bird).Str(" | extensive").String())
 	env := queryEnvironment("ze", command)
 	var matched grRetentionPeerDetail
 	var lastErr error

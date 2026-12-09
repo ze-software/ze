@@ -38,7 +38,7 @@ func TestLocalPrefStripChecksDestinationWire(t *testing.T) {
 		{"wrong connection", strings.ReplaceAll(clean, "172.30.0.5:179", "172.30.0.3:179"), true},
 		{"missing completion", clean[:strings.LastIndex(strings.TrimSpace(clean), "\n")+1], true},
 		{"suppressed third", strings.ReplaceAll(clean, "180a3602", "180a3603"), true},
-		{"replaced source", strings.ReplaceAll(clean, "ac1e0009", "ac1e0002"), true},
+		{"replaced source", strings.ReplaceAll(clean, "400304ac1e0002", "400304ac1e0009"), true},
 		{"missing fence", strings.ReplaceAll(clean, "180a36ff", "180a36fe"), true},
 		// RFC 4271 Section 4.3 lets Ze pack NLRI sharing path attributes into one
 		// UPDATE. Those routes arrive together, so the fence is accepted in the
@@ -115,7 +115,7 @@ func localPrefTestCaptureTail(t *testing.T, preference int, tail ...[]byte) stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 10, 2, 2, 0, 0, 0xfd, 0xe9, 0, 0, 0xfd, 0xec, 0x40, 3, 4, 172, 30, 0, 9}
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 10, 2, 2, 0, 0, 0xfd, 0xe9, 0, 0, 0xfd, 0xec, 0x40, 3, 4, 172, 30, 0, 2}
 	if preference >= 0 {
 		attrs = append(attrs, 0x40, 5, 4, 0, 0, 0, byte(preference))
 	}
@@ -132,7 +132,10 @@ func localPrefTestCaptureTail(t *testing.T, preference int, tail ...[]byte) stri
 // localPrefTestObservedCapture replays the frames Ze sent toward GoBGP in a lab
 // run (2026-11-09) that batched the third subject 10.54.2.0/24 and the fence
 // 10.54.255.0/24 into one UPDATE, which the old observer refused as a fence
-// preceding the subjects.
+// preceding the subjects. That run relayed the injector's NEXT_HOP 172.30.0.9;
+// the UPDATEs here carry Ze's own 172.30.0.2 (AC1E0002) instead, the next hop
+// bgp-rib's next-hop auto writes toward an eBGP peer since 7ab06d68db, and are
+// otherwise the observed bytes.
 func localPrefTestObservedCapture(t *testing.T) string {
 	t.Helper()
 	var frames [][]byte
@@ -140,8 +143,8 @@ func localPrefTestObservedCapture(t *testing.T) string {
 		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002B0104FDE9005AAC1E00020E020C01040001000141040000FDE9",
 		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304",
 		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000",
-		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000184001010040020A02020000FDE90000FDEC400304AC1E0009180A3600180A3601",
-		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000184001010040020A02020000FDE90000FDEC400304AC1E0009180A3602180A36FF",
+		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000184001010040020A02020000FDE90000FDEC400304AC1E0002180A3600180A3601",
+		"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000184001010040020A02020000FDE90000FDEC400304AC1E0002180A3602180A36FF",
 	} {
 		frame, err := hex.DecodeString(text)
 		if err != nil {
@@ -201,18 +204,22 @@ func (lab *localPrefWireLab) Exec(_ context.Context, peer string, command []stri
 
 func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []string, _ []interoplab.EnvironmentVariable) (string, error) {
 	if peer == "ze" {
-		if !slices.Equal(command, zeCommand("show bgp peer")) {
+		if !slices.Equal(command, zeCommand("show bgp")) {
 			return "", fmt.Errorf("unexpected ze query %q", command)
 		}
 		states := map[string]string{"172.30.0.3": peerStateEstablished, "172.30.0.10": peerStateEstablished}
 		if lab.notEstablished != "" {
 			states[lab.notEstablished] = "connecting"
 		}
-		document := map[string]map[string]map[string]string{"peers": {}}
+		rows := make([]map[string]string, 0, len(states))
 		for address, state := range states {
-			document["peers"][address] = map[string]string{fieldState: peerStateEstablished, fieldPeerState: state}
+			rows = append(rows, map[string]string{
+				"address":      address,
+				fieldState:     peerStateEstablished,
+				fieldPeerState: state,
+			})
 		}
-		body, err := json.Marshal(document)
+		body, err := json.Marshal(map[string]any{"peers": rows})
 		return string(body), err
 	}
 	if peer == peerSpeaker {
@@ -237,9 +244,9 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 			return "BGP state = Established", nil
 		}
 		return gobgpTable(
-			gobgpRouteLine("10.54.0.0/24", "172.30.0.9", "65001 65004", "[{Origin: i}]"),
-			gobgpRouteLine("10.54.1.0/24", "172.30.0.9", "65001 65004", "[{Origin: i}]"),
-			gobgpRouteLine("10.54.2.0/24", "172.30.0.9", "65001 65004", "[{Origin: i}]"),
+			gobgpRouteLine("10.54.0.0/24", "172.30.0.2", "65001 65004", "[{Origin: i}]"),
+			gobgpRouteLine("10.54.1.0/24", "172.30.0.2", "65001 65004", "[{Origin: i}]"),
+			gobgpRouteLine("10.54.2.0/24", "172.30.0.2", "65001 65004", "[{Origin: i}]"),
 		), nil
 	}
 	return "", fmt.Errorf("unexpected peer %s query %q", peer, command)
@@ -294,11 +301,12 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 	}
 }
 
-// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state and
-// maps the retired `show bgp peer list` argv onto `show bgp peer` in the two Ze
-// peer-list answers from the pre-migration run. That run did not report the FSM
-// state, so the projection supplies none. The checked-in lab recording, all
-// other answers, and the recorded verdict are unchanged.
+// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state,
+// converts the peers map into a peers[] row array with address, and maps the
+// retired `show bgp peer list` argv onto `show bgp` in the two Ze peer-list
+// answers from the pre-migration run. That run did not report the FSM state,
+// so the projection supplies none. The checked-in lab recording, all other
+// answers, and the recorded verdict are unchanged.
 func projectLocalPrefPeerList(t *testing.T, recording string) string {
 	t.Helper()
 	contents, err := os.ReadFile(recording)
@@ -358,18 +366,25 @@ func projectLocalPrefPeerListAnswer(t *testing.T, line []byte) []byte {
 	if err := json.Unmarshal([]byte(stdout), &answer); err != nil {
 		t.Fatal(err)
 	}
+	rows := make([]map[string]json.RawMessage, 0, len(answer.Peers))
 	for address, row := range answer.Peers {
 		if len(row[fieldState]) == 0 || len(row[fieldPeerState]) != 0 {
 			t.Fatalf("peer %s does not carry only the pre-migration lifecycle key", address)
 		}
+		encodedAddr, err := json.Marshal(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row["address"] = encodedAddr
 		row[fieldPeerState] = row[fieldState]
 		delete(row, fieldState)
+		rows = append(rows, row)
 	}
-	encoded, err := json.Marshal(answer)
+	encoded, err := json.Marshal(map[string]any{"peers": rows})
 	if err != nil {
 		t.Fatal(err)
 	}
-	record["argv"], err = json.Marshal(zeCommand("show bgp peer"))
+	record["argv"], err = json.Marshal(zeCommand("show bgp"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,13 @@ func showBGPChildrenDoNotInherit(ctx context.Context) error {
 		return err
 	}
 
-	config := `bgp {
+	config := `bus {
+    endpoint bgp-rib {
+        internal bgp-rib
+    }
+}
+
+bgp {
     router-id 192.0.2.254
     session {
         asn {
@@ -166,25 +172,43 @@ system {
 		return fmt.Errorf("the parent alias answered no aggregates: %q", result.stdout)
 	}
 
-	// Each child is driven with every parent-only pipe name, because they are
-	// registered together and a repair that reaches one can miss the other.
-	// `show bgp peer` declares its own pipe filters (limit, extensive,
-	// capabilities, session-facts, statistics) and refuses parent aliases
-	// (peers, summary) with "unknown pipe filter"; `show bgp peer history`
-	// declares only `limit` and refuses parent aliases and peer view pipes too.
+	// Wait for bgp-rib to finish registering on the bus so `show bgp rib` is
+	// live before the child non-inheritance loop probes it.
+	ribReady, err := uiShowBgpChildrenDoNotInheritPoll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
+		probe, runErr := uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show bgp rib | text")
+		if runErr != nil {
+			return false, runErr
+		}
+		return probe.code == 0 && strings.TrimSpace(probe.stdout) != "", nil
+	})
+	if err != nil {
+		return err
+	}
+	if !ribReady {
+		return errors.New("bgp-rib did not become ready")
+	}
+
+	// Each child is driven with every parent-only pipe name of `show bgp`,
+	// because they are registered together and a repair that reaches one can
+	// miss the other. `show bgp` owns the `peers` alias and the `extensive`,
+	// `capabilities`, `statistics`, `history`, and `session-facts` views; none
+	// of them may leak across the child boundary to `show bgp update-delay` or
+	// `show bgp rib`. (`summary` is a standard catalog operator, so it is not
+	// parent-only.)
+	parentOnlyPipes := []string{aliasPeers, "extensive", "capabilities", "statistics", "history", "session-facts"}
 	children := []struct {
 		command        string
 		refusedPipes   []string
 		expectedPhrase string
 	}{
 		{
-			command:        cmdShowBGPPeerList,
-			refusedPipes:   []string{aliasPeers, aliasSummary},
-			expectedPhrase: "unknown pipe filter",
+			command:        "show bgp update-delay",
+			refusedPipes:   parentOnlyPipes,
+			expectedPhrase: "unknown pipe operator",
 		},
 		{
-			command:        "show bgp peer history | limit peer 192.0.2.1",
-			refusedPipes:   []string{aliasPeers, aliasSummary, "capabilities", "statistics"},
+			command:        "show bgp rib",
+			refusedPipes:   parentOnlyPipes,
 			expectedPhrase: "unknown pipe filter",
 		},
 	}

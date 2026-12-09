@@ -49,7 +49,7 @@ system {
 				default-action deny
 				entry 10 {
 					action allow
-					match "show bgp peer"
+					match "show bgp rib"
 				}
 				entry 20 {
 					action allow

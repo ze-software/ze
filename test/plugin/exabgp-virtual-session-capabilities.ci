@@ -6,12 +6,12 @@
 # when removed from ExaBGP config); does starting the migrated config unedited succeed with
 # both endpoints declaring route-refresh (code 2) at Stage 3 without conflict, deduplicating
 # code 2 on the OPEN sent to `edge1`, and reporting `"route-refresh": true` in
-# `show bgp peer edge1 detail | json`; and in the negative case, do two endpoints declaring
+# `show bgp | limit peer edge1 | extensive | json`; and in the negative case, do two endpoints declaring
 # conflicting ADD-PATH modes (`--add-path send` vs `--add-path receive`) toward `edge1`
 # fail startup naming both endpoints, capability code 69, both values, and the fix?
 # A unit test cannot decide this because the path spans `ze exabgp migrate`, unedited daemon
 # startup with two real `ze exabgp plugin` subprocesses, Stage 3 `CapabilityInjector`
-# deduplication vs conflict refusal, real BGP OPEN negotiation, and `show bgp peer`.
+# deduplication vs conflict refusal, real BGP OPEN negotiation, and `show bgp`.
 #
 # VALIDATES: spec-explicit-plugin-and-attach-config S40 / AC-43.
 # PREVENTS: duplicate identical capability declarations from sibling ExaBGP scripts failing
@@ -211,7 +211,7 @@ expect=stdout:contains=OK: marker file edge1-unedited.up appeared
 cmd=stop:seq=5:name=daemon1:signal=term
 cmd=stop:seq=6:name=peer1
 
-# Step 3: inspect `show bgp peer edge1 detail | json` confirming route-refresh negotiated.
+# Step 3: inspect `show bgp | limit peer edge1 | extensive | json` confirming route-refresh negotiated.
 cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
 cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
 expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
@@ -223,7 +223,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file edge1-cli.up:exit=0
 expect=stdout:contains=OK: marker file edge1-cli.up appeared
 
-cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"route-refresh": true':exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp | limit peer edge1 | extensive | json" '"route-refresh": true':exit=0
 expect=stdout:contains=OK:
 
 cmd=stop:seq=13:name=daemon2:signal=term

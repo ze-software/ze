@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,37 +34,28 @@ func init() {
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview", Handler: handleBgpOverview},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview-family", Handler: handleBgpFamilyOverview},
 	)
 }
 
 // selectPeerViewPipe picks the single mutually exclusive view pipe operation
-// (`capabilities`, `statistics`, `summary` on `show bgp`/`show bgp family`, or
-// when allowPeerViews is set, `extensive` or `session-facts`) carried by
-// validated, returning an operator error when two different views are chained.
-func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, baseCommand string) (string, *plugin.Response, error) {
+// (`status`, `summary`, `extensive`, `capabilities`, `statistics`, `history`,
+// or `session-facts`) carried by validated, returning an operator error when
+// two different views are chained.
+func selectPeerViewPipe(validated command.ValidatedArgs, baseCommand string) (string, *plugin.Response, error) {
 	selected := ""
 	for _, op := range validated.PipeOperations() {
 		name := strings.ToLower(op.Name)
-		isView := name == pipeOpCapabilities || name == pipeOpStatistics
-		if allowPeerViews {
-			if name == pipeOpExtensive {
-				isView = true
-			}
-			if name == pipeOpSessionFacts {
-				isView = true
-			}
-		} else if name == pipeOpSummary {
-			isView = true
-		}
-		if !isView {
+		switch name {
+		case pipeOpStatus, pipeOpSummary, pipeOpExtensive,
+			pipeOpCapabilities, pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts:
+		default:
 			continue
 		}
 		if selected != "" {
 			if selected != name {
 				fault := opererr.New(
 					"conflicting peer view pipes: "+selected+" and "+name,
-					"summary, extensive, capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
+					"status, summary, extensive, capabilities, statistics, history, and session-facts each build a different view and cannot be combined in one pipe chain",
 					baseCommand+" | "+selected,
 				)
 				return "", plugin.OperatorErrorResponse(fault), fault
@@ -86,7 +78,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs, allowPeerViews bool, ba
 // this field is also birdwatcher's `last_error`
 // (internal/component/lg/handler_api.go), whose schema holds one string and no
 // room for a second key. A caller that wants the distinction structured reads
-// last-notification.direction on `show bgp peer | limit peer <address> | extensive`.
+// last-notification.direction on `show bgp | limit peer <address>`.
 //
 // RFC 4271 Section 4.5: "Error code / Error subcode". The rendering goes through
 // message.Notification, whose NotifyErrorCode.String() maps unknown codes to
@@ -139,11 +131,12 @@ func stateChangedString(p *plugin.PeerInfo) string {
 	return p.LastStateChange.Format(time.RFC3339)
 }
 
-// cmdRibStatus is the bgp-rib plugin's status command. Kept as a string
-// constant, not an import: cmd/peer reaches the RIB plugin's per-peer route
-// counts by runtime dispatch (ForwardToPlugin), preserving plugin
-// self-containment, exactly as cmd/rib does. See ai/rules/plugins.md.
-const cmdRibStatus = "show bgp rib status"
+// cmdRibShow is the bgp-rib plugin's unified inspection command. Kept as a
+// string constant, not an import: cmd/peer reaches the RIB plugin's per-peer
+// route counts by runtime dispatch (`show bgp rib | status` with optional
+// `| limit family <fam>`), preserving plugin self-containment, exactly as
+// cmd/rib does. See ai/rules/plugins.md.
+const cmdRibShow = "show bgp rib"
 
 // ribRouteCount is a peer's Adj-RIB-In (in) and Adj-RIB-Out (out) size.
 type ribRouteCount struct {
@@ -153,49 +146,124 @@ type ribRouteCount struct {
 	SentPrefixes     *int `json:"sent-prefixes"`
 }
 
-type ribSummary struct {
-	RouteCounts        map[string]ribRouteCount `json:"route-counts"`
-	RouteCountsByOwner map[string]ribRouteCount `json:"route-counts-by-owner"`
-	RIBEntries         *uint64                  `json:"rib-entries"`
-	RIBRecordBytes     *uint64                  `json:"rib-record-bytes"`
-	TableVersion       *uint64                  `json:"table-version"`
+// ribRouteCountRow is one Stage 3 row emitted under `route-counts` (address)
+// or `route-counts-by-owner` (owner) by `show bgp rib | status`.
+type ribRouteCountRow struct {
+	Address          string `json:"address"`
+	Owner            string `json:"owner"`
+	Peer             string `json:"peer"`
+	In               int    `json:"in"`
+	Out              int    `json:"out"`
+	AcceptedPrefixes *int   `json:"accepted-prefixes"`
+	SentPrefixes     *int   `json:"sent-prefixes"`
 }
 
-// fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts.
-// famFilter (the summary's expanded afi/safi filter, or "") scopes the counts to
-// one family so a family-filtered summary reports family-scoped, not all-family,
-// counts. Returns an empty snapshot when the plugin is not loaded
-// (ForwardToPlugin -> ErrUnknownCommand) or on any error, so the summary still
-// renders — the route-count keys are omitted, never faked to 0.
+type ribStatusPayload struct {
+	RouteCounts        []ribRouteCountRow `json:"route-counts"`
+	RouteCountsByOwner []ribRouteCountRow `json:"route-counts-by-owner"`
+	RIBEntries         *uint64            `json:"rib-entries"`
+	RIBRecordBytes     *uint64            `json:"rib-record-bytes"`
+	TableVersion       *uint64            `json:"table-version"`
+}
+
+type ribSummary struct {
+	RouteCounts        map[string]ribRouteCount
+	RouteCountsByOwner map[string]ribRouteCount
+	RIBEntries         *uint64
+	RIBRecordBytes     *uint64
+	TableVersion       *uint64
+}
+
+// fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts via
+// `show bgp rib | status` (or `show bgp rib | limit family <fam> | status` when
+// famFilter is non-empty). Returns an empty snapshot when the plugin is not
+// loaded or on any error, so the overview still renders — the route-count keys
+// are omitted, never faked to 0.
 func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSummary {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return ribSummary{}
 	}
-	args := make([]string, 0, 2)
+	var line textbuf.Buffer
+	line.Str(cmdRibShow)
 	if famFilter != "" {
-		args = append(args, famFilter)
+		line.Str(" | limit family ").Str(famFilter)
 	}
-	args = append(args, "prefix-counts")
-	resp, err := d.ForwardToPlugin(ctx, cmdRibStatus, args, "")
-	if err != nil || resp == nil || resp.Status != plugin.StatusDone {
+	line.Str(" | status")
+
+	subCtx := &pluginserver.CommandContext{
+		Server:               ctx.Server,
+		RequestContext:       ctx.Context(),
+		Sender:               plugin.OperatorSender(),
+		Username:             ctx.Username,
+		RemoteAddr:           ctx.RemoteAddr,
+		Authorizer:           ctx.Authorizer,
+		RendersResidualChain: true,
+	}
+	resp, err := d.Dispatch(subCtx, line.String())
+	if err != nil {
 		return ribSummary{}
 	}
-	raw, ok := resp.Data.(plugin.RawJSON)
-	// refuse-by-default: guards handleBgpSummary -- unavailable RIB snapshot leaves pointer fields nil so summary omits counts rather than faking zero
-	if !ok {
+	if resp == nil {
 		return ribSummary{}
 	}
-	return parseRIBSummary([]byte(raw))
+	if resp.Status != plugin.StatusDone {
+		return ribSummary{}
+	}
+	if raw, ok := resp.Data.(plugin.RawJSON); ok {
+		return parseRIBSummary([]byte(raw))
+	}
+	if resp.Data == nil {
+		return ribSummary{}
+	}
+	encoded, err := json.Marshal(resp.Data)
+	// refuse-by-default: guards buildBgpOverviewResponse -- unavailable RIB snapshot leaves pointer fields nil so overview omits counts rather than faking zero
+	if err != nil {
+		return ribSummary{}
+	}
+	return parseRIBSummary(encoded)
 }
 
 func parseRIBSummary(raw []byte) ribSummary {
-	var payload ribSummary
-	// refuse-by-default: guards handleBgpSummary -- unavailable RIB snapshot leaves pointer fields nil so summary omits counts rather than faking zero
+	var payload ribStatusPayload
+	// refuse-by-default: guards buildBgpOverviewResponse -- unavailable RIB snapshot leaves pointer fields nil so overview omits counts rather than faking zero
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return ribSummary{}
 	}
-	return payload
+	out := ribSummary{
+		RIBEntries:     payload.RIBEntries,
+		RIBRecordBytes: payload.RIBRecordBytes,
+		TableVersion:   payload.TableVersion,
+	}
+	if payload.RouteCounts != nil {
+		out.RouteCounts = make(map[string]ribRouteCount, len(payload.RouteCounts))
+		for _, row := range payload.RouteCounts {
+			if row.Address == "" {
+				continue
+			}
+			out.RouteCounts[row.Address] = ribRouteCount{
+				In:               row.In,
+				Out:              row.Out,
+				AcceptedPrefixes: row.AcceptedPrefixes,
+				SentPrefixes:     row.SentPrefixes,
+			}
+		}
+	}
+	if payload.RouteCountsByOwner != nil {
+		out.RouteCountsByOwner = make(map[string]ribRouteCount, len(payload.RouteCountsByOwner))
+		for _, row := range payload.RouteCountsByOwner {
+			if row.Owner == "" {
+				continue
+			}
+			out.RouteCountsByOwner[row.Owner] = ribRouteCount{
+				In:               row.In,
+				Out:              row.Out,
+				AcceptedPrefixes: row.AcceptedPrefixes,
+				SentPrefixes:     row.SentPrefixes,
+			}
+		}
+	}
+	return out
 }
 
 // mergeRibRouteCounts keeps the birdwatcher compatibility names for path
@@ -228,108 +296,466 @@ const maxFamilyArgLen = 32
 // reaching the rejection message.
 var familyArgRE = regexp.MustCompile(`^[a-z0-9/_-]+$`)
 
-// handleBgpOverview answers the all-family view (or its `| capabilities` /
-// `| statistics` peer views) and diagnoses retired spellings.
+// handleBgpOverview answers the unified `show bgp` tree, all of its declared
+// pipe views (`| status`, `| summary`, `| extensive`, `| capabilities`,
+// `| statistics`, `| history`, `| session-facts`, `| get`, `| depth`,
+// `| recursive`), server-side narrowing (`| limit peer`, `| limit family`),
+// and actionable refusals for retired command paths.
 func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	if len(args) == 0 {
-		return handleBgpOverviewView(ctx, validated, family.Family{})
+	if len(args) > 0 {
+		return refuseRetiredOrUnknownBgpPath(args)
 	}
-	if strings.EqualFold(args[0], "summary") {
-		path := retiredFamilyPath(args[1:])
-		return unknownBgpPath(args[:min(len(args), 2)], "uses a retired summary spelling; use "+path+" | summary")
-	}
-	if path := retiredFamilyPath(args); path != cmdBgp {
-		return unknownBgpPath(args[:min(len(args), 2)], "uses a retired family spelling; use "+path)
-	}
-	return unknownBgpPath(args[:1], "names no subcommand; see ze help command")
-}
 
-// handleBgpOverviewView dispatches `show bgp` and `show bgp family` across the
-// default overview, the compact `| summary` override, and the `| capabilities`
-// / `| statistics` pipe views.
-func handleBgpOverviewView(ctx *pluginserver.CommandContext, validated command.ValidatedArgs, selected family.Family) (*plugin.Response, error) {
-	baseCommand := cmdBgp
-	if selected != (family.Family{}) {
-		afi, safi, ok := strings.Cut(selected.String(), "/")
-		if ok {
-			baseCommand = cmdBgpFamily + " " + afi + " " + safi
-		}
-	}
-	view, errResp, err := selectPeerViewPipe(validated, false, baseCommand)
+	families, errResp, err := parseLimitFamilies(validated)
 	if err != nil {
 		return errResp, err
 	}
-	if view == "" {
-		return handleBgpSummary(ctx, selected)
+	selectors := peerLimitSelectors(validated)
+	view, errResp, err := selectPeerViewPipe(validated, bgpBaseCommandWithLimits(selectors, families))
+	if err != nil {
+		return errResp, err
 	}
-	if view == pipeOpSummary {
-		return buildBgpSummary(ctx, selected, true)
+
+	ops := validated.PipeOperations()
+	getPaths := command.PipeGetPaths(ops)
+	depth, recursive := command.PipeDepth(ops)
+
+	// Top-level lazy branch re-rooting: `| get capabilities`, `| get statistics`,
+	// `| get history`, and `| get session-facts` return identical data to their
+	// short view names (`| capabilities`, `| statistics`, `| history`, `| session-facts`).
+	if view == "" && len(getPaths) > 0 {
+		switch strings.ToLower(getPaths[0]) {
+		case pipeOpCapabilities, pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts:
+			view = strings.ToLower(getPaths[0])
+			getPaths = getPaths[1:]
+		}
 	}
-	if ctx == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+
+	if view == pipeOpSessionFacts {
+		resp, sfErr := handleBgpPeerSessionFacts(ctx, selectors, families)
+		if sfErr != nil {
+			return resp, sfErr
+		}
+		return applyOverviewGetPaths(resp, getPaths)
 	}
-	if ctx.Reactor() == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+
+	authorizedPeers, authResp, authErr := authorizeLiveOverviewPeers(ctx)
+	if authResp != nil {
+		return authResp, authErr
 	}
-	peers := peersForFamily(ctx.Reactor().Peers(), selected)
-	if view == pipeOpCapabilities {
-		return buildPeerCapabilitiesResponse(ctx.Reactor(), peers), nil
+	peers := filterPeersBySelectors(authorizedPeers, selectors)
+	peers = filterPeersByFamilies(peers, families)
+
+	var selectedFamily family.Family
+	if len(families) == 1 {
+		selectedFamily = families[0]
 	}
-	return buildPeerStatisticsResponse(peers), nil
+
+	var resp *plugin.Response
+	switch view {
+	case pipeOpStatus:
+		resp = buildBgpStatusResponse(ctx.Reactor().Stats(), len(authorizedPeers), peers, selectedFamily)
+	case pipeOpSummary:
+		resp = buildBgpOverviewResponse(ctx, len(authorizedPeers), peers, selectedFamily, bgpOverviewOptions{
+			compact: true,
+		})
+	case pipeOpCapabilities:
+		resp = buildPeerCapabilitiesResponse(ctx.Reactor(), peers)
+	case pipeOpStatistics:
+		resp = buildPeerStatisticsResponse(peers)
+	case pipeOpHistory:
+		resp, err = buildPeerHistoryResponse(ctx.Reactor(), peers)
+		if err != nil {
+			return resp, err
+		}
+	default:
+		opts := bgpOverviewOptions{
+			includeHistory:      wantsLazyBranch(depth, recursive, getPaths, fieldHistory),
+			includeSessionFacts: wantsLazyBranch(depth, recursive, getPaths, fieldSessionFacts),
+		}
+		resp = buildBgpOverviewResponse(ctx, len(authorizedPeers), peers, selectedFamily, opts)
+	}
+
+	return applyOverviewGetPaths(resp, getPaths)
 }
 
-// peersForFamily returns allPeers unchanged when selected is zero, or only the
-// peers that configured or negotiated selected.
-func peersForFamily(allPeers []plugin.PeerInfo, selected family.Family) []plugin.PeerInfo {
-	if selected == (family.Family{}) {
+func bgpBaseCommandWithLimits(selectors []string, families []family.Family) string {
+	var tb textbuf.Buffer
+	tb.Str(cmdBgp)
+	for _, sel := range selectors {
+		tb.Str(" | limit peer ").Str(sel)
+	}
+	for _, fam := range families {
+		tb.Str(" | limit family ").Str(fam.String())
+	}
+	return tb.String()
+}
+
+func parseLimitFamilies(validated command.ValidatedArgs) ([]family.Family, *plugin.Response, error) {
+	rawValues := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
+	if len(rawValues) == 0 {
+		return nil, nil, nil
+	}
+	families := make([]family.Family, 0, len(rawValues))
+	for _, raw := range rawValues {
+		if err := validateFamilyArg(raw); err != nil {
+			fault := opererr.Wrap(err,
+				"invalid BGP family in | limit family",
+				"Address family must use registered afi/safi notation such as ipv4/unicast.",
+				"show bgp | limit family ipv4/unicast",
+			)
+			return nil, plugin.OperatorErrorResponse(fault), fault
+		}
+		fam, ok := family.LookupFamily(strings.ToLower(raw))
+		if !ok {
+			known := family.RegisteredFamilyNames()
+			slices.Sort(known)
+			fault := opererr.New(
+				"unknown BGP family "+raw,
+				"Registered address families are "+textbuf.Join(known, ", ")+".",
+				"show bgp | limit family ipv4/unicast",
+			)
+			return nil, plugin.OperatorErrorResponse(fault), fault
+		}
+		if !slices.Contains(families, fam) {
+			families = append(families, fam)
+		}
+	}
+	return families, nil, nil
+}
+
+// filterPeersByFamilies returns allPeers unchanged when families is empty, or
+// only the peers that configured or negotiated every family in families.
+func filterPeersByFamilies(allPeers []plugin.PeerInfo, families []family.Family) []plugin.PeerInfo {
+	if len(families) == 0 {
 		return allPeers
 	}
 	matched := make([]plugin.PeerInfo, 0, len(allPeers))
 	for i := range allPeers {
 		p := &allPeers[i]
-		if slices.Contains(p.NegotiatedFamilies, selected) || slices.Contains(p.ConfiguredFamilies, selected) {
+		ok := true
+		for _, fam := range families {
+			if !slices.Contains(p.NegotiatedFamilies, fam) && !slices.Contains(p.ConfiguredFamilies, fam) {
+				ok = false
+				break
+			}
+		}
+		if ok {
 			matched = append(matched, allPeers[i])
 		}
 	}
 	return matched
 }
 
-func retiredFamilyPath(args []string) string {
-	if len(args) == 0 {
-		return cmdBgp
+// wantsLazyBranch reports whether the caller asked to expand branch via
+// `| recursive`, `| depth >= 2`, or a `| get` dot-path referencing branch.
+func wantsLazyBranch(depth int, recursive bool, getPaths []string, branch string) bool {
+	if recursive {
+		return true
 	}
-	if !isFamilyArg(args[0]) {
-		return cmdBgp
+	if depth >= 2 {
+		return true
 	}
-	selected := expandFamilyShorthand(strings.ToLower(args[0]))
-	if len(args) > 1 && validateFamilyArg(args[1]) == nil {
-		pair := strings.ToLower(args[0] + "/" + args[1])
-		if _, ok := family.LookupFamily(pair); ok {
-			selected = pair
+	for _, p := range getPaths {
+		for seg := range strings.SplitSeq(p, ".") {
+			if strings.EqualFold(seg, branch) {
+				return true
+			}
 		}
 	}
-	afi, safi, _ := strings.Cut(selected, "/")
-	return cmdBgpFamily + " " + afi + " " + safi
+	return false
 }
 
-// unknownBgpPath answers the refusal for tokens below `show bgp` that name no
-// command, quoting the path the operator typed and why it resolves to nothing.
-//
-// Every token lands in the response envelope, so each is bounded here.
-// validateFamilyArg bounds its own for the same reason: it is operator input of
-// any length. %q escapes whatever charset survives the clamp.
-func unknownBgpPath(tokens []string, why string) (*plugin.Response, error) {
+// refuseRetiredOrUnknownBgpPath refuses retired `show bgp` subcommands with
+// actionable `opererr` errors naming their exact Stage 3 replacement, and
+// refuses any other unknown token with a bounded path quoting operator input.
+func refuseRetiredOrUnknownBgpPath(args []string) (*plugin.Response, error) {
+	first := strings.ToLower(args[0])
+	switch first {
+	case "peer":
+		return refuseRetiredPeerPath(args)
+	case "health":
+		return retiredBgpPathError(args[:1],
+			"BGP speaker health moved onto show bgp as the | status pipe view",
+			"show bgp | status",
+		)
+	case fieldFamily:
+		fix := retiredFamilyFix(args[1:])
+		return retiredBgpPathError(args[:min(len(args), 3)],
+			"BGP address-family scoping moved onto show bgp with | limit family <afi/safi>",
+			fix,
+		)
+	case pipeOpSummary:
+		fix := "show bgp | summary"
+		if fam := retiredFamilyToken(args[1:]); fam != "" {
+			fix = "show bgp | limit family " + fam + " | summary"
+		}
+		return retiredBgpPathError(args[:min(len(args), 2)],
+			"BGP summary moved onto show bgp as the | summary pipe view",
+			fix,
+		)
+	case "adj-rib-in":
+		return refuseRetiredAdjRIBInPath(args)
+	case "rpki":
+		if r, ok := matchRetiredRPKIPath(args); ok {
+			return retiredBgpPathError(r.tokens, r.why, r.fix)
+		}
+	case "rs":
+		if r, ok := matchRetiredRSPath(args); ok {
+			return retiredBgpPathError(r.tokens, r.why, r.fix)
+		}
+	case "irr":
+		if r, ok := matchRetiredIRRPath(args); ok {
+			return retiredBgpPathError(r.tokens, r.why, r.fix)
+		}
+	}
+	if fam := retiredBareFamilyToken(args); fam != "" {
+		return retiredBgpPathError(args[:min(len(args), 2)],
+			"BGP address-family scoping moved onto show bgp with | limit family <afi/safi>",
+			"show bgp | limit family "+fam,
+		)
+	}
+	return unknownBgpPath(args[:min(len(args), 2)])
+}
+
+func refuseRetiredAdjRIBInPath(args []string) (*plugin.Response, error) {
+	if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
+		return retiredBgpPathError(args[:2],
+			"Adj-RIB-In status moved onto show bgp rib as | adj-rib-in | status",
+			"show bgp rib | adj-rib-in | status",
+		)
+	}
+	if len(args) >= 2 && strings.EqualFold(args[1], "pre-policy") {
+		return retiredBgpPathError(args[:2],
+			"Pre-policy Adj-RIB-In routes moved onto show bgp rib as | pre-policy",
+			"show bgp rib | pre-policy",
+		)
+	}
+	return retiredBgpPathError(args[:1],
+		"Adj-RIB-In inspection moved onto show bgp rib as the | adj-rib-in pipe view",
+		"show bgp rib | adj-rib-in",
+	)
+}
+
+type retiredPathRefusal struct {
+	tokens []string
+	why    string
+	fix    string
+}
+
+func matchRetiredRPKIPath(args []string) (retiredPathRefusal, bool) {
+	if len(args) < 2 {
+		return retiredPathRefusal{}, false
+	}
+	switch strings.ToLower(args[1]) {
+	case pipeOpStatus:
+		return retiredPathRefusal{
+			tokens: args[:2],
+			why:    "RPKI status moved onto show bgp rpki as the | status pipe view",
+			fix:    "show bgp rpki | status",
+		}, true
+	case pipeOpSummary:
+		return retiredPathRefusal{
+			tokens: args[:2],
+			why:    "RPKI summary moved onto show bgp rpki as the | summary pipe view",
+			fix:    "show bgp rpki | summary",
+		}, true
+	case "cache":
+		return retiredPathRefusal{
+			tokens: args[:2],
+			why:    "RPKI cache servers moved onto show bgp rpki as the | cache pipe view",
+			fix:    "show bgp rpki | cache",
+		}, true
+	case "roa":
+		fix := "show bgp rpki | roas"
+		if len(args) >= 3 {
+			if tok := boundedBgpToken(args[2]); tok != "" {
+				fix = "show bgp rpki | roas | limit prefix " + tok
+			}
+		}
+		return retiredPathRefusal{
+			tokens: args[:min(len(args), 3)],
+			why:    "RPKI ROA inspection moved onto show bgp rpki | roas; narrow with | limit prefix <pfx> or | limit asn <asn>",
+			fix:    fix,
+		}, true
+	case "aspa":
+		fix := "show bgp rpki | aspas"
+		if len(args) >= 3 {
+			if tok := boundedBgpToken(args[2]); tok != "" {
+				fix = "show bgp rpki | aspas | limit asn " + tok
+			}
+		}
+		return retiredPathRefusal{
+			tokens: args[:min(len(args), 3)],
+			why:    "RPKI ASPA inspection moved onto show bgp rpki | aspas; narrow with | limit asn <asn>",
+			fix:    fix,
+		}, true
+	default:
+		return retiredPathRefusal{}, false
+	}
+}
+
+func matchRetiredRSPath(args []string) (retiredPathRefusal, bool) {
+	if len(args) < 2 {
+		return retiredPathRefusal{}, false
+	}
+	switch strings.ToLower(args[1]) {
+	case fieldPeers:
+		return retiredPathRefusal{
+			tokens: args[:2],
+			why:    "Route server peer inspection moved onto bare show bgp rs",
+			fix:    "show bgp rs",
+		}, true
+	case pipeOpStatus:
+		return retiredPathRefusal{
+			tokens: args[:2],
+			why:    "Route server status moved onto show bgp rs as the | status pipe view",
+			fix:    "show bgp rs | status",
+		}, true
+	default:
+		return retiredPathRefusal{}, false
+	}
+}
+
+func matchRetiredIRRPath(args []string) (retiredPathRefusal, bool) {
+	if len(args) < 2 {
+		return retiredPathRefusal{}, false
+	}
+	if !strings.EqualFold(args[1], "prefix") {
+		return retiredPathRefusal{}, false
+	}
+	fix := "show bgp irr | get prefixes | limit peer <peer>"
+	if len(args) >= 3 {
+		if tok := boundedBgpToken(args[2]); tok != "" {
+			fix = "show bgp irr | get prefixes | limit peer " + tok
+		}
+	}
+	return retiredPathRefusal{
+		tokens: args[:min(len(args), 3)],
+		why:    "IRR per-peer prefix lists moved onto show bgp irr with | get prefixes | limit peer <peer>",
+		fix:    fix,
+	}, true
+}
+
+func boundedBgpToken(token string) string {
+	token = strings.TrimSpace(token)
+	if len(token) > maxFamilyArgLen {
+		token = token[:maxFamilyArgLen]
+	}
+	for i := range len(token) {
+		if token[i] < 0x21 {
+			return ""
+		}
+		if token[i] == 0x7f {
+			return ""
+		}
+	}
+	return token
+}
+
+func refuseRetiredPeerPath(args []string) (*plugin.Response, error) {
+	if len(args) >= 2 && strings.EqualFold(args[1], pipeOpHistory) {
+		return retiredBgpPathError(args[:2],
+			"peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>",
+			"show bgp | history",
+		)
+	}
+	if len(args) >= 3 && strings.EqualFold(args[2], pipeOpHistory) {
+		return retiredBgpPathError(args[:3],
+			"peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>",
+			"show bgp | history",
+		)
+	}
+	if len(args) >= 2 && strings.EqualFold(args[1], "rib") {
+		return retiredBgpPathError(args[:2],
+			"per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>",
+			"show bgp rib | limit peer <sel>",
+		)
+	}
+	if len(args) >= 3 && strings.EqualFold(args[2], "rib") {
+		return retiredBgpPathError(args[:3],
+			"per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>",
+			"show bgp rib | limit peer <sel>",
+		)
+	}
+	return retiredBgpPathError(args[:min(len(args), 2)],
+		"peer inspection moved onto show bgp; narrow by peer with | limit peer <sel>",
+		cmdBgp,
+	)
+}
+
+func retiredFamilyFix(args []string) string {
+	if fam := retiredFamilyToken(args); fam != "" {
+		return "show bgp | limit family " + fam
+	}
+	return "show bgp | limit family <afi/safi>"
+}
+
+func retiredFamilyToken(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	if len(args) >= 2 && validateFamilyArg(args[0]) == nil && validateFamilyArg(args[1]) == nil {
+		pair := strings.ToLower(args[0] + "/" + args[1])
+		if _, ok := family.LookupFamily(pair); ok {
+			return pair
+		}
+	}
+	if isFamilyArg(args[0]) {
+		return expandFamilyShorthand(strings.ToLower(args[0]))
+	}
+	return ""
+}
+
+func retiredBareFamilyToken(args []string) string {
+	if len(args) == 1 && isFamilyArg(args[0]) {
+		return expandFamilyShorthand(strings.ToLower(args[0]))
+	}
+	if len(args) == 2 && validateFamilyArg(args[0]) == nil && validateFamilyArg(args[1]) == nil {
+		pair := strings.ToLower(args[0] + "/" + args[1])
+		if _, ok := family.LookupFamily(pair); ok {
+			return pair
+		}
+	}
+	return ""
+}
+
+func boundedBgpPath(tokens []string) string {
 	var path textbuf.Buffer
-	path.Str("show bgp")
+	path.Str(cmdBgp)
 	for _, token := range tokens {
 		if len(token) > maxFamilyArgLen {
 			token = token[:maxFamilyArgLen]
 		}
 		path.Byte(' ').Str(token)
 	}
-	err := fmt.Errorf("%q %s: %w", path.String(), why, pluginserver.ErrUnknownCommand)
-	return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
+	return path.String()
+}
+
+func retiredBgpPathError(tokens []string, why, fix string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Quoted(boundedBgpPath(tokens)).Str(" is retired")
+	fault := opererr.Wrap(pluginserver.ErrUnknownCommand, problem.String(), why, fix)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// unknownBgpPath answers the refusal for tokens below `show bgp` that name no
+// command, quoting the bounded path the operator typed.
+//
+// Every token lands in the response envelope, so each is bounded here.
+// validateFamilyArg bounds its own for the same reason: it is operator input of
+// any length.
+func unknownBgpPath(tokens []string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Quoted(boundedBgpPath(tokens)).Str(" names no subcommand")
+	fault := opererr.Wrap(
+		pluginserver.ErrUnknownCommand,
+		problem.String(),
+		"show bgp takes no positional arguments; use pipe views or check available commands",
+		"ze help command",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
 }
 
 // isFamilyArg reports whether in names a registered address family, in the full
@@ -342,19 +768,154 @@ func isFamilyArg(in string) bool {
 	return ok
 }
 
-func handleBgpFamilyOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	afi, _ := validated.Value("afi")
-	safi, _ := validated.Value("safi")
-	selected, ok := family.LookupFamily(strings.ToLower(afi + "/" + safi))
-	if !ok {
-		known := family.RegisteredFamilyNames()
-		slices.Sort(known)
-		err := opererr.New("unknown BGP family "+afi+"/"+safi,
-			"Registered address families are "+textbuf.Join(known, ", ")+".",
-			"show bgp family ipv4 unicast")
-		return plugin.OperatorErrorResponse(err), err
+// applyOverviewGetPaths traverses any remaining `| get <dot-path>` operations
+// over resp.Data, matching generic `| get` semantics.
+func applyOverviewGetPaths(resp *plugin.Response, getPaths []string) (*plugin.Response, error) {
+	if len(getPaths) == 0 {
+		return resp, nil
 	}
-	return handleBgpOverviewView(ctx, validated, selected)
+	if resp == nil {
+		return nil, opererr.New("response is empty", "the overview handler produced no response", "ze show bgp")
+	}
+	if resp.Status != plugin.StatusDone {
+		return resp, nil
+	}
+	raw, err := json.Marshal(resp.Data)
+	if err != nil {
+		return nil, err
+	}
+	var current any
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return nil, err
+	}
+	for _, path := range getPaths {
+		next, errResp, walkErr := traverseOverviewGetPath(current, path)
+		if walkErr != nil {
+			return errResp, walkErr
+		}
+		current = next
+	}
+	out, err := json.Marshal(current)
+	if err != nil {
+		return nil, err
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.RawJSON(out)}, nil
+}
+
+func traverseOverviewGetPath(root any, path string) (any, *plugin.Response, error) {
+	segments := strings.Split(path, ".")
+	current := root
+	var prefix textbuf.Buffer
+	for i, seg := range segments {
+		switch node := current.(type) {
+		case map[string]any:
+			val, found := lookupOverviewMapKey(node, seg)
+			if !found {
+				errResp, err := overviewGetMissingKey(seg, prefix.String(), node)
+				return nil, errResp, err
+			}
+			current = val
+		case []any:
+			idx, err := strconv.Atoi(seg)
+			if err != nil {
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				return nil, errResp, idxErr
+			}
+			if idx < 0 {
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				return nil, errResp, idxErr
+			}
+			if idx >= len(node) {
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				return nil, errResp, idxErr
+			}
+			current = node[idx]
+		default:
+			errResp, err := overviewGetScalarError(seg, prefix.String())
+			return nil, errResp, err
+		}
+		if i > 0 {
+			prefix.Byte('.')
+		}
+		prefix.Str(seg)
+	}
+	return current, nil, nil
+}
+
+func lookupOverviewMapKey(m map[string]any, key string) (any, bool) {
+	if val, ok := m[key]; ok {
+		return val, true
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+func overviewGetMissingKey(seg, prefix string, obj map[string]any) (*plugin.Response, error) {
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	var problem, why, fix textbuf.Buffer
+	problem.Str("get could not find field ").Quoted(seg)
+	if prefix != "" {
+		problem.Str(" under ").Quoted(prefix)
+	}
+	if len(keys) == 0 {
+		why.Str("The object at this level has no fields")
+		fix.Str("show bgp | json")
+	} else {
+		why.Str("Available keys at this level: ").Join(keys, ", ")
+		fix.Str("show bgp | get ")
+		if prefix != "" {
+			fix.Str(prefix).Byte('.')
+		}
+		fix.Str(keys[0])
+	}
+	fault := opererr.New(problem.String(), why.String(), fix.String())
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+func overviewGetIndexError(seg, prefix string, length int) (*plugin.Response, error) {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("get could not index list with ").Quoted(seg)
+	if prefix != "" {
+		problem.Str(" under ").Quoted(prefix)
+	}
+	if length == 0 {
+		why.Str("The list at this level is empty")
+		fix.Str("show bgp | json")
+	} else {
+		why.Str("The list has ").Int(int64(length)).Str(" entries; valid indices are 0 to ").Int(int64(length - 1))
+		fix.Str("show bgp | get ")
+		if prefix != "" {
+			fix.Str(prefix).Byte('.')
+		}
+		fix.Str("0")
+	}
+	fault := opererr.New(problem.String(), why.String(), fix.String())
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+func overviewGetScalarError(seg, prefix string) (*plugin.Response, error) {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("get cannot descend into ").Quoted(seg)
+	if prefix != "" {
+		problem.Str(" under ").Quoted(prefix)
+	}
+	why.Str("The value at this level is a scalar and has no child fields")
+	if prefix == "" {
+		fix.Str("show bgp | json")
+	} else {
+		fix.Str("show bgp | get ").Str(prefix)
+	}
+	fault := opererr.New(problem.String(), why.String(), fix.String())
+	return plugin.OperatorErrorResponse(fault), fault
 }
 
 const (
@@ -370,9 +931,9 @@ const (
 )
 
 // bgpSummaryPeerFields lists the 19 per-peer fields kept by the `| summary`
-// override on `show bgp` and `show bgp family`.
+// override on `show bgp`.
 var bgpSummaryPeerFields = []string{
-	fieldAddress, fieldName, fieldRemoteAS, summaryFieldBGPVersion,
+	fieldAddress, fieldPeer, fieldRemoteAS, summaryFieldBGPVersion,
 	fieldState, fieldPeerState, fieldStateReason,
 	summaryFieldUpDown, summaryFieldEstablishedAt, summaryFieldMessagesReceived, summaryFieldMessagesSent,
 	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
@@ -390,39 +951,46 @@ func projectSummaryPeerRow(full map[string]any) map[string]any {
 	return projected
 }
 
-// handleBgpSummary builds the full peer rows for all families or one selected
-// family. The family view includes configured peers before negotiation.
-func handleBgpSummary(ctx *pluginserver.CommandContext, selected family.Family) (*plugin.Response, error) {
-	return buildBgpSummary(ctx, selected, false)
+type bgpOverviewOptions struct {
+	compact             bool
+	includeHistory      bool
+	includeSessionFacts bool
 }
 
-func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, compact bool) (*plugin.Response, error) {
-	if ctx == nil || ctx.Reactor() == nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  errReactorNotAvailable.Error(),
-		}, errReactorNotAvailable
-	}
-
+// buildBgpOverviewResponse builds the unified `show bgp` speaker-and-peers tree
+// (or its compact `| summary` projection). `peers` is always a JSON array where
+// every row holds its IP under "address" and its configured name under "peer"
+// when present.
+func buildBgpOverviewResponse(
+	ctx *pluginserver.CommandContext,
+	peersConfigured int,
+	peers []plugin.PeerInfo,
+	selected family.Family,
+	opts bgpOverviewOptions,
+) *plugin.Response {
 	scoped := selected != (family.Family{})
 	var familyFilter string
 	if scoped {
 		familyFilter = selected.String()
 	}
 	reactor := ctx.Reactor()
-	allPeers := reactor.Peers()
 	stats := reactor.Stats()
 	rib := fetchRIBSummary(ctx, familyFilter)
+
+	var historyProvider plugin.FSMHistoryProvider
+	if opts.includeHistory {
+		if hp, ok := reactor.(plugin.FSMHistoryProvider); ok {
+			historyProvider = hp
+		}
+	}
+
 	established := 0
 	var peerOutgoingBufferBytes uint64
 	peerOutgoingBuffersMeasured := true
-	peerRows := make([]map[string]any, 0, len(allPeers))
-	for i := range allPeers {
-		p := &allPeers[i]
+	peerRows := make([]map[string]any, 0, len(peers))
+	for i := range peers {
+		p := &peers[i]
 		negotiated := scoped && slices.Contains(p.NegotiatedFamilies, selected)
-		if scoped && !negotiated && !slices.Contains(p.ConfiguredFamilies, selected) {
-			continue
-		}
 		if p.State == plugin.PeerStateEstablished {
 			established++
 		}
@@ -433,11 +1001,8 @@ func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, c
 		}
 		// The description is what the operator wrote and nothing else: a peer
 		// with no `description` leaf answers "", never its group or its name.
-		// Until 2026-11-18 that key carried the group name, which `group` now
-		// does. Both keys are always present, so every row has one shape.
 		row := map[string]any{
 			fieldAddress:            p.Address.String(),
-			fieldName:               p.Name,
 			fieldDescription:        p.Description,
 			fieldGroup:              p.GroupName,
 			fieldPeerType:           p.PeerType,
@@ -452,15 +1017,26 @@ func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, c
 			fieldEORSent:            p.EORSent,
 			fieldConnectionsDropped: p.ConnectionsDropped,
 		}
+		if p.Name != "" {
+			row[fieldPeer] = p.Name
+		}
 		addSummarySessionFields(row, p)
 		if scoped {
-			row["family-negotiated"] = negotiated
+			row[summaryFieldFamilyNegotiated] = negotiated
 		}
 		setRemoteAS(row, p)
 		addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
 		mergeRibPeerCounts(row, p, &rib)
-		if compact {
+		if opts.compact {
 			row = projectSummaryPeerRow(row)
+		} else {
+			addPeerDetailFields(row, p)
+			if historyProvider != nil {
+				row[fieldHistory] = buildPeerHistoryRows(historyProvider, p)
+			}
+			if opts.includeSessionFacts {
+				row[fieldSessionFacts] = buildSessionFactsRow(p)
+			}
 		}
 		peerRows = append(peerRows, row)
 	}
@@ -471,20 +1047,17 @@ func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, c
 	rid := stats.RouterID
 	routerID := netip.AddrFrom4([4]byte{byte(rid >> 24), byte(rid >> 16), byte(rid >> 8), byte(rid)}).String()
 
-	// The aggregates and the peer rows are siblings at the top level, which is
-	// the shape every other multi-view handler answers with (handleBgpHealth in
-	// health.go). A `| select peers` therefore selects a sibling key rather
-	// than descending into an envelope.
 	summary := plugin.Map{
-		fieldRouterID:       routerID,
-		fieldLocalAS:        asn.Of(stats.LocalAS), // global BGP local AS, kept as "local-as" for summary context
-		fieldUptime:         stats.Uptime.Truncate(time.Second).String(),
-		"peers-configured":  len(allPeers),
-		"peers-established": established,
-		fieldPeers:          peerRows,
+		fieldRouterID:            routerID,
+		fieldLocalAS:             asn.Of(stats.LocalAS),
+		fieldUptime:              stats.Uptime.Truncate(time.Second).String(),
+		fieldPeersConfigured:     peersConfigured,
+		fieldPeersEstablished:    established,
+		fieldPeersNotEstablished: len(peerRows) - established,
+		fieldPeers:               peerRows,
 	}
 	if scoped {
-		summary["family"] = familyFilter
+		summary[fieldFamily] = familyFilter
 		summary["peers-in-family"] = len(peerRows)
 	}
 	if peerOutgoingBuffersMeasured {
@@ -494,7 +1067,7 @@ func buildBgpSummary(ctx *pluginserver.CommandContext, selected family.Family, c
 		summary[fieldPeerRecordBytes] = uint64(len(peerRows)) * stats.PeerRecordSizeBytes
 	}
 	mergeRIBTableStats(summary, &rib)
-	return &plugin.Response{Status: plugin.StatusDone, Data: summary}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: summary}
 }
 
 func mergeRIBTableStats(summary plugin.Map, rib *ribSummary) {
@@ -524,7 +1097,7 @@ func addSummarySessionFields(row map[string]any, p *plugin.PeerInfo) {
 	addPeerStateFields(row, p)
 	row[fieldLocalAS] = asn.Of(p.LocalAS)
 	row["administrative-down"] = p.AdministrativeDown
-	row["connections-established"] = p.ConnectionsEstablished
+	row[fieldConnectionsEstablished] = p.ConnectionsEstablished
 	if p.WireMessagesMeasured {
 		row["messages-received"] = p.WireMessagesReceived
 		row["messages-sent"] = p.WireMessagesSent
@@ -617,7 +1190,10 @@ func buildPeerCapabilitiesResponse(reactor plugin.ReactorLifecycle, peers []plug
 		peer := &peers[i]
 		caps := reactor.PeerNegotiatedCapabilities(peer.Address)
 
-		entry := plugin.Map{fieldPeer: peer.Address.String()}
+		entry := plugin.Map{fieldAddress: peer.Address.String()}
+		if peer.Name != "" {
+			entry[fieldPeer] = peer.Name
+		}
 		addPeerStateFields(entry, peer)
 
 		if caps != nil {
@@ -664,6 +1240,9 @@ func buildPeerStatisticsResponse(peers []plugin.PeerInfo) *plugin.Response {
 			fieldKeepalivesSent:     p.KeepalivesSent,
 			fieldEORReceived:        p.EORReceived,
 			fieldEORSent:            p.EORSent,
+		}
+		if p.Name != "" {
+			entry[fieldPeer] = p.Name
 		}
 		addPeerStateFields(entry, p)
 		setRemoteAS(entry, p)

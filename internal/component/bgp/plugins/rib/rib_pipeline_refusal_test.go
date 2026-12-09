@@ -6,13 +6,20 @@ import (
 	"testing"
 )
 
-// TestPipelineParseErrorsReachCommandVerdict drives both registered command
-// handlers: an invalid pipeline must be refused, not returned as successful data.
+// TestPipelineParseErrorsReachCommandVerdict drives both the route and best
+// pipelines on `show bgp rib`: an invalid pipeline must be refused, not
+// returned as successful data.
 // VALIDATES: spec-refuse-instead-of-defaulting AC-13, pipeline parse-error row.
 // PREVENTS: a parser diagnostic hidden in an error-shaped payload with status done.
 func TestPipelineParseErrorsReachCommandVerdict(t *testing.T) {
-	for _, command := range []string{"show bgp rib", "show bgp rib best"} {
-		t.Run(command, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		base []string
+	}{
+		{"show bgp rib", nil},
+		{"show bgp rib | best", []string{pipeOpBest}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRIBManager(t)
 			for _, bad := range []struct {
 				args []string
@@ -20,24 +27,26 @@ func TestPipelineParseErrorsReachCommandVerdict(t *testing.T) {
 			}{
 				{[]string{"unrecognized-stage"}, "unknown keyword: unrecognized-stage"},
 				{[]string{"peer"}, "unknown keyword: peer"},
-				{[]string{"limit"}, "limit requires a key and value"},
+				{[]string{"limit"}, "limit requires <key> <value>"},
 			} {
-				status, data, err := r.handleCommand(command, "*", nil, ribPipe(bad.args...)...)
+				words := append(append([]string(nil), tc.base...), bad.args...)
+				status, data, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(words...)...)
 				if status != statusError {
-					t.Errorf("%v: status = %q, want error", bad.args, status)
+					t.Errorf("%v: status = %q, want error", words, status)
 				}
 				if err == nil {
-					t.Errorf("%v: no refusal reason; data = %#v", bad.args, data)
+					t.Errorf("%v: no refusal reason; data = %#v", words, data)
 					continue
 				}
 				if !strings.Contains(err.Error(), bad.want) {
-					t.Errorf("%v: reason = %q, want %q", bad.args, err, bad.want)
+					t.Errorf("%v: reason = %q, want %q", words, err, bad.want)
 				}
 				if data != "" {
-					t.Errorf("%v: refusal carries successful data %#v", bad.args, data)
+					t.Errorf("%v: refusal carries successful data %#v", words, data)
 				}
 			}
-			status, _, err := r.handleCommand(command, "*", nil, ribPipe("count")...)
+			validWords := append(append([]string(nil), tc.base...), "count")
+			status, _, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(validWords...)...)
 			if status != statusDone || err != nil {
 				t.Errorf("valid count: status = %q, error = %v", status, err)
 			}

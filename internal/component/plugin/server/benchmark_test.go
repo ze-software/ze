@@ -69,7 +69,7 @@ func BenchmarkDispatch(b *testing.B) {
 		{"system_version", "system version software"},
 		{"system_command_list", "system command list"},
 		{"peer_show_selector", "peer 10.0.0.1 show"},
-		{"rib_help", "show bgp rib help"},
+		{"rib_show", "show bgp rib"},
 	}
 
 	for _, tt := range commands {
@@ -95,7 +95,7 @@ func BenchmarkDispatchLookup(b *testing.B) {
 		"daemon status",
 		"system version software",
 		"system command list",
-		"show bgp rib help",
+		"show bgp rib",
 	}
 
 	b.ReportAllocs()

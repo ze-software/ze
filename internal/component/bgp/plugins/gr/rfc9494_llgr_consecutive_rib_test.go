@@ -45,6 +45,9 @@ func requireFresh(t testing.TB, rib *realGRRIB, prefix string) {
 	routes := rib.routes(prefix)
 	require.Len(t, routes, 1, prefix)
 	require.NotContains(t, routes[0], "stale-level", prefix)
+	if attrs, ok := routes[0]["attributes"].(map[string]any); ok {
+		require.NotContains(t, attrs, "stale-level", prefix)
+	}
 	require.NotContains(t, rib.communities(prefix), uint32(0xffff0006), prefix)
 }
 

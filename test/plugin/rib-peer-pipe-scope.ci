@@ -1,11 +1,11 @@
 # Test: the peer-scoped RIB command takes its scope as a pipe operation
 #
-# The one question: does `show bgp peer <selector> rib | received | count`
-# reach forwardRibRoutes with the peer selector on the path and the operations
+# The one question: does `show bgp rib | limit peer <selector> | received | count`
+# reach forwardRibRoutes with the peer selector and the operations
 # `received`, `count` in its pipe list, and answer that peer's received-route
 # count, while `show command help` lists the command's own operation set? The
 # unit tests hold the partition over a registered set; only a daemon proves the
-# selector, the declaration on `show bgp peer rib` and the RIB's stages meet.
+# selector, the declaration on `show bgp rib` and the RIB's stages meet.
 #
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-34 (the
 #   answering half; the refusal half is rib-argument-form-refused.ci) and
@@ -97,17 +97,17 @@ cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib"
 expect=stdout:contains=OK:
 
 # AC-34: the peer's received routes, counted in the RIB.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp peer rib | limit peer peer1 | received | count | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | limit peer peer1 | received | count | json":exit=0
 expect=stdout:pattern="count": ?5
 reject=stderr:contains=unknown
 
 # The scope selects: peer1 sent nothing to ze's RIB as advertised, so the
 # other scope counts 0 and proves `received` was not ignored.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp peer rib | limit peer peer1 | advertised | count | json":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit peer peer1 | advertised | count | json":exit=0
 expect=stdout:pattern="count": ?0
 
 # AC-19 for this command: its own operation set, scope included.
-cmd=foreground:seq=7:exec=ze cli -c 'show command help "show bgp peer rib" | json':exit=0
+cmd=foreground:seq=7:exec=ze cli -c 'show command help "show bgp rib" | json':exit=0
 expect=stdout:contains="pipe-operations"
 expect=stdout:pattern="name": ?"received"
 reject=stdout:contains="pipe-filters"

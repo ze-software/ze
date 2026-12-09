@@ -2352,8 +2352,8 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 	}{
 		{input: "show bgp", key: "show bgp"},
 		{input: "show bgp ipv4", key: "show bgp", args: []string{"ipv4"}},
-		{input: "show bgp health", key: "show bgp health"},
-		{input: "show bgp peer list", key: "show bgp peer list"},
+		{input: "show bgp update-delay", key: "show bgp update-delay"},
+		{input: "show bgp rib", key: "show bgp rib"},
 		{input: "show ospf", key: "show ospf"},
 		{input: "show ospf instance", key: "show ospf instance"},
 		{input: "show system ntp", key: "show system ntp"},

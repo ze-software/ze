@@ -29,7 +29,7 @@ func rawStored(get func(family.Family) ([]byte, error), fam family.Family) bool 
 func warnSentRawUndecodable(peer netip.Addr, fam family.Family, err error) {
 	logger().Warn("sent routes recorded from the event's parsed operations: its raw wire bytes of the family do not decode",
 		"code", codeDoctorBGPSelectedOutput, "peer", peer.String(), "family", fam.String(), "error", err,
-		"fix", "ze show bgp rib status")
+		"fix", fixShowRIBStatus)
 }
 
 // warnReceivedRawUndecodable logs a received event whose raw bytes do not

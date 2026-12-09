@@ -787,8 +787,8 @@ The leaf changes the text alone. The wire value is the same 4-octet number
 The notation reaches every AS number an operator reads:
 
 - `show bgp rib`
-- `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
-- `show bgp rpki roa` and `show bgp rpki aspa`
+- `show bgp` and `show bgp | extensive`
+- `show bgp rpki | roas` and `show bgp rpki | aspas`
 - `show bgp irr`
 - the CLI dashboard
 - the looking glass
@@ -1776,7 +1776,7 @@ bgp {
 }
 ```
 
-Inspect retained routes with `show bgp adj-rib-in pre-policy` (`| peer`, `| family`, `| exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
+Inspect retained routes with `show bgp rib | pre-policy` (`| limit peer`, `| limit family`, `| limit exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- container pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
@@ -2068,7 +2068,7 @@ survive restarts and the filter enforces the stored lists with no query at start
 | Command | Purpose |
 |---------|---------|
 | `show bgp irr` | Per-ASN status: AS-SET, prefix count, the stored copy enforced (server, generation, checked-at, refreshed-at) |
-| `show bgp irr prefix <peer>` | List all prefixes for a peer |
+| `show bgp irr \| prefixes \| limit peer <peer>` | List all prefixes for a peer |
 | `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted |
 | `update irr all` | Fetch and store every AS-SET a consumer names, now |
 | `update irr asn <asn>` | Fetch and store the AS-SET of one AS number |

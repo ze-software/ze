@@ -202,47 +202,47 @@ system {
 		return nil
 	}
 
-	// AC-11: health is a row answer, and both row operators must run.
-	countOutput, err := cli("show bgp health | count")
+	// AC-11: `show bgp | status` carries peer rows, and both row operators must run.
+	countOutput, err := cli("show bgp | status | count")
 	if err != nil {
 		return err
 	}
 	counted, err := showBGPDeclaredShapesDecode(countOutput)
 	if err != nil {
-		return fmt.Errorf("decode `show bgp health | count`: %w", err)
+		return fmt.Errorf("decode `show bgp | status | count`: %w", err)
 	}
 	count, err := showBGPDeclaredShapesCount(counted)
 	if err != nil {
-		return fmt.Errorf("decode `show bgp health | count` count: %w", err)
+		return fmt.Errorf("decode `show bgp | status | count` count: %w", err)
 	}
 	if count != 2 {
-		return fmt.Errorf("`show bgp health | count` = %#v, want 2", counted)
+		return fmt.Errorf("`show bgp | status | count` = %#v, want 2", counted)
 	}
 
-	matched, err := cli("show bgp health | match 192.0.2.1 | count")
+	matched, err := cli("show bgp | status | match 192.0.2.1 | count")
 	if err != nil {
 		return err
 	}
 	matchedValue, err := showBGPDeclaredShapesDecode(matched)
 	if err != nil {
-		return fmt.Errorf("decode `show bgp health | match 192.0.2.1 | count`: %w", err)
+		return fmt.Errorf("decode `show bgp | status | match 192.0.2.1 | count`: %w", err)
 	}
 	matchedCount, err := showBGPDeclaredShapesCount(matchedValue)
 	if err != nil {
 		return fmt.Errorf("decode matched count: %w", err)
 	}
 	if matchedCount != 1 {
-		return fmt.Errorf("`show bgp health | match 192.0.2.1 | count` = %q, want 1", matched)
+		return fmt.Errorf("`show bgp | status | match 192.0.2.1 | count` = %q, want 1", matched)
 	}
 
 	// AC-12: resolve must decorate every returned peer address.
-	resolvedOutput, err := cli("show bgp health | resolve | json compact")
+	resolvedOutput, err := cli("show bgp | status | resolve | json compact")
 	if err != nil {
 		return err
 	}
 	resolved, err := showBGPDeclaredShapesDecode(resolvedOutput)
 	if err != nil {
-		return fmt.Errorf("decode `show bgp health | resolve`: %w", err)
+		return fmt.Errorf("decode `show bgp | status | resolve`: %w", err)
 	}
 	var rows []any
 	switch value := resolved.(type) {
@@ -252,32 +252,32 @@ system {
 		rows = value
 	}
 	if len(rows) == 0 {
-		return fmt.Errorf("`show bgp health | resolve` answered no rows: %#v", resolved)
+		return fmt.Errorf("`show bgp | status | resolve` answered no rows: %#v", resolved)
 	}
 	for _, item := range rows {
 		row, ok := item.(map[string]any)
 		if !ok {
 			return fmt.Errorf("`| resolve` returned a non-object row: %#v", item)
 		}
-		if _, ok := row["peer-name"]; !ok {
-			return fmt.Errorf("`| resolve` did not decorate \"peer\": %#v", row)
+		if _, ok := row["address-name"]; !ok {
+			return fmt.Errorf("`| resolve` did not decorate \"address\": %#v", row)
 		}
 	}
 
-	// AC-16: these commands declare one document and reject row operators
-	// before dispatch, regardless of the current peer state.
+	// AC-16: these live commands declare one document or no address fields and
+	// reject mismatched operators before dispatch, regardless of peer state.
 	refusals := []struct {
 		command  string
 		operator string
 		reason   string
 	}{
-		{"show bgp rib status | count", pipeCount, shapeOneDocument},
-		{"show bgp rib status | first 2", pipeFirst, shapeOneDocument},
-		{"show bgp rib best status | count", pipeCount, shapeOneDocument},
+		{"show bgp update-delay | count", pipeCount, shapeOneDocument},
+		{"show bgp update-delay | first 2", pipeFirst, shapeOneDocument},
+		{"show bgp decode | count", pipeCount, shapeOneDocument},
 		{"show bgp rib rpf | count", pipeCount, shapeOneDocument},
 		{"show bgp irr check | first 1", pipeFirst, shapeOneDocument},
 		{"show bgp update-delay | resolve", pipeResolve, shapeIPAddress},
-		{"show bgp peer history | resolve", pipeResolve, shapeIPAddress},
+		{"show bgp decode | resolve", pipeResolve, shapeIPAddress},
 		{"show bgp irr | resolve", pipeResolve, shapeIPAddress},
 	}
 	for _, tc := range refusals {
@@ -332,44 +332,44 @@ system {
 
 	// AC-19: the independently read command catalog must publish each declared
 	// shape and only the operators that shape always supports.
-	shape, always, err := published("show bgp rib best")
+	shape, always, err := published("show bgp rib")
 	if err != nil {
 		return err
 	}
 	if shape != shapeTab {
-		return fmt.Errorf("`show bgp rib best` publishes shape %q, want tab", shape)
+		return fmt.Errorf("`show bgp rib` publishes shape %q, want tab", shape)
 	}
 	for _, operator := range []string{pipeCount, pipeFirst, "select", pipeOrigin, pipeResolve} {
 		if _, ok := always[operator]; !ok {
-			return fmt.Errorf("`show bgp rib best` does not publish `%s`: %v", operator, showBGPDeclaredShapesSortedSet(always))
+			return fmt.Errorf("`show bgp rib` does not publish `%s`: %v", operator, showBGPDeclaredShapesSortedSet(always))
 		}
 	}
 
-	shape, always, err = published("show bgp rib status")
+	shape, always, err = published("show bgp update-delay")
 	if err != nil {
 		return err
 	}
 	if shape != shapeDoc {
-		return fmt.Errorf("`show bgp rib status` publishes shape %q, want doc", shape)
+		return fmt.Errorf("`show bgp update-delay` publishes shape %q, want doc", shape)
 	}
 	for _, operator := range []string{pipeCount, pipeFirst, "select", pipeOrigin, pipeResolve} {
 		if _, ok := always[operator]; ok {
-			return fmt.Errorf("`show bgp rib status` publishes `%s` over an answer with no rows: %v", operator, showBGPDeclaredShapesSortedSet(always))
+			return fmt.Errorf("`show bgp update-delay` publishes `%s` over an answer with no rows: %v", operator, showBGPDeclaredShapesSortedSet(always))
 		}
 	}
 
-	shape, always, err = published("show bgp irr prefix")
+	shape, always, err = published("show command catalog")
 	if err != nil {
 		return err
 	}
 	if shape != shapeMap {
-		return fmt.Errorf("`show bgp irr prefix` publishes shape %q, want map", shape)
+		return fmt.Errorf("`show command catalog` publishes shape %q, want map", shape)
 	}
 	if _, ok := always["count"]; !ok {
-		return fmt.Errorf("`show bgp irr prefix` does not publish `count`: %v", showBGPDeclaredShapesSortedSet(always))
+		return fmt.Errorf("`show command catalog` does not publish `count`: %v", showBGPDeclaredShapesSortedSet(always))
 	}
 	if _, ok := always["fill"]; ok {
-		return fmt.Errorf("`show bgp irr prefix` publishes `fill` over rows with no columns")
+		return fmt.Errorf("`show command catalog` publishes `fill` over rows with no columns")
 	}
 
 	cleanupErr := daemon.stop()

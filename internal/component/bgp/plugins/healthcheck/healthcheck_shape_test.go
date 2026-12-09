@@ -14,16 +14,21 @@ import (
 // wantShapes is the shape each healthcheck command owes, read from the function
 // that PRODUCES its answer. The value is the wire spelling the engine parses at
 // Stage 1, and an empty one means the command declares no shape.
-//
-// Neither command owes a column order or an address field, so this table
-// carries the shape alone and the test below requires the other two lists to be
-// empty for every command.
 var wantShapes = map[string]string{
-	// handleShow: both branches answer rows, and the two branches carry
-	// different row fields, so no one column order can be read against both.
-	"show bgp healthcheck": "map",
+	// handleShowWithPipes: both bare and | limit name branches emit uniform
+	// 10-field probeRow entries wrapped in {"probes": [...]}.
+	"show bgp healthcheck": "tab",
 	// handleReset answers a report of what it did rather than a data set.
 	"clear bgp healthcheck": "",
+}
+
+var wantColumns = map[string][]string{
+	"show bgp healthcheck": {
+		"name", "group", "state", "command",
+		"interval", "rise", "fall",
+		"up-metric", "down-metric", "disabled-metric",
+	},
+	"clear bgp healthcheck": nil,
 }
 
 // declByName indexes a declaration list by command path, and fails when the
@@ -67,7 +72,11 @@ func TestCommandDeclsDeclareTheAnswerShape(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, want, decl.Shape, "%s declares shape %q", name, decl.Shape)
-			assert.Empty(t, decl.Columns, "%s declares columns %v", name, decl.Columns)
+			if expectedCols := wantColumns[name]; len(expectedCols) > 0 {
+				assert.Equal(t, expectedCols, decl.Columns, "%s declares columns %v", name, decl.Columns)
+			} else {
+				assert.Empty(t, decl.Columns, "%s declares columns %v", name, decl.Columns)
+			}
 			assert.Empty(t, decl.AddressFields, "%s declares address fields %v", name, decl.AddressFields)
 		})
 	}
@@ -92,23 +101,28 @@ func TestDeclaredShapeSpellingIsOneTheEngineParses(t *testing.T) {
 }
 
 // TestShowBranchesCarryDifferentRowFields proves `show bgp healthcheck` declares
-// "map" and not "tab" for a reason its two producers still hold.
+// "tab" with its 10-column schema because bare and `| limit name` branches now
+// emit the identical 10-field `probes[]` row set, while retired positional
+// `<name>` is refused with an actionable `| limit name` fix.
 //
-// VALIDATES: the shape choice for AC-17, against the branches themselves.
-// PREVENTS: the declaration drifting to "tab" once the two branches agree on a
-// field set, or staying "map" after they diverge further. ShapeTab means "rows
-// read against the column names this command declares"
-// (internal/component/command/pipe_catalog.go), and one column order cannot be
-// read against two different field sets.
+// VALIDATES: the ShapeTab + Columns contract across bare and `| limit name`
+// views and refusal of retired positional `<name>`.
+// PREVENTS: row-shape divergence between bare and filtered views or silent
+// acceptance of retired positional `<name>` arguments.
 func TestShowBranchesCarryDifferentRowFields(t *testing.T) {
 	mgr := newTestManager()
 	mgr.probes["dns"] = &runningProbe{config: ProbeConfig{Name: "dns", Group: "hc"}}
 
-	listFields := keysOf(showRows(t, mgr, nil)[0])
-	namedFields := keysOf(showRows(t, mgr, []string{"dns"})[0])
+	listFields := keysOf(showRows(t, mgr)[0])
+	limitedFields := keysOf(showRows(t, mgr, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyName, "dns"}})[0])
 
-	assert.NotEqual(t, listFields, namedFields,
-		"the two branches carry different row fields, which is why the shape is map")
-	require.Subset(t, namedFields, listFields,
-		"the named-probe row carries every field the list row carries")
+	assert.Equal(t, listFields, limitedFields,
+		"bare and | limit name branches must carry the identical 10-field probes[] row set under ShapeTab")
+	assert.ElementsMatch(t, wantColumns["show bgp healthcheck"], listFields,
+		"probes[] row fields must match the declared ShapeTab Columns")
+
+	st, _, err := mgr.handleCommand("show bgp healthcheck", []string{"dns"})
+	require.Error(t, err, "retired positional <name> argument must be refused")
+	assert.Equal(t, statusError, st)
+	assert.Contains(t, err.Error(), "show bgp healthcheck | limit name dns")
 }

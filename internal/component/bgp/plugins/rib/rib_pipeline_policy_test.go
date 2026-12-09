@@ -34,7 +34,7 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 	other := []byte{0x40, 2, 4, 2, 1, 0xFD, 0xE9, 0xC0, 8, 4, 0xFD, 0xE8, 0, 200}
 	first := RouteItem{originBuild: &rpc.OriginBuild{Attributes: allowed, ASPathKnown: true, ASPathASN4: true}}
 	second := RouteItem{originBuild: &rpc.OriginBuild{Attributes: other, ASPathKnown: true}}
-	_, _, _, stages, problem := parsePipelineOperations(ribPipe("as-path-list", "transit", "community-list", "customers"))
+	_, _, _, stages, problem := parsePipelineOperations(ribPipe("limit", "as-path-list", "transit", "limit", "community-list", "customers"))
 	require.Empty(t, problem)
 	require.NoError(t, r.bindInspectionPolicies(scopeCandidates, stages))
 	run := inspectionRun{}
@@ -71,8 +71,8 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 
 func TestNamedRouteInspectionRefusesUnknownListsAndWrongScopes(t *testing.T) {
 	r := newTestRIBManager(t)
-	unknown := r.showPipeline("*", ribPipe("community-list", "unknown"))
+	unknown := r.showPipeline("*", ribPipe("limit", "community-list", "unknown"))
 	require.ErrorContains(t, unknown.(pipelineRefusal).reason, `policy has no community-match named "unknown"`)
-	advertised := r.showPipeline("*", ribPipe("advertised", "as-path-list", "transit"))
+	advertised := r.showPipeline("*", ribPipe("advertised", "limit", "as-path-list", "transit"))
 	require.ErrorContains(t, advertised.(pipelineRefusal).reason, "requires the candidates or received route scope")
 }

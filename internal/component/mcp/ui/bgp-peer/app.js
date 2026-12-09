@@ -21,7 +21,7 @@
 
       var nameEl = document.createElement("div");
       nameEl.className = "name";
-      nameEl.textContent = p.name || p.address || "unknown";
+      nameEl.textContent = p.peer || p.name || p.address || "unknown";
       card.appendChild(nameEl);
 
       var stateEl = document.createElement("div");

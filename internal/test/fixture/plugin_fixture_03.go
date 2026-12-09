@@ -148,7 +148,7 @@ func peerRows03(ctx context.Context, p *sdk.Plugin, selector string) (map[string
 	if selector == "" {
 		selector = "*"
 	}
-	command := "show bgp peer | limit peer " + selector + " | extensive"
+	command := "show bgp | limit peer " + selector + " | extensive"
 	value, err := done03(ctx, p, command)
 	if err != nil {
 		return nil, err
@@ -157,13 +157,17 @@ func peerRows03(ctx context.Context, p *sdk.Plugin, selector string) (map[string
 	if !ok {
 		return nil, fmt.Errorf("%s: expected object, got %T", command, value)
 	}
-	rawPeers, ok := root["peers"].(map[string]any)
+	rawPeers, ok := root["peers"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("%s: missing peers object", command)
+		return nil, fmt.Errorf("%s: missing peers array", command)
 	}
 	rows := make(map[string]map[string]any, len(rawPeers))
-	for address, raw := range rawPeers {
-		if row, ok := raw.(map[string]any); ok {
+	for _, raw := range rawPeers {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if address, ok := row[fieldAddress].(string); ok && address != "" {
 			rows[address] = row
 		}
 	}

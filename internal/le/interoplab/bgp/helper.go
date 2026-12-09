@@ -99,7 +99,7 @@ func runProcessHelper(args []string) error {
 	runErr := plugin.Run(ctx, &sdk.Registration{
 		Sends: []rpc.MessageSendDecl{
 			{Message: bgpUpdateMessage},
-			{Message: "cli:show bgp peer"},
+			{Message: "cli:show bgp"},
 			{Message: "cli:request quiesce"},
 			{Message: "cli:request shutdown"},
 		},
@@ -308,7 +308,7 @@ func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, data, err := plugin.DispatchCommand(ctx, "show bgp peer | limit peer "+selector+" | extensive")
+	status, data, err := plugin.DispatchCommand(ctx, "show bgp | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}
@@ -463,8 +463,8 @@ func runRPKIObserver(name string) error {
 	})
 	err = plugin.Run(ctx, &sdk.Registration{
 		Sends: []rpc.MessageSendDecl{
-			{Message: "cli:show bgp rpki status"},
-			{Message: "cli:show bgp adj-rib-in"},
+			{Message: "cli:show bgp rpki"},
+			{Message: "cli:show bgp rib"},
 		},
 	})
 	if errors.Is(err, context.Canceled) {
@@ -477,8 +477,8 @@ func observeRPKI(ctx context.Context, plugin *sdk.Plugin, statusPath string) err
 	deadline := time.Now().Add(45 * time.Second)
 	var last map[string]any
 	for time.Now().Before(deadline) {
-		_, statusData, statusErr := plugin.DispatchCommand(ctx, "show bgp rpki status")
-		_, routesData, routesErr := plugin.DispatchCommand(ctx, "show bgp adj-rib-in")
+		_, statusData, statusErr := plugin.DispatchCommand(ctx, "show bgp rpki | status")
+		_, routesData, routesErr := plugin.DispatchCommand(ctx, "show bgp rib | adj-rib-in")
 		last = map[string]any{fieldRPKI: statusData, "adj-rib-in": routesData}
 		if statusErr == nil && routesErr == nil {
 			status, statusDecodeErr := decodeDispatchDocument(statusData)

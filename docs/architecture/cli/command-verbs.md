@@ -192,7 +192,7 @@ interface` commands (`plan/records/ruling-no-request-interface-mutations.md`).
 ### The boundary case an operator gets wrong
 
 `request peer <sel> teardown` closes a BGP session and leaves the peer in the
-running config. The peer exists after the command, and `show bgp peer` still
+running config. The peer exists after the command, and `show bgp` still
 lists it. Nothing stopped existing, so `delete` does not answer and the command
 is the residual. An operator arriving from any of the five reference CLIs
 reaches for `delete` or `clear` here, and both are wrong. `delete bgp peer
@@ -526,26 +526,25 @@ peer`, `show interface`, `show l2tp session`) stop at the subject and enumerate
 all items in lightweight form, with no item selector before the pipe (`R10`).
 Each narrowing command declares `limit` with its registered YANG key names
 (`PipeFilter.Keys`, offered on Tab after `| limit `), so single-item and
-keyed selection takes one shape everywhere: `show bgp peer | limit peer edge1`,
+keyed selection takes one shape everywhere: `show bgp | limit peer edge1`,
 `show bgp rib | limit peer 10.0.0.1`, `show interface | limit name eth0`,
 `show interface | limit type bridge`, `show l2tp session | limit id 42`. Where
 a subject offers a richer detail view, the command declares `| extensive`
-(`ArgNone`) so the daemon gathers full fields only when asked (`show bgp peer |
+(`ArgNone`) so the daemon gathers full fields only when asked (`show bgp |
 limit peer edge1 | extensive`, `show interface | limit name eth0 | extensive`)
-rather than using a `detail` subcommand. Domain-specific RIB attribute filters
-(`family`, `prefix`, `path`, `community`, `covering`, `exact`) remain owned
-filters beside `| limit peer <sel>`. L-6 records this settled ruling.
+rather than using a `detail` subcommand. RIB attribute filters (`family`,
+`prefix`, `exact`, `covering`, `path`, `regexp`, `community`, `community-list`,
+`as-path-list`, `protocol`) also live under `| limit <key> <value>` on
+`show bgp rib`.
 
-**Each RIB reader declares its own set.** `show bgp rib` and
-`show bgp peer rib` declare one set (including `limit` with key `peer` and the
-scope words `received`, `advertised`, `sent` and `sent-received`), because both
-read the same plugin command; the scope is a pipe operation, never a model leaf.
-`show bgp rib protocol <protocol>` declares the same set without a scope,
-because a protocol's tables hold received routes only, so
-`show bgp rib protocol bmp | advertised` is refused with its valid set.
-`show bgp rib best` declares neither a scope nor `covering` and `exact`, and
-adds `reason`. A declaration on a longer path wins over the shorter one, so
-none of them inherits another's set.
+**`show bgp rib` owns the unified RIB pipe set.** `show bgp rib` declares the
+scope words (`received`, `advertised`, `sent`, `sent-received`, `candidates`),
+views (`best` with `reason`, `adj-rib-in`, `pre-policy`, `status`, `summary`),
+and all eleven `| limit` keys. Protocol-table queries (`| limit protocol <name>`)
+hold received routes only, so `show bgp rib | limit protocol bmp | advertised`
+is refused with its valid set. `show bgp rib | best` refuses scopes and
+`| limit covering`/`exact`, and accepts `| reason`. `RegisterChildBoundary`
+isolates `show bgp rib rpf` so it never inherits route pipe filters.
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
 ## Idempotency: what the model records

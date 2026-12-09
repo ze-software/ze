@@ -2,9 +2,9 @@
   "note": "Re-judged against RFC 8522 Section 2.3.3 ('The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.') after commit 571440bec9 removed the always-true useTLS bool parameter from helper rfc8522RequestFrom and its three call sites in TestRFC8522RateLimiting (pure unparam lint fix; req.TLS remains unconditionally populated with TLS 1.3). Read standards/rfc/full/rfc8522.txt Section 2.3.3, standards/rfc/short/rfc8522.md, handler_rfc8522.go, and TestRFC8522RateLimiting. On the assessed default path (auth-mode open), TestRFC8522JSendEnvelopeAndTiming (unchanged) asserts HTTP 400/500/502 on errors and 200 on success, and TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate limit exceeded.",
   "requirement_sha": "65d42c67413f0b9d",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "1fa7cf97cc76844e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "1fa7cf97cc76844e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "f9138b95bf84684a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "f9138b95bf84684a"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",

@@ -23,8 +23,8 @@ import (
 // and the terminal kept in order.
 func TestRouteReadTakesScopeAtAnyPosition(t *testing.T) {
 	for _, words := range [][]string{
-		{"received", "family", "ipv4/unicast", "count"},
-		{"family", "ipv4/unicast", "received", "count"},
+		{"received", "limit", "family", "ipv4/unicast", "count"},
+		{"limit", "family", "ipv4/unicast", "received", "count"},
 	} {
 		scope, _, _, stages, problem := parsePipelineOperations(ribPipe(words...))
 		require.Empty(t, problem, "%v", words)
@@ -38,7 +38,7 @@ func TestRouteReadTakesScopeAtAnyPosition(t *testing.T) {
 // TestRouteReadRefusesTwoScopes proves two scopes are refused naming both,
 // wherever the second one sits (AC-26).
 func TestRouteReadRefusesTwoScopes(t *testing.T) {
-	_, _, _, _, problem := parsePipelineOperations(ribPipe("received", "family", "ipv4/unicast", "advertised"))
+	_, _, _, _, problem := parsePipelineOperations(ribPipe("received", "limit", "family", "ipv4/unicast", "advertised"))
 	assert.Equal(t, "multiple route direction filters: received and advertised", problem)
 }
 
@@ -49,31 +49,29 @@ func TestRouteReadRefusesTwoScopes(t *testing.T) {
 func TestRouteReadRefusesArgumentForm(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedShowRows(t, r, 2)
-	for _, command := range []string{"show bgp rib", "show bgp rib best"} {
-		status, data, err := r.handleCommand(command, "*", []string{"received"})
-		require.Error(t, err, command)
-		assert.Equal(t, statusError, status, command)
-		assert.Empty(t, data, command)
-		assert.Contains(t, err.Error(), "takes its selection after a pipe, and was given the argument received", command)
-		assert.Contains(t, err.Error(), command+" | count", command)
-	}
+	status, data, err := r.handleCommand(cmdShowRIB, "*", []string{"received"})
+	require.Error(t, err, cmdShowRIB)
+	assert.Equal(t, statusError, status, cmdShowRIB)
+	assert.Empty(t, data, cmdShowRIB)
+	assert.Contains(t, err.Error(), "takes its selection after a pipe, and was given the argument received", cmdShowRIB)
+	assert.Contains(t, err.Error(), cmdShowRIB+" | count", cmdShowRIB)
 }
 
 // TestPlainCommandRefusesAPipeOperation proves a command that declares no pipe
 // operation refuses one rather than answer as if it was not typed.
 func TestPlainCommandRefusesAPipeOperation(t *testing.T) {
 	r := newTestRIBManager(t)
-	status, _, err := r.handleCommand("show bgp rib status", "*", nil, sdk.PipeOperation{Name: "count"})
+	status, _, err := r.handleCommand("clear bgp rib in", "*", []string{"*"}, sdk.PipeOperation{Name: "count"})
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
-	assert.Contains(t, err.Error(), "show bgp rib status declares no pipe operation, and was handed count")
+	assert.Contains(t, err.Error(), "clear bgp rib in declares no pipe operation, and was handed count")
 
-	status, _, err = r.handleCommand("show bgp rib status", "*", nil)
+	status, _, err = r.handleCommand("clear bgp rib in", "*", []string{"*"})
 	require.NoError(t, err, "with no operation the command answers as before")
 	assert.Equal(t, statusDone, status)
 }
 
-// TestProtocolRefusesScopeOperation proves a scope on `show bgp rib protocol`
+// TestProtocolRefusesScopeOperation proves a scope on `show bgp rib | limit protocol`
 // is refused naming it, on an empty protocol RIB too (D-3): a protocol RIB
 // holds received routes only, so the scope could only be ignored.
 func TestProtocolRefusesScopeOperation(t *testing.T) {
@@ -81,7 +79,7 @@ func TestProtocolRefusesScopeOperation(t *testing.T) {
 	status, _, err := r.showProtocolPipeline("bmp", ribPipe("advertised", "count"))
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
-	assert.Contains(t, err.Error(), "show bgp rib protocol takes no scope, and was given advertised")
+	assert.Contains(t, err.Error(), "show bgp rib | limit protocol bmp takes no scope, and was given advertised")
 
 	status, _, err = r.showProtocolPipeline("bmp", ribPipe("count"))
 	require.NoError(t, err, "the same line without the scope is answered")
@@ -90,7 +88,7 @@ func TestProtocolRefusesScopeOperation(t *testing.T) {
 
 // TestDeclaredFilterValueWords proves how a filter reads its argument words:
 // `match` reads them as one text, as the generic `| match` it overrides does,
-// and a one-value filter refuses a second word naming the quoted form.
+// and a keyed `| limit` filter refuses an extra word naming the quoted form.
 func TestDeclaredFilterValueWords(t *testing.T) {
 	_, _, _, stages, problem := parsePipelineOperations([]sdk.PipeOperation{
 		{Name: filterMatch, Args: []string{"link", "down"}},
@@ -100,9 +98,9 @@ func TestDeclaredFilterValueWords(t *testing.T) {
 	assert.Equal(t, "link down", stages[0].arg)
 
 	_, _, _, _, problem = parsePipelineOperations([]sdk.PipeOperation{
-		{Name: rowKeyPrefix, Args: []string{"10.0.0.0/24", "10.0.1.0/24"}},
+		{Name: filterLimit, Args: []string{rowKeyPrefix, "10.0.0.0/24", "10.0.1.0/24"}},
 	})
-	assert.Equal(t, `prefix takes one value: quote a value that holds a space, as in | prefix "10.0.0.0/24 10.0.1.0/24"`, problem)
+	assert.Equal(t, `limit takes <key> <value>: quote a value that holds a space, as in | limit prefix "10.0.0.0/24 10.0.1.0/24"`, problem)
 
 	_, _, problem = parseBestPipelineOperations([]sdk.PipeOperation{{Name: terminalCount, Args: []string{"5"}}})
 	assert.Equal(t, "count takes no value, and was given 5", problem)

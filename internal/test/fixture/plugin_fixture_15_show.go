@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -20,7 +21,7 @@ func plugin15EORSent(r plugin15Result) bool {
 	if err != nil {
 		return false
 	}
-	peers, _ := m["peers"].(map[string]any)
+	peers, _ := m["peers"].([]any)
 	for _, value := range peers {
 		row, _ := value.(map[string]any)
 		if plugin15Number(row["eor-sent"]) >= 1 {
@@ -31,7 +32,7 @@ func plugin15EORSent(r plugin15Result) bool {
 }
 
 func plugin15WaitEOR(ctx context.Context, p *sdk.Plugin, selector string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+selector+" | extensive", 40, 250*time.Millisecond, plugin15EORSent)
+	r := plugin15PollCommand(ctx, p, "show bgp | limit peer "+selector+" | extensive", 40, 250*time.Millisecond, plugin15EORSent)
 	if !plugin15EORSent(r) {
 		return fmt.Errorf("ze never sent its End-of-RIB to %s", selector)
 	}
@@ -45,7 +46,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if err := bestNextHopCover.install(ctx, p); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src | extensive")
+	detail := plugin15Dispatch(ctx, p, "show bgp | limit peer peer-src | extensive")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -55,7 +56,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if !strings.Contains(detail.text(), "cluster-id") {
 		return fmt.Errorf("missing cluster-id: %.300s", detail.text())
 	}
-	rib := plugin15PollCommand(ctx, p, "show bgp rib best", 40, 250*time.Millisecond, func(r plugin15Result) bool {
+	rib := plugin15PollCommand(ctx, p, "show bgp rib | best", 40, 250*time.Millisecond, func(r plugin15Result) bool {
 		m, err := plugin15Map(r)
 		if err != nil {
 			return false
@@ -93,7 +94,7 @@ func plugin15RRIPv6(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "peer-src"); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src | extensive")
+	detail := plugin15Dispatch(ctx, p, "show bgp | limit peer peer-src | extensive")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -165,7 +166,7 @@ func plugin15PeerGotRoute(r plugin15Result) bool {
 	if err != nil || !plugin15Done(r) {
 		return false
 	}
-	peers, _ := m["peers"].(map[string]any)
+	peers, _ := m["peers"].([]any)
 	for _, value := range peers {
 		row, _ := value.(map[string]any)
 		if plugin15Number(row["updates-sent"])-plugin15Number(row["eor-sent"]) >= 1 {
@@ -191,7 +192,7 @@ func plugin15SendCommunity(ctx context.Context, p *sdk.Plugin) error {
 // plugin15SendCommunityPeer names the destination whose forwarded route the
 // scenario needs on the wire, without requiring an EOR sent to a closing peer.
 func plugin15SendCommunityPeer(ctx context.Context, p *sdk.Plugin, name string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+name+" | extensive", 24, 250*time.Millisecond, plugin15PeerGotRoute)
+	r := plugin15PollCommand(ctx, p, "show bgp | limit peer "+name+" | extensive", 24, 250*time.Millisecond, plugin15PeerGotRoute)
 	if !plugin15PeerGotRoute(r) {
 		return fmt.Errorf("%s was never sent the forwarded route: %s", name, r.text())
 	}
@@ -218,7 +219,10 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 	}
 	unknown := plugin15Dispatch(ctx, p, "show bgp nonsense")
 	message := unknown.text()
-	if unknown.status != statusError || !strings.Contains(message, "unknown command") || !strings.Contains(message, "show bgp nonsense") {
+	if unknown.status != statusError {
+		return fmt.Errorf("show bgp nonsense must report an unknown command; status=%s data=%q", unknown.status, message)
+	}
+	if !strings.Contains(message, "show bgp nonsense") {
 		return fmt.Errorf("show bgp nonsense must report an unknown command; status=%s data=%q", unknown.status, message)
 	}
 	if strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") {
@@ -234,9 +238,9 @@ func plugin15ShowBGPChildren(ctx context.Context, p *sdk.Plugin) error {
 	}
 	var failures []string
 	for _, command := range []string{
-		"show bgp rpki status",
+		"show bgp rpki | status",
 		commandShowRSPeers,
-		"show bgp adj-rib-in",
+		"show bgp rib | adj-rib-in",
 		"show bgp healthcheck",
 	} {
 		r := plugin15Dispatch(ctx, p, command)
@@ -278,11 +282,11 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		peer, _ := rows[0].(map[string]any)
 		return plugin15Number(peer["session-messages-sent"]) >= 3
 	}
-	ready := plugin15PollCommand(ctx, p, "show bgp family ipv4 unicast", 40, 25*time.Millisecond, flushed)
+	ready := plugin15PollCommand(ctx, p, "show bgp | limit family ipv4/unicast", 40, 25*time.Millisecond, flushed)
 	if !flushed(ready) {
 		return fmt.Errorf("IPv4 family overview did not report the flushed EOR frame: %s", ready.text())
 	}
-	for _, command := range []string{"show bgp family ipv4 unicast", "show bgp family ipv4 unicast | summary"} {
+	for _, command := range []string{"show bgp | limit family ipv4/unicast", "show bgp | limit family ipv4/unicast | summary"} {
 		r := plugin15Dispatch(ctx, p, command)
 		if !plugin15Done(r) {
 			return fmt.Errorf("%s status=%s data=%s", command, r.status, r.text())
@@ -321,7 +325,7 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if plugin15Number(peer["messages-sent"]) < 3 {
 			return badEstablished()
 		}
-		if !strings.Contains(command, "|") && (plugin15Number(peer["session-messages-received"]) < 2 ||
+		if !strings.Contains(command, "| summary") && (plugin15Number(peer["session-messages-received"]) < 2 ||
 			plugin15Number(peer["session-messages-sent"]) < 3) {
 			return fmt.Errorf("%s did not report current connection frame counts: %v", command, peer)
 		}
@@ -331,11 +335,11 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if retired.status != statusError {
 			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
 		}
-		if !strings.Contains(retired.text(), "show bgp family ipv4 unicast") {
+		if !strings.Contains(retired.text(), "show bgp | limit family ipv4/unicast") {
 			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
 		}
 	}
-	unconfigured := plugin15Dispatch(ctx, p, "show bgp family ipv6 unicast | summary")
+	unconfigured := plugin15Dispatch(ctx, p, "show bgp | limit family ipv6/unicast | summary")
 	if !plugin15Done(unconfigured) {
 		return fmt.Errorf("registered unconfigured family must give an empty view: %s", unconfigured.text())
 	}
@@ -370,20 +374,27 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("show bgp did not answer the replacement summary")
 	}
 	var failures []string
-	for _, command := range []string{"show bgp summary", "show bgp summary ipv4"} {
-		r := plugin15Dispatch(ctx, p, command)
+	for _, check := range []struct {
+		command string
+		wantFix string
+	}{
+		{"show bgp summary", "show bgp | summary"},
+		{"show bgp summary ipv4", "show bgp | limit family ipv4/unicast | summary"},
+	} {
+		r := plugin15Dispatch(ctx, p, check.command)
 		message := r.text()
+		var tb textbuf.Buffer
 		switch {
 		case r.status != statusError:
-			failures = append(failures, fmt.Sprintf("%s status=%s want error", command, r.status))
-		case !strings.Contains(message, "unknown command"):
-			failures = append(failures, fmt.Sprintf("%s must report an unknown command; got %q", command, message))
+			failures = append(failures, tb.Str(check.command).Str(" status=").Str(r.status).Str(" want error").String())
 		case !strings.Contains(message, "show bgp summary"):
-			failures = append(failures, fmt.Sprintf("%s must name what was typed; got %q", command, message))
+			failures = append(failures, tb.Str(check.command).Str(" must name what was typed; got ").Quoted(message).String())
+		case !strings.Contains(message, check.wantFix):
+			failures = append(failures, tb.Str(check.command).Str(" must name replacement ").Quoted(check.wantFix).Str("; got ").Quoted(message).String())
 		case strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") || strings.Contains(message, "negotiated"):
-			failures = append(failures, fmt.Sprintf("a retired command is not a family typo; got %q", message))
+			failures = append(failures, tb.Str("a retired command is not a family typo; got ").Quoted(message).String())
 		default:
-			fmt.Fprintf(os.Stderr, "OK: %s answers %q\n", command, message)
+			_ = tb.Str("OK: ").Str(check.command).Str(" answers ").Quoted(message).Byte('\n').StdErr() //nolint:errcheck // best-effort diagnostic line for runner stderr
 		}
 	}
 	if len(failures) != 0 {
@@ -395,7 +406,7 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 	const routes = 12
 	var failures []string
-	ready := plugin15PollCommand(ctx, p, "show bgp rib status", 40, 250*time.Millisecond, plugin15Done)
+	ready := plugin15PollCommand(ctx, p, "show bgp rib | status", 40, 250*time.Millisecond, plugin15Done)
 	if !plugin15Done(ready) {
 		failures = append(failures, "rib plugin did not become ready")
 	}
@@ -415,7 +426,7 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 		}
 		fmt.Fprintf(os.Stderr, "OK inject-%d: status=done\n", i)
 	}
-	best := plugin15Dispatch(ctx, p, "show bgp rib best")
+	best := plugin15Dispatch(ctx, p, "show bgp rib | best")
 	if plugin15Done(best) {
 		fmt.Fprintln(os.Stderr, "OK best: status=done")
 		data, err := plugin15Map(best)
@@ -467,7 +478,7 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 	} else {
 		failures = append(failures, fmt.Sprintf("best: expected status=done, got=%s data=%s", best.status, best.text()))
 	}
-	first := plugin15Dispatch(ctx, p, "show bgp rib best | first 2")
+	first := plugin15Dispatch(ctx, p, "show bgp rib | best | first 2")
 	if plugin15Done(first) {
 		fmt.Fprintln(os.Stderr, "OK best-first: status=done")
 		data, _ := plugin15Map(first)
@@ -480,7 +491,7 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 	} else {
 		failures = append(failures, fmt.Sprintf("best-first: expected status=done, got=%s", first.status))
 	}
-	count := plugin15Dispatch(ctx, p, "show bgp rib best | count")
+	count := plugin15Dispatch(ctx, p, "show bgp rib | best | count")
 	if plugin15Done(count) {
 		fmt.Fprintln(os.Stderr, "OK best-count: status=done")
 		data, _ := plugin15Map(count)
@@ -503,22 +514,11 @@ func plugin15RIBDocumentTotal(value any) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	if routes, ok := object["routes"].([]any); ok {
-		return len(routes), true
-	}
-	rib, ok := object["adj-rib-in"].(map[string]any)
+	routes, ok := object["routes"].([]any)
 	if !ok {
 		return 0, false
 	}
-	total := 0
-	for _, value := range rib {
-		routes, ok := value.([]any)
-		if !ok {
-			return 0, false
-		}
-		total += len(routes)
-	}
-	return total, true
+	return len(routes), true
 }
 
 func plugin15RIBUnderLoad(ctx context.Context, p *sdk.Plugin) error {

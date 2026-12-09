@@ -103,7 +103,7 @@ var devicesActions = []devicesAction{
 		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
 	},
 	{
-		key: "diagnostic-peers", label: "Run diagnostic: show bgp peer", icon: glyphTerminal,
+		key: "diagnostic-peers", label: "Run diagnostic: show bgp", icon: glyphTerminal,
 		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
 	},
 	{

@@ -16,7 +16,7 @@
 #
 # NON-VACUITY:
 #   1. Peer A (127.0.0.1, AS 65001) sends 10.0.1.0/24 (valid under VRP
-#      10.0.0.0/8,24,65001) and we wait until `show bgp adj-rib-in` holds
+#      10.0.0.0/8,24,65001) and we wait until `show bgp rib | adj-rib-in` holds
 #      10.0.1.0/24 BEFORE peer B even starts listening.
 #   2. Peer B (127.0.0.2, AS 65002, `rib { from disable; }`) then connects: it
 #      receives its configured route 192.168.10.0/24 (18C0A80A) and EOR
@@ -160,7 +160,7 @@ reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
 # Causal fence: wait until peerA's 10.0.1.0/24 is RPKI-validated and stored in bgp-adj-rib-in.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp adj-rib-in" 10.0.1.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | adj-rib-in" 10.0.1.0/24:exit=0
 
 # Start peerB only AFTER peerA's route is stored; wait for its configured route + EOR.
 cmd=background:seq=6:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB

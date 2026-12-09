@@ -11,7 +11,7 @@ import (
 )
 
 // policyOnlyBootProbe is a command only the BGP subsystem serves.
-const policyOnlyBootProbe = "show bgp peer"
+const policyOnlyBootProbe = "show bgp"
 
 func init() {
 	Register("plugin/policy-only-boot", func(ctx context.Context, _ []string) error {

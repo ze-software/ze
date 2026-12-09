@@ -88,7 +88,7 @@ TigerBeetle's VOPR simulator:
   against RFC 4271 Section 8.2.2, checking non-zero `RemoteRouterID` and legal
   negotiated `HoldTime`/`KeepaliveTime` bounds while Established (RFC 4271
   Section 4.2), asserting monotonic per-peer lifetime counters, querying
-  `show bgp rib status` at settle, computing a deterministic FNV-64a checkpoint
+  `show bgp rib | status` at settle, computing a deterministic FNV-64a checkpoint
   hash, and checking `reactor.ReadPoolInUse()` for buffer leaks after teardown.
 - **Multi-seed swarm runner (`./le chaos fuzz`)**: sweeps random seeds in fast
   in-process mode, randomizing peer topology, address families (unicast and

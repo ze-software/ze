@@ -342,7 +342,7 @@ func checkQuickstart(ctx context.Context, binary string, environment []string, p
 func rejectQuickstartPassword(ctx context.Context, binary string, environment []string, port uint16) error {
 	bad := childEnvironment(environment, map[string]string{envSSHPassword: "deliberately-wrong"})
 	address := net.JoinHostPort(addrLoopback, strconv.Itoa(int(port)))
-	code, stdout, stderr, err := runCaptured(ctx, bad, "", binary, "cli", "--remote", address, "--user", "lab", "-c", "show bgp peer | json compact")
+	code, stdout, stderr, err := runCaptured(ctx, bad, "", binary, "cli", "--remote", address, "--user", "lab", "-c", "show bgp | json compact")
 	if err != nil {
 		return err
 	}

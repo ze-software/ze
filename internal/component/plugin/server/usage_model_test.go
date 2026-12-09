@@ -137,7 +137,7 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		{path: "show policy chain", want: "show policy chain [import|export]", limitKeys: []string{"peer"}},
 		// The direction and peer filter are pipe operations of the command, not modifier
 		// groups of the model, so the usage line stops at the subject (D-9).
-		{path: "show bgp peer rib", want: "show bgp peer rib"},
+		{path: "show bgp rib", want: "show bgp rib"},
 		// Whole-form alternation: each output form is its own command, so the
 		// line an operator reads names the form rather than an alternation the
 		// parent's description used to spell. The algorithm is a closed set the
@@ -437,18 +437,21 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "show bgp peer",
-			input:     "show bgp peer | limit peer edge1",
+			path:      "show bgp",
+			input:     "show bgp | limit peer edge1",
 			args:      []string{},
-			limitKeys: []string{"peer"},
+			limitKeys: []string{"peer", "family"},
 			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
 		},
 		{
-			path:      "show bgp peer history",
-			input:     "show bgp peer history | limit peer edge1",
+			path:      "show bgp",
+			input:     "show bgp | limit peer edge1 | history",
 			args:      []string{},
-			limitKeys: []string{"peer"},
-			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
+			limitKeys: []string{"peer", "family"},
+			pipeOps: []command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{"peer", "edge1"}},
+				{Name: "history"},
+			},
 		},
 		{
 			path:             "update bgp peer prefix",
@@ -747,22 +750,21 @@ func TestDeclaredASNLeafTakesTheFullWidth(t *testing.T) {
 	assert.Error(t, command.ValidateArgString("0", &defs[0]))
 }
 
-// TestCommandsThatTakeNoInheritedValueKeepTheirBareForm dispatches the command
-// under a container that names an object, which acts on no single member of
-// that set.
+// TestCommandsThatTakeNoInheritedValueKeepTheirBareForm dispatches display
+// commands that declare no path selector, ensuring their bare invocation
+// reaches their handler with no inherited selector leaf.
 //
-// VALIDATES: ze:inherit "none" keeps the container's leaf out of the command's
+// VALIDATES: bare display commands carry no inherited selector leaf in their
 // argument definitions, so the bare invocation still reaches its handler.
-// PREVENTS: the failure the inheritance causes without it. `selector` is
-// mandatory, so Phase 3 of command.ValidateArgs (command.go) answers "required
-// argument missing: selector" for `show bgp peer list`, which every .ci under
-// test/ui runs and which cmd/ze prints as its own usage example.
+// PREVENTS: a mandatory selector leaf leaking onto `show bgp` or `show bgp rib`,
+// which would make Phase 3 of command.ValidateArgs (command.go) refuse the bare
+// invocation with "required argument missing: selector".
 func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
 
-	for _, path := range []string{"show bgp peer", "show bgp peer history", "show bgp peer rib"} {
+	for _, path := range []string{"show bgp", "show bgp rib"} {
 		t.Run(path, func(t *testing.T) {
 			assert.Empty(t, argDefs[path], "the container's leaf reached a command that takes none")
 

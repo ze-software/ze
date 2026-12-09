@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -632,11 +631,13 @@ func atomicAggregatePolicyBody(withdrawn, attrs, announced []byte) []byte {
 
 func atomicAggregatePolicyRIB(ctx context.Context, plugin *sdk.Plugin, prefix string, present bool) error {
 	var stored struct {
-		Peers map[string][]struct {
-			Key string `json:"key"`
-		} `json:"adj-rib-in"`
+		Routes []struct {
+			Address string `json:"address"`
+			Family  string `json:"family"`
+			Prefix  string `json:"prefix"`
+		} `json:"routes"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp adj-rib-in", &stored)
+	status, err := Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &stored)
 	if err != nil {
 		return err
 	}
@@ -644,8 +645,8 @@ func atomicAggregatePolicyRIB(ctx context.Context, plugin *sdk.Plugin, prefix st
 		return fmt.Errorf("atomic policy Adj-RIB-In status=%s", status)
 	}
 	found := false
-	for _, route := range stored.Peers[addrLoopbackSecond] {
-		if strings.HasSuffix(route.Key, ":"+prefix) {
+	for _, route := range stored.Routes {
+		if route.Address == addrLoopbackSecond && route.Prefix == prefix {
 			found = true
 		}
 	}

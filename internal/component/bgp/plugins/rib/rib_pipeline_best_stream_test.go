@@ -89,7 +89,7 @@ func TestBestPipelinePayloadUnchanged(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedBestPathFixture(t, r)
 
-	status, payload, err := r.handleCommand("show bgp rib best", "*", nil)
+	status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, sdk.PipeOperation{Name: pipeOpBest})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -142,11 +142,11 @@ func seedBestPathRows(t testing.TB, r *RIBManager, rows int) *storage.PeerRIB {
 // here, because every property below is a property of the WALK.
 func bestRecords(t testing.TB, r *RIBManager) sdk.Records {
 	t.Helper()
-	status, payload, err := r.handleCommand("show bgp rib best", "*", nil)
+	status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, sdk.PipeOperation{Name: pipeOpBest})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	records, ok := payload.(sdk.Records)
-	require.True(t, ok, "show bgp rib best must answer with a walk, got %T", payload)
+	require.True(t, ok, "show bgp rib | best must answer with a walk, got %T", payload)
 	return records
 }
 

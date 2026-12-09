@@ -43,17 +43,25 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 			NLRI:           ownershipLiveNLRI([]netip.Prefix{prefix}),
 		})
 
-		var answer struct {
-			Peers map[string][]struct {
-				Family     string `json:"family"`
-				AttrHex    string `json:"attr-hex"`
-				NLRIHex    string `json:"nlri-hex"`
-				Filtered   *bool  `json:"filtered"`
-				FilterStep string `json:"filter-step"`
-			} `json:"adj-rib-in"`
+		type adjRow struct {
+			Address    string `json:"address"`
+			Family     string `json:"family"`
+			AttrHex    string `json:"attr-hex"`
+			NLRIHex    string `json:"nlri-hex"`
+			Filtered   *bool  `json:"filtered"`
+			FilterStep string `json:"filter-step"`
 		}
-		require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in"), &answer))
-		rows := answer.Peers[f.source.peer.Settings().Address.String()]
+		var answer struct {
+			Routes []adjRow `json:"routes"`
+		}
+		require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
+		sourceAddr := f.source.peer.Settings().Address.String()
+		var rows []adjRow
+		for _, row := range answer.Routes {
+			if row.Address == sourceAddr {
+				rows = append(rows, row)
+			}
+		}
 		require.Len(t, rows, 1)
 		assert.Equal(t, "ipv4/unicast", rows[0].Family)
 		assert.Equal(t, hex.EncodeToString(attrs), rows[0].AttrHex)
@@ -66,7 +74,7 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 			TotalRoutes    int `json:"total-routes"`
 			FilteredRoutes int `json:"filtered-routes"`
 		}
-		require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in status"), &status))
+		require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-status"), &status))
 		assert.Equal(t, 2, status.TotalRoutes, "total-routes includes accepted control and filtered route")
 		assert.Equal(t, 1, status.FilteredRoutes, "filtered-routes counts only import-filtered entries")
 
@@ -82,16 +90,24 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 			NLRI:           ownershipLiveNLRI([]netip.Prefix{prefix}),
 		})
 
-		var answer struct {
-			Peers map[string][]struct {
-				AttrHex    string `json:"attr-hex"`
-				NLRIHex    string `json:"nlri-hex"`
-				Filtered   *bool  `json:"filtered"`
-				FilterStep string `json:"filter-step"`
-			} `json:"adj-rib-in"`
+		type adjRow struct {
+			Address    string `json:"address"`
+			AttrHex    string `json:"attr-hex"`
+			NLRIHex    string `json:"nlri-hex"`
+			Filtered   *bool  `json:"filtered"`
+			FilterStep string `json:"filter-step"`
 		}
-		require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in"), &answer))
-		rows := answer.Peers[f.source.peer.Settings().Address.String()]
+		var answer struct {
+			Routes []adjRow `json:"routes"`
+		}
+		require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
+		sourceAddr := f.source.peer.Settings().Address.String()
+		var rows []adjRow
+		for _, row := range answer.Routes {
+			if row.Address == sourceAddr {
+				rows = append(rows, row)
+			}
+		}
 		require.Len(t, rows, 1)
 		assert.Equal(t, hex.EncodeToString(attrs), rows[0].AttrHex)
 		require.NotNil(t, rows[0].Filtered)

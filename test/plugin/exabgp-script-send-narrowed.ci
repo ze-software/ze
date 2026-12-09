@@ -287,7 +287,7 @@ bus {
 		receive { from none; }
 		send {
 			to [ /bgp/peer/edge1 ];
-			allow [ "cli:request peer" "cli:show bgp peer" "cli:clear bgp rib in" "cli:clear bgp rib advertised" "cli:clear bgp rib out" "cli:request bgp watchdog announce" "cli:request bgp watchdog withdraw" "cli:request bgp watchdog give" "cli:create bgp peer" "cli:delete bgp peer" "cli:request shutdown" "cli:help" bgp:update bgp:refresh bgp:raw bgp:enhanced-refresh ];
+			allow [ "cli:request peer" "cli:show bgp" "cli:clear bgp rib in" "cli:clear bgp rib advertised" "cli:clear bgp rib out" "cli:request bgp watchdog announce" "cli:request bgp watchdog withdraw" "cli:request bgp watchdog give" "cli:create bgp peer" "cli:delete bgp peer" "cli:request shutdown" "cli:help" bgp:update bgp:refresh bgp:raw bgp:enhanced-refresh ];
 		}
 	}
 }
@@ -409,7 +409,7 @@ bus {
 		receive { from none; }
 		send {
 			to [ /bgp/peer/edge1 ];
-			allow [ "cli:request peer" "cli:show bgp peer" "cli:clear bgp rib in" "cli:clear bgp rib advertised" "cli:clear bgp rib out" "cli:request bgp watchdog announce" "cli:request bgp watchdog withdraw" "cli:request bgp watchdog give" "cli:create bgp peer" "cli:delete bgp peer" "cli:request shutdown" "cli:help" bgp:update bgp:refresh bgp:raw bgp:enhanced-refresh ];
+			allow [ "cli:request peer" "cli:show bgp" "cli:clear bgp rib in" "cli:clear bgp rib advertised" "cli:clear bgp rib out" "cli:request bgp watchdog announce" "cli:request bgp watchdog withdraw" "cli:request bgp watchdog give" "cli:create bgp peer" "cli:delete bgp peer" "cli:request shutdown" "cli:help" bgp:update bgp:refresh bgp:raw bgp:enhanced-refresh ];
 		}
 	}
 }

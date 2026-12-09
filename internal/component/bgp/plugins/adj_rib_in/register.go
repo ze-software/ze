@@ -3,7 +3,6 @@ package adj_rib_in
 import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in/yang"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -44,14 +43,6 @@ func adjRIBInBusReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
-	command.RegisterPipeFilters([]string{prePolicyCommand},
-		command.PipeFilter{Name: routeKeyPeer, Description: "Filter watched peers by name or address", Argument: command.ArgText},
-		command.PipeFilter{Name: routeKeyFamily, Description: "Filter routes by address family", Argument: command.ArgText},
-		command.PipeFilter{Name: "exact", Description: "Show one exact destination prefix", Argument: command.ArgText},
-	)
-	command.RegisterColumns([]string{prePolicyCommand}, command.ColumnOrder{
-		routeKeyPeer, routeKeyPeerName, routeKeyFamily, routeKeyPrefix, "destination", "next-hop", routeKeyPathID, "as-path", "origin", "local-preference", "med", "community",
-	})
 	reg := registry.Registration{
 		Name:                    "bgp-adj-rib-in",
 		Description:             "Adj-RIB-In storage (raw hex replay)",

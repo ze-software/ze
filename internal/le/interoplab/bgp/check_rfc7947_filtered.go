@@ -26,10 +26,11 @@ const (
 )
 
 type adjRIBInShowEnvelope struct {
-	AdjRIBIn map[string][]adjRIBInShowRoute `json:"adj-rib-in"`
+	Routes []adjRIBInShowRoute `json:"routes"`
 }
 
 type adjRIBInShowRoute struct {
+	Address    string `json:"address"`
 	Family     string `json:"family"`
 	NLRIHex    string `json:"nlri-hex"`
 	Filtered   *bool  `json:"filtered"`
@@ -44,9 +45,14 @@ type adjRIBInStatusEnvelope struct {
 func requireRSFilteredAdjRIBIn(raw, frrAddress string) error {
 	var env adjRIBInShowEnvelope
 	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		return fmt.Errorf("decode show bgp adj-rib-in: %w", err)
+		return fmt.Errorf("decode show bgp rib | adj-rib-in: %w", err)
 	}
-	rows := env.AdjRIBIn[frrAddress]
+	var rows []adjRIBInShowRoute
+	for _, row := range env.Routes {
+		if row.Address == frrAddress {
+			rows = append(rows, row)
+		}
+	}
 	if len(rows) != 2 {
 		return fmt.Errorf("peer %s has %d Adj-RIB-In entries, want 2", frrAddress, len(rows))
 	}
@@ -86,7 +92,7 @@ func requireRSFilteredAdjRIBIn(raw, frrAddress string) error {
 func requireRSFilteredStatus(raw string) error {
 	var status adjRIBInStatusEnvelope
 	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		return fmt.Errorf("decode show bgp adj-rib-in status: %w", err)
+		return fmt.Errorf("decode show bgp rib | adj-rib-in | status: %w", err)
 	}
 	if status.TotalRoutes != 2 {
 		return fmt.Errorf("adj-rib-in status total-routes=%d, want 2", status.TotalRoutes)
@@ -151,7 +157,7 @@ func checkRouteServerFilteredAdjRIBIn(ctx context.Context, check *interoplab.Che
 	}
 
 	// Assertion 5: Ze's Adj-RIB-In retains BOTH FRR prefixes, marking 10.99.1.0/24 filtered.
-	showAdj := zeCommand("show bgp adj-rib-in")
+	showAdj := zeCommand("show bgp rib | adj-rib-in")
 	lastAdj, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     45 * time.Second,
 		Interval:    time.Second,
@@ -165,8 +171,8 @@ func checkRouteServerFilteredAdjRIBIn(ctx context.Context, check *interoplab.Che
 		return fail(5, interoplab.WithSearchedOutput(err, lastAdj))
 	}
 
-	// Assertion 6: show bgp adj-rib-in status reports total-routes=2, filtered-routes=1.
-	statusCmd := zeCommand("show bgp adj-rib-in status")
+	// Assertion 6: show bgp rib | adj-rib-in | status reports total-routes=2, filtered-routes=1.
+	statusCmd := zeCommand("show bgp rib | adj-rib-in | status")
 	statusOut, err := check.Lab.Query(ctx, "ze", statusCmd, queryEnvironment("ze", statusCmd))
 	if err != nil {
 		return fail(6, err)

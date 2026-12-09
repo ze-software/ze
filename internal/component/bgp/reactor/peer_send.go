@@ -194,7 +194,7 @@ func (p *Peer) sendQueuedRefreshMarker(marker []byte, session *Session) error {
 // RFC 8654: Respects peer's max message size (4096 or 65535).
 //
 // A nil update means the builder REJECTED the build: the message did not fit its
-// pooled 4096-byte slot and no bytes were produced (buildRIBRouteUpdate,
+// pooled 4096-byte slot and no bytes were produced (buildQueuedAnnounceLocked,
 // buildBatchWithdrawUpdate, buildBatchAnnounceUpdate). Splitter.Split would dereference
 // it, so the nil is turned into errBuildRejected here, at the single choke point
 // every send passes through, rather than repeated at each builder's call site.

@@ -324,7 +324,10 @@ func operationsIncludingPlugins(name string, plugins []*pluginregistry.Registrat
 			continue
 		}
 		operations = append(operations, PipeFilter{
-			Name: normalizeCommand(decl.Name), Description: decl.Description, Argument: argument,
+			Name:        normalizeCommand(decl.Name),
+			Description: decl.Description,
+			Argument:    argument,
+			Keys:        normalizePipeFilterKeys(decl.Keys),
 		})
 	}
 	return sortedPipeFilters(operations)
@@ -560,7 +563,7 @@ func failuresByPlugin(name string, plugins []*pluginregistry.Registration) ([]Co
 //
 // Safe for concurrent use.
 func (declarations Declarations) AllExamples() []PluginExamples {
-	plugins := declarations.plugins
+	plugins := filterPluginsForExamples(declarations.plugins)
 	seen := make(map[string]struct{})
 	for _, path := range registeredExamplePaths() {
 		seen[path] = struct{}{}
@@ -615,6 +618,7 @@ func examplesIncludingPlugins(name string, plugins []*pluginregistry.Registratio
 	}
 
 	registered, registryFound := exampleRegistry.get(path)
+	plugins = filterPluginsForExamples(plugins)
 	pluginExamples, pluginFound := examplesByPlugin(path, plugins)
 
 	registrySite := declarationSite{path: path, declared: registryFound, empty: len(registered) == 0}

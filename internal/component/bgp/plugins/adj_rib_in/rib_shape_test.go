@@ -10,19 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // populatedManager answers a manager holding one route from one peer, so the
 // two producers below write a populated answer rather than an empty one.
-//
-// An empty answer would make the assertions vacuously true: rowsInKeyed
-// (internal/component/command/answer_shape.go) reports an empty answer as
-// having zero rows, which is a different fact from an answer whose shape cannot
-// carry rows.
 func populatedManager(t *testing.T) *AdjRIBInManager {
 	t.Helper()
 
@@ -99,76 +96,82 @@ func declareShapes(t *testing.T) {
 
 const pluginShapeOwner = "bgp-adj-rib-in-test"
 
-// answerOf runs a chain the way the CLI runs it: the declaration decides
-// whether the operator is admitted at all, and the operators then act on the
-// JSON the producer wrote.
+// answerOf runs a chain the way the CLI and daemon run it: the unified
+// `show bgp rib` declaration admits the chain and partitions it into declared
+// operations (handed to bgp-adj-rib-in) and the residual format chain (applied
+// to the JSON answer).
 func answerOf(t *testing.T, r *AdjRIBInManager, chain string) string {
 	t.Helper()
+
+	line, err := command.ReadDispatchLine(chain)
+	require.NoError(t, err, "%s failed to parse", chain)
 
 	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(chain, "")
 	require.Empty(t, errMsg, "%s was refused", chain)
 
-	payload, err := json.Marshal(r.show("*"))
+	declared := line.DeclaredOperations()
+	sdkPipes := make([]sdk.PipeOperation, len(declared))
+	for i, op := range declared {
+		sdkPipes[i] = sdk.PipeOperation{Name: op.Name, Args: op.Args}
+	}
+	status, data, err := r.handleCommand(cmdAdjRIBInQueryRoutes, nil, "*", sdkPipes...)
+	require.NoError(t, err, "%s handler failed", chain)
+	require.Equal(t, statusDone, status)
+
+	payload, err := json.Marshal(data)
 	require.NoError(t, err)
 	return format(string(payload))
 }
 
-// TestShowAnswersRowsKeyedByPeer proves `show bgp adj-rib-in | first 1` answers
-// ONE peer's routes, under the peer address the answer already carries.
+// TestShowAnswersRowsKeyedByPeer proves `show bgp rib | adj-rib-in | first 1 |
+// json` keeps ONE flat `routes[]` row (`firstPeer`) and drops `secondPeer`,
+// with no `identity-key` envelope residue.
 //
-// VALIDATES: spec-plugin-declares-answer-shape AC-16.
-// PREVENTS: the row set being read as the envelope. rowSet
-// (internal/component/command/answer_shape.go) used to read a map as rows only
-// when every value was an OBJECT, so the peer map was refused and the one
-// candidate left was the envelope: a single row named "adj-rib-in" holding
-// every peer. Over that, `| first 1` answered the whole table and `| count`
-// answered 1, which is a plausible number and the wrong question.
-//
-// The chain runs through ProcessPipesDefaultFormatChecked, so the `map`
-// declaration is what admits the operator and a `doc` declaration fails this
-// test before any payload is looked at.
+// VALIDATES: Stage 3 AC-7, AC-K2, and AC-K4 flat `routes[]` row shape.
+// PREVENTS: reverting to an IP-keyed `adj-rib-in` map or leaking `identity-key`
+// into flat route rows.
 func TestShowAnswersRowsKeyedByPeer(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp adj-rib-in | first 1 | json")
+	answer := answerOf(t, r, "show bgp rib | adj-rib-in | first 1 | json")
 
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal([]byte(answer), &decoded), "the answer does not parse: %s", answer)
-	peers, isMap := decoded["adj-rib-in"].(map[string]any)
-	require.True(t, isMap, "the peers are no longer keyed by address: %s", answer)
-	require.Len(t, peers, 1, "`| first 1` kept %d peers: %s", len(peers), answer)
+	routes, isList := decoded[routeKeyRoutes].([]any)
+	require.True(t, isList, "the answer must carry flat routes[]: %s", answer)
+	require.Len(t, routes, 1, "`| first 1` kept %d rows: %s", len(routes), answer)
 
-	routes, isList := peers[firstPeer].([]any)
-	require.True(t, isList, "`| first 1` kept the wrong peer, or changed what the row holds: %s", answer)
-	assert.Len(t, routes, 1, "the kept peer holds %d routes, want its own 1: %s", len(routes), answer)
+	row, isRow := routes[0].(map[string]any)
+	require.True(t, isRow, "route row must be an object: %s", answer)
+	assert.Equal(t, firstPeer, row[routeKeyAddress], "`| first 1` kept the wrong peer: %s", answer)
+	assert.Equal(t, firstPrefix, row[routeKeyPrefix], "`| first 1` kept the wrong prefix: %s", answer)
+	assert.NotContains(t, row, "identity-key", "flat route row must carry no identity-key: %s", answer)
+	assert.NotContains(t, answer, "identity-key", "flat route output must carry no identity-key: %s", answer)
 	assert.NotContains(t, answer, secondPeer, "`| first 1` kept the second peer too: %s", answer)
 	assert.NotContains(t, answer, secondPrefix, "`| first 1` kept the second peer's routes: %s", answer)
 }
 
-// TestShowCountsThePeers proves `| count` answers the number of rows rather
-// than the number 1 the envelope reading produced.
+// TestShowCountsThePeers proves `show bgp rib | adj-rib-in | count | json`
+// answers the number of rows rather than echoing the route rows.
 //
-// VALIDATES: spec-plugin-declares-answer-shape AC-16, from the other side.
-// PREVENTS: an operator passing the payload through instead of counting it. No
-// route in the fixture holds the digit 2, so an answer that echoed the rows
-// fails the first check and an answer that counted the envelope fails the
-// second.
+// VALIDATES: Stage 3 AC-7 and AC-K2 counting over flat `routes[]`.
+// PREVENTS: `| count` passing the payload through instead of counting it.
 func TestShowCountsThePeers(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp adj-rib-in | count | json")
+	answer := answerOf(t, r, "show bgp rib | adj-rib-in | count | json")
 
 	assert.Contains(t, answer, "2", "`| count` over two peers = %s", answer)
 	assert.NotContains(t, answer, firstPrefix, "`| count` answered the rows rather than their number: %s", answer)
 }
 
-// TestShowRendersInEveryFormat proves the same payload reaches an operator
-// through each of the three renderings, which is what `ai/rules/cli.md`
-// requires of a command answering structured data.
+// TestShowRendersInEveryFormat proves the same flat `routes[]` payload reaches
+// an operator through each of the three renderings, which is what
+// `ai/rules/cli.md` requires of a command answering structured data.
 //
-// VALIDATES: `| json`, `| yaml` and `| table` each render `show bgp adj-rib-in`.
+// VALIDATES: `| json`, `| yaml` and `| table` each render `show bgp rib | adj-rib-in`.
 // PREVENTS: a shape declaration that admits an operator on one rendering and
 // answers nothing on another.
 func TestShowRendersInEveryFormat(t *testing.T) {
@@ -177,7 +180,7 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 
 	for _, format := range []string{"json", "yaml", "table"} {
 		t.Run(format, func(t *testing.T) {
-			answer := answerOf(t, r, "show bgp adj-rib-in | "+format)
+			answer := answerOf(t, r, "show bgp rib | adj-rib-in | "+format)
 
 			for _, held := range []string{firstPeer, secondPeer, firstPrefix, secondPrefix} {
 				assert.Contains(t, answer, held, "`| %s` does not carry %s: %s", format, held, answer)
@@ -186,43 +189,41 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 	}
 }
 
-// TestStatusHoldsNoRowSet proves the `doc` declaration on `show bgp adj-rib-in
-// status` describes the answer rather than hiding rows from an operator.
+// TestStatusHoldsNoRowSet proves `r.status()` emits `peers[]` rows (`address`,
+// `routes`) alongside scalar `running` and `total-routes`, with no
+// `identity-key`.
 //
-// VALIDATES: A-4 for `show bgp adj-rib-in status`.
-// PREVENTS: declaring doc over an answer that does hold one row set, which
-// would refuse `| count` and `| first` on a command that can serve them. The
-// "peers" key maps an address to a route COUNT, and rowSet reads a map as rows
-// only when every value is an object, so a scalar leaves this answer one
-// document.
+// VALIDATES: Stage 3 AC-7 and AC-K4 status row-array shape.
+// PREVENTS: regressing `peers` back to an IP-keyed map or injecting an
+// `identity-key` field.
 func TestStatusHoldsNoRowSet(t *testing.T) {
 	r := populatedManager(t)
 
 	envelope, isEnvelope := r.status().(map[string]any)
-	require.True(t, isEnvelope, "`show bgp adj-rib-in status` answers an envelope")
+	require.True(t, isEnvelope, "`request bgp adj-rib-in query-status` answers an envelope")
 
-	peers, isPeerMap := envelope["peers"].(map[string]int)
-	require.True(t, isPeerMap, "the envelope carries its peers under \"peers\"")
-	require.NotEmpty(t, peers, "the fixture produced no peer")
+	peers, isPeerRows := envelope["peers"].([]map[string]any)
+	require.True(t, isPeerRows, "the envelope carries its peers as a row array under \"peers\"")
+	require.Len(t, peers, 1, "the fixture produced %d peers, want 1", len(peers))
+	assert.Equal(t, firstPeer, peers[0][routeKeyAddress], "peer row must carry address")
+	assert.Equal(t, 1, peers[0][routeKeyRoutes], "peer row must carry routes count")
+	assert.NotContains(t, peers[0], "identity-key", "peer row must carry no identity-key")
+	assert.NotContains(t, envelope, "identity-key", "status envelope must carry no identity-key")
 
 	assert.Equal(t, true, envelope["running"], "\"running\" holds a scalar")
-	assert.NotNil(t, envelope["total-routes"], "\"total-routes\" holds a scalar")
+	assert.Equal(t, 1, envelope["total-routes"], "\"total-routes\" holds a scalar")
 }
 
-// TestShowMatchesInsideARow proves a row that is a LIST is still searchable:
-// `| match` reads the values a row holds, however deep they sit.
+// TestShowMatchesInsideARow proves `show bgp rib | adj-rib-in | match <prefix>`
+// filters flat `routes[]` rows to the peer holding that prefix.
 //
-// VALIDATES: `show bgp adj-rib-in | match <prefix>` answers the peer holding
-// that prefix.
-// PREVENTS: a row set whose rows no field operator can reach. appendValueText
-// (internal/component/command/pipe.go) walks a list as it walks a record, and
-// the identity key is matched beside the values, so both the peer address and
-// a route inside the row select the row.
+// VALIDATES: Stage 3 AC-7 and AC-K2 `| match` over flat `routes[]`.
+// PREVENTS: a row set whose rows `| match` cannot filter by prefix.
 func TestShowMatchesInsideARow(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp adj-rib-in | match "+secondPrefix+" | json")
+	answer := answerOf(t, r, "show bgp rib | adj-rib-in | match "+secondPrefix+" | json")
 
 	assert.Contains(t, answer, secondPeer, "`| match` dropped the peer holding the prefix: %s", answer)
 	assert.NotContains(t, answer, firstPeer, "`| match` kept the peer that does not hold it: %s", answer)

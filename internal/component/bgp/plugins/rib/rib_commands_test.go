@@ -131,9 +131,14 @@ func anyToJSONStr(t *testing.T, v any) string {
 	}
 }
 
-// requireFirstRoute unmarshals JSON and extracts the first route for a peer.
+// attrVal extracts an attribute value from a route's nested "attributes" map,
+// unwrapping the RFC 4271 flags wrapper when present.
 func attrVal(route map[string]any, key string) any {
-	v, ok := route[key]
+	attrs, ok := route[rowKeyAttributes].(map[string]any)
+	if !ok {
+		return nil
+	}
+	v, ok := attrs[key]
 	if !ok {
 		return nil
 	}
@@ -218,7 +223,7 @@ func TestInboundShowWithAttributes(t *testing.T) {
 
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Equal(t, "10.0.0.1", route["next-hop"])
+	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
 	assert.Equal(t, "igp", attrVal(route, "origin"))
 	assert.Equal(t, float64(100), attrVal(route, "med"))
 	assert.Equal(t, float64(100), attrVal(route, "local-preference"))
@@ -252,15 +257,17 @@ func TestInboundShowMinimalAttributes(t *testing.T) {
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("192.0.2.1", ribPipe("received"))), "adj-rib-in", "192.0.2.1")
 
+	attrs, ok := route[rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "route must nest path attributes under attributes")
 	assert.Equal(t, "igp", attrVal(route, "origin"))
-	assert.Equal(t, "10.0.0.1", route["next-hop"])
+	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
 
 	// Optional attributes should be absent
-	_, hasMED := route["med"]
+	_, hasMED := attrs["med"]
 	assert.False(t, hasMED, "MED should be absent when not in route")
-	_, hasLP := route["local-preference"]
+	_, hasLP := attrs["local-preference"]
 	assert.False(t, hasLP, "LOCAL_PREF should be absent when not in route")
-	_, hasCom := route["community"]
+	_, hasCom := attrs["community"]
 	assert.False(t, hasCom, "communities should be absent when not in route")
 }
 
@@ -294,7 +301,7 @@ func TestOutboundShowWithAttributes(t *testing.T) {
 
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Equal(t, "10.0.0.1", route["next-hop"])
+	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
 	assert.Equal(t, "igp", attrVal(route, "origin"))
 	assert.Equal(t, float64(100), attrVal(route, "med"))
 	assert.Equal(t, float64(200), attrVal(route, "local-preference"))
@@ -343,18 +350,23 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = in2
 
-	status, ok := r.status("").(map[string]any)
-	require.True(t, ok)
+	status := r.statusWithPrefixCounts("", false)
 
-	counts, ok := status["route-counts"].(map[string]any)
-	require.True(t, ok, "status must carry a route-counts map")
+	rows, ok := status["route-counts"].([]map[string]any)
+	require.True(t, ok, "status must carry a route-counts row array")
+	byAddr := make(map[string]map[string]any, len(rows))
+	for _, row := range rows {
+		if addr, ok := row[rowKeyAddress].(string); ok {
+			byAddr[addr] = row
+		}
+	}
 
-	p1, ok := counts["192.0.2.1"].(map[string]any)
+	p1, ok := byAddr["192.0.2.1"]
 	require.True(t, ok)
 	assert.Equal(t, 2, p1["in"], "peer .1 Adj-RIB-In size")
 	assert.Equal(t, 3, p1["out"], "peer .1 Adj-RIB-Out size")
 
-	p2, ok := counts["192.0.2.2"].(map[string]any)
+	p2, ok := byAddr["192.0.2.2"]
 	require.True(t, ok)
 	assert.Equal(t, 1, p2["in"], "peer .2 Adj-RIB-In size")
 	assert.Equal(t, 0, p2["out"], "peer .2 advertised nothing")
@@ -364,8 +376,8 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 // per-peer route-counts to that family, while no argument reports all-family
 // totals.
 //
-// VALIDATES: status(fam) counts only `fam`; status("") counts every family.
-// PREVENTS: a family-filtered `show bgp <afi/safi>` reporting all-family
+// VALIDATES: statusWithPrefixCounts(fam, false) counts only `fam`; empty fam counts every family.
+// PREVENTS: a family-filtered `show bgp | limit family <afi/safi>` reporting all-family
 // route counts (the /ze-review NOTE this fixes) — the counts would include IPv6
 // routes for an `ipv4/unicast` filter.
 func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {
@@ -390,33 +402,35 @@ func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {
 		},
 	})
 
-	peerCount := func(status any) map[string]any {
-		m, ok := status.(map[string]any)
+	peerCount := func(status map[string]any) map[string]any {
+		rows, ok := status["route-counts"].([]map[string]any)
 		require.True(t, ok)
-		counts, ok := m["route-counts"].(map[string]any)
-		require.True(t, ok)
-		p, ok := counts["192.0.2.1"].(map[string]any)
-		require.True(t, ok)
-		return p
+		for _, row := range rows {
+			if row[rowKeyAddress] == "192.0.2.1" {
+				return row
+			}
+		}
+		require.Fail(t, "peer 192.0.2.1 missing from route-counts", "rows: %v", rows)
+		return nil
 	}
 
 	// No family: all-family totals.
-	total := peerCount(r.status(""))
+	total := peerCount(r.statusWithPrefixCounts("", false))
 	assert.Equal(t, 3, total["in"], "all-family Adj-RIB-In")
 	assert.Equal(t, 3, total["out"], "all-family Adj-RIB-Out")
 
 	// IPv4 filter: only the IPv4 routes.
-	v4 := peerCount(r.status("ipv4/unicast"))
+	v4 := peerCount(r.statusWithPrefixCounts("ipv4/unicast", false))
 	assert.Equal(t, 2, v4["in"], "IPv4-scoped Adj-RIB-In")
 	assert.Equal(t, 2, v4["out"], "IPv4-scoped Adj-RIB-Out")
 
 	// IPv6 filter: only the IPv6 route.
-	v6 := peerCount(r.status("ipv6/unicast"))
+	v6 := peerCount(r.statusWithPrefixCounts("ipv6/unicast", false))
 	assert.Equal(t, 1, v6["in"], "IPv6-scoped Adj-RIB-In")
 	assert.Equal(t, 1, v6["out"], "IPv6-scoped Adj-RIB-Out")
 
 	// Unrecognized family falls back to all-family totals (never panics).
-	bogus := peerCount(r.status("not/afamily"))
+	bogus := peerCount(r.statusWithPrefixCounts("not/afamily", false))
 	assert.Equal(t, 3, bogus["in"], "unknown family falls back to totals")
 }
 
@@ -447,7 +461,7 @@ func TestInboundShowFamilyFilter(t *testing.T) {
 	assert.Len(t, allRoutes, 2, "expected both routes without filter")
 
 	// With family filter: only IPv4
-	filteredRoutes := requirePeerRoutes(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received", "family", family.IPv4Unicast.String()))), "192.0.2.1")
+	filteredRoutes := requirePeerRoutes(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received", "limit", "family", family.IPv4Unicast.String()))), "192.0.2.1")
 	require.Len(t, filteredRoutes, 1, "expected only IPv4 route")
 	first, ok := filteredRoutes[0].(map[string]any)
 	require.True(t, ok)
@@ -473,7 +487,7 @@ func TestInboundShowPrefixFilter(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 
 	// Filter by prefix (exact prefix string match)
-	routes := requirePeerRoutes(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received", "prefix", "10.0.0.0/24"))), "192.0.2.1")
+	routes := requirePeerRoutes(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received", "limit", "prefix", "10.0.0.0/24"))), "192.0.2.1")
 	require.Len(t, routes, 1, "expected only matching prefix")
 	first, ok := routes[0].(map[string]any)
 	require.True(t, ok)
@@ -500,14 +514,16 @@ func TestOutboundShowMinimalAttributes(t *testing.T) {
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("sent"))), "adj-rib-out", "192.0.2.2")
 
-	// Only family, prefix, next-hop should be present
+	// Only family, prefix, and attributes.next-hop should be present
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Equal(t, "10.0.0.1", route["next-hop"])
+	attrs, ok := route[rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "route must nest path attributes under attributes")
+	assert.Equal(t, "10.0.0.1", attrs["next-hop"])
 
-	_, hasOrigin := route["origin"]
+	_, hasOrigin := attrs["origin"]
 	assert.False(t, hasOrigin, "origin should be absent when empty")
-	_, hasMED := route["med"]
+	_, hasMED := attrs["med"]
 	assert.False(t, hasMED, "MED should be absent when nil")
 }
 
@@ -543,7 +559,7 @@ func TestInjectAcceptsNexthopAlias(t *testing.T) {
 	assert.Equal(t, "done", status)
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received"))), "adj-rib-in", "10.0.0.1")
-	assert.Equal(t, "10.0.0.2", route["next-hop"])
+	assert.Equal(t, "10.0.0.2", attrVal(route, "next-hop"))
 }
 
 // TestInjectRFC5549ExtendedNextHop verifies that injecting an IPv4 unicast prefix
@@ -696,7 +712,7 @@ func TestReceivedShowRendersExtendedNextHop(t *testing.T) {
 	require.Equal(t, "done", status)
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received"))), "adj-rib-in", "10.0.0.1")
-	assert.Equal(t, "2001:db8::1", route["next-hop"], "received show must render the extended next-hop")
+	assert.Equal(t, "2001:db8::1", attrVal(route, "next-hop"), "received show must render the extended next-hop")
 }
 
 // TestWithdrawUsesProtocolSlot verifies request bgp rib withdraw removes its synthetic BGP protocol entry.

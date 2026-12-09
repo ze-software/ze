@@ -321,7 +321,7 @@ var bmpBestpath04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 	if containsPrefix04(bgpRIB) {
 		return errors.New("BMP route leaked into bgp rib show")
 	}
-	_, best, err := command04(ctx, p, "show bgp rib best")
+	_, best, err := command04(ctx, p, "show bgp rib | best")
 	if err != nil {
 		return err
 	}

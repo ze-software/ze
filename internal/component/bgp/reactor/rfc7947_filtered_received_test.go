@@ -91,10 +91,20 @@ type filteredReceivedRow struct {
 func (f *filteredReceivedLive) rows(t *testing.T, source *lowLivePeer) []filteredReceivedRow {
 	t.Helper()
 	var answer struct {
-		Peers map[string][]filteredReceivedRow `json:"adj-rib-in"`
+		Routes []struct {
+			Address string `json:"address"`
+			filteredReceivedRow
+		} `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in"), &answer))
-	return answer.Peers[source.peer.Settings().Address.String()]
+	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
+	addr := source.peer.Settings().Address.String()
+	var rows []filteredReceivedRow
+	for _, row := range answer.Routes {
+		if row.Address == addr {
+			rows = append(rows, row.filteredReceivedRow)
+		}
+	}
+	return rows
 }
 
 func (f *filteredReceivedLive) requireRoute(t *testing.T, source *lowLivePeer, prefix netip.Prefix, attrs []byte) {

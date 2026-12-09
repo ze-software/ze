@@ -17,7 +17,7 @@ const (
 	rfc8212FRRPrefix     = "10.81.1.0/24"
 	rfc8212SinkPrefix    = "10.81.15.0/24"
 	rfc8212FRRAddress    = "172.30.0.3"
-	rfc8212ShowRIBBest   = "show bgp rib best"
+	rfc8212ShowRIBBest   = "show bgp rib | best"
 	rfc8212FRRAdvertised = "show bgp ipv4 unicast neighbors " + zeLabAddress + " advertised-routes json"
 )
 
@@ -64,7 +64,7 @@ func checkRFC8212DefaultRejectFRR(ctx context.Context, check *interoplab.CheckCo
 		// End-of-RIB, so an absence below is Ze's verdict, not a route never sent.
 		operation{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", rfc8212FRRAdvertised},
 			contains: []string{rfc8212FRRPrefix}, timeout: 60 * time.Second},
-		operation{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit peer " + rfc8212FRRAddress + " | extensive"),
+		operation{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp | limit peer " + rfc8212FRRAddress + " | extensive"),
 			minimum: map[string]int{"updates-received": 2}, timeout: 60 * time.Second},
 	); err != nil {
 		return err

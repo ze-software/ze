@@ -5,39 +5,16 @@
 package rib
 
 import (
-	"cmp"
 	"encoding/binary"
 	"iter"
 	"net/netip"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/store"
 )
-
-func parseDetailWalk(value string) (receivedWalk, string) {
-	if strings.Contains(value, "/") {
-		prefix, problem := parseExactPrefix(value)
-		if problem != "" {
-			return nil, problem
-		}
-		return exactRead{prefix: prefix}, ""
-	}
-	address, problem := parseCoveringAddress(value)
-	if problem != "" {
-		return nil, problem
-	}
-	return coveringRead{address: address}, ""
-}
-
-type routePrefixDetail struct {
-	family family.Family
-	prefix netip.Prefix
-	paths  []routeDetailPath
-}
 
 type routeDetailPath struct {
 	row    map[string]any
@@ -56,69 +33,58 @@ func (s detailSourcePath) recorded() bool {
 	return s.owner != 0 && s.connection != 0 && s.message != 0
 }
 
-func (r *RIBManager) routeDetail(source pipelineIterator, scope, query string, walk receivedWalk) any {
-	// The trie walks only routes covering the address or exactly matching
-	// the prefix. For an address the selected prefix can differ by family.
-	_, isLookup := walk.(coveringRead)
-	byFamily := make(map[family.Family]*routePrefixDetail)
+// enrichRouteProvenance drains source and enriches each matching route row
+// lazily with route provenance fields (`attributes-changed-at`,
+// `source-peer-owner`, `source-connection-id`, `source-router-id`,
+// `peer-type`, `advertised-peers`, and `learned-best-path`), omitting
+// `advertised-peers` and `learned-best-path` when empty (AC-6, R-8).
+func (r *RIBManager) enrichRouteProvenance(source pipelineIterator) map[string]any {
+	type prefixKey struct {
+		fam    family.Family
+		prefix netip.Prefix
+	}
+	type prefixProvenance struct {
+		advertised []detailAdvertisedPeer
+		bySource   map[detailSourcePath][]detailAdvertisedPeer
+		selection  *reasonEntry
+	}
+	cache := make(map[prefixKey]prefixProvenance)
+	rows := make([]map[string]any, 0)
+
 	for {
 		item, ok := source.Next()
 		if !ok {
 			break
 		}
+		dp := r.detailPath(item)
 		prefix := item.route
 		if !prefix.IsValid() {
 			prefix, _ = netip.ParsePrefix(item.Prefix)
 		}
-		if !prefix.IsValid() {
-			continue
-		}
-		current := byFamily[item.Family]
-		if current == nil || isLookup && prefix.Bits() > current.prefix.Bits() {
-			current = &routePrefixDetail{family: item.Family, prefix: prefix}
-			byFamily[item.Family] = current
-		}
-		if prefix == current.prefix {
-			current.paths = append(current.paths, r.detailPath(item))
-		}
-	}
-
-	results := make([]map[string]any, 0, len(byFamily))
-	families := make([]family.Family, 0, len(byFamily))
-	for fam := range byFamily {
-		families = append(families, fam)
-	}
-	slices.SortFunc(families, func(a, b family.Family) int {
-		if order := cmp.Compare(a.AFI, b.AFI); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.SAFI, b.SAFI)
-	})
-	for _, fam := range families {
-		detail := byFamily[fam]
-		advertised, bySource := r.detailAdvertisements(fam, detail.prefix)
-		paths := make([]map[string]any, 0, len(detail.paths))
-		for _, path := range detail.paths {
-			if peers := bySource[path.source]; len(peers) != 0 {
-				path.row["advertised-peers"] = peers
+		if prefix.IsValid() {
+			key := prefixKey{fam: item.Family, prefix: prefix}
+			prov, cached := cache[key]
+			if !cached {
+				adv, bySrc := r.detailAdvertisements(item.Family, prefix)
+				prov = prefixProvenance{
+					advertised: adv,
+					bySource:   bySrc,
+					selection:  r.detailLearnedSelection(item.Family, prefix),
+				}
+				cache[key] = prov
 			}
-			paths = append(paths, path.row)
+			if peers := prov.bySource[dp.source]; len(peers) > 0 {
+				dp.row["advertised-peers"] = peers
+			} else if !dp.source.recorded() && len(prov.advertised) > 0 {
+				dp.row["advertised-peers"] = prov.advertised
+			}
+			if prov.selection != nil {
+				dp.row["learned-best-path"] = prov.selection
+			}
 		}
-		row := map[string]any{
-			rowKeyFamily:       fam,
-			"prefix":           detail.prefix.String(),
-			"path-count":       len(paths),
-			"paths":            paths,
-			"advertised-peers": advertised,
-		}
-		if selection := r.detailLearnedSelection(fam, detail.prefix); selection != nil {
-			row["learned-best-path"] = selection
-		}
-		results = append(results, row)
+		rows = append(rows, dp.row)
 	}
-	return map[string]any{
-		"query": query, "scope": scope, "match-count": len(results), "matches": results,
-	}
+	return map[string]any{showRowsEnvelopeKey: rows}
 }
 
 func (r *RIBManager) detailPath(item RouteItem) routeDetailPath {

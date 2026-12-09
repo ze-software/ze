@@ -61,7 +61,7 @@ func llgrLifecycle(scenario string) Driver {
 						return fmt.Errorf("release long LLST source: %s", r.text())
 					}
 					if err := wait("long LLST control received and acknowledged on wire", func() bool {
-						return count("prefix 10.0.3.0/24", 1) && count("prefix 203.0.110.0/24", 1)
+						return count("limit prefix 10.0.3.0/24", 1) && count("limit prefix 203.0.110.0/24", 1)
 					}); err != nil {
 						return err
 					}
@@ -73,9 +73,9 @@ func llgrLifecycle(scenario string) Driver {
 					// Each LLGR entry replays the whole destination family; this
 					// ordering makes both replay populations deterministic.
 					if err := wait("long LLST control is stale and acknowledged on wire", func() bool {
-						return count("prefix 10.0.3.0/24 | community 65535:6", 1) &&
+						return count("limit prefix 10.0.3.0/24 | limit community 65535:6", 1) &&
 							llgrRouteLevel(ctx, p, "10.0.3.0/24", 2) &&
-							count("prefix 203.0.111.0/24", 1)
+							count("limit prefix 203.0.111.0/24", 1)
 					}); err != nil {
 						return err
 					}
@@ -86,12 +86,12 @@ func llgrLifecycle(scenario string) Driver {
 				}
 			}
 			if err := wait("initial received routes", func() bool {
-				return count("prefix 10.0.0.0/24", 1) && count("prefix 10.0.1.0/24 | community 65535:7", 1) && count("prefix 10.0.2.0/24", 1)
+				return count("limit prefix 10.0.0.0/24", 1) && count("limit prefix 10.0.1.0/24 | limit community 65535:7", 1) && count("limit prefix 10.0.2.0/24", 1)
 			}); err != nil {
 				return err
 			}
 			if scenario != llgrScenarioTransition {
-				if err := wait("destination acknowledges initial wire delivery", func() bool { return count("prefix 203.0.112.0/24", 1) }); err != nil {
+				if err := wait("destination acknowledges initial wire delivery", func() bool { return count("limit prefix 203.0.112.0/24", 1) }); err != nil {
 					return err
 				}
 			}
@@ -99,33 +99,33 @@ func llgrLifecycle(scenario string) Driver {
 				return err
 			}
 			if err := wait("GR retains received NO_LLGR and plain routes before LLGR", func() bool {
-				return llgrRouteLevel(ctx, p, "10.0.0.0/24", 1) && count("prefix 10.0.1.0/24 | community 65535:7", 1)
+				return llgrRouteLevel(ctx, p, "10.0.0.0/24", 1) && count("limit prefix 10.0.1.0/24 | limit community 65535:7", 1)
 			}); err != nil {
 				return err
 			}
 			if err := wait("LLGR deletes NO_LLGR and marks retained routes", func() bool {
-				return count("prefix 10.0.1.0/24", 0) && count("prefix 10.0.0.0/24 | community 65535:6", 1) && llgrRouteLevel(ctx, p, "10.0.0.0/24", 2) && llgrRouteLevel(ctx, p, "10.0.2.0/24", 2)
+				return count("limit prefix 10.0.1.0/24", 0) && count("limit prefix 10.0.0.0/24 | limit community 65535:6", 1) && llgrRouteLevel(ctx, p, "10.0.0.0/24", 2) && llgrRouteLevel(ctx, p, "10.0.2.0/24", 2)
 			}); err != nil {
 				return err
 			}
 			if scenario != llgrScenarioTransition {
-				if err := wait("destination acknowledges NO_LLGR withdrawal and stale wire advertisement", func() bool { return count("prefix 203.0.113.0/24", 1) }); err != nil {
+				if err := wait("destination acknowledges NO_LLGR withdrawal and stale wire advertisement", func() bool { return count("limit prefix 203.0.113.0/24", 1) }); err != nil {
 					return err
 				}
 			}
 			switch scenario {
 			case llgrScenarioTimer:
 				if err := wait("remote short LLST expires while long LLST control survives", func() bool {
-					return count("prefix 10.0.0.0/24", 0) && count("prefix 10.0.2.0/24", 0) && count("prefix 10.0.3.0/24 | community 65535:6", 1) && llgrRouteLevel(ctx, p, "10.0.3.0/24", 2)
+					return count("limit prefix 10.0.0.0/24", 0) && count("limit prefix 10.0.2.0/24", 0) && count("limit prefix 10.0.3.0/24 | limit community 65535:6", 1) && llgrRouteLevel(ctx, p, "10.0.3.0/24", 2)
 				}); err != nil {
 					return err
 				}
-				if err := wait("destination acknowledges expiry withdrawals", func() bool { return count("prefix 203.0.114.0/24", 1) }); err != nil {
+				if err := wait("destination acknowledges expiry withdrawals", func() bool { return count("limit prefix 203.0.114.0/24", 1) }); err != nil {
 					return err
 				}
 			case "eor":
 				if err := wait("reconnect refresh before EOR retains the unrefreshed route", func() bool {
-					return llgrRouteLevel(ctx, p, "10.0.0.0/24", 0) && count("prefix 10.0.0.0/24 | community 65535:6", 0) && llgrRouteLevel(ctx, p, "10.0.2.0/24", 2)
+					return llgrRouteLevel(ctx, p, "10.0.0.0/24", 0) && count("limit prefix 10.0.0.0/24 | limit community 65535:6", 0) && llgrRouteLevel(ctx, p, "10.0.2.0/24", 2)
 				}); err != nil {
 					return err
 				}
@@ -137,15 +137,15 @@ func llgrLifecycle(scenario string) Driver {
 					return fmt.Errorf("release source EOR: %s", r.text())
 				}
 				if err := wait("EOR purges only the unrefreshed stale route", func() bool {
-					return count("prefix 10.0.2.0/24", 0) && llgrRouteLevel(ctx, p, "10.0.0.0/24", 0)
+					return count("limit prefix 10.0.2.0/24", 0) && llgrRouteLevel(ctx, p, "10.0.0.0/24", 0)
 				}); err != nil {
 					return err
 				}
-				if err := wait("destination acknowledges EOR withdrawal", func() bool { return count("prefix 203.0.114.0/24", 1) }); err != nil {
+				if err := wait("destination acknowledges EOR withdrawal", func() bool { return count("limit prefix 203.0.114.0/24", 1) }); err != nil {
 					return err
 				}
 			case "wire":
-				if err := wait("nonretained family is removed", func() bool { return count("prefix fc00:1::/64", 0) }); err != nil {
+				if err := wait("nonretained family is removed", func() bool { return count("limit prefix fc00:1::/64", 0) }); err != nil {
 					return err
 				}
 			}
@@ -158,7 +158,7 @@ func llgrLifecycle(scenario string) Driver {
 }
 
 func llgrRouteLevel(ctx context.Context, p *sdk.Plugin, prefix string, want int) bool {
-	r := command13(ctx, p, "show bgp rib | received | prefix "+prefix)
+	r := command13(ctx, p, "show bgp rib | received | limit prefix "+prefix)
 	if !done13(r) {
 		return false
 	}

@@ -524,14 +524,14 @@ than inside a shared in-daemon fleet. The differences from ExaBGP are:
   address, configured port, and canonical participant path.
 - **Per-script bus authorization.** Both bare and addressed `show neighbor` /
   `peer show` queries — as well as `status` — enforce canonical per-peer
-  authorization against the script's compiled `cli:show bgp peer` bus grant, so
+  authorization against the script's compiled `cli:show bgp` bus grant, so
   a restricted script never sees peers outside its grant.
 - **Standalone refusal.** Standalone stdin/stdout mode (`ze exabgp plugin
   <script>` without a hub token) refuses `show neighbor` and `peer show` by
   name and answers `error`; bus endpoint mode is required.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, filterShowNeighborPeers, errShowNeighborStandalone -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, showNeighborDurationSeconds, renderShowNeighborConfiguration -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts, compareSessionFactEntries -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts, compareSessionFactEntries -->
 
 **RFC compliance:**
 - N/A - Process API inspection syntax, not BGP wire protocol

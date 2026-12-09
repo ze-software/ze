@@ -1722,7 +1722,7 @@ The same process-generation barrier owns an unfinished enhanced-refresh Begin,
 including an empty replay: it retires and joins that original Session. Successful
 retirement adds no warning class. The existing code also reports a failure to
 remove an ended selecting process's current output after retiring the captured
-destination; that report gives `ze show bgp peers` as the next check.
+destination; that report gives `ze show bgp` as the next check.
 <!-- source: internal/component/bgp/reactor/register_source_lease.go -- sourceLeaseCleanup, completeSourceLeaseRemoval -->
 <!-- source: internal/component/bgp/reactor/register_source_lease.go -- sourceGenerationCleanup -->
 <!-- source: internal/component/bgp/reactor/selected_cleanup.go -- retireSelectedOwner -->
@@ -1737,7 +1737,7 @@ state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`
 `doctor-bgp-notification-sent`, `doctor-bgp-notification-received`,
 `doctor-bgp-session-dropped`, `doctor-bgp-route-count-anomaly` and
 `doctor-bgp-send-hold-expired`. The fix for a session event is
-`ze show bgp peer | limit peer <address> | extensive`. The other fixes are the `set` of the peer's
+`ze show bgp | limit peer <address> | extensive`. The other fixes are the `set` of the peer's
 `prefix maximum` for a threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
 and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
 limit, reduce the operation rate and retry after the backlog drains. The reactor also
@@ -2437,7 +2437,7 @@ needs no reactor.
 | `doctor-bgp-prefix-hold` | error | A peer remains held down after the named family exceeded its maximum. The row gives the count and maximum at the decision | Raise the family's prefix maximum with the printed editor command and commit to recreate the peer |
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
 | `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
-| `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or `ze show bgp peer \| limit peer <address> \| extensive` for a session or next-hop failure |
+| `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or `ze show bgp \| limit peer <address> \| extensive` for a session or next-hop failure |
 | `doctor-bgp-listener-down` | error | The configured passive endpoint has no accepting socket. The row names the address and port and carries the last bind failure and host guidance | Run `ze show interface` to check all local addresses or `ze show log recent component bgp.reactor` for other bind failures |
 | `doctor-bgp-address-watch-stopped` | warning | The kernel stopped delivering address changes. The message gives the reason and the backend guidance | Run `ze show interface brief` if the backend has no address watch, or `ze show log recent component bgp.reactor` if the watch failed |
 | `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering neighbor changes or the last neighbor refresh failed. The message gives the backend guidance | `ze show neighbor ipv6` |
@@ -2457,7 +2457,7 @@ needs no reactor.
 | `doctor-bgp-route-not-sent`, `doctor-bgp-forward-suppressed`, `doctor-bgp-aspath-edit-skipped` | warning | The peer's refusal counts by cause, including its latest reason and time | Inspect the route, next hop or destination in the finding |
 | `doctor-bgp-peer-congested` | warning | The destination's forwarding worker could not keep up, a transport write failed, or congestion forced a teardown. The row includes the current overflow depth | Inspect the named peer |
 | `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event (bounded by a per-peer burst and refill budget) | Inspect the sending peer |
-| `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET (outbound RFC 9774 Section 3 guard) | Inspect the peer with `ze show bgp peer \| limit peer <addr> \| extensive` and remove the set segment from the route's AS_PATH or AS4_PATH |
+| `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET (outbound RFC 9774 Section 3 guard) | Inspect the peer with `ze show bgp \| limit peer <addr> \| extensive` and remove the set segment from the route's AS_PATH or AS4_PATH |
 | `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
 
 A peer keeps its refusal counts for its lifetime in the reactor. A reconnect
@@ -2685,7 +2685,7 @@ The route server declares `bgp-rs-lifecycle` under `doctor-bgp-rs-lifecycle`.
 Its runtime callback reads the existing original-source replay failures,
 unfinished source-lease releases, unknown captured outputs and failed settlement
 where that plugin runs. It never retries or clears work. The corresponding
-status command is `ze show bgp rs status`.
+status command is `ze show bgp rs | status`.
 
 Refused RS input and lifecycle operations also enter the daemon's report bus
 through one bounded SDK issue queue, on internal and forked transports. One

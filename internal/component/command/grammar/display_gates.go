@@ -314,7 +314,10 @@ func CheckPipeNaming(entries []PipeNamingEntry) []DisplayGateFinding {
 }
 
 // CheckPipeAliasFields applies Gate 3 rule N2, verifying that pipe alias
-// projections name lowercase kebab-case fields present in declared column orders.
+// projections name lowercase kebab-case fields and that row-column projections
+// (`select`, `hide`, `sort`) appear in declared column orders. `get <branch>`
+// navigates top-level or nested tree branches (including lazy branches) rather
+// than row columns, so it is checked for lowercase kebab-case syntax only.
 func CheckPipeAliasFields(entries []PipeAliasEntry) []DisplayGateFinding {
 	var out []DisplayGateFinding
 	for _, entry := range entries {
@@ -329,7 +332,8 @@ func CheckPipeAliasFields(entries []PipeAliasEntry) []DisplayGateFinding {
 		seen := make(map[string]bool)
 		for _, alias := range entry.Aliases {
 			aliasName := strings.ToLower(strings.TrimSpace(alias.Name))
-			for _, field := range projectedAliasFields(alias.Expansion) {
+			for _, ref := range projectedAliasFields(alias.Expansion) {
+				field := ref.field
 				item := aliasFieldItem(aliasName, field)
 				if seen[item] {
 					continue
@@ -343,6 +347,9 @@ func CheckPipeAliasFields(entries []PipeAliasEntry) []DisplayGateFinding {
 						Message: msg("pipe alias `| ", aliasName, "` projects field ", field,
 							" which is not lowercase kebab-case -- rename the field to lowercase ASCII kebab-case matching the command's JSON keys"),
 					})
+					continue
+				}
+				if !ref.checkColumns {
 					continue
 				}
 				if !hasColumns {
@@ -371,19 +378,28 @@ func aliasFieldItem(aliasName, field string) string {
 	return tb.Str(aliasName).Byte(':').Str(field).String()
 }
 
+type aliasFieldRef struct {
+	field        string
+	checkColumns bool
+}
+
 // projectedAliasFields extracts every projected field name from an alias
 // expansion chain (`select`, `hide`, `get`, `sort`).
-func projectedAliasFields(expansion string) []string {
-	var fields []string
+func projectedAliasFields(expansion string) []aliasFieldRef {
+	var fields []aliasFieldRef
 	for _, words := range splitAliasPipeStages(expansion) {
 		if len(words) < 2 {
 			continue
 		}
 		switch strings.ToLower(words[0]) {
 		case "select", "hide":
-			fields = append(fields, words[1:]...)
-		case "get", "sort":
-			fields = append(fields, words[1])
+			for _, w := range words[1:] {
+				fields = append(fields, aliasFieldRef{field: w, checkColumns: true})
+			}
+		case "sort":
+			fields = append(fields, aliasFieldRef{field: words[1], checkColumns: true})
+		case "get":
+			fields = append(fields, aliasFieldRef{field: words[1], checkColumns: false})
 		}
 	}
 	return fields

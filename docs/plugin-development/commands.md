@@ -631,6 +631,7 @@ err := p.Run(ctx, &sdk.Registration{
 | `Description` | string | No | The line completion and `command help` show beside the name |
 | `Expansion` | string | Yes, for an alias | The operator chain the name stands for. An entry that states `Argument` instead is a pipe operation (below); an entry with both, or neither, is refused by name |
 | `Argument` | string | Yes, for an operation | What the words after the name may be; see "Declaring a Pipe Operation for Your Command" |
+| `Keys` | []string | No (`Argument: "text"` only) | Key tokens accepted as the first word of a keyed operation (`\| limit <key> <value>`): 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes). Enables Tab completion and key validation |
 
 Three rules decide whether your command CAN have an alias.
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases, checkAlias -->
@@ -677,6 +678,24 @@ Pipes: []sdk.PipeDecl{{
 `Argument` is what the words after the name may be: `none`, `optional`,
 `text`, `count` (a positive whole number), `fields` or `path`. Ze validates
 the typed words against it, so your handler never meets a missing number.
+For a keyed narrowing operation such as `| limit <key> <value>`, set
+`Argument: "text"` and list the accepted key names in `Keys`:
+
+```go
+Pipes: []sdk.PipeDecl{{
+    Command:     "show my-plugin sessions",
+    Name:        "limit",
+    Description: "Narrow sessions by peer or prefix",
+    Argument:    "text",
+    Keys:        []string{"peer", "prefix"},
+}},
+```
+
+Stage 1 enforces that `Keys` is set only when `Argument` is `"text"`.
+It allows at most 16 unique keys, each 1 to 64 bytes matching `[a-z][a-z0-9-]*`.
+After registration, Ze Tab-completes the declared keys after `| limit `.
+It rejects unknown keys and missing values before your handler runs.
+
 Your handler receives the operations the line typed in its `pipe` parameter,
 in order, each with its decoded words, and never among `args`. A word you
 declare is refused when typed as an argument, with the pipe form as the fix.

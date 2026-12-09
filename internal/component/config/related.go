@@ -557,9 +557,11 @@ func ValidateRelatedAgainstCommandTree(tools []*RelatedTool, tree *command.Node)
 }
 
 // staticCommandPrefix returns the leading whitespace-separated tokens of
-// the command template, stopping at the first `${...}` placeholder.
+// the command template, stopping at the first `${...}` placeholder or pipe
+// operator.
 func staticCommandPrefix(template string) []string {
 	head, _, _ := strings.Cut(template, "${")
+	head, _ = command.ReadCommandPart(head)
 	head = strings.TrimSpace(head)
 	if head == "" {
 		return nil

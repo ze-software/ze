@@ -30,7 +30,7 @@ const (
 	busPollAttempts       = 150
 	busPollDelay          = 100 * time.Millisecond
 
-	busMsgShowBGPPeer = "cli:show bgp peer"
+	busMsgShowBGP     = "cli:show bgp"
 	busMsgClearBGPRib = "cli:clear bgp rib"
 	busMsgBGPUpdate   = "bgp:update"
 	busMsgBGPState    = "bgp:state"
@@ -38,9 +38,9 @@ const (
 	busMsgSysRIBInst  = "system-rib:route-install"
 	busMsgAcmeAlert   = "acme:alert"
 
-	busCmdShowBGPPeerList = "show bgp peer"
-	busCmdClearBGPRibIn   = "clear bgp rib in *"
-	busCmdShowInterface   = "show interface"
+	busCmdShowBGP       = "show bgp"
+	busCmdClearBGPRibIn = "clear bgp rib in *"
+	busCmdShowInterface = "show interface"
 
 	busUndeclaredMarker = "registration does not declare"
 	busAllowListMarker  = "send allow-list"
@@ -717,7 +717,7 @@ func busSenderStampDriver(ctx context.Context, args []string) error {
 }
 
 // busSendAllowListReloadDriver implements S27 (bus-send-allow-list-reload.ci).
-// Endpoint "ops" declares cli:show bgp peer and cli:clear bgp rib and runs
+// Endpoint "ops" declares cli:show bgp and cli:clear bgp rib and runs
 // three command batches across two live SIGHUP reloads without restarting.
 func busSendAllowListReloadDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
@@ -725,7 +725,7 @@ func busSendAllowListReloadDriver(ctx context.Context, args []string) error {
 	}
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
-			{Message: busMsgShowBGPPeer},
+			{Message: busMsgShowBGP},
 			{Message: busMsgClearBGPRib},
 		},
 	}
@@ -736,7 +736,7 @@ func busSendAllowListReloadDriver(ctx context.Context, args []string) error {
 		pidLine := pidBuf.Int(int64(os.Getpid())).Byte('\n').String()
 
 		// Phase 0: no send allow-list written.
-		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 			return fmt.Errorf("phase 0: %w", err)
 		}
 		if err := busExpectCLISucceeds(ctx, p, busCmdClearBGPRibIn); err != nil {
@@ -749,11 +749,11 @@ func busSendAllowListReloadDriver(ctx context.Context, args []string) error {
 			return err
 		}
 
-		// Phase 1: send { allow [ "cli:show bgp peer" ]; }.
+		// Phase 1: send { allow [ "cli:show bgp" ]; }.
 		if err := busPollFile(ctx, "reload1.applied"); err != nil {
 			return fmt.Errorf("phase 1: %w", err)
 		}
-		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 			return fmt.Errorf("phase 1: %w", err)
 		}
 		if err := busExpectCLIAllowListRefused(ctx, p, busCmdClearBGPRibIn, epPath, epName); err != nil {
@@ -770,7 +770,7 @@ func busSendAllowListReloadDriver(ctx context.Context, args []string) error {
 		if err := busPollFile(ctx, "reload2.applied"); err != nil {
 			return fmt.Errorf("phase 2: %w", err)
 		}
-		if err := busExpectCLIAllowListRefused(ctx, p, busCmdShowBGPPeerList, epPath, epName); err != nil {
+		if err := busExpectCLIAllowListRefused(ctx, p, busCmdShowBGP, epPath, epName); err != nil {
 			return fmt.Errorf("phase 2: %w", err)
 		}
 		if err := busExpectCLIAllowListRefused(ctx, p, busCmdClearBGPRibIn, epPath, epName); err != nil {
@@ -825,7 +825,7 @@ func busExpectCLIAllowListRefused(ctx context.Context, p *sdk.Plugin, command, p
 }
 
 // busSendAllowListNamespacesDriver implements S36 (bus-send-allow-list-namespaces.ci).
-// Endpoint "ops2" declares bgp:update, cli:show bgp peer, and cli:clear bgp rib.
+// Endpoint "ops2" declares bgp:update, cli:show bgp, and cli:clear bgp rib.
 // Usage: plugin/bus-send-allow-list-namespaces <restricted|control> <established-file> <done-file>.
 func busSendAllowListNamespacesDriver(ctx context.Context, args []string) error {
 	if len(args) != 3 {
@@ -838,7 +838,7 @@ func busSendAllowListNamespacesDriver(ctx context.Context, args []string) error 
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
 			{Message: busMsgBGPUpdate},
-			{Message: busMsgShowBGPPeer},
+			{Message: busMsgShowBGP},
 			{Message: busMsgClearBGPRib},
 		},
 	}
@@ -858,14 +858,14 @@ func busSendAllowListNamespacesDriver(ctx context.Context, args []string) error 
 		}
 
 		if mode == "restricted" {
-			if err := busExpectCLIAllowListRefused(ctx, p, busCmdShowBGPPeerList, epPath, epName); err != nil {
+			if err := busExpectCLIAllowListRefused(ctx, p, busCmdShowBGP, epPath, epName); err != nil {
 				return fmt.Errorf("restricted: %w", err)
 			}
 			if err := busExpectCLIAllowListRefused(ctx, p, busCmdClearBGPRibIn, epPath, epName); err != nil {
 				return fmt.Errorf("restricted: %w", err)
 			}
 		} else {
-			if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+			if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 				return fmt.Errorf("control: %w", err)
 			}
 			if err := busExpectCLISucceeds(ctx, p, busCmdClearBGPRibIn); err != nil {
@@ -881,8 +881,8 @@ func busSendAllowListNamespacesDriver(ctx context.Context, args []string) error 
 }
 
 // busSendRefusalDoctorDriver implements Story 10 (bus-send-refusal-doctor.ci).
-// Endpoint "monitor" declares cli:show bgp peer and cli:clear bgp rib; under
-// send { allow [ "cli:show bgp peer" ]; } show bgp peer succeeds and
+// Endpoint "monitor" declares cli:show bgp and cli:clear bgp rib; under
+// send { allow [ "cli:show bgp" ]; } show bgp succeeds and
 // clear bgp rib in * triggers a bus send refusal reported by show doctor and
 // counted by ze_bus_send_refused_total.
 // Usage: plugin/bus-send-refusal-doctor <done-file>.
@@ -893,7 +893,7 @@ func busSendRefusalDoctorDriver(ctx context.Context, args []string) error {
 	doneFile := args[0]
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
-			{Message: busMsgShowBGPPeer},
+			{Message: busMsgShowBGP},
 			{Message: busMsgClearBGPRib},
 		},
 	}
@@ -901,7 +901,7 @@ func busSendRefusalDoctorDriver(ctx context.Context, args []string) error {
 		epName := busCurrentEndpointName("monitor")
 		epPath := busEndpointPath(epName)
 
-		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 			return fmt.Errorf("allowed command failed: %w", err)
 		}
 		if err := busExpectCLIAllowListRefused(ctx, p, busCmdClearBGPRibIn, epPath, epName); err != nil {

@@ -18,11 +18,18 @@ import (
 // catalog operator or emitting a retired `display` expansion.
 func TestRPKISummaryDeclaredAsPipeOverride(t *testing.T) {
 	decls := pipeDecls()
-	require.Len(t, decls, 1)
-	assert.Equal(t, commandShowRPKI, decls[0].Command)
-	assert.Equal(t, pipeOpSummary, decls[0].Name)
-	assert.Equal(t, "none", decls[0].Argument)
-	assert.Empty(t, decls[0].Expansion)
+	require.Len(t, decls, 9)
+	var summaryDecls []sdk.PipeDecl
+	for _, decl := range decls {
+		if decl.Name == pipeOpSummary {
+			summaryDecls = append(summaryDecls, decl)
+		}
+	}
+	require.Len(t, summaryDecls, 1)
+	assert.Equal(t, commandShowRPKI, summaryDecls[0].Command)
+	assert.Equal(t, pipeOpSummary, summaryDecls[0].Name)
+	assert.Equal(t, "none", summaryDecls[0].Argument)
+	assert.Empty(t, summaryDecls[0].Expansion)
 }
 
 // VALIDATES: `show bgp rpki | summary` returns the exact 7 scalar

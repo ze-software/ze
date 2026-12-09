@@ -25,7 +25,7 @@ import (
 // accepted, or a refusal that names neither the value nor what to type.
 func TestPipelineExactKeyword(t *testing.T) {
 	t.Run("parses", func(t *testing.T) {
-		scope, _, walk, stages, errMsg := parsePipelineOperations(ribPipe("received", "exact", "10.0.0.0/8", "count"))
+		scope, _, walk, stages, errMsg := parsePipelineOperations(ribPipe("received", "limit", "exact", "10.0.0.0/8", "count"))
 		require.Empty(t, errMsg)
 		assert.Equal(t, scopeReceived, scope)
 		exact, isExact := walk.(exactRead)
@@ -36,7 +36,7 @@ func TestPipelineExactKeyword(t *testing.T) {
 		require.Len(t, stages, 1, "exact is a source selector, not a stage")
 		assert.Equal(t, terminalCount, stages[0].kind)
 
-		_, _, v6, _, errMsg := parsePipelineOperations(ribPipe("received", "exact", "2001:db8::/32"))
+		_, _, v6, _, errMsg := parsePipelineOperations(ribPipe("received", "limit", "exact", "2001:db8::/32"))
 		require.Empty(t, errMsg)
 		assert.Equal(t, receivedWalk(exactRead{prefix: netip.MustParsePrefix("2001:db8::/32")}), v6)
 
@@ -48,7 +48,7 @@ func TestPipelineExactKeyword(t *testing.T) {
 	t.Run("answers through the handler with a terminal", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "exact", "10.0.0.0/8", "count")...)
+		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "limit", "exact", "10.0.0.0/8", "count")...)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		var parsed map[string]any
@@ -61,32 +61,32 @@ func TestPipelineExactKeyword(t *testing.T) {
 		args  []string
 		wants []string
 	}{
-		{"ipv4 bare address", []string{"received", "exact", "10.1.2.3"},
+		{"ipv4 bare address", []string{"received", "limit", "exact", "10.1.2.3"},
 			[]string{`"10.1.2.3"`, "no mask", "such as 10.1.2.3/32", "use covering 10.1.2.3"}},
-		{"ipv6 bare address", []string{"received", "exact", "2001:db8::1"},
+		{"ipv6 bare address", []string{"received", "limit", "exact", "2001:db8::1"},
 			[]string{`"2001:db8::1"`, "such as 2001:db8::1/128", "use covering 2001:db8::1"}},
-		{"not a prefix", []string{"received", "exact", "not-a-prefix"},
+		{"not a prefix", []string{"received", "limit", "exact", "not-a-prefix"},
 			[]string{`"not-a-prefix"`, "is not a prefix", "such as 10.0.0.0/8"}},
-		{"mask past the address length", []string{"received", "exact", "10.0.0.0/33"},
+		{"mask past the address length", []string{"received", "limit", "exact", "10.0.0.0/33"},
 			[]string{`"10.0.0.0/33"`, "is not a prefix"}},
-		{"ipv6 typo", []string{"received", "exact", "2001:db8:::/32"},
+		{"ipv6 typo", []string{"received", "limit", "exact", "2001:db8:::/32"},
 			[]string{`"2001:db8:::/32"`, "is not a prefix", "such as 2001:db8::/32"}},
-		{"zoned prefix", []string{"received", "exact", "fe80::%eth0/64"},
+		{"zoned prefix", []string{"received", "limit", "exact", "fe80::%eth0/64"},
 			[]string{`"fe80::%eth0/64"`, "no zone", "such as fe80::/64"}},
-		{"zoned address", []string{"received", "exact", "fe80::1%eth0"},
+		{"zoned address", []string{"received", "limit", "exact", "fe80::1%eth0"},
 			[]string{`"fe80::1%eth0"`, "no zone", "such as fe80::1/128"}},
-		{"ipv4 host bits", []string{"received", "exact", "10.0.0.1/8"},
+		{"ipv4 host bits", []string{"received", "limit", "exact", "10.0.0.1/8"},
 			[]string{`"10.0.0.1/8"`, "no host bits set", "such as 10.0.0.0/8"}},
-		{"ipv6 host bits", []string{"received", "exact", "2001:db8::1/32"},
+		{"ipv6 host bits", []string{"received", "limit", "exact", "2001:db8::1/32"},
 			[]string{`"2001:db8::1/32"`, "no host bits set", "such as 2001:db8::/32"}},
-		{"dash-leading token", []string{"received", "exact", "-1"},
+		{"dash-leading token", []string{"received", "limit", "exact", "-1"},
 			[]string{`"-1"`, "is not a prefix"}},
-		{"no value", []string{"received", "exact"},
-			[]string{"exact requires a value", "10.0.0.0/8"}},
-		{"twice", []string{"received", "exact", "10.0.0.0/8", "exact", "10.1.0.0/16"},
+		{"no value", []string{"received", "limit", "exact"},
+			[]string{"limit requires <key> <value>", "exact"}},
+		{"twice", []string{"received", "limit", "exact", "10.0.0.0/8", "limit", "exact", "10.1.0.0/16"},
 			[]string{"duplicate exact filter"}},
-		{"after a terminal", []string{"received", "count", "exact", "10.0.0.0/8"},
-			[]string{"filter after terminal: exact"}},
+		{"after a terminal", []string{"received", "count", "limit", "exact", "10.0.0.0/8"},
+			[]string{"filter after terminal: limit"}},
 	} {
 		t.Run("refuses "+bad.name, func(t *testing.T) {
 			_, _, walk, stages, errMsg := parsePipelineOperations(ribPipe(bad.args...))
@@ -126,10 +126,10 @@ func TestExactAnswersOnlyThatPrefix(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	got := coveringRowKeys(t, r, "received", "exact", "192.0.0.0/2")
+	got := coveringRowKeys(t, r, "received", "limit", "exact", "192.0.0.0/2")
 	assert.Equal(t, []string{"192.0.2.1 192.0.0.0/2"}, got)
 
-	text := coveringRowKeys(t, r, "received", "prefix", "192.0.0.0/2")
+	text := coveringRowKeys(t, r, "received", "limit", "prefix", "192.0.0.0/2")
 	assert.ElementsMatch(t, []string{"192.0.2.1 192.0.0.0/2", "192.0.2.1 192.0.0.0/24"}, text,
 		"prefix is a text filter: 192.0.0.0/24 starts with the text 192.0.0.0/2")
 }
@@ -198,7 +198,7 @@ func TestExactListsEveryAddPathPath(t *testing.T) {
 	r.bgpPeers[2] = plainPeer
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	got := coveringRowKeys(t, r, "received", "exact", "10.1.0.0/16")
+	got := coveringRowKeys(t, r, "received", "limit", "exact", "10.1.0.0/16")
 	require.Len(t, got, 3, "two paths from the ADD-PATH peer and one from the plain peer: %v", got)
 	assert.ElementsMatch(t, []string{
 		"192.0.2.1 10.1.0.0/16 [pathID=1]",
@@ -226,30 +226,35 @@ func TestExactIPv6(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	assert.Equal(t, []string{"192.0.2.1 2000::/3"}, coveringRowKeys(t, r, "received", "exact", "2000::/3"))
+	assert.Equal(t, []string{"192.0.2.1 2000::/3"}, coveringRowKeys(t, r, "received", "limit", "exact", "2000::/3"))
 	assert.ElementsMatch(t, []string{"192.0.2.1 2000::/3", "192.0.2.1 2000::/32"},
-		coveringRowKeys(t, r, "received", "prefix", "2000::/3"),
+		coveringRowKeys(t, r, "received", "limit", "prefix", "2000::/3"),
 		"prefix is a text filter: 2000::/32 starts with the text 2000::/3")
-	assert.Equal(t, []string{"192.0.2.1 ::/0"}, coveringRowKeys(t, r, "received", "exact", "::/0"),
+	assert.Equal(t, []string{"192.0.2.1 ::/0"}, coveringRowKeys(t, r, "received", "limit", "exact", "::/0"),
 		"an IPv6 prefix reads the IPv6 routes only")
-	assert.Equal(t, []string{"192.0.2.1 0.0.0.0/0"}, coveringRowKeys(t, r, "received", "exact", "0.0.0.0/0"),
+	assert.Equal(t, []string{"192.0.2.1 0.0.0.0/0"}, coveringRowKeys(t, r, "received", "limit", "exact", "0.0.0.0/0"),
 		"an IPv4 prefix reads the IPv4 routes only")
 }
 
 // TestExactRefusedOnSentScope proves an exact lookup on a scope that holds sent
 // routes is refused, naming the received form with the operator's own prefix,
-// rather than answered from the whole Adj-RIB-Out or from the received half.
+// rather than answered from the whole Adj-RIB-Out or from the received half,
+// while unscoped `| limit exact` defaults to the received scope.
 //
 // VALIDATES: the scope decision: exact reads the received trie only.
-// PREVENTS: `show bgp rib | exact <prefix>` (both directions by default)
-// silently answering received routes alone, or every sent route.
+// PREVENTS: explicit sent, advertised, or sent-received scopes silently
+// answering received routes alone or every sent route.
 func TestExactRefusedOnSentScope(t *testing.T) {
+	// Unscoped `| limit exact` defaults to received.
+	scope, _, _, _, errMsg := parsePipelineOperations(ribPipe("limit", "exact", "10.0.0.0/8"))
+	require.Empty(t, errMsg)
+	assert.Equal(t, scopeReceived, scope)
+
 	for _, args := range [][]string{
-		{"exact", "10.0.0.0/8"},
-		{"sent", "exact", "10.0.0.0/8"},
-		{"advertised", "exact", "10.0.0.0/8"},
-		{"sent-received", "exact", "10.0.0.0/8"},
-		{"exact", "10.0.0.0/8", "sent"},
+		{"sent", "limit", "exact", "10.0.0.0/8"},
+		{"advertised", "limit", "exact", "10.0.0.0/8"},
+		{"sent-received", "limit", "exact", "10.0.0.0/8"},
+		{"limit", "exact", "10.0.0.0/8", "sent"},
 	} {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
@@ -257,12 +262,12 @@ func TestExactRefusedOnSentScope(t *testing.T) {
 		assert.Equal(t, statusError, status, "%v", args)
 		require.Error(t, err, "%v", args)
 		assert.Contains(t, err.Error(), "exact reads received routes only", "%v", args)
-		assert.Contains(t, err.Error(), "show bgp rib | received | exact 10.0.0.0/8", "%v: the fix names the received form", args)
+		assert.Contains(t, err.Error(), "show bgp rib | received | limit exact 10.0.0.0/8", "%v: the fix names the received form", args)
 		assert.Equal(t, "", data, "%v: a refusal carries no rows", args)
 	}
 }
 
-// TestExactRefusedOnBestScope proves `show bgp rib best` refuses exact with a
+// TestExactRefusedOnBestScope proves `show bgp rib | best` refuses exact with a
 // message naming the scope that takes it.
 //
 // VALIDATES: the best-scope decision, the same as covering's.
@@ -271,11 +276,11 @@ func TestExactRefusedOnSentScope(t *testing.T) {
 func TestExactRefusedOnBestScope(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedCoveringPeers(r)
-	status, _, err := r.handleCommand("show bgp rib best", "*", nil, ribPipe("exact", "10.0.0.0/8")...)
+	status, _, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpBest, "limit", "exact", "10.0.0.0/8")...)
 	assert.Equal(t, statusError, status)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "exact is not available on show bgp rib best")
-	assert.Contains(t, err.Error(), "show bgp rib | received | exact")
+	assert.Contains(t, err.Error(), "exact is not available with | best")
+	assert.Contains(t, err.Error(), "show bgp rib | limit exact")
 }
 
 // TestExactAndCoveringTogetherRefused proves one command naming both exact and
@@ -287,8 +292,8 @@ func TestExactRefusedOnBestScope(t *testing.T) {
 // intersection nobody asked for.
 func TestExactAndCoveringTogetherRefused(t *testing.T) {
 	for _, args := range [][]string{
-		{"received", "covering", "10.1.2.3", "exact", "10.0.0.0/8"},
-		{"received", "exact", "10.0.0.0/8", "covering", "10.1.2.3"},
+		{"received", "limit", "covering", "10.1.2.3", "limit", "exact", "10.0.0.0/8"},
+		{"received", "limit", "exact", "10.0.0.0/8", "limit", "covering", "10.1.2.3"},
 	} {
 		_, _, walk, stages, errMsg := parsePipelineOperations(ribPipe(args...))
 		require.NotEmpty(t, errMsg, "%v must be refused", args)
@@ -326,7 +331,7 @@ func TestExactOnProtocolPipeline(t *testing.T) {
 	bmpPeers["router1:peer1"].Insert(fam, coveringTestAttrs(), []byte{8, 10})
 	bmpPeers["router1:peer1"].Insert(fam, coveringTestAttrs(), []byte{24, 10, 0, 0})
 
-	status, result, err := r.showProtocolPipeline("bmp", ribPipe("exact", "10.0.0.0/8", "count"))
+	status, result, err := r.showProtocolPipeline("bmp", ribPipe("limit", "exact", "10.0.0.0/8", "count"))
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	var parsed map[string]any

@@ -61,9 +61,9 @@ func srv6InvalidSIDIneligible02(ctx context.Context, plugin *sdk.Plugin) error {
 	}) {
 		return fmt.Errorf("the RIB never stored the three IPv4 VPN paths: %.600s", stored)
 	}
-	raw, err := requireDone02(ctx, plugin, "show bgp rib best")
+	raw, err := requireDone02(ctx, plugin, "show bgp rib | best")
 	if err != nil {
-		return fmt.Errorf("show bgp rib best: %w", err)
+		return fmt.Errorf("show bgp rib | best: %w", err)
 	}
 	best := string(raw)
 	if n := strings.Count(best, vpn); n != 1 {

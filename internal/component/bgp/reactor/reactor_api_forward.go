@@ -276,7 +276,7 @@ func eorNoPeerError(fam family.Family) error {
 	var tb textbuf.Buffer
 	tb.Str("no End-of-RIB sent for ").Str(fam.String()).
 		Str(": no selected peer is established with that family negotiated; ").
-		Str("check the session and its families with show bgp peer")
+		Str("check the session and its families with show bgp")
 	return errors.New(tb.String())
 }
 

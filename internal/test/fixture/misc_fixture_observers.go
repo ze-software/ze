@@ -81,26 +81,37 @@ func dispatchMap(ctx context.Context, plugin *sdk.Plugin, command string) (strin
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, value, err := dispatchMap(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
+	status, value, err := dispatchMap(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}
 	if status != statusDone {
-		return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive status=%s", selector, status)
+		return nil, fmt.Errorf("show bgp | limit peer %s | extensive status=%s", selector, status)
 	}
-	peers, ok := value["peers"].(map[string]any)
+	peers, ok := value["peers"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive has no peers map", selector)
+		return nil, fmt.Errorf("show bgp | limit peer %s | extensive has no peers array", selector)
 	}
-	if exact, ok := peers[selector].(map[string]any); ok {
-		return exact, nil
-	}
+	var first map[string]any
 	for _, raw := range peers {
-		if peer, ok := raw.(map[string]any); ok {
+		peer, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if peer[fieldAddress] == selector {
 			return peer, nil
 		}
+		if peer[fieldPeer] == selector {
+			return peer, nil
+		}
+		if first == nil {
+			first = peer
+		}
 	}
-	return nil, fmt.Errorf("show bgp peer | limit peer %s | extensive returned no peer", selector)
+	if first != nil {
+		return first, nil
+	}
+	return nil, fmt.Errorf("show bgp | limit peer %s | extensive returned no peer", selector)
 }
 
 func peerCounter(ctx context.Context, plugin *sdk.Plugin, selector, counter string) int64 {

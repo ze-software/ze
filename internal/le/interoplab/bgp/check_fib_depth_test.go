@@ -143,8 +143,8 @@ func TestParseLinuxKernelNextHops(t *testing.T) {
 }
 
 // TestZeFIBDepthParsers verifies Ze CLI JSON parsers for show ecmp-groups,
-// show nexthop-table, show bgp rib | received, show bgp rib best | reason, and
-// show bgp peer detail.
+// show nexthop-table, show bgp rib | received, show bgp rib | best | reason, and
+// show bgp | limit peer <p> | extensive.
 //
 // VALIDATES: each parser accepts canonical Ze JSON and rejects missing, wrong,
 // single-candidate, or malformed answers.
@@ -227,7 +227,7 @@ func TestZeFIBDepthParsers(t *testing.T) {
 	})
 
 	t.Run("show bgp peer detail", func(t *testing.T) {
-		good := `{"peers":{"172.30.0.5":{"state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}}}`
+		good := `{"peers":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}]}`
 		counters, err := parseZePeerSession(good, "172.30.0.5")
 		if err != nil {
 			t.Fatalf("valid peer detail rejected: %v", err)
@@ -235,7 +235,7 @@ func TestZeFIBDepthParsers(t *testing.T) {
 		if counters.Established != 1 || counters.Dropped != 0 {
 			t.Fatalf("counters = %+v, want {1 0}", counters)
 		}
-		down := `{"peers":{"172.30.0.5":{"state":"active","peer-state":"passive","connections-established":1,"connections-dropped":1}}}`
+		down := `{"peers":[{"address":"172.30.0.5","state":"active","peer-state":"passive","connections-established":1,"connections-dropped":1}]}`
 		if _, err := parseZePeerSession(down, "172.30.0.5"); err == nil {
 			t.Fatal("non-established peer accepted")
 		}

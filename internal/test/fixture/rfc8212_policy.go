@@ -271,19 +271,22 @@ func rfc8212PolicyImport(ctx context.Context, plugin *sdk.Plugin, state *rfc8212
 // rfc8212PolicyDualStack checks negotiated capabilities, not configured intent.
 // Both EOR writes must finish before any test route is released to the sources.
 func rfc8212PolicyDualStack(ctx context.Context, plugin *sdk.Plugin) error {
+	type dualStackPeer struct {
+		Address      string `json:"address"`
+		EORSent      int    `json:"eor-sent"`
+		Capabilities struct {
+			Complete bool     `json:"negotiation-complete"`
+			Families []string `json:"families"`
+		} `json:"capabilities"`
+	}
 	var result struct {
-		Peers map[string]struct {
-			EORSent      int `json:"eor-sent"`
-			Capabilities struct {
-				Complete bool     `json:"negotiation-complete"`
-				Families []string `json:"families"`
-			} `json:"capabilities"`
-		} `json:"peers"`
+		Peers []dualStackPeer `json:"peers"`
 	}
 	var queryErr error
 	matched := Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var status string
-		status, queryErr = Dispatch(ctx, plugin, "show bgp peer | extensive", &result)
+		result.Peers = nil
+		status, queryErr = Dispatch(ctx, plugin, "show bgp | extensive", &result)
 		if queryErr != nil {
 			return false
 		}
@@ -291,8 +294,12 @@ func rfc8212PolicyDualStack(ctx context.Context, plugin *sdk.Plugin) error {
 			queryErr = fmt.Errorf("dual-stack detail status=%s", status)
 			return false
 		}
+		byAddress := make(map[string]dualStackPeer, len(result.Peers))
+		for _, peer := range result.Peers {
+			byAddress[peer.Address] = peer
+		}
 		for _, address := range []string{addrLoopback, addrLoopbackSecond, addrLoopbackThird} {
-			row, found := result.Peers[address]
+			row, found := byAddress[address]
 			if !found {
 				return false
 			}
@@ -354,7 +361,7 @@ func rfc8212PolicyBest(ctx context.Context, plugin *sdk.Plugin, prefix string, p
 			Prefix string `json:"prefix"`
 		} `json:"best-path"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp rib best | prefix "+prefix, &result)
+	status, err := Dispatch(ctx, plugin, "show bgp rib | best | limit prefix "+prefix, &result)
 	if err != nil {
 		return err
 	}

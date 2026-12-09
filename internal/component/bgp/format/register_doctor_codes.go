@@ -30,7 +30,7 @@ func init() {
 		Title: "BGP text event NLRI field could not be split",
 		Description: "The BGP native text event formatter encountered an announced or withdrawn NLRI field whose wire bytes could not be split into individual routes. " +
 			"The formatter emitted a top-level `nlri-error` section carrying the reason token and raw bytes rather than silently omitting the family. " +
-			"Remedy: inspect recent errors with ze show errors and check the sending peer's session and negotiated address families with ze show bgp peer.",
+			"Remedy: inspect recent errors with ze show errors and check the sending peer's session and negotiated address families with ze show bgp.",
 		Examples: []string{
 			"ze show doctor",
 			fixTextNLRIUnsplittable,

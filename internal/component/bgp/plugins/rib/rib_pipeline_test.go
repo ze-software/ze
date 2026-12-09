@@ -296,8 +296,8 @@ func TestBuildPipeline(t *testing.T) {
 		wantJSON bool // false = count terminal
 	}{
 		{"count terminal", []string{"count"}, false},
-		{"path then count", []string{"path", "64501", "count"}, false},
-		{"family filter", []string{"family", family.IPv4Unicast.String()}, true},
+		{"path then count", []string{"limit", "path", "64501", "count"}, false},
+		{"family filter", []string{"limit", "family", family.IPv4Unicast.String()}, true},
 		{"no args = json default", nil, true},
 	}
 
@@ -340,23 +340,25 @@ func TestBuildPipelineFilterKeywordNoValue(t *testing.T) {
 
 	tests := []struct {
 		name string
-		args []string
+		ops  []sdk.PipeOperation
+		want string
 	}{
-		{"path no value", []string{"path"}},
-		{"community no value", []string{"community"}},
-		{"family no value", []string{"family"}},
-		{"prefix no value", []string{"prefix"}},
-		{"match no value", []string{"match"}},
+		{"limit path no value", ribPipe("limit", "path"), "limit requires <key> <value>"},
+		{"limit community no value", ribPipe("limit", "community"), "limit requires <key> <value>"},
+		{"limit family no value", ribPipe("limit", "family"), "limit requires <key> <value>"},
+		{"limit prefix no value", ribPipe("limit", "prefix"), "limit requires <key> <value>"},
+		{"limit path empty value", []sdk.PipeOperation{{Name: filterLimit, Args: []string{filterPath, ""}}}, "limit path requires a value"},
+		{"match no value", ribPipe("match"), "match requires a value"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := r.showPipeline("*", ribPipe(tt.args...))
+			result := r.showPipeline("*", tt.ops)
 			status, data, err := commandAnswer(result)
 			assert.Equal(t, statusError, status)
 			assert.Empty(t, data)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.args[0]+" requires a value")
+			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
 }
@@ -458,7 +460,7 @@ func TestShowRIBTotalsCountsPrefixesAndPaths(t *testing.T) {
 		{"sent-received", "10.0.", 2, 5},
 	} {
 		t.Run(tc.scope+"/"+tc.prefix, func(t *testing.T) {
-			result := r.showPipeline("*", ribPipe(tc.scope, "prefix", tc.prefix, "totals"))
+			result := r.showPipeline("*", ribPipe(tc.scope, "limit", "prefix", tc.prefix, "totals"))
 			_, _, err := commandAnswer(result)
 			require.NoError(t, err)
 			var totals map[string]int
@@ -482,7 +484,7 @@ func TestShowRIBTotalsCountOneFlowSpecRuleAcrossDirections(t *testing.T) {
 	sent, ok := ribOutRouteKey(fam, wire, false)
 	require.True(t, ok)
 	r.ribOut.Set(1, fam, sent, ribOutEntry{NativeNLRI: string(wire)})
-	result := r.showPipeline("*", ribPipe("sent-received", "family", fam.String(), "totals"))
+	result := r.showPipeline("*", ribPipe("sent-received", "limit", "family", fam.String(), "totals"))
 	_, _, err := commandAnswer(result)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"prefix-count":1,"path-count":2}`, string(mustMarshal(t, result)))
@@ -636,9 +638,9 @@ func TestRIBLimitPeerNarrowsRoutes(t *testing.T) {
 		ops  []sdk.PipeOperation
 		want string
 	}{
-		{"unknown_key", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"name", "edge-1"}}}, "limit accepts only key peer"},
-		{"missing_value", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer"}}}, "limit requires a key and value"},
-		{"too_many_args", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer", "edge-1", "extra"}}}, "limit takes a key and one value"},
+		{"unknown_key", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"name", "edge-1"}}}, `limit does not accept key "name"`},
+		{"missing_value", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer"}}}, "limit requires <key> <value>"},
+		{"too_many_args", []sdk.PipeOperation{{Name: filterLimit, Args: []string{"peer", "edge-1", "extra"}}}, "limit takes <key> <value>"},
 		{"retired_bare_peer", []sdk.PipeOperation{{Name: rowKeyPeer, Args: []string{"192.0.2.1"}}}, "unknown keyword: peer"},
 	}
 
@@ -680,8 +682,8 @@ func TestShowPipelineComposed(t *testing.T) {
 		},
 	})
 
-	// path 64501 community 65000:100 count -> should match only first route
-	result := r.showPipeline("*", ribPipe("sent", "path", "64501", "community", "65000:100", "count"))
+	// limit path 64501 limit community 65000:100 count -> should match only first route
+	result := r.showPipeline("*", ribPipe("sent", "limit", "path", "64501", "limit", "community", "65000:100", "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count := parsed["count"]
@@ -748,7 +750,7 @@ func TestHandleCommandOldCommandsError(t *testing.T) {
 
 	// Pipeline-parsed old keywords: routed through "show bgp rib" with args,
 	// parsePipelineOperations returns an "unknown keyword" refusal.
-	for _, keyword := range []string{"in", "out", "best"} {
+	for _, keyword := range []string{"in", "out"} {
 		status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(keyword)...)
 		require.Error(t, err, "pipeline error for %q", keyword)
 		assert.Equal(t, statusError, status, "pipeline error status for %q", keyword)
@@ -756,8 +758,15 @@ func TestHandleCommandOldCommandsError(t *testing.T) {
 		assert.Contains(t, err.Error(), "unknown keyword: "+keyword)
 	}
 
-	// Truly unknown commands: fall through to default case in handleCommand.
-	for _, cmd := range []string{"bgp rib adjacent inbound show", "bgp rib adjacent outbound show"} {
+	// Retired subcommand paths return actionable errors or unknown command.
+	status, data, err := r.handleCommand(cmdShowRIB, "*", []string{"best"})
+	require.Error(t, err, "retired path show bgp rib best must be refused")
+	assert.Equal(t, statusError, status)
+	assert.Empty(t, data)
+	assert.Contains(t, err.Error(), "show bgp rib | best")
+
+	// Truly unknown or retired commands: fall through to default case in handleCommand.
+	for _, cmd := range []string{"bgp rib adjacent inbound show", "bgp rib adjacent outbound show", "show bgp rib best"} {
 		_, _, err := r.handleCommand(cmd, "*", nil)
 		assert.Error(t, err, "expected error for old command %q", cmd)
 	}
@@ -925,12 +934,12 @@ func TestMatchPoolCommunities(t *testing.T) {
 // VALIDATES: path filter with non-numeric ASN returns error from parsePipelineOperations.
 // PREVENTS: invalid ASN silently passing through to matchASPath where it returns false.
 func TestParsePipelineInvalidASN(t *testing.T) {
-	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("path", "abc"))
+	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("limit", "path", "abc"))
 	assert.NotEmpty(t, errMsg, "expected error for invalid ASN")
 	assert.Contains(t, errMsg, "invalid ASN", "error should mention invalid ASN")
 
 	// Also verify via bestPipelineArgs
-	_, _, errMsg = parseBestPipelineOperations(ribPipe("path", "abc"))
+	_, _, errMsg = parseBestPipelineOperations(ribPipe("limit", "path", "abc"))
 	assert.NotEmpty(t, errMsg, "expected error for invalid ASN in best pipeline")
 	assert.Contains(t, errMsg, "invalid ASN", "error should mention invalid ASN")
 }
@@ -975,7 +984,7 @@ func TestFilterMatchCrossFieldInEntry(t *testing.T) {
 // VALIDATES: AC-10 — terminal before filter is invalid.
 // PREVENTS: Silently ignoring filters placed after a terminal stage.
 func TestParsePipelineTerminalBeforeFilter(t *testing.T) {
-	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("count", "path", "64501"))
+	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("count", "limit", "path", "64501"))
 	assert.Contains(t, errMsg, "filter after terminal")
 }
 
@@ -1021,7 +1030,7 @@ func TestShowPipelineCountZeroWithFilter(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 
 	// Path filter for ASN 99999 — no routes have this ASN
-	result := r.showPipeline("*", ribPipe("received", "path", "99999", "count"))
+	result := r.showPipeline("*", ribPipe("received", "limit", "path", "99999", "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count, ok := parsed["count"]
@@ -1094,7 +1103,7 @@ func TestBestPipeline_WithFilter(t *testing.T) {
 	r.bgpPeers[2] = peerRIB2
 
 	// Best pipeline with community filter: should only return the route with 65000:100
-	result := r.bestPipeline("*", ribPipe("community", "65000:100"))
+	result := r.bestPipeline("*", ribPipe("limit", "community", "65000:100"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 
@@ -1253,7 +1262,9 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	require.True(t, more)
 	require.Equal(t, "203.0.113.0/24", item.Prefix)
 	require.True(t, first.Remove(fam, firstNLRI))
-	require.Contains(t, showRow(item), "next-hop")
+	attrs, ok := showRow(item)[rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must nest path attributes under attributes")
+	require.Contains(t, attrs, "next-hop")
 }
 
 // TestShowRibLastHugeN verifies that a huge N does not preallocate: the lazy
@@ -1493,12 +1504,14 @@ func TestShowJSONContractIsFlatRows(t *testing.T) {
 	require.NotNil(t, route, "no received row among %v", rows)
 	assert.Equal(t, "192.0.2.1", route["peer"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Contains(t, route, "next-hop")
-	assert.Contains(t, route, "origin")
-	assert.Contains(t, route, "as-path")
-	assert.Contains(t, route, "community")
-	assert.Contains(t, route, "med")
-	assert.Contains(t, route, "local-preference")
+	attrs, ok := route[rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "received route must nest path attributes under attributes")
+	assert.Contains(t, attrs, "next-hop")
+	assert.Contains(t, attrs, "origin")
+	assert.Contains(t, attrs, "as-path")
+	assert.Contains(t, attrs, "community")
+	assert.Contains(t, attrs, "med")
+	assert.Contains(t, attrs, "local-preference")
 
 	outRoute := byDirection[rpc.DirectionSent.String()]
 	require.NotNil(t, outRoute, "no sent row among %v", rows)
@@ -1541,28 +1554,28 @@ func TestShowPipesUnchanged(t *testing.T) {
 		},
 		{
 			name: "prefix filter + count",
-			args: []string{"received", "prefix", "10.0", "count"},
+			args: []string{"received", "limit", "prefix", "10.0", "count"},
 			checkJSON: func(t *testing.T, parsed map[string]any) {
 				assert.Equal(t, float64(1), parsed["count"])
 			},
 		},
 		{
 			name: "path filter + count",
-			args: []string{"received", "path", "65001", "count"},
+			args: []string{"received", "limit", "path", "65001", "count"},
 			checkJSON: func(t *testing.T, parsed map[string]any) {
 				assert.Equal(t, float64(2), parsed["count"])
 			},
 		},
 		{
 			name: "family filter + count",
-			args: []string{"received", "family", "ipv4/unicast", "count"},
+			args: []string{"received", "limit", "family", "ipv4/unicast", "count"},
 			checkJSON: func(t *testing.T, parsed map[string]any) {
 				assert.Equal(t, float64(2), parsed["count"])
 			},
 		},
 		{
 			name: "community filter + count",
-			args: []string{"received", "community", "65000:100", "count"},
+			args: []string{"received", "limit", "community", "65000:100", "count"},
 			checkJSON: func(t *testing.T, parsed map[string]any) {
 				assert.Equal(t, float64(2), parsed["count"])
 			},
@@ -1747,7 +1760,7 @@ func TestShowPipelineConcurrentChurn(t *testing.T) {
 				default:
 				}
 				_ = r.showPipeline("*", ribPipe("received", "match", "65001", "count"))
-				_ = r.showPipeline("*", ribPipe("received", "community", "65000:100", "count"))
+				_ = r.showPipeline("*", ribPipe("received", "limit", "community", "65000:100", "count"))
 				_ = r.bestPipeline("*", ribPipe("count"))
 			}
 		})
@@ -1969,51 +1982,68 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	assert.False(t, matchASPath([]uint32{65001}, "peer$"))
 
 	// The command parsers are where an operator meets the validator.
-	_, _, _, stages, problem := parsePipelineOperations(ribPipe("path", "^65010,65001$"))
+	_, _, _, stages, problem := parsePipelineOperations(ribPipe("limit", "path", "^65010,65001$"))
 	require.Empty(t, problem, "show bgp rib must accept an anchored pattern")
 	require.Len(t, stages, 1)
 	assert.Equal(t, "^65010,65001$", stages[0].arg)
-	_, bestStages, problem := parseBestPipelineOperations(ribPipe("path", "65001$"))
-	require.Empty(t, problem, "show bgp rib best must accept an anchored pattern")
+	_, bestStages, problem := parseBestPipelineOperations(ribPipe("limit", "path", "65001$"))
+	require.Empty(t, problem, "show bgp rib | best must accept an anchored pattern")
 	require.Len(t, bestStages, 1)
 	assert.Equal(t, "65001$", bestStages[0].arg)
 
-	_, _, _, _, problem = parsePipelineOperations(ribPipe("path", "65001$,65002"))
+	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", "path", "65001$,65002"))
 	assert.Contains(t, problem, "end anchor", "show bgp rib must refuse a misplaced anchor")
-	_, _, problem = parseBestPipelineOperations(ribPipe("path", "65001$,65002"))
-	assert.Contains(t, problem, "end anchor", "show bgp rib best must refuse a misplaced anchor")
+	_, _, problem = parseBestPipelineOperations(ribPipe("limit", "path", "65001$,65002"))
+	assert.Contains(t, problem, "end anchor", "show bgp rib | best must refuse a misplaced anchor")
 }
 
-// TestParsePipelineValidatesASPathAlias checks that the `aspath` spelling of
-// the path filter is validated like `path`, by giving both command parsers a
-// value that names no AS number under each spelling.
+// TestParsePipelineValidatesASPathAlias checks that `limit path` validates
+// path patterns on both route and best-path parsers, and that retired bare
+// `aspath` and `limit aspath` are both refused with guidance to `| limit path`.
 //
-// VALIDATES: `aspath <value>` is refused at parse time when the value is not
-// a path pattern, as `path <value>` is.
-// PREVENTS: `show bgp rib | aspath peer` being accepted and answering no
-// route, because the matcher refuses what the parser let through.
+// VALIDATES: `| limit path <value>` refuses invalid patterns at parse time,
+// and both bare `aspath` and `| limit aspath` are refused pointing to `path`.
+// PREVENTS: invalid AS-path patterns silently matching nothing, or retired
+// `aspath` spellings remaining accepted.
 func TestParsePipelineValidatesASPathAlias(t *testing.T) {
-	for _, keyword := range []string{filterPath, filterASPath} {
-		_, _, _, _, problem := parsePipelineOperations(ribPipe(keyword, "peer"))
-		assert.Contains(t, problem, "invalid ASN", "show bgp rib %s peer", keyword)
-		_, _, problem = parseBestPipelineOperations(ribPipe(keyword, "peer"))
-		assert.Contains(t, problem, "invalid ASN", "show bgp rib best %s peer", keyword)
+	// `| limit path` validates ASN syntax and end anchors on both parsers.
+	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, "peer"))
+	assert.Contains(t, problem, "invalid ASN", "show bgp rib limit path peer")
+	_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, "peer"))
+	assert.Contains(t, problem, "invalid ASN", "show bgp rib | best limit path peer")
 
-		_, _, _, _, problem = parsePipelineOperations(ribPipe(keyword, "65001$$"))
-		assert.Contains(t, problem, "end anchor", "show bgp rib %s 65001$$", keyword)
-		_, _, problem = parseBestPipelineOperations(ribPipe(keyword, "65001$$"))
-		assert.Contains(t, problem, "end anchor", "show bgp rib best %s 65001$$", keyword)
+	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", filterPath, "65001$$"))
+	assert.Contains(t, problem, "end anchor", "show bgp rib limit path 65001$$")
+	_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, "65001$$"))
+	assert.Contains(t, problem, "end anchor", "show bgp rib | best limit path 65001$$")
 
-		_, _, _, _, problem = parsePipelineOperations(ribPipe(keyword, "65001$"))
-		assert.Empty(t, problem, "show bgp rib %s 65001$", keyword)
-	}
+	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", filterPath, "65001$"))
+	assert.Empty(t, problem, "show bgp rib limit path 65001$")
+
+	// Retired bare `aspath` is refused with guidance to `| limit path`.
+	bareAsPath := []sdk.PipeOperation{{Name: "aspath", Args: []string{"65001$"}}}
+	_, _, _, _, problem = parsePipelineOperations(bareAsPath)
+	assert.Contains(t, problem, "aspath is retired")
+	assert.Contains(t, problem, "| limit path")
+	_, _, problem = parseBestPipelineOperations(bareAsPath)
+	assert.Contains(t, problem, "aspath is retired")
+	assert.Contains(t, problem, "| limit path")
+
+	// `| limit aspath` is also refused and names `path` among valid limit keys.
+	limitAsPath := ribPipe("limit", "aspath", "65001$")
+	_, _, _, _, problem = parsePipelineOperations(limitAsPath)
+	assert.Contains(t, problem, `limit does not accept key "aspath"`)
+	assert.Contains(t, problem, "path")
+	_, _, problem = parseBestPipelineOperations(limitAsPath)
+	assert.Contains(t, problem, `limit does not accept key "aspath"`)
+	assert.Contains(t, problem, "path")
 }
 
 // TestShowPipelinePathEndAnchor checks that an end-anchored path filter
 // reaches the routes of a stored RIB, by counting one stored route whose AS
 // path is [65001] under anchored patterns that name its origin and another.
 //
-// VALIDATES: `show bgp rib | received | path 65001$ | count` counts the route AS
+// VALIDATES: `show bgp rib | received | limit path 65001$ | count` counts the route AS
 // 65001 originates, and a misplaced anchor is refused as a pipeline refusal.
 // PREVENTS: the anchor being accepted by the parser and then ignored, or
 // dropped, by the filter stage that runs over the stored routes.
@@ -2033,13 +2063,13 @@ func TestShowPipelinePathEndAnchor(t *testing.T) {
 		"^65001,65002$": 0,
 	}
 	for pattern, want := range counts {
-		result := r.showPipeline("*", ribPipe("received", "path", pattern, "count"))
+		result := r.showPipeline("*", ribPipe("received", "limit", "path", pattern, "count"))
 		var parsed map[string]any
 		require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed), "pattern %q", pattern)
-		assert.Equal(t, want, parsed["count"], "show bgp rib | received | path %s | count", pattern)
+		assert.Equal(t, want, parsed["count"], "show bgp rib | received | limit path %s | count", pattern)
 	}
 
-	refusal, refused := r.showPipeline("*", ribPipe("received", "path", "65001$$", "count")).(pipelineRefusal)
+	refusal, refused := r.showPipeline("*", ribPipe("received", "limit", "path", "65001$$", "count")).(pipelineRefusal)
 	require.True(t, refused, "a misplaced end anchor must be refused, not answered")
 	require.Error(t, refusal.reason)
 	assert.Contains(t, refusal.reason.Error(), "end anchor")

@@ -132,15 +132,17 @@ func (f *filteredSelectedLive) assertUnselected(t *testing.T, prefix netip.Prefi
 func (f *filteredSelectedLive) assertFiltered(t *testing.T, prefix netip.Prefix, attrs []byte) bool {
 	t.Helper()
 	var answer struct {
-		Peers map[string][]struct {
+		Routes []struct {
+			Address string `json:"address"`
 			filteredReceivedRow
 			Filtered *bool `json:"filtered"`
-		} `json:"adj-rib-in"`
+		} `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in"), &answer))
+	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
+	wantAddr := f.source.peer.Settings().Address.String()
 	wantNLRI := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix}))
-	for _, row := range answer.Peers[f.source.peer.Settings().Address.String()] {
-		if row.NLRIHex != wantNLRI {
+	for _, row := range answer.Routes {
+		if row.Address != wantAddr || row.NLRIHex != wantNLRI {
 			continue
 		}
 		attributesMatch := assert.Equal(t, hex.EncodeToString(attrs), row.AttrHex,

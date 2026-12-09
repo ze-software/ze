@@ -71,12 +71,12 @@ const (
 	// cmdRIBSent reads the routes Ze sent its peers.
 	cmdRIBSent = "show bgp rib | sent"
 	// cmdRIBBestFamily reads the best path of each prefix of one family: the
-	// best-path walk takes the family as its filter operation, the family
-	// written after this.
-	cmdRIBBestFamily = "show bgp rib best | family "
+	// best-path walk takes the family as a `| limit family` operation, the
+	// family written after this.
+	cmdRIBBestFamily = "show bgp rib | best | limit family "
 	// cmdRIBBMPPeer reads the routes one BMP-monitored peer holds, its key
 	// written after this (monitoredPeer.RIBPeer, bgp/plugins/bmp/state.go).
-	cmdRIBBMPPeer = "show bgp rib protocol bmp | limit peer "
+	cmdRIBBMPPeer = "show bgp rib | limit protocol bmp | limit peer "
 	// pipePeer selects the peer whose address is written after it.
 	pipePeer = " | limit peer "
 	// pipeCount and pipeHistogram are the terminals: each ends the line,
@@ -305,6 +305,9 @@ func (s *LGServer) protocolSession(ctx context.Context, w http.ResponseWriter, i
 // protocolID is the name protocols/bgp lists a session under: its configured
 // name, else its address. protocolSession resolves the same id back.
 func protocolID(peer map[string]any) string {
+	if name := getStr(peer, "peer"); name != "" {
+		return name
+	}
 	if name := getStr(peer, "name"); name != "" {
 		return name
 	}
@@ -345,9 +348,9 @@ func (s *LGServer) handleAPIRoutesTable(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// bgp-rib's best-path walk takes the family as its `family` filter
-	// operation (parseBestPipelineOperations): a word after `best` on the
-	// command path is refused.
+	// bgp-rib's best-path walk is selected with `| best` and narrowed with
+	// `| limit family <family>`: positional words after `show bgp rib` are
+	// refused.
 	var tb textbuf.Buffer
 	zeData, ok := s.engineAnswer(r.Context(), w, tb.Str(cmdRIBBestFamily).Str(fam).String())
 	if !ok {

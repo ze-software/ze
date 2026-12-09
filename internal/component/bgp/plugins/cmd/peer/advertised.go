@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -80,8 +81,12 @@ func handleRibClearAdvertised(ctx *pluginserver.CommandContext, validated comman
 	withdrawn, err := reactor.WithdrawAdvertised(withdrawCtx, selector.ParseDefault(peers), uint16(only.AFI), uint8(only.SAFI), ctx.Sender)
 	if errors.Is(err, route.ErrNoPeersMatch) {
 		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str(cmdRibClearAdvertised).Str(": no peer matches ").
-			Str(peers).Str(": show bgp peer lists the peers a selector can name").String()}, nil
+		fault := opererr.New(
+			tb.Str(cmdRibClearAdvertised).Str(": no peer matches ").Str(peers).String(),
+			"no configured peer matches that selector",
+			"ze show bgp",
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
 	if err != nil {
 		var tb textbuf.Buffer

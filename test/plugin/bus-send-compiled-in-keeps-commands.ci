@@ -305,7 +305,7 @@ cmd=background:seq=3:name=i2-int:exec=le test peer --bind 127.0.0.2 --port $PORT
 cmd=background:seq=4:name=daemon1:exec=ze start rr-int-default.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer i2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp | limit peer i2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/bgp-rr 0:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/bgp-rr = 0
@@ -323,7 +323,7 @@ cmd=background:seq=12:name=i2-fork:exec=le test peer --bind 127.0.0.2 --port $PO
 cmd=background:seq=13:name=daemon2:exec=ze start rr-fork-default.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer i2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bgp | limit peer i2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/bgp-rr 0:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/bgp-rr = 0

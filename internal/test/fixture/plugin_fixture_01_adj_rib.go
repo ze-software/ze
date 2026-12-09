@@ -11,7 +11,7 @@ import (
 
 func plugin01AdjRIBInQuery(ctx context.Context, plugin *sdk.Plugin) error {
 	if !plugin01TotalRoutes(ctx, plugin, 40) {
-		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp adj-rib-in status")
+		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
 		if err != nil {
 			return fmt.Errorf("adj-rib-in stored no inbound route: status=%q data=%v error=%w", status, data, err)
 		}
@@ -67,8 +67,8 @@ func plugin01ReplayAddPath(ctx context.Context, plugin *sdk.Plugin) error {
 		return errors.New("plain destination did not establish")
 	}
 	destinations := []string{addrLoopbackSecond, addrLoopbackThird}
-	// The API marker retains its ID too. Reserve 1 so the live/replayed
-	// source path can use 0, distinct from the source's announced ID 1.
+	// The API marker retains its ID too. It holds 1, so the live/replayed
+	// source path takes 2 (ze never issues 0), distinct from the marker's 1.
 	if err := plugin01ReplaySetup(ctx, plugin, 3, "source-peer",
 		"update text origin igp nhop 1.1.1.1 nlri path-information 1 add 192.0.2.0/24", 40); err != nil {
 		return err

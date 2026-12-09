@@ -41,13 +41,13 @@ Fragmentation hurts operators and code in four ways:
   (`show ospf neighbor detail`) or after `|` (`show bgp | summary`).
 - Views cannot compose. A separate `show bgp health` subcommand cannot combine
   with peer narrowing or custom column selection.
-- Sibling handlers drift in shape and key names. `show bgp` emits `peers` as a
-  list with `address`, while `show bgp peer` emits `peers` as an IP-keyed map.
+- Sibling handlers drift in shape and key names. One handler can emit `peers`
+  as a list with `address`, while a sibling emits `peers` as an IP-keyed map.
 - Every new presentation view adds a new YANG node, wire method, handler, and
   help entry instead of reusing the pipe engine.
 
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerShapes, registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildBgpOverviewResponse -->
 
 The target architecture replaces fragmented views with **one rich, logically
 nested data tree per subject** (`plan/records/ruling-cli-structured-tree-and-pipes.md`,
@@ -191,7 +191,7 @@ whole language in minutes. Every generic operator lives in one catalog
 
 | Goal | Operator | Behavior | Status |
 |------|----------|----------|--------|
-| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp family`, and `show bgp rpki` declare `summary` overrides) |
+| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` declare `status` and `summary` overrides) |
 | **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases expand to it) | Shipped |
 | **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Shipped |
 | **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Shipped |

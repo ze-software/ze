@@ -146,22 +146,22 @@ system {
 	})
 
 	peerOps := []string{"limit", "extensive", "capabilities", "statistics", "session-facts"}
-	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | ", peerOps...)
+	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp | ", peerOps...)
 	if err != nil {
 		return err
 	}
 	for _, op := range peerOps {
 		if !strings.Contains(afterPipe, op) {
-			return fmt.Errorf("tab after `show bgp peer | ` did not offer %q:\n%s", op, afterPipe)
+			return fmt.Errorf("tab after `show bgp | ` did not offer %q:\n%s", op, afterPipe)
 		}
 	}
 
-	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", fieldPeer)
+	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp | limit ", fieldPeer)
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(afterPeerLimit, fieldPeer) {
-		return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
+		return fmt.Errorf("tab after `show bgp | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
 	}
 
 	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp rib | limit ", fieldPeer)

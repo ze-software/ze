@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // newTestManager creates a probeManager with a no-op dispatch for lifecycle tests.
@@ -304,8 +306,8 @@ func TestShowEmptyProbes(t *testing.T) {
 	if status != statusDone {
 		t.Errorf("status = %q, want done", status)
 	}
-	if got := mustMarshalStr(t, data); got != "[]" {
-		t.Errorf("data = %q, want empty JSON array", got)
+	if got := mustMarshalStr(t, data); got != `{"probes":[]}` {
+		t.Errorf("data = %q, want {\"probes\":[]}", got)
 	}
 }
 
@@ -349,12 +351,16 @@ func TestShowAllProbes(t *testing.T) {
 	if status != statusDone {
 		t.Errorf("status = %q, want done", status)
 	}
-	// Verify JSON contains both probes with state fields.
-	if !strings.Contains(mustMarshalStr(t, data), `"name":"dns"`) && !strings.Contains(mustMarshalStr(t, data), `"name":"web"`) {
-		t.Errorf("data = %q, want both probe names", data)
+	// Verify JSON contains both probes with state fields inside {"probes":[...]}.
+	encoded := mustMarshalStr(t, data)
+	if !strings.Contains(encoded, `"probes":[`) {
+		t.Errorf("data = %q, want probes envelope", encoded)
 	}
-	if !strings.Contains(mustMarshalStr(t, data), `"state":`) {
-		t.Errorf("data = %q, want state field", data)
+	if !strings.Contains(encoded, `"name":"dns"`) || !strings.Contains(encoded, `"name":"web"`) {
+		t.Errorf("data = %q, want both probe names", encoded)
+	}
+	if !strings.Contains(encoded, `"state":`) {
+		t.Errorf("data = %q, want state field", encoded)
 	}
 }
 
@@ -365,27 +371,48 @@ func TestShowSingleProbe(t *testing.T) {
 	})
 	defer mgr.applyConfig(nil)
 
-	status, data, err := mgr.handleCommand("show bgp healthcheck", []string{"dns"})
+	status, data, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "dns"}},
+	})
 	if err != nil {
 		t.Fatalf("show dns: %v", err)
 	}
 	if status != statusDone {
 		t.Errorf("status = %q, want done", status)
 	}
-	if !strings.Contains(mustMarshalStr(t, data), `"name":"dns"`) {
-		t.Errorf("data = %q, want probe name", data)
+	encoded := mustMarshalStr(t, data)
+	if !strings.Contains(encoded, `"probes":[`) || !strings.Contains(encoded, `"name":"dns"`) {
+		t.Errorf("data = %q, want probes envelope with probe name", encoded)
 	}
 }
 
 func TestShowNonexistentProbe(t *testing.T) {
 	mgr := newTestManager()
 
+	// Retired positional <name> is refused with an actionable | limit name fix.
 	status, _, err := mgr.handleCommand("show bgp healthcheck", []string{"missing"})
 	if err == nil {
-		t.Fatal("expected error for nonexistent probe")
+		t.Fatal("expected error for retired positional probe name")
 	}
 	if status != statusError {
 		t.Errorf("status = %q, want error", status)
+	}
+	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name missing") {
+		t.Errorf("error = %q, want actionable fix naming | limit name missing", err.Error())
+	}
+
+	// Unmatched | limit name returns StatusDone with an empty {"probes":[]} envelope.
+	status, data, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "missing"}},
+	})
+	if err != nil {
+		t.Fatalf("| limit name missing: %v", err)
+	}
+	if status != statusDone {
+		t.Errorf("status = %q, want done", status)
+	}
+	if got := mustMarshalStr(t, data); got != `{"probes":[]}` {
+		t.Errorf("data = %q, want {\"probes\":[]}", got)
 	}
 }
 

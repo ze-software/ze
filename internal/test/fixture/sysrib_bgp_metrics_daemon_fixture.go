@@ -206,7 +206,7 @@ func sysribBGPMetricValues(ctx context.Context, p *sdk.Plugin, terminal, zero, m
 func sysribBGPMetricWinner(ctx context.Context, p *sdk.Plugin, prefix, peer, hop string) error {
 	var last string
 	if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-		data, err := requireDone02(ctx, p, "show bgp rib best")
+		data, err := requireDone02(ctx, p, "show bgp rib | best")
 		if err != nil {
 			last = err.Error()
 			return false

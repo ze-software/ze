@@ -59,8 +59,8 @@ func TestShowYangSelectingLeaves(t *testing.T) {
 		{"show yang tree", []string{"config"}, []string{"--config"}},
 		{"show yang completion", []string{"min-prefix", "2"}, []string{"--min-prefix", "2"}},
 		{"show yang doc", []string{"list"}, []string{"--list"}},
-		{"show yang doc", []string{"show", "bgp", "peer"}, []string{"show", "bgp", "peer"}},
-		{"show yang doc", []string{"command", "show", "bgp", "peer"}, []string{"show", "bgp", "peer"}},
+		{"show yang doc", []string{"show", "bgp", "rib"}, []string{"show", "bgp", "rib"}},
+		{"show yang doc", []string{"command", "show", "bgp", "rib"}, []string{"show", "bgp", "rib"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path+" "+strings.Join(tc.leaf, " "), func(t *testing.T) {

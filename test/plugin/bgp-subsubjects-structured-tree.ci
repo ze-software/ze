@@ -1,0 +1,269 @@
+# Test: Unified Stage 3 BGP sub-subjects (`show bgp rs`, `show bgp irr`, `show bgp healthcheck`).
+#
+# QUESTION: Through a live daemon running `bgp-rs`, `bgp-filter-irr` (with `irr`
+# querying `le mock irr`), and `bgp-healthcheck` together, do `show bgp rs`,
+# `show bgp irr`, and `show bgp healthcheck` emit their Stage 3 structured
+# envelopes, narrow server-side via Stage 1 keyed `| limit`, serve `| status`,
+# `| summary`, and lazy `| prefixes`, and refuse retired subcommands and
+# positional arguments with exact Stage 3 fixes?
+# WHY NOT A UNIT TEST: Unit tests invoke each plugin's command handler directly;
+# only a live daemon proves Stage 1 `PipeDecl.Keys` registration, alias expansion
+# (`| prefixes`), live route-server peer tracking, live IRR AS-SET resolution,
+# live healthcheck probe FSM execution, and SSH dispatch/refusal routing end-to-end.
+#
+# VALIDATES: spec-show-bgp-structured-tree User Story 5, AC-9, AC-10.
+# PREVENTS: bare JSON arrays on `show bgp healthcheck`, missing `| limit` keys
+#   on RS/IRR/healthcheck, eager IRR prefix dumps on bare `show bgp irr`, or
+#   retired `show bgp rs peers`/`status`, `show bgp irr prefix`, and positional
+#   `show bgp healthcheck <probe>` remaining accepted.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+# Route server client rs1 (AS 65001, IRR AS-TEST).
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+EOF_PEER1
+
+# Route server client rs2 (AS 65004, IRR AS-V4ONLY).
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65004
+option=open:value=router-id:id=127.0.0.2
+EOF_PEER2
+
+tmpfs=subsubjects.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	irr {
+		server 127.0.0.1:$PORT2;
+		refresh-interval 3600;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bus {
+	endpoint bgp-rs {
+		internal bgp-rs;
+	}
+	endpoint irr {
+		internal irr;
+	}
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint healthcheck {
+		internal bgp-healthcheck;
+	}
+	endpoint watchdog {
+		internal bgp-watchdog;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	healthcheck {
+		probe probe1 {
+			command "true";
+			group hc-web;
+			interval 1;
+			rise 1;
+			fall 1;
+		}
+		probe probe2 {
+			command "false";
+			group hc-dns;
+			interval 1;
+			rise 1;
+			fall 1;
+			withdraw-on-down true;
+		}
+	}
+	peer rs1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			export { final accept; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer rs2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { remote 65004; }
+			rs-client true;
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+			irr { as-set AS-V4ONLY; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:65004 ]; final accept; }
+			export { final accept; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=irr:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:name=peer1:exec=le test peer --mode sink --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=3:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start subsubjects.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until RS sessions are up, both IRR AS-SETs resolved, and
+# both healthcheck probes settled to UP / DOWN.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rs | status | json compact" '"peers-up":2':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp irr | status | json compact" '"ok":2' '"as-set":"AS-TEST"' '"as-set":"AS-V4ONLY"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp healthcheck | status | json compact" '"probes-up":1' '"probes-down":1':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# --- Route Server (AC-9) ---
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rs | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="lifecycle":{
+expect=stdout:contains="peers":[
+expect=stdout:contains="peer":"rs1"
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="peer":"rs2"
+expect=stdout:contains="address":"127.0.0.2"
+
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rs | status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="lifecycle":{
+expect=stdout:contains="peers-total":2
+expect=stdout:contains="peers-up":2
+expect=stdout:contains="peers-down":0
+reject=stdout:contains="peers":[
+
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rs | limit peer rs1 | json compact":exit=0
+expect=stdout:contains="peer":"rs1"
+expect=stdout:contains="address":"127.0.0.1"
+reject=stdout:contains="peer":"rs2"
+reject=stdout:contains="rs2"
+
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rs peers":exit=1
+expect=stderr:contains=show bgp rs
+reject=stdout:contains="peers":[
+
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rs status":exit=1
+expect=stderr:contains=show bgp rs | status
+reject=stdout:contains="peers-total"
+
+# --- IRR (AC-9, Choice C-1(a)) ---
+# `| raw` preserves the single-key `{"entries": [...]}` envelope (`| json` unwraps single-key arrays).
+cmd=foreground:seq=14:exec=ze cli -c "show bgp irr | raw":exit=0
+expect=stdout:contains="entries": [
+expect=stdout:contains="asn": 65001
+expect=stdout:contains="as-set": "AS-TEST"
+expect=stdout:contains="asn": 65004
+expect=stdout:contains="as-set": "AS-V4ONLY"
+reject=stdout:contains="prefixes": [
+
+cmd=foreground:seq=15:exec=ze cli -c "show bgp irr | status | json compact":exit=0
+expect=stdout:contains="total-asns":2
+expect=stdout:contains="ok":2
+expect=stdout:contains="entries":[
+
+cmd=foreground:seq=16:exec=ze cli -c "show bgp irr | summary | json compact":exit=0
+expect=stdout:contains="total-asns":2
+expect=stdout:contains="ok":2
+reject=stdout:contains="entries":[
+
+cmd=foreground:seq=17:exec=ze cli -c "show bgp irr | prefixes | raw":exit=0
+expect=stdout:contains="prefixes": [
+expect=stdout:contains="prefix": "10.0.0.0/24"
+expect=stdout:contains="prefix": "192.0.2.0/24"
+
+cmd=foreground:seq=18:exec=ze cli -c "show bgp irr | prefixes | limit peer rs1 | json compact":exit=0
+expect=stdout:contains="prefixes":[
+expect=stdout:contains="prefix":"10.0.0.0/24"
+reject=stdout:contains="192.0.2.0/24"
+
+cmd=foreground:seq=19:exec=ze cli -c "show bgp irr prefix rs1":exit=1
+expect=stderr:contains=show bgp irr | get prefixes | limit peer
+reject=stdout:contains="10.0.0.0/24"
+
+# --- Healthcheck (AC-10) ---
+# `| raw` verifies the `{"probes": [...]}` envelope directly (AC-10 forbids bare top-level arrays).
+cmd=foreground:seq=20:exec=ze cli -c "show bgp healthcheck | raw":exit=0
+expect=stdout:pattern=^\{\s*"probes":\s*\[
+expect=stdout:contains="name": "probe1"
+expect=stdout:contains="name": "probe2"
+
+cmd=foreground:seq=21:exec=ze cli -c "show bgp healthcheck | limit name probe1 | json compact":exit=0
+expect=stdout:contains="probes":[
+expect=stdout:contains="name":"probe1"
+expect=stdout:contains="state":"UP"
+reject=stdout:contains="probe2"
+
+cmd=foreground:seq=22:exec=ze cli -c "show bgp healthcheck | status | json compact":exit=0
+expect=stdout:contains="probes-total":2
+expect=stdout:contains="probes-up":1
+expect=stdout:contains="probes-down":1
+expect=stdout:contains="healthy":false
+expect=stdout:contains="probes":[
+
+cmd=foreground:seq=23:exec=ze cli -c "show bgp healthcheck | summary | json compact":exit=0
+expect=stdout:contains="probes-total":2
+expect=stdout:contains="probes-up":1
+expect=stdout:contains="probes-down":1
+reject=stdout:contains="probes":[
+
+cmd=foreground:seq=24:exec=ze cli -c "show bgp healthcheck probe1":exit=1
+expect=stderr:contains=show bgp healthcheck | limit name probe1
+reject=stdout:contains="probes":[
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=25:name=daemon:signal=term
+cmd=stop:seq=26:name=peer2
+cmd=stop:seq=27:name=peer1
+cmd=stop:seq=28:name=irr

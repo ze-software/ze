@@ -8,11 +8,11 @@ import (
 	"sync"
 	"testing"
 
-	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
-	"github.com/ze-software/ze/internal/core/family"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 type recordedDispatch struct {
@@ -225,7 +225,7 @@ func TestBGPConsumerAnnounceReachingNoPeerWarns(t *testing.T) {
 	c.InjectRoute(context.Background(), family.IPv4Unicast, configredist.RouteEntry{Protocol: bgpAcceptedFixtureProtocol(t), Prefix: "10.0.0.0/24", NextHop: "192.0.2.1"})
 
 	out := buf.String()
-	for _, want := range []string{"level=WARN", "reached no BGP peer", "10.0.0.0/24", "ze show bgp peer"} {
+	for _, want := range []string{"level=WARN", "reached no BGP peer", "10.0.0.0/24", "ze show bgp"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("log %q lacks %q", out, want)
 		}

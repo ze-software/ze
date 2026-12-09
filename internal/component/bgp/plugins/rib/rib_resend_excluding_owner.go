@@ -110,7 +110,7 @@ func (e *excludedOvertakenError) Unwrap() []error {
 func ownerExcludedResendRefusal(cause error) error {
 	return opererr.Wrap(cause, "The owner-excluded route replay could not complete",
 		"Replay must preserve each destination's original owner and live UP receipt",
-		"ze show bgp rib status")
+		fixShowRIBStatus)
 }
 
 func parseOwnerExcludedResend(args []string) (*ownerExcludedResend, error) {
@@ -124,7 +124,7 @@ func parseOwnerExcludedResend(args []string) (*ownerExcludedResend, error) {
 			return refuse()
 		}
 	}
-	if args[0] != "owner" {
+	if args[0] != kwBoundOwner {
 		return refuse()
 	}
 	owner, err := strconv.ParseUint(args[1], 10, 64)

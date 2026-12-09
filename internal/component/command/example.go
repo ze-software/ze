@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -224,11 +226,52 @@ func ResetExamplesForTest() {
 	exampleRegistry.reset()
 }
 
+// suppressedPluginExamples holds the plugin names already registered when
+// EmptyExamplesForTest ran, so tests are isolated from compiled-in plugin
+// Registration.Commands examples while still seeing synthetic plugins they
+// register after calling EmptyExamplesForTest.
+var (
+	suppressedPluginExamplesMu sync.RWMutex
+	suppressedPluginExamples   map[string]struct{}
+)
+
+func filterPluginsForExamples(plugins []*pluginregistry.Registration) []*pluginregistry.Registration {
+	suppressedPluginExamplesMu.RLock()
+	suppressed := suppressedPluginExamples
+	suppressedPluginExamplesMu.RUnlock()
+	if len(suppressed) == 0 {
+		return plugins
+	}
+	filtered := make([]*pluginregistry.Registration, 0, len(plugins))
+	for _, reg := range plugins {
+		if _, skip := suppressed[reg.Name]; skip {
+			continue
+		}
+		filtered = append(filtered, reg)
+	}
+	return filtered
+}
+
 // EmptyExamplesForTest empties the example registry for one test and returns a
 // restore function that puts back everything it held, preserving init()
 // declarations for other tests in the binary.
 func EmptyExamplesForTest() func() {
-	return exampleRegistry.emptyForTest()
+	restore := exampleRegistry.emptyForTest()
+	existing := pluginregistry.AllWithoutYANG()
+	snapshot := make(map[string]struct{}, len(existing))
+	for _, reg := range existing {
+		snapshot[reg.Name] = struct{}{}
+	}
+	suppressedPluginExamplesMu.Lock()
+	prev := suppressedPluginExamples
+	suppressedPluginExamples = snapshot
+	suppressedPluginExamplesMu.Unlock()
+	return func() {
+		suppressedPluginExamplesMu.Lock()
+		suppressedPluginExamples = prev
+		suppressedPluginExamplesMu.Unlock()
+		restore()
+	}
 }
 
 // commandExamplesFromDecls converts wire CommandExampleDecl slices into

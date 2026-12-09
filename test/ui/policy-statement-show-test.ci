@@ -105,7 +105,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start policy-show-test.conf:name=daemon:ready=Ze running.
 
 # Wait for peer establishment before querying show policy commands.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
 expect=stdout:contains=OK:
 
 # 1. `show policy list` reports configured statement (with rule count and default) and pure-data prefix-list.
@@ -135,7 +135,7 @@ expect=stdout:pattern="198\.51\.100\.0/24"
 expect=stdout:pattern="203\.0\.113\.0/24"
 expect=stdout:pattern="verdict":\s*"deny"
 
-cmd=foreground:seq=8:exec=ze cli -c "show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | limit peer isp1":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show policy test import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | limit peer isp1 | recursive":exit=0
 expect=stdout:contains=ISP1-IN
 expect=stdout:contains=default-route
 expect=stdout:contains=regional
@@ -143,7 +143,7 @@ expect=stdout:contains=local-preference 200
 expect=stdout:contains=local-preference 150
 
 # 4. Dry-run never mutates live RIB state (sink peer announced zero routes).
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib best | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | best | json":exit=0
 reject=stdout:pattern=198\.51\.100\.0/24
 reject=stdout:pattern=0\.0\.0\.0/0
 

@@ -203,6 +203,7 @@ func validationDecision(t *testing.T, bridge *rpc.DirectBridge, ctx context.Cont
 }
 
 type validationStoredRoute struct {
+	Address    string `json:"address"`
 	AttrHex    string `json:"attr-hex"`
 	NLRIHex    string `json:"nlri-hex"`
 	NextHopHex string `json:"nhop-hex"`
@@ -211,17 +212,23 @@ type validationStoredRoute struct {
 
 func validationStored(t *testing.T, bridge *rpc.DirectBridge, ctx context.Context) []validationStoredRoute {
 	t.Helper()
-	out, err := bridge.ExecuteCommand(ctx, "show", "show bgp adj-rib-in", nil, "", nil)
+	out, err := bridge.ExecuteCommand(ctx, "show", "request bgp adj-rib-in query-routes", nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var result struct {
-		Routes map[string][]validationStoredRoute `json:"adj-rib-in"`
+		Routes []validationStoredRoute `json:"routes"`
 	}
 	if err := json.Unmarshal(out.Data, &result); err != nil {
 		t.Fatal(err)
 	}
-	return result.Routes["192.0.2.1"]
+	var matched []validationStoredRoute
+	for _, rt := range result.Routes {
+		if rt.Address == "192.0.2.1" {
+			matched = append(matched, rt)
+		}
+	}
+	return matched
 }
 
 func validationSelection(t *testing.T, r *RIBManager, loc *locrib.RIB, eligible bool, nextHop string) {

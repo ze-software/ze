@@ -31,7 +31,7 @@ func init() {
 }
 
 func ribReady13(ctx context.Context, plugin *sdk.Plugin) error {
-	result := pollCommand13(ctx, plugin, "show bgp rib status", 20, 250*time.Millisecond, done13)
+	result := pollCommand13(ctx, plugin, "show bgp rib | status", 20, 250*time.Millisecond, done13)
 	return requireDone13("rib plugin readiness", result)
 }
 
@@ -59,7 +59,7 @@ func bgpASNotation13(ctx context.Context, args []string) error {
 		a := &assertions13{}
 		a.status("inject", command13(ctx, plugin, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.10.1.0/24 aspath 1.10,100"))
 
-		show := pollCommand13(ctx, plugin, "show bgp rib | received | prefix 10.10.1.0/24", 20, 250*time.Millisecond, func(result commandResult13) bool {
+		show := pollCommand13(ctx, plugin, "show bgp rib | received | limit prefix 10.10.1.0/24", 20, 250*time.Millisecond, func(result commandResult13) bool {
 			return done13(result) && strings.Contains(result.text(), "10.10.1.0/24")
 		})
 		a.status("show", show)
@@ -72,9 +72,9 @@ func bgpASNotation13(ctx context.Context, args []string) error {
 		// beside the decimal form rather than instead of it is not a notation.
 		a.notContains("show", show, "65546")
 		// A second display surface, so the leaf is proven to reach more than one
-		// row builder. `show bgp peer | limit peer <ip> | extensive` writes remote-as and
+		// row builder. `show bgp | limit peer <ip> | extensive` writes remote-as and
 		// local-as through a different producer (peer.go).
-		detail := command13(ctx, plugin, "show bgp peer | limit peer 127.0.0.1 | extensive")
+		detail := command13(ctx, plugin, "show bgp | limit peer 127.0.0.1 | extensive")
 		a.status("detail", detail)
 		a.contains("detail", detail, `"remote-as":"1.10"`)
 		a.notContains("detail", detail, `"remote-as":65546`)
@@ -108,7 +108,11 @@ func asPathText13(result commandResult13) string {
 	rows, _ := result.object()["routes"].([]any)
 	for _, value := range rows {
 		row, _ := value.(map[string]any)
-		attr, ok := row["as-path"].(map[string]any)
+		attrs, ok := row["attributes"].(map[string]any)
+		if !ok {
+			continue
+		}
+		attr, ok := attrs["as-path"].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -131,7 +135,7 @@ func ribAdvertisedUserPath13(ctx context.Context, args []string) error {
 		if err := requireDone13("wait for update acknowledgement", command13(ctx, plugin, "request quiesce")); err != nil {
 			return err
 		}
-		result := pollCommand13(ctx, plugin, "show bgp rib | advertised | prefix 1.1.0.0/24 | count", 20, 250*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show bgp rib | advertised | limit prefix 1.1.0.0/24 | count", 20, 250*time.Millisecond, func(result commandResult13) bool {
 			count, ok := countFrom13(result)
 			return done13(result) && ok && count == 1
 		})
@@ -141,7 +145,7 @@ func ribAdvertisedUserPath13(ctx context.Context, args []string) error {
 		if count, ok := countFrom13(result); !ok || count != 1 {
 			return fmt.Errorf("advertised count did not reach 1: %s", result.raw)
 		}
-		result = command13(ctx, plugin, "show bgp rib | received | prefix 1.1.0.0/24 | count")
+		result = command13(ctx, plugin, "show bgp rib | received | limit prefix 1.1.0.0/24 | count")
 		if err := requireDone13("show received count", result); err != nil {
 			return err
 		}
@@ -246,7 +250,7 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		for _, injection := range injections {
 			a.status(injection.label, command13(ctx, plugin, injection.command))
 		}
-		best := command13(ctx, plugin, "show bgp rib best")
+		best := command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-localpref", best)
 		if row := bestPathFor13(best, "10.10.1.0/24"); row == nil || row["best-peer"] != addrPeerTwo {
 			a.failures = append(a.failures, fmt.Errorf("localpref winner=%v want 10.0.0.2", row))
@@ -257,7 +261,7 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		} {
 			a.status(injection.label, command13(ctx, plugin, injection.command))
 		}
-		best = command13(ctx, plugin, "show bgp rib best")
+		best = command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-aspath", best)
 		if row := bestPathFor13(best, "10.20.1.0/24"); row == nil || row["best-peer"] != addrPeerThree {
 			a.failures = append(a.failures, fmt.Errorf("aspath winner=%v want 10.0.0.3", row))
@@ -268,12 +272,12 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		} {
 			a.status(injection.label, command13(ctx, plugin, injection.command))
 		}
-		best = command13(ctx, plugin, "show bgp rib best")
+		best = command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-tiebreak", best)
 		if row := bestPathFor13(best, "10.30.1.0/24"); row == nil || row["best-peer"] != "10.0.0.5" {
 			a.failures = append(a.failures, fmt.Errorf("tiebreak winner=%v want 10.0.0.5", row))
 		}
-		count := command13(ctx, plugin, "show bgp rib best | count")
+		count := command13(ctx, plugin, "show bgp rib | best | count")
 		a.status("best-count", count)
 		if value, ok := countFrom13(count); !ok || value != 3 {
 			a.failures = append(a.failures, fmt.Errorf("best count=%d valid=%v want 3", value, ok))
@@ -304,14 +308,14 @@ func ribWholeSetMED13(ctx context.Context, plugin *sdk.Plugin) error {
 			}
 		}
 		// RFC 4271 Section 9.1.2.2(c,g): A removes C at MED, then B beats A.
-		best := command13(ctx, plugin, "show bgp rib best")
+		best := command13(ctx, plugin, "show bgp rib | best")
 		if err := requireDone13("whole-set MED best", best); err != nil {
 			return err
 		}
 		if row := bestPathFor13(best, prefix); row == nil || row["best-peer"] != addrPeerTwo {
 			return fmt.Errorf("MED order %v: best=%v, want 10.0.0.2", order, row)
 		}
-		reason := command13(ctx, plugin, "show bgp rib best | prefix "+prefix+" | reason")
+		reason := command13(ctx, plugin, "show bgp rib | best | limit prefix "+prefix+" | reason")
 		if err := requireDone13("whole-set MED reason", reason); err != nil {
 			return err
 		}
@@ -358,7 +362,7 @@ func ribWholeSetMED13(ctx context.Context, plugin *sdk.Plugin) error {
 		if err := requireDone13("whole-set MED earlier-criterion update", command13(ctx, plugin, command)); err != nil {
 			return err
 		}
-		best = command13(ctx, plugin, "show bgp rib best")
+		best = command13(ctx, plugin, "show bgp rib | best")
 		if err := requireDone13("whole-set MED earlier-criterion best", best); err != nil {
 			return err
 		}
@@ -400,10 +404,10 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 			label, command string
 			refused        bool
 		}{
-			{fieldCommunity, "show bgp rib | received | community 65000:100", false},
-			{fieldPath, "show bgp rib | received | path 64501", false},
+			{fieldCommunity, "show bgp rib | received | limit community 65000:100", false},
+			{fieldPath, "show bgp rib | received | limit path 64501", false},
 			{pipeCount, "show bgp rib | count", false},
-			{"family+community", "show bgp rib | received | family ipv4/unicast | community 65000:100", false},
+			{"family+community", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100", false},
 			{"unknown-keyword", "show bgp rib bogus", true},
 		}
 		for _, check := range checks {
@@ -415,12 +419,12 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 				if result.err == nil {
 					return fmt.Errorf("%s: no refusal reason", check.label)
 				}
-				// refuseRouteReadArguments (rib_commands.go) names the word the
-				// path carried and gives the pipe form as the fix.
-				if !strings.Contains(result.err.Error(), "was given the argument bogus") {
+				// cmd/rib names the invalid token the path carried and gives
+				// an actionable pipe form as the fix.
+				if !strings.Contains(result.err.Error(), `"show bgp rib bogus"`) {
 					return fmt.Errorf("%s: refusal lost the invalid argument: %w", check.label, result.err)
 				}
-				if !strings.Contains(result.err.Error(), "fix: show bgp rib | count") {
+				if !strings.Contains(result.err.Error(), "fix: show bgp rib | status") {
 					return fmt.Errorf("%s: refusal names no corrected command: %w", check.label, result.err)
 				}
 				continue
@@ -451,7 +455,7 @@ func ribForwardObserved13(ctx context.Context, args []string) error {
 		if err := waitEORSent13(ctx, plugin, "peer1"); err != nil {
 			return err
 		}
-		result := pollCommand13(ctx, plugin, "show bgp rib best", 40, 100*time.Millisecond, func(result commandResult13) bool { return strings.Contains(result.text(), "192.168.1.0/24") })
+		result := pollCommand13(ctx, plugin, "show bgp rib | best", 40, 100*time.Millisecond, func(result commandResult13) bool { return strings.Contains(result.text(), "192.168.1.0/24") })
 		if !strings.Contains(result.text(), "192.168.1.0/24") {
 			return errors.New("192.168.1.0/24 never appeared in bgp rib show best")
 		}
@@ -580,7 +584,7 @@ func ribGraphBest13(ctx context.Context, args []string) error {
 		}
 		a := &assertions13{}
 		a.status("inject", command13(ctx, plugin, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.10.1.0/24 aspath 64501,64502"))
-		graph := command13(ctx, plugin, "show bgp rib best | graph")
+		graph := command13(ctx, plugin, "show bgp rib | best | graph")
 		a.status("best-graph", graph)
 		a.graphIs("best-graph", graph, []uint32{64501, 64502}, []string{ribGraphEdge64501To64502})
 		return a.finish("best-graph")
@@ -599,7 +603,7 @@ func ribGraphFiltered13(ctx context.Context, args []string) error {
 		a := &assertions13{}
 		a.status("inject-1", command13(ctx, plugin, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.10.1.0/24 aspath 64501,64502"))
 		a.status("inject-2", command13(ctx, plugin, "request bgp rib inject 10.0.0.2 ipv4/unicast 10.20.1.0/24 aspath 64601,64602"))
-		graph := command13(ctx, plugin, "show bgp rib | received | prefix 10.10 | graph")
+		graph := command13(ctx, plugin, "show bgp rib | received | limit prefix 10.10 | graph")
 		a.status("filtered-graph", graph)
 		// 64601 and 64602 ride only on the route the prefix filter excludes.
 		a.graphIs("filtered-graph", graph, []uint32{64501, 64502}, []string{ribGraphEdge64501To64502})
@@ -618,7 +622,7 @@ func ribGraph13(ctx context.Context, args []string) error {
 		graph := command13(ctx, plugin, "show bgp rib | received | graph")
 		a.status("graph", graph)
 		a.graphIs("graph", graph, []uint32{64501, 64502, 64503, 64504}, []string{ribGraphEdge64501To64502, "64502>64503", "64504>64502"})
-		empty := command13(ctx, plugin, "show bgp rib | received | prefix 99.99.99.0/24 | graph")
+		empty := command13(ctx, plugin, "show bgp rib | received | limit prefix 99.99.99.0/24 | graph")
 		a.status("empty-graph", empty)
 		a.graphIs("empty-graph", empty, nil, nil)
 		return a.finish("graph")
@@ -640,7 +644,7 @@ func ribInjectRFC5549(ctx context.Context, args []string) error {
 		if err := requireDone13("rib inject", inject); err != nil {
 			return err
 		}
-		best := command13(ctx, plugin, "show bgp rib best")
+		best := command13(ctx, plugin, "show bgp rib | best")
 		if err := requireDone13("rib best show", best); err != nil {
 			return err
 		}
@@ -652,7 +656,7 @@ func ribInjectRFC5549(ctx context.Context, args []string) error {
 			return err
 		}
 		var state string
-		result := pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1 | extensive", 60, 250*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show bgp | limit peer peer1 | extensive", 60, 250*time.Millisecond, func(result commandResult13) bool {
 			value, ok := peerField13(result, fieldPeerState)
 			state, _ = value.(string)
 			return ok && state != "" && state != stateEstablished
@@ -737,11 +741,11 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 			{"count-total", "show bgp rib | count", 2},
 			{"count-received", "show bgp rib | received | count", 1},
 			{"count-sent", "show bgp rib | sent | count", 1},
-			{"path-filter", "show bgp rib | received | path 64501 | count", 0},
-			{"community-filter", "show bgp rib | received | community 65000:100 | count", 0},
-			{"family-filter", "show bgp rib | received | family ipv4/unicast | count", 1},
-			{"prefix-filter", "show bgp rib | sent | prefix 192.168.1.0/24 | count", 1},
-			{"combined-filter", "show bgp rib | received | family ipv4/unicast | community 65000:100 | count", 0},
+			{"path-filter", "show bgp rib | received | limit path 64501 | count", 0},
+			{"community-filter", "show bgp rib | received | limit community 65000:100 | count", 0},
+			{"family-filter", "show bgp rib | received | limit family ipv4/unicast | count", 1},
+			{"prefix-filter", "show bgp rib | sent | limit prefix 192.168.1.0/24 | count", 1},
+			{"combined-filter", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100 | count", 0},
 		} {
 			result := command13(ctx, plugin, check.command)
 			a.status(check.label, result)
@@ -749,7 +753,7 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 				a.failures = append(a.failures, fmt.Errorf("%s count=%d valid=%v want %d", check.label, count, ok, check.count))
 			}
 		}
-		for _, check := range []struct{ label, command string }{{"best-path", "show bgp rib best"}, {"best-prefix", "show bgp rib best | prefix 0.0.0.0/0"}} {
+		for _, check := range []struct{ label, command string }{{"best-path", "show bgp rib | best"}, {"best-prefix", "show bgp rib | best | limit prefix 0.0.0.0/0"}} {
 			result := command13(ctx, plugin, check.command)
 			a.status(check.label, result)
 			if _, ok := result.object()["best-path"]; !ok {
@@ -758,18 +762,16 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 		}
 		// A word left on the path of a route read is refused, never read as a
 		// selection: `bogus` names nothing, and `in` and `out` are the scope words
-		// the pipe form replaced. refuseRouteReadArguments
-		// (internal/component/bgp/plugins/rib/rib_commands.go) answers an error
-		// verdict whose first line ends with the word and whose last line is the
-		// pipe form to start from.
+		// the pipe form replaced. cmd/rib answers an error verdict echoing the
+		// typed invalid token and naming an actionable pipe form as the fix.
 		for _, check := range []struct{ label, command, word string }{
 			{"unknown-keyword", "show bgp rib bogus", "bogus"},
 			{"old-show-in", "show bgp rib in", "in"},
 			{"old-show-out", "show bgp rib out", "out"},
 		} {
 			a.refused(check.label, command13(ctx, plugin, check.command),
-				"show bgp rib takes its selection after a pipe, and was given the argument "+check.word+"\n",
-				"\nfix: show bgp rib | count")
+				`"show bgp rib `+check.word+`" names no subcommand`,
+				"\nfix: show bgp rib | status")
 		}
 		return a.finish("RIB pipeline")
 	})

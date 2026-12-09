@@ -172,10 +172,10 @@ scope and MUST NOT rely on the default.
 | `routes/protocol/{name}`, `routes/peer/{peer}` | `received` | `show bgp rib \| received \| limit peer <address>` |
 | `routes/count/protocol/{name}` | `received` | `show bgp rib \| received \| limit peer <address> \| count` |
 | `routes/export/{name}` | `sent` | `show bgp rib \| sent \| limit peer <address>` |
-| `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show bgp rib \| received \| exact <prefix>` |
-| `routes/prefix`, `routes/search`, given a bare address | `received` | `show bgp rib \| received \| covering <address>` |
-| `routes_received`, `routes_imported` (Section 5) | `received` | `route-counts.in` of `show bgp rib status` |
-| `routes_exported` (Section 5) | `sent` | `route-counts.out` of `show bgp rib status` |
+| `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show bgp rib \| received \| limit exact <prefix>` |
+| `routes/prefix`, `routes/search`, given a bare address | `received` | `show bgp rib \| received \| limit covering <address>` |
+| `routes_received`, `routes_imported` (Section 5) | `received` | `route-counts[].in` of `show bgp rib \| status` |
+| `routes_exported` (Section 5) | `sent` | `route-counts[].out` of `show bgp rib \| status` |
 | UI peer page, its route rows, histogram and CSV download | `received` | `show bgp rib \| received \| limit peer <address>` |
 | UI peer page, sent count | `sent` | `show bgp rib \| sent \| limit peer <address> \| count` |
 | UI search, its route detail (`/lg/route/detail`), `/lg/graph` | `received` | `show bgp rib \| received \| ...` |
@@ -271,7 +271,7 @@ name, whose values are protocol objects.
 `protocols/bmp` keys each BMP-monitored peer by the `rib-peer` that
 `show bmp peers` reports, the key the RIB stores that peer's routes under.
 `routes/bmp/{name}` passes the name unchanged to
-`show bgp rib protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
+`show bgp rib | limit protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
 is one `routes/bmp/{name}` answers for. The BMP plugin gives each monitored
 peer its own key, so two peers never share a name (`bmpCompositeKey`). A peer
 row is left out of `protocols/bmp` when it has no `rib-peer`, when an earlier
@@ -310,7 +310,7 @@ clients differ in which they read.
 If the selected NOTIFICATION could not be written, its text ends with
 ` (not sent)`. RFC 9384 Section 4 recommends reporting the BFD Down reason in
 operational state even when Ze could not send the Cease. The command
-`show bgp peer | limit peer <address> | extensive` also reports `last-notification.direction`.
+`show bgp | limit peer <address> | extensive` also reports `last-notification.direction`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 
@@ -494,7 +494,7 @@ the address key is `address`, AS numbers and route counts are numbers, and
 uptime is a duration string. These types must survive the command boundary
 before the looking glass translates them into the birdwatcher format.
 <!-- source: internal/component/lg/handler_api_test.go -- realSummaryJSON, TestTransformProtocolsRealSummaryShape -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, mergeRibRouteCounts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, mergeRibRouteCounts -->
 
 `TestMockSummaryMatchesRegisteredProducer` runs the registered BGP overview
 producer and compares its encoded payload with the handler golden's fixture.
@@ -534,7 +534,7 @@ one prefix; `prefix`, the rows whose prefix text starts with the value; and
 after a leading `^`, at its end before a `$` that directly follows the last
 AS number, and the whole path between both. A `$` anywhere else is refused,
 as `parsePathPattern` refuses it. It refuses `covering` and `exact` where the
-plugin does: on `show bgp rib best`, on every scope but `received`, together,
+plugin does: on `show bgp rib | best`, on every scope but `received`, together,
 and with a value that is not the address or the masked prefix each takes. A
 fake that accepted a keyword and returned its fixed rows would list a route
 the question excludes, and a test of the lookup would stay green over a

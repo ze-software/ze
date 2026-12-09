@@ -189,7 +189,7 @@ expect=stdout:contains=OK: marker file collector.done appeared
 cmd=foreground:seq=12:exec=ze cli -c "show rib":exit=0
 reject=stdout:contains=198.51.100.0/24
 
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib protocol bmp":exit=0
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rib | limit protocol bmp":exit=0
 expect=stdout:contains=203.0.113.0/24
 
 cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-collector collector.log /bus/endpoint/inj s37-alert s37-unauth:exit=0

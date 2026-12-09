@@ -5,7 +5,7 @@
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession": "821790db4e6fa5dc",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IncorrectMPAttributeResetsTheSession#2": "821790db4e6fa5dc",
     "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes": "982b131ed177d453",
-    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown": "da801240aa8d6090",
+    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleState_PeerDown": "d0d0bba434a5fa18",
     "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760CorrectMPReachRaisesNoPeerDown": "25c5fb980583d344",
     "internal/component/bgp/reactor/rfc4760_peer_down_link_test.go::TestRFC4760IncorrectMPReachRaisesThePeerDownThatClearsTheRIB": "25c5fb980583d344",
     "internal/component/bgp/reactor/rfc4760_section7_test.go::TestRFC4760CorrectMPReachKeepsTheNeighborsRoutes": "227b0b9b839f661e",

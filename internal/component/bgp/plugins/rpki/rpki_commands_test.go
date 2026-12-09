@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func newTestPlugin() *rPKIPlugin {
@@ -122,7 +124,9 @@ func TestRoaCommandCounts(t *testing.T) {
 	rp.cache.Add(makeVRP("10.0.0.0/8", 24, 65001))
 	rp.cache.Add(makeVRP("2001:db8::/32", 48, 65003))
 
-	status, data, err := rp.roaCommand(nil)
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchROAs}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -131,7 +135,7 @@ func TestRoaCommandCounts(t *testing.T) {
 	assert.EqualValues(t, 1, m["ipv4-vrps"])
 	assert.EqualValues(t, 1, m["ipv6-vrps"])
 
-	entries := jsonArray(t, m, "entries")
+	entries := jsonArray(t, m, "roas")
 	assert.Len(t, entries, 2)
 }
 
@@ -140,7 +144,10 @@ func TestRoaLookupCommand(t *testing.T) {
 	rp.cache.Add(makeVRP("10.0.0.0/8", 24, 65001))
 	rp.cache.Add(makeVRP("10.0.0.0/8", 24, 65099))
 
-	status, data, err := rp.roaCommand([]string{"10.1.0.0/24"})
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchROAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "10.1.0.0/24"}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -149,7 +156,7 @@ func TestRoaLookupCommand(t *testing.T) {
 	assert.EqualValues(t, 2, m["covering-vrps"])
 	assert.Equal(t, true, m["covered"])
 
-	entries := jsonArray(t, m, "entries")
+	entries := jsonArray(t, m, "roas")
 	require.Len(t, entries, 2)
 	for _, raw := range entries {
 		e := jsonObject(t, raw)
@@ -161,7 +168,10 @@ func TestRoaLookupNotCovered(t *testing.T) {
 	rp := newTestPlugin()
 	rp.cache.Add(makeVRP("10.0.0.0/8", 24, 65001))
 
-	status, data, err := rp.roaCommand([]string{"172.16.0.0/16"})
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchROAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "172.16.0.0/16"}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -172,7 +182,10 @@ func TestRoaLookupNotCovered(t *testing.T) {
 
 func TestRoaInvalidPrefix(t *testing.T) {
 	rp := newTestPlugin()
-	status, _, err := rp.roaCommand([]string{"not-a-prefix"})
+	status, _, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchROAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "not-a-prefix"}},
+	})
 	assert.Equal(t, statusError, status)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid prefix")
@@ -263,7 +276,9 @@ func TestValidateCommandMissingArgs(t *testing.T) {
 
 func TestAspaCommandEmpty(t *testing.T) {
 	rp := newTestPlugin()
-	status, data, err := rp.aspaCommand(nil)
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -278,7 +293,9 @@ func TestAspaCommandWithRecords(t *testing.T) {
 	rp.aspaCache.Set(65001, []uint32{65000, 65002})
 	rp.aspaCache.Set(65003, []uint32{65004})
 
-	status, data, err := rp.aspaCommand(nil)
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -286,7 +303,7 @@ func TestAspaCommandWithRecords(t *testing.T) {
 	assert.EqualValues(t, 2, m["total-records"])
 	assert.Equal(t, true, m["enabled"])
 
-	entries := jsonArray(t, m, "entries")
+	entries := jsonArray(t, m, "aspas")
 	assert.Len(t, entries, 2)
 }
 
@@ -294,7 +311,10 @@ func TestAspaCommandLookupFound(t *testing.T) {
 	rp := newTestPlugin()
 	rp.aspaCache.Set(65001, []uint32{65000, 65002})
 
-	status, data, err := rp.aspaCommand([]string{"65001"})
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyASN, "65001"}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -302,9 +322,9 @@ func TestAspaCommandLookupFound(t *testing.T) {
 	assert.EqualValues(t, 65001, m["customer-asn"])
 	assert.Equal(t, true, m["found"])
 
-	// The providers sit on the matched row under "entries", where the no-argument
-	// branch also writes them, rather than at the top level of the answer.
-	entries := jsonArray(t, m, "entries")
+	// The providers sit on the matched row under "aspas", where the unfiltered
+	// | get aspas view also writes them, rather than at the top level of the answer.
+	entries := jsonArray(t, m, "aspas")
 	require.Len(t, entries, 1)
 	row := jsonObject(t, entries[0])
 	assert.EqualValues(t, 65001, row["customer-asn"])
@@ -315,7 +335,10 @@ func TestAspaCommandLookupFound(t *testing.T) {
 func TestAspaCommandLookupNotFound(t *testing.T) {
 	rp := newTestPlugin()
 
-	status, data, err := rp.aspaCommand([]string{"65999"})
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyASN, "65999"}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -325,7 +348,10 @@ func TestAspaCommandLookupNotFound(t *testing.T) {
 
 func TestAspaCommandBadASN(t *testing.T) {
 	rp := newTestPlugin()
-	status, _, err := rp.aspaCommand([]string{"notanumber"})
+	status, _, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyASN, "notanumber"}},
+	})
 	assert.Equal(t, statusError, status)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid ASN")
@@ -342,48 +368,41 @@ func jsonKeys(m map[string]any) []string {
 	return keys
 }
 
-// VALIDATES: AC-15 -- "show bgp rpki aspa <customer-asn>" answers a row set under
-// "entries", in the same spelling the no-argument branch uses.
+// VALIDATES: AC-15 -- "show bgp rpki | get aspas | limit asn <customer-asn>"
+// answers a row set under "aspas", in the same spelling the unfiltered
+// "| get aspas" view uses.
 // PREVENTS: the lookup branch drifting back to a bare {customer-asn, found,
-// providers} object, which no single answer-shape declaration can describe, so an
-// operator such as `| count` would answer one thing for the cache dump and
-// something else for a lookup of one customer.
-//
-// TestAspaLookupAnswersRows proves AC-15: "show bgp rpki aspa" answers one shape
-// whatever its argument, with its rows under "entries" in both branches. The method
-// is to read BOTH branches and compare the row they write for the same customer, so
-// the test stays honest if a later change moves the cache-dump branch instead of the
-// lookup one. A test that only read the lookup answer would go green on two branches
-// that disagree.
-//
-// The providers are compared as a set: aSPACache stores them in a map, so the order
-// each branch writes is a range order rather than a promise (plan/journal/
-// output-not-byte-stable.md, row dated 2026-08-24 for this plugin).
+// providers} object that disagrees with the full ASPA table row spelling.
 func TestAspaLookupAnswersRows(t *testing.T) {
 	rp := newTestPlugin()
 	rp.aspaEnabled.Store(true)
 	rp.aspaCache.Set(65001, []uint32{65000, 65002})
 	rp.aspaCache.Set(65003, []uint32{65004})
 
-	_, dumpData, err := rp.aspaCommand(nil)
+	_, dumpData, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+	})
 	require.NoError(t, err)
 	var dumpRow map[string]any
-	for _, entry := range jsonArray(t, parseJSON(t, dumpData), "entries") {
+	for _, entry := range jsonArray(t, parseJSON(t, dumpData), "aspas") {
 		row := jsonObject(t, entry)
 		if row["customer-asn"] == float64(65001) {
 			dumpRow = row
 		}
 	}
-	require.NotNil(t, dumpRow, "the no-argument answer holds no row for customer 65001")
+	require.NotNil(t, dumpRow, "the unfiltered aspas answer holds no row for customer 65001")
 
-	status, lookupData, err := rp.aspaCommand([]string{"65001"})
+	status, lookupData, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyASN, "65001"}},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 	lookup := parseJSON(t, lookupData)
 	assert.EqualValues(t, 65001, lookup["customer-asn"])
 	assert.Equal(t, true, lookup["found"])
 
-	rows := jsonArray(t, lookup, "entries")
+	rows := jsonArray(t, lookup, "aspas")
 	require.Len(t, rows, 1)
 	lookupRow := jsonObject(t, rows[0])
 	assert.Equal(t, jsonKeys(dumpRow), jsonKeys(lookupRow),
@@ -393,39 +412,53 @@ func TestAspaLookupAnswersRows(t *testing.T) {
 
 	// A customer with no ASPA record answers no rows. "found" is what separates it
 	// from an empty cache, which the row count alone cannot say.
-	_, missData, err := rp.aspaCommand([]string{"65999"})
+	_, missData, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
+		{Name: pipeOpGet, Args: []string{branchASPAs}},
+		{Name: pipeOpLimit, Args: []string{limitKeyASN, "65999"}},
+	})
 	require.NoError(t, err)
 	miss := parseJSON(t, missData)
 	assert.EqualValues(t, 65999, miss["customer-asn"])
 	assert.Equal(t, false, miss["found"])
-	assert.Empty(t, jsonArray(t, miss, "entries"))
+	assert.Empty(t, jsonArray(t, miss, "aspas"))
 }
 
 func TestHandleCommandDispatch(t *testing.T) {
 	rp := newTestPlugin()
 
 	tests := []struct {
-		cmd  string
-		args []string
-		ok   bool
+		name    string
+		cmd     string
+		args    []string
+		pipes   []sdk.PipeOperation
+		ok      bool
+		wantErr string
 	}{
-		{"show bgp rpki", nil, true},
-		{"show bgp rpki status", nil, true},
-		{"show bgp rpki cache", nil, true},
-		{"show bgp rpki roa", nil, true},
-		{"show bgp rpki summary", nil, true},
-		{"request bgp rpki validate", []string{"10.0.0.0/8", "65001"}, true},
-		{"show bgp rpki aspa", nil, true},
-		{"rpki unknown", nil, false},
+		{"bare show bgp rpki", "show bgp rpki", nil, nil, true, ""},
+		{"show bgp rpki | status", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpStatus}}, true, ""},
+		{"show bgp rpki | summary", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpSummary}}, true, ""},
+		{"show bgp rpki | get cache-servers", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpGet, Args: []string{branchCacheServers}}}, true, ""},
+		{"show bgp rpki | get roas", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpGet, Args: []string{branchROAs}}}, true, ""},
+		{"show bgp rpki | get aspas", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpGet, Args: []string{branchASPAs}}}, true, ""},
+		{"request bgp rpki validate", "request bgp rpki validate", []string{"10.0.0.0/8", "65001"}, nil, true, ""},
+		{"retired show bgp rpki status", "show bgp rpki status", nil, nil, false, "show bgp rpki | status"},
+		{"retired show bgp rpki cache", "show bgp rpki cache", nil, nil, false, "show bgp rpki | cache"},
+		{"retired show bgp rpki roa", "show bgp rpki roa", nil, nil, false, "show bgp rpki | roas"},
+		{"retired show bgp rpki summary", "show bgp rpki summary", nil, nil, false, "show bgp rpki | summary"},
+		{"retired show bgp rpki aspa", "show bgp rpki aspa", nil, nil, false, "show bgp rpki | aspas"},
+		{"unknown command", "rpki unknown", nil, nil, false, "unknown RPKI command"},
 	}
 	for _, tt := range tests {
-		status, _, err := rp.handleCommand(tt.cmd, tt.args)
+		status, _, err := rp.handleCommandWithPipes(tt.cmd, tt.args, tt.pipes)
 		if tt.ok {
-			assert.Equal(t, statusDone, status, "cmd %s", tt.cmd)
-			assert.NoError(t, err, "cmd %s", tt.cmd)
+			assert.Equal(t, statusDone, status, "case %s", tt.name)
+			assert.NoError(t, err, "case %s", tt.name)
 		} else {
-			assert.Equal(t, statusError, status, "cmd %s", tt.cmd)
-			assert.Error(t, err, "cmd %s", tt.cmd)
+			assert.Equal(t, statusError, status, "case %s", tt.name)
+			require.Error(t, err, "case %s", tt.name)
+			if tt.wantErr != "" {
+				assert.Contains(t, err.Error(), tt.wantErr, "case %s", tt.name)
+			}
 		}
 	}
 }

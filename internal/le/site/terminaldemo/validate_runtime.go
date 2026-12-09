@@ -294,7 +294,7 @@ func validateRIBFIB() error {
 	var best, rib, kernel string
 	for range 100 {
 		var bestErr, ribErr error
-		best, bestErr = cli(env, "show bgp rib best | no-more")
+		best, bestErr = cli(env, "show bgp rib | best | no-more")
 		rib, ribErr = cli(env, "show rib | no-more")
 		out, kernelErr := runCommand("ip", []string{"-details", ipRoute, commandShow, ipExact, prefix}, commandOptions{})
 		if hung := hungCommand(bestErr, ribErr, kernelErr); hung != nil {
@@ -310,7 +310,7 @@ func validateRIBFIB() error {
 	// what the inject answered: three reads share one expectation, so the bare
 	// message could not say which stage lost the route.
 	if err := requireAll(best, prefix); err != nil {
-		return fmt.Errorf("show bgp rib best, after the inject answered %q: %w", inject, err)
+		return fmt.Errorf("show bgp rib | best, after the inject answered %q: %w", inject, err)
 	}
 	if err := requireAll(rib, prefix); err != nil {
 		return fmt.Errorf("show rib: %w", err)
@@ -357,7 +357,7 @@ func validateHealthReports() error {
 	for range 100 {
 		var warningsErr, peersErr error
 		warnings, warningsErr = cli(env, "show warnings source bgp | no-more | yaml")
-		peers, peersErr = cli(env, "show bgp peer | no-more | json")
+		peers, peersErr = cli(env, "show bgp | no-more | json")
 		if hung := hungCommand(warningsErr, peersErr); hung != nil {
 			return hung
 		}

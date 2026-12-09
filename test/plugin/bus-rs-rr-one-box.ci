@@ -174,10 +174,10 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
 # Wait for both relays to complete and verify exact single-copy UPDATE counts (EOR + expected routes, zero duplicates).
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer c2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer i2 | extensive | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer i1 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
-cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit peer c1 | extensive | json":exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp | limit peer c2 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp | limit peer i2 | extensive | json" '"updates-sent": 3' '"eor-sent": 1':exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp | limit peer i1 | extensive | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show bgp | limit peer c1 | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
 expect=stdout:contains="eor-sent": 1
 

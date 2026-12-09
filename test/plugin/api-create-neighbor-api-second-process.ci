@@ -266,9 +266,9 @@ other_found, other_rules = has_created_target("/bus/endpoint/other")
 if other_found:
     raise SystemExit(f"ungranted /bus/endpoint/other unexpectedly carries 127.0.0.3 grant: {other_rules}")
 
-peers = subprocess.check_output(["ze", "cli", "-c", "show bgp peer"], text=True)
+peers = subprocess.check_output(["ze", "cli", "-c", "show bgp"], text=True)
 if "127.0.0.3" not in peers:
-    raise SystemExit(f"created peer 127.0.0.3 missing from show bgp peer:\n{peers}")
+    raise SystemExit(f"created peer 127.0.0.3 missing from show bgp:\n{peers}")
 if "127.0.0.4" in peers:
     raise SystemExit(f"refused unknown api creation left peer 127.0.0.4 behind:\n{peers}")
 

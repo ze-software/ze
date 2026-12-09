@@ -37,8 +37,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
-	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -202,7 +202,7 @@ const fieldsDiffer = "the runner and the registration state different fields for
 // command and those are two declarations rather than one
 // (RegisterPluginAliases in internal/component/command/alias.go, and
 // RegisterPluginPipeFilters in pipe_filter_plugin.go there). The check compares every field the entry sets,
-// so an Expansion or an Argument the two literals state differently is a
+// so an Expansion, an Argument, or a Keys list the two literals state differently is a
 // disagreement for either kind.
 func channels() []channel {
 	return []channel{
@@ -271,10 +271,22 @@ func entryFields(entry *ast.CompositeLit) string {
 		}
 		var tb textbuf.Buffer
 		written = append(written,
-			tb.Str(key.Name).Byte('=').Str(types.ExprString(pair.Value)).String())
+			tb.Str(key.Name).Byte('=').Str(exprString(pair.Value)).String())
 	}
 	slices.Sort(written)
 	return textbuf.Join(written, "; ")
+}
+
+// exprString formats an AST expression in full, including composite literal
+// elements such as []string{"peer", "prefix"} that go/types.ExprString elides
+// to []string{...}.
+func exprString(expr ast.Expr) string {
+	var buf bytes.Buffer
+	// refuse-by-default: guards entryFields -- bytes.Buffer write cannot fail; empty string surfaces as a field comparison mismatch
+	if err := printer.Fprint(&buf, token.NewFileSet(), expr); err != nil {
+		return ""
+	}
+	return buf.String()
 }
 
 // disagreements answers one finding per declaration the two literals do not
@@ -546,6 +558,7 @@ func registrationOwner(literal *ast.CompositeLit) string {
 		return ""
 	}
 	owner, ok := selector.X.(*ast.Ident)
+	// refuse-by-default: guards readPackage -- non-ident selector receiver is not a pkg.Registration literal; readPackage checks owner == ""
 	if !ok {
 		return ""
 	}

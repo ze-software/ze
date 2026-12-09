@@ -95,26 +95,30 @@ reject=stdout:pattern=count"?: ?[0-9]
 cmd=foreground:seq=4:exec=ze cli -c "show bgp rib | received | count | json":exit=0
 expect=stdout:pattern="count": ?0
 
-# AC-8, show bgp rib best.
+# AC-8, show bgp rib: `best` is a declared pipe operation, not an argument.
 cmd=foreground:seq=5:exec=ze cli -c "show bgp rib best count"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib best | count
+expect=stderr:contains=show bgp rib | best | count
 reject=stdout:pattern=count"?: ?[0-9]
 
-# AC-8, show bgp rib protocol: the protocol name stays an argument, it names
-# the subject; `limit` after it is a pipe operation.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib protocol bmp limit peer 127.0.0.2"
+# AC-8, show bgp rib: `limit` is a declared pipe operation, not an argument.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib limit peer 127.0.0.2"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib protocol bmp | limit peer 127.0.0.2
+expect=stderr:contains=show bgp rib | limit peer 127.0.0.2
 
-# AC-34: the scope typed as the old leaf of show bgp peer rib.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp peer rib received"
-expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp peer rib | received
+# Stage 3 retirement: `show bgp rib protocol bmp` is retired, naming `| limit protocol bmp`.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib protocol bmp"
+expect=stderr:contains=retired
+expect=stderr:contains=show bgp rib | limit protocol bmp
+
+# Stage 3 retirement: `show bgp peer rib` is retired, naming `show bgp rib | limit peer <sel>`.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer rib received"
+expect=stderr:contains=retired
+expect=stderr:contains=show bgp rib | limit peer <sel>
 
 # The pipe form of the peer-scoped line answers.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp peer rib | limit peer peer1 | received | count | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | limit peer peer1 | received | count | json":exit=0
 expect=stdout:pattern="count": ?0
 reject=stderr:contains=unknown
 
-cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=daemon:signal=term

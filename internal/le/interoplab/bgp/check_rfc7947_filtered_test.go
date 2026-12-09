@@ -12,24 +12,24 @@ import "testing"
 // status totals.
 func TestRouteServerFilteredAdjRIBInPredicates(t *testing.T) {
 	const peer = "172.30.0.3"
-	validShow := `{"adj-rib-in":{"172.30.0.3":[` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6301","filtered":true,"filter-step":"peer-policy-chain"}` +
-		`]}}`
+	validShow := `{"routes":[` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6301","filtered":true,"filter-step":"peer-policy-chain"}` +
+		`]}`
 	if err := requireRSFilteredAdjRIBIn(validShow, peer); err != nil {
 		t.Fatalf("valid show rejected: %v", err)
 	}
-	missingFiltered := `{"adj-rib-in":{"172.30.0.3":[` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6301","filtered":false,"filter-step":"peer-policy-chain"}` +
-		`]}}`
+	missingFiltered := `{"routes":[` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6301","filtered":false,"filter-step":"peer-policy-chain"}` +
+		`]}`
 	if requireRSFilteredAdjRIBIn(missingFiltered, peer) == nil {
 		t.Fatal("unmarked denied prefix was accepted")
 	}
-	wrongStep := `{"adj-rib-in":{"172.30.0.3":[` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a6301","filtered":true,"filter-step":"loop"}` +
-		`]}}`
+	wrongStep := `{"routes":[` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6300","filtered":false},` +
+		`{"address":"172.30.0.3","family":"ipv4/unicast","nlri-hex":"180a6301","filtered":true,"filter-step":"loop"}` +
+		`]}`
 	if requireRSFilteredAdjRIBIn(wrongStep, peer) == nil {
 		t.Fatal("wrong filter-step was accepted")
 	}

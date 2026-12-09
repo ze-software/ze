@@ -56,10 +56,11 @@ func livePeerKeywords(t *testing.T) pluginserver.PeerKeywords {
 	keywords := pluginserver.PeerSubcommandKeywords(yang.BuildCommandTree(loader))
 
 	// The registry is whole, so a short vocabulary is the tree walk failing
-	// rather than the modules missing. A floor is not a count: 16 keywords were
-	// declared on 2026-09-13, and the floor only has to sit above what a broken
+	// rather than the modules missing. A floor is not a count: 13 keywords remain
+	// declared under update/request peer containers after show bgp peer moved
+	// onto show bgp pipes, and the floor only has to sit above what a broken
 	// enumeration returns.
-	const declaredFloor = 15
+	const declaredFloor = 13
 	if len(keywords.Declared) < declaredFloor {
 		t.Fatalf("only %d bgp peer keywords enumerated from %d modules (floor %d): enumeration is broken and this gate is guarding almost nothing",
 			len(keywords.Declared), len(declaring), declaredFloor)
@@ -146,21 +147,24 @@ func peerContainerModuleName(source string) string {
 func TestPeerSubcommandKeywordsReadTheSelector(t *testing.T) {
 	keywords := livePeerKeywords(t)
 
-	// Guarded verbs (`request peer <selector> teardown`) follow a mandatory
-	// selector, and bare display subcommands (`show bgp peer history`, `show
-	// bgp peer rib`) live under a `peer` container that takes no path selector
-	// at all. Neither can collide with a peer name in the selector slot.
-	for _, keyword := range []string{"history", "rib", "teardown"} {
+	// Guarded verbs (`request peer <selector> teardown`, `request peer
+	// <selector> refresh`, `update bgp peer <selector> prefix`) follow a
+	// mandatory selector, so none can collide with a peer name in the selector
+	// slot.
+	for _, keyword := range []string{"teardown", "refresh", "prefix"} {
 		assert.True(t, keywords.Declared[keyword],
 			"%q is declared under a bgp peer container, so the derivation must see it", keyword)
 		assert.False(t, keywords.Colliding[keyword],
 			"%q cannot collide with a peer name in a selector slot, so it must not be reported as a collision", keyword)
 	}
 
-	// `show bgp peer list` and `show bgp peer <sel> detail` were retired in
-	// favor of `show bgp peer | limit peer <sel>` and `| extensive`. No BGP
-	// `peer` container declares `list` or `detail`, and no BGP `peer` container
-	// has a bare child beside a path selector, so Colliding is empty.
+	// `show bgp peer` and its subcommands (`list`, `detail`, `history`, `rib`)
+	// were retired in favor of `show bgp` and `show bgp rib` pipe operations.
+	// None of them remain declared under a BGP `peer` container, and no BGP
+	// `peer` container has a bare child beside a path selector, so Colliding is
+	// empty.
+	assert.False(t, keywords.Declared["history"], "retired `show bgp peer history` must no longer be declared")
+	assert.False(t, keywords.Declared["rib"], "retired `show bgp peer rib` must no longer be declared")
 	assert.False(t, keywords.Declared["list"], "retired `show bgp peer list` must no longer be declared")
 	assert.False(t, keywords.Declared["detail"], "retired `show bgp peer <sel> detail` must no longer be declared")
 	assert.Empty(t, keywords.Colliding, "no BGP peer container combines a path selector with an unguarded child")

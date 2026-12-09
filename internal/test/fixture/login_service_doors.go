@@ -577,7 +577,7 @@ func lsFixtureREST(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := lsWaitTCPReady(ctx, restPort, "REST"); err != nil {
+	if err := lsWaitTCPReady(ctx, restPort, serviceREST); err != nil {
 		return err
 	}
 	if err := lsWaitTCPReady(ctx, grpcPort, "gRPC"); err != nil {
@@ -688,7 +688,7 @@ func lsFixtureGRPC(ctx context.Context, args []string) error {
 	if err := lsWaitTCPReady(ctx, grpcPort, "gRPC"); err != nil {
 		return err
 	}
-	if err := lsWaitTCPReady(ctx, restPort, "REST"); err != nil {
+	if err := lsWaitTCPReady(ctx, restPort, serviceREST); err != nil {
 		return err
 	}
 	if err := lsWaitTCPReady(ctx, metricsPort, "Prometheus"); err != nil {

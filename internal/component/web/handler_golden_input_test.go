@@ -118,7 +118,7 @@ func webGoldenDispatch() CommandDispatcher {
 
 		switch {
 		case cmd == "show bgp":
-			out = `[{"name":"alpha","peer-address":"127.0.0.1","remote-as":"65002","state":"established",` +
+			out = `[{"peer":"alpha","address":"127.0.0.1","remote-as":"65002","state":"established",` +
 				`"routes-received":"100","routes-accepted":"95","routes-sent":"50"}]`
 		case strings.HasPrefix(cmd, "show ospf"), strings.HasPrefix(cmd, "show isis"):
 			out = `{"rows":[{"neighbor":"10.0.0.2","state":"full"}]}`

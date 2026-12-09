@@ -116,9 +116,9 @@ func TestPrePolicyRouteViewFiltersAndDecodes(t *testing.T) {
 	attrs := []byte{0x40, 1, 1, 0, 0x40, 3, 4, 192, 0, 2, 1}
 	store.observe(prePolicyUpdate(t, prePolicyTestPeer, prePolicyIPv4Body(nil, []byte{24, 203, 0, 113, 24, 198, 51, 100}, attrs)))
 	result, err := store.show("", []sdk.PipeOperation{
-		{Name: "peer", Args: []string{"edge"}},
-		{Name: "family", Args: []string{"ipv4/unicast"}},
-		{Name: "exact", Args: []string{"203.0.113.4/24"}},
+		{Name: pipeOpLimit, Args: []string{routeKeyPeer, "edge"}},
+		{Name: pipeOpLimit, Args: []string{routeKeyFamily, "ipv4/unicast"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyExact, "203.0.113.4/24"}},
 	})
 	require.NoError(t, err)
 	answer := result.(map[string]any)
@@ -126,16 +126,20 @@ func TestPrePolicyRouteViewFiltersAndDecodes(t *testing.T) {
 	coverage := answer["coverage"].(map[string]any)
 	require.Equal(t, false, coverage["complete"])
 	require.Len(t, coverage["families"], 1)
-	rows := answer["routes"].([]map[string]any)
+	rows := answer[routeKeyRoutes].([]map[string]any)
 	require.Len(t, rows, 1)
-	require.Equal(t, "203.0.113.0/24", rows[0]["prefix"])
-	require.Equal(t, "192.0.2.1", rows[0]["next-hop"])
-	require.Contains(t, rows[0], "attributes")
+	require.Equal(t, "192.0.2.1", rows[0][routeKeyAddress])
+	require.Equal(t, "edge", rows[0][routeKeyPeer])
+	require.Equal(t, "203.0.113.0/24", rows[0][routeKeyPrefix])
+	require.Contains(t, rows[0], routeKeyAttributes)
+	rowAttrs, ok := rows[0][routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route attributes must decode as map[string]any")
+	require.Equal(t, "192.0.2.1", rowAttrs[routeKeyNextHop])
 }
 
 func TestPrePolicyRouteViewRefusesUnheldPeerAndDisabledStore(t *testing.T) {
 	store := prePolicyTestStore()
-	_, err := store.show("", []sdk.PipeOperation{{Name: "peer", Args: []string{"another"}}})
+	_, err := store.show("", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{routeKeyPeer, "another"}}})
 	require.ErrorContains(t, err, "no watched peer and family match")
 	store.installConfig(prePolicyConfig{})
 	_, err = store.show("", nil)
@@ -144,8 +148,8 @@ func TestPrePolicyRouteViewRefusesUnheldPeerAndDisabledStore(t *testing.T) {
 
 func TestPrePolicyRouteViewRefusesRepeatedPeerFilter(t *testing.T) {
 	_, err := readPrePolicySelection("", []sdk.PipeOperation{
-		{Name: "peer", Args: []string{"edge"}},
-		{Name: "peer", Args: []string{"*"}},
+		{Name: pipeOpLimit, Args: []string{routeKeyPeer, "edge"}},
+		{Name: pipeOpLimit, Args: []string{routeKeyPeer, "*"}},
 	})
 	require.ErrorContains(t, err, "use the pre-policy peer filter once")
 }

@@ -180,11 +180,11 @@ func pipeUsage() {
 			{Title: "Streaming Operators (act where the command keeps answering)", Entries: stream},
 		},
 		Examples: []string{
-			"ze show bgp peer | ze pipe json compact",
-			"ze show bgp peer | ze pipe yaml",
-			"ze show bgp peer | ze pipe first 5",
-			"ze show bgp peer | ze pipe select address state",
-			"ze show bgp peer | ze pipe match established | ze pipe count",
+			"ze show bgp | ze pipe json compact",
+			"ze show bgp | ze pipe yaml",
+			"ze show bgp | ze pipe first 5",
+			"ze show bgp | ze pipe select address state",
+			"ze show bgp | ze pipe match established | ze pipe count",
 		},
 	}
 	p.WriteErr()

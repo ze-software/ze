@@ -4,29 +4,63 @@
 package adj_rib_in
 
 import (
+	"cmp"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+)
+
+// Hidden internal plumbing commands served for unified `show bgp rib`.
+const (
+	cmdAdjRIBInQueryRoutes    = "request bgp adj-rib-in query-routes"
+	cmdAdjRIBInQueryPrePolicy = "request bgp adj-rib-in query-pre-policy"
+	cmdAdjRIBInQueryStatus    = "request bgp adj-rib-in query-status"
+)
+
+// Pipe operation and limit key names understood by bgp-adj-rib-in queries.
+const (
+	pipeOpLimit      = "limit"
+	pipeOpAdjRIBIn   = "adj-rib-in"
+	pipeOpPrePolicy  = "pre-policy"
+	pipeOpDepth      = "depth"
+	pipeOpRecursive  = "recursive"
+	pipeOpCount      = "count"
+	pipeOpFirst      = "first"
+	pipeOpLast       = "last"
+	pipeOpMatch      = "match"
+	limitKeyExact    = "exact"
+	limitKeyCovering = "covering"
 )
 
 // JSON keys of a route in the adj-rib-in command and validation answers. Each
 // key is named once so the show, dump and validation payloads cannot drift.
 const (
+	routeKeyAddress         = "address"
 	routeKeyPeer            = "peer"
 	routeKeyPeerName        = "peer-name"
 	routeKeyPeerOwner       = "peer-owner"
 	routeKeyFamily          = "family"
 	routeKeyPrefix          = "prefix"
 	routeKeyPathID          = "path-id"
+	routeKeyAttributes      = "attributes"
+	routeKeyNextHop         = "next-hop"
+	routeKeyRoutes          = "routes"
 	routeKeyConnectionID    = "connection-id"
 	routeKeyAttrHex         = "attr-hex"
 	routeKeyNHopHex         = "nhop-hex"
@@ -64,12 +98,12 @@ var (
 
 // handleCommand processes command requests via SDK execute-command callback.
 // Returns (status, data, error) for the SDK to send back to the engine.
-func (r *AdjRIBInManager) handleCommand(command string, args []string, peer string) (string, any, error) {
+func (r *AdjRIBInManager) handleCommand(command string, args []string, peer string, pipes ...sdk.PipeOperation) (string, any, error) {
 	switch command {
-	case "show bgp adj-rib-in status":
+	case cmdAdjRIBInQueryStatus:
 		return statusDone, r.status(), nil
-	case "show bgp adj-rib-in":
-		return statusDone, r.show(showSelector(args, peer)), nil
+	case cmdAdjRIBInQueryRoutes:
+		return r.queryRoutes(showSelector(args, peer), pipes)
 	case "request bgp adj-rib-in replay":
 		return r.replayCommand(args)
 	case ribevents.ReplayRoutesCommand:
@@ -373,23 +407,80 @@ func showSelector(args []string, peer string) string {
 	return peer
 }
 
-// status returns adj-RIB-in status.
+// peerNameLocked returns the configured peer name recorded for the given
+// received source and connection, or empty when no configured name was captured.
+// Caller must hold r.mu.
+func (r *AdjRIBInManager) peerNameLocked(peer receivedPeer, connectionID uint64) string {
+	if identity, ok := r.validationPeers[validationPeerKey{source: peer, connection: connectionID}]; ok && identity.Name != "" {
+		return identity.Name
+	}
+	for key, identity := range r.validationPeers {
+		if key.source == peer && identity.Name != "" {
+			return identity.Name
+		}
+	}
+	for key, identity := range r.validationPeers {
+		if key.source.address == peer.address && identity.Name != "" {
+			return identity.Name
+		}
+	}
+	return ""
+}
+
+// status returns Adj-RIB-In status with per-peer counts as a JSON row array.
 func (r *AdjRIBInManager) status() any {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
+	type statusPeerEntry struct {
+		addr   netip.Addr
+		peer   string
+		routes int
+	}
+
 	totalRoutes := 0
 	filteredRoutes := 0
-	peers := make(map[string]int)
+	byAddr := make(map[netip.Addr]*statusPeerEntry)
 	for peer, routes := range r.ribIn {
-		peers[peer.address.String()] += routes.Len()
+		entry := byAddr[peer.address]
+		if entry == nil {
+			entry = &statusPeerEntry{addr: peer.address}
+			byAddr[peer.address] = entry
+		}
+		entry.routes += routes.Len()
 		totalRoutes += routes.Len()
 		routes.Range(func(_ compactRouteKey, _ uint64, rt *RawRoute) bool {
 			if rt.ImportFiltered {
 				filteredRoutes++
 			}
+			if entry.peer == "" {
+				entry.peer = r.peerNameLocked(peer, rt.ConnectionID)
+			}
 			return true
 		})
+		if entry.peer == "" {
+			entry.peer = r.peerNameLocked(peer, 0)
+		}
+	}
+
+	sorted := make([]*statusPeerEntry, 0, len(byAddr))
+	for _, entry := range byAddr {
+		sorted = append(sorted, entry)
+	}
+	slices.SortFunc(sorted, func(a, b *statusPeerEntry) int {
+		return a.addr.Compare(b.addr)
+	})
+
+	peers := make([]map[string]any, 0, len(sorted))
+	for _, entry := range sorted {
+		row := map[string]any{
+			routeKeyAddress: entry.addr.String(),
+			routeKeyRoutes:  entry.routes,
+		}
+		if entry.peer != "" {
+			row[routeKeyPeer] = entry.peer
+		}
+		peers = append(peers, row)
 	}
 
 	return map[string]any{
@@ -401,50 +492,412 @@ func (r *AdjRIBInManager) status() any {
 	}
 }
 
-// show returns routes for a peer as human-readable JSON.
-func (r *AdjRIBInManager) show(selectorStr string) any {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+type rowSliceOp struct {
+	last bool
+	n    int
+}
 
-	sel := selector.ParseDefault(selectorStr)
-	result := make(map[string][]map[string]any)
+type adjRIBInQueryOptions struct {
+	peerFilter    string
+	hasFamily     bool
+	fam           family.Family
+	hasPrefix     bool
+	prefixFilter  netip.Prefix
+	hasExact      bool
+	exactFilter   netip.Prefix
+	exactRaw      string
+	hasCovering   bool
+	coveringAddr  netip.Addr
+	matchPatterns []string
+	sliceOps      []rowSliceOp
+	countOnly     bool
+}
 
-	for peer, routes := range r.ribIn {
-		if !sel.Matches(peer.address) {
+func parsePositiveCountArg(opName string, args []string, fix string) (int, error) {
+	if len(args) != 1 {
+		return 0, opererr.New(
+			opName+" requires a positive integer count",
+			"Supply a single integer count after | "+opName,
+			fix,
+		)
+	}
+	n, err := strconv.Atoi(args[0])
+	if err != nil {
+		return 0, opererr.New(
+			"invalid "+opName+" count "+strconv.Quote(args[0]),
+			opName+" expects a non-negative integer count",
+			fix,
+		)
+	}
+	if n < 0 {
+		return 0, opererr.New(
+			"invalid "+opName+" count "+strconv.Quote(args[0]),
+			opName+" expects a non-negative integer count",
+			fix,
+		)
+	}
+	return n, nil
+}
+
+func parseAdjRIBInQueryPipes(selectorStr string, pipes []sdk.PipeOperation) (adjRIBInQueryOptions, error) {
+	const adjFix = "ze show bgp rib | adj-rib-in | limit peer <peer> | limit family <afi/safi>"
+	opts := adjRIBInQueryOptions{peerFilter: selectorStr}
+	if opts.peerFilter == "*" {
+		opts.peerFilter = ""
+	}
+	for _, op := range pipes {
+		name := strings.ToLower(op.Name)
+		switch name {
+		case pipeOpAdjRIBIn, pipeOpDepth, pipeOpRecursive:
+			continue
+		case pipeOpLimit:
+			if len(op.Args) != 2 {
+				return adjRIBInQueryOptions{}, opererr.New(
+					"limit requires a key and a value",
+					"Use | limit <key> <value> with one of peer, family, prefix, exact, or covering",
+					adjFix,
+				)
+			}
+			key := strings.ToLower(op.Args[0])
+			val := op.Args[1]
+			switch key {
+			case routeKeyPeer:
+				if val == "*" {
+					opts.peerFilter = ""
+				} else {
+					opts.peerFilter = val
+				}
+			case routeKeyFamily:
+				fam, ok := family.LookupFamily(val)
+				if !ok {
+					return adjRIBInQueryOptions{}, opererr.New(
+						"unknown address family "+strconv.Quote(val),
+						"Use a registered AFI/SAFI such as ipv4/unicast or ipv6/unicast",
+						"ze show bgp rib | adj-rib-in | limit family ipv4/unicast",
+					)
+				}
+				opts.hasFamily = true
+				opts.fam = fam
+			case routeKeyPrefix:
+				pfx, err := netip.ParsePrefix(val)
+				if err != nil {
+					return adjRIBInQueryOptions{}, opererr.Wrap(err,
+						"invalid prefix "+strconv.Quote(val),
+						"limit prefix expects CIDR notation such as 192.0.2.0/24",
+						"ze show bgp rib | adj-rib-in | limit prefix 192.0.2.0/24",
+					)
+				}
+				opts.hasPrefix = true
+				opts.prefixFilter = pfx.Masked()
+			case limitKeyExact:
+				opts.hasExact = true
+				opts.exactRaw = val
+				if pfx, err := netip.ParsePrefix(val); err == nil {
+					opts.exactFilter = pfx.Masked()
+				}
+			case limitKeyCovering:
+				addr, err := netip.ParseAddr(val)
+				if err != nil {
+					return adjRIBInQueryOptions{}, opererr.Wrap(err,
+						"invalid IP address "+strconv.Quote(val)+" for limit covering",
+						"limit covering expects an IPv4 or IPv6 host address",
+						"ze show bgp rib | adj-rib-in | limit covering 192.0.2.1",
+					)
+				}
+				opts.hasCovering = true
+				opts.coveringAddr = addr
+			default:
+				return adjRIBInQueryOptions{}, opererr.New(
+					"unsupported Adj-RIB-In limit key "+strconv.Quote(key),
+					"Adj-RIB-In route queries support limit keys: peer, family, prefix, exact, covering",
+					adjFix,
+				)
+			}
+		case pipeOpCount:
+			opts.countOnly = true
+		case pipeOpFirst:
+			n, err := parsePositiveCountArg(pipeOpFirst, op.Args, "ze show bgp rib | adj-rib-in | first 10")
+			if err != nil {
+				return adjRIBInQueryOptions{}, err
+			}
+			opts.sliceOps = append(opts.sliceOps, rowSliceOp{n: n})
+		case pipeOpLast:
+			n, err := parsePositiveCountArg(pipeOpLast, op.Args, "ze show bgp rib | adj-rib-in | last 10")
+			if err != nil {
+				return adjRIBInQueryOptions{}, err
+			}
+			opts.sliceOps = append(opts.sliceOps, rowSliceOp{last: true, n: n})
+		case pipeOpMatch:
+			if len(op.Args) != 1 {
+				return adjRIBInQueryOptions{}, opererr.New(
+					"match requires a search pattern",
+					"Supply text or a regular expression after | match",
+					"ze show bgp rib | adj-rib-in | match 192.0.2",
+				)
+			}
+			opts.matchPatterns = append(opts.matchPatterns, op.Args[0])
+		case routeKeyPeer, routeKeyFamily, routeKeyPrefix, limitKeyExact, limitKeyCovering:
+			var fix textbuf.Buffer
+			fix.Str("ze show bgp rib | adj-rib-in | limit ").Str(name).Str(" <value>")
+			return adjRIBInQueryOptions{}, opererr.New(
+				"filter "+strconv.Quote(name)+" moved under | limit",
+				"Single-key route filters now use | limit <key> <value>",
+				fix.String(),
+			)
+		default:
+			return adjRIBInQueryOptions{}, opererr.New(
+				"unsupported Adj-RIB-In pipe operation "+strconv.Quote(op.Name),
+				"Adj-RIB-In route queries support limit, match, first, last, and count",
+				adjFix,
+			)
+		}
+	}
+	return opts, nil
+}
+
+func applyRowPipePostProcess(rows []map[string]any, matchPatterns []string, sliceOps []rowSliceOp) ([]map[string]any, error) {
+	for _, pattern := range matchPatterns {
+		matched := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			encoded, err := json.Marshal(row)
+			if err != nil {
+				return nil, err
+			}
+			ok, err := command.RowHoldsText(encoded, pattern)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				matched = append(matched, row)
+			}
+		}
+		rows = matched
+	}
+	for _, sliceOp := range sliceOps {
+		if sliceOp.last {
+			if sliceOp.n < len(rows) {
+				rows = rows[len(rows)-sliceOp.n:]
+			}
 			continue
 		}
-		routeList := make([]map[string]any, 0, routes.Len())
+		if sliceOp.n < len(rows) {
+			rows = rows[:sliceOp.n]
+		}
+	}
+	return rows, nil
+}
+
+// decodeRawRouteAttributes decodes next-hop and BGP path attributes from a
+// stored RawRoute into the nested "attributes" object shared by route rows.
+func decodeRawRouteAttributes(rt *RawRoute) map[string]any {
+	attrs := make(map[string]any)
+	if rt.NHopHex != "" {
+		if nhBytes, err := hex.DecodeString(rt.NHopHex); err == nil && len(nhBytes) > 0 {
+			profile := attribute.MPNextHopProfile(attribute.AFI(rt.Family.AFI), attribute.SAFI(rt.Family.SAFI))
+			if hops, err := profile.DecodeNextHops(attribute.AFI(rt.Family.AFI), nhBytes); err == nil && hops.Len() != 0 {
+				addresses := hops.Slice()
+				attrs[routeKeyNextHop] = addresses[0].String()
+				if len(addresses) > 1 {
+					attrs["link-local-next-hop"] = addresses[1].String()
+				}
+			}
+		}
+	}
+	if rt.AttrHex != "" {
+		if attrBytes, err := hex.DecodeString(rt.AttrHex); err == nil && len(attrBytes) > 0 {
+			var tb textbuf.Buffer
+			iter := attribute.NewAttrIterator(attrBytes)
+			for {
+				code, flags, raw, more := iter.Next()
+				if !more {
+					break
+				}
+				if code == attribute.AttrMPReachNLRI {
+					continue
+				}
+				if code == attribute.AttrMPUnreachNLRI {
+					continue
+				}
+				if code == attribute.AttrNextHop {
+					if _, exists := attrs[routeKeyNextHop]; !exists && len(raw) == 4 {
+						if addr, ok := netip.AddrFromSlice(raw); ok {
+							attrs[routeKeyNextHop] = addr.String()
+						}
+					}
+					continue
+				}
+				name := tb.Reset().Str("attribute-").Uint(uint64(code)).String()
+				var value any = hex.EncodeToString(raw)
+				formatter := attribute.GetJSONFormatter(code)
+				decoded, known, parseErr := attribute.ParseKnownAttribute(code, raw, true)
+				if parseErr != nil {
+					decoded, known, parseErr = attribute.ParseKnownAttribute(code, raw, false)
+				}
+				if formatter != nil && parseErr == nil && known {
+					if encoded := formatter.AppendValue(nil, decoded); encoded != nil {
+						name, value = formatter.Key, json.RawMessage(encoded)
+					}
+				}
+				attrs[name] = map[string]any{
+					"value":      value,
+					"optional":   flags.IsOptional(),
+					"transitive": flags.IsTransitive(),
+					"partial":    flags.IsPartial(),
+				}
+			}
+		}
+	}
+	return attrs
+}
+
+// queryRoutes returns flat Adj-RIB-In route rows matching the optional peer
+// selector and Stage 3 pipe operations (`show bgp rib | adj-rib-in`).
+func (r *AdjRIBInManager) queryRoutes(selectorStr string, pipes []sdk.PipeOperation) (string, any, error) {
+	opts, err := parseAdjRIBInQueryPipes(selectorStr, pipes)
+	if err != nil {
+		return statusError, nil, err
+	}
+
+	var peerSel *selector.Selector
+	if opts.peerFilter != "" {
+		peerSel = selector.ParseDefault(opts.peerFilter)
+	}
+
+	type sortableRoute struct {
+		addr   netip.Addr
+		owner  uint64
+		fam    family.Family
+		prefix string
+		pathID uint32
+		seq    uint64
+		row    map[string]any
+	}
+
+	r.mu.RLock()
+	collected := make([]sortableRoute, 0)
+	for peer, routes := range r.ribIn {
 		routes.Range(func(key compactRouteKey, seq uint64, rt *RawRoute) bool {
-			keyStr := key.Fam.String() + ":" + key.routeName()
+			peerName := r.peerNameLocked(peer, rt.ConnectionID)
+			if opts.peerFilter != "" {
+				nameMatch := peerName != "" && strings.EqualFold(peerName, opts.peerFilter)
+				if !peerSel.Matches(peer.address) && !nameMatch {
+					return true
+				}
+			}
+			if opts.hasFamily && rt.Family != opts.fam {
+				return true
+			}
+			if opts.hasPrefix {
+				if !key.Prefix.IsValid() {
+					return true
+				}
+				if !opts.prefixFilter.Contains(key.Prefix.Addr()) {
+					return true
+				}
+				if key.Prefix.Bits() < opts.prefixFilter.Bits() {
+					return true
+				}
+			}
+			if opts.hasExact {
+				if opts.exactFilter.IsValid() {
+					if !key.Prefix.IsValid() {
+						return true
+					}
+					if key.Prefix != opts.exactFilter {
+						return true
+					}
+				} else if key.routeName() != opts.exactRaw {
+					return true
+				}
+			}
+			if opts.hasCovering {
+				if !key.Prefix.IsValid() {
+					return true
+				}
+				if !key.Prefix.Contains(opts.coveringAddr) {
+					return true
+				}
+			}
+
+			routeName := key.routeName()
+			keyStr := key.Fam.String() + ":" + routeName
 			// RFC 7911 Section 3 reserves no identifier value, so the key shows
 			// the identifier whenever the route carries one, zero included.
 			if rt.HasPathID {
 				keyStr += ":" + textbuf.StringUint32(key.PathID)
 			}
 			routeMap := map[string]any{
-				routeKeyFamily:    rt.Family.String(),
-				"key":             keyStr,
-				routeKeyNHopHex:   rt.NHopHex,
-				routeKeyAttrHex:   rt.AttrHex,
-				routeKeyNLRIHex:   rt.NLRIHex,
-				"seq-index":       seq,
-				routeKeyPeerOwner: textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
+				routeKeyAddress:         peer.address.String(),
+				routeKeyFamily:          rt.Family.String(),
+				routeKeyPrefix:          routeName,
+				"key":                   keyStr,
+				routeKeyNHopHex:         rt.NHopHex,
+				routeKeyAttrHex:         rt.AttrHex,
+				routeKeyNLRIHex:         rt.NLRIHex,
+				"seq-index":             seq,
+				routeKeyPeerOwner:       textbuf.StringUint(rt.SourceOwner),
+				routeKeyConnectionID:    textbuf.StringUint(rt.ConnectionID),
 				routeKeyValidationState: rt.ValidationState,
 				routeKeyIneligible:      rt.Ineligible,
 				routeKeyFiltered:        rt.ImportFiltered,
 			}
+			if peerName != "" {
+				routeMap[routeKeyPeer] = peerName
+			}
+			if rt.HasPathID {
+				routeMap[routeKeyPathID] = rt.PathID
+			}
+			if attrs := decodeRawRouteAttributes(rt); len(attrs) > 0 {
+				routeMap[routeKeyAttributes] = attrs
+			}
 			if rt.FilterStep != "" {
 				routeMap[routeKeyFilterStep] = rt.FilterStep
 			}
-			routeList = append(routeList, routeMap)
+			collected = append(collected, sortableRoute{
+				addr:   peer.address,
+				owner:  peer.owner,
+				fam:    rt.Family,
+				prefix: routeName,
+				pathID: key.PathID,
+				seq:    seq,
+				row:    routeMap,
+			})
 			return true
 		})
-		if len(routeList) > 0 {
-			result[peer.address.String()] = append(result[peer.address.String()], routeList...)
-		}
+	}
+	r.mu.RUnlock()
+
+	slices.SortFunc(collected, func(a, b sortableRoute) int {
+		return cmp.Or(
+			a.addr.Compare(b.addr),
+			cmp.Compare(a.owner, b.owner),
+			cmp.Compare(a.fam.AFI, b.fam.AFI),
+			cmp.Compare(a.fam.SAFI, b.fam.SAFI),
+			cmp.Compare(a.prefix, b.prefix),
+			cmp.Compare(a.pathID, b.pathID),
+			cmp.Compare(a.seq, b.seq),
+		)
+	})
+
+	rows := make([]map[string]any, len(collected))
+	for i := range collected {
+		rows[i] = collected[i].row
 	}
 
-	return map[string]any{"adj-rib-in": result}
+	rows, err = applyRowPipePostProcess(rows, opts.matchPatterns, opts.sliceOps)
+	if err != nil {
+		return statusError, nil, err
+	}
+	if opts.countOnly {
+		return statusDone, map[string]any{pipeOpCount: len(rows)}, nil
+	}
+	return statusDone, map[string]any{routeKeyRoutes: rows}, nil
+}
+
+// show returns flat Adj-RIB-In routes matching selectorStr.
+func (r *AdjRIBInManager) show(selectorStr string) any {
+	_, data, _ := r.queryRoutes(selectorStr, nil)
+	return data
 }
 
 // replayCommand handles "request bgp adj-rib-in replay" via execute-command.

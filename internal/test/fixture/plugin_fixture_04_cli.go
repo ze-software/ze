@@ -335,12 +335,18 @@ func runCommandPeer04(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR04(ctx, p); err != nil {
 		return err
 	}
-	data, err := requireDone04(ctx, p, "show bgp peer")
+	data, err := requireDone04(ctx, p, "show bgp")
 	if err != nil {
 		return err
 	}
-	peers, _ := data["peers"].(map[string]any)
-	if _, ok := peers["127.0.0.1"]; !ok {
+	found := false
+	for _, row := range mapSlice04(data["peers"]) {
+		if row[fieldAddress] == "127.0.0.1" {
+			found = true
+			break
+		}
+	}
+	if !found {
 		return errors.New("127.0.0.1 not in peers")
 	}
 	fmt.Fprintln(os.Stderr, "OK: peer list via CLI dispatch verified")

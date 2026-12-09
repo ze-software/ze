@@ -292,7 +292,6 @@ const (
 	cmdDocIndex                  = "doc index"
 	cmdRIBInject                 = "request bgp rib inject " // Followed by the peer, the family and the route.
 	cmdShowBGP                   = "show bgp"
-	cmdShowBGPPeerList           = "show bgp peer"
 	cmdShowNsaliasCounters       = "show nsalias counters"
 	cmdShowPipealiasCounters     = "show pipealias counters"
 	cmdShowPipehelpCounters      = "show pipehelp counters"

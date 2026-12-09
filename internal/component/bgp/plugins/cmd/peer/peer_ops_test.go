@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -29,19 +28,19 @@ func TestHandlerPeerDetailAllPeers(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerViewArgs(pipeOpExtensive))
+	resp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpExtensive))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := data["peers"].(map[string]any)
+	peers, ok := data["peers"].([]map[string]any)
 	require.True(t, ok)
-	assert.Len(t, peers, 2)
+	require.Len(t, peers, 2)
 
-	// Verify peers are indexed by IP with detailed fields
-	peer1, ok := peers["192.0.2.1"].(map[string]any)
-	require.True(t, ok, "peer 192.0.2.1 not found")
+	// Verify peers array carries detailed fields with address on each row.
+	peer1 := peers[0]
+	assert.Equal(t, "192.0.2.1", peer1[fieldAddress])
 	assert.Equal(t, asn.Of(65001), peer1["remote-as"])
 	assert.Equal(t, "established", peer1["state"])
 	assert.Equal(t, "established", peer1["peer-state"])
@@ -50,8 +49,7 @@ func TestHandlerPeerDetailAllPeers(t *testing.T) {
 }
 
 // TestHandlerPeerDetailReportsConnectRetryCounter verifies the operator can
-// read RFC 4271 Section 8.1.1's ConnectRetryCounter off `show bgp peer <ip>
-// detail`.
+// read RFC 4271 Section 8.1.1's ConnectRetryCounter off `show bgp | extensive`.
 //
 // VALIDATES: The row carries `connect-retry-counter`, and it carries the value
 // the reactor reported rather than a zero placeholder.
@@ -70,15 +68,16 @@ func TestHandlerPeerDetailReportsConnectRetryCounter(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerViewArgs(pipeOpExtensive))
+	resp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpExtensive))
 	require.NoError(t, err)
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := data["peers"].(map[string]any)
+	peers, ok := data["peers"].([]map[string]any)
 	require.True(t, ok)
-	row, ok := peers["192.0.2.1"].(map[string]any)
-	require.True(t, ok, "peer 192.0.2.1 not found")
+	require.Len(t, peers, 1)
+	row := peers[0]
+	assert.Equal(t, "192.0.2.1", row[fieldAddress])
 
 	require.Contains(t, row, "connect-retry-counter")
 	assert.Equal(t, uint32(17), row["connect-retry-counter"],
@@ -98,17 +97,16 @@ func TestHandlerPeerDetailFilterByIP(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
+	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := data["peers"].(map[string]any)
+	peers, ok := data["peers"].([]map[string]any)
 	require.True(t, ok)
-	assert.Len(t, peers, 1)
-	_, ok = peers["192.0.2.1"]
-	assert.True(t, ok, "peer 192.0.2.1 not found in result")
+	require.Len(t, peers, 1)
+	assert.Equal(t, "192.0.2.1", peers[0][fieldAddress], "peer 192.0.2.1 not found in result")
 }
 
 // TestHandlerTeardown verifies teardown sends correct addr and subcode.
@@ -444,7 +442,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpSummary(ctx, family.Family{})
+	resp, err := handleBgpOverview(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -480,7 +478,7 @@ func TestBgpSummaryHandler(t *testing.T) {
 // PREVENTS: Nil pointer dereference.
 func TestBgpSummaryNilReactor(t *testing.T) {
 	ctx := newTestContext(nil)
-	_, err := handleBgpSummary(ctx, family.Family{})
+	_, err := handleBgpOverview(ctx, commandtest.Args())
 	require.Error(t, err)
 }
 
@@ -506,12 +504,12 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	data := firstPeerRow(t, resp)
-	assert.Equal(t, "192.0.2.1", data["peer"])
+	assert.Equal(t, "192.0.2.1", data[fieldAddress])
 	assert.Equal(t, "established", data["state"])
 	assert.Equal(t, "established", data["peer-state"])
 
@@ -524,22 +522,30 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	assert.Len(t, families, 2)
 }
 
-// TestBgpPeerCapabilitiesNoPeer verifies error for wildcard selector with no peers.
+// TestBgpPeerCapabilitiesNoPeer verifies wildcard selector with no peers returns
+// StatusDone with an empty peers[] slice.
 //
-// VALIDATES: Capabilities pipe returns no-matching-peers error when no peers exist.
-// PREVENTS: Ambiguous capabilities output for empty peer match.
+// VALIDATES: buildPeerCapabilitiesResponse returns StatusDone with empty peers: [].
+// PREVENTS: Nil slice or unexpected error when zero peers match.
 func TestBgpPeerCapabilitiesNoPeer(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("*", pipeOpCapabilities))
-	require.Error(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
+	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("*", pipeOpCapabilities))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	envelope, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	rows, ok := envelope[fieldPeers].(plugin.Slice[plugin.Map])
+	require.True(t, ok)
+	assert.Empty(t, rows)
 }
 
-// TestBgpPeerCapabilitiesNotFound verifies error for unknown peer.
+// TestBgpPeerCapabilitiesNotFound verifies an unmatched peer selector returns
+// StatusDone with an empty peers[] slice.
 //
-// VALIDATES: Capabilities pipe returns error for unknown peer address.
+// VALIDATES: buildPeerCapabilitiesResponse returns StatusDone with empty peers: []
+// for an unmatched selector.
 // PREVENTS: Nil pointer on peer not found.
 func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	reactor := &mockReactor{
@@ -549,9 +555,14 @@ func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.99", pipeOpCapabilities))
-	require.Error(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
+	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.99", pipeOpCapabilities))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	envelope, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	rows, ok := envelope[fieldPeers].(plugin.Slice[plugin.Map])
+	require.True(t, ok)
+	assert.Empty(t, rows)
 }
 
 // TestHandlerTeardownByName verifies teardown resolves peer by name.

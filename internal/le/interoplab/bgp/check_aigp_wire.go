@@ -20,7 +20,7 @@ import (
 func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckContext) error {
 	for _, host := range []uint8{3, 5, 9, 10} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp | limit peer " + address + " | extensive")
 		_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 			Timeout: 45 * time.Second, Interval: time.Second, Description: "AIGP initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {
@@ -50,7 +50,8 @@ func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckC
 
 func aigpPeerSynchronized(output, address string) bool {
 	var detail struct {
-		Peers map[string]struct {
+		Peers []struct {
+			Address     string  `json:"address"`
 			PeerState   string  `json:"peer-state"`
 			EOR         uint64  `json:"eor-sent"`
 			Established uint64  `json:"connections-established"`
@@ -60,8 +61,12 @@ func aigpPeerSynchronized(output, address string) bool {
 	if json.Unmarshal([]byte(output), &detail) != nil {
 		return false
 	}
-	peer := detail.Peers[address]
-	return peer.PeerState == peerStateEstablished && peer.EOR > 0 && peer.Established > 0 && peer.Dropped != nil
+	for _, peer := range detail.Peers {
+		if peer.Address == address {
+			return peer.PeerState == peerStateEstablished && peer.EOR > 0 && peer.Established > 0 && peer.Dropped != nil
+		}
+	}
+	return false
 }
 
 func waitAIGPWire(ctx context.Context, check *interoplab.CheckContext, transitions int) error {

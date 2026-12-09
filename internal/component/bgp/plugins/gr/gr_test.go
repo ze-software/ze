@@ -953,7 +953,7 @@ func TestGROpenUndecodableCapabilityWarnsAndRaisesDoctorCode(t *testing.T) {
 	out := logs.String()
 	assert.Contains(t, out, "level=WARN")
 	assert.Contains(t, out, "code="+codeDoctorBGPGRCapabilityDecode)
-	assert.Contains(t, out, "ze show bgp peer | limit peer 192.0.2.77 | extensive")
+	assert.Contains(t, out, "ze show bgp | limit peer 192.0.2.77 | extensive")
 	assert.Contains(t, out, "report=queued")
 
 	pub.mu.Lock()
@@ -964,7 +964,7 @@ func TestGROpenUndecodableCapabilityWarnsAndRaisesDoctorCode(t *testing.T) {
 	for _, issue := range raises {
 		assert.Equal(t, codeDoctorBGPGRCapabilityDecode, issue.Code)
 		assert.Equal(t, rpc.ReportError, issue.Severity)
-		assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.77 | extensive", issue.Fix)
+		assert.Equal(t, "ze show bgp | limit peer 192.0.2.77 | extensive", issue.Fix)
 	}
 }
 

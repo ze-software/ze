@@ -328,9 +328,25 @@ func (s *ManagedServer) recordAck(name string, mc *rpc.MuxConn, ack fleet.Config
 	return nil
 }
 
-func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, report fleet.InventoryReport) error {
+// managedReport is a report a managed device sends over its session. It
+// validates itself and clones into a copy the hub may retain.
+type managedReport[R any] interface {
+	Validate() error
+	Clone() R
+}
+
+// recordManagedReport stores a validated copy of report on name's device when
+// mc is still that device's current session; op names the report in every
+// error. The validation and the clone run before s.mu is taken. store runs
+// under s.mu with the copy and its receive time: it sets the device's snapshot
+// and notifies the alarms. The device is then marked unpersisted and queued
+// for its record write, which the writer takes only after s.mu is released.
+func recordManagedReport[R managedReport[R]](
+	s *ManagedServer, name string, mc *rpc.MuxConn, op string, report R,
+	store func(device *managedDevice, cloned R, receivedAt time.Time),
+) error {
 	if mc == nil {
-		return errors.New("inventory report requires an active authenticated session")
+		return errors.New(op + " requires an active authenticated session")
 	}
 	if err := report.Validate(); err != nil {
 		return err
@@ -338,54 +354,36 @@ func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, repo
 	cloned := report.Clone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	device := s.visibleDeviceLocked(name)
-	if device == nil {
-		return errors.New("inventory report session is no longer active")
+	device, err := s.activeSessionLocked(name, mc, op)
+	if err != nil {
+		return err
 	}
-	if device.conn != mc {
-		return errors.New("inventory report session is superseded")
-	}
-	snap := &ManagedInventorySnapshot{
-		Report:     cloned,
-		ReceivedAt: s.currentTime().UTC(),
-	}
-	device.Inventory = snap
+	store(device, cloned, s.currentTime().UTC())
 	device.persisted = false
 	s.dirtyDeviceLocked(name)
-	if s.alarms != nil {
-		s.alarms.OnInventoryReport(name, *snap)
-	}
 	return nil
 }
 
+func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, report fleet.InventoryReport) error {
+	return recordManagedReport(s, name, mc, "inventory report", report,
+		func(device *managedDevice, cloned fleet.InventoryReport, receivedAt time.Time) {
+			snap := &ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt}
+			device.Inventory = snap
+			if s.alarms != nil {
+				s.alarms.OnInventoryReport(name, *snap)
+			}
+		})
+}
+
 func (s *ManagedServer) recordHealthReport(name string, mc *rpc.MuxConn, report fleet.HealthReport) error {
-	if mc == nil {
-		return errors.New("health report requires an active authenticated session")
-	}
-	if err := report.Validate(); err != nil {
-		return err
-	}
-	cloned := report.Clone()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	device := s.visibleDeviceLocked(name)
-	if device == nil {
-		return errors.New("health report session is no longer active")
-	}
-	if device.conn != mc {
-		return errors.New("health report session is superseded")
-	}
-	snap := &ManagedHealthSnapshot{
-		Report:     cloned,
-		ReceivedAt: s.currentTime().UTC(),
-	}
-	device.Health = snap
-	device.persisted = false
-	s.dirtyDeviceLocked(name)
-	if s.alarms != nil {
-		s.alarms.OnHealthReport(name, *snap)
-	}
-	return nil
+	return recordManagedReport(s, name, mc, "health report", report,
+		func(device *managedDevice, cloned fleet.HealthReport, receivedAt time.Time) {
+			snap := &ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt}
+			device.Health = snap
+			if s.alarms != nil {
+				s.alarms.OnHealthReport(name, *snap)
+			}
+		})
 }
 
 func boundedManagedDetail(detail string) string {

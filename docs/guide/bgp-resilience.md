@@ -11,7 +11,7 @@ ze cli -c "request peer transit-a refresh ipv4/unicast"
 ze cli -c "request peer transit-a clear soft"
 ```
 
-Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes can be removed after the replacement stream completes. Verify the negotiated capability with `show bgp peer | limit peer transit-a | capabilities` before relying on it.
+Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes can be removed after the replacement stream completes. Verify the negotiated capability with `show bgp | limit peer transit-a | capabilities` before relying on it.
 
 ## Graceful Restart
 
@@ -81,7 +81,7 @@ Operators migrating from the removed `bgp-persist` plugin must remove its
 instance and replace its peer bindings with RIB bindings; there is no config
 alias. See [migration instructions](plugins.md#migrating-from-bgp-persist).
 
-Use `show bgp rib status`, the peer RIB commands, warnings, and the receiving
+Use `show bgp rib | status`, `show bgp rib | limit peer <sel>`, warnings, and the receiving
 peer's routes to inspect replay results. A session-ready report means replay
 attempts finished, not that every historical route was delivered.
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ConfigRoots -->

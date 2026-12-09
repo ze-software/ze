@@ -346,7 +346,7 @@ Three carry a command answer, and each of those receives a sequence of lines:
 The command dispatcher is a payload protocol inside plugin RPC:
 
 ```
-#1 ze-plugin-engine:dispatch-command {"command":"show bgp peer | extensive"}
+#1 ze-plugin-engine:dispatch-command {"command":"show bgp | extensive"}
 ```
 
 The request line is the plugin RPC frame, and the `command` member inside it

@@ -429,9 +429,9 @@ cmd=foreground:seq=21:exec=le test fixture plugin/bus-assert-implied poll-file-c
 cmd=foreground:seq=22:exec=le test fixture plugin/bus-assert-implied poll-file-contains col.log 10.14.0.0/24:exit=0
 
 # Confirm zero session resets across Reloads 1-3 on both peers.
-cmd=foreground:seq=23:exec=ze cli -c "show bgp peer | limit peer edge1 | extensive | json":exit=0
+cmd=foreground:seq=23:exec=ze cli -c "show bgp | limit peer edge1 | extensive | json":exit=0
 expect=stdout:pattern="connections-dropped":\s*0
-cmd=foreground:seq=24:exec=ze cli -c "show bgp peer | limit peer lab | extensive | json":exit=0
+cmd=foreground:seq=24:exec=ze cli -c "show bgp | limit peer lab | extensive | json":exit=0
 expect=stdout:pattern="connections-dropped":\s*0
 
 # Reload 4 (refused): deleting lab while receive > from still names /bgp/peer/lab fails.
@@ -443,7 +443,7 @@ expect=stdout:contains=OK: SIGHUP reload reload4-dangling-lab.conf failed
 # Reload 5 (accepted): deleting lab and updating receive > from in one commit passes.
 cmd=foreground:seq=27:exec=le test fixture plugin/bus-sighup-reload reload5-clean-delete.conf running.conf r5.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload reload5-clean-delete.conf applied
-cmd=foreground:seq=28:exec=ze cli -c "show bgp peer":exit=0
+cmd=foreground:seq=28:exec=ze cli -c "show bgp":exit=0
 expect=stdout:contains=edge1
 reject=stdout:contains=lab
 

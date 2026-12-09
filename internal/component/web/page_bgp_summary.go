@@ -38,6 +38,7 @@ func fetchBGPSummaryPeers(r *http.Request, dispatch CommandDispatcher) map[strin
 	}
 	var record struct {
 		Peers []struct {
+			Peer     string `json:"peer"`
 			Name     string `json:"name"`
 			State    string `json:"state"`
 			Uptime   string `json:"uptime"`
@@ -52,7 +53,11 @@ func fetchBGPSummaryPeers(r *http.Request, dispatch CommandDispatcher) map[strin
 	}
 	m := make(map[string]bgpSummaryPeer, len(record.Peers))
 	for _, p := range record.Peers {
-		m[p.Name] = bgpSummaryPeer{
+		key := p.Peer
+		if key == "" {
+			key = p.Name
+		}
+		m[key] = bgpSummaryPeer{
 			State:  p.State,
 			Uptime: p.Uptime,
 			MsgIn:  textbuf.StringUint(p.UpdatesR + p.KAR),

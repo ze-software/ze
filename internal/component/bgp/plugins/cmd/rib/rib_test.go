@@ -34,10 +34,7 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, []string{
-		"ze-bgp:rib-status",
 		"ze-bgp:rib-routes",
-		"ze-bgp:rib-best",
-		"ze-bgp:rib-best-status",
 		"ze-bgp:rib-clear-in",
 		"ze-bgp:rib-clear-out",
 		"ze-bgp:rib-clear-out-excluding-owner",
@@ -45,7 +42,6 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 		"ze-bgp:rib-rpf",
 		"ze-bgp:rib-inject",
 		"ze-bgp:rib-withdraw",
-		"ze-bgp:rib-protocol",
 		"ze-bgp:rib-fastpath",
 	}, found, "RIB proxy RPCs")
 }
@@ -56,13 +52,10 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 // PREVENTS: Nil handler causing panic when dispatched.
 func TestRibProxyHandlersNonNil(t *testing.T) {
 	handlers := map[string]pluginserver.Handler{
-		"status":     forwardRibStatus,
-		"routes":     forwardRibRoutes,
-		"best":       forwardRibBest,
-		"bestStatus": forwardRibBestStatus,
-		"clearIn":    forwardRibClearIn,
-		"clearOut":   forwardRibClearOut,
-		"rpf":        forwardRibRPF,
+		"routes":   forwardRibRoutes,
+		"clearIn":  forwardRibClearIn,
+		"clearOut": forwardRibClearOut,
+		"rpf":      forwardRibRPF,
 	}
 	for name, h := range handlers {
 		assert.NotNil(t, h, "handler %s must not be nil", name)

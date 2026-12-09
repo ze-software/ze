@@ -99,18 +99,18 @@ func TestAtomicPolicyFRRFinal(t *testing.T) {
 // TestAtomicPolicySourceRetention refuses export-induced source deletion,
 // rewritten source keys, duplicate rows and a table from the wrong peer.
 func TestAtomicPolicySourceRetention(t *testing.T) {
-	const healthy = `{"adj-rib-in":{"172.30.0.9":[{"key":"ipv4 unicast:10.42.1.0/24"},{"key":"ipv4 unicast:10.42.2.0/24"},{"key":"ipv4 unicast:10.42.3.0/24"},{"key":"ipv4 unicast:10.42.4.0/24"},{"key":"ipv4 unicast:10.42.5.0/24"},{"key":"ipv4 unicast:10.42.254.0/24"},{"key":"ipv4 unicast:10.42.255.0/24"}]}}`
+	const healthy = `{"routes":[{"address":"172.30.0.9","key":"ipv4 unicast:10.42.1.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.2.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.3.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.4.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.5.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.254.0/24"},{"address":"172.30.0.9","key":"ipv4 unicast:10.42.255.0/24"}]}`
 	source := netip.MustParseAddr("172.30.0.9")
 	if err := requireAtomicPolicySource(healthy, source); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct{ name, text string }{
 		{"empty", ""}, {"null", "null"}, {"no-table", "{}"},
-		{"no-source", `{"adj-rib-in":{}}`},
-		{"wrong-source", strings.Replace(healthy, "172.30.0.9", "172.30.0.8", 1)},
-		{"deleted-A", strings.Replace(healthy, `{"key":"ipv4 unicast:10.42.1.0/24"},`, "", 1)},
-		{"deleted-B", strings.Replace(healthy, `{"key":"ipv4 unicast:10.42.2.0/24"},`, "", 1)},
-		{"deleted-D", strings.Replace(healthy, `{"key":"ipv4 unicast:10.42.4.0/24"},`, "", 1)},
+		{"no-source", `{"routes":[]}`},
+		{"wrong-source", strings.ReplaceAll(healthy, "172.30.0.9", "172.30.0.8")},
+		{"deleted-A", strings.Replace(healthy, `{"address":"172.30.0.9","key":"ipv4 unicast:10.42.1.0/24"},`, "", 1)},
+		{"deleted-B", strings.Replace(healthy, `{"address":"172.30.0.9","key":"ipv4 unicast:10.42.2.0/24"},`, "", 1)},
+		{"deleted-D", strings.Replace(healthy, `{"address":"172.30.0.9","key":"ipv4 unicast:10.42.4.0/24"},`, "", 1)},
 		{"rewritten-source", strings.Replace(healthy, "10.42.3.0/24", "10.42.3.0/25", 1)},
 		{"duplicate-E", strings.Replace(healthy, "10.42.4.0/24", "10.42.5.0/24", 1)},
 		{"invalid-key", strings.Replace(healthy, "ipv4 unicast:10.42.1.0/24", "malformed", 1)},

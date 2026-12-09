@@ -129,6 +129,7 @@ func init() {
 		Filters:          rsFilterDecls(),
 		FilterInsertions: rsInsertions(),
 		Commands:         commandDecls(),
+		Pipes:            pipeDecls(),
 		ParticipantNodes: busparticipant.RouteServer(),
 		Sends:            rsBusSends(),
 		Receives:         rsBusReceives(),

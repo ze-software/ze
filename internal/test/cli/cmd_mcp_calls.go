@@ -68,9 +68,24 @@ func extractText(result json.RawMessage) (string, error) {
 func (c *mcpClient) waitEstablished(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		result, err := c.execute("show bgp peer")
-		if err == nil && strings.Contains(strings.ToLower(result), "established") {
-			return nil
+		result, err := c.execute("show bgp")
+		if err == nil {
+			var overview struct {
+				PeersEstablished int `json:"peers-established"`
+				Peers            []struct {
+					State string `json:"state"`
+				} `json:"peers"`
+			}
+			if json.Unmarshal([]byte(result), &overview) == nil {
+				if overview.PeersEstablished > 0 {
+					return nil
+				}
+				for _, p := range overview.Peers {
+					if strings.EqualFold(p.State, "established") {
+						return nil
+					}
+				}
+			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -80,8 +95,8 @@ func (c *mcpClient) waitEstablished(timeout time.Duration) error {
 func (c *mcpClient) waitPeers(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		result, err := c.execute("show bgp peer")
-		if err == nil && !strings.Contains(result, `"peers":{}`) && strings.Contains(result, `"peers":{`) {
+		result, err := c.execute("show bgp")
+		if err == nil && !strings.Contains(result, `"peers":[]`) && strings.Contains(result, `"peers":[`) {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)

@@ -80,7 +80,7 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port %s; } } }
 	sawDown := false
 	lastStatus := ""
 	for range 24 {
-		status, commandErr := extra1Command(port, "admin", "testpass", "show bgp healthcheck as112check | yaml")
+		status, commandErr := extra1Command(port, "admin", "testpass", "show bgp healthcheck | limit name as112check | yaml")
 		if commandErr == nil {
 			lastStatus = status
 			if strings.Contains(status, "state: UP") {

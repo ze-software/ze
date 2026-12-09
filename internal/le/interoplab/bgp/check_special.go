@@ -958,27 +958,30 @@ func waitZePeerState(ctx context.Context, lab interoplab.CheckerLab, address str
 // zePeerState reads the peer lifecycle. Established in the session FSM can
 // precede publication of the peer's encoding contexts and forwarding facts.
 func zePeerState(ctx context.Context, lab interoplab.CheckerLab, address string) (string, error) {
-	command := zeCommand("show bgp peer")
+	command := zeCommand("show bgp")
 	output, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return "", err
 	}
 	var document struct {
-		Peers map[string]struct {
+		Peers []struct {
+			Address   string `json:"address"`
 			PeerState string `json:"peer-state"`
 		} `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
-		return "", fmt.Errorf("show bgp peer did not answer JSON: %w", err)
+		return "", fmt.Errorf("show bgp did not answer JSON: %w", err)
 	}
-	peer, ok := document.Peers[address]
-	if !ok {
-		return "absent", nil
+	for _, peer := range document.Peers {
+		if peer.Address != address {
+			continue
+		}
+		if peer.PeerState == "" {
+			return "", fmt.Errorf("show bgp has no peer-state for %s", address)
+		}
+		return peer.PeerState, nil
 	}
-	if peer.PeerState == "" {
-		return "", fmt.Errorf("show bgp peer has no peer-state for %s", address)
-	}
-	return peer.PeerState, nil
+	return "absent", nil
 }
 
 func waitSpeakerUpdate(ctx context.Context, lab interoplab.CheckerLab, peer string, timeout time.Duration) ([]byte, error) {
@@ -1096,7 +1099,7 @@ func checkShowRIBUnderFRRLoad(ctx context.Context, check *interoplab.CheckContex
 		return err
 	}
 	if rows != 50 {
-		return fmt.Errorf("show bgp rib best | first 50 carried %d rows, expected 50", rows)
+		return fmt.Errorf("show bgp rib | best | first 50 carried %d rows, expected 50", rows)
 	}
 
 	counts, walks, err := runRIBLoad(ctx, check.Lab)
@@ -1259,7 +1262,7 @@ func zeRIBDocumentCount(ctx context.Context, lab interoplab.CheckerLab) (int, er
 }
 
 func zeRIBBestRows(ctx context.Context, lab interoplab.CheckerLab) (int, error) {
-	command := zeCommand("show bgp rib best | first 50")
+	command := zeCommand("show bgp rib | best | first 50")
 	output, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return 0, err
@@ -1268,11 +1271,11 @@ func zeRIBBestRows(ctx context.Context, lab interoplab.CheckerLab) (int, error) 
 		Prefix string `json:"prefix"`
 	}
 	if err := decodeZePipedRows(output, zeBestPathRowsKey, zePipeFirst, &rows); err != nil {
-		return 0, fmt.Errorf("show bgp rib best | first 50 did not answer rows: %w", err)
+		return 0, fmt.Errorf("show bgp rib | best | first 50 did not answer rows: %w", err)
 	}
 	for _, row := range rows {
 		if row.Prefix == "" {
-			return 0, errors.New("show bgp rib best answered a row without a prefix")
+			return 0, errors.New("show bgp rib | best answered a row without a prefix")
 		}
 	}
 	return len(rows), nil

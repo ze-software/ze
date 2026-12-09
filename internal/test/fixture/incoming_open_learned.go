@@ -80,13 +80,13 @@ func incomingOpenLearnedIsolation(ctx context.Context, args []string) error {
 }
 
 func incomingOpenSelectedFamilies(ctx context.Context, plugin *sdk.Plugin) error {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp rs peers")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp rs")
 	if err != nil {
 		return err
 	}
 	rows, ok := data["peers"].([]any)
 	if !ok {
-		return errors.New("show bgp rs peers did not return peer rows")
+		return errors.New("show bgp rs did not return peer rows")
 	}
 	for _, value := range rows {
 		row, ok := value.(map[string]any)

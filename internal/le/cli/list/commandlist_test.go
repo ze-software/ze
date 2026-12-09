@@ -223,8 +223,8 @@ func TestAnswerAnswersRows(t *testing.T) {
 
 // TestCommandListReportsAPluginDeclaredShape is the wiring test: the inventory
 // must report the answer shape a PLUGIN declared, not only the shape of what
-// the reader's own process compiled in. `show bgp adj-rib-in status` declares
-// `doc` (internal/component/bgp/plugins/adj_rib_in, commandDecls), and that
+// the reader's own process compiled in. `show bgp rs` declares `tab`
+// (internal/component/bgp/plugins/rs/server.go, commandDecls), and that
 // declaration reaches the daemon in the plugin's Stage 1 message, which no
 // reader of the compiled tree ever sees.
 func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
@@ -238,25 +238,29 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
-	const shapePath = "show bgp adj-rib-in status"
+	const shapePath = "show bgp rs"
 	entry, found := byPath[shapePath]
 	if !found {
 		t.Fatalf("the inventory names no %q, so no plugin declaration reached it", shapePath)
 	}
-	if entry.Shape != "doc" {
-		t.Errorf("%q reports shape %q, and the plugin declares doc", shapePath, entry.Shape)
+	if entry.Shape != "tab" {
+		t.Errorf("%q reports shape %q, and the plugin declares tab", shapePath, entry.Shape)
 	}
 
 	// The column order is the other half of AC-5, and this reader is the
 	// fourth to publish one. The order below is neither alphabetical nor the
 	// order the rows are built in, so it can only have come from the
 	// declaration (internal/component/bgp/plugins/rpki/rpki.go, commandDecls).
-	const orderPath = "show bgp rpki roa"
+	const orderPath = "show bgp rpki"
 	entry, found = byPath[orderPath]
 	if !found {
 		t.Fatalf("the inventory names no %q, so no plugin declaration reached it", orderPath)
 	}
-	want := [][]string{{"prefix", "max-length", "asn"}}
+	want := [][]string{{
+		"address", "port", "preference", "state", "synced", "version",
+		"session-id", "serial", "refresh-interval", "retry-interval",
+		"expire-interval",
+	}}
 	if !slices.EqualFunc(entry.ColumnOrders, want, slices.Equal) {
 		t.Errorf("%q reports column orders %v, and the plugin declares %v",
 			orderPath, entry.ColumnOrders, want)
@@ -310,12 +314,12 @@ func TestRegistrationCarriesTheDeclaredCommands(t *testing.T) {
 	}
 
 	// One plugin for each way a declaration reaches the registration:
-	// bgp-adj-rib-in already had a commandDecls function, mrt's runner carried
+	// bgp-rpki carries a commandDecls function, mrt's runner carried
 	// a one-line literal, and sysctl's carried a six-entry block. Each is
 	// asserted through the reader's own answer, so a declaration the reader
 	// drops is a failure here and not only a missing field.
 	for _, path := range []string{
-		"show bgp adj-rib-in status",
+		"show bgp rpki",
 		"request mrt dump-rib",
 		"show sysctl",
 	} {

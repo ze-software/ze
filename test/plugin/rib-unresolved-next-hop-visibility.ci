@@ -2,7 +2,7 @@
 #
 # Question: when an operator injects a BGP route with an unresolvable next hop
 # into a running daemon, do `request bgp rib inject`, `show bgp rib | match
-# next-hop-unresolvable`, `show bgp rib best`, and `show doctor` expose the
+# next-hop-unresolvable`, `show bgp rib | best`, and `show doctor` expose the
 # exclusion end to end, and does committing a covering static route elect the
 # route and clear the doctor warning without re-injection?
 #
@@ -81,12 +81,12 @@ has "warning":
 has 198.51.100.129
 
 # AC-1: show bgp rib marks the excluded route, filterable via | match next-hop-unresolvable,
-# while show bgp rib best excludes it.
+# while show bgp rib | best excludes it.
 cli show bgp rib | match next-hop-unresolvable | no-more | json compact
 has "prefix":"10.80.1.0/24"
 has "next-hop-resolvable":false
 has "ineligible-reason":"next-hop-unresolvable"
-cli show bgp rib best | no-more | json compact
+cli show bgp rib | best | no-more | json compact
 lacks 10.80.1.0/24
 
 # AC-3: show doctor surfaces doctor-bgp-next-hop-unresolvable as a warning with its fix.
@@ -104,7 +104,7 @@ wait Session committed:
 
 # Reselection elects 10.80.1.0/24 without re-injection, removes the exclusion
 # fields from show bgp rib, and clears doctor-bgp-next-hop-unresolvable.
-cli show bgp rib best | no-more | json compact
+cli show bgp rib | best | no-more | json compact
 has "prefix":"10.80.1.0/24"
 cli show bgp rib | match next-hop-unresolvable | no-more | json compact
 lacks 10.80.1.0/24

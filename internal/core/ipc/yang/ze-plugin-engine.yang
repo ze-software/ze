@@ -912,38 +912,71 @@ module ze-plugin-engine {
             list pipe {
                 key "command name";
                 description
-                    "An alias is a word an operator types after the pipe
-                     character, and it stands for an operator chain.";
+                    "A pipe word an operator types after the pipe character on one of this
+                     plugin's own commands: either a pipe alias (stating expansion) or a
+                     command-owned pipe operation (stating argument, and optionally keys
+                     when argument is text). Each entry must state exactly one of expansion
+                     and argument.";
                 ze:help
-                    "Pipe aliases this plugin offers for its own commands.";
+                    "Pipe aliases and operations this plugin offers for its own commands.";
                 leaf command {
                     type string;
                     description
                         "The path MUST name a command in the command list of this same message.
-                         The engine refuses an alias whose command the plugin did not declare.";
-                    ze:help "Command path the alias sits on (one of this plugin's own declared commands)";
+                         The engine refuses a pipe word whose command the plugin did not declare.";
+                    ze:help "Command path the pipe word sits on (one of this plugin's own declared commands).";
                 }
                 leaf name {
                     type string;
                     description
-                        "The engine registers the word in the alias registry under this plugin's
-                         name. It is removed when the plugin stops.";
-                    ze:help "The word an operator types after the pipe character (kebab-case)";
+                        "The engine registers the word under this plugin's name and removes it
+                         when the plugin stops.";
+                    ze:help "Word an operator types after the pipe character (kebab-case).";
                 }
                 leaf description {
                     type string;
                     description
-                        "An alias carries this one text and no longer one. The expansion is
-                         reported beside it as the whole of what the alias does.";
-                    ze:help "The line completion and help show beside the name";
+                        "One-line summary shown beside the name in completion and help. Must be
+                         at most 256 bytes and free of control characters.";
+                    ze:help "One-line summary completion and help show beside the name.";
                 }
                 leaf expansion {
                     type string;
                     description
-                        "The chain is written as an operator would type it after the pipe
-                         character. The daemon runs it in place of the alias, and it names no
-                         other alias.";
-                    ze:help "The operator chain the name stands for, for example: display kind vrp-count";
+                        "An alias: the operator chain the name stands for, written as an
+                         operator would type it after the pipe character. The daemon runs it in
+                         place of the alias, and it names no other alias.";
+                    ze:help "Operator chain the alias stands for, for example: select kind vrp-count.";
+                }
+                leaf argument {
+                    type enumeration {
+                        enum none { ze:help "Takes no argument words."; }
+                        enum optional { ze:help "Takes optional argument text."; }
+                        enum text { ze:help "Takes argument text, or key and value when keys is declared."; }
+                        enum count { ze:help "Takes a positive whole number."; }
+                        enum fields { ze:help "Takes one or more field names."; }
+                        enum path { ze:help "Takes a path expression."; }
+                    }
+                    description
+                        "An operation: states the argument kind accepted after the pipe word.
+                         The daemon validates typed words against this kind and delivers the
+                         operation to the plugin in execute-command pipe. Mutually exclusive
+                         with expansion.";
+                    ze:help "Argument kind for a command-owned pipe operation.";
+                }
+                leaf-list keys {
+                    type string {
+                        length "1..64";
+                        pattern '[a-z][a-z0-9-]*';
+                    }
+                    max-elements 16;
+                    ordered-by user;
+                    description
+                        "Key tokens accepted as the first word of a keyed pipe operation
+                         (| <name> <key> <value>, such as | limit peer <sel>). Permitted only
+                         when argument is text; refused on aliases and all other argument kinds.
+                         Each key must be a unique lowercase ASCII token of 1..64 bytes.";
+                    ze:help "Declared key tokens for a keyed text pipe operation (max 16).";
                 }
             }
             list participant-nodes {

@@ -416,7 +416,8 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
-		_, hasStale := rtMap["stale"]
+		attrs, _ := rtMap[rowKeyAttributes].(map[string]any)
+		_, hasStale := attrs["stale"]
 		assert.False(t, hasStale, "non-stale routes should not have stale field")
 	}
 
@@ -442,18 +443,19 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
-		if stale, has := rtMap["stale"]; has {
+		attrs, _ := rtMap[rowKeyAttributes].(map[string]any)
+		if stale, has := attrs["stale"]; has {
 			if s, ok := stale.(bool); ok && s {
 				staleCount++
 				// Verify stale-level is also present with numeric value.
-				lvl, hasLevel := rtMap["stale-level"]
+				lvl, hasLevel := attrs["stale-level"]
 				assert.True(t, hasLevel, "stale routes should have stale-level field")
 				assert.Equal(t, float64(1), lvl, "default stale level should be 1")
 				continue
 			}
 		}
 		freshCount++
-		_, hasLevel := rtMap["stale-level"]
+		_, hasLevel := attrs["stale-level"]
 		assert.False(t, hasLevel, "fresh routes should not have stale-level field")
 	}
 	assert.Equal(t, 2, staleCount, "should have 2 stale routes")
@@ -575,7 +577,7 @@ func TestRIBStatusWithStale(t *testing.T) {
 	require.NoError(t, err)
 
 	// Check status.
-	status, data, err := r.handleCommand("show bgp rib status", "*", nil)
+	status, data, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpStatus)...)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -590,11 +592,13 @@ func TestRIBStatusWithStale(t *testing.T) {
 	// AC-10: GR state should include per-peer stale-at and expires-at absolute times.
 	grStateRaw, hasGR := result["gr-state"]
 	require.True(t, hasGR, "status should include gr-state")
-	grState, ok := grStateRaw.(map[string]any)
-	require.True(t, ok, "gr-state should be a map")
-	peerState, ok := grState["1"].(map[string]any)
-	require.True(t, ok, "gr-state should have entry for peer owner 1")
-	assert.Equal(t, "192.0.2.1", peerState["peer-address"], "GR state keeps the peer address as metadata")
+	grRows, ok := grStateRaw.([]any)
+	require.True(t, ok, "gr-state should be a row array")
+	require.Len(t, grRows, 1, "gr-state should have one row for peer owner 1")
+	peerState, ok := grRows[0].(map[string]any)
+	require.True(t, ok, "gr-state row should be a map")
+	assert.Equal(t, "1", peerState["owner"], "gr-state row should identify peer owner 1")
+	assert.Equal(t, "192.0.2.1", peerState[rowKeyAddress], "GR state keeps the peer address as metadata")
 	_, hasStaleAt := peerState["stale-at"]
 	assert.True(t, hasStaleAt, "peer gr-state should include stale-at")
 	_, hasExpiresAt := peerState["expires-at"]

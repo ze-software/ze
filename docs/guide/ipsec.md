@@ -2388,7 +2388,7 @@ site's table, and its fix depends on that:
   rules that follow that plugin's state, and Ze rewrites the table whenever the
   state changes, so neither an nft rule nor the configuration editor changes it
   for long. The warning names the plugin and what decides its rules, and the fix
-  is the command that shows that state: `show bgp rib best | family ipv4/flow`
+  is the command that shows that state: `show bgp rib | best | limit family ipv4/flow`
   for the flowspec-firewall plugin's `ze_flowspec`, or
   `show firewall ruleset | limit name ipsec_source_guard` for the IKE engine's tunnel-source
   guard. The rule changes only with that state.
@@ -2620,7 +2620,7 @@ whose action is a traffic-rate limit above zero, or a traffic-action whose
 terminal bit asks for later routes to apply too, and ends with a `goto` with no
 match while it selects a route that marks traffic. Either keeps the fast path
 off while that route is selected, and the warning names the plugin's command,
-`show bgp rib best | family ipv4/flow`, which lists the routes the table
+`show bgp rib | best | limit family ipv4/flow`, which lists the routes the table
 follows.
 
 <!-- source: internal/component/ike/dataplane/espform_firewall_linux.go -- espFormJudgeRule, espFormFirstLoad, espFormExcludesESP, espFormAcceptsESP, espFormHarmless, espFormJudgeVerdict -->

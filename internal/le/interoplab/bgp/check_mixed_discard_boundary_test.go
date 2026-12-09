@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,8 +32,8 @@ func (lab *mixedDiscardBoundaryLab) Query(_ context.Context, peer string, comman
 	if peer == peerSpeaker2 && strings.Contains(query, "jsonl") {
 		return lab.capture, nil
 	}
-	if strings.Contains(query, "show bgp peer") {
-		return `{"peers":{"172.30.0.9":{"state":"established","peer-state":"established"},"172.30.0.11":{"state":"established","peer-state":"established"}}}`, nil
+	if peer == "ze" && slices.Equal(command, zeCommand("show bgp")) {
+		return `{"peers":[{"address":"172.30.0.9","state":"established","peer-state":"established"},{"address":"172.30.0.11","state":"established","peer-state":"established"}]}`, nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {
 		return "BGP neighbor is 172.30.0.11\nBGP state = Established\nBGP neighbor is 172.30.0.2\n", nil

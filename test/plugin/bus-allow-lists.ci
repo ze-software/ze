@@ -678,11 +678,11 @@ cmd=foreground:seq=59:exec=le test fixture plugin/bus-touch-file s9.go:exit=0
 cmd=foreground:seq=60:exec=le test fixture plugin/bus-wait-file s9.done:exit=0
 
 # t1 and t2 received the update (EOR + 10.0.1.0/24 = 2 updates-sent); edge1 and lab stayed at EOR only (1).
-cmd=foreground:seq=61:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer t1 | extensive | json" '"updates-sent": 2':exit=0
-cmd=foreground:seq=62:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer t2 | extensive | json" '"updates-sent": 2':exit=0
-cmd=foreground:seq=63:exec=ze cli -c "show bgp peer | limit peer edge1 | extensive | json":exit=0
+cmd=foreground:seq=61:exec=le test fixture daemon/await-answer-all "show bgp | limit peer t1 | extensive | json" '"updates-sent": 2':exit=0
+cmd=foreground:seq=62:exec=le test fixture daemon/await-answer-all "show bgp | limit peer t2 | extensive | json" '"updates-sent": 2':exit=0
+cmd=foreground:seq=63:exec=ze cli -c "show bgp | limit peer edge1 | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
-cmd=foreground:seq=64:exec=ze cli -c "show bgp peer | limit peer lab | extensive | json":exit=0
+cmd=foreground:seq=64:exec=ze cli -c "show bgp | limit peer lab | extensive | json":exit=0
 expect=stdout:contains="updates-sent": 1
 # Refresh was refused by the send allow-list (counter = 1 for bgp:refresh).
 cmd=foreground:seq=65:exec=le test fixture plugin/bus-assert-refused-series $PORT3 /bus/endpoint/sender bgp:refresh 1:exit=0

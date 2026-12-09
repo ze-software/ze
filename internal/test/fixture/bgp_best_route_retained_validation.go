@@ -349,38 +349,44 @@ func bgpRetainedPurge(ctx context.Context, plugin *sdk.Plugin, address string, o
 	return quiesce(ctx, plugin)
 }
 
-// bgpRetainedGRState reads the status key from the recorded source owner,
-// never from its display address. The status row proves the GR timer; the
+// bgpRetainedGRState reads the status row from the recorded source owner,
+// never from its display address alone. The status row proves the GR timer; the
 // following received-route comparison separately checks physical provenance.
 func bgpRetainedGRState(ctx context.Context, plugin *sdk.Plugin, original bgpRetainedRoute) (map[string]any, error) {
 	var row map[string]any
-	result := pollCommand13(ctx, plugin, "show bgp rib status", grSenderFactsAttempts, grSenderFactsDelay,
+	result := pollCommand13(ctx, plugin, "show bgp rib | status", grSenderFactsAttempts, grSenderFactsDelay,
 		func(result commandResult13) bool {
 			row = nil
 			if !done13(result) {
 				return false
 			}
-			states, ok := result.object()["gr-state"].(map[string]any)
+			states, ok := result.object()["gr-state"].([]any)
 			if !ok {
 				return false
 			}
-			candidate, ok := states[original.Owner].(map[string]any)
-			if !ok {
-				return false
+			for _, item := range states {
+				candidate, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				if candidate["owner"] != original.Owner {
+					continue
+				}
+				if candidate[fieldAddress] != original.Peer {
+					continue
+				}
+				// Retention first publishes an unmarked cycle. Wait for the
+				// stale-marking transition before checking its exact timer.
+				if candidate["stale-at"] == nil || candidate["stale-at"] == "0001-01-01T00:00:00Z" {
+					return false
+				}
+				row = candidate
+				return true
 			}
-			if candidate["peer-address"] != original.Peer {
-				return false
-			}
-			// Retention first publishes an unmarked cycle. Wait for the
-			// stale-marking transition before checking its exact timer.
-			if candidate["stale-at"] == nil || candidate["stale-at"] == "0001-01-01T00:00:00Z" {
-				return false
-			}
-			row = candidate
-			return true
+			return false
 		})
-	fmt.Fprintln(os.Stderr, "retained-validation: show bgp rib status =", result.status, string(result.raw))
-	if err := requireDone13("show bgp rib status", result); err != nil {
+	fmt.Fprintln(os.Stderr, "retained-validation: show bgp rib | status =", result.status, string(result.raw))
+	if err := requireDone13("show bgp rib | status", result); err != nil {
 		return nil, err
 	}
 	if row == nil {
@@ -502,7 +508,7 @@ func bgpRetainedGone(ctx context.Context, plugin *sdk.Plugin) error {
 func bgpRetainedSerial(ctx context.Context, plugin *sdk.Plugin, serial uint32) error {
 	var last error
 	if Poll(ctx, 80, 100*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rpki cache")
+		raw, err := requireDone02(ctx, plugin, "show bgp rpki | cache")
 		if err != nil {
 			last = err
 			return false

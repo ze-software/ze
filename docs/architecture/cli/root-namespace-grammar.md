@@ -130,8 +130,8 @@ fixed keywords or a value. An optional positional value still occupies a
 position. A closed enumeration supplies keywords. A pattern or range
 constrains a value without changing its role.
 
-For example, `show bgp family <afi> <safi>` reserves the position after
-`show bgp` for keywords. Commands such as `request peer <peer> teardown`
+For example, `show bgp rib rpf family <afi/safi> address <ip>` reserves the
+position after `show bgp` for keywords. Commands such as `request peer <peer> teardown`
 can share the required peer position with other branches that consume it
 before their action keywords.
 

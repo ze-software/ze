@@ -22,6 +22,7 @@ const (
 // RFC 6811 state bgp-rpki gave it, and whether that state made the path
 // ineligible for the decision process.
 type rpkiDemoRoute struct {
+	Address         string `json:"address"`
 	Key             string `json:"key"`
 	ValidationState int    `json:"validation-state"`
 	Ineligible      bool   `json:"ineligible"`
@@ -37,9 +38,9 @@ var rpkiDemoRoutesExpected = []rpkiDemoRoute{
 	{Key: "ipv4/unicast:11.43.0.0/24", ValidationState: rpkiDemoStateNotFound, Ineligible: false},
 }
 
-// checkRPKIDemoAdjRIBIn judges the JSON answer of `show bgp adj-rib-in` for
-// the transit peer (loopbackPeerAddress) of the shared lab, whose other peers
-// hold routes of their own. It reads that peer's rows alone and
+// checkRPKIDemoAdjRIBIn judges the JSON answer of `show bgp rib | adj-rib-in`
+// for the transit peer (loopbackPeerAddress) of the shared lab, whose other
+// peers hold routes of their own. It reads that peer's rows alone and
 // answers nil only when that peer holds exactly the expected routes. Once
 // RPKI is committed (validated), each route also carries its expected state
 // and eligibility; before the commit no route may be ineligible yet. It names
@@ -47,14 +48,18 @@ var rpkiDemoRoutesExpected = []rpkiDemoRoute{
 func checkRPKIDemoAdjRIBIn(document string, validated bool) error {
 	const peer = loopbackPeerAddress
 	var answer struct {
-		AdjRIBIn map[string][]rpkiDemoRoute `json:"adj-rib-in"`
+		Routes []rpkiDemoRoute `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
 		return fmt.Errorf("validation failed: adj-rib-in answer is not JSON: %w\n%s", err, document)
 	}
-	routes := answer.AdjRIBIn[peer]
-	held := make(map[string]rpkiDemoRoute, len(routes))
-	for _, route := range routes {
+	var routes []rpkiDemoRoute
+	held := make(map[string]rpkiDemoRoute, len(answer.Routes))
+	for _, route := range answer.Routes {
+		if route.Address != peer {
+			continue
+		}
+		routes = append(routes, route)
 		held[route.Key] = route
 	}
 	for _, expected := range rpkiDemoRoutesExpected {
@@ -68,7 +73,12 @@ func checkRPKIDemoAdjRIBIn(document string, validated bool) error {
 			}
 			continue
 		}
-		if route != expected {
+		if route.ValidationState != expected.ValidationState {
+			return fmt.Errorf("validation failed: %s has validation-state %d and ineligible %t, expected %d and %t\n%s",
+				expected.Key, route.ValidationState, route.Ineligible,
+				expected.ValidationState, expected.Ineligible, document)
+		}
+		if route.Ineligible != expected.Ineligible {
 			return fmt.Errorf("validation failed: %s has validation-state %d and ineligible %t, expected %d and %t\n%s",
 				expected.Key, route.ValidationState, route.Ineligible,
 				expected.ValidationState, expected.Ineligible, document)

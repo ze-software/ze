@@ -11,7 +11,7 @@
 # Expected:       one TCP connection and no NOTIFICATION from Ze; Ze asks the
 #                 peer for its routes again with one ROUTE-REFRESH for
 #                 ipv4/unicast (the gained bgp-rpki feed carries routes the
-#                 peer already sent); `show bgp adj-rib-in` shows the routes
+#                 peer already sent); `show bgp rib | adj-rib-in` shows the routes
 #                 received before the commit at validation-state 1, 2 and 3.
 #
 # VALIDATES: spec-bgp-live-receive-binding-and-bfd-keep-session AC-3 (wiring
@@ -159,16 +159,16 @@ bgp {
 EOF_CACHE
 
 tmpfs=bgp-rpki-attach-live.script:terminator=EOF_SCRIPT
-cli show bgp adj-rib-in | no-more | yaml
+cli show bgp rib | adj-rib-in | no-more | yaml
 has 10.43.0.0/24
 lacks validation-state: 3
 send load file absolute merge rpki-cache.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-cli show bgp rpki status | yaml
+cli show bgp rpki | status | yaml
 has vrp-count-ipv4: 2
-cli show bgp adj-rib-in | no-more | yaml
+cli show bgp rib | adj-rib-in | no-more | yaml
 has validation-state: 3
 has validation-state: 1
 has validation-state: 2

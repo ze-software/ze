@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
@@ -51,7 +52,7 @@ func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
 		},
 	}}
 	ctx := newDispatchContext(reactor)
-	for _, path := range []string{"show bgp", "show bgp family ipv4 unicast"} {
+	for _, path := range []string{"show bgp", "show bgp | limit family ipv4/unicast"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | json")
 			require.NoError(t, err)
@@ -107,7 +108,13 @@ func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
 			raw, ok = selected.Data.(plugin.RawJSON)
 			require.True(t, ok)
 			var fullRows []map[string]any
-			require.NoError(t, json.Unmarshal([]byte(raw), &fullRows))
+			if err := json.Unmarshal([]byte(raw), &fullRows); err != nil {
+				var wrapped struct {
+					Peers []map[string]any `json:"peers"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(raw), &wrapped))
+				fullRows = wrapped.Peers
+			}
 			assert.Equal(t, payload.Peers, fullRows)
 		})
 	}
@@ -130,17 +137,21 @@ func TestBgpSummarySumsMeasuredBuffersForSelectedPeers(t *testing.T) {
 		},
 	}}
 	ctx := newTestContext(reactor)
-	global, err := handleBgpSummary(ctx, family.Family{})
+	global, err := handleBgpOverview(ctx, commandtest.Args())
 	require.NoError(t, err)
-	require.NotContains(t, global.Data.(plugin.Map), fieldPeerOutgoingBufferBytes)
-	require.Len(t, global.Data.(plugin.Map)["peers"], 2)
+	globalData, ok := global.Data.(plugin.Map)
+	require.True(t, ok)
+	require.NotContains(t, globalData, fieldPeerOutgoingBufferBytes)
+	require.Len(t, globalData["peers"], 2)
 
-	ipv4, err := handleBgpSummary(ctx, family.IPv4Unicast)
+	ipv4, err := handleBgpOverview(ctx, familyLimitArgs(family.IPv4Unicast))
 	require.NoError(t, err)
-	ipv4Data := ipv4.Data.(plugin.Map)
+	ipv4Data, ok := ipv4.Data.(plugin.Map)
+	require.True(t, ok)
 	require.Equal(t, uint64(8192), ipv4Data[fieldPeerOutgoingBufferBytes])
 	require.Equal(t, uint64(256), ipv4Data[fieldPeerRecordBytes])
-	rows := ipv4Data["peers"].([]map[string]any)
+	rows, ok := ipv4Data["peers"].([]map[string]any)
+	require.True(t, ok)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "192.0.2.1", rows[0]["address"])
 	assert.Equal(t, true, rows[0]["family-negotiated"])
@@ -176,7 +187,7 @@ func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
 		},
 	}
 	ctx := newDispatchContext(reactor)
-	for _, path := range []string{"show bgp", "show bgp family ipv4 unicast"} {
+	for _, path := range []string{"show bgp", "show bgp | limit family ipv4/unicast"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | text")
 			require.NoError(t, err)
@@ -199,6 +210,10 @@ func TestBgpFamilyRejectsKeywordsAndExtraValues(t *testing.T) {
 		"show bgp family ipv4 unicast unicast",
 		"show bgp family unicast ipv4",
 		"show bgp family ipv4",
+		"show bgp | limit family bogus/safi",
+		"show bgp | limit family ipv4",
+		"show bgp | limit family ipv4;rm",
+		"show bgp | limit family",
 	} {
 		t.Run(invocation, func(t *testing.T) {
 			_, err := ctx.Server.Dispatcher().Dispatch(ctx, invocation)

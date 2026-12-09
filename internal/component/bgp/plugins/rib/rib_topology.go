@@ -46,7 +46,7 @@ type graphEdgeAnswer struct {
 // narrowing that fixes it.
 func errGraphTooManyNodes(nodes int) error {
 	return fmt.Errorf("%w: narrow the routes with a filter before graph, for example "+
-		"`show bgp rib | received | prefix 10.0.0.0/8 | graph`", graph.TooManyNodesError(nodes))
+		"`show bgp rib | received | limit prefix 10.0.0.0/8 | graph`", graph.TooManyNodesError(nodes))
 }
 
 // newGraphAnswer converts the built topology to its wire form. Empty lists

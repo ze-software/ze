@@ -140,7 +140,7 @@ EOF_CONF2
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
 reload config2.conf
-has show bgp peer => 192.0.2.2
+has show bgp => 192.0.2.2
 say SOFTVER-ADD-PEER-ACCEPTED: reload applied, session kept
 EOF_SCRIPT
 

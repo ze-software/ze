@@ -25,12 +25,13 @@ const (
 
 // The pipe operations the checkers type and then require in the recorded
 // chain: the two RIB scopes bgp-rib declares, and the row operations of
-// `show bgp rib best`.
+// `show bgp rib | best`.
 const (
 	zePipeReceived = "received"
 	zePipeSent     = "sent"
 	zePipeFirst    = "first"
 	zePipePrefix   = "prefix"
+	zePipeLimit    = "limit"
 )
 
 // zePipeStep is one recorded operation of the chain. Its argument is not read:

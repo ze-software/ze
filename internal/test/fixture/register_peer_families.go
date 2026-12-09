@@ -16,7 +16,7 @@ func init() {
 }
 
 // commandShowRSPeers is the route server's peer command.
-const commandShowRSPeers = "show bgp rs peers"
+const commandShowRSPeers = "show bgp rs"
 
 // peerFamiliesShowPeer is the ze-peer session the observer reads.
 const peerFamiliesShowPeer = "127.0.0.1"

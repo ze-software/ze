@@ -1,7 +1,7 @@
-# Test: show bgp rib protocol and request bgp rib fastpath state their arguments
-# VALIDATES: each usage line carries the argument the model declares, so the
-#            protocol name and the three fastpath words are read from the
-#            model rather than from the summary sentence
+# Test: show bgp rib rpf and request bgp rib fastpath state their arguments
+# VALIDATES: each usage line carries the arguments the model declares, so the
+#            mandatory rpf family/address leaves and the three fastpath words are
+#            read from the model rather than from the summary sentence
 # PREVENTS: a grammar spelled in the summary, where `<protocol>` is inline
 #           HTML under CommonMark and vanishes from the published reference
 #           (plan/journal/command-takes-an-untyped-positional-value.md,
@@ -12,9 +12,9 @@
 # is rejected where it used to spell the grammar, so a reader of the help page
 # meets each token once.
 
-cmd=foreground:seq=1:exec=ze show bgp rib protocol help
+cmd=foreground:seq=1:exec=ze show bgp rib rpf help
 expect=exit:code=0
-expect=stderr:contains=ze show bgp rib protocol <protocol>
+expect=stderr:contains=ze show bgp rib rpf family <family> address <address>
 reject=stderr:pattern=\[peer-selector\]
 reject=stderr:pattern=\[pipeline-args
 

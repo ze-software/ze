@@ -58,7 +58,7 @@ group, and peer references, and on export Ze appends built-in `next-hop:auto` at
 the tail unless an unconditional `next-hop:self`, `next-hop:unchanged`, or
 `next-hop:auto` is already present. All auto-inserted chain members (built-in
 steps and plugin insertions alike) are exposed through `Policy.Implied` for
-`| implied` (`spec-bus-2`), and `show bgp peer` shows the effective
+`| implied` (`spec-bus-2`), and `show bgp | extensive` shows the effective
 `export-policy` list including `next-hop:auto`.
 The most-specific configured direction supplies its final decision; references
 inherited from less-specific levels are not replaced. Each configured direction
@@ -982,9 +982,9 @@ Use the same route at each boundary:
 
 ```console
 ze cli -c "show bgp rib | limit peer transit-a"
-ze cli -c "show bgp rib best"
+ze cli -c "show bgp rib | best"
 ze cli -c "show bgp irr check peer transit-a prefix 192.0.2.0/24"
-ze cli -c "show bgp peer rib | limit peer transit-b"
+ze cli -c "show bgp rib | limit peer transit-b"
 ```
 
 Confirm:

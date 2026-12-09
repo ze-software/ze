@@ -16,7 +16,7 @@ it was not selected (set once during validation or best-path comparison, with `n
 In the current `bgp-rib` implementation, these two surfaces are exposed separately
 rather than unified into one `uint8` field on `storage.RouteEntry`:
 
-- **Phase 2 ranking losses** are reported by `show bgp rib best | reason` through
+- **Phase 2 ranking losses** are reported by `show bgp rib | best | reason` through
   `BestStep` (`SelectBestExplain`).
 - **Pre-ranking unresolved forwarding exclusions** are annotated on `show bgp rib`
   received rows (`"next-hop-resolvable": false` with

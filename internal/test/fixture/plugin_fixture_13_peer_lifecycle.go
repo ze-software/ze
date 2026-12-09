@@ -144,7 +144,7 @@ func lifecycleCreate(ctx context.Context, plugin *sdk.Plugin) error {
 // is in its own RIB view, in the RIB, and its best path names that peer.
 func lifecycleRoutesReachTheRIB(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, command := range []string{
-		"show bgp peer rib | limit peer " + lifecycleCreatedPeer + " | received",
+		"show bgp rib | limit peer " + lifecycleCreatedPeer + " | received",
 		"show bgp rib",
 	} {
 		if !lifecycleWaitText(ctx, plugin, command, func(text string) bool { return strings.Contains(text, lifecyclePrefix) }) {
@@ -152,11 +152,11 @@ func lifecycleRoutesReachTheRIB(ctx context.Context, plugin *sdk.Plugin) error {
 		}
 	}
 	best := ""
-	if !lifecycleWaitText(ctx, plugin, "show bgp rib best", func(text string) bool {
+	if !lifecycleWaitText(ctx, plugin, "show bgp rib | best", func(text string) bool {
 		best = text
 		return strings.Contains(text, lifecyclePrefix) && strings.Contains(text, lifecycleCreatedPeer)
 	}) {
-		return fmt.Errorf("show bgp rib best names no path for %s from %s: %.400s", lifecyclePrefix, lifecycleCreatedPeer, best)
+		return fmt.Errorf("show bgp rib | best names no path for %s from %s: %.400s", lifecyclePrefix, lifecycleCreatedPeer, best)
 	}
 	fmt.Fprintln(os.Stderr, "OK: the created peer's route is in the RIB and is the best path")
 	return nil
@@ -237,7 +237,7 @@ func lifecycleCreatedPeerKept(ctx context.Context, plugin *sdk.Plugin, after str
 		}
 		time.Sleep(plugin01PollDelay)
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer rib | limit peer "+lifecycleCreatedPeer+" | received")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp rib | limit peer "+lifecycleCreatedPeer+" | received")
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func lifecycleWaitEstablished(ctx context.Context, plugin *sdk.Plugin, address s
 // lifecycleWaitGone polls the peer table until address is no longer in it.
 func lifecycleWaitGone(ctx context.Context, plugin *sdk.Plugin, address string) bool {
 	return Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp")
 		if err != nil {
 			return false
 		}

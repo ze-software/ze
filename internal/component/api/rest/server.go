@@ -514,7 +514,7 @@ func (s *RESTServer) handlePeerByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tb textbuf.Buffer
-	tb.Str("show bgp peer | limit peer ")
+	tb.Str("show bgp | limit peer ")
 	command.WriteInvocationValue(&tb, name)
 	tb.Str(" | extensive")
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
@@ -573,21 +573,21 @@ func (s *RESTServer) handleRIB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The RIB takes its selection as pipe operations, never as argument words:
-	// the family is a `| family <family>` filter after the reader.
+	// the family is a `| limit family <family>` filter after the reader.
 	var tb textbuf.Buffer
 	if family, isBest := strings.CutSuffix(path, "/best"); isBest {
 		if err := validatePathSegment("family", family); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		tb.Str("show bgp rib best | family ")
+		tb.Str("show bgp rib | best | limit family ")
 		command.WriteInvocationValue(&tb, family)
 	} else {
 		if err := validatePathSegment("family", path); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		tb.Str("show bgp rib | family ")
+		tb.Str("show bgp rib | limit family ")
 		command.WriteInvocationValue(&tb, path)
 	}
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})

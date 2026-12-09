@@ -84,11 +84,11 @@ func pathsLimitBranchReplacementWithdrawalRetry(t *testing.T) {
 }
 
 func pathsLimitBranchReceivedRemoteLimit(t *testing.T) {
-	const correct = `{"peers":[{"peer":"172.30.0.3","negotiated":{"paths-limit":{"send":{"ipv4/unicast":2},"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"capabilities"}]}`
+	const correct = `{"peers":[{"address":"172.30.0.3","negotiated":{"paths-limit":{"send":{"ipv4/unicast":2},"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"capabilities"}]}`
 	if err := requireZePathsLimit(correct, "172.30.0.3"); err != nil {
 		t.Fatal(err)
 	}
-	const localOnly = `{"peers":[{"peer":"172.30.0.3","negotiated":{"paths-limit":{"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"capabilities"}]}`
+	const localOnly = `{"peers":[{"address":"172.30.0.3","negotiated":{"paths-limit":{"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"capabilities"}]}`
 	if err := requireZePathsLimit(localOnly, "172.30.0.3"); err == nil {
 		t.Fatal("local receive request passed as received remote limit")
 	}

@@ -131,8 +131,8 @@ func fixture06Registration(name string) *sdk.Registration {
 			Sends: []sdk.MessageSendDecl{
 				{Message: busMsgSysRIBInst},
 				{Message: "cli:request bgp rib inject"},
-				{Message: "cli:show bgp rib status"},
-				{Message: busMsgShowBGPPeer},
+				{Message: "cli:show bgp rib"},
+				{Message: busMsgShowBGP},
 				{Message: "cli:show rib"},
 				{Message: "cli:show nexthop-table"},
 				{Message: "cli:show ecmp-groups"},
@@ -250,8 +250,8 @@ func fixture06StringSlice(v any) ([]string, bool) {
 }
 
 func fixture06WaitEOR(ctx context.Context, p *sdk.Plugin, minimum float64) error {
-	_, err := fixture06PollObject(ctx, p, "show bgp peer | limit peer peer1 | extensive", 60, func(data map[string]any) bool {
-		peers, ok := data["peers"].(map[string]any)
+	_, err := fixture06PollObject(ctx, p, "show bgp | limit peer peer1 | extensive", 60, func(data map[string]any) bool {
+		peers, ok := data["peers"].([]any)
 		if !ok {
 			return false
 		}

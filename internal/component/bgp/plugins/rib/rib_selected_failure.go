@@ -36,7 +36,7 @@ func selectedBarrierError(cause error, unresolved []selectedUnsettled) error {
 	const (
 		problem = "BGP selected output did not settle"
 		why     = "The change is incomplete because selected output remains owed"
-		fix     = "ze show bgp rib status"
+		fix     = fixShowRIBStatus
 	)
 	sort.Slice(unresolved, func(i, j int) bool {
 		comparison := unresolved[i].id.peer.Compare(unresolved[j].id.peer)

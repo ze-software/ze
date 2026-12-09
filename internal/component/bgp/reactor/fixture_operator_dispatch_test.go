@@ -21,7 +21,7 @@ import (
 // that still reached the plugin is visible; operatorAdmittedCommand only reads.
 const (
 	operatorDeniedCommand   = "request bgp adj-rib-in enable-validation"
-	operatorAdmittedCommand = "show bgp adj-rib-in status"
+	operatorAdmittedCommand = "request bgp adj-rib-in query-status"
 )
 
 // operatorPolicy refuses operatorDeniedCommand and admits every other line, so

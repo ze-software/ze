@@ -25,12 +25,12 @@ wait-tool ze_show_version
 probe server/discover
 @ze_reference {}
 wait-peers
-probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp peer"}}
+probe tools/call {"name":"ze_execute","arguments":{"command":"show bgp"}}
 probe tools/call {"name":"ze_show_version","arguments":{}}
 EOF_MCP
 
 # Single peer so the daemon has a valid config and a live BGP peer to query
-# after discovering "show bgp peer list" in dispatch-keys. The peer need not
+# after discovering "show bgp" in dispatch-keys. The peer need not
 # connect.
 stdin=ze-bgp:terminator=EOF_CONF
 bgp {
@@ -74,7 +74,7 @@ expect=stdout:contains="services": [
 # Derived dispatch keys (values, not an incidental wire-method namespace prefix),
 # non-empty plugin-registered address families, and runtime surface metadata
 # appear in the reference payload.
-expect=stdout:contains=": "show bgp peer"
+expect=stdout:contains=": "show bgp"
 expect=stdout:contains=": "show version"
 expect=stdout:pattern="families": \[\s*"[^"\n]+/[^"\n]+"
 expect=stdout:contains="name": "mcp"

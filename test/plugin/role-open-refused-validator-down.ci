@@ -76,7 +76,7 @@ cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
 
 # State 1: generation 1 of fake-open-policy is running and peer1 is Active.
 cmd=foreground:seq=2:exec=le test fixture daemon/await-answer open-policy-1 "show test open-policy status":exit=0
-cmd=foreground:seq=3:exec=le test fixture daemon/await-answer active "show bgp peer | limit peer 127.0.0.2 | extensive | json":exit=0
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer active "show bgp | limit peer 127.0.0.2 | extensive | json":exit=0
 
 # Trigger generation 1 exit (failure-policy: ignore -> plugin stays down).
 cmd=foreground:seq=4:exec=ze cli -c "request test open-policy exit":exit=0
@@ -106,7 +106,7 @@ expect=stdout:contains=open-policy-2
 reject=stdout:contains=open-policy-1
 
 cmd=foreground:seq=10:exec=le test fixture daemon/await-absent doctor-plugin-stopped "show warnings | json":exit=0
-cmd=foreground:seq=11:exec=le test fixture daemon/await-answer active "show bgp peer | limit peer 127.0.0.2 | extensive | json":exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer active "show bgp | limit peer 127.0.0.2 | extensive | json":exit=0
 
 # With generation 2 running, the same matching Customer (3) OPEN establishes.
 cmd=foreground:seq=12:exec=le test fixture plugin/bgp-role-open-probe establish 127.0.0.1:$PORT2 127.0.0.2 65001 0 3:exit=0

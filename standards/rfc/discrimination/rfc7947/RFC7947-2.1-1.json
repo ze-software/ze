@@ -3,11 +3,11 @@
     "rid": "RFC7947-2.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go::TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn",
-    "unit-sha": "ac3df4ca780ee555",
+    "unit-sha": "defd70119be2d50e",
     "claim-sha": "32308c062bf4395a",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",
-    "producer-sha": "67f99dab84cf8a0f",
+    "producer-sha": "fc2e1a784302d0c3",
     "break": "body of enqueueFilteredIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

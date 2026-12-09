@@ -323,7 +323,7 @@ cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show warnings
 expect=stdout:contains=OK:
 
 # Wait until edge1 has received the failover + withdrawal (updates-sent == 5: EOR + 2 announces + b failover + 1 withdraw).
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"updates-sent": 5':exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp | limit peer edge1 | extensive | json" '"updates-sent": 5':exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=9:exec=ze cli -c "show bgp rib":exit=0

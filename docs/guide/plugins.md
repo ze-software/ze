@@ -542,9 +542,9 @@ an OPEN or a NOTIFICATION included. `bgp:update` does not imply it.
 An operator at the CLI, over SSH or through the REST API is not a plugin
 participant and is not gated by this: their authority is the one AAA checks.
 
-For `cli:show bgp peer` reads from external endpoints (including ExaBGP scripts
+For `cli:show bgp` reads from external endpoints (including ExaBGP scripts
 running under `ze exabgp plugin` that issue `show neighbor`, `peer show`, or
-`status`), the peer-detail handler enforces the same canonical per-peer bus
+`status`), the overview handler enforces the same canonical per-peer bus
 grant so a restricted endpoint sees only the peers its compiled bus policy
 admits. See [ExaBGP Compatibility Wrapper — `show neighbor` and `peer show`](../architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge)
 for the wrapper's reply profiles, configuration allowlist, and standalone
@@ -557,7 +557,7 @@ peer. A send command with no identified sender increments once with participant
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts -->
 
 ### Reading the delivery graph
 
@@ -1627,7 +1627,8 @@ Pipes: []sdk.PipeDecl{{
 }},
 ```
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl, Registration -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand -->
 
 The pipe layer selects and re-sequences. It renames no key, adds no numbers and
 counts no matching rows. So your handler MUST emit the aggregate fields beside

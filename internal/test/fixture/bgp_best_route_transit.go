@@ -20,7 +20,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const bgpBestRouteReloadApplied = "applied"
+const bgpBestRouteReloadApplied = reloadOutcomeApplied
 
 func init() {
 	Register("plugin/bgp-best-route-transit-default", bgpBestRouteDriver(bgpBestRouteTransit), StopsDaemon)

@@ -958,7 +958,7 @@ func (r *RIBManager) settleCommittedStage(ctx context.Context, target replayDest
 			}
 			logger().Warn("replay restore retirement withdrawal failed",
 				"peer", target.peer, "session", target.session, "receipt", withdrawWrite.message,
-				"error", err, "code", codeDoctorBGPForwardRefused, "fix", "ze show bgp rib status")
+				"error", err, "code", codeDoctorBGPForwardRefused, "fix", fixShowRIBStatus)
 		}
 	}
 

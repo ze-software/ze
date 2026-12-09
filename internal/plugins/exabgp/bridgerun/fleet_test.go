@@ -583,8 +583,8 @@ func TestFleetAnswersStatusFromZesPeerList(t *testing.T) {
 	defer cancel()
 
 	rec := &recorder{answers: map[string]json.RawMessage{
-		bridge.StatusPeerCommand: json.RawMessage(`{"peers":{"192.0.2.9":{"local-ip":"192.0.2.1",` +
-			`"local-as":65001,"remote-as":65002,"router-id":"10.0.0.1","state":"openconfirm","peer-state":"connecting","state-reason":"none"}}}`),
+		bridge.StatusPeerCommand: json.RawMessage(`{"peers":[{"address":"192.0.2.9","local-ip":"192.0.2.1",` +
+			`"local-as":65001,"remote-as":65002,"router-id":"10.0.0.1","state":"openconfirm","peer-state":"connecting","state-reason":"none"}]}`),
 	}}
 	fleet := New(slogutil.DiscardLogger(), testFamilies, []Script{
 		{Name: "status", Argv: []string{script}, Encoder: bridge.EncoderText},
@@ -626,7 +626,7 @@ func TestFleetStatusRefusesMissingFSMState(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	rec := &recorder{answers: map[string]json.RawMessage{
-		bridge.StatusPeerCommand: json.RawMessage(`{"peers":{"192.0.2.9":{"peer-state":"passive"}}}`),
+		bridge.StatusPeerCommand: json.RawMessage(`{"peers":[{"address":"192.0.2.9","peer-state":"passive"}]}`),
 	}}
 	fleet := New(slogutil.DiscardLogger(), testFamilies, []Script{
 		{Name: "status", Argv: []string{script}, Encoder: bridge.EncoderText},

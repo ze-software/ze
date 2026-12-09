@@ -145,7 +145,7 @@ func TestGraphTerminalViaPipeline(t *testing.T) {
 	assert.Equal(t, uint32(65001), answer.Nodes[0].ASN)
 }
 
-// TestGraphTerminalViaBestPipeline: `show bgp rib best | graph` answers the same
+// TestGraphTerminalViaBestPipeline: `show bgp rib | best | graph` answers the same
 // structured document from the best-path pipeline.
 func TestGraphTerminalViaBestPipeline(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -212,7 +212,7 @@ func TestOperatorSeesGraphBox(t *testing.T) {
 	assert.Contains(t, structured, `"asn": 65001`)
 }
 
-// TestGraphTerminalViaProtocolPipeline: `show bgp rib protocol bmp | graph` (and
+// TestGraphTerminalViaProtocolPipeline: `show bgp rib | limit protocol bmp | graph` (and
 // `show bmp rib`, which relays it) answers the same structured document, a
 // JSON object an SDK marshal accepts, not box text passed off as JSON.
 //

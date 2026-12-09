@@ -33,8 +33,8 @@ const (
 	fixUnstorableFamily        = "ze show plugin list"
 	fixShowErrors              = "ze show errors"
 	fixShowBGPRIB              = "ze show bgp rib"
-	fixShowBGPPeers            = "ze show bgp peer"
-	fixShowBGPPeerPrefix       = "ze show bgp peer | limit peer "
+	fixShowBGPPeers            = "ze show bgp"
+	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
 	fixShowBGPPeerDetailSuffix = " | extensive"
 
 	maxTrackedSplitFailurePeers = 4096

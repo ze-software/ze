@@ -323,7 +323,7 @@ func TestDoctorNLRIUnsplittable(t *testing.T) {
 	assert.Contains(t, findings[0].Message, "192.0.2.20")
 	assert.Contains(t, findings[0].Message, "3 received NLRI split failures")
 	assert.Contains(t, findings[0].Message, family.IPv4Unicast.String())
-	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.20 | extensive", findings[0].Fix)
+	assert.Equal(t, "ze show bgp | limit peer 192.0.2.20 | extensive", findings[0].Fix)
 	assert.Contains(t, findings[1].Message, "192.0.2.21")
 	assert.Contains(t, findings[1].Message, "1 received NLRI split failure")
 
@@ -688,7 +688,7 @@ func TestDoctorInjectNoSession(t *testing.T) {
 		assert.Equal(t, peer, raised[i].Subject)
 		assert.Contains(t, raised[i].Message, peer)
 		assert.Contains(t, raised[i].Message, "extended-next-hop")
-		assert.Equal(t, "ze show bgp peer | limit peer "+peer+" | extensive", raised[i].Fix)
+		assert.Equal(t, "ze show bgp | limit peer "+peer+" | extensive", raised[i].Fix)
 		assertSingleCommandFix(t, raised[i].Fix)
 	}
 }
@@ -946,7 +946,7 @@ func TestDoctorForwardRefused(t *testing.T) {
 		assert.Equal(t, w.peer, raised[i].Subject)
 		assert.Contains(t, raised[i].Message, w.peer)
 		assert.Contains(t, raised[i].Message, w.reason)
-		assert.Equal(t, "ze show bgp peer | limit peer "+w.peer+" | extensive", raised[i].Fix)
+		assert.Equal(t, "ze show bgp | limit peer "+w.peer+" | extensive", raised[i].Fix)
 		assertSingleCommandFix(t, raised[i].Fix)
 	}
 }

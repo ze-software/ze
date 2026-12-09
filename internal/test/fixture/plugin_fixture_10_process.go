@@ -233,7 +233,7 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 		envSSHPort:     strconv.Itoa(sshPort),
 		envSSHPassword: credential[2],
 	}
-	peers := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp peer")
+	peers := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp")
 	if peers.code != 0 {
 		return fmt.Errorf("render credential cannot log in: %s%s\n%s", peers.stdout, peers.stderr, fixture10ReadLog(logFile, "daemon.log"))
 	}
@@ -241,7 +241,7 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 		return fmt.Errorf("daemon did not authenticate request as %s", credential[1])
 	}
 	fmt.Fprintln(os.Stderr, "OK: AC-10 -- the render's own credential logs in over SSH")
-	compact := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp peer | json compact")
+	compact := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp | json compact")
 	if compact.code != 0 {
 		return fmt.Errorf("netlab show command failed: %s%s", compact.stdout, compact.stderr)
 	}
@@ -251,14 +251,12 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 	}
 	peerRows, ok := document["peers"].([]any)
 	if !ok {
-		if peerMap, mapOK := document["peers"].(map[string]any); mapOK {
-			ok = len(peerMap) != 0
-		}
-	}
-	if !ok || (peerRows != nil && len(peerRows) == 0) {
 		return fmt.Errorf("parsed JSON lists no peer: %v", document)
 	}
-	fmt.Fprintln(os.Stderr, "OK: AC-10 -- show bgp peer | json compact parses as JSON with a peer")
+	if len(peerRows) == 0 {
+		return fmt.Errorf("parsed JSON lists no peer: %v", document)
+	}
+	fmt.Fprintln(os.Stderr, "OK: AC-10 -- show bgp | json compact parses as JSON with a peer")
 	return nil
 }
 

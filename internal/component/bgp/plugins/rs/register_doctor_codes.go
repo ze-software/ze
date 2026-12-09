@@ -41,7 +41,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Route server FlowSpec rule arrived out of order or after source down",
 		Description: "A FlowSpec validation rule was relayed before its corresponding UPDATE arrived, or was dropped because " +
 			"the source peer went down first. Remedy: inspect recent errors with `ze show errors` and verify route-server " +
-			"status with `ze show bgp rs status`.",
+			"status with `ze show bgp rs | status`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRSFlowSpecOutOfOrder},
 	},
 	{
@@ -49,7 +49,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Route server discarded a forwarded BGP UPDATE",
 		Description: "The route server discarded an announcement or withdrawal forward because no destination matched or the " +
 			"source peer went down. Discarded withdrawals are raised as error events because clients may retain stale routes. " +
-			"Remedy: inspect route-server status with `ze show bgp rs status` and check recent errors with `ze show errors`.",
+			"Remedy: inspect route-server status with `ze show bgp rs | status` and check recent errors with `ze show errors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRSForwardDiscarded},
 	},
 	{
@@ -57,8 +57,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Route server source peer is paused under backpressure",
 		Description: "A route-server source peer has remained paused or in worker backpressure for at least one second, " +
 			"delaying forwarding of its updates to other clients. Remedy: inspect route-server queues and slow destination " +
-			"peers with `ze show bgp rs status`.",
-		Examples: []string{exampleDoctorJSON, "ze show bgp rs status", exampleShowDiagPrefix + codeDoctorBGPRSSourcePaused},
+			"peers with `ze show bgp rs | status`.",
+		Examples: []string{exampleDoctorJSON, "ze show bgp rs | status", exampleShowDiagPrefix + codeDoctorBGPRSSourcePaused},
 	},
 	{
 		Code:  codeDoctorBGPWithdrawalUntracked,

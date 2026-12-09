@@ -41,29 +41,34 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 	var dispatchErr error
 	var listRow, summaryRow refusedPeerRow
 	found := Poll(ctx, 60, 200*time.Millisecond, func() bool {
-		var list struct {
-			Peers map[string]refusedPeerRow `json:"peers"`
-		}
-		status, err := Dispatch(ctx, plugin, "show bgp peer", &list)
+		var peers []refusedPeerRow
+		status, err := Dispatch(ctx, plugin, "show bgp | peers", &peers)
 		observedAt := time.Now().UTC()
 		if err != nil {
-			dispatchErr = fmt.Errorf("show bgp peer: %w", err)
+			dispatchErr = fmt.Errorf("show bgp | peers: %w", err)
 			return true
 		}
 		if status != statusDone {
-			dispatchErr = fmt.Errorf("show bgp peer returned status %q", status)
+			dispatchErr = fmt.Errorf("show bgp | peers returned status %q", status)
 			return true
 		}
-		row, present := list.Peers[refusedPeerAddress]
+		present := false
+		for _, row := range peers {
+			if row.Address != refusedPeerAddress {
+				continue
+			}
+			if err := checkConnectRefusedPeer(row, observedAt); err != nil {
+				lastMismatch = fmt.Errorf("show bgp | peers: %w", err)
+				return false
+			}
+			listRow = row
+			present = true
+			break
+		}
 		if !present {
-			lastMismatch = fmt.Errorf("show bgp peer omitted %s", refusedPeerAddress)
+			lastMismatch = fmt.Errorf("show bgp | peers omitted %s", refusedPeerAddress)
 			return false
 		}
-		if err := checkConnectRefusedPeer(row, observedAt); err != nil {
-			lastMismatch = fmt.Errorf("show bgp peer: %w", err)
-			return false
-		}
-		listRow = row
 
 		var summary struct {
 			Peers []refusedPeerRow `json:"peers"`

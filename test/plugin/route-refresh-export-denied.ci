@@ -20,7 +20,7 @@
 #   `policy { prefix-list; match }`, `update { nlri }`), in-place hot-swap of
 #   `ExportPolicy` and `StaticRoutes` with no session bounce, live TCP plain
 #   RFC 2918 ROUTE-REFRESH (capability 70 absent), `bgp-rib` SENT/pending
-#   inventory (`show bgp rib | sent`, `show bgp rib status`), and full peer
+#   inventory (`show bgp rib | sent`, `show bgp rib | status`), and full peer
 #   reconnection on a second TCP session.
 #
 # VALIDATES: spec-bgp-refresh-reapplies-export-policy AC-7, User Story 3, and
@@ -172,17 +172,17 @@ EOF_MARKER
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # Stage 0: initial permit + plain RFC 2918 capability check + sent inventory.
 await-file stage-initial
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":true
-has show bgp peer | limit peer 127.0.0.1 | extensive => "enhanced-route-refresh":false
-has show bgp peer | limit peer 127.0.0.1 | extensive => "connections-established":1,
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":true
+has show bgp | limit peer 127.0.0.1 | extensive => "enhanced-route-refresh":false
+has show bgp | limit peer 127.0.0.1 | extensive => "connections-established":1,
 has show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
 # Stage 1: explicit ordinary refresh while permitted.
 route 127.0.0.1 update text med 1 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-permit-refresh
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":1,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":1,
+has show bgp rib | status => "selected-output":[]
 has show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
@@ -191,8 +191,8 @@ has show bgp rib | sent => 192.168.2.0/24
 reload config-deny.conf
 route 127.0.0.1 update text med 2 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-deny-1
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":2,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":2,
+has show bgp rib | status => "selected-output":[]
 lacks show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
@@ -200,8 +200,8 @@ has show bgp rib | sent => 192.168.2.0/24
 # pending-W entry finishes re-evaluation under deny BEFORE reloading permit.
 route 127.0.0.1 update text med 3 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-deny-2
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":3,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":3,
+has show bgp rib | status => "selected-output":[]
 lacks show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
@@ -210,8 +210,8 @@ has show bgp rib | sent => 192.168.2.0/24
 reload config-permit.conf
 route 127.0.0.1 update text med 4 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-restored
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":4,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":4,
+has show bgp rib | status => "selected-output":[]
 has show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
@@ -219,8 +219,8 @@ has show bgp rib | sent => 192.168.2.0/24
 reload config-deny.conf
 route 127.0.0.1 update text med 5 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-deny-again
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":5,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":5,
+has show bgp rib | status => "selected-output":[]
 lacks show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 
@@ -230,17 +230,17 @@ reload config-deny-remove-source.conf
 reload config-permit-no-source.conf
 route 127.0.0.1 update text med 6 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-after-source-removed
-has show bgp peer | limit peer 127.0.0.1 | extensive => "route-refresh":6,
-has show bgp rib status => "selected-output":[]
+has show bgp | limit peer 127.0.0.1 | extensive => "route-refresh":6,
+has show bgp rib | status => "selected-output":[]
 lacks show bgp rib | sent => 192.168.1.0/24
 has show bgp rib | sent => 192.168.2.0/24
 has show bgp rib | sent => 2001:db8::ff00/128
-has show bgp peer | limit peer 127.0.0.1 | extensive => "connections-established":1,
+has show bgp | limit peer 127.0.0.1 | extensive => "connections-established":1,
 
 # Stage 5c & 5d: fence 7 closes conn=1; Ze reconnects conn=2 without former route.
 route 127.0.0.1 update text med 7 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
 await-file stage-reconnected
-has show bgp peer | limit peer 127.0.0.1 | extensive => "connections-established":2,
+has show bgp | limit peer 127.0.0.1 | extensive => "connections-established":2,
 has show bgp rib | sent => 192.168.2.0/24
 lacks show bgp rib | sent => 192.168.1.0/24
 say ROUTE-REFRESH-EXPORT-DENIED: permit, deny, repeated deny, restore, and source-removed reconnect verified

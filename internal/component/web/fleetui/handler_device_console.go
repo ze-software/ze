@@ -57,7 +57,7 @@ const consoleConfigure = "configure"
 // consoleSuggestions are the commands the Console tab suggests under the
 // terminal. The sample source answers each, and its tests check that it does.
 var consoleSuggestions = []string{
-	consoleHelp, "show version", "show health", "show bgp peer", "show interface brief", "show system cpu",
+	consoleHelp, "show version", "show health", "show bgp", "show interface brief", "show system cpu",
 }
 
 // ConsoleSuggestions answers the commands the Console tab suggests, for the

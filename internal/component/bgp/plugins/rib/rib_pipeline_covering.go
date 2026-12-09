@@ -194,7 +194,7 @@ func walkConflictRefusal(addr netip.Addr, pfx netip.Prefix) string {
 // the received scope answers it.
 func refuseCoveringScope(addr netip.Addr) pipelineRefusal {
 	var fix textbuf.Buffer
-	fix.Str("show bgp rib | received | covering ").Str(addr.String())
+	fix.Str("show bgp rib | received | limit covering ").Str(addr.String())
 	return refusePipeline("covering reads received routes only, not sent routes", fix.String())
 }
 
@@ -204,20 +204,16 @@ func refuseCoveringScope(addr netip.Addr) pipelineRefusal {
 // or answer the received half alone; refusing names the scope that answers it.
 func refuseExactScope(pfx netip.Prefix) pipelineRefusal {
 	var fix textbuf.Buffer
-	fix.Str("show bgp rib | received | exact ").Str(pfx.String())
+	fix.Str("show bgp rib | received | limit exact ").Str(pfx.String())
 	return refusePipeline("exact reads received routes only, not sent routes", fix.String())
 }
 
-// coveringOnBestRefusal is the refusal `show bgp rib best` answers for the
-// covering keyword. The best-path answer runs one election per prefix, over
-// prefixes newBestSource collects with a whole-table walk of every peer, so a
-// covering best-path answer would read every route this keyword exists not to
-// read. The received scope answers the question from the trie.
-const coveringOnBestRefusal = "covering is not available on show bgp rib best: " +
-	"it reads received routes, so use show bgp rib | received | covering <address>"
+// coveringOnBestRefusal is the refusal `show bgp rib | best` answers for
+// `| limit covering`.
+const coveringOnBestRefusal = "covering is not available with | best: " +
+	"it reads received routes, so use show bgp rib | limit covering <address>"
 
-// exactOnBestRefusal is the refusal `show bgp rib best` answers for the exact
-// keyword, for the reason coveringOnBestRefusal states: newBestSource collects
-// its prefixes with a whole-table walk of every peer and takes no walk.
-const exactOnBestRefusal = "exact is not available on show bgp rib best: " +
-	"it reads received routes, so use show bgp rib | received | exact <prefix>"
+// exactOnBestRefusal is the refusal `show bgp rib | best` answers for
+// `| limit exact`.
+const exactOnBestRefusal = "exact is not available with | best: " +
+	"it reads received routes, so use show bgp rib | limit exact <prefix>"

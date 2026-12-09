@@ -82,11 +82,11 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 		case cmd == "show route lookup 198.51.100.9":
 			out := `{"error":"no route to host"}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer | limit peer 10.0.0.1 | extensive":
-			out := `{"peers":{"10.0.0.1":{"remote-as":65001,"peer-type":"external","router-id":"10.0.0.1","state":"established","uptime":"1h0m0s"}}}`
+		case cmd == "show bgp | limit peer 10.0.0.1 | extensive":
+			out := `{"peers":[{"address":"10.0.0.1","remote-as":65001,"peer-type":"external","router-id":"10.0.0.1","state":"established","uptime":"1h0m0s"}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer | limit peer 192.0.2.99 | extensive":
-			out := `{"peers":{}}`
+		case cmd == "show bgp | limit peer 192.0.2.99 | extensive":
+			out := `{"peers":[]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		default:
 			return base(ctx, caller, cmd)
@@ -1172,8 +1172,8 @@ func TestRFC8522NonCanonicalPathAnswersJSend(t *testing.T) {
 // TestRFC8522CommandsAreDeclared proves every daemon command prefix
 // handler_rfc8522.go dispatches is declared in Ze's YANG command tree.
 //
-// VALIDATES: show ping, show traceroute, show route, show route lookup, show bgp,
-// and show bgp peer all exist in the compiled YANG command registry.
+// VALIDATES: show ping, show traceroute, show route, show route lookup, and
+// show bgp all exist in the compiled YANG command registry.
 // PREVENTS: a renamed daemon command silently breaking RFC 8522 endpoints.
 func TestRFC8522CommandsAreDeclared(t *testing.T) {
 	loader, err := configyang.DefaultLoader()
@@ -1192,7 +1192,6 @@ func TestRFC8522CommandsAreDeclared(t *testing.T) {
 		cmdShowRoute,
 		cmdShowRouteLookup,
 		cmdBGPOverview,
-		cmdShowBGPPeer,
 	}
 	for _, cmd := range want {
 		if !declared[cmd] {

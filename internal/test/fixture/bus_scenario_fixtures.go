@@ -397,9 +397,9 @@ func busAcmeAgentDriver(ctx context.Context, args []string) error {
 
 // busDetectorDriver implements the concurrent external detector endpoint used
 // by S13 (bus-no-arbitration.ci). It declares Receives: [bgp:update
-// (direction=received)] and Sends: [cli:show bgp peer], logs every received
+// (direction=received)] and Sends: [cli:show bgp], logs every received
 // event to logFile, and once an event contains needle dispatches
-// `show bgp peer` and writes doneFile.
+// `show bgp` and writes doneFile.
 // Usage: plugin/bus-detector <log-file> <needle> <done-file>.
 func busDetectorDriver(ctx context.Context, args []string) error {
 	if len(args) != 3 {
@@ -409,7 +409,7 @@ func busDetectorDriver(ctx context.Context, args []string) error {
 
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
-			{Message: busMsgShowBGPPeer},
+			{Message: busMsgShowBGP},
 		},
 		Receives: []sdk.MessageReceiveDecl{
 			busBGPReceivedUpdateDecl(),
@@ -437,14 +437,14 @@ func busDetectorDriver(ctx context.Context, args []string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 			return err
 		}
 		if err := busWriteAtomicFile(doneFile, "done\n"); err != nil {
 			return err
 		}
 		var tb textbuf.Buffer
-		return tb.Str("OK: detector recorded ").Str(needle).Str(" and dispatched show bgp peer\n").StdErr()
+		return tb.Str("OK: detector recorded ").Str(needle).Str(" and dispatched show bgp\n").StdErr()
 	})
 }
 

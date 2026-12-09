@@ -8,16 +8,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestBgpHealthRowNamesKnownASOnly proves that a `show bgp health` row carries
-// the peer's AS as a number when it is known, and no `as` at all for a dynamic
-// peer whose OPEN has not arrived. Method: encode the rows as JSON, the bytes an
-// operator reads, so a RemoteAS written into the row as a struct (which encodes
-// as `{}`) cannot pass.
+// TestBgpHealthRowNamesKnownASOnly proves that a `show bgp | status` row carries
+// the peer's AS under `remote-as` as a number when it is known, and no `remote-as`
+// at all for a dynamic peer whose OPEN has not arrived (and refuses retired
+// `show bgp health`). Method: encode the rows as JSON, the bytes an operator
+// reads, so a RemoteAS written into the row as a struct (which encodes as `{}`)
+// cannot pass.
 func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -26,7 +27,7 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 		},
 	}
 
-	resp, err := handleShowBGPHealth(newTestContext(reactor), commandtest.Args())
+	resp, err := handleBgpOverview(newTestContext(reactor), peerViewArgs(pipeOpStatus))
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -34,10 +35,18 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, rows, 2)
 
-	known, err := json.Marshal(rows[0]["as"])
+	known, err := json.Marshal(rows[0][fieldRemoteAS])
 	require.NoError(t, err)
-	assert.Equal(t, "65001", string(known), "a known AS is written as its number")
+	assert.Equal(t, "65001", string(known), "a known AS is written as its number under remote-as")
 
-	_, named := rows[1]["as"]
-	assert.False(t, named, "a peer whose AS is not yet known carries no as, never AS 0 or {}")
+	_, named := rows[1][fieldRemoteAS]
+	assert.False(t, named, "a peer whose AS is not yet known carries no remote-as, never AS 0 or {}")
+	assert.NotContains(t, rows[0], "as", "retired key 'as' must not reappear")
+
+	ctx := newDispatchContext(reactor)
+	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp health")
+	require.Error(t, retiredErr)
+	assert.ErrorIs(t, retiredErr, pluginserver.ErrUnknownCommand)
+	require.NotNil(t, retiredResp)
+	assert.Contains(t, retiredResp.Error, "show bgp | status")
 }

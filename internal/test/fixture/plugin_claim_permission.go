@@ -16,7 +16,7 @@ func init() {
 		"claim-permission",
 		[]string{eventState},
 		[]sdk.MessageSendDecl{
-			{Message: "cli:show bgp peer"},
+			{Message: "cli:show bgp"},
 			{Message: observerSendQuiesce},
 			{Message: observerSendShutdown},
 		},

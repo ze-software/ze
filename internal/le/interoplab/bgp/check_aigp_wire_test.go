@@ -92,7 +92,7 @@ func TestAIGPWireHistory(t *testing.T) {
 // TestAIGPWireReadiness refuses absence of the actual initial EOR, even when
 // the peer already reports Established.
 func TestAIGPWireReadiness(t *testing.T) {
-	const ready = `{"peers":{"172.31.22.10":{"state":"established","peer-state":"established","eor-sent":1,"connections-established":1,"connections-dropped":0}}}`
+	const ready = `{"peers":[{"address":"172.31.22.10","state":"established","peer-state":"established","eor-sent":1,"connections-established":1,"connections-dropped":0}]}`
 	if !aigpPeerSynchronized(ready, "172.31.22.10") {
 		t.Fatal("valid initial-sync receipt rejected")
 	}

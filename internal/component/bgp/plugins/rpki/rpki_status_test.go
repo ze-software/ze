@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestStatusNamesTheCacheWhoseDataIsInUse drives two caches from the parsed config through
@@ -40,7 +41,7 @@ func TestStatusNamesTheCacheWhoseDataIsInUse(t *testing.T) {
 			return rp.cache.Validate(prefix, asn) == ValidationValid
 		}, 6*time.Second, 10*time.Millisecond, "validation never used the load announcing %s", prefix)
 
-		status := commandJSON(t, rp, "show bgp rpki status")
+		status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 		assert.InDelta(t, 1, status["sessions-synced"], 0, "%s: one set is live, so one cache is synced", why)
 		servers, ok := status["cache-servers"].([]any)
 		require.True(t, ok, "status carries the cache-servers list")

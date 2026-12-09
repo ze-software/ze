@@ -89,7 +89,7 @@ tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file b-first
 reload config2.conf
 await-file b-readvertised
-has show bgp peer | limit peer 127.0.0.1 | extensive => "eor-sent":1,
+has show bgp | limit peer 127.0.0.1 | extensive => "eor-sent":1,
 route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.1.0/24
 await-file b-second
 route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.2.0/24

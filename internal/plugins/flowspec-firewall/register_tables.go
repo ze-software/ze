@@ -16,6 +16,6 @@ func init() {
 		Plugin: "flowspec-firewall plugin",
 		Decides: "the BGP FlowSpec routes Ze selected: each rule leaves the kernel when the peer " +
 			"that sent its route withdraws it",
-		Command: "show bgp rib best | family ipv4/flow",
+		Command: "show bgp rib | best | limit family ipv4/flow",
 	}, tableName)
 }

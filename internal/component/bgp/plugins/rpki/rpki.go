@@ -49,6 +49,7 @@ const (
 	configRootPKI   = "pki"
 	commandShowRPKI = "show bgp rpki"
 	pipeOpSummary   = "summary"
+	pipeArgNone     = "none"
 	shapeTab        = "tab"
 	columnAddress   = "address"
 	columnState     = "state"
@@ -227,43 +228,17 @@ type rPKIPlugin struct {
 // refuses the ones it cannot before the command is dispatched
 // (pkg/plugin/rpc/types.go, CommandDecl).
 //
-// A column order names the keys of one ROW, in the order a person reads them,
-// and every name below is a key the producing function writes. A name no
-// producer writes orders nothing and publishes a field that does not exist to
-// `| select` completion, and NOTHING fails when it is wrong:
-// TestDeclaredColumnsExistInPayload drives each producer and holds the two
-// together.
-//
-// `request bgp rpki validate` declares no shape. It answers one verdict for one
-// prefix, and it is outside the population this spec measured, so it keeps the
-// derived-at-apply-time behavior every undeclared command has.
+// `show bgp rpki` is the single lazy structured tree for RPKI origin
+// validation, ASPA, and RTR cache servers. Bare invocation omits the VRP and
+// ASPA tables (`| roas`, `| aspas`, `| recursive` materialize them lazily).
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:      commandShowRPKI,
-			ShortHelp: "Show RPKI validation counters with one row for each cache server",
-			// appendSummaryFields writes the aggregate keys and
-			// appendCacheServers the rows, as siblings at one level. The order
-			// names the row keys: the aggregate half carries none of them, so
-			// it keeps the alphabetical rendering it has today.
-			Shape:         shapeTab,
-			Columns:       []string{columnAddress, "port", columnState, "synced", "version"},
-			AddressFields: []string{columnAddress},
-		},
-		{
-			Name:      "show bgp rpki status",
-			ShortHelp: "Show RPKI validation status and cache server overview",
-			// statusCommand writes two candidate row sets, "cache-servers" and
-			// the per-peer actions, so rowsInKeyed
-			// (internal/component/command/answer_shape.go) can choose neither
-			// and the answer is one document.
-			Shape: "doc",
-		},
-		{
-			Name:      "show bgp rpki cache",
-			ShortHelp: "Show RTR cache server sessions with protocol details",
-			// cacheCommand writes the rows, adding the protocol detail of a
-			// session to what the overview carries.
+			ShortHelp: "Show RPKI validation counters, actions, and RTR cache servers",
+			Description: "Shows RPKI validation counters, effective origin and ASPA actions, " +
+				"RTR cache server sessions, and lazy ROA/ASPA counts. Narrow or materialize " +
+				"branches with | status, | summary, | cache, | roas, | aspas, and | limit.",
 			Shape: shapeTab,
 			Columns: []string{
 				columnAddress, "port", "preference", columnState, "synced", "version",
@@ -271,62 +246,88 @@ func commandDecls() []sdk.CommandDecl {
 				"expire-interval",
 			},
 			AddressFields: []string{columnAddress},
-		},
-		{
-			Name:      "show bgp rpki roa",
-			ShortHelp: "Show ROA table entries or lookup covering VRPs for a prefix",
-			// roaCommand and roaLookupCommand both write their rows under
-			// "entries" in these three keys, so one declaration describes the
-			// command whichever branch its argument takes.
-			Shape:         shapeTab,
-			Columns:       []string{"prefix", "max-length", "asn"},
-			AddressFields: []string{"prefix"},
-		},
-		{
-			Name:      "show bgp rpki summary",
-			ShortHelp: "Show RPKI validation summary with session and ASPA counts",
-			// summaryCommand writes the aggregate keys alone. No row set, and
-			// no field holding an address, so the row operators and the address
-			// operators are each refused by name.
-			Shape: "doc",
+			Examples: []sdk.CommandExampleDecl{
+				{Command: "show bgp rpki", Summary: "Show RPKI validation overview and RTR cache servers"},
+				{Command: "show bgp rpki | status", Summary: "Show RPKI health and cache session rollups"},
+				{Command: "show bgp rpki | summary", Summary: "Show concise RPKI validation counters"},
+				{Command: "show bgp rpki | cache", Summary: "Show RTR cache server sessions with protocol timers"},
+				{Command: "show bgp rpki | roas | limit prefix 192.0.2.0/24", Summary: "Show covering ROAs for a prefix"},
+				{Command: "show bgp rpki | aspas | limit asn 65001", Summary: "Show ASPA providers for a customer ASN"},
+			},
 		},
 		{
 			Name:      "request bgp rpki validate",
 			ShortHelp: "Validate a prefix against the ROA cache",
 			Args:      []string{"<prefix>", "<origin-asn>"},
 		},
-		{
-			Name:      "show bgp rpki aspa",
-			ShortHelp: "Show ASPA cache or lookup providers for a customer AS",
-			// aspaCommand writes its rows under "entries" in both branches. A
-			// row holds an AS number and the AS numbers that AS authorizes, and
-			// neither is an address.
-			Shape:   shapeTab,
-			Columns: []string{"customer-asn", "providers"},
-		},
 	}
 }
 
-// pipeDecls declares the pipe operations this plugin owns on its own commands
-// (pkg/plugin/rpc/types.go, PipeDecl).
+// pipeDecls declares the pipe operations and aliases this plugin owns on
+// `show bgp rpki` (pkg/plugin/rpc/types.go, PipeDecl).
 //
 // It has two readers and MUST stay one function, the same rule commandDecls
 // carries. init() puts it on the registry.Registration, which anything linking
 // the composition root reads without starting an engine, and the runner sends
 // it in the Stage 1 registration message, which a running daemon reads.
-//
-// `summary` overrides the standard catalog `summary` operator on `show bgp rpki`
-// so the handler returns only the 7 scalar summary fields and skips serializing
-// `cache-servers`. `show bgp rpki summary` keeps answering, and the engine
-// derives from the command list the empty declaration that stops this override
-// reaching a command below the one it sits on.
 func pipeDecls() []sdk.PipeDecl {
-	return []sdk.PipeDecl{{
-		Command:     commandShowRPKI,
-		Name:        pipeOpSummary,
-		Description: "The validation counters, without the cache server rows",
-		Argument:    "none",
-	}}
+	return []sdk.PipeDecl{
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpStatus,
+			Description: "Show RPKI health, cache session status, and effective actions",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpSummary,
+			Description: "The validation counters, without the cache server rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpLimit,
+			Description: "Narrow ROA or ASPA entries by prefix or ASN",
+			Argument:    "text",
+			Keys:        []string{limitKeyPrefix, limitKeyASN},
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpGet,
+			Description: "Extract a nested branch or lazy ROA/ASPA table",
+			Argument:    "text",
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpDepth,
+			Description: "Expand nested structures up to depth N",
+			Argument:    "count",
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpRecursive,
+			Description: "Expand all nested structures including lazy ROA and ASPA tables",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpCache,
+			Description: "Show RTR cache server sessions with protocol details",
+			Expansion:   "get " + branchCacheServers,
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpROAs,
+			Description: "Materialize ROA table entries (narrow with | limit prefix or | limit asn)",
+			Expansion:   "get " + branchROAs,
+		},
+		{
+			Command:     commandShowRPKI,
+			Name:        pipeOpASPAs,
+			Description: "Materialize ASPA records (narrow with | limit asn)",
+			Expansion:   "get " + branchASPAs,
+		},
+	}
 }
 
 // closeStopCh closes stopCh once. Safe for concurrent use.
@@ -1617,34 +1618,17 @@ func hasPipeOp(ops []sdk.PipeOperation, name string) bool {
 	return false
 }
 
-// handleCommand processes RPKI CLI commands without declared pipe operations.
-func (rp *rPKIPlugin) handleCommand(command string, args []string) (string, any, error) {
-	return rp.handleCommandWithPipes(command, args, nil)
-}
-
 // handleCommandWithPipes processes RPKI CLI commands, honoring declared pipe
-// overrides such as `show bgp rpki | summary`.
+// operations and overrides on `show bgp rpki`.
 func (rp *rPKIPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case commandShowRPKI:
-		if hasPipeOp(pipes, pipeOpSummary) {
-			return rp.summaryCommand()
-		}
-		return rp.overviewCommand()
-	case "show bgp rpki status":
-		return rp.statusCommand()
-	case "show bgp rpki cache":
-		return rp.cacheCommand()
-	case "show bgp rpki roa":
-		return rp.roaCommand(args)
-	case "show bgp rpki summary":
-		return rp.summaryCommand()
+		return rp.showRPKICommand(args, pipes)
 	case "request bgp rpki validate":
 		return rp.validateCommand(args)
-	case "show bgp rpki aspa":
-		return rp.aspaCommand(args)
+	default:
+		return statusError, "", refuseRetiredRPKICommand(command, args)
 	}
-	return statusError, "", fmt.Errorf("unknown command: %s", command)
 }
 
 // snapshots returns a point-in-time copy of every configured cache server's diagnostic fields.
@@ -1735,108 +1719,24 @@ func (rp *rPKIPlugin) cacheCommand() (string, any, error) {
 
 	b := textbuf.Get()
 	defer b.Release()
-	b.Str(`{"cache-servers":[`)
-	for i, snap := range snaps {
-		if i > 0 {
-			b.Byte(',')
-		}
-		b.Str(`{"address":"`).Str(snap.Address).Byte('"')
-		b.Str(`,"port":`).Uint16(snap.Port)
-		b.Str(`,"preference":`).Uint8(snap.Preference)
-		b.Str(`,"state":"`).Str(snap.State).Byte('"')
-		b.Str(`,"synced":`).Bool(snap.Synced)
-		b.Str(`,"version":`).Uint8(snap.Version)
-		b.Str(`,"session-id":`).Uint(uint64(snap.SessionID))
-		b.Str(`,"serial":`).Uint32(snap.Serial)
-		b.Str(`,"refresh-interval":`).Int(int64(snap.RefreshInterval.Seconds()))
-		b.Str(`,"retry-interval":`).Int(int64(snap.RetryInterval.Seconds()))
-		b.Str(`,"expire-interval":`).Int(int64(snap.ExpireInterval.Seconds()))
-		b.Byte('}')
-	}
-	b.Str(`]}`)
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
-const roaDiagLimit = 1000
-
-func (rp *rPKIPlugin) roaCommand(args []string) (string, any, error) {
-	// "show bgp rpki roa <prefix>" looks up covering VRPs for prefix.
-	if len(args) > 0 && args[0] != "" {
-		_, _, err := net.ParseCIDR(args[0])
-		if err != nil {
-			return statusError, "", fmt.Errorf("invalid prefix: %s", args[0])
-		}
-		return rp.roaLookupCommand(args[0])
-	}
-
-	v4, v6 := rp.cache.Count()
-	total := v4 + v6
-	entries := rp.cache.Entries(roaDiagLimit)
-
-	b := textbuf.Get()
-	defer b.Release()
-	b.Str(`{"total-vrps":`).Int(int64(total))
-	b.Str(`,"ipv4-vrps":`).Int(int64(v4))
-	b.Str(`,"ipv6-vrps":`).Int(int64(v6))
-
-	if total > roaDiagLimit {
-		b.Str(`,"truncated":true,"limit":`).Int(int64(roaDiagLimit))
-	}
-
-	b.Str(`,"entries":[`)
-	for i, e := range entries {
-		if i > 0 {
-			b.Byte(',')
-		}
-		b.Str(`{"prefix":"`).Str(e.Prefix).Byte('"')
-		b.Str(`,"max-length":`).Uint8(e.MaxLength)
-		// The ROA's AS number is a row an operator reads, so it carries the
-		// notation bgp/as-notation selected (asn.AppendJSON states the rule).
-		b.Str(`,"asn":`).Str(asn.JSONValue(e.ASN))
-		b.Byte('}')
-	}
-	b.Str(`]}`)
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
-func (rp *rPKIPlugin) roaLookupCommand(prefix string) (string, any, error) {
-	_, ipnet, _ := net.ParseCIDR(prefix) // already validated by caller
-	canonical := ipnet.String()
-	entries := rp.cache.Lookup(canonical)
-
-	b := textbuf.Get()
-	defer b.Release()
-	b.Str(`{"prefix":"`).Str(canonical).Byte('"')
-	// A zero "covering-vrps" from a cache that never synced says nothing about the ROA.
-	b.Str(`,"synced":`).Bool(syncedSessions(rp.snapshots()) > 0)
-	b.Str(`,"covering-vrps":`).Int(int64(len(entries)))
-	b.Str(`,"entries":[`)
-	for i, e := range entries {
-		if i > 0 {
-			b.Byte(',')
-		}
-		b.Str(`{"prefix":"`).Str(e.Prefix).Byte('"')
-		b.Str(`,"max-length":`).Uint8(e.MaxLength)
-		b.Str(`,"asn":`).Str(asn.JSONValue(e.ASN))
-		b.Byte('}')
-	}
-	// "covered" states whether the VRP set holds anything for this prefix, which is what
-	// Lookup just answered. Deriving it from Validate would read a state that also carries
-	// "ze could not parse this prefix" (validate.go), a different question.
-	b.Str(`],"covered":`).Bool(len(entries) > 0)
+	b.Byte('{')
+	appendFullCacheServers(b, snaps)
 	b.Byte('}')
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
+const (
+	roaDiagLimit  = 1000
+	aspaDiagLimit = 1000
+)
+
 // summaryFieldNames are the keys of the RPKI aggregate half, in the order
-// appendSummaryFields writes them for both `show bgp rpki summary` and the
-// `show bgp rpki | summary` override.
+// appendSummaryFields writes them for `show bgp rpki | summary`.
 //
 // Four of the seven are computed. vrp-count is the sum of the two family
 // counts, sessions-established counts the sessions in one state,
-// sessions-total spells what `show bgp rpki status` calls sessions, and
-// validation-enabled reads whether any cache server has delivered a set to
-// validate against.
+// sessions-total counts configured sessions, and validation-enabled reads
+// whether any cache server has delivered a set to validate against.
 var summaryFieldNames = []string{
 	"vrp-count",
 	"validation-enabled",
@@ -1851,7 +1751,7 @@ var summaryFieldNames = []string{
 // data the cache holds, how many sessions carry it, and whether ASPA is on.
 //
 // It writes no leading or trailing brace and no leading comma, so a caller
-// places it. Both `show bgp rpki summary` and the bare `show bgp rpki` write it,
+// places it. Both bare `show bgp rpki` and `show bgp rpki | summary` write it,
 // and `show bgp rpki | summary` routes directly to summaryCommand so cache
 // server rows are never serialized for the summary view.
 func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnapshot) {
@@ -1873,13 +1773,8 @@ func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnap
 	b.Str(`,"aspa-records":`).Int(int64(rp.aspaCache.count()))
 }
 
-// appendCacheServers writes one row for each configured cache server, carrying
-// what an operator reads at a glance: where the session points, what state it
-// is in, and whether it has delivered data. The protocol detail of a session,
-// the serial and the three intervals, is what `show bgp rpki cache` adds.
-//
-// It writes the key and its array and nothing around them, so a caller places
-// the comma that separates it from the fields before it.
+// appendCacheServers writes one row for each configured cache server with the
+// core status fields.
 func appendCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 	b.Str(`"cache-servers":[`)
 	for i, snap := range snaps {
@@ -1894,24 +1789,6 @@ func appendCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 		b.Byte('}')
 	}
 	b.Byte(']')
-}
-
-// overviewCommand answers the bare `show bgp rpki`: the aggregate counters and
-// one row for each cache server, as siblings at one level.
-//
-// When `| summary` is requested, handleCommandWithPipes routes directly to
-// summaryCommand so cache-servers serialization is skipped on the server.
-func (rp *rPKIPlugin) overviewCommand() (string, any, error) {
-	snaps := rp.snapshots()
-
-	b := textbuf.Get()
-	defer b.Release()
-	b.Byte('{')
-	rp.appendSummaryFields(b, snaps)
-	b.Byte(',')
-	appendCacheServers(b, snaps)
-	b.Byte('}')
-	return statusDone, json.RawMessage(b.String()), nil
 }
 
 func (rp *rPKIPlugin) summaryCommand() (string, any, error) {
@@ -1960,74 +1837,6 @@ func (rp *rPKIPlugin) validateCommand(args []string) (string, any, error) {
 		b.Str(`,"max-length":`).Uint8(e.MaxLength)
 		b.Str(`,"asn":`).Str(asn.JSONValue(e.ASN))
 		b.Byte('}')
-	}
-	b.Str(`]}`)
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
-const aspaDiagLimit = 1000
-
-func (rp *rPKIPlugin) aspaCommand(args []string) (string, any, error) {
-	// "show bgp rpki aspa <customer-asn>" looks up a specific customer.
-	if len(args) > 0 && args[0] != "" {
-		customer, err := asn.Parse(args[0])
-		if err != nil {
-			return statusError, "", fmt.Errorf("invalid ASN: %s", args[0])
-		}
-		providers := rp.aspaCache.lookupCustomer(customer)
-		b := textbuf.Get()
-		defer b.Release()
-
-		// The one result goes under "entries", in the row shape the no-argument
-		// branch writes below, so the command answers one shape whatever its
-		// argument and a single answer-shape declaration can describe it. "found"
-		// stays beside it: it separates "this customer has no ASPA record" from
-		// "the cache is empty", which the row count alone cannot say.
-		b.Str(`{"customer-asn":`).Str(asn.JSONValue(customer))
-		if providers == nil {
-			b.Str(`,"found":false,"entries":[]}`)
-			return statusDone, json.RawMessage(b.String()), nil
-		}
-
-		b.Str(`,"found":true,"entries":[{"customer-asn":`).Str(asn.JSONValue(customer))
-		b.Str(`,"providers":[`)
-		for i, p := range providers {
-			if i > 0 {
-				b.Byte(',')
-			}
-			b.Str(asn.JSONValue(p))
-		}
-		b.Str(`]}]}`)
-		return statusDone, json.RawMessage(b.String()), nil
-	}
-
-	// No args: dump ASPA cache summary
-	total := rp.aspaCache.count()
-	entries := rp.aspaCache.Entries(aspaDiagLimit)
-
-	b := textbuf.Get()
-	defer b.Release()
-	b.Str(`{"total-records":`).Int(int64(total))
-	b.Str(`,"enabled":`).Bool(rp.aspaEnabled.Load())
-
-	if total > aspaDiagLimit {
-		b.Str(`,"truncated":true,"limit":`).Int(int64(aspaDiagLimit))
-	}
-
-	b.Str(`,"entries":[`)
-	for i, e := range entries {
-		if i > 0 {
-			b.Byte(',')
-		}
-		b.Str(`{"customer-asn":`).Str(asn.JSONValue(e.CustomerAS))
-		b.Str(`,"providers":[`)
-		for j, p := range e.Providers {
-			if j > 0 {
-				b.Byte(',')
-			}
-			b.Str(asn.JSONValue(p))
-		}
-		b.Str(`]}`)
 	}
 	b.Str(`]}`)
 	return statusDone, json.RawMessage(b.String()), nil

@@ -88,7 +88,7 @@ func drainSource(src pipelineIterator) []RouteItem {
 // neither the value nor what to type instead.
 func TestPipelineCoveringKeyword(t *testing.T) {
 	t.Run("parses", func(t *testing.T) {
-		scope, _, walk, stages, errMsg := parsePipelineOperations(ribPipe("received", "covering", "10.1.2.3", "count"))
+		scope, _, walk, stages, errMsg := parsePipelineOperations(ribPipe("received", "limit", "covering", "10.1.2.3", "count"))
 		require.Empty(t, errMsg)
 		assert.Equal(t, scopeReceived, scope)
 		covering, isCovering := walk.(coveringRead)
@@ -105,7 +105,7 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 	t.Run("answers through the handler with a terminal", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "covering", "10.1.2.3", "count")...)
+		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "limit", "covering", "10.1.2.3", "count")...)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		var parsed map[string]any
@@ -120,30 +120,30 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 	}{
 		// A value with a mask is pointed at exact, never at the prefix text
 		// filter, which also lists longer prefixes sharing the same text.
-		{"ipv4 mask", []string{"received", "covering", "10.0.0.0/8"},
+		{"ipv4 mask", []string{"received", "limit", "covering", "10.0.0.0/8"},
 			[]string{`"10.0.0.0/8"`, "no mask", "such as 10.0.0.0", "use exact 10.0.0.0/8"}},
-		{"ipv4 host mask", []string{"received", "covering", "10.1.2.3/32"},
+		{"ipv4 host mask", []string{"received", "limit", "covering", "10.1.2.3/32"},
 			[]string{`"10.1.2.3/32"`, "such as 10.1.2.3", "use exact 10.1.2.3/32"}},
-		{"ipv4 mask with host bits", []string{"received", "covering", "10.1.2.3/8"},
+		{"ipv4 mask with host bits", []string{"received", "limit", "covering", "10.1.2.3/8"},
 			[]string{`"10.1.2.3/8"`, "such as 10.1.2.3", "use exact 10.0.0.0/8"}},
-		{"ipv6 mask", []string{"received", "covering", "2001:db8::/32"},
+		{"ipv6 mask", []string{"received", "limit", "covering", "2001:db8::/32"},
 			[]string{`"2001:db8::/32"`, "such as 2001:db8::", "use exact 2001:db8::/32"}},
-		{"not an address", []string{"received", "covering", "not-an-address"},
+		{"not an address", []string{"received", "limit", "covering", "not-an-address"},
 			[]string{`"not-an-address"`, "is not an IP address", "such as 192.0.2.1"}},
-		{"ipv6 typo", []string{"received", "covering", "2001:db8:::1"},
+		{"ipv6 typo", []string{"received", "limit", "covering", "2001:db8:::1"},
 			[]string{`"2001:db8:::1"`, "such as 2001:db8::1"}},
-		{"octet past 255", []string{"received", "covering", "10.1.2.256"},
+		{"octet past 255", []string{"received", "limit", "covering", "10.1.2.256"},
 			[]string{`"10.1.2.256"`, "is not an IP address"}},
-		{"zone", []string{"received", "covering", "fe80::1%eth0"},
+		{"zone", []string{"received", "limit", "covering", "fe80::1%eth0"},
 			[]string{`"fe80::1%eth0"`, "no zone", "such as fe80::1"}},
-		{"dash-leading token", []string{"received", "covering", "-1"},
+		{"dash-leading token", []string{"received", "limit", "covering", "-1"},
 			[]string{`"-1"`, "is not an IP address"}},
-		{"no value", []string{"received", "covering"},
-			[]string{"covering requires a value", "192.0.2.1"}},
-		{"twice", []string{"received", "covering", "10.1.2.3", "covering", "10.1.2.4"},
+		{"no value", []string{"received", "limit", "covering"},
+			[]string{"limit requires <key> <value>", "covering"}},
+		{"twice", []string{"received", "limit", "covering", "10.1.2.3", "limit", "covering", "10.1.2.4"},
 			[]string{"duplicate covering filter"}},
-		{"after a terminal", []string{"received", "count", "covering", "10.1.2.3"},
-			[]string{"filter after terminal: covering"}},
+		{"after a terminal", []string{"received", "count", "limit", "covering", "10.1.2.3"},
+			[]string{"filter after terminal: limit"}},
 	} {
 		t.Run("refuses "+bad.name, func(t *testing.T) {
 			_, _, walk, stages, errMsg := parsePipelineOperations(ribPipe(bad.args...))
@@ -165,18 +165,23 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 
 // TestCoveringRefusedOnSentScope proves a covering lookup on a scope that holds
 // sent routes is refused, naming the received form with the operator's own
-// address, rather than answered from the whole Adj-RIB-Out.
+// address, rather than answered from the whole Adj-RIB-Out, while unscoped
+// `| limit covering` defaults to the received scope.
 //
 // VALIDATES: the scope decision: covering reads the received trie only.
-// PREVENTS: `show bgp rib | covering <address>` (both directions by default)
-// silently answering received routes alone, or scanning every sent route.
+// PREVENTS: explicit sent, advertised, or sent-received scopes silently
+// answering received routes alone or scanning every sent route.
 func TestCoveringRefusedOnSentScope(t *testing.T) {
+	// Unscoped `| limit covering` defaults to received.
+	scope, _, _, _, errMsg := parsePipelineOperations(ribPipe("limit", "covering", "10.1.2.3"))
+	require.Empty(t, errMsg)
+	assert.Equal(t, scopeReceived, scope)
+
 	for _, args := range [][]string{
-		{"covering", "10.1.2.3"},
-		{"sent", "covering", "10.1.2.3"},
-		{"advertised", "covering", "10.1.2.3"},
-		{"sent-received", "covering", "10.1.2.3"},
-		{"covering", "10.1.2.3", "sent"},
+		{"sent", "limit", "covering", "10.1.2.3"},
+		{"advertised", "limit", "covering", "10.1.2.3"},
+		{"sent-received", "limit", "covering", "10.1.2.3"},
+		{"limit", "covering", "10.1.2.3", "sent"},
 	} {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
@@ -184,12 +189,12 @@ func TestCoveringRefusedOnSentScope(t *testing.T) {
 		assert.Equal(t, statusError, status, "%v", args)
 		require.Error(t, err, "%v", args)
 		assert.Contains(t, err.Error(), "covering reads received routes only", "%v", args)
-		assert.Contains(t, err.Error(), "show bgp rib | received | covering 10.1.2.3", "%v: the fix names the received form", args)
+		assert.Contains(t, err.Error(), "show bgp rib | received | limit covering 10.1.2.3", "%v: the fix names the received form", args)
 		assert.Equal(t, "", data, "%v: a refusal carries no rows", args)
 	}
 }
 
-// TestCoveringRefusedOnBestScope proves `show bgp rib best` refuses covering
+// TestCoveringRefusedOnBestScope proves `show bgp rib | best` refuses covering
 // with a message naming the scope that takes it.
 //
 // VALIDATES: the best-scope decision recorded in the spec's census row.
@@ -198,11 +203,11 @@ func TestCoveringRefusedOnSentScope(t *testing.T) {
 func TestCoveringRefusedOnBestScope(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedCoveringPeers(r)
-	status, _, err := r.handleCommand("show bgp rib best", "*", nil, ribPipe("covering", "10.1.2.3")...)
+	status, _, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpBest, "limit", "covering", "10.1.2.3")...)
 	assert.Equal(t, statusError, status)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "covering is not available on show bgp rib best")
-	assert.Contains(t, err.Error(), "show bgp rib | received | covering")
+	assert.Contains(t, err.Error(), "covering is not available with | best")
+	assert.Contains(t, err.Error(), "show bgp rib | limit covering")
 }
 
 // TestCoveringReadsOnlyThePath proves the covering read visits the trie entries
@@ -255,7 +260,7 @@ func TestCoveringOrdersMostSpecificFirst(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedCoveringPeers(r)
 
-	got := coveringRowKeys(t, r, "received", "covering", "10.1.2.3")
+	got := coveringRowKeys(t, r, "received", "limit", "covering", "10.1.2.3")
 	assert.Equal(t, []string{
 		"192.0.2.1 10.1.0.0/16",
 		"192.0.2.1 10.0.0.0/8",
@@ -283,14 +288,14 @@ func TestCoveringIPv6(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	got := coveringRowKeys(t, r, "received", "covering", "2001:db8:1::5")
+	got := coveringRowKeys(t, r, "received", "limit", "covering", "2001:db8:1::5")
 	assert.Equal(t, []string{
 		"192.0.2.1 2001:db8:1::/48",
 		"192.0.2.1 2001:db8::/32",
 		"192.0.2.1 ::/0",
 	}, got)
 
-	got = coveringRowKeys(t, r, "received", "covering", "10.1.2.3")
+	got = coveringRowKeys(t, r, "received", "limit", "covering", "10.1.2.3")
 	assert.Equal(t, []string{"192.0.2.1 10.0.0.0/8", "192.0.2.1 0.0.0.0/0"}, got,
 		"an IPv4 address reads the IPv4 routes only")
 }
@@ -360,7 +365,7 @@ func TestCoveringListsEveryAddPathPath(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	got := coveringRowKeys(t, r, "received", "covering", "10.1.2.3")
+	got := coveringRowKeys(t, r, "received", "limit", "covering", "10.1.2.3")
 	require.Len(t, got, 3, "two paths of 10.1.0.0/16 and one of 10.0.0.0/8: %v", got)
 	assert.ElementsMatch(t, []string{
 		"192.0.2.1 10.1.0.0/16 [pathID=1]",
@@ -384,7 +389,7 @@ func TestCoveringOnProtocolPipeline(t *testing.T) {
 	bmpPeers["router1:peer1"].Insert(fam, coveringTestAttrs(), []byte{8, 10})
 	bmpPeers["router1:peer1"].Insert(fam, coveringTestAttrs(), []byte{24, 192, 0, 2})
 
-	status, result, err := r.showProtocolPipeline("bmp", ribPipe("covering", "10.1.2.3", "count"))
+	status, result, err := r.showProtocolPipeline("bmp", ribPipe("limit", "covering", "10.1.2.3", "count"))
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	var parsed map[string]any
@@ -420,7 +425,7 @@ func TestPrefixTextFilterUnchanged(t *testing.T) {
 	})
 
 	for _, scope := range []string{"sent", "received"} {
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(scope, "prefix", "10.0", "count")...)
+		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(scope, "limit", "prefix", "10.0", "count")...)
 		require.NoError(t, err, scope)
 		require.Equal(t, statusDone, status, scope)
 		var parsed map[string]any

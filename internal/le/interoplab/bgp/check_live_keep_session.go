@@ -23,7 +23,7 @@ const (
 	bfdDynamicEnableLiveScenario  = "bgp-bfd-dynamic-enable-live-frr"
 
 	// attachLivePrefix is the route FRR announces before the reload, and
-	// attachLiveRouteKey its key in `show bgp adj-rib-in`.
+	// attachLiveRouteKey its key in `show bgp rib | adj-rib-in`.
 	attachLivePrefix   = "10.77.0.0/24"
 	attachLiveRouteKey = "ipv4/unicast:" + attachLivePrefix
 
@@ -364,12 +364,18 @@ func zeAdjRIBInHolds(ctx context.Context, lab interoplab.CheckerLab, source, key
 // zeAdjRIBInRoutes reads the routes ze's adj-rib-in holds for source.
 func zeAdjRIBInRoutes(ctx context.Context, lab interoplab.CheckerLab, source string) ([]rpkiReloadRoute, error) {
 	var received struct {
-		Peers map[string][]rpkiReloadRoute `json:"adj-rib-in"`
+		Routes []rpkiReloadRoute `json:"routes"`
 	}
-	if err := queryRPKIReloadJSON(ctx, lab, "show bgp adj-rib-in", &received); err != nil {
+	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rib | adj-rib-in", &received); err != nil {
 		return nil, err
 	}
-	return received.Peers[source], nil
+	var matched []rpkiReloadRoute
+	for _, route := range received.Routes {
+		if route.Address == source {
+			matched = append(matched, route)
+		}
+	}
+	return matched, nil
 }
 
 // adjRIBInHolds reports whether routes carries key.

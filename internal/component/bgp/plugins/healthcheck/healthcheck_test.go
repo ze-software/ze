@@ -10,29 +10,36 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// showRows dispatches "show bgp healthcheck" and decodes its answer as a row set.
-// It fails the test when the answer is not a JSON array, which is the whole point
-// of the caller below: a bare object decodes into no row set at all.
-func showRows(t *testing.T, m *probeManager, args []string) []map[string]any {
+// showRows dispatches "show bgp healthcheck" with optional pipes and decodes
+// its {"probes": [...]} named envelope into a row slice. It fails the test if
+// the answer is a bare array or omits the "probes" array key.
+func showRows(t *testing.T, m *probeManager, pipes ...sdk.PipeOperation) []map[string]any {
 	t.Helper()
-	status, data, err := m.handleCommand("show bgp healthcheck", args)
+	status, data, err := m.handleCommandWithPipes("show bgp healthcheck", nil, pipes)
 	if err != nil {
-		t.Fatalf("show bgp healthcheck %v: %v", args, err)
+		t.Fatalf("show bgp healthcheck %v: %v", pipes, err)
 	}
 	if status != statusDone {
-		t.Fatalf("show bgp healthcheck %v: status = %q, want %q", args, status, statusDone)
+		t.Fatalf("show bgp healthcheck %v: status = %q, want %q", pipes, status, statusDone)
 	}
 	encoded, err := json.Marshal(data)
 	if err != nil {
-		t.Fatalf("marshal answer for %v: %v", args, err)
+		t.Fatalf("marshal answer for %v: %v", pipes, err)
 	}
-	var rows []map[string]any
-	if err := json.Unmarshal(encoded, &rows); err != nil {
-		t.Fatalf("show bgp healthcheck %v answered %s, which is no row set: %v", args, encoded, err)
+	var env struct {
+		Probes []map[string]any `json:"probes"`
 	}
-	return rows
+	if err := json.Unmarshal(encoded, &env); err != nil {
+		t.Fatalf("show bgp healthcheck %v answered %s, which is not a {probes: [...]} object: %v", pipes, encoded, err)
+	}
+	if env.Probes == nil {
+		t.Fatalf("show bgp healthcheck %v answered %s without a probes array", pipes, encoded)
+	}
+	return env.Probes
 }
 
 // keysOf returns a map's keys in sorted order, so two answers can be compared on
@@ -46,17 +53,14 @@ func keysOf(m map[string]any) []string {
 	return keys
 }
 
-// VALIDATES: AC-14 -- "show bgp healthcheck <name>" answers a one-element row set,
-// in the same spelling the no-argument branch uses for the fields both carry.
-// PREVENTS: the named-probe branch drifting back to a bare object, which no single
-// answer-shape declaration can describe, so an operator such as `| count` would
-// answer one thing for the probe list and something else for one probe.
+// VALIDATES: "show bgp healthcheck | limit name <name>" answers a one-element
+// probes[] row set in the exact same 10-field spelling as bare "show bgp
+// healthcheck", while retired positional "<name>" is refused with a fix.
+// PREVENTS: the filtered branch drifting from the bare probes[] row shape or
+// silently re-accepting retired positional arguments.
 //
-// TestHealthcheckNamedProbeAnswersRows proves AC-14: "show bgp healthcheck"
-// answers one shape whatever its argument. The method is to read BOTH branches
-// and compare them against each other, so the test stays honest if a later change
-// moves the no-argument branch instead of the named-probe one. A test that only
-// read the named-probe answer would go green on two branches that disagree.
+// TestHealthcheckNamedProbeAnswersRows proves bare and | limit name views
+// produce identical row schemas inside {"probes": [...]}.
 func TestHealthcheckNamedProbeAnswersRows(t *testing.T) {
 	mgr := newTestManager()
 	mgr.applyConfig([]ProbeConfig{
@@ -65,7 +69,7 @@ func TestHealthcheckNamedProbeAnswersRows(t *testing.T) {
 	})
 	defer mgr.applyConfig(nil)
 
-	listRows := showRows(t, mgr, nil)
+	listRows := showRows(t, mgr)
 	if len(listRows) != 2 {
 		t.Fatalf("no-argument rows = %d, want 2", len(listRows))
 	}
@@ -79,7 +83,7 @@ func TestHealthcheckNamedProbeAnswersRows(t *testing.T) {
 		t.Fatal("no-argument answer holds no row named dns")
 	}
 
-	namedRows := showRows(t, mgr, []string{"dns"})
+	namedRows := showRows(t, mgr, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyName, "dns"}})
 	if len(namedRows) != 1 {
 		t.Fatalf("named-probe rows = %d, want 1", len(namedRows))
 	}
@@ -98,25 +102,29 @@ func TestHealthcheckNamedProbeAnswersRows(t *testing.T) {
 		}
 	}
 
-	// The named-probe row keeps the ten fields it has always carried. Widening the
-	// no-argument branch to match would change the answer every operator reads, so
-	// the two row shapes stay different and the command declares "map" rather than
-	// "tab" (internal/component/command/pipe_catalog.go).
+	// Both bare and | limit name rows carry the identical 10 declared ShapeTab columns.
 	want := []string{
 		"command", "disabled-metric", "down-metric", "fall", "group",
 		"interval", "name", "rise", "state", "up-metric",
 	}
 	got := keysOf(named)
-	if len(got) != len(want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("named-probe fields = %v, want %v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("named-probe fields = %v, want %v", got, want)
-		}
+	if !reflect.DeepEqual(keysOf(listDNS), want) {
+		t.Fatalf("bare list fields = %v, want %v", keysOf(listDNS), want)
 	}
 	if named["up-metric"] != float64(100) {
 		t.Errorf("named-probe up-metric = %v, want 100", named["up-metric"])
+	}
+
+	// Retired positional <name> argument must be refused with an actionable | limit name fix.
+	st, _, err := mgr.handleCommand("show bgp healthcheck", []string{"dns"})
+	if err == nil || st != statusError {
+		t.Fatalf("retired positional arg: status=%q err=%v, want statusError and error", st, err)
+	}
+	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name dns") {
+		t.Errorf("retired positional refusal = %q, want fix naming | limit name dns", err.Error())
 	}
 }
 
@@ -156,7 +164,7 @@ func TestHealthcheckListAnswersSortedOrder(t *testing.T) {
 	const readCount = 32
 
 	for read := range readCount {
-		rows := showRows(t, mgr, nil)
+		rows := showRows(t, mgr)
 		names := make([]string, 0, len(rows))
 		for _, row := range rows {
 			name, isText := row["name"].(string)

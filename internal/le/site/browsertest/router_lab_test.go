@@ -125,7 +125,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		        (!sizes.open || sizes.innerText.includes('Ze configurations')) &&
 		        before.height > 0 && before.bottom <= frame.top + 1 && introduction.textContent.includes('Ze1 and Ze2 as separate processes in one VM') && introduction.textContent.includes('opens Ze1’s CLI') &&
 		        after.height > 0 && after.top >= frame.bottom - 1 && explanation.textContent.includes('return to the Linux shell') &&
-		        ['show bgp peer', 'show bgp rib | received', '198.51.100.0/24', 'exit'].every(command =>
+		        ['show bgp', 'show bgp rib | received', '198.51.100.0/24', 'exit'].every(command =>
 		            Array.from(explanation.querySelectorAll('code')).some(example => example.textContent === command)) &&
 		        (innerWidth > 1180 ? frame.left >= copy.right - 1 : frame.top >= copy.bottom - 1);
 		})()`))
@@ -171,7 +171,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, tab := range []struct{ name, content string }{
-			{"network", "127.0.0.1:2200"}, {"peers", "show bgp peer | limit peer 127.0.0.2 | extensive"},
+			{"network", "127.0.0.1:2200"}, {"peers", "show bgp | limit peer 127.0.0.2 | extensive"},
 			{"routes", "show bgp rib | advertised"}, {"access", "127.0.0.1:2222"}, {"host", "vm.connect(2200)"},
 		} {
 			if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS("#lab-tab-"+tab.name))); err != nil {
@@ -287,7 +287,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			{"view('shell').click()", "opened('/bin/sh') === 1 && document.activeElement.matches('textarea')"},
 			{"liveLab.ready('Ze2')", "!view('ze2').disabled && pressed('shell') && document.activeElement.matches('textarea')"},
 			{"view('ze1').focus(); view('ze1').click()", "opened('127.0.0.1:2200') === 1 && pressed('ze1') && document.activeElement.matches('.router-lab-pane:not([hidden]) textarea') && !document.querySelector('.router-lab-pane form')"},
-			{"", "liveLab.writes.map(w => w.text).join('') === 'show bgp peer\\r' && liveLab.writes.every(w => w.key.endsWith(':2200'))"},
+			{"", "liveLab.writes.map(w => w.text).join('') === 'show bgp\\r' && liveLab.writes.every(w => w.key.endsWith(':2200'))"},
 			{"view('ze2').focus(); view('ze2').click()", "opened('127.0.0.1:2222') === 1 && pressed('ze2') && document.activeElement.matches('.router-lab-pane:not([hidden]) textarea') && !document.querySelector('.router-lab-pane form')"},
 			{"view('shell').click()", "opened('/bin/sh') === 1 && document.querySelectorAll('.router-lab-pane .xterm').length === 3"},
 			{"view('ze2').click(); liveLab.sessions.find(s => s.key.endsWith(':2222')).exit()", "button('status').textContent.includes('reconnect') && !liveLab.stopped && !view('ze1').disabled"},
@@ -298,7 +298,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			{"liveLab.loseFirstRouter()", "pressed('log') && view('ze1').disabled && !view('ze2').disabled && !view('shell').disabled && !liveLab.stopped && button('status').textContent.includes('Ze1 stopped')"},
 		} {
 			if step.action == "" {
-				if _, err := chromedp.Run(ctx, chromedp.KeyEvent("show bgp peer\r")); err != nil {
+				if _, err := chromedp.Run(ctx, chromedp.KeyEvent("show bgp\r")); err != nil {
 					t.Fatalf("type into Ze1 terminal: %v", err)
 				}
 			} else {

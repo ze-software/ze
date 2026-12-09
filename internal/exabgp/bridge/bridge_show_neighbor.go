@@ -70,7 +70,7 @@ type ShowNeighborQuery struct {
 }
 
 // ShowNeighborCapabilityOffer holds one side's capability flags from
-// `show bgp peer | limit peer <sel> | session-facts`.
+// `show bgp | limit peer <sel> | session-facts`.
 type ShowNeighborCapabilityOffer struct {
 	AS4                 bool
 	RouteRefresh        bool
@@ -102,7 +102,7 @@ type ShowNeighborPrefixes struct {
 	Withdrawn uint64
 }
 
-// ShowNeighborPeer is one peer row decoded from `show bgp peer | limit peer <sel> | session-facts`.
+// ShowNeighborPeer is one peer row decoded from `show bgp | limit peer <sel> | session-facts`.
 type ShowNeighborPeer struct {
 	Address                netip.Addr
 	ConfiguredPort         uint16
@@ -250,7 +250,7 @@ const (
 	showOptJSON            = "json"
 	showOptText            = "text"
 	showFamilyInOpen       = "in-open"
-	showNeighborAllCommand = "show bgp peer | session-facts"
+	showNeighborAllCommand = "show bgp | session-facts"
 	showStateDown          = "down"
 	showStateUp            = "up"
 	showReasonOpShutdown   = "operator-shutdown"
@@ -354,7 +354,7 @@ func ShowNeighborCommand(query *ShowNeighborQuery) string {
 		if !sel.Wildcard {
 			if sel.Address.IsValid() {
 				var tb textbuf.Buffer
-				return tb.Str("show bgp peer | limit peer ").Addr(sel.Address).Str(" | session-facts").String()
+				return tb.Str("show bgp | limit peer ").Addr(sel.Address).Str(" | session-facts").String()
 			}
 		}
 	}
@@ -687,8 +687,8 @@ func resolveShowMode(hasSummary, hasExtensive, hasConfiguration bool) ShowNeighb
 	return ShowNeighborModeNone
 }
 
-// ParseShowNeighborPeers decodes the JSON response of `show bgp peer <sel>
-// detail | session-facts` into typed ShowNeighborPeer rows. Errors never echo
+// ParseShowNeighborPeers decodes the JSON response of `show bgp [| limit peer <sel>]
+// | session-facts` into typed ShowNeighborPeer rows. Errors never echo
 // raw reply bytes.
 func ParseShowNeighborPeers(raw []byte) ([]ShowNeighborPeer, error) {
 	var encoded string

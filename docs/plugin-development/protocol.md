@@ -366,6 +366,7 @@ Each `PipeDecl` has these fields:
 | `description` | `string` | The one-line summary completion and `command help` show beside the name. At most 256 bytes, no control character |
 | `expansion` | `string` | An alias: the operator chain the name stands for, as an operator would type it |
 | `argument` | `string` | An operation: what the words after the name may be, one of `none`, `optional`, `text`, `count` (a positive whole number), `fields` (field names) or `path` |
+| `keys` | `[]string` | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
 
 An entry states exactly one of `expansion` and `argument`; both, or neither,
 is refused by name. With `argument` the entry is a pipe OPERATION the
@@ -1256,7 +1257,7 @@ its UPDATE if the validator runs ahead of `bgp-adj-rib-in` ingestion.
 A decision with `MsgID` zero is unversioned: it applies only to a pending or
 installed route currently stored for that source. When no route is stored, it is
 not buffered, is dropped, and is counted in `BatchValidateResult.Dropped`
-(`dropped`) and in `show bgp adj-rib-in status` (`validation-decisions-dropped`);
+(`dropped`) and in `show bgp rib | adj-rib-in | status` (`validation-decisions-dropped`);
 any route arriving later resolves on its own verdict or the fail-open timeout.
 <!-- source: pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- BatchValidate -->

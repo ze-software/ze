@@ -238,8 +238,11 @@ func (sequence *localPrefWireSequence) attributes(attributes []pathAttribute) er
 				return errors.New("LOCAL_PREF subject AS_PATH is not 65001 65004")
 			}
 		case 3:
-			if attr.flags&^byte(0x10) != 0x40 || !bytes.Equal(attr.value, []byte{172, 30, 0, 9}) {
-				return errors.New("LOCAL_PREF subject NEXT_HOP is not the injector")
+			if attr.flags&^byte(0x10) != 0x40 {
+				return errors.New("LOCAL_PREF subject NEXT_HOP flags are not well-known transitive")
+			}
+			if !bytes.Equal(attr.value, []byte{172, 30, 0, 2}) {
+				return errors.New("LOCAL_PREF subject NEXT_HOP is not Ze's own address (next-hop self)")
 			}
 		case 5:
 			if attr.flags&^byte(0x10) != 0x40 || len(attr.value) != 4 {

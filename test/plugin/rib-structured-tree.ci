@@ -1,0 +1,212 @@
+# Test: Unified `show bgp rib` tree, best-path reason, lazy provenance, row-array status, RPF leaves, and refusals.
+#
+# QUESTION: Through a live daemon with two eBGP peers advertising competing paths
+# for `10.10.0.0/24` into `bgp-rib`, does `show bgp rib` serve
+# `| best | limit family ipv4/unicast | reason`, attach lazy provenance fields
+# (`attributes-changed-at`, `source-peer-owner`, `source-connection-id`,
+# `source-router-id`, `peer-type`, `advertised-peers`, `learned-best-path`) under
+# `| limit exact 10.10.0.0/24 | recursive`, emit `route-counts`,
+# `route-counts-by-owner`, and `gr-state` as JSON arrays under `| status`, answer
+# `show bgp rib rpf family ipv4/unicast address <ip>`, and refuse positional RPF,
+# retired RIB subcommands, and legacy bare filters?
+# WHY NOT A UNIT TEST: Unit tests test RIB pipelines and YANG leaves in isolation;
+# only a live daemon with real BGP sessions, Loc-RIB next-hop resolution, and SSH
+# dispatch proves end-to-end forwarding from `cmd/rib` to `bgp-rib`, lazy
+# provenance assembly, GR status array serialization, and refusal routing.
+#
+# VALIDATES: spec-show-bgp-structured-tree User Story 3, AC-5, AC-6, AC-8, AC-K3.
+# PREVENTS: map-keyed `route-counts`/`route-counts-by-owner`/`gr-state`, dropped
+#   routeDetail provenance fields under `| recursive`, positional RPF acceptance,
+#   or surviving retired RIB subcommands and bare filters.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer edge1 (AS 65001): shorter AS_PATH [65001], wins best-path for 10.10.0.0/24.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=update:value=send-route:prefix=10.10.0.0/24:origin-as=65001:next-hop=192.0.2.1:as-path=65001
+EOF_PEER1
+
+# Peer edge2 (AS 65002): longer AS_PATH [65002, 65002], loses best-path and receives edge1's winner.
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=update:value=send-route:prefix=10.10.0.0/24:origin-as=65002:next-hop=192.0.2.2:as-path=65002,65002
+EOF_PEER2
+
+tmpfs=rib.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 192.0.2.0/24 { next { interface lo { } } }
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer edge2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { remote 65002; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --mode sink --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until both routes are stored, best-path is elected and
+# advertised to edge2, and Loc-RIB holds 10.10.0.0/24 for RPF lookup.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | limit exact 10.10.0.0/24 | recursive | json compact" '"source-router-id":"127.0.0.1"' '"source-router-id":"127.0.0.2"' '"advertised-peers":[' '"learned-best-path":{' '"attributes-changed-at":':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib rpf family ipv4/unicast address 10.10.0.5 | json compact" '"found":true' '"matched-prefix":"10.10.0.0/24"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-5: `show bgp rib | best | limit family ipv4/unicast | reason | json`.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | best | limit family ipv4/unicast | reason | json compact":exit=0
+expect=stdout:contains="best-path-reason":[
+expect=stdout:contains="family":"ipv4/unicast"
+expect=stdout:contains="prefix":"10.10.0.0/24"
+expect=stdout:contains="winner-peer":"127.0.0.1"
+expect=stdout:contains="steps":[
+
+# AC-6: `show bgp rib | limit exact <pfx> | recursive | json` attaches all lazy provenance fields.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | limit exact 10.10.0.0/24 | recursive | json compact":exit=0
+expect=stdout:contains="prefix":"10.10.0.0/24"
+expect=stdout:contains="attributes-changed-at":"
+expect=stdout:contains="source-peer-owner":
+expect=stdout:contains="source-connection-id":
+expect=stdout:contains="source-router-id":"127.0.0.1"
+expect=stdout:contains="peer-type":"external"
+expect=stdout:contains="advertised-peers":[
+expect=stdout:contains="learned-best-path":{
+expect=stdout:contains="winner-peer":"127.0.0.1"
+
+# AC-8: Keyword-leaf `show bgp rib rpf family ipv4/unicast address <ip> | json` succeeds.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib rpf family ipv4/unicast address 10.10.0.5 | json compact":exit=0
+expect=stdout:contains="source":"10.10.0.5"
+expect=stdout:contains="family":"ipv4/unicast"
+expect=stdout:contains="found":true
+expect=stdout:contains="matched-prefix":"10.10.0.0/24"
+expect=stdout:contains="next-hop":"192.0.2.1"
+
+# AC-8: Positional `show bgp rib rpf ipv4/unicast <ip>` is refused by YANG validation.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib rpf ipv4/unicast 10.10.0.5":exit=1
+expect=stderr:contains=family
+reject=stdout:contains="found":true
+
+# AC-K3: Populate GR state via mark-stale so `show bgp rib | status | json` emits
+# all three row arrays (`route-counts`, `route-counts-by-owner`, `gr-state`) and zero maps.
+cmd=foreground:seq=11:exec=ze cli -c "request bgp rib mark-stale 127.0.0.1 120":exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rib | status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="route-counts":[
+reject=stdout:contains="route-counts":{
+expect=stdout:contains="route-counts-by-owner":[
+reject=stdout:contains="route-counts-by-owner":{
+expect=stdout:contains="gr-state":[
+reject=stdout:contains="gr-state":{
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="owner":"
+
+# AC-5: Retired RIB paths refuse cleanly with exact Stage 3 fixes.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rib status":exit=1
+expect=stderr:contains=show bgp rib | status
+reject=stdout:contains="route-counts":[
+
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rib best":exit=1
+expect=stderr:contains=show bgp rib | best
+reject=stdout:contains="best-path":[
+
+cmd=foreground:seq=15:exec=ze cli -c "show bgp rib protocol bmp":exit=1
+expect=stderr:contains=show bgp rib | limit protocol bmp
+reject=stdout:contains="routes":[
+
+# AC-5: Legacy bare filters refuse cleanly.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp rib | family ipv4/unicast":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp rib: family
+reject=stdout:contains="10.10.0.0/24"
+
+cmd=foreground:seq=17:exec=ze cli -c "show bgp rib | aspath 65001":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp rib: aspath
+reject=stdout:contains="10.10.0.0/24"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=18:name=daemon:signal=term
+cmd=stop:seq=19:name=peer2
+cmd=stop:seq=20:name=peer1

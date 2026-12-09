@@ -1,0 +1,171 @@
+# Test: Unified lazy `show bgp rpki` tree, keyed `| limit` narrowing, and retired-path refusals.
+#
+# QUESTION: Through a live daemon synced with an RTR cache server holding both
+# VRPs and ASPA records, does bare `show bgp rpki | json` stay strictly lazy
+# (settings, counters, full-RTR `cache-servers`, and count-only `roas`/`aspas`
+# objects without serializing entry arrays), do `| status`, `| summary`,
+# `| cache`, `| roas`, `| roas | limit prefix <pfx>`, and `| aspas | limit asn <asn>`
+# materialize and filter server-side via Stage 1 `PipeDecl.Keys`, and do all five
+# retired RPKI subcommands refuse with exact Stage 3 fixes?
+# WHY NOT A UNIT TEST: Unit tests call `rPKIPlugin.handleCommandWithPipes`
+# directly; only a live daemon proves Stage 1 `PipeDecl.Keys` registration,
+# live RTR sync into the VRP and ASPA caches, SSH pipe alias expansion
+# (`| cache`, `| roas`, `| aspas`), and retired-command refusal routing end-to-end.
+#
+# VALIDATES: spec-show-bgp-structured-tree User Story 2, AC-4, AC-11, R-7.
+# PREVENTS: bare `show bgp rpki` serializing full VRP/ASPA arrays, broken Stage 1
+#   keyed `| limit` registration, or retired RPKI subcommands remaining accepted.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT3
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rpki.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+		}
+		aspa {
+			validation true;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=rtr:exec=le mock rtr --port $PORT2 --vrp 192.0.2.0/24,24,65001 --vrp 198.51.100.0/24,24,65002 --aspa 65001:65002,65003 --aspa 65004:65005:ready=le mock rtr: listening on
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start rpki.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until RTR sync delivers both VRPs and both ASPA records.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rpki | json compact" '"synced":true' '"vrp-count":2' '"aspa-records":2':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-4, R-7: Bare `show bgp rpki | json` returns settings, counters, full-RTR
+# `cache-servers`, and lazy count summaries for `roas`/`aspas` WITHOUT arrays.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rpki | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="vrp-count":2
+expect=stdout:contains="aspa-records":2
+expect=stdout:contains="actions":{
+expect=stdout:contains="peer-actions":[
+expect=stdout:contains="cache-servers":[
+expect=stdout:contains="refresh-interval":
+expect=stdout:contains="roas":{"ipv4-vrps":2,"ipv6-vrps":0,"total-vrps":2}
+expect=stdout:contains="aspas":{"enabled":true,"total-records":2}
+reject=stdout:contains="roas":[
+reject=stdout:contains="aspas":[
+reject=stdout:contains=192.0.2.0/24
+reject=stdout:contains="customer-asn"
+
+# AC-4: `show bgp rpki | status | json`.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rpki | status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="vrp-count-ipv4":2
+expect=stdout:contains="sessions-synced":1
+expect=stdout:contains="synced":true
+expect=stdout:contains="actions":{
+
+# AC-4: `show bgp rpki | summary | json` omits `cache-servers`.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rpki | summary | json compact":exit=0
+expect=stdout:contains="vrp-count":2
+expect=stdout:contains="validation-enabled":true
+expect=stdout:contains="sessions-synced":1
+expect=stdout:contains="aspa-records":2
+reject=stdout:contains="cache-servers"
+
+# AC-4: `show bgp rpki | cache | json` returns full RTR cache server rows.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rpki | cache | json compact":exit=0
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="refresh-interval":
+expect=stdout:contains="synced":true
+expect=stdout:contains="session-id":
+reject=stdout:contains="roas"
+
+# AC-4: `show bgp rpki | roas | json` materializes the full VRP array lazily.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rpki | roas | json compact":exit=0
+expect=stdout:contains="total-vrps":2
+expect=stdout:contains="roas":[
+expect=stdout:contains="prefix":"192.0.2.0/24"
+expect=stdout:contains="prefix":"198.51.100.0/24"
+
+# AC-4, AC-11: `show bgp rpki | roas | limit prefix <pfx> | json` narrows server-side.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rpki | roas | limit prefix 192.0.2.0/24 | json compact":exit=0
+expect=stdout:contains="prefix":"192.0.2.0/24"
+expect=stdout:contains="covering-vrps":1
+expect=stdout:contains="covered":true
+expect=stdout:contains="asn":65001
+reject=stdout:contains=198.51.100.0/24
+reject=stdout:contains=65002
+
+# AC-4, AC-11: `show bgp rpki | aspas | limit asn <asn> | json` narrows server-side.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rpki | aspas | limit asn 65001 | json compact":exit=0
+expect=stdout:contains="customer-asn":65001
+expect=stdout:contains="found":true
+expect=stdout:contains="aspas":[
+expect=stdout:contains="providers":[65002,65003]
+reject=stdout:contains=65004
+reject=stdout:contains=65005
+
+# AC-4: Retired RPKI subcommands refuse with exact Stage 3 fixes.
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rpki status":exit=1
+expect=stderr:contains=show bgp rpki | status
+reject=stdout:contains="vrp-count-ipv4"
+
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rpki summary":exit=1
+expect=stderr:contains=show bgp rpki | summary
+reject=stdout:contains="validation-enabled"
+
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rpki cache":exit=1
+expect=stderr:contains=show bgp rpki | cache
+reject=stdout:contains="cache-servers":[
+
+cmd=foreground:seq=15:exec=ze cli -c "show bgp rpki roa":exit=1
+expect=stderr:contains=show bgp rpki | roas
+reject=stdout:contains="roas":[
+
+cmd=foreground:seq=16:exec=ze cli -c "show bgp rpki aspa":exit=1
+expect=stderr:contains=show bgp rpki | aspas
+reject=stdout:contains="aspas":[
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=17:name=daemon:signal=term
+cmd=stop:seq=18:name=rtr

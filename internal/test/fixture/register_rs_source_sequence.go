@@ -180,7 +180,7 @@ func rsSourceSequenceWaitRetained(ctx context.Context, plugin *sdk.Plugin, addre
 		if up {
 			return false
 		}
-		status := command13(ctx, plugin, "show bgp rib status")
+		status := command13(ctx, plugin, "show bgp rib | status")
 		if !done13(status) {
 			return false
 		}
@@ -192,7 +192,7 @@ func rsSourceSequenceWaitRetained(ctx context.Context, plugin *sdk.Plugin, addre
 		if stale <= 0 {
 			return false
 		}
-		grState, ok := obj["gr-state"].(map[string]any)
+		grState, ok := obj["gr-state"].([]any)
 		if !ok {
 			return false
 		}
@@ -201,7 +201,7 @@ func rsSourceSequenceWaitRetained(ctx context.Context, plugin *sdk.Plugin, addre
 			if !ok {
 				continue
 			}
-			if peerState["peer-address"] == address {
+			if peerState[columnAddress] == address {
 				return true
 			}
 		}
@@ -235,7 +235,7 @@ func rsSourceSequencePeerUp(ctx context.Context, plugin *sdk.Plugin, address str
 // UPDATEs other than End-of-RIB.
 func rsSourceSequenceWaitSent(ctx context.Context, plugin *sdk.Plugin, client string, count int) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp peer | limit peer "+client+" | extensive")
+		result := command13(ctx, plugin, "show bgp | limit peer "+client+" | extensive")
 		return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= count
 	})
 }

@@ -109,12 +109,12 @@ The plugin dependency `bgp-adj-rib-in` is added by the plugin dependency resolve
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer"
+/usr/local/bin/ze cli -c "show bgp"
 /usr/local/bin/ze cli -c "show rr status"
 /usr/local/bin/ze cli -c "show rr peers"
 ```
 
-Each row of an established peer carries `families`: the address families the reflector recorded from that peer's OPEN, sorted (`ipv4/unicast` alone when the OPEN carried no Multiprotocol capability). A row whose peer is down, or whose OPEN the reflector could not read, has no `families` key. `show bgp rs peers` carries the same key for the route server.
+Each row of an established peer carries `families`: the address families the reflector recorded from that peer's OPEN, sorted (`ipv4/unicast` alone when the OPEN carried no Multiprotocol capability). A row whose peer is down, or whose OPEN the reflector could not read, has no `families` key. `show bgp rs` carries the same key for the route server.
 
 If a peer does not show the FlowSpec family, check the remote router address-family configuration first. Ze cannot reflect a family that was not negotiated.
 

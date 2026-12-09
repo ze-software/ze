@@ -365,38 +365,26 @@ func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
 // undeclared command has.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
+		// Plugin-to-plugin plumbing for `show bgp rib | adj-rib-in`,
+		// `show bgp rib | pre-policy`, and `show bgp rib | adj-rib-in | status`.
 		{
-			Name:        prePolicyCommand,
-			ShortHelp:   "Show original received routes and the state of their capture.",
-			Description: "Displays paths retained before import policies accept, edit or reject them. Configure bgp pre-policy-rib to retain a peer and family. A partial capture shows the paths held and names the missing coverage.",
+			Name:      cmdAdjRIBInQueryRoutes,
+			ShortHelp: "Query stored Adj-RIB-In routes for show bgp rib | adj-rib-in.",
+			Shape:     "tab",
+			Hidden:    true,
+		},
+		{
+			Name:        cmdAdjRIBInQueryPrePolicy,
+			ShortHelp:   "Query original received routes retained before import policies for show bgp rib | pre-policy.",
+			Description: "Returns paths retained before import policies accept, edit, or reject them. Configure bgp pre-policy-rib to retain a peer and family.",
 			Shape:       "tab",
+			Hidden:      true,
 		},
 		{
-			Name:      "show bgp adj-rib-in status",
-			ShortHelp: "Show whether the Adj-RIB-In runs, its total route count, and the count for each peer.",
-			// status (rib_commands.go) writes "running", "total-routes",
-			// "filtered-routes", "validation-decisions-dropped", and "peers".
-			// "peers" maps a peer address to a route COUNT, and rowSet
-			// (internal/component/command/answer_shape.go) reads a map as rows
-			// only when every value is an object, so a scalar leaves this answer
-			// one document.
-			Shape: "doc",
-		},
-		{
-			Name:      "show bgp adj-rib-in",
-			ShortHelp: "Show the routes held for each peer, with the wire bytes and validation state of each.",
-			// show (rib_commands.go) writes {"adj-rib-in": {<peer>: [route,
-			// ...]}}. That inner map is rows keyed by peer address, and each
-			// row is that peer's routes. rowSet
-			// (internal/component/command/answer_shape.go) reads an identity
-			// map whose values share one shape, so a row is a list here and an
-			// object under `show bgp peer list`. `| first 1` therefore answers
-			// one peer's routes, under the peer address the answer already
-			// carries, and `| count` answers the number of peers.
-			//
-			// No column order goes with it. A column name orders the keys of a
-			// ROW, and a row here is a list whose keys sit one level below it.
-			Shape: "map",
+			Name:      cmdAdjRIBInQueryStatus,
+			ShortHelp: "Query Adj-RIB-In status and per-peer route counts for show bgp rib | adj-rib-in | status.",
+			Shape:     "doc",
+			Hidden:    true,
 		},
 		{
 			Name:      "request bgp adj-rib-in replay",
@@ -589,12 +577,12 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	inputConfig := sdk.NewConfigTx(prePolicyConfig{}, parsePrePolicyConfig, inputs.install)
 	inputConfig.Register(p)
 	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
-		if command == prePolicyCommand {
+		if command == cmdAdjRIBInQueryPrePolicy {
 			if len(args) != 0 {
 				return statusError, nil, opererr.New(
-					"show bgp adj-rib-in pre-policy does not take positional arguments",
-					"peer, family, and exact filters belong after a pipe",
-					"ze show bgp adj-rib-in pre-policy | peer <peer> | family <afi/safi>",
+					"show bgp rib | pre-policy does not take positional arguments",
+					"peer, family, and exact filters belong under | limit <key> <value>",
+					"ze show bgp rib | pre-policy | limit peer <peer> | limit family <afi/safi>",
 				)
 			}
 			result, err := inputs.store.show(peer, pipes)
@@ -603,7 +591,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 			}
 			return statusDone, result, nil
 		}
-		return r.handleCommand(command, args, peer)
+		return r.handleCommand(command, args, peer, pipes...)
 	})
 
 	// Stage 2. Resolve peer-up replay ownership here -- strictly before the

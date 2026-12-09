@@ -63,10 +63,10 @@ module ze-bgp-conf {
         ze:help "Border Gateway Protocol routing configuration.";
 
         // Global BGP related tools (workbench). Spec D7/D12.
-        // Command paths target the registered command tree: `show bgp health`
-        // is a bgp namespace under show; `show warnings` and `show errors` are
-        // cross-subsystem report bus snapshots.
-        ze:related 'id=bgp-health; label="BGP Health"; command="show bgp health"; placement=global; presentation=modal; class=inspect';
+        // Command paths target the registered command tree: `show bgp | status`
+        // queries the BGP speaker health view; `show warnings` and `show errors`
+        // are cross-subsystem report bus snapshots.
+        ze:related 'id=bgp-health; label="BGP Health"; command="show bgp | status"; placement=global; presentation=modal; class=inspect';
         ze:related 'id=bgp-warnings; label="BGP Warnings"; command="show warnings"; placement=global; presentation=modal; class=diagnose';
         ze:related 'id=bgp-errors; label="BGP Errors"; command="show errors"; placement=global; presentation=modal; class=diagnose';
 
@@ -370,9 +370,9 @@ module ze-bgp-conf {
                 // Same workbench tools as standalone bgp/peer, but the
                 // selector walks to the parent group's remote IP when the
                 // peer omits its own (Spec D7).
-                ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer | limit peer ${path-inherit:connection/remote/ip|key} | extensive"; placement=row; presentation=drawer; class=inspect';
-                ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer | limit peer ${path-inherit:connection/remote/ip|key} | capabilities"; placement=row; presentation=modal; class=inspect';
-                ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer | limit peer ${path-inherit:connection/remote/ip|key} | statistics"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp | limit peer ${path-inherit:connection/remote/ip|key} | extensive"; placement=row; presentation=drawer; class=inspect';
+                ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp | limit peer ${path-inherit:connection/remote/ip|key} | capabilities"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-statistics; label="Statistics"; command="show bgp | limit peer ${path-inherit:connection/remote/ip|key} | statistics"; placement=row; presentation=modal; class=inspect';
                 ze:related 'id=peer-flush; label="Flush"; command="request peer ${path-inherit:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
                 ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path-inherit:connection/remote/ip|key} teardown 4"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 
@@ -407,9 +407,9 @@ module ze-bgp-conf {
             // through `| limit peer <selector>` from ze-peer-cmd.yang.
             // Selector resolves the peer's remote IP, falling back to the
             // peer's list key when the IP is unset.
-            ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer | limit peer ${path:connection/remote/ip|key} | extensive"; placement=row; presentation=drawer; class=inspect';
-            ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer | limit peer ${path:connection/remote/ip|key} | capabilities"; placement=row; presentation=modal; class=inspect';
-            ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer | limit peer ${path:connection/remote/ip|key} | statistics"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp | limit peer ${path:connection/remote/ip|key} | extensive"; placement=row; presentation=drawer; class=inspect';
+            ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp | limit peer ${path:connection/remote/ip|key} | capabilities"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-statistics; label="Statistics"; command="show bgp | limit peer ${path:connection/remote/ip|key} | statistics"; placement=row; presentation=modal; class=inspect';
             ze:related 'id=peer-flush; label="Flush"; command="request peer ${path:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
             ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path:connection/remote/ip|key} teardown 4"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 

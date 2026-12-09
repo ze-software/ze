@@ -7,28 +7,28 @@ import "testing"
 func TestMUPDSDAdjRIBIn(t *testing.T) {
 	t.Parallel()
 	const peer = "172.30.0.5"
-	valid := `{"adj-rib-in":{"172.30.0.5":[` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
-		`{"family":"ipv4/mup","nlri-hex":"0100020C0000FDEA00000064C0000201","filtered":false}` +
-		`]}}`
+	valid := `{"routes":[` +
+		`{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
+		`{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020C0000FDEA00000064C0000201","filtered":false}` +
+		`]}`
 	if err := requireMUPDSDAdjRIBIn(valid, peer); err != nil {
 		t.Fatalf("valid Adj-RIB-In rejected: %v", err)
 	}
 
-	missingDSD := `{"adj-rib-in":{"172.30.0.5":[{"family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false}]}}`
+	missingDSD := `{"routes":[{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false}]}`
 	if err := requireMUPDSDAdjRIBIn(missingDSD, peer); err == nil {
 		t.Fatal("missing DSD route unexpectedly accepted")
 	}
 
-	missingControl := `{"adj-rib-in":{"172.30.0.5":[{"family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":false}]}}`
+	missingControl := `{"routes":[{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":false}]}`
 	if err := requireMUPDSDAdjRIBIn(missingControl, peer); err == nil {
 		t.Fatal("missing control route unexpectedly accepted")
 	}
 
-	filteredDSD := `{"adj-rib-in":{"172.30.0.5":[` +
-		`{"family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
-		`{"family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":true}` +
-		`]}}`
+	filteredDSD := `{"routes":[` +
+		`{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
+		`{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":true}` +
+		`]}`
 	if err := requireMUPDSDAdjRIBIn(filteredDSD, peer); err == nil {
 		t.Fatal("filtered DSD route unexpectedly accepted")
 	}
@@ -87,11 +87,11 @@ func TestMUPDSDUnresolvedLog(t *testing.T) {
 
 func TestMUPDSDSessionStable(t *testing.T) {
 	t.Parallel()
-	good := `{"peers":{"172.30.0.5":{"state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}}}`
+	good := `{"peers":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}]}`
 	if err := requireMUPDSDSessionStable(good); err != nil {
 		t.Fatalf("stable session detail rejected: %v", err)
 	}
-	dropped := `{"peers":{"172.30.0.5":{"state":"established","peer-state":"established","connections-established":2,"connections-dropped":1}}}`
+	dropped := `{"peers":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":2,"connections-dropped":1}]}`
 	if err := requireMUPDSDSessionStable(dropped); err == nil {
 		t.Fatal("dropped session detail unexpectedly accepted")
 	}

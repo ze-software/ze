@@ -114,11 +114,18 @@ func TestAdjRIBInFilteredLifecycleAndViews(t *testing.T) {
 	assert.Equal(t, 3, st["total-routes"])
 	assert.Equal(t, 1, st["filtered-routes"])
 
-	// AC-8: show distinguishes filtered vs accepted in json, yaml, and table pipes.
+	// AC-8: show distinguishes filtered vs accepted in json, yaml, and table pipes over flat routes[].
 	for _, pipe := range []string{"| json", "| yaml", "| table"} {
-		rendered := answerOf(t, r, "show bgp adj-rib-in "+pipe)
+		rendered := answerOf(t, r, "show bgp rib | adj-rib-in "+pipe)
 		assert.Contains(t, rendered, "filtered")
 		assert.Contains(t, rendered, "loop")
+		if pipe == "| json" {
+			var doc struct {
+				Routes []map[string]any `json:"routes"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(rendered), &doc))
+			require.Len(t, doc.Routes, 3)
+		}
 	}
 
 	// AC-4 + cursor advance: buildReplayRoutes skips filtered entry and advances cursor past it.

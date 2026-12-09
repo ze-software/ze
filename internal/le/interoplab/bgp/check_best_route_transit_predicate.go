@@ -13,17 +13,19 @@ import (
 
 func requireBestRouteTransitInputs(output string, source, backup netip.Addr) error {
 	var document struct {
-		Peers map[string][]struct {
-			Key string `json:"key"`
-		} `json:"adj-rib-in"`
+		Routes []struct {
+			Address string `json:"address"`
+			Key     string `json:"key"`
+		} `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
 		return err
 	}
 	for _, peer := range []netip.Addr{source, backup} {
+		peerAddr := peer.String()
 		found := false
-		for _, route := range document.Peers[peer.String()] {
-			if route.Key == "ipv4/unicast:"+bestRouteTransitSubject {
+		for _, route := range document.Routes {
+			if route.Address == peerAddr && route.Key == "ipv4/unicast:"+bestRouteTransitSubject {
 				found = true
 			}
 		}
@@ -39,7 +41,7 @@ func requireBestRouteTransitSelected(output string, source netip.Addr) error {
 		Prefix string `json:"prefix"`
 		Peer   string `json:"best-peer"`
 	}
-	if err := decodeZePipedRows(output, zeBestPathRowsKey, zePipePrefix, &paths); err != nil {
+	if err := decodeZePipedRows(output, zeBestPathRowsKey, zePipeLimit, &paths); err != nil {
 		return err
 	}
 	if len(paths) != 1 {

@@ -80,5 +80,5 @@ cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor |
 cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-bgp-rib-gate-unannounced"
 expect=stdout:contains=bgp-rs
-expect=stdout:contains="fix": "ze show bgp rs status"
+expect=stdout:contains="fix": "ze show bgp rs | status"
 cmd=stop:seq=5:name=daemon:signal=term

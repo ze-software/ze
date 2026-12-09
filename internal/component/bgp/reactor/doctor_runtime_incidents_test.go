@@ -261,7 +261,7 @@ func TestShowDoctorDistinguishesMalformedDispositionsByConnection(t *testing.T) 
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	const peerAddress = "192.0.2.75"
-	const wantFix = "ze show bgp peer | limit peer " + peerAddress + " | extensive"
+	const wantFix = "ze show bgp | limit peer " + peerAddress + " | extensive"
 	peer := NewPeer(NewPeerSettings(netip.MustParseAddr(peerAddress), 65000, 65001, 0x01020301))
 	publishDoctorTestPeer(t, peer)
 	first := peer.newSession()

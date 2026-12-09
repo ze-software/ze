@@ -1,4 +1,4 @@
-// Design: docs/guide/rpki.md -- `show bgp rpki status` action serialization (global + per-peer)
+// Design: docs/guide/rpki.md -- `show bgp rpki` action serialization (global + per-peer)
 package rpki
 
 import (

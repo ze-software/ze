@@ -16,7 +16,7 @@ import (
 	"errors"
 	"maps"
 	"net/netip"
-	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -30,49 +30,57 @@ import (
 // Plugin command names — used in both RPCRegistration.PluginCommand and ForwardToPlugin
 // to prevent divergence between the two.
 const (
-	cmdRibStatus                 = "show bgp rib status"
 	cmdRibShow                   = "show bgp rib"
-	cmdRibBest                   = "show bgp rib best"
-	cmdRibBestStatus             = "show bgp rib best status"
 	cmdRibClearIn                = "clear bgp rib in"
 	cmdRibClearOut               = "clear bgp rib out"
 	cmdRibClearOutExcludingOwner = "clear bgp rib out-excluding-owner"
 	cmdRibInject                 = "request bgp rib inject"
 	cmdRibWithdraw               = "request bgp rib withdraw"
 	cmdRibRPF                    = "show bgp rib rpf"
-	cmdRibProtocol               = "show bgp rib protocol"
 	cmdRibFastpath               = "request bgp rib fastpath"
-	// The three META-commands. This package forwards none of them: they are
-	// dispatched through the plugin, and they are named here because a
-	// declaration resolves by command PATH and these three sit under
-	// cmdRibShow.
-	cmdRibHelp     = "show bgp rib help"
-	cmdRibCommands = "show bgp rib commands"
-	cmdRibEvents   = "show bgp rib events"
-	// cmdBgpPeerRib is the peer-scoped spelling of cmdRibShow. It forwards to
-	// the same plugin command with a selector, so it answers the same rows.
-	cmdBgpPeerRib = "show bgp peer rib"
+	// Hidden internal plumbing commands served by bgp-adj-rib-in and reached
+	// from show bgp rib via | adj-rib-in, | pre-policy, and | adj-rib-in | status.
+	cmdAdjRIBInQueryRoutes    = "request bgp adj-rib-in query-routes"
+	cmdAdjRIBInQueryPrePolicy = "request bgp adj-rib-in query-pre-policy"
+	cmdAdjRIBInQueryStatus    = "request bgp adj-rib-in query-status"
 	// cmdFleetSourceBGPRIB is the hidden read-only fleet metric source forwarded
 	// to the live bgp-rib plugin process.
 	cmdFleetSourceBGPRIB = "show fleet source bgp-rib"
 )
 
-// The keys of a route row, as the bgp-rib plugin writes them and as the column
-// orders and address-field lists below declare them.
-//
-// `show bgp rib` and `show bgp peer rib` answer the SAME rows and so declare
-// the same eleven columns twice. Naming each key once is what stops the two
-// declarations drifting apart: the renderer pairs a declared name with a row
-// key by exact spelling (commandRegistry.lookup in
-// internal/component/command/column_order.go), so a name that only one of them
-// misspells is a column ordered on one command and not the other, with nothing
-// reporting it.
-//
-// The pipe filter names in registerPipeFilters are a different vocabulary and
-// stay literal: a filter name is what an OPERATOR types, and `| limit peer`
-// reaching the "peer" field is the bgp-rib pipeline's business, not this file's.
+// Pipe operation names declared on show bgp rib.
 const (
+	pipeOpLimit        = "limit"
+	pipeOpReceived     = "received"
+	pipeOpAdvertised   = "advertised"
+	pipeOpSent         = "sent"
+	pipeOpSentReceived = "sent-received"
+	pipeOpCandidates   = "candidates"
+	pipeOpBest         = "best"
+	pipeOpReason       = "reason"
+	pipeOpAdjRIBIn     = "adj-rib-in"
+	pipeOpPrePolicy    = "pre-policy"
+	pipeOpStatus       = "status"
+	pipeOpSummary      = "summary"
+	pipeOpCount        = "count"
+	pipeOpFirst        = "first"
+	pipeOpLast         = "last"
+	pipeOpMatch        = "match"
+	pipeOpDepth        = "depth"
+	pipeOpRecursive    = "recursive"
+	pipeOpCIDROnly     = "cidr-only"
+	pipeOpTotals       = "totals"
+	pipeOpHistogram    = "histogram"
+	pipeOpGraph        = "graph"
+)
+
+// The keys of a route row and status row, as the bgp-rib and bgp-adj-rib-in
+// plugins write them and as the column orders and address-field lists below
+// declare them.
+const (
+	fieldAddress     = "address"
 	fieldPeer        = "peer"
+	fieldBestPeer    = "best-peer"
 	fieldDirection   = "direction"
 	fieldFamily      = "family"
 	fieldPrefix      = "prefix"
@@ -83,276 +91,148 @@ const (
 	fieldLocalPref   = "local-preference"
 	fieldMED         = "med"
 	fieldCommunities = "community"
+	fieldAttributes  = "attributes"
 )
+
+// attributeValueKey is the key, inside a route attribute's JSON object, of the
+// value a table column shows for that attribute.
+const attributeValueKey = "value"
+
+// rpfFamilyLeaf and rpfAddressLeaf are the mandatory leaves ze-rib-cmd.yang
+// declares on show bgp rib rpf.
+const (
+	rpfFamilyLeaf  = "family"
+	rpfAddressLeaf = "address"
+)
+
+// maxRetiredTokenLen caps any echoed retired-path token in refusal messages.
+const maxRetiredTokenLen = 32
 
 func init() {
 	registerPipeFilters()
 
 	pluginserver.RegisterRPCs(
 		// Read-only commands (exposed via "ze show")
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-status", Handler: forwardRibStatus, PluginCommand: cmdRibStatus},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-routes", Handler: forwardRibRoutes, PluginCommand: cmdRibShow},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-rib", Handler: forwardRibRoutes, PluginCommand: cmdRibShow},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-best", Handler: forwardRibBest, PluginCommand: cmdRibBest},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-best-status", Handler: forwardRibBestStatus, PluginCommand: cmdRibBestStatus},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-rpf", Handler: forwardRibRPF, PluginCommand: cmdRibRPF},
 		// Write commands (never under "ze show")
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-in", Handler: forwardRibClearIn, PluginCommand: cmdRibClearIn, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out", Handler: forwardRibClearOut, PluginCommand: cmdRibClearOut, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out-excluding-owner", Handler: forwardRibClearOutExcludingOwner, PluginCommand: cmdRibClearOutExcludingOwner},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-inject", Handler: forwardRibInject, PluginCommand: cmdRibInject},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-withdraw", Handler: forwardRibWithdraw, PluginCommand: cmdRibWithdraw},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-rpf", Handler: forwardRibRPF, PluginCommand: cmdRibRPF},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-protocol", Handler: forwardRibProtocol, PluginCommand: cmdRibProtocol},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-fastpath", Handler: forwardRibFastpath, PluginCommand: cmdRibFastpath},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:fleet-source-bgp-rib", Handler: forwardFleetSourceBGPRIB, PluginCommand: cmdFleetSourceBGPRIB},
 	)
 }
 
-// registerPipeFilters declares the pipe operations each RIB reader runs in the
-// bgp-rib plugin. The engine hands them to the reader as its declared list, in
-// the order typed (command.ValidatedArgs.PipeOperations); none of them is ever
-// a word of the command line, and the argument validator refuses one typed as
-// an argument, with the pipe form as its fix (command.RefusePipeOperationWords).
-//
-// Each reader states its own set, because each reads a different table:
-//   - `show bgp rib` and `show bgp peer rib` forward to the same plugin command
-//     (forwardRibRoutes), so they declare one set, the scope words included.
-//     `show bgp peer rib` inherits nothing: it sits under `show bgp peer`.
-//   - `show bgp rib protocol` reads the Adj-RIB-In tables one protocol feeds,
-//     which hold received routes only, so it declares no scope word and a
-//     scope typed there is refused with its valid set. Without its own set it
-//     would inherit the scope words of `show bgp rib` by prefix and accept
-//     them to do nothing.
-//   - `show bgp rib best` reads best paths, which are received routes too, and
-//     declares neither a scope nor covering and exact, which its reader
-//     refuses (rib_pipeline_covering.go). It adds reason.
-//
-// count, first, last and match are overrides of the generic operations of the
-// same names: each keeps the generic's argument kind, which RegisterPipeFilters
-// refuses otherwise, and its meaning and answer shape.
+// registerPipeFilters declares the Stage 3 unified pipe operations, answer
+// shapes, column orders, address fields, and canonical examples for show bgp rib
+// and show bgp rib rpf. RegisterChildBoundary isolates show bgp rib so child
+// commands such as show bgp rib rpf never inherit route filters or shapes.
 func registerPipeFilters() {
-	command.RegisterPipeFilters([]string{cmdRibShow, cmdBgpPeerRib},
-		slices.Concat(ribScopeFilters(), ribAttributeFilters(), ribSourceFilters(), ribRouteReducers(), []command.PipeFilter{
-			{Name: "detail", Description: "Show paths for one exact prefix or longest address match", Argument: command.ArgText},
-			{Name: "totals", Description: "Count distinct destinations and individual matching paths"},
-			{Name: "community-list", Description: "Select routes permitted by a configured community-match list", Argument: command.ArgText},
-			{Name: "as-path-list", Description: "Select routes permitted by a configured AS-path list", Argument: command.ArgText},
-		})...)
-	command.RegisterPipeFilters([]string{cmdRibProtocol},
-		slices.Concat(ribAttributeFilters(), ribSourceFilters(), ribRouteReducers())...)
-	command.RegisterPipeFilters([]string{cmdRibBest},
-		slices.Concat(ribAttributeFilters(), ribBestReducers())...)
-	// Scalar-result commands: an EMPTY filter set, not an absent one. Filter
-	// lookup is longest-prefix (command.commandMatchesPrefix), so without this
-	// they would inherit cmdRibShow's route filters via the "show bgp rib"
-	// prefix and offer `| limit`, `| histogram`, `| graph` on output that
-	// has no routes to filter. Registering empty overrides that inheritance.
-	command.RegisterPipeFilters([]string{cmdRibStatus, cmdRibBestStatus, cmdRibRPF})
+	command.RegisterChildBoundary(cmdRibShow, nil)
 
-	// The three meta-commands answer names, not routes, so they take the same
-	// empty declaration for the same reason. ribHelp and ribEventList answer a
-	// list of subcommand and event names and ribCommandList one row for each
-	// command (internal/component/bgp/plugins/rib/rib_commands.go): not one of
-	// them has a peer, a family, a prefix or an AS path to filter on, and each
-	// was offering all thirteen route filters through the cmdRibShow prefix.
-	//
-	// The other three registries take their declaration from the plugin, which
-	// declares a shape for each (commandDecls, same package). A pipe filter has
-	// no such channel: rpc.CommandDecl carries Shape, Columns and AddressFields
-	// and no filter list, so the barrier is written here.
-	command.RegisterPipeFilters([]string{cmdRibHelp, cmdRibCommands, cmdRibEvents})
+	command.RegisterPipeFilters([]string{cmdRibShow},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow routes by peer, family, prefix, exact, covering, path, regexp, community, policy list, or protocol",
+			Argument:    command.ArgText,
+			Keys: []string{
+				fieldPeer, fieldFamily, fieldPrefix, "exact", "covering",
+				"path", "regexp", fieldCommunities, "community-list", "as-path-list", "protocol",
+			},
+		},
+		command.PipeFilter{Name: pipeOpReceived, Description: "Select received routes"},
+		command.PipeFilter{Name: pipeOpAdvertised, Description: "Select advertised routes"},
+		command.PipeFilter{Name: pipeOpSent, Description: "Select advertised routes, another spelling of advertised"},
+		command.PipeFilter{Name: pipeOpSentReceived, Description: "Select received and advertised routes, the default"},
+		command.PipeFilter{Name: pipeOpCandidates, Description: "Select accepted and locally originated route candidates"},
+		command.PipeFilter{Name: pipeOpBest, Description: "Show the winning best path for each prefix"},
+		command.PipeFilter{Name: pipeOpReason, Description: "Explain best-path selection (RFC 4271 Section 9.1.2)"},
+		command.PipeFilter{Name: pipeOpAdjRIBIn, Description: "Show raw Adj-RIB-In routes from bgp-adj-rib-in"},
+		command.PipeFilter{Name: pipeOpPrePolicy, Description: "Show pre-import routes retained by bgp-adj-rib-in"},
+		command.PipeFilter{Name: pipeOpStatus, Description: "Show RIB or Adj-RIB-In status, peer counts, and graceful restart state", Argument: command.ArgNone},
+		command.PipeFilter{Name: pipeOpSummary, Description: "Show compact RIB totals without dumping routes", Argument: command.ArgNone},
+		command.PipeFilter{Name: pipeOpCount, Description: "Count matching routes without serializing rows", Argument: command.ArgNone},
+		command.PipeFilter{Name: pipeOpFirst, Description: "Take first N routes", Argument: command.ArgCount},
+		command.PipeFilter{Name: pipeOpLast, Description: "Take last N routes", Argument: command.ArgCount},
+		command.PipeFilter{Name: pipeOpMatch, Description: "Cross-field structured match", Argument: command.ArgText},
+		command.PipeFilter{Name: pipeOpDepth, Description: "Expand nested structures and route provenance up to depth N", Argument: command.ArgCount},
+		command.PipeFilter{Name: pipeOpRecursive, Description: "Expand all nested structures including route provenance", Argument: command.ArgNone},
+		command.PipeFilter{Name: pipeOpCIDROnly, Description: "Select IPv4 unicast routes with non-classful masks"},
+		command.PipeFilter{Name: pipeOpTotals, Description: "Count distinct destinations and individual matching paths"},
+		command.PipeFilter{Name: pipeOpHistogram, Description: "Count routes by family and prefix length"},
+		command.PipeFilter{Name: pipeOpGraph, Description: "Render AS-path topology graph"},
+	)
 
-	// `show bgp rib` answers FLAT ROWS: one envelope, one row per route, each
-	// row carrying `peer` and `direction` as fields (owner ruling, 2026-08-23).
-	// It answered an object keyed by direction and then by peer before, which
-	// no row operator could act on: `| peer 10.0.0.1 | direction in` cannot be
-	// expressed against two levels of envelope, and that is why the shape
-	// changed.
-	//
-	// The order below is the one an operator reads a route in: whose it is and
-	// which way it went, then which route, then what it carries.
+	// show bgp rib rpf answers a single Loc-RIB lookup document and takes no
+	// RIB route filters.
+	command.RegisterPipeFilters([]string{cmdRibRPF})
+
 	command.RegisterShape([]string{cmdRibShow}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdRibShow},
 		command.ColumnOrder{
-			fieldPeer, fieldDirection, fieldFamily, fieldPrefix,
-			fieldNextHop, fieldPathID, fieldASPath, fieldOrigin, fieldLocalPref, fieldMED, fieldCommunities,
+			fieldAddress, fieldPeer, fieldDirection, fieldFamily, fieldPrefix,
+			fieldPathID, fieldNextHop, fieldASPath, fieldOrigin, fieldLocalPref,
+			fieldMED, fieldCommunities, fieldAttributes,
 		},
-	)
-	command.RegisterTableColumnValues([]string{cmdRibShow, cmdBgpPeerRib, cmdRibProtocol, cmdRibBest},
-		map[string]string{
-			fieldASPath: "value", fieldOrigin: "value", fieldLocalPref: "value",
-			fieldMED: "value", fieldCommunities: "value", "large-community": "value", "extended-community": "value",
-		})
-	command.RegisterTableColumnValues([]string{
-		cmdRibStatus, cmdRibBestStatus, cmdRibRPF, cmdRibHelp, cmdRibCommands, cmdRibEvents,
-	}, nil)
-
-	// The peer address is what `| resolve` and `| origin` act on. Nothing else
-	// in the row is declared an address, so neither operator decorates a field
-	// by coincidence.
-	command.RegisterAddressFields([]string{cmdRibShow}, fieldPeer, fieldNextHop)
-
-	registerRibAnswerShapes()
-}
-
-// ribScopeFilters answers scope operations, as scopeKeywords
-// (internal/component/bgp/plugins/rib/rib_pipeline.go) resolves them:
-// advertised and sent are two spellings of one scope. The reader accepts one
-// scope at any position of the declared list and refuses a second.
-func ribScopeFilters() []command.PipeFilter {
-	return []command.PipeFilter{
-		{Name: "received", Description: "Select received routes"},
-		{Name: "advertised", Description: "Select advertised routes"},
-		{Name: "sent", Description: "Select advertised routes, another spelling of advertised"},
-		{Name: "sent-received", Description: "Select received and advertised routes, the default"},
-		{Name: "candidates", Description: "Select accepted and locally originated route candidates"},
-	}
-}
-
-// ribAttributeFilters answers the selections every RIB reader runs over the
-// routes it reads: by peer (`| limit peer <sel>`), family, prefix, AS path,
-// community, or a match across the route's fields.
-func ribAttributeFilters() []command.PipeFilter {
-	return []command.PipeFilter{
-		{Name: "limit", Description: "Narrow routes by peer selector", Argument: command.ArgText, Keys: []string{fieldPeer}},
-		{Name: "family", Description: "Filter by AFI/SAFI", Argument: command.ArgText},
-		{Name: "prefix", Description: "Filter by prefix", Argument: command.ArgText},
-		{Name: "path", Description: "Filter by AS path", Argument: command.ArgText},
-		{Name: "aspath", Description: "Filter by AS path, another spelling of path", Argument: command.ArgText},
-		{Name: "regexp", Description: "Match an AS-path regular expression", Argument: command.ArgText},
-		{Name: "cidr-only", Description: "Select IPv4 unicast routes with non-classful masks"},
-		{Name: "community", Description: "Filter by standard community", Argument: command.ArgText},
-		{Name: "match", Description: "Cross-field structured match", Argument: command.ArgText},
-	}
-}
-
-// ribSourceFilters answers the two source selections the received walk reads
-// (rib_pipeline_covering.go). `show bgp rib best` refuses both, so it does not
-// declare them.
-func ribSourceFilters() []command.PipeFilter {
-	return []command.PipeFilter{
-		{Name: "covering", Description: "Received routes whose prefix contains an IP address", Argument: command.ArgText},
-		{Name: "exact", Description: "Received routes of exactly one prefix", Argument: command.ArgText},
-	}
-}
-
-// ribRouteReducers answers the operations that reduce or present the routes a
-// route reader selected.
-func ribRouteReducers() []command.PipeFilter {
-	return []command.PipeFilter{
-		{Name: "count", Description: "Count matching routes without serializing rows"},
-		{Name: "first", Description: "Take first N routes", Argument: command.ArgCount},
-		{Name: "last", Description: "Take last N routes", Argument: command.ArgCount},
-		{Name: "histogram", Description: "Count routes by family and prefix length"},
-		{Name: "graph", Description: "Render AS-path topology graph"},
-	}
-}
-
-// ribBestReducers answers the reductions of `show bgp rib best`, whose rows are
-// best paths, and reason, which only a best-path answer can give.
-func ribBestReducers() []command.PipeFilter {
-	return []command.PipeFilter{
-		{Name: "count", Description: "Count matching best paths without serializing rows"},
-		{Name: "first", Description: "Take first N best paths", Argument: command.ArgCount},
-		{Name: "last", Description: "Take last N best paths", Argument: command.ArgCount},
-		{Name: "histogram", Description: "Count routes by family and prefix length"},
-		{Name: "graph", Description: "Render AS-path topology graph"},
-		{Name: "reason", Description: "Explain best-path selection"},
-	}
-}
-
-// registerRibAnswerShapes declares what the rib commands OTHER than
-// `show bgp rib` answer. That one declares beside its own pipe filters above,
-// because the filters and the shape describe the same route rows.
-//
-// Each path here declares for ITSELF, and that is the whole point. A shape, a
-// column order and an address-field list all resolve by the longest registered
-// command path that is a prefix of the command (commandRegistry.lookup in
-// internal/component/command/column_order.go), so the route declaration above
-// reached the four paths beneath `show bgp rib` through that prefix. Each was
-// published as supporting the row operators, was offered eleven route columns
-// it never writes, and `| resolve` was accepted on a "peer" field none of them
-// has. The empty filter set above already answered the same problem for the
-// pipe-filter registry; these three registries needed the same answer.
-func registerRibAnswerShapes() {
-	// `show bgp peer rib` forwards to cmdRibShow with a peer selector
-	// (forwardRibRoutes), so it answers the same route rows and declares the
-	// same three things. It inherits none of them: it sits under
-	// `show bgp peer`, and the BGP peer command plugin declares that path empty.
-	command.RegisterShape([]string{cmdBgpPeerRib}, command.ShapeTab)
-	command.RegisterColumns([]string{cmdBgpPeerRib},
 		command.ColumnOrder{
-			fieldPeer, fieldDirection, fieldFamily, fieldPrefix,
-			fieldNextHop, fieldPathID, fieldASPath, fieldOrigin, fieldLocalPref, fieldMED, fieldCommunities,
+			fieldFamily, fieldPrefix, fieldBestPeer, "multipath-peers", fieldAttributes,
 		},
-	)
-	command.RegisterAddressFields([]string{cmdBgpPeerRib}, fieldPeer, fieldNextHop)
-
-	// `show bgp rib best` answers one row for each best path, under
-	// "best-path". The row is bestResult
-	// (internal/component/bgp/plugins/rib/rib_pipeline_best.go) and it shares
-	// only "family" and "prefix" with a route row, so the route order above
-	// would have named nine columns it never writes.
-	//
-	// The order is the one an operator reads a best path in: which family and
-	// which prefix, then who won it, then who tied with the winner, then what
-	// the winning path carries.
-	command.RegisterShape([]string{cmdRibBest}, command.ShapeTab)
-	command.RegisterColumns([]string{cmdRibBest},
-		command.ColumnOrder{fieldFamily, fieldPrefix, "best-peer", "multipath-peers", "attributes"},
-	)
-	// Two values of the row hold a bare IP address: the winning peer, and the
-	// next hop inside "attributes" (enrichRouteMapFromEntry, rib_attr_format.go).
-	// "prefix" and "multipath-peers" hold neither, and declaring either would
-	// publish an operator that decorates nothing: resolveJSON and originJSON
-	// decorate a map value that passes netip.ParseAddr
-	// (internal/component/command/pipe_resolve.go, pipe_origin.go), a prefix
-	// string does not parse, and an array element is walked past.
-	command.RegisterAddressFields([]string{cmdRibBest}, "best-peer", fieldNextHop)
-
-	// The three scalar commands answer ONE document, so every row operator is
-	// refused by name before the command runs rather than after it.
-	command.RegisterShape([]string{cmdRibStatus, cmdRibBestStatus, cmdRibRPF}, command.ShapeDoc)
-
-	// `show bgp rib status` (RIBManager.status,
-	// internal/component/bgp/plugins/rib/rib_commands.go) carries the totals,
-	// then the per-peer counts, then the graceful-restart state that only a
-	// restarting peer produces.
-	//
-	// Its two per-peer maps are also why the declaration matters more here than
-	// anywhere else in this file. Each is keyed by peer address and each reads
-	// as a row set, so the shape DERIVED from the answer was rows while no peer
-	// was restarting and no rows once one was (rowsInKeyed refuses two). The
-	// declared shape is the same answer in both.
-	command.RegisterColumns([]string{cmdRibStatus},
 		command.ColumnOrder{
 			"running", "peers", "routes-in", "routes-out", "stale-routes",
-			"route-counts", "gr-state",
+			"route-counts", "route-counts-by-owner", "gr-state",
 		},
 	)
-	// RIBManager.bestPathStatus, same file.
-	command.RegisterColumns([]string{cmdRibBestStatus},
-		command.ColumnOrder{"running", "peers-with-rib", "total-routes"},
+	command.RegisterTableColumnValues([]string{cmdRibShow},
+		map[string]string{
+			fieldASPath: attributeValueKey, fieldOrigin: attributeValueKey, fieldLocalPref: attributeValueKey,
+			fieldMED: attributeValueKey, fieldCommunities: attributeValueKey,
+			"large-community": attributeValueKey, "extended-community": attributeValueKey,
+		})
+	command.RegisterTableColumnValues([]string{cmdRibRPF}, nil)
+
+	// Declare address fields covering route rows, best-path rows, Adj-RIB-In
+	// rows, and status row arrays so | resolve and | origin walk them uniformly.
+	command.RegisterAddressFields([]string{cmdRibShow}, fieldAddress, fieldPeer, fieldBestPeer, fieldNextHop)
+	command.RegisterExamples([]string{cmdRibShow},
+		command.CommandExample{
+			Command: "show bgp rib | best | limit family ipv4/unicast | reason",
+			Summary: "Explain best-path selection for IPv4 unicast routes",
+		},
+		command.CommandExample{
+			Command: "show bgp rib | limit peer edge1 | limit prefix 192.0.2.0/24",
+			Summary: "Show routes for one peer matching a prefix",
+		},
+		command.CommandExample{
+			Command: "show bgp rib | limit exact 192.0.2.0/24 | recursive",
+			Summary: "Show route provenance, advertisements, and best-path detail for one prefix",
+		},
+		command.CommandExample{
+			Command: "show bgp rib | status",
+			Summary: "Show RIB peer counts, route totals, and graceful restart state",
+		},
+		command.CommandExample{
+			Command: "show bgp rib | adj-rib-in | limit peer edge1",
+			Summary: "Show raw Adj-RIB-In routes for one peer",
+		},
 	)
-	// RIBManager.rpfLookup, same file. The four keys after "found" are written
-	// only when the lookup matched, and a declared order never hides or invents
-	// a key, so one order serves both branches.
+
+	command.RegisterShape([]string{cmdRibRPF}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdRibRPF},
 		command.ColumnOrder{
 			"source", fieldFamily, "found",
 			"matched-prefix", fieldNextHop, "distance", "metric",
 		},
 	)
-
-	// "source" and "next-hop" hold a bare address, so the rpf answer says so
-	// even though its `doc` shape refuses both operators on its own: the
-	// refusal an operator reads then names the real reason, which is that the
-	// answer has no rows, rather than claiming no field holds an address.
-	// "matched-prefix" is a prefix and fails netip.ParseAddr, so it is not one.
 	command.RegisterAddressFields([]string{cmdRibRPF}, "source", fieldNextHop)
-	// The two status answers hold peer addresses as the KEYS of a map and in no
-	// field, so neither operator has anything to decorate.
-	command.RegisterAddressFields([]string{cmdRibStatus, cmdRibBestStatus})
+	command.RegisterExamples([]string{cmdRibRPF},
+		command.CommandExample{
+			Command: "show bgp rib rpf family ipv4/unicast address 192.0.2.1",
+			Summary: "Run a reverse-path forwarding lookup in the Loc-RIB",
+		},
+	)
 
 	// Hidden fleet source returns one SourceSnapshot document with no address
 	// fields.
@@ -360,35 +240,128 @@ func registerRibAnswerShapes() {
 	command.RegisterAddressFields([]string{cmdFleetSourceBGPRIB})
 }
 
-func forwardRibStatus(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibStatus, args, ctx.PeerSelector())
-}
-
-// forwardRibRoutes forwards `show bgp rib` and `show bgp peer rib`
-// to the plugin's route read. The selection is not in the arguments: it is the
-// list of pipe operations the engine declared for the line, which Dispatch
-// puts on ctx beside validated (CommandContext.PipeOperations) and which
-// ForwardToPlugin writes into the request (routeToProcess,
-// ExecuteCommandInput.Pipe), the same for an internal and a forked bgp-rib.
-// The route read builds its stages from that list alone. A token left on the
-// path is forwarded as it stands, so the plugin refuses it by its one
-// refusal (refuseRouteReadArguments) rather than this forwarder dropping it.
+// forwardRibRoutes dispatches `show bgp rib` across `bgp-rib` and
+// `bgp-adj-rib-in` according to the validated pipe operations. Any extra path
+// token is refused with an actionable Stage 3 replacement hint.
 func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
+	if len(args) > 0 {
+		return refuseRetiredOrUnknownRibPath(args)
+	}
+	ops := validated.PipeOperations()
+	if len(ops) == 0 && ctx != nil {
+		ops = ctx.PipeOperations()
+	}
+	hasPrePolicy := command.HasPipeOperation(ops, pipeOpPrePolicy)
+	hasAdjRIBIn := command.HasPipeOperation(ops, pipeOpAdjRIBIn)
+	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
+	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
+
+	if hasPrePolicy {
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryPrePolicy, args)
+	}
+	if hasAdjRIBIn && (hasStatus || hasSummary) {
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryStatus, args)
+	}
+	if hasAdjRIBIn {
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryRoutes, args)
+	}
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibShow, args, ctx.PeerSelector())
 }
 
-// forwardRibBest forwards `show bgp rib best`, its declared pipe operations
-// carried on ctx as forwardRibRoutes states.
-func forwardRibBest(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibBest, args, ctx.PeerSelector())
+// forwardToAdjRIBIn forwards an Adj-RIB-In view from show bgp rib to one of
+// bgp-adj-rib-in's hidden internal plumbing commands and turns an absent plugin
+// into an actionable opererr naming bgp-adj-rib-in.
+func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
+	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, args, ctx.PeerSelector())
+	if err != nil && isAdjRIBInPluginAbsentError(err) {
+		fault := opererr.Wrap(err,
+			"Cannot inspect Adj-RIB-In because plugin bgp-adj-rib-in is not running",
+			"Adj-RIB-In and pre-policy views require the bgp-adj-rib-in plugin process to be loaded and running",
+			"Enable bgp-adj-rib-in in your BGP configuration and check its status with: ze show plugin list",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	return resp, err
 }
 
-func forwardRibBestStatus(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibBestStatus, args, ctx.PeerSelector())
+func isAdjRIBInPluginAbsentError(err error) bool {
+	if isRIBPluginAbsentError(err) {
+		return true
+	}
+	return errors.Is(err, pluginserver.ErrPluginConnectionClosed)
+}
+
+func refuseRetiredOrUnknownRibPath(args []string) (*plugin.Response, error) {
+	first := strings.ToLower(args[0])
+	switch first {
+	case pipeOpStatus:
+		return retiredRibPathError(args[:1],
+			"RIB status moved onto show bgp rib as the | status pipe view",
+			"show bgp rib | status",
+		)
+	case pipeOpBest:
+		if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
+			return retiredRibPathError(args[:2],
+				"Best-path status moved onto show bgp rib as | best | status",
+				"show bgp rib | best | status",
+			)
+		}
+		return retiredRibPathError(args[:1],
+			"Best-path inspection moved onto show bgp rib as the | best pipe view",
+			"show bgp rib | best",
+		)
+	case "protocol":
+		fix := "show bgp rib | limit protocol <proto>"
+		if len(args) >= 2 {
+			proto := boundedRibToken(args[1])
+			if proto != "" {
+				fix = "show bgp rib | limit protocol " + proto
+			}
+		}
+		return retiredRibPathError(args[:min(len(args), 2)],
+			"Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>",
+			fix,
+		)
+	case "commands", "events", "help":
+		return retiredRibPathError(args[:1],
+			"RIB introspection subcommands were retired in favor of the standard command help and status views",
+			`show command help "show bgp rib"`,
+		)
+	default:
+		var problem textbuf.Buffer
+		problem.Quoted(boundedRibPath(args[:min(len(args), 2)])).Str(" names no subcommand")
+		fault := opererr.Wrap(
+			pluginserver.ErrUnknownCommand,
+			problem.String(),
+			"show bgp rib takes its views and filters after a pipe",
+			"show bgp rib | status",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+}
+
+func retiredRibPathError(tokens []string, why, fix string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Quoted(boundedRibPath(tokens)).Str(" is retired")
+	fault := opererr.Wrap(pluginserver.ErrUnknownCommand, problem.String(), why, fix)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+func boundedRibPath(tokens []string) string {
+	var tb textbuf.Buffer
+	tb.Str(cmdRibShow)
+	for _, token := range tokens {
+		tb.Byte(' ').Str(boundedRibToken(token))
+	}
+	return tb.String()
+}
+
+func boundedRibToken(token string) string {
+	if len(token) > maxRetiredTokenLen {
+		return token[:maxRetiredTokenLen]
+	}
+	return token
 }
 
 // ribClearSelector answers the peer selector a clear bgp rib command was given:
@@ -764,31 +737,26 @@ func forwardRibWithdraw(ctx *pluginserver.CommandContext, validated command.Vali
 }
 
 func forwardRibRPF(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	fam, hasFamily := validated.Value(rpfFamilyLeaf)
+	if !hasFamily {
+		fault := opererr.New(
+			"show bgp rib rpf requires mandatory family and address leaves",
+			"RPF lookup requires both an address family and a source IP address",
+			"show bgp rib rpf family ipv4/unicast address 192.0.2.1",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	addr, hasAddr := validated.Value(rpfAddressLeaf)
+	if !hasAddr {
+		fault := opererr.New(
+			"show bgp rib rpf requires mandatory family and address leaves",
+			"RPF lookup requires both an address family and a source IP address",
+			"show bgp rib rpf family ipv4/unicast address 192.0.2.1",
+		)
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	args := []string{rpfFamilyLeaf, fam, rpfAddressLeaf, addr}
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibRPF, args, ctx.PeerSelector())
-}
-
-// protocolLeaf is the leaf `show bgp rib protocol` declares (ze-rib-cmd.yang).
-// It repeats the keyword it follows, so the dispatcher binds the token after
-// `protocol` to it and lifts that token out of the tail (matchCommandTokens,
-// internal/component/plugin/server).
-const protocolLeaf = "protocol"
-
-// protocolArgs puts the bound protocol back in front of the tokens left on the
-// path, which is where the bgp-rib plugin reads it: the plugin's own dispatch
-// route (`DispatchCommandArgs`, used by bmp) hands the protocol as the first
-// argument, and the handler holds one reading for both routes. The selection
-// travels as the declared pipe operations on ctx (forwardRibRoutes), so after
-// the protocol the plugin expects no token and refuses one.
-func protocolArgs(ctx *pluginserver.CommandContext, args []string) []string {
-	out := make([]string, 0, len(args)+1)
-	out = append(out, ctx.Selector(protocolLeaf))
-	return append(out, args...)
-}
-
-func forwardRibProtocol(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibProtocol, protocolArgs(ctx, args), ctx.PeerSelector())
 }
 
 func forwardRibFastpath(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

@@ -144,13 +144,13 @@ func (s *LGServer) handleUISearch(w http.ResponseWriter, r *http.Request) {
 		lookup.appendTo(&tb)
 	}
 	if aspath != "" {
-		tb.Str(" | path ").Str(pattern.engineText)
+		tb.Str(" | limit path ").Str(pattern.engineText)
 	}
 	if community != "" {
-		tb.Str(" | community ").Str(community)
+		tb.Str(" | limit community ").Str(community)
 	}
 	if fam != "" {
-		tb.Str(" | family ").Str(fam)
+		tb.Str(" | limit family ").Str(fam)
 	}
 
 	zeData, failure := s.askCtx(r.Context(), tb.String())
@@ -992,7 +992,7 @@ func normalizeRouteRows(routes []any, peer string, keepUnknown bool) []any {
 	return out
 }
 
-// The best-path answer `show bgp rib best` gives, one bestResult row per prefix
+// The best-path answer `show bgp rib | best` gives, one bestResult row per prefix
 // (internal/component/bgp/plugins/rib/rib_pipeline_best.go). The looking glass
 // cannot import the plugin, so these copy its JSON keys, and
 // test/plugin/lg-best-table.ci is the check that the copy still matches.
@@ -1050,7 +1050,13 @@ func findPeer(ze map[string]any, address string) map[string]any {
 		if addr == "" {
 			addr = getStr(peer, "peer-address")
 		}
-		if addr == address || getStr(peer, "name") == address {
+		if addr == address {
+			return peer
+		}
+		if getStr(peer, "peer") == address {
+			return peer
+		}
+		if getStr(peer, "name") == address {
 			return peer
 		}
 	}

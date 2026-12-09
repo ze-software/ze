@@ -493,8 +493,8 @@ the task-registry GC goroutine exits.
 <!-- source: internal/component/mcp/tools.go — groupCommands, buildToolDef -->
 
 `CommandLister` returns every registered CLI command (`CommandInfo`). The
-tool generator groups by common prefix (`show bgp rib status`, `show bgp rib`
--> `show bgp` group with `rib status` and `rib` actions), synthesises a JSON
+tool generator groups by common prefix (`show bgp rib rpf`, `show bgp rib`
+-> `show bgp` group with `rib rpf` and `rib` actions), synthesizes a JSON
 Schema from each command's YANG RPC metadata, and emits an MCP tool named
 `ze_<prefix_joined_with_underscores>`. The handcrafted `ze_execute` tool is
 a raw dispatch escape hatch, and `ze_reference` returns the machine-readable

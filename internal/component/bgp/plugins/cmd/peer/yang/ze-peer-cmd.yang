@@ -4,10 +4,12 @@ module ze-peer-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     import ze-bgp-api { prefix bgpapi; }
-    // This module owns the show bgp health overview, and the create bgp peer
-    // and delete bgp peer command surface. Its show, create and delete subtrees
-    // container-merge onto the show, create and delete verb roots.
+    // This module owns the show bgp overview and update-delay commands, and the
+    // create bgp peer, delete bgp peer, update bgp, clear bgp rib advertised,
+    // and request peer command surface. Its subtrees container-merge onto the
+    // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-08 { description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
     revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations; convert show bgp peer to a bare display command with | limit peer <selector>, | extensive, | capabilities, | statistics, and | session-facts, removing list, detail, and the display selector leaf."; }
     revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
@@ -60,64 +62,16 @@ module ze-peer-cmd {
             config false;
             ze:command "ze-bgp:overview";
             ze:rpc "ze-bgp-api:overview";
-            description "Lists the router and every configured peer. The summary pipe shows
-session status and route counts. Use the family command to limit the view
-to one address family.";
+            description "Lists the BGP speaker aggregates and every configured peer as a JSON array of
+peer rows holding address and configured peer name beside nested timers,
+messages, capabilities, statistics, and last-notification branches.
+Pipe to '| limit peer <selector>' or '| limit family <afi/safi>' to narrow on
+the server; '| status' for speaker health rollups; '| summary' for compact peer
+rows; '| peers' for the peer array alone; '| capabilities', '| statistics',
+'| history', or '| session-facts' (or '| get <branch>') for per-peer views; and
+'| depth <n>' or '| recursive' to expand lazy history and session-facts branches.";
             ze:help "BGP peers, sessions, RIB, and protocol tools.";
 
-            container family {
-                config false;
-                ze:command "ze-bgp:overview-family";
-                ze:rpc "ze-bgp-api:overview-family";
-                description "Lists sessions configured to carry the selected AFI and SAFI,
-including peers whose sessions are down or have not negotiated that family.
-Each row shows the session FSM state, peer lifecycle and current reason, and
-reports whether the session negotiated the selected family. Pipe to capabilities
-or statistics for those per-peer views scoped to the family.";
-                ze:help "Show the BGP peer overview for one address family.";
-                uses bgpapi:overview-family-input;
-            }
-
-            container peer {
-                config false;
-                ze:command "ze-bgp:peer-list";
-                ze:rpc "ze-bgp-api:peer-list";
-                description "Shows configured BGP peers indexed by address. Without a pipe, each row is
-lightweight: name, address, ASN, session FSM state, peer lifecycle, current
-reason, uptime, and when available reason detail and scheduled retry time.
-Pipe to '| limit peer <selector>' to narrow peers by IP address, peer name,
-AS pattern (such as as65001), glob, comma-separated list, exclusion, or *.
-Pipe to '| extensive' for full peer detail: local ASN, router ID, peer type,
-receive/send hold, keepalive and connect-retry timers, connect/accept flags,
-per-direction message counters, connect-retry-counter, negotiated
-capabilities.paths-limit and capabilities.fqdn, and policies.
-Pipe to '| capabilities' for per-peer negotiated capabilities, '| statistics'
-for per-peer update counters and rates, or '| session-facts' for ordered
-per-session inspection facts.";
-                ze:help "Show BGP peers, or pipe to narrow or expand detail.";
-
-                container history {
-                    config false;
-                    ze:command "ze-bgp:peer-history";
-                    description "Each row reads as a sentence: when the transition happened, the state it left,
-the state it reached, and the reason. Narrow to one peer with '| limit peer <selector>'.
-A missing selector or one that matches multiple peers is refused. A peer whose
-transitions were never recorded answers 'no history for peer'.";
-                    ze:help "Show FSM state transitions for a peer over time.";
-                }
-
-                container rib {
-                    config false;
-                    ze:command "ze-bgp:peer-rib";
-                    description "Forwards to the RIB plugin so the RIB plugin MUST be loaded for it to answer.
-Narrow routes to specific peers with '| limit peer <selector>'. The direction
-is a pipe operation: '| received' reads the routes the peer sent to Ze,
-'| sent' or '| advertised' the routes Ze sent to it, and '| sent-received',
-the default, both. The other pipe operations of 'show bgp rib' apply too,
-such as '| prefix', '| count' and '| first'.";
-                    ze:help "Show RIB data for BGP peers.";
-                }
-            }
             // The command node lives HERE, in the -cmd module, and not beside the
             // handler's other declarations in ze-bgp-cmd-peer-api.yang.
             // BuildCommandTree walks modules whose name ends -cmd alone
@@ -135,17 +89,6 @@ converged, establish-wait or max-delay. expected-peers, peers-held and peers-con
 still waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come
 up and advertised nothing: it separates a hold that is working from a daemon that is wedged.";
                 ze:help "Show the startup convergence hold and what it waits for.";
-            }
-
-
-            container health {
-                config false;
-                ze:command "ze-bgp:show-health";
-                ze:rpc "ze-bgp-api:bgp-health";
-                description "Lists each peer with its address, session FSM state, peer lifecycle,
-current reason, ASN and uptime. Also counts all peers and the peers whose
-lifecycle has not reached established.";
-                ze:help "Quick health check for all your BGP peers.";
             }
         }
 

@@ -396,7 +396,7 @@ func TestStatusJSON(t *testing.T) {
 	r.peerUp[1] = true
 	r.peerUp[2] = true
 
-	status := r.status("")
+	status := r.statusWithPrefixCounts("", false)
 	assert.Contains(t, dataStr(t, status), `"running":true`)
 	assert.Contains(t, dataStr(t, status), `"peers":2`)
 	assert.Contains(t, dataStr(t, status), `"routes-in":2`)
@@ -670,7 +670,7 @@ func drainShowRecords(t testing.TB, records sdk.Records) map[string]any {
 
 // TestHandleCommand_RIBStatus verifies the status command.
 //
-// VALIDATES: "show bgp rib status" returns status JSON via handleCommand.
+// VALIDATES: "show bgp rib | status" returns status JSON via handleCommand.
 // PREVENTS: Command registration breakage hiding RIB state.
 func TestHandleCommand_RIBStatus(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -698,7 +698,7 @@ func TestHandleCommand_RIBStatus(t *testing.T) {
 		},
 	})
 
-	status, data, err := r.handleCommand("show bgp rib status", "", nil)
+	status, data, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpStatus)...)
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), `"running":true`)
@@ -970,7 +970,7 @@ func TestRIBPluginHandleCommandCanonicalNames(t *testing.T) {
 		wantOK  bool
 		wantIn  string // substring expected in data
 	}{
-		{"show bgp rib status", "show bgp rib status", nil, nil, true, `"running":true`},
+		{"show bgp rib | status", cmdShowRIB, nil, ribPipe(pipeOpStatus), true, `"running":true`},
 		{"show bgp rib received", "show bgp rib", nil, ribPipe("received"), true, "10.0.0.1"},
 		{"clear bgp rib in", "clear bgp rib in", []string{"*"}, nil, true, `"cleared"`},
 		// The answer is flat rows now, so the direction is a FIELD rather than
@@ -1436,7 +1436,7 @@ func TestStatusJSON_WithPoolStorage(t *testing.T) {
 	r.peerMeta[1].Session = 11
 	r.peerUp[1] = true
 
-	status := r.status("")
+	status := r.statusWithPrefixCounts("", false)
 	assert.Contains(t, dataStr(t, status), `"routes-in":2`, "status should count pool routes")
 }
 
@@ -2272,7 +2272,7 @@ func TestStatusJSONMultiFamilyCount(t *testing.T) {
 		},
 	})
 
-	data := r.status("")
+	data := r.statusWithPrefixCounts("", false)
 	var result map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &result))
 	assert.Equal(t, float64(3), result["routes-out"], "should count 3 total routes across families")
@@ -2985,9 +2985,7 @@ func TestShowIteratesAllProtocols(t *testing.T) {
 	monitorPeers["10.0.0.2"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 0, 1})
 	r.ribInPool[monitorID] = monitorPeers
 
-	r.peerMu.RLock()
-	result := r.status("")
-	r.peerMu.RUnlock()
+	result := r.statusWithPrefixCounts("", false)
 
 	var status map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &status))

@@ -16,7 +16,7 @@
 #
 # Red today:
 #   - `| match "show bgp rib"` hands match the pattern `"show bgp rib"`, quotes
-#     included, so no row matches and `show bgp rib best` is not printed;
+#     included, so no row matches and `show bgp rib rpf` is not printed;
 #   - `| match "rib|xyz" | count` splits at the quoted pipe and refuses `xyz"`
 #     as an unknown operator, so no count is printed;
 #   - `| match "abc` keeps the quote as a character and answers.
@@ -71,7 +71,7 @@ cmd=background:seq=2:exec=ze start quoted.conf:name=daemon:ready=Ze running.
 
 # AC-6, spaces: the quoted pattern is one argument without its quotes.
 cmd=foreground:seq=3:exec=ze cli -c 'system command list | match "show bgp rib"':exit=0
-expect=stdout:contains=show bgp rib best
+expect=stdout:contains=show bgp rib rpf
 reject=stdout:contains=show interface
 
 # AC-6, a pipe inside quotes opens no operation: one match, then the count.

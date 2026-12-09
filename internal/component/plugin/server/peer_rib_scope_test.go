@@ -16,21 +16,21 @@ import (
 
 	// The composition root registers the RIB command plugin's pipe operations
 	// (registerPipeFilters, internal/component/bgp/plugins/cmd/rib/rib.go) and
-	// the peer command module that declares `show bgp peer rib`.
+	// the RIB command module that declares `show bgp rib`.
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 )
 
-// TestPeerRibRefusesScopeArgument dispatches the scope of the peer RIB typed
-// as an argument, the form the removed YANG scope leaf accepted.
+// TestPeerRibRefusesScopeArgument dispatches the scope of the RIB typed as an
+// argument, the form the removed YANG scope leaf accepted.
 //
 // VALIDATES: AC-34, refusal half. `received` is a pipe operation of
-// `show bgp peer rib` (D-9), so the dispatcher's argument validator refuses it
+// `show bgp rib` (D-9), so the dispatcher's argument validator refuses it
 // before forwardRibRoutes runs, names it as a pipe operation, and gives the
-// line in the pipe form as its fix, the peer selector kept where it was typed.
+// line in the pipe form as its fix.
 // PREVENTS: the word reaching the plugin as an argument the model no longer
-// declares, or a fix line the operator cannot type because it lost the peer.
+// declares, or a fix line the operator cannot type.
 func TestPeerRibRefusesScopeArgument(t *testing.T) {
-	const path = "show bgp peer rib"
+	const path = "show bgp rib"
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	defs := yang.PathToArgDefs(loader)[path]
@@ -43,34 +43,33 @@ func TestPeerRibRefusesScopeArgument(t *testing.T) {
 	d := pluginserver.NewDispatcher()
 	require.NoError(t, d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
 
-	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp peer rib received")
+	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp rib received")
 	require.Error(t, dispatchErr, "the scope typed as an argument was accepted")
 	assert.Contains(t, dispatchErr.Error(), "received is a pipe operation of "+path+", not an argument")
-	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp peer rib | received",
+	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp rib | received",
 		"the fix is not the typed line in the pipe form")
 	assert.False(t, called, "the handler ran on a refused argument")
 
 	// A limit peer operation typed as an argument is refused naming the pipe form.
-	_, limitErr := d.Dispatch(&pluginserver.CommandContext{}, `show bgp peer rib limit peer "edge 1"`)
+	_, limitErr := d.Dispatch(&pluginserver.CommandContext{}, `show bgp rib limit peer "edge 1"`)
 	require.Error(t, limitErr, "limit typed as an argument was accepted")
-	assert.Contains(t, limitErr.Error(), "\nfix: show bgp peer rib | limit peer \"edge 1\"",
+	assert.Contains(t, limitErr.Error(), "\nfix: show bgp rib | limit peer \"edge 1\"",
 		"the fix split or dropped the quoted limit peer argument")
 	assert.False(t, called, "the handler ran on a refused argument")
 }
 
-// TestPeerRibHandsItsOperationsPastTheSelector dispatches the peer RIB with
-// its scope and a reducer typed after a pipe, the peer selector inside the
-// path, bare and quoted.
+// TestPeerRibHandsItsOperationsPastTheSelector dispatches `show bgp rib` with
+// peer narrowing, route direction, and a reducer typed after pipes, bare and
+// quoted.
 //
-// VALIDATES: AC-34, answer half. The declaration sits on `show bgp peer rib`
-// and the operator types `show bgp peer edge1 rib`, so the lookup resolves the
-// typed words to the registered path the way the dispatcher matches it, and
-// the handler receives [received, count] in chain order. A surface's own
+// VALIDATES: AC-34, answer half. The declaration sits on `show bgp rib`, so
+// the lookup resolves the typed words to the registered path and the handler
+// receives [limit peer <sel>, received, count] in chain order. A surface's own
 // partition (command.ReadLocalLine) answers the same list for the same line.
-// PREVENTS: the selector value hiding the declaration, which left `| received`
-// residual and refused as an unknown operation before the handler ran.
+// PREVENTS: a declared pipe chain on `show bgp rib` being left residual or
+// refused as an unknown operation before the handler runs.
 func TestPeerRibHandsItsOperationsPastTheSelector(t *testing.T) {
-	const path = "show bgp peer rib"
+	const path = "show bgp rib"
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	defs := yang.PathToArgDefs(loader)[path]
@@ -97,8 +96,8 @@ func TestPeerRibHandsItsOperationsPastTheSelector(t *testing.T) {
 		line string
 		peer string
 	}{
-		{line: "show bgp peer rib | limit peer edge1 | received | count", peer: "edge1"},
-		{line: `show bgp peer rib | limit peer "edge 1" | received | count`, peer: "edge 1"},
+		{line: "show bgp rib | limit peer edge1 | received | count", peer: "edge1"},
+		{line: `show bgp rib | limit peer "edge 1" | received | count`, peer: "edge 1"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			want := []command.PipeOperation{

@@ -102,7 +102,7 @@ func checkAtomicPolicyFRR(ctx context.Context, check *interoplab.CheckContext) (
 	if err != nil {
 		return err
 	}
-	stored := zeCommand("show bgp adj-rib-in")
+	stored := zeCommand("show bgp rib | adj-rib-in")
 	last, _, err = interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: 45 * time.Second, Interval: time.Second, Description: "Ze retains the original source keys after export policy",
 	}, func(probe context.Context) (string, error) {
@@ -137,7 +137,7 @@ func atomicPolicyPrefix(ordinal uint8, bits int) netip.Prefix {
 }
 
 func waitAtomicPolicyZeSession(ctx context.Context, check *interoplab.CheckContext, address string) error {
-	command := zeCommand("show bgp peer | limit peer " + address + " | extensive")
+	command := zeCommand("show bgp | limit peer " + address + " | extensive")
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: 60 * time.Second, Interval: time.Second, Description: "atomic policy first Ze session and initial EOR",
 	}, func(probe context.Context) (string, error) {
@@ -294,19 +294,27 @@ func requireAtomicPolicyFinal(output string) error {
 // actual source's retained table. Export policy must not rewrite or delete it.
 // Producer: adj_rib_in/rib_commands.go:show emits family:route keys per peer.
 func requireAtomicPolicySource(output string, source netip.Addr) error {
+	type storedRoute struct {
+		Address string `json:"address"`
+		Key     string `json:"key"`
+	}
 	var stored struct {
-		Peers map[string][]struct {
-			Key string `json:"key"`
-		} `json:"adj-rib-in"`
+		Routes []storedRoute `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(output), &stored); err != nil {
 		return err
 	}
-	if stored.Peers == nil {
+	if stored.Routes == nil {
 		return errors.New("source-retention query from Ze has no Adj-RIB-In table")
 	}
-	routes, found := stored.Peers[source.String()]
-	if !found {
+	sourceAddr := source.String()
+	var routes []storedRoute
+	for _, route := range stored.Routes {
+		if route.Address == sourceAddr {
+			routes = append(routes, route)
+		}
+	}
+	if len(routes) == 0 {
 		return errors.New("source-retention query from Ze omits the actual source peer")
 	}
 	if len(routes) != 7 {

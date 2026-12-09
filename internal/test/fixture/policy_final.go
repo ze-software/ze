@@ -214,20 +214,21 @@ func policyFinalRestore(ctx context.Context, plugin *sdk.Plugin, base string, in
 
 func policyFinalRIB(ctx context.Context, plugin *sdk.Plugin, prefix string, present bool) error {
 	var stored struct {
-		Peers map[string][]struct {
-			Key string `json:"key"`
-		} `json:"adj-rib-in"`
+		Routes []struct {
+			Address string `json:"address"`
+			Key     string `json:"key"`
+		} `json:"routes"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp adj-rib-in", &stored)
+	status, err := Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &stored)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
-		return fmt.Errorf("show bgp adj-rib-in: status=%s", status)
+		return fmt.Errorf("show bgp rib | adj-rib-in: status=%s", status)
 	}
 	found := false
-	for _, route := range stored.Peers["127.0.0.1"] {
-		if strings.HasSuffix(route.Key, ":"+prefix) {
+	for _, route := range stored.Routes {
+		if route.Address == addrLoopback && strings.HasSuffix(route.Key, ":"+prefix) {
 			found = true
 		}
 	}

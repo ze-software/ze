@@ -27,7 +27,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// zeBestPathDecision holds the parsed verdict from `show bgp rib best | prefix <p> | reason`.
+// zeBestPathDecision holds the parsed verdict from `show bgp rib | best | limit prefix <p> | reason`.
 type zeBestPathDecision struct {
 	Winner     netip.Addr
 	Candidates []netip.Addr
@@ -548,7 +548,7 @@ func waitZeReceivedCandidates(ctx context.Context, lab interoplab.CheckerLab, pr
 
 func waitZeBestPathReason(ctx context.Context, lab interoplab.CheckerLab, prefix string, wantWinner netip.Addr, wantStep string, wantCandidates []netip.Addr) error {
 	var cmd textbuf.Buffer
-	cmd.Str("show bgp rib best | prefix ").Str(prefix).Str(" | reason")
+	cmd.Str("show bgp rib | best | limit prefix ").Str(prefix).Str(" | reason")
 	argv := zeCommand(cmd.String())
 	var lastOutput string
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -603,7 +603,7 @@ func waitBIRDRouteWinner(ctx context.Context, lab interoplab.CheckerLab, prefix,
 }
 
 func queryZePeerSession(ctx context.Context, lab interoplab.CheckerLab, peer string) (zePeerSessionCounters, error) {
-	argv := zeCommand("show bgp peer | limit peer " + peer + " | extensive")
+	argv := zeCommand("show bgp | limit peer " + peer + " | extensive")
 	output, err := lab.Query(ctx, "ze", argv, queryEnvironment("ze", argv))
 	if err != nil {
 		return zePeerSessionCounters{}, err
@@ -942,7 +942,7 @@ func requireZeReceivedCandidates(output, prefix string, want map[netip.Addr]neti
 	return nil
 }
 
-// parseZeBestPathReason decodes Ze's `show bgp rib best | prefix <p> | reason`
+// parseZeBestPathReason decodes Ze's `show bgp rib | best | limit prefix <p> | reason`
 // JSON response and extracts the winning peer, sorted candidate peer set, and
 // deciding step for prefix.
 func parseZeBestPathReason(output, prefix string) (zeBestPathDecision, error) {
@@ -1113,16 +1113,22 @@ func requireBIRDRouteWinner(output, prefix, wantProtocol string, wantProtocols [
 }
 
 // parseZePeerSession extracts established/dropped counters from Ze's
-// `show bgp peer | limit peer <peer> | extensive` JSON answer, requiring peer-state "established".
+// `show bgp | limit peer <peer> | extensive` JSON answer, requiring peer-state "established".
 func parseZePeerSession(output, peer string) (zePeerSessionCounters, error) {
 	var document struct {
-		Peers map[string]map[string]any `json:"peers"`
+		Peers []map[string]any `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
 		return zePeerSessionCounters{}, fmt.Errorf("decode ze peer detail JSON: %w", err)
 	}
-	row, ok := document.Peers[peer]
-	if !ok {
+	var row map[string]any
+	for _, entry := range document.Peers {
+		if addr, ok := entry["address"].(string); ok && addr == peer {
+			row = entry
+			break
+		}
+	}
+	if row == nil {
 		return zePeerSessionCounters{}, fmt.Errorf("ze peer detail omits peer %s", peer)
 	}
 	if row[fieldPeerState] != peerStateEstablished {

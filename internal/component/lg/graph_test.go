@@ -296,10 +296,10 @@ func TestRenderGraphText(t *testing.T) {
 // search table asked for the same prefix field, so it draws the routes the
 // table lists.
 //
-// VALIDATES: a bare address is sent as `covering <address>` and draws the AS
+// VALIDATES: a bare address is sent as `| limit covering <address>` and draws the AS
 // path of the received route containing it (65001 then 65002); an address no
 // received route contains draws nothing; a prefix with its length is sent as
-// `exact <prefix>` and draws that prefix alone, so 10.0.0.0/2 draws nothing
+// `| limit exact <prefix>` and draws that prefix alone, so 10.0.0.0/2 draws nothing
 // while the text filter would have drawn 10.0.0.0/24; an IPv4 length of 33
 // answers 400 and sends nothing.
 // PREVENTS: an empty graph under a full result table
@@ -308,10 +308,10 @@ func TestGraphSendsCoveringForBareAddress(t *testing.T) {
 	cases := []struct {
 		name, prefix, command, body string
 	}{
-		{"bare address", "10.0.0.1", "show bgp rib | received | covering 10.0.0.1", "edge AS65001 -> AS65002"},
-		{"address no received route contains", "192.0.2.1", "show bgp rib | received | covering 192.0.2.1", "No routes found"},
-		{"prefix with its length", "10.0.0.0/24", "show bgp rib | received | exact 10.0.0.0/24", "edge AS65001 -> AS65002"},
-		{"prefix whose text starts the held one", "10.0.0.0/2", "show bgp rib | received | exact 0.0.0.0/2", "No routes found"},
+		{"bare address", "10.0.0.1", "show bgp rib | received | limit covering 10.0.0.1", "edge AS65001 -> AS65002"},
+		{"address no received route contains", "192.0.2.1", "show bgp rib | received | limit covering 192.0.2.1", "No routes found"},
+		{"prefix with its length", "10.0.0.0/24", "show bgp rib | received | limit exact 10.0.0.0/24", "edge AS65001 -> AS65002"},
+		{"prefix whose text starts the held one", "10.0.0.0/2", "show bgp rib | received | limit exact 0.0.0.0/2", "No routes found"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

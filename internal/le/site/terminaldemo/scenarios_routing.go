@@ -12,7 +12,7 @@ import (
 )
 
 func checkTopicRPKI() error {
-	before, err := showcaseCLI("show bgp rpki status | json | no-more")
+	before, err := showcaseCLI("show bgp rpki | status | json | no-more")
 	if err != nil {
 		return err
 	}
@@ -108,21 +108,21 @@ func awaitTopicRPKI(stage string) error {
 }
 
 func requireRPKIHealthy() error {
-	status, err := showcaseCLI("show bgp rpki status | yaml | no-more")
+	status, err := showcaseCLI("show bgp rpki | status | yaml | no-more")
 	if err != nil {
 		return err
 	}
 	if err := requireAll(status, "running: true", "sessions-synced: 1", "vrp-count-ipv4: 171"); err != nil {
 		return err
 	}
-	cache, err := showcaseCLI("show bgp rpki cache | yaml | no-more")
+	cache, err := showcaseCLI("show bgp rpki | cache | yaml | no-more")
 	if err != nil {
 		return err
 	}
 	if err := requireAll(cache, "127.0.0.3", "synced: true", "refresh-interval: 2", "retry-interval: 1"); err != nil {
 		return err
 	}
-	roa, err := showcaseCLI("show bgp rpki roa 10.43.0.0/24 | yaml | no-more")
+	roa, err := showcaseCLI("show bgp rpki | roas | limit prefix 10.43.0.0/24 | yaml | no-more")
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func requireRPKIHealthy() error {
 }
 
 func requireRPKITransit(validated bool) error {
-	document, err := showcaseCLI("show bgp adj-rib-in | json | no-more")
+	document, err := showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
 	if err != nil {
 		return err
 	}
@@ -148,13 +148,14 @@ func policyTransitConnections() (uint32, error) {
 	if err := requireTransitConnectionLog(); err != nil {
 		return 0, err
 	}
-	document, err := showcaseCLI("show bgp peer | limit peer transit | extensive | json | no-more")
+	document, err := showcaseCLI("show bgp | limit peer transit | extensive | json | no-more")
 	if err != nil {
 		return 0, err
 	}
 	var answer struct {
-		Peers map[string]struct {
-			Name        string `json:"name"`
+		Peers []struct {
+			Address     string `json:"address"`
+			Peer        string `json:"peer"`
 			PeerState   string `json:"peer-state"`
 			Connections uint32 `json:"connections-established"`
 		} `json:"peers"`
@@ -162,11 +163,25 @@ func policyTransitConnections() (uint32, error) {
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
 		return 0, err
 	}
-	peer, found := answer.Peers[loopbackPeerAddress]
+	var (
+		peer struct {
+			Address     string `json:"address"`
+			Peer        string `json:"peer"`
+			PeerState   string `json:"peer-state"`
+			Connections uint32 `json:"connections-established"`
+		}
+		found bool
+	)
+	for _, entry := range answer.Peers {
+		if entry.Address == loopbackPeerAddress {
+			peer, found = entry, true
+			break
+		}
+	}
 	if !found {
 		return 0, fmt.Errorf("transit peer missing: %s", document)
 	}
-	if peer.Name != showcaseTransit {
+	if peer.Peer != showcaseTransit {
 		return 0, fmt.Errorf("wrong peer at the transit address: %s", document)
 	}
 	if peer.PeerState != peerEstablished {
@@ -250,7 +265,7 @@ func awaitTopicIRR(stage string) error {
 }
 
 func requireIRRState(asSet string, accepted bool) error {
-	peers, err := showcaseCLI("show bgp peer | json | no-more")
+	peers, err := showcaseCLI("show bgp | json | no-more")
 	if err != nil {
 		return err
 	}
@@ -264,7 +279,7 @@ func requireIRRState(asSet string, accepted bool) error {
 	if err := requireAll(status, "127.0.0.1:4343", asSet, "status: ok"); err != nil {
 		return err
 	}
-	prefixes, err := showcaseCLI("show bgp irr prefix customer | yaml | no-more")
+	prefixes, err := showcaseCLI("show bgp irr | prefixes | limit peer customer | yaml | no-more")
 	if err != nil {
 		return err
 	}
@@ -279,7 +294,7 @@ func requireIRRState(asSet string, accepted bool) error {
 	if err := contains(outside, "accepted: false"); err != nil {
 		return err
 	}
-	document, err := showcaseCLI("show bgp adj-rib-in | json | no-more")
+	document, err := showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
 	if err != nil {
 		return err
 	}

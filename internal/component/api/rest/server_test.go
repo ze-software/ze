@@ -511,7 +511,7 @@ func TestRESTPeersConvenience(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(peerResp.Body), &peerResult))
 	assert.Equal(t, "done", peerResult.Status)
-	assert.Equal(t, "show bgp peer | limit peer edge1 | extensive", peerResult.Data.Message)
+	assert.Equal(t, "show bgp | limit peer edge1 | extensive", peerResult.Data.Message)
 }
 
 // VALIDATES: AC-5 -- Config session create + set + commit.
@@ -957,7 +957,7 @@ func TestRESTRIBFamilyWhitespace(t *testing.T) {
 // it received as its message, so the body shows what the route sent. The RIB
 // takes its selection as pipe operations and the dispatcher refuses the
 // argument form (`show bgp rib family <family>`), so each route writes
-// `| family <family>` after its reader.
+// `| limit family <family>` (with `| best` for best-path queries) after `show bgp rib`.
 //
 // VALIDATES: GET /api/v1/rib/<family> and /api/v1/rib/<family>/best send the
 // pipe form.
@@ -967,8 +967,8 @@ func TestRESTRIBRouteSendsThePipeForm(t *testing.T) {
 		url  string
 		want string
 	}{
-		{url: "/api/v1/rib/ipv4%2Funicast", want: "show bgp rib | family ipv4/unicast"},
-		{url: "/api/v1/rib/ipv4%2Funicast/best", want: "show bgp rib best | family ipv4/unicast"},
+		{url: "/api/v1/rib/ipv4%2Funicast", want: "show bgp rib | limit family ipv4/unicast"},
+		{url: "/api/v1/rib/ipv4%2Funicast/best", want: "show bgp rib | best | limit family ipv4/unicast"},
 	}
 	for _, c := range cases {
 		t.Run(c.url, func(t *testing.T) {

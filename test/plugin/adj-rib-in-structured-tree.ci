@@ -1,0 +1,209 @@
+# Test: Unified `show bgp rib | adj-rib-in`, `| adj-rib-in | status`, `| pre-policy`, and retired-path refusals.
+#
+# QUESTION: Through a live daemon running `bgp-adj-rib-in` with two eBGP peers
+# and opt-in pre-policy retention, does `show bgp rib | adj-rib-in | json` forward
+# to `bgp-adj-rib-in`'s hidden plumbing and return a flat `routes[]` array with
+# `address`, `peer`, and nested `attributes`, does `show bgp rib | adj-rib-in | status | json`
+# return a `peers[]` row array holding `address` and `routes`, does
+# `show bgp rib | pre-policy | limit peer <sel> | json` return original pre-policy
+# routes, and do retired `show bgp adj-rib-in*` paths refuse with exact Stage 3 fixes?
+# WHY NOT A UNIT TEST: Unit tests invoke `AdjRIBInManager` or stub dispatchers
+# directly; only a live daemon proves `cmd/rib` `forwardRibRoutes` ->
+# `ForwardToPlugin` -> `bgp-adj-rib-in` hidden `request bgp adj-rib-in query-*`
+# commands alongside real wire UPDATE capture, import filtering, and retired-path
+# refusals over SSH.
+#
+# VALIDATES: spec-show-bgp-structured-tree User Story 4, AC-7, AC-K2, R-6.
+# PREVENTS: map-keyed `adj-rib-in` or `status` `peers` payloads surviving, broken
+#   cross-plugin forwarding from `show bgp rib` to `bgp-adj-rib-in`, broken
+#   `| pre-policy | limit peer`, or retired `show bgp adj-rib-in*` paths executing.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer upstream1 (127.0.0.1, AS 65001): sends rejected 198.51.100.0/24 (MED 200)
+# and accepted 203.0.113.0/24 (MED 100 -> rewritten to 10 on import) plus EOR.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE940030401010101800404000000C818C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304010101018004040000006418CB0071
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer upstream2 (127.0.0.2, AS 65002): sends 192.0.2.0/24 so two peers hold routes.
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=update:value=send-route:prefix=192.0.2.0/24:origin-as=65002:next-hop=192.0.2.2:as-path=65002
+EOF_PEER2
+
+tmpfs=adj-rib-in.conf:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-prefix { internal bgp-filter-prefix; }
+}
+system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	statement SCREEN {
+		rule e1 {
+			when { prefix 198.51.100.0/24; }
+			action deny;
+		}
+		rule e2 {
+			when { prefix 203.0.113.0/24; }
+			action continue;
+		}
+		default deny;
+	}
+	statement SET-MED {
+		rule apply {
+			set { med 10; }
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	pre-policy-rib {
+		peer upstream1 { family [ ipv4/unicast ]; }
+	}
+	peer upstream1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ SCREEN SET-MED ]; final accept; }
+			export { final deny; }
+		}
+	}
+	peer upstream2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start adj-rib-in.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait for both peers' Adj-RIB-In routes and complete pre-policy capture.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | adj-rib-in | json compact" '"address":"127.0.0.1"' '"address":"127.0.0.2"' 203.0.113.0/24 192.0.2.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib | pre-policy | limit peer upstream1 | json compact" '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-K2, AC-7: `show bgp rib | adj-rib-in | json` returns flat `routes[]` holding
+# `address`, `peer`, and nested `attributes`.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | adj-rib-in | json compact":exit=0
+expect=stdout:contains="routes":[
+reject=stdout:contains="adj-rib-in":{
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="peer":"upstream1"
+expect=stdout:contains="address":"127.0.0.2"
+expect=stdout:contains="peer":"upstream2"
+expect=stdout:contains="attributes":{
+expect=stdout:contains="prefix":"203.0.113.0/24"
+expect=stdout:contains="prefix":"192.0.2.0/24"
+
+# AC-7: `show bgp rib | adj-rib-in | limit peer upstream1 | json` narrows to upstream1.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | adj-rib-in | limit peer upstream1 | json compact":exit=0
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="prefix":"203.0.113.0/24"
+reject=stdout:contains="127.0.0.2"
+reject=stdout:contains="192.0.2.0/24"
+
+# AC-7, AC-K2: `show bgp rib | adj-rib-in | status | json` returns `peers[]` row array.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | adj-rib-in | status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="peers":[
+reject=stdout:contains="peers":{
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="address":"127.0.0.2"
+expect=stdout:contains="routes":1
+
+# AC-7: `show bgp rib | pre-policy | limit peer upstream1 | json` shows original attributes
+# of both the denied and accepted routes before import policy rewriting.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | pre-policy | limit peer upstream1 | json compact":exit=0
+expect=stdout:contains="status":"complete"
+expect=stdout:contains="prefix":"198.51.100.0/24"
+expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":200}
+expect=stdout:contains="prefix":"203.0.113.0/24"
+expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":100}
+reject=stdout:contains="192.0.2.0/24"
+
+# AC-7: Retired `show bgp adj-rib-in*` paths refuse with exact Stage 3 fixes.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp adj-rib-in":exit=1
+expect=stderr:contains=show bgp rib | adj-rib-in
+reject=stdout:contains="routes":[
+
+cmd=foreground:seq=12:exec=ze cli -c "show bgp adj-rib-in status":exit=1
+expect=stderr:contains=show bgp rib | adj-rib-in | status
+reject=stdout:contains="total-routes"
+
+cmd=foreground:seq=13:exec=ze cli -c "show bgp adj-rib-in pre-policy":exit=1
+expect=stderr:contains=show bgp rib | pre-policy
+reject=stdout:contains="coverage":[
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=stop:seq=15:name=peer2
+cmd=stop:seq=16:name=peer1

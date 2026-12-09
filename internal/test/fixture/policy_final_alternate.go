@@ -86,7 +86,7 @@ func policyFinalPreferred(ctx context.Context, plugin *sdk.Plugin) error {
 	if !Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var status string
 		best.Paths = nil
-		status, lastErr = Dispatch(ctx, plugin, "show bgp rib best | prefix "+policyFinalAlternatePrefix, &best)
+		status, lastErr = Dispatch(ctx, plugin, "show bgp rib | best | limit prefix "+policyFinalAlternatePrefix, &best)
 		if lastErr != nil {
 			return false
 		}

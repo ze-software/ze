@@ -8,7 +8,7 @@
 #                 ("connections-dropped":1), so the reload it then requests is
 #                 ordered after the rewrite.
 # Live change:    `ze cli -c "request reload"` (the RPC `ze config edit
-#                 --reload` sends). peer2 appearing in `show bgp peer detail`
+#                 --reload` sends). peer2 appearing in `show bgp | extensive`
 #                 proves the operator's file was applied.
 # Then:           the SSH editor commits an unrelated edit (peer1 hold time).
 # Expected:       the commit is ACCEPTED. A file-mode commit is refused unless
@@ -151,11 +151,11 @@ bgp {
 EOF_EDIT
 
 tmpfs=request-reload-promotes-operator-file.script:terminator=EOF_SCRIPT
-cli show bgp peer | limit peer peer1 | extensive | no-more | json compact
+cli show bgp | limit peer peer1 | extensive | no-more | json compact
 has "connections-dropped":1
 cli request reload
 has configuration reloaded
-cli show bgp peer | limit peer peer2 | extensive | no-more | json compact
+cli show bgp | limit peer peer2 | extensive | no-more | json compact
 has 127.0.0.2
 send set bgp peer peer1 timer receive-hold-time 90
 send commit now

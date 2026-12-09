@@ -256,6 +256,8 @@ func isProductLocalCommand(path string) bool {
 	return command.HasLocal(path)
 }
 
+const offlineExamplePipeOwner = "le-cli-dispatch-example-check"
+
 func validateExamplePipeChain(
 	ownerPath, cmdPart, exampleCmd string,
 	declarations command.Declarations,
@@ -264,11 +266,27 @@ func validateExamplePipeChain(
 	if pipeErr == "" {
 		return ""
 	}
-	// A compiled-in plugin's Registration.Pipes aliases are not installed into
-	// aliasRegistry until Stage 1 starts; expand any declared alias offline
-	// before refusing the chain.
+	// A compiled-in plugin's Registration.Pipes operations and aliases are not
+	// installed into the command registries until Stage 1 starts; load the
+	// command's declared operations and expand declared aliases offline before
+	// refusing the chain.
+	declared := declarations.ForCommand(ownerPath)
+	registered := false
+	if len(declared.Operations) > 0 {
+		filters := make([]command.PluginPipeFilter, 0, len(declared.Operations))
+		for _, op := range declared.Operations {
+			filters = append(filters, command.PluginPipeFilter{
+				Command: ownerPath,
+				Filter:  op,
+			})
+		}
+		if err := command.RegisterPluginPipeFilters(offlineExamplePipeOwner, []string{ownerPath}, filters); err == nil {
+			registered = true
+			defer command.UnregisterPluginPipeFilters(offlineExamplePipeOwner)
+		}
+	}
 	expanded, changed := expandPluginDeclaredAliases(ownerPath, exampleCmd, declarations)
-	if !changed {
+	if !registered && !changed {
 		return pipeErr
 	}
 	return validateExamplePipesOnce(cmdPart, expanded)

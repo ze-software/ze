@@ -143,9 +143,9 @@ const homeTemplate = `        <div class="site-home">
                                         <tr><th scope="row">HTTPS</th><td>127.0.0.1:8443</td><td>Off</td></tr></tbody></table>
                                     </div>
                                     <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers" hidden>
-                                        <ol><li>At Ze1’s <code>ze&gt;</code> prompt, enter <code>show bgp peer</code>.</li>
+                                        <ol><li>At Ze1’s <code>ze&gt;</code> prompt, enter <code>show bgp</code>.</li>
                                         <li>Find <code>Ze2</code>. The <code>state</code> field reads <code>established</code> once the two peers have negotiated the session. The uptime shows how long it has been up.</li>
-                                        <li>Run <code>show bgp peer | limit peer 127.0.0.2 | extensive</code> to inspect the session timers and BGP messages exchanged with Ze2.</li></ol>
+                                        <li>Run <code>show bgp | limit peer 127.0.0.2 | extensive</code> to inspect the session timers and BGP messages exchanged with Ze2.</li></ol>
                                     </div>
                                     <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
                                         <ol><li>On Ze1, run <code>show bgp rib | received</code>. Find <code>198.51.100.0/24</code> from peer <code>127.0.0.2</code>.</li>

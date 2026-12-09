@@ -163,7 +163,7 @@ func int02(value any) int {
 
 func eorSent02(ctx context.Context, plugin *sdk.Plugin, selector string, expected, attempts int) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
+		raw, err := requireDone02(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
 		if err != nil {
 			return false
 		}
@@ -171,7 +171,7 @@ func eorSent02(ctx context.Context, plugin *sdk.Plugin, selector string, expecte
 		if err != nil {
 			return false
 		}
-		peers, _ := data["peers"].(map[string]any)
+		peers, _ := data["peers"].([]any)
 		ready := 0
 		for _, value := range peers {
 			row, _ := value.(map[string]any)
@@ -507,7 +507,7 @@ func adjRIBRouteObserver02(ctx context.Context, plugin *sdk.Plugin) error {
 		return errors.New("peer1 initial-sync EOR never reached the wire")
 	}
 	if Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp adj-rib-in status")
+		raw, err := requireDone02(ctx, plugin, "show bgp rib | adj-rib-in | status")
 		if err != nil {
 			return false
 		}
@@ -520,7 +520,7 @@ func adjRIBRouteObserver02(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerFields02(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
+	raw, err := requireDone02(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +528,17 @@ func peerFields02(ctx context.Context, plugin *sdk.Plugin, selector string) (map
 	if err != nil {
 		return nil, err
 	}
-	peers, _ := data["peers"].(map[string]any)
+	list, _ := data["peers"].([]any)
+	peers := make(map[string]any, len(list))
+	for _, value := range list {
+		row, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
+			peers[addr] = row
+		}
+	}
 	return peers, nil
 }
 
@@ -610,7 +620,7 @@ func deliveryGraphDriver02(ctx context.Context, args []string) error {
 		Receives: bgpReceiveDecls([]string{eventState}, nil),
 		Sends: []sdk.MessageSendDecl{
 			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
-			{Message: "cli:show bgp peer"},
+			{Message: "cli:show bgp"},
 			{Message: "cli:show event delivery"},
 		},
 	}
@@ -747,7 +757,7 @@ func bestpathReason02(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var chosen map[string]any
 	if !Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rib best | reason")
+		raw, err := requireDone02(ctx, plugin, "show bgp rib | best | reason")
 		if err != nil {
 			return false
 		}

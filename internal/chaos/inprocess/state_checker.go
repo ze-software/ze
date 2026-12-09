@@ -224,10 +224,10 @@ func (sc *StateChecker) CheckLiveRIB(r *bgpreactor.Reactor) {
 	if r == nil {
 		return
 	}
-	out, err := r.ExecuteCommand("show bgp rib status")
+	out, err := r.ExecuteCommand("show bgp rib | status")
 	if err != nil {
 		var tb textbuf.Buffer
-		sc.recordViolation(tb.Str("live-rib: show bgp rib status failed: ").Err(err).String())
+		sc.recordViolation(tb.Str("live-rib: show bgp rib | status failed: ").Err(err).String())
 		return
 	}
 	var status struct {
@@ -237,7 +237,7 @@ func (sc *StateChecker) CheckLiveRIB(r *bgpreactor.Reactor) {
 	}
 	if err := json.Unmarshal([]byte(out), &status); err != nil {
 		var tb textbuf.Buffer
-		sc.recordViolation(tb.Str("live-rib: invalid show bgp rib status payload: ").Err(err).String())
+		sc.recordViolation(tb.Str("live-rib: invalid show bgp rib | status payload: ").Err(err).String())
 		return
 	}
 	if !status.Running {

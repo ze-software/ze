@@ -4,8 +4,8 @@
 # draft-walton-bgp-hostname-capability) in its OPEN without Ze advertising code 73,
 # does the real daemon propagate the peer's hostname and domain name across the
 # OPEN parser, negotiation, reactor peer snapshot, and SSH CLI dispatch so that
-# `show bgp`, `show bgp peer list`, `show bgp peer <sel> detail`, and
-# `show bgp peer <sel> detail | capabilities` all display them? Unit tests cover each stage
+# `show bgp`, `show bgp | peers`, `show bgp | limit peer <sel> | extensive`, and
+# `show bgp | limit peer <sel> | capabilities` all display them? Unit tests cover each stage
 # separately; only a live daemon proves wire OPEN bytes reach every CLI command.
 #
 # VALIDATES: draft-walton-bgp-hostname-capability Section 4 (unilateral receive
@@ -15,7 +15,7 @@
 #
 # RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- a peer's
 # advertised code 73 FQDN ("spine-01" / "dc1.example") is displayed by show bgp,
-# show bgp peer list, show bgp peer detail, and show bgp peer detail | capabilities without
+# show bgp | peers, show bgp | limit peer | extensive, and show bgp | limit peer | capabilities without
 # affecting session establishment.
 
 option=timeout:value=90s
@@ -83,23 +83,23 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start fqdn.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:timeout=40s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp" established:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=5:exec=ze cli -c "show bgp | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 
-cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | json":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show bgp | peers | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 
-cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer peer1 | extensive | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show bgp | limit peer peer1 | extensive | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 expect=stdout:contains="fqdn"
 
-cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit peer peer1 | capabilities | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show bgp | limit peer peer1 | capabilities | json":exit=0
 expect=stdout:contains="negotiated"
 expect=stdout:contains="fqdn"
 expect=stdout:pattern="hostname": ?"spine-01"

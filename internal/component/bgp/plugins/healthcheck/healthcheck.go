@@ -19,11 +19,13 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -45,6 +47,14 @@ var errMissingProbeName = errors.New("clear bgp healthcheck names no probe, so n
 const (
 	statusDone  = "done"
 	statusError = "error"
+
+	cmdShowHealthcheck  = "show bgp healthcheck"
+	cmdClearHealthcheck = "clear bgp healthcheck"
+
+	pipeOpLimit   = "limit"
+	pipeOpStatus  = "status"
+	pipeOpSummary = "summary"
+	limitKeyName  = "name"
 )
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -71,24 +81,58 @@ func SetLogger(l *slog.Logger) {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "show bgp healthcheck",
+			Name:      cmdShowHealthcheck,
 			ShortHelp: "Show healthcheck probe status",
-			// handleShow answers rows in both branches, so one declaration
-			// describes the command whichever argument it takes. The shape is
-			// "map" and not "tab" because the two branches carry DIFFERENT row
-			// fields on purpose: three for the probe list and ten for one named
-			// probe (TestHealthcheckNamedProbeAnswersRows pins both). One column
-			// order cannot be read against both, and widening the list branch to
-			// ten fields would change the answer every operator reads today.
-			Shape: "map",
+			Description: "Shows configured healthcheck probes, watchdog groups, FSM state, and " +
+				"probe timing parameters wrapped in a probes array. Narrow by probe name with " +
+				"| limit name <name>, or view | status or | summary.",
+			Shape: "tab",
+			Columns: []string{
+				"name", "group", "state", "command",
+				"interval", "rise", "fall",
+				"up-metric", "down-metric", "disabled-metric",
+			},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowHealthcheck, Summary: "Show all healthcheck probes and their FSM state"},
+				{Command: cmdShowHealthcheck + " | limit name web", Summary: "Show one healthcheck probe by name"},
+				{Command: cmdShowHealthcheck + " | status", Summary: "Show healthcheck probe health rollups"},
+				{Command: cmdShowHealthcheck + " | summary", Summary: "Show compact healthcheck probe counts"},
+			},
 		},
 		{
-			Name:      "clear bgp healthcheck",
+			Name:      cmdClearHealthcheck,
 			ShortHelp: "Reset healthcheck probe to INIT",
 			// handleReset answers a report of what it did rather than a data
-			// set, and it is outside the population this spec measured, so it
-			// keeps the derived-at-apply-time behavior every undeclared command
-			// has.
+			// set, so it keeps the derived-at-apply-time behavior every
+			// undeclared action command has.
+		},
+	}
+}
+
+// pipeDecls declares the pipe operations bgp-healthcheck owns on
+// `show bgp healthcheck`. Both registry.Registration (register.go) and
+// sdk.Registration (runHealthcheckPlugin) call this single helper so Stage 1
+// and the compiled registry agree.
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowHealthcheck,
+			Name:        pipeOpLimit,
+			Description: "Narrow healthcheck probes by probe name",
+			Argument:    "text",
+			Keys:        []string{limitKeyName},
+		},
+		{
+			Command:     cmdShowHealthcheck,
+			Name:        pipeOpStatus,
+			Description: "Show healthcheck probe health rollups by state",
+			Argument:    "none",
+		},
+		{
+			Command:     cmdShowHealthcheck,
+			Name:        pipeOpSummary,
+			Description: "Show compact healthcheck probe counts",
+			Argument:    "none",
 		},
 	}
 }
@@ -120,8 +164,8 @@ func runHealthcheckPlugin(conn net.Conn) int {
 		return cfgTx.Configure(sections)
 	})
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return mgr.handleCommand(command, args)
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return mgr.handleCommandWithPipes(command, args, pipes)
 	})
 
 	// Probes dispatch "request bgp watchdog announce/withdraw" -- a command owned
@@ -141,6 +185,7 @@ func runHealthcheckPlugin(conn net.Conn) int {
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRootBGP},
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        healthcheckBusSends(),
 		DoctorChecks: healthcheckDoctorDeclarations(),
 	})
@@ -551,50 +596,98 @@ func (m *probeManager) handleIPTransition(ipt *ipTracker, cfg ProbeConfig, state
 	}
 }
 
-// handleCommand dispatches healthcheck CLI commands.
-func (m *probeManager) handleCommand(command string, args []string) (string, any, error) {
-	switch command {
-	case "show bgp healthcheck":
-		return m.handleShow(args)
-	case "clear bgp healthcheck":
-		return m.handleReset(args)
-	}
-	return statusError, "", fmt.Errorf("unknown healthcheck command: %s", command)
+// probeRow is one row in the `{"probes": [...]}` envelope of `show bgp healthcheck`.
+type probeRow struct {
+	Name           string `json:"name"`
+	Group          string `json:"group"`
+	State          string `json:"state"`
+	Command        string `json:"command"`
+	Interval       uint32 `json:"interval"`
+	Rise           uint32 `json:"rise"`
+	Fall           uint32 `json:"fall"`
+	UpMetric       uint32 `json:"up-metric"`
+	DownMetric     uint32 `json:"down-metric"`
+	DisabledMetric uint32 `json:"disabled-metric"`
 }
 
-// handleShow returns probe status as JSON.
-//
-// Both branches answer a row set, so the command has one shape whatever its
-// argument and a single answer-shape declaration can describe it. The rows carry
-// different fields in each branch, which is what makes the shape "map" rather than
-// "tab" (internal/component/command/pipe_catalog.go).
-func (m *probeManager) handleShow(args []string) (string, any, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// handleCommand dispatches healthcheck CLI commands without declared pipe operations.
+func (m *probeManager) handleCommand(command string, args []string) (string, any, error) {
+	return m.handleCommandWithPipes(command, args, nil)
+}
 
+// handleCommandWithPipes dispatches healthcheck CLI commands with declared pipe operations.
+func (m *probeManager) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+	switch command {
+	case cmdShowHealthcheck:
+		return m.handleShowWithPipes(args, pipes)
+	case cmdClearHealthcheck:
+		return m.handleReset(args)
+	default:
+		return statusError, "", opererr.New(
+			"unknown healthcheck command: "+command,
+			"bgp-healthcheck serves show bgp healthcheck and clear bgp healthcheck",
+			cmdShowHealthcheck,
+		)
+	}
+}
+
+// handleShowWithPipes returns probe status wrapped in a named `{"probes": [...]}`
+// envelope (or `| status` / `| summary` rollups), narrowed server-side by
+// `| limit name <name>`. Positional arguments are refused with an actionable fix.
+func (m *probeManager) handleShowWithPipes(args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	if len(args) > 0 {
-		// Single probe detail with actual FSM state (#3).
-		name := args[0]
-		rp, exists := m.probes[name]
-		if !exists {
-			return statusError, "", fmt.Errorf("probe %q not found", name)
+		fix := cmdShowHealthcheck + " | limit name <name>"
+		if args[0] != "" {
+			fix = cmdShowHealthcheck + " | limit name " + args[0]
 		}
-		type probeDetail struct {
-			Name           string `json:"name"`
-			Group          string `json:"group"`
-			State          string `json:"state"`
-			Command        string `json:"command"`
-			Interval       uint32 `json:"interval"`
-			Rise           uint32 `json:"rise"`
-			Fall           uint32 `json:"fall"`
-			UpMetric       uint32 `json:"up-metric"`
-			DownMetric     uint32 `json:"down-metric"`
-			DisabledMetric uint32 `json:"disabled-metric"`
+		return statusError, "", opererr.New(
+			"show bgp healthcheck does not accept positional arguments",
+			"narrow healthcheck probes using the | limit name pipe operation",
+			fix,
+		)
+	}
+
+	limitNames, err := parseHealthcheckLimitNames(pipes)
+	if err != nil {
+		return statusError, "", err
+	}
+
+	wantStatus := hcHasPipeOp(pipes, pipeOpStatus)
+	wantSummary := hcHasPipeOp(pipes, pipeOpSummary)
+	if wantStatus && wantSummary {
+		return statusError, "", opererr.New(
+			"cannot combine | status and | summary on show bgp healthcheck",
+			"status and summary are mutually exclusive views",
+			cmdShowHealthcheck+" | status",
+		)
+	}
+
+	m.mu.Lock()
+	names := slices.Sorted(maps.Keys(m.probes))
+	probes := make([]probeRow, 0, len(names))
+	var upCount, downCount, disabledCount int
+	for _, name := range names {
+		if len(limitNames) > 0 && !slices.Contains(limitNames, name) {
+			continue
 		}
-		detail := []probeDetail{{
+		rp := m.probes[name]
+		st := State(rp.fsmState.Load())
+		switch st {
+		case StateUp:
+			upCount++
+		case StateDown:
+			downCount++
+		case StateDisabled:
+			disabledCount++
+		case StateInit, StateRising, StateFalling, StateExit, StateEnd:
+			// Intermediate or terminal states are counted in probes-total only.
+		default:
+			panic("BUG: invalid healthcheck state")
+		}
+		probes = append(probes, probeRow{
 			Name:           rp.config.Name,
 			Group:          rp.config.Group,
-			State:          stateName(State(rp.fsmState.Load())),
+			State:          stateName(st),
 			Command:        rp.config.Command,
 			Interval:       rp.config.Interval,
 			Rise:           rp.config.Rise,
@@ -602,31 +695,71 @@ func (m *probeManager) handleShow(args []string) (string, any, error) {
 			UpMetric:       rp.config.UpMetric,
 			DownMetric:     rp.config.DownMetric,
 			DisabledMetric: rp.config.DisabledMetric,
-		}}
-		return statusDone, detail, nil
+		})
+	}
+	m.mu.Unlock()
+
+	if wantStatus {
+		return statusDone, map[string]any{
+			"probes-total":    len(probes),
+			"probes-up":       upCount,
+			"probes-down":     downCount,
+			"probes-disabled": disabledCount,
+			"healthy":         downCount == 0,
+			"probes":          probes,
+		}, nil
+	}
+	if wantSummary {
+		return statusDone, map[string]any{
+			"probes-total":    len(probes),
+			"probes-up":       upCount,
+			"probes-down":     downCount,
+			"probes-disabled": disabledCount,
+		}, nil
 	}
 
-	// All probes summary.
-	type probeInfo struct {
-		Name  string `json:"name"`
-		Group string `json:"group"`
-		State string `json:"state"`
+	return statusDone, map[string]any{"probes": probes}, nil
+}
+
+func hcHasPipeOp(pipes []sdk.PipeOperation, name string) bool {
+	for _, op := range pipes {
+		if strings.EqualFold(op.Name, name) {
+			return true
+		}
 	}
-	// Ascending probe name, not the Go map iteration order, so the row operators
-	// this command's declared shape publishes -- "first", "last", "display" --
-	// select the same probe on every call
-	// (internal/component/command/answer_shape.go, rowSet). The name is the map
-	// key, so it is unique and the order is total with no tie left to break. An
-	// operator reads a probe list by name, and applyConfig keys this map by the
-	// same name the configuration gives (config.go, ProbeConfig.Name). This runs
-	// on the command goroutine, never on a probe loop.
-	names := slices.Sorted(maps.Keys(m.probes))
-	probes := make([]probeInfo, 0, len(names))
-	for _, name := range names {
-		rp := m.probes[name]
-		probes = append(probes, probeInfo{Name: name, Group: rp.config.Group, State: stateName(State(rp.fsmState.Load()))})
+	return false
+}
+
+func parseHealthcheckLimitNames(pipes []sdk.PipeOperation) ([]string, error) {
+	var names []string
+	for _, op := range pipes {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		if len(op.Args) != 2 {
+			return nil, opererr.New(
+				"show bgp healthcheck | limit requires <key> <value>",
+				"valid limit key for show bgp healthcheck is name",
+				cmdShowHealthcheck+" | limit name <name>",
+			)
+		}
+		if !strings.EqualFold(op.Args[0], limitKeyName) {
+			return nil, opererr.New(
+				"unknown | limit key for show bgp healthcheck: "+op.Args[0],
+				"valid limit key for show bgp healthcheck is name",
+				cmdShowHealthcheck+" | limit name <name>",
+			)
+		}
+		if strings.TrimSpace(op.Args[1]) == "" {
+			return nil, opererr.New(
+				"show bgp healthcheck | limit name requires a non-empty probe name",
+				"provide a configured probe name",
+				cmdShowHealthcheck+" | limit name <name>",
+			)
+		}
+		names = append(names, op.Args[1])
 	}
-	return statusDone, probes, nil
+	return names, nil
 }
 
 // handleReset withdraws the current route and restarts the probe from INIT.

@@ -41,7 +41,7 @@ func TestMockSummaryMatchesRegisteredProducer(t *testing.T) {
 	if overview == nil {
 		t.Fatal("real BGP overview producer is not registered")
 	}
-	response, err := overview(&pluginserver.CommandContext{Server: server}, commandtest.Args())
+	response, err := overview(&pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("real overview: %v", err)
 	}

@@ -163,7 +163,7 @@ func inputRequiredForMissingCommand() (map[string]any, error) {
 			elicitFieldCommand: map[string]any{
 				schemaKeyType:        elicitTypeString,
 				"title":              "ze command",
-				schemaKeyDescription: "The ze command to execute, for example 'show bgp peer'.",
+				schemaKeyDescription: "The ze command to execute, for example 'show bgp'.",
 			},
 		},
 		"required": []any{elicitFieldCommand},

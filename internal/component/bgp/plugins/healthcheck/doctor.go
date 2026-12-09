@@ -31,7 +31,7 @@ const (
 	fixShowDoctor                = "ze show doctor"
 	fixShowErrors                = "ze show errors"
 	fixConfigValidate            = "ze config validate"
-	fixShowHealthcheckPrefix     = "ze show bgp healthcheck "
+	fixShowHealthcheckPrefix     = "ze show bgp healthcheck | limit name "
 	fixSetHealthcheckGroupPrefix = "set bgp healthcheck probe "
 	fixSetHealthcheckGroupSuffix = " group <watchdog-name>"
 	probeMsgPrefix               = "healthcheck probe "

@@ -619,7 +619,7 @@ func unsplitOperation(log *slog.Logger, peer, family string, operation map[strin
 	}
 	log.Warn("exabgp-bridge: the peer sent an NLRI field ze could not read as routes of this family, "+
 		"so the script is not told about them; check that the peer and ze negotiated the family "+
-		"and ADD-PATH for it the same way (show bgp peer | limit peer <peer> | capabilities), and if they did, "+
+		"and ADD-PATH for it the same way (show bgp | limit peer <peer> | capabilities), and if they did, "+
 		"report the error and the raw bytes as a ze defect",
 		"peer", peer, "family", family, "action", action, "error", reason,
 		"raw-octets", rawOctets, "raw", raw)
@@ -646,7 +646,7 @@ func undecodedNLRI(log *slog.Logger, peer, family, action string, element any) b
 	log.Warn("exabgp-bridge: the peer sent an NLRI ze could not decode as a route of this family, "+
 		"so the script is not told about it; check that the NLRI plugin for the family is loaded "+
 		"and that the peer and ze negotiated ADD-PATH for it the same way "+
-		"(show bgp peer | limit peer <peer> | capabilities), and if they did, report the error and the raw bytes as a ze defect",
+		"(show bgp | limit peer <peer> | capabilities), and if they did, report the error and the raw bytes as a ze defect",
 		"peer", peer, "family", family, "action", action, "error", reason,
 		"raw-octets", rawOctets, "raw", raw)
 	return true

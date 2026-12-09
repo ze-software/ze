@@ -31,10 +31,20 @@ type partialFilteredRow struct {
 func partialRows(t *testing.T, f *filteredReceivedLive, source *lowLivePeer) []partialFilteredRow {
 	t.Helper()
 	var answer struct {
-		Peers map[string][]partialFilteredRow `json:"adj-rib-in"`
+		Routes []struct {
+			Address string `json:"address"`
+			partialFilteredRow
+		} `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(f.command(t, "show bgp adj-rib-in"), &answer))
-	return answer.Peers[source.peer.Settings().Address.String()]
+	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
+	addr := source.peer.Settings().Address.String()
+	var rows []partialFilteredRow
+	for _, row := range answer.Routes {
+		if row.Address == addr {
+			rows = append(rows, row.partialFilteredRow)
+		}
+	}
+	return rows
 }
 
 func findPartialRow(rows []partialFilteredRow, prefix netip.Prefix) (partialFilteredRow, bool) {

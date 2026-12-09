@@ -220,7 +220,7 @@ func scenarioX(ctx, p any) error { return waitPeerEOR08(ctx, p) }
 		{
 			name: "control a concatenated command names the bound peer",
 			files: map[string]string{"plugin_fixture_08_case.go": `package fixture
-const showPeer = "show bgp peer | limit peer "
+const showPeer = "show bgp | limit peer "
 func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error { return pollFor(ctx, p, "peer1") }
 func pollFor(ctx, p any, name string) error {
@@ -235,7 +235,7 @@ func pollFor(ctx, p any, name string) error {
 func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error {
 	name := unknownPeer()
-	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp peer | limit peer "+name+" | extensive") })
+	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp | limit peer "+name+" | extensive") })
 	return nil
 }
 func unknownPeer() string { return "peer1" }
@@ -249,7 +249,7 @@ func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error { return pollFor(ctx, p, "peer1") }
 func pollFor(ctx, p any, name string) error {
 	name = "peer9"
-	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp peer | limit peer "+name+" | extensive") })
+	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp | limit peer "+name+" | extensive") })
 	return nil
 }
 `},
@@ -262,7 +262,7 @@ func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error { return pollFor(ctx, p, "peer1") }
 func pollFor(ctx, p any, name string) error {
 	for _, name := range []string{"peer9"} {
-		Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp peer | limit peer "+name+" | extensive") })
+		Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp | limit peer "+name+" | extensive") })
 	}
 	return nil
 }
@@ -277,7 +277,7 @@ func scenarioX(ctx, p any) error { return pollFor(ctx, p, "peer1") }
 func pollFor(ctx, p any, name string) error {
 	alias := &name
 	*alias = "peer9"
-	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp peer | limit peer "+name+" | extensive") })
+	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp | limit peer "+name+" | extensive") })
 	return nil
 }
 `},
@@ -290,7 +290,7 @@ func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error { return pollFor(ctx, p, "peer1") }
 func pollFor(ctx, p any, name string) error {
 	Poll(ctx, 40, nil, func() bool {
-		_ = "show bgp peer | limit peer "+name+" | extensive"
+		_ = "show bgp | limit peer "+name+" | extensive"
 		return true
 	})
 	return nil
@@ -501,7 +501,7 @@ func init() {
 			files: map[string]string{"plugin_fixture_08_case.go": `package fixture
 func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error {
-	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp peer | limit peer peer1 | extensive") })
+	Poll(ctx, 40, nil, func() bool { return command(ctx, p, "show bgp | limit peer peer1 | extensive") })
 	return nil
 }
 `},
@@ -672,7 +672,7 @@ func noWait(ctx, p any) error { return nil }
 func init() { registerPlugin08("plugin/x", "x-test", scenarioX) }
 func scenarioX(ctx, p any) error {
 	Poll(ctx, 1, nil, func() bool {
-		_ = "show bgp peer | limit peer peer1 | extensive"
+		_ = "show bgp | limit peer peer1 | extensive"
 		return true
 	})
 	return nil

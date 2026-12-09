@@ -95,7 +95,7 @@ type Dispatcher interface {
 }
 
 func run(ctx context.Context, engine Dispatcher) {
-	engine.DispatchCommand(ctx, "show bgp health")
+	engine.DispatchCommand(ctx, "show bgp")
 }
 `
 

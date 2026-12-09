@@ -132,33 +132,40 @@ func incomingPreopenStored(ctx context.Context, plugin *sdk.Plugin, want bool) e
 // separate Loc-RIB view. A missing source is an empty table; a malformed table
 // or row is an error and cannot satisfy the legitimate-withdrawal assertion.
 func incomingPreopenStoredKeys(ctx context.Context, plugin *sdk.Plugin) ([]string, error) {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp adj-rib-in")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp rib | adj-rib-in")
 	if err != nil {
 		return nil, err
 	}
-	rib, ok := data["adj-rib-in"].(map[string]any)
-	if !ok {
-		return nil, errors.New("show bgp adj-rib-in did not return its peer map")
-	}
-	value, present := rib[roleIncomingSource]
+	rawRoutes, present := data["routes"]
 	if !present {
-		return nil, nil
+		return nil, errors.New("show bgp rib | adj-rib-in did not return routes")
 	}
-	rows, ok := value.([]any)
+	rows, ok := rawRoutes.([]any)
 	if !ok {
-		return nil, errors.New("show bgp adj-rib-in did not return source routes as rows")
+		return nil, errors.New("show bgp rib | adj-rib-in did not return routes as rows")
 	}
 	keys := make([]string, 0, len(rows))
 	for _, value := range rows {
 		row, ok := value.(map[string]any)
 		if !ok {
-			return nil, errors.New("show bgp adj-rib-in returned a source route that is not an object")
+			return nil, errors.New("show bgp rib | adj-rib-in returned a route that is not an object")
 		}
-		key, ok := row["key"].(string)
+		address, ok := row[fieldAddress].(string)
 		if !ok {
-			return nil, errors.New("show bgp adj-rib-in returned a source route without a textual key")
+			return nil, errors.New("show bgp rib | adj-rib-in returned a route without a textual address")
 		}
-		keys = append(keys, key)
+		if address != roleIncomingSource {
+			continue
+		}
+		fam, ok := row["family"].(string)
+		if !ok {
+			return nil, errors.New("show bgp rib | adj-rib-in returned a source route without a textual family")
+		}
+		prefix, ok := row["prefix"].(string)
+		if !ok {
+			return nil, errors.New("show bgp rib | adj-rib-in returned a source route without a textual prefix")
+		}
+		keys = append(keys, fam+":"+prefix)
 	}
 	return keys, nil
 }

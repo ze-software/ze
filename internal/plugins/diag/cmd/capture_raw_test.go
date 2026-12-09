@@ -101,7 +101,7 @@ func TestCaptureRawStartRefusesAProtocolThatDidNotStart(t *testing.T) {
 	t.Cleanup(func() { bfdapi.SetRawCaptureProvider(nil) })
 	bfdapi.SetRawCaptureProvider(nil)
 
-	for protocol, command := range map[string]string{capBGP: "ze show bgp peer", capBFD: "ze show bfd session"} {
+	for protocol, command := range map[string]string{capBGP: "ze show bgp", capBFD: "ze show bfd session"} {
 		resp, err := captureRawStart(nil, protocol)
 		if err != nil {
 			t.Fatalf("%s: %v", protocol, err)

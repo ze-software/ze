@@ -11,7 +11,7 @@ import (
 )
 
 const codePendingRefusalUndelivered = "doctor-bgp-pending-refusal-undelivered"
-const pendingRefusalFailureFix = "ze show bgp peer"
+const pendingRefusalFailureFix = "ze show bgp"
 const pendingRefusalFailureMessage = "BGP rejection delivery failed; Ze closes the pending connection, and the peer may not receive the reason"
 
 // reportPendingRefusalFailure records a failure on an accepted connection that

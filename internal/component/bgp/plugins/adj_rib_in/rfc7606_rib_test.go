@@ -9,10 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,7 +17,9 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -608,9 +606,10 @@ func TestReplayRouteCarriesSource(t *testing.T) {
 	}, routes[0])
 }
 
-// TestHandleCommand_Status verifies status command returns route counts.
+// TestHandleCommand_Status verifies status plumbing command returns route counts
+// as a JSON `peers[]` row array.
 //
-// VALIDATES: Status returns per-peer route counts as JSON.
+// VALIDATES: Status returns per-peer route counts as JSON rows.
 // PREVENTS: Status command failing or returning wrong data.
 func TestHandleCommand_Status(t *testing.T) {
 	r := newTestManager(t)
@@ -623,21 +622,35 @@ func TestHandleCommand_Status(t *testing.T) {
 	m2 := seqmap.New[compactRouteKey, *RawRoute]()
 	m2.Put(routeKeyFromStrings(family.IPv6Unicast, "2001:db8::/32", 0), 3, &RawRoute{Family: family.IPv6Unicast})
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
-	status, data, err := r.handleCommand("show bgp adj-rib-in status", nil, "")
+	status, data, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "")
 	require.NoError(t, err)
-	assert.Equal(t, "done", status)
+	assert.Equal(t, statusDone, status)
 
-	var result map[string]any
+	var result struct {
+		Running     bool `json:"running"`
+		TotalRoutes int  `json:"total-routes"`
+		Peers       []struct {
+			Address string `json:"address"`
+			Routes  int    `json:"routes"`
+		} `json:"peers"`
+	}
 	require.NoError(t, json.Unmarshal(mustMarshalAny(data), &result))
 
-	// Should report running and route counts
-	assert.Equal(t, true, result["running"])
+	// Should report running and per-peer route counts in the peers[] row array.
+	assert.True(t, result.Running)
+	assert.Equal(t, 3, result.TotalRoutes)
+	require.Len(t, result.Peers, 2)
+	assert.Equal(t, "10.0.0.1", result.Peers[0].Address)
+	assert.Equal(t, 2, result.Peers[0].Routes)
+	assert.Equal(t, "10.0.0.2", result.Peers[1].Address)
+	assert.Equal(t, 1, result.Peers[1].Routes)
 }
 
-// TestHandleCommand_Show verifies show command returns human-readable route data.
+// TestHandleCommand_Show verifies query-routes plumbing command returns
+// human-readable route data in a flat `routes[]` array.
 //
-// VALIDATES: Show returns routes in JSON with family, prefix fields.
-// PREVENTS: Show command failing or returning hex-only output.
+// VALIDATES: Query-routes returns routes in JSON with address, family, prefix fields.
+// PREVENTS: Query-routes failing or returning hex-only output.
 func TestHandleCommand_Show(t *testing.T) {
 	r := newTestManager(t)
 
@@ -649,18 +662,33 @@ func TestHandleCommand_Show(t *testing.T) {
 		NLRIHex: "180a0000",
 	})
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m
-	status, data, err := r.handleCommand("show bgp adj-rib-in", nil, "10.0.0.1")
+	status, data, err := r.handleCommand(
+		cmdAdjRIBInQueryRoutes,
+		nil,
+		"*",
+		sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "10.0.0.1"}},
+	)
 	require.NoError(t, err)
-	assert.Equal(t, "done", status)
-	assert.Contains(t, string(mustMarshal(t, data)), "10.0.0.1", "should contain peer address")
-	assert.Contains(t, string(mustMarshal(t, data)), "ipv4/unicast", "should contain family")
+	assert.Equal(t, statusDone, status)
+	raw := string(mustMarshal(t, data))
+	assert.Contains(t, raw, "10.0.0.1", "should contain peer address")
+	assert.Contains(t, raw, "ipv4/unicast", "should contain family")
+
+	var decoded struct {
+		Routes []map[string]any `json:"routes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &decoded))
+	require.Len(t, decoded.Routes, 1)
+	assert.Equal(t, "10.0.0.1", decoded.Routes[0][routeKeyAddress])
+	assert.Equal(t, "ipv4/unicast", decoded.Routes[0][routeKeyFamily])
 }
 
-// TestHandleCommand_ShowSelectorArgCompatibility verifies the legacy string
-// dispatch path still filters by the selector argument after the typed-args refactor.
+// TestHandleCommand_ShowSelectorArgCompatibility verifies `request bgp
+// adj-rib-in query-routes` with `| limit peer 10.0.0.1` narrows flat `routes[]`
+// to only that peer.
 //
-// VALIDATES: handleCommand("show bgp adj-rib-in", args=["10.0.0.1"], peer="*") shows only that peer.
-// PREVENTS: string dispatch clients receiving a full-table dump for a single-peer query.
+// VALIDATES: handleCommand(cmdAdjRIBInQueryRoutes, nil, "*", limit peer 10.0.0.1) shows only that peer.
+// PREVENTS: single-peer queries returning routes from other peers.
 func TestHandleCommand_ShowSelectorArgCompatibility(t *testing.T) {
 	r := newTestManager(t)
 
@@ -681,12 +709,24 @@ func TestHandleCommand_ShowSelectorArgCompatibility(t *testing.T) {
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = m1
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.2")}] = m2
 
-	status, data, err := r.handleCommand("show bgp adj-rib-in", []string{"10.0.0.1"}, "*")
+	status, data, err := r.handleCommand(
+		cmdAdjRIBInQueryRoutes,
+		nil,
+		"*",
+		sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "10.0.0.1"}},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 	got := string(mustMarshal(t, data))
 	assert.Contains(t, got, "10.0.0.1")
 	assert.NotContains(t, got, "10.0.0.2")
+
+	var decoded struct {
+		Routes []map[string]any `json:"routes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got), &decoded))
+	require.Len(t, decoded.Routes, 1)
+	assert.Equal(t, "10.0.0.1", decoded.Routes[0][routeKeyAddress])
 }
 
 // TestMultipleNLRIsPerUpdate verifies multiple NLRIs in single UPDATE are stored individually.

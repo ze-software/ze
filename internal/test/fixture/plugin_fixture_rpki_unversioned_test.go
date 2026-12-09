@@ -55,19 +55,15 @@ func TestCheckUnversionedAppliedAnswer(t *testing.T) {
 // distinguish a pending route from one prematurely installed as Valid.
 // PREVENTS: false green when a re-announced route is already promoted as Valid.
 func TestCheckPrefixPendingAndInstalledState(t *testing.T) {
-	emptyRIB := map[string]any{"adj-rib-in": map[string]any{}}
+	emptyRIB := map[string]any{"routes": []any{}}
 	validRIB := map[string]any{
-		"adj-rib-in": map[string]any{
-			"127.0.0.1": []any{
-				map[string]any{"key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(1)},
-			},
+		"routes": []any{
+			map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(1)},
 		},
 	}
 	notFoundRIB := map[string]any{
-		"adj-rib-in": map[string]any{
-			"127.0.0.1": []any{
-				map[string]any{"key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(2)},
-			},
+		"routes": []any{
+			map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(2)},
 		},
 	}
 

@@ -10,8 +10,8 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
-ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit peer upstream1 | extensive"    # Read-only query (safe for scripts)
+ze cli -c "show bgp"                                            # Execute single command and exit
+ze cli -c "show bgp | limit peer upstream1 | extensive"         # Read-only query (safe for scripts)
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 ```
@@ -90,16 +90,17 @@ what `show | blame` reports for the changes the console commits.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp peer` | List all peers (brief; narrow with `\| limit peer <sel>`) |
-| `show bgp peer \| extensive` | Show peer details and statistics (narrow with `\| limit peer <sel>`) |
+| `show bgp` | Speaker summary and peer list (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
+| `show bgp \| extensive` | Show full peer details and statistics (narrow with `\| limit peer <sel>`) |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer \| limit peer <sel> \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
-| `show bgp peer \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
-| `show bgp` | BGP summary table |
+| `show bgp \| limit peer <sel> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
+| `show bgp \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
+| `show bgp \| status` | Speaker health rollups and non-established peer count |
+| `show bgp \| summary` | Compact BGP summary table |
 
 **Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
@@ -110,16 +111,16 @@ what `show | blame` reports for the changes the console commits.
 |---------|-------------|
 | `send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>` | Text-format UPDATE |
 | `send bgp <sel> update hex <hex>` | Hex-format UPDATE |
-| `show bgp rib \| received [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| advertised [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
-| `show bgp rib \| received \| covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
-| `show bgp rib \| received \| exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
-| `show bgp rib \| path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
-| `show bgp rib \| regexp <expression>` | Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary |
+| `show bgp rib \| received [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-In |
+| `show bgp rib \| advertised [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-Out |
+| `show bgp rib \| received \| limit covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
+| `show bgp rib \| received \| limit exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
+| `show bgp rib \| limit path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
+| `show bgp rib \| limit regexp <expression>` | Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary |
 | `show bgp rib \| cidr-only` | Show IPv4 unicast prefixes with a non-classful mask |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
-<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- route filters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, parseCoveringAddress, parseExactPrefix, walkConflictRefusal, refuseCoveringScope, refuseExactScope -->
 
 The scope, the filters and the reducers of a RIB read are pipe operations
@@ -127,44 +128,44 @@ typed after the command, each behind its own `|`, never words of the command
 itself: `show bgp rib received` is refused, with `show bgp rib | received` as
 the line to type.
 
-`covering` takes one address with no mask:
-`show bgp rib | received | covering 192.0.2.1` lists `192.0.2.0/24`, then `192.0.0.0/22`, then `0.0.0.0/0` when a
+`limit covering` takes one address with no mask:
+`show bgp rib | received | limit covering 192.0.2.1` lists `192.0.2.0/24`, then `192.0.0.0/22`, then `0.0.0.0/0` when a
 peer holds all three. It reads received routes only, so on `sent` or on the
 default scope it is refused with the received form to type.
 
-`exact` takes one prefix with its mask and answers that prefix alone:
-`show bgp rib | received | exact 192.0.0.0/2` lists the routes of `192.0.0.0/2` and not
-`192.0.0.0/24`. A bare address is refused with the `covering` form to type, and
+`limit exact` takes one prefix with its mask and answers that prefix alone:
+`show bgp rib | received | limit exact 192.0.0.0/2` lists the routes of `192.0.0.0/2` and not
+`192.0.0.0/24`. A bare address is refused with the `limit covering` form to type, and
 a prefix with host bits set is refused with its masked form (`10.0.0.1/8` names
-`10.0.0.0/8`). It reads received routes only, like `covering`, and one command
-takes `covering` or `exact`, never both.
+`10.0.0.0/8`). It reads received routes only, like `limit covering`, and one command
+takes `limit covering` or `limit exact`, never both.
 
-`prefix` stays a text filter on the prefix string, so it can also match longer
-prefixes that share its leading text: `prefix 10.0` matches `10.0.0.0/24` and
-not `10.10.0.0/16`, and `prefix 192.0.0.0/2` matches `192.0.0.0/24` too. Use
-`exact` to ask for one prefix.
+`limit prefix` stays a text filter on the prefix string, so it can also match longer
+prefixes that share its leading text: `limit prefix 10.0` matches `10.0.0.0/24` and
+not `10.10.0.0/16`, and `limit prefix 192.0.0.0/2` matches `192.0.0.0/24` too. Use
+`limit exact` to ask for one prefix.
 
-`path` takes AS numbers joined by commas, each in any spelling of an AS number
+`limit path` takes AS numbers joined by commas, each in any spelling of an AS number
 (`65546` or `1.10`). It lists the routes whose AS path holds those numbers in
-that order with nothing between them, anywhere in the path: `path 65010,65001`.
+that order with nothing between them, anywhere in the path: `limit path 65010,65001`.
 Two anchors tie the run to an end of the path.
 
 | Pattern | Routes listed |
 |---------|---------------|
-| `path 65001` | AS 65001 is anywhere in the path |
-| `path 65010,65001` | 65010 is directly followed by 65001, anywhere in the path |
-| `path ^65010` | The path starts with 65010: the routes that neighbour AS sent |
-| `path 65001$` | The path ends with 65001: the routes AS 65001 originates. A route that only crosses AS 65001 is not listed |
-| `path ^65010,65001$` | The path is exactly 65010 then 65001. A longer path that holds the pair is not listed |
+| `limit path 65001` | AS 65001 is anywhere in the path |
+| `limit path 65010,65001` | 65010 is directly followed by 65001, anywhere in the path |
+| `limit path ^65010` | The path starts with 65010: the routes that neighbor AS sent |
+| `limit path 65001$` | The path ends with 65001: the routes AS 65001 originates. A route that only crosses AS 65001 is not listed |
+| `limit path ^65010,65001$` | The path is exactly 65010 then 65001. A longer path that holds the pair is not listed |
 
 The `$` is read only once, directly after the last AS number. A pattern that
 holds it anywhere else (`65001$,65002`, `65001 $`, `$` alone) is refused, and
 the refusal names the pattern.
 
-The comparison is literal, and prepending stays as received. `path 65001$`
+The comparison is literal, and prepending stays as received. `limit path 65001$`
 lists a route whose path ends `65001 65001 65001`, because its last AS is
-65001. `path ^65010,65001$` does not list the path `65010 65001 65001`: write
-each repeat, `path ^65010,65001,65001$`.
+65001. `limit path ^65010,65001$` does not list the path `65010 65001 65001`: write
+each repeat, `limit path ^65010,65001,65001$`.
 
 The filter reads the AS path as one list of AS numbers in the order received,
 the members of an AS_SET and of a confederation segment included. A path that
@@ -210,13 +211,13 @@ Named update windows for atomic route changes:
 | Command | Description |
 |---------|-------------|
 | `show bgp rpki` | Validation counters with one row for each cache server |
-| `show bgp rpki status` | RTR session count and VRP counts |
-| `show bgp rpki cache` | Cache server connection details |
-| `show bgp rpki roa` | ROA table summary |
-| `show bgp rpki summary` | Validation statistics |
-| `show bgp rpki aspa` | ASPA cache, or the providers for a customer AS |
+| `show bgp rpki \| status` | RTR session count, sync state, VRP counts, and effective actions |
+| `show bgp rpki \| cache` | Cache server connection details and protocol timers |
+| `show bgp rpki \| roas` | Materialize ROA table entries (narrow with `\| limit prefix` or `\| limit asn`) |
+| `show bgp rpki \| summary` | Validation statistics without cache server rows |
+| `show bgp rpki \| aspas` | Materialize ASPA entries (narrow with `\| limit asn`) |
 | `request bgp rpki validate <prefix> <origin-asn>` | Validate one prefix against the ROA cache |
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommand, overviewCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommandWithPipes, statusCommand, cacheCommand, summaryCommand -->
 
 `show bgp rpki | summary` answers the counters without the cache server rows,
 through a pipe alias the plugin declares. It resolves over `ze cli -c "..."` and

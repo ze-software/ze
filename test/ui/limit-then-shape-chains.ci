@@ -1,4 +1,4 @@
-# Test: `show bgp peer | limit peer <sel>` chains with `| extensive`,
+# Test: `show bgp | limit peer <sel>` chains with `| extensive`,
 #       `| capabilities`, `| statistics`, and residual `| json`, and refuses
 #       declared operations placed after a residual format operator.
 #
@@ -70,12 +70,12 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
 # Narrowed extensive detail formatted as JSON includes full detail fields for edge1 alone.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit peer edge1 | extensive | json":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show bgp | limit peer edge1 | extensive | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains=edge1
 expect=stdout:contains="local-as"
 expect=stdout:contains="router-id"
-expect=stdout:contains="timer"
+expect=stdout:contains="timers"
 expect=stdout:contains="messages"
 expect=stdout:contains="capabilities"
 expect=stdout:contains="connect-retry-counter"
@@ -83,20 +83,20 @@ reject=stdout:contains=192.0.2.2
 reject=stdout:contains=core2
 
 # Narrowed capabilities view returns only edge1.
-cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit peer edge1 | capabilities | json":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show bgp | limit peer edge1 | capabilities | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains="negotiation-complete"
 reject=stdout:contains=192.0.2.2
 
 # Narrowed statistics view returns only edge1.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit peer edge1 | statistics | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp | limit peer edge1 | statistics | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains="updates-received"
 reject=stdout:contains=192.0.2.2
 
 # Declared operation after a residual format operator is refused naming the reordered command.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | json | limit peer edge1":exit=1
-expect=stderr:contains=show bgp peer | limit peer edge1 | json
+cmd=foreground:seq=6:exec=ze cli -c "show bgp | json | limit peer edge1":exit=1
+expect=stderr:contains=show bgp | limit peer edge1 | json
 reject=stdout:contains=192.0.2.1
 
 cmd=stop:seq=7:name=daemon:signal=term

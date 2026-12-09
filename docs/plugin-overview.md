@@ -78,10 +78,15 @@ field yet.
 ## 5-Stage Startup Protocol
 
 The system RIB (`rib`) runs in either placement. An internal instance uses
-the daemon's selected Loc-RIB reader. An external instance started with
-`run "ze plugin rib"` receives a selected projection over RPC. Both run the
+the daemon's selected Loc-RIB reader. A separate-process instance
+(`internal rib; process separate;`) receives a selected projection over RPC.
+An `external { run "ze plugin rib"; }` block is a foreign program with no
+compiled identity, so it does not stand in for the configured `rib` and the
+`rib { }` section still loads the internal one beside it. Both placements run the
 same resolver and forwarding worker. Candidate commands query the full daemon
 authority, so hidden paths remain visible with either placement.
+<!-- source: internal/component/plugin/types.go -- CompiledIdentity -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathAutoLoaded -->
 <!-- source: internal/component/sysrib/route_view_client.go -- openRouteViewMonitoredClient -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- consume -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- candidates -->

@@ -36,9 +36,9 @@ import (
 // used. A function named but not called (`_ = waitPeerEOR08`), and a table no
 // registration ranges over, wait for nothing. A helper names its peer by a
 // string argument (a literal, a package constant or a bound parameter), by a
-// fixed name or address, by a `show bgp peer <selector>` command, or by a
+// fixed name or address, by a `show bgp | limit peer <selector>` command, or by a
 // count of distinct peers. A poll counts as a wait on the peer its predicate
-// reads: the `show bgp peer <selector>` command a call in the predicate sends,
+// reads: the `show bgp | limit peer <selector>` command a call in the predicate sends,
 // or the selector a poll-read helper is given. The "*" selector names a peer
 // only when the .ci scripts one, because a sum over several peers can reach
 // its minimum from one of them.
@@ -83,11 +83,11 @@ const (
 	// arguments say. It also applies to a scenario a registration names
 	// directly, when that scenario is itself the wait.
 	observerWaitFixed
-	// observerWaitCommand reads the peer from a `show bgp peer <selector> ...`
+	// observerWaitCommand reads the peer from a `show bgp | ...`
 	// command string at index.
 	observerWaitCommand
 	// observerWaitPoll is a poll whose predicate reads one peer's state
-	// through a `show bgp peer <selector> ...` command written as a literal
+	// through a `show bgp | ...` command written as a literal
 	// in the predicate: waiting on that peer's state is waiting on the peer.
 	observerWaitPoll
 	// observerWaitPollRead reads one peer's state from the selector at index;
@@ -194,7 +194,7 @@ var observerWaitFamilies = []observerWaitFamily{
 	}, exempt: []string{"passivePlugin13"}},
 	{id: "14", prefix: "plugin_fixture_14", waits: map[string]observerWait{
 		"plugin14PollCommand": {kind: observerWaitCommand, index: 3},
-		// It polls `show bgp peer | extensive` until every one of the
+		// It polls `show bgp | extensive` until every one of the
 		// scenario's sessions has been sent its End-of-RIB.
 		"blackholeReadvertiseFence": {kind: observerWaitCount, count: blackholeReadvertiseSessions},
 	}},
@@ -1467,13 +1467,19 @@ func (walk *observerWalk) body(body *ast.BlockStmt, bound map[string]string) {
 	})
 }
 
-// showPeerLimitCommand reads the selector of `show bgp peer ... | limit peer <selector>`.
-var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\b[^|]*\|\s*limit\s+peer\s+(\S+)`)
+// showPeerLimitCommand reads the selector of `show bgp | ... | limit peer <selector>`.
+// Anchoring immediately after `show bgp` with `\s*\|` ensures sibling child
+// subjects (`show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`,
+// `show bgp healthcheck`, `show bgp update-delay`) never match.
+var showPeerLimitCommand = regexp.MustCompile(`^show bgp\s*\|(?:[^|]*\|)*\s*limit\s+peer\s+(\S+)`)
 
-// showPeerAllCommand matches an unfiltered `show bgp peer` query targeting every peer.
-var showPeerAllCommand = regexp.MustCompile(`^show bgp peer(?:\s*\|.*)?$`)
+// showPeerAllCommand matches an unfiltered `show bgp` query targeting every peer.
+// Anchoring to end-of-string or a pipe boundary ensures sibling child subjects
+// (`show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`,
+// `show bgp healthcheck`, `show bgp update-delay`) never match.
+var showPeerAllCommand = regexp.MustCompile(`^show bgp(?:\s*\|.*)?$`)
 
-// showPeerSelector reads the selector targeted by a `show bgp peer` command:
+// showPeerSelector reads the selector targeted by a bare `show bgp` command:
 // the named selector after `| limit peer`, or anyPeer ("*") when unfiltered.
 func showPeerSelector(command string) (string, bool) {
 	if match := showPeerLimitCommand.FindStringSubmatch(command); match != nil {
@@ -1557,7 +1563,7 @@ func (walk *observerWalk) readWait(name string, call *ast.CallExpr, bound map[st
 }
 
 // pollRead adds the peer one call inside a poll predicate reads: the
-// selector a poll-read helper is given, or the `show bgp peer <selector>`
+// selector a poll-read helper is given, or the `show bgp | ...`
 // command the call sends. A string the predicate holds but sends nowhere
 // reads nothing.
 func (walk *observerWalk) pollRead(call *ast.CallExpr, bound map[string]string) {

@@ -73,20 +73,20 @@ func matchWords(words ...string) []sdk.PipeOperation {
 // route field does: the flag booleans beside an attribute's value (`true
 // false false 100` is the MED's flags then its value), and a text that spans
 // two values (`received ipv4/unicast`, the direction then the family, which
-// holds on the two rows where no value sits between them and not on the row
-// whose extended community does).
+// follow each other in sorted key order on all three received rows once path
+// attributes live under `"attributes"`).
 //
 // MUTATION: make showRow leave rowKeyDirection out of the row the match stage
 // searches (build the showRowJSON row from serializeRouteItem and the peer
 // alone) and the `received`, `sent`, `RECEIVED` and spanning cases go red: the
-// generic keeps three, one, three and two rows, the override none. Make
+// generic keeps three, one, three and three rows, the override none. Make
 // matchFilter.matches compare the pattern with item.Prefix, item.Peer and the
 // family alone, as a field list would, and every attribute case goes red.
 func TestRIBOverridesKeepGenericMeaning(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedOverrideMeaningRows(t, r)
 
-	compareOverridesWithGeneric(t, r, "show bgp rib", showRowsEnvelopeKey, 4, []overrideCase{
+	compareOverridesWithGeneric(t, r, cmdShowRIB, nil, showRowsEnvelopeKey, 4, []overrideCase{
 		{"count", "| count", ribPipe("count"), 4, true},
 		{"first", "| first 2", ribPipe("first", "2"), 2, false},
 		{"last", "| last 2", ribPipe("last", "2"), 2, false},
@@ -110,19 +110,19 @@ func TestRIBOverridesKeepGenericMeaning(t *testing.T) {
 		{"direction sent", "| match sent", ribPipe("match", "sent"), 1, false},
 		{"case-insensitive", "| match RECEIVED", ribPipe("match", "RECEIVED"), 3, false},
 		{"attribute flags then value", "| match true false false 100", matchWords("true", "false", "false", "100"), 1, false},
-		{"text spanning two values", "| match received ipv4/unicast", matchWords("received", "ipv4/unicast"), 2, false},
+		{"text spanning two values", "| match received ipv4/unicast", matchWords("received", "ipv4/unicast"), 3, false},
 		{"no row", "| match absent-value", ribPipe("match", "absent-value"), 0, false},
 	})
 }
 
-// TestRIBBestOverridesKeepGenericMeaning holds the operations `show bgp rib
+// TestRIBBestOverridesKeepGenericMeaning holds the operations `show bgp rib |
 // best` declares under a generic's name to the generic's meaning, over the
 // best-path rows: the command declares the same names as `show bgp rib` and
 // answers another row (bestResult: family, prefix, best-peer and the
 // attributes under one key, with no direction).
 //
 // METHOD: the table of TestRIBOverridesKeepGenericMeaning gives three best
-// paths, one per received prefix, once their next hop resolves. The bare `show bgp rib best` answer is taken
+// paths, one per received prefix, once their next hop resolves. The bare `show bgp rib | best` answer is taken
 // once and each case is compared as there (compareOverridesWithGeneric).
 //
 // The `direction` case is the one that tells the two rows apart: a best path
@@ -145,7 +145,7 @@ func TestRIBBestOverridesKeepGenericMeaning(t *testing.T) {
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
 	seedOverrideMeaningRows(t, r)
 
-	compareOverridesWithGeneric(t, r, "show bgp rib best", bestPathEnvelopeKey, 3, []overrideCase{
+	compareOverridesWithGeneric(t, r, cmdShowRIB, ribPipe(pipeOpBest), bestPathEnvelopeKey, 3, []overrideCase{
 		{"count", "| count", ribPipe("count"), 3, true},
 		{"first", "| first 2", ribPipe("first", "2"), 2, false},
 		{"last", "| last 2", ribPipe("last", "2"), 2, false},
@@ -175,9 +175,9 @@ func TestRIBBestOverridesKeepGenericMeaning(t *testing.T) {
 // it from the whole chain, declared operations included), so it is no part of
 // what an override answers, and the handler's document never carries it
 // (command.CheckOverrideAnswer judges the document without it).
-func compareOverridesWithGeneric(t *testing.T, r *RIBManager, commandPath, key string, total int, cases []overrideCase) {
+func compareOverridesWithGeneric(t *testing.T, r *RIBManager, commandPath string, baseOps []sdk.PipeOperation, key string, total int, cases []overrideCase) {
 	t.Helper()
-	bare := ribAnswerDocument(t, r, commandPath, nil)
+	bare := ribAnswerDocument(t, r, commandPath, baseOps)
 	var answer map[string][]any
 	require.NoError(t, json.Unmarshal([]byte(bare), &answer), bare)
 	require.Len(t, answer[key], total, "the rows the bare %s answers over the fixture", commandPath)
@@ -185,7 +185,10 @@ func compareOverridesWithGeneric(t *testing.T, r *RIBManager, commandPath, key s
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			want := applyGenericChain(t, genericProbePath+" "+tc.chain+" | raw", bare)
-			got := ribAnswerDocument(t, r, commandPath, tc.ops)
+			ops := make([]sdk.PipeOperation, 0, len(baseOps)+len(tc.ops))
+			ops = append(ops, baseOps...)
+			ops = append(ops, tc.ops...)
+			got := ribAnswerDocument(t, r, commandPath, ops)
 
 			if tc.count {
 				var counted map[string]int

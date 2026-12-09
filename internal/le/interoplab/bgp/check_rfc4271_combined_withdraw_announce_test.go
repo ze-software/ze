@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,8 @@ func (lab *combinedWithdrawAnnounceTestLab) Query(_ context.Context, peer string
 	if peer == peerSpeaker2 && strings.Contains(query, "jsonl") {
 		return lab.capture, nil
 	}
-	if strings.Contains(query, "show bgp peer") {
-		return fmt.Sprintf(`{"peers":{%q:{"state":"established","peer-state":"established"},%q:{"state":"established","peer-state":"established"}}}`,
+	if peer == "ze" && slices.Equal(command, zeCommand("show bgp")) {
+		return fmt.Sprintf(`{"peers":[{"address":%q,"state":"established","peer-state":"established"},{"address":%q,"state":"established","peer-state":"established"}]}`,
 			lab.injectorAddr, lab.speaker2Addr), nil
 	}
 	if strings.Contains(query, "show bgp neighbor") {

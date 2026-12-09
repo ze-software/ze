@@ -80,8 +80,8 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 	}
 	if originErr != nil {
 		message := report.FitMessage("Origin cleanup for stopped process " + proc.Name() + " failed: " + originErr.Error())
-		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
-		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
+		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp")
+		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp")
 	}
 	retirement, supported := server.Reactor().(interface {
 		RetireSelectedOwner(context.Context, plugin.SelectedOwner) error
@@ -93,8 +93,8 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 	defer cancel()
 	if err := retirement.RetireSelectedOwner(ctx, owner); err != nil {
 		message := report.FitMessage("Selected output for stopped process " + proc.Name() + " could not be withdrawn; affected destination sessions were retired: " + err.Error())
-		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
-		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
+		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp")
+		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp")
 	}
 }
 

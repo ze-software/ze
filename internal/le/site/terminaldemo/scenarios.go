@@ -567,7 +567,7 @@ const (
 	tapeShowCommand     = "Show"
 	tapeEnterCommand    = "Enter"
 	jsonNull            = "null"
-	showPeerListRaw     = "show bgp peer | raw"
+	showPeerListRaw     = "show bgp | raw"
 )
 
 // linkZeEdge is the veth end the traceroute lab keeps in the root namespace.

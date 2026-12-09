@@ -16,22 +16,22 @@ import (
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 )
 
-// TestIRRCommandsDeclareTheirShape holds the three `show bgp irr` commands to
-// declaring what their answers hold.
+// TestIRRCommandsDeclareTheirShape holds the `show bgp irr` commands to
+// declaring what their answers hold, and verifies retired `show bgp irr prefix`
+// is no longer declared.
 //
 // VALIDATES: AC-18, AC-20 for the irr branch.
-// PREVENTS: three commands reaching no pre-dispatch refusal. Each is served by
+// PREVENTS: commands reaching no pre-dispatch refusal. Each is served by
 // the bgp-filter-irr plugin PROCESS and registered by an in-core shim
-// (cmd_irr.go), so each can declare today, and none did: `show bgp irr check`
-// answers one document and accepted `| first 1`, which drops the key the bare
-// command prints.
+// (cmd_irr.go), so each can declare today: `show bgp irr check`
+// answers one document and refuses `| first 1`, which would drop the key the
+// bare command prints.
 func TestIRRCommandsDeclareTheirShape(t *testing.T) {
 	cases := []struct {
 		path  string
 		shape command.AnswerShape
 	}{
 		{cmdShowIRR, command.ShapeTab},
-		{cmdShowIRRPrefix, command.ShapeMap},
 		{cmdShowIRRCheck, command.ShapeDoc},
 	}
 
@@ -45,6 +45,11 @@ func TestIRRCommandsDeclareTheirShape(t *testing.T) {
 				t.Errorf("%s resolves to %s, want %s", tc.path, shape, tc.shape)
 			}
 		})
+	}
+
+	// `show bgp irr prefix` is retired onto `show bgp irr | get prefixes`.
+	if shape, declared := command.ShapeForCommand("show bgp irr prefix"); declared {
+		t.Errorf("retired show bgp irr prefix still declares shape %s", shape)
 	}
 
 	// `show bgp irr check` answers one document, so every row operator is
@@ -93,7 +98,7 @@ func TestIRRStatusDisplaysDeclaredFields(t *testing.T) {
 //
 // The answers come from the REAL producers, run over an irrPlugin holding one
 // ASN enforcing a stored copy and one whose stored copy could not be read, so the keys compared against are
-// the keys showIRR, renderPrefixes and showIRRCheck write rather than a fixture
+// the keys showIRR and showIRRCheck write rather than a fixture
 // kept in step by hand.
 //
 // A name is compared against EVERY record the producer can write, not against
@@ -107,9 +112,6 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 		records []map[string]any
 	}{
 		{cmdShowIRR, append(irrEntryRows(t), decodeIRR(t, irrStatusAnswer(t)))},
-		{cmdShowIRRPrefix, []map[string]any{decodeIRR(t, irrAnswer(t, func(plug *irrPlugin) (string, any, error) {
-			return plug.showIRRPrefix([]string{"192.0.2.1"})
-		}))}},
 		{cmdShowIRRCheck, []map[string]any{decodeIRR(t, irrAnswer(t, func(plug *irrPlugin) (string, any, error) {
 			return plug.showIRRCheck([]string{"192.0.2.1", "198.51.100.0/24"})
 		}))}},
@@ -151,7 +153,7 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 // (internal/component/command/pipe_resolve.go). "prefix" and every element of
 // "prefixes" is a prefix, which netip.ParseAddr refuses.
 func TestIRRDeclaresNoAddressField(t *testing.T) {
-	for _, path := range []string{cmdShowIRR, cmdShowIRRPrefix, cmdShowIRRCheck} {
+	for _, path := range []string{cmdShowIRR, cmdShowIRRCheck} {
 		if fields := command.AddressFieldsForCommand(path); len(fields) > 0 {
 			t.Errorf("%s declares address fields %v; no field of its answer holds a bare address", path, fields)
 		}

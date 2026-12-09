@@ -68,17 +68,17 @@ cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
 # 1. Retired `show bgp peer list` is refused.
 cmd=foreground:seq=3:exec=ze cli -c "show bgp peer list":exit=1
-expect=stderr:contains=show bgp peer
+expect=stderr:contains=show bgp
 reject=stdout:contains=192.0.2.1
 
 # 2. Retired `show bgp peer edge1 detail` is refused.
 cmd=foreground:seq=4:exec=ze cli -c "show bgp peer edge1 detail":exit=1
-expect=stderr:contains=show bgp peer | limit peer
+expect=stderr:contains=| limit peer
 reject=stdout:contains=192.0.2.1
 
 # 3. Retired `show bgp peer edge1 history` is refused.
 cmd=foreground:seq=5:exec=ze cli -c "show bgp peer edge1 history":exit=1
-expect=stderr:contains=show bgp peer history | limit peer
+expect=stderr:contains=show bgp | history
 reject=stdout:contains=192.0.2.1
 
 # 4. Retired `show bgp rib | peer 192.0.2.1` is refused naming unknown pipe filter.

@@ -337,7 +337,7 @@ type DiagEntry struct {
 // once every IPv4 entry is in.
 //
 // The order is sorted rather than the Go map iteration order because these rows
-// reach an operator through `show bgp rpki roa`, whose answer shape publishes
+// reach an operator through `show bgp rpki | roas`, whose answer shape publishes
 // the row operators "first", "last" and "display". A map range answers a
 // different order on every call, and past the limit a different SUBSET, so the
 // truncated answer named a different 1000 VRPs each time it ran and said nothing
@@ -358,6 +358,39 @@ func (c *ROACache) Entries(limit int) []DiagEntry {
 		return result
 	}
 	return appendFamilyEntries(result, c.ipv6, limit)
+}
+
+// EntriesByASN returns VRP entries matching targetASN in ascending prefix order
+// (IPv4 then IPv6), capped at limit (0 = unlimited), together with the total
+// count of matching VRPs across both families.
+func (c *ROACache) EntriesByASN(targetASN uint32, limit int) (entries []DiagEntry, total int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	var result []DiagEntry
+	result, total = appendFamilyEntriesByASN(result, c.ipv4, targetASN, limit, total)
+	result, total = appendFamilyEntriesByASN(result, c.ipv6, targetASN, limit, total)
+	return result, total
+}
+
+func appendFamilyEntriesByASN(result []DiagEntry, table map[string][]vrpEntry, targetASN uint32, limit, total int) ([]DiagEntry, int) {
+	for _, prefix := range sortedPrefixKeys(table) {
+		entries := table[prefix]
+		if len(entries) > 1 {
+			entries = slices.Clone(entries)
+			slices.SortFunc(entries, compareVRPEntry)
+		}
+		for _, e := range entries {
+			if e.ASN != targetASN {
+				continue
+			}
+			total++
+			if limit == 0 || len(result) < limit {
+				result = append(result, DiagEntry{Prefix: prefix, MaxLength: e.MaxLength, ASN: e.ASN})
+			}
+		}
+	}
+	return result, total
 }
 
 // appendFamilyEntries appends the VRP entries of one family table to result, in

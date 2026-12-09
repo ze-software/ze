@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status values (\"success\", \"fail\", \"error\") via assertJSendKeys across every response class. Negative TestRFC8522NonCanonicalPathAnswersJSend proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status \"error\" instead of a ServeMux redirect lacking a status field.",
   "requirement_sha": "7cebeb5bc4c45180",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "1fa7cf97cc76844e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "f9138b95bf84684a"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",

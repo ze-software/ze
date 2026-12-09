@@ -105,7 +105,7 @@ var formAPIKeys = map[string]bool{
 var declaredCommandPrefixes = []string{
 	events.NamespaceCLI + ":send bgp",
 	events.NamespaceCLI + ":request peer",
-	events.NamespaceCLI + ":show bgp peer",
+	events.NamespaceCLI + ":show bgp",
 	events.NamespaceCLI + ":clear bgp rib in",
 	events.NamespaceCLI + ":clear bgp rib advertised",
 	events.NamespaceCLI + ":clear bgp rib out",

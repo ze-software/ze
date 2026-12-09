@@ -112,7 +112,7 @@ by hand, open a shell on a node and ask Ze for its BGP peers:
 
 ```bash
 netlab connect r1
-ze cli -c "show bgp peer"
+ze cli -c "show bgp"
 ```
 
 The CLI inside the node uses the lab login that `ze.yml` puts in the container

@@ -144,7 +144,7 @@ func fixture06FIBECMPRealtime(ctx context.Context, p *sdk.Plugin) error {
 const ecmpPrefix06 = "10.50.0.0/24"
 
 func fixture06BestEntry(ctx context.Context, p *sdk.Plugin) map[string]any {
-	data, err := fixture06DispatchObject(ctx, p, "show bgp rib best")
+	data, err := fixture06DispatchObject(ctx, p, "show bgp rib | best")
 	if err != nil {
 		return nil
 	}
@@ -167,7 +167,7 @@ func fixture06SiblingCount(entry map[string]any) int {
 }
 
 func fixture06FIBECMP(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	if err := ecmpCovers06.install(ctx, p); err != nil {
@@ -256,7 +256,7 @@ func fixture06AwaitECMP(ctx context.Context, p *sdk.Plugin, prefix string, want 
 }
 
 func fixture06FIBMetric(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	if err := fixture06DispatchDone(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.20.0.0/24 origin igp med 200"); err != nil {
@@ -313,7 +313,7 @@ func fixture06NextHopEntry(ctx context.Context, p *sdk.Plugin, nextHop string) m
 }
 
 func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	// Three levels of recursion: 172.16.0.0/16 via 10.0.0.2, covered by

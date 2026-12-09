@@ -33,8 +33,8 @@ func TestVerboseHelpNamesTheGlobalOperators(t *testing.T) {
 	if !strings.Contains(out, "  pipes:\n") {
 		t.Errorf("verbose help omits the pipes heading: %q", out)
 	}
-	if !strings.Contains(out, "    always: json, ndjson, table, text, yaml, raw, no-more, save\n") {
-		t.Errorf("verbose help always line does not include local-only save: %q", out)
+	if !strings.Contains(out, "    always: json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save\n") {
+		t.Errorf("verbose help always line does not include global operators and local-only save: %q", out)
 	}
 	if !strings.Contains(out, "    local process only: save\n") {
 		t.Errorf("verbose help local-process line does not contain exactly save: %q", out)

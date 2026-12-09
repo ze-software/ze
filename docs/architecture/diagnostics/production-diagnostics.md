@@ -32,7 +32,7 @@ is the reason none of them needed a bespoke transport.
 | Reload history | 32-entry leaf-locked reload transaction journal (`show system reload history`) with per-plugin verify/apply/rollback timings and errors |
 | Liveness & wedge survival | bounded 60s operator handler timeouts (`doctor-command-handler-hung`) and always-on daemon liveness watchdog (`internal/core/watchdog`, `show system watchdog`, `doctor-daemon-stall-detected`) |
 | Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel`, `interface`), exposed via `show system drift [\| subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`) |
-| Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show bgp rib best \| reason`) and policy dry-run (`show policy test`) |
+| Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show bgp rib \| best \| reason`) and policy dry-run (`show policy test`) |
 | Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [count <N>] [\| protocol <name>]` |
 | Support bundle modules | registrable `internal/core/supportreg` leaf combining 20 static modules with 7 core and 3 daemon-registered bounded live runtime modules in `request support archive` |
 | MCP state resources | read-only `ze://triage` live snapshot over MCP `resources/list` and `resources/read` with command-scope authorization and a 5s live-state cache TTL |
@@ -254,7 +254,7 @@ warnings.
 
 ### Firewall decision trace (`show firewall trace`)
 
-Alongside BGP's existing `show bgp rib best | reason` (`SelectBestExplain`) and
+Alongside BGP's existing `show bgp rib | best | reason` (`SelectBestExplain`) and
 `show policy test` dry-run evaluators, `firewall.EvaluatePacket` provides a pure
 read-only decision-trace evaluator over `firewall.LastApplied()`. Exposed as
 `show firewall trace` (`ze-firewall:show-trace`, backend-independent across

@@ -143,20 +143,20 @@ func readRPKIPreferenceObservation(ctx context.Context, lab interoplab.CheckerLa
 	var status struct {
 		Caches []rpkiPreferenceCache `json:"cache-servers"`
 	}
-	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki status", &status); err != nil {
+	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki | status", &status); err != nil {
 		return observed, err
 	}
 	var roa struct {
-		Entries []rpkiPreferenceVRP `json:"entries"`
+		ROAs []rpkiPreferenceVRP `json:"roas"`
 	}
-	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki roa", &roa); err != nil {
+	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki | roas", &roa); err != nil {
 		return observed, err
 	}
 	export, err := lab.Query(ctx, peerBIRD, []string{cmdBirdc, "show route protocol " + birdZeProtocol + " all"}, nil)
 	if err != nil {
 		return observed, err
 	}
-	observed.Caches, observed.VRPs, observed.Export = status.Caches, roa.Entries, export
+	observed.Caches, observed.VRPs, observed.Export = status.Caches, roa.ROAs, export
 	return observed, nil
 }
 
@@ -194,14 +194,14 @@ func requireRPKIPreferenceLiveCache(caches []rpkiPreferenceCache, phase rpkiPref
 	}
 	for _, address := range []string{phase.live, phase.idle} {
 		if !listed[address] {
-			return fmt.Errorf("show bgp rpki status lists no cache at %s: %+v", address, caches)
+			return fmt.Errorf("show bgp rpki | status lists no cache at %s: %+v", address, caches)
 		}
 	}
 	if len(synced) != 1 {
-		return fmt.Errorf("show bgp rpki status names %d caches with data in use %v, want only %s", len(synced), synced, phase.live)
+		return fmt.Errorf("show bgp rpki | status names %d caches with data in use %v, want only %s", len(synced), synced, phase.live)
 	}
 	if synced[0] != phase.live {
-		return fmt.Errorf("show bgp rpki status names %s as the cache in use, want %s", synced[0], phase.live)
+		return fmt.Errorf("show bgp rpki | status names %s as the cache in use, want %s", synced[0], phase.live)
 	}
 	return nil
 }

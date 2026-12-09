@@ -30,6 +30,7 @@ type Event struct {
 	Type             string // Event type: "update", "state", "open", "refresh"
 	MsgID            uint64 // Message ID (for cache-forward)
 	PeerAddr         string // Peer address
+	PeerName         string // Configured peer name
 	PeerASN          uint32 // Peer ASN
 	State            string // State for state events ("up", "down", "connected")
 	Reason           string // State reason: why a session went down, or rpc.ReasonAttached on an attached up
@@ -59,7 +60,7 @@ func parseEventPhysicalFields(text string, event *Event) bool {
 			break
 		}
 		switch token {
-		case "peer-owner", tokenConnectionID, "destination-session":
+		case tokenPeerOwner, tokenConnectionID, tokenDestinationSession:
 			value, ok := scanner.Next()
 			if !ok {
 				return false
@@ -69,7 +70,7 @@ func parseEventPhysicalFields(text string, event *Event) bool {
 				return false
 			}
 			switch token {
-			case "peer-owner":
+			case tokenPeerOwner:
 				if ownerSeen {
 					return false
 				}
@@ -81,7 +82,7 @@ func parseEventPhysicalFields(text string, event *Event) bool {
 				}
 				connectionSeen = true
 				event.ConnectionID = identity
-			case "destination-session":
+			case tokenDestinationSession:
 				if destinationSeen {
 					return false
 				}
@@ -481,7 +482,7 @@ func parseTextOpen(text string) *Event {
 				continue
 			}
 			value := ""
-			if next, ok := s.Peek(); ok && next != tokenCap && next != tokenRouterID && next != tokenHoldTime && next != "peer-owner" && next != tokenConnectionID && next != "destination-session" {
+			if next, ok := s.Peek(); ok && next != tokenCap && next != tokenRouterID && next != tokenHoldTime && next != tokenPeerOwner && next != tokenConnectionID && next != tokenDestinationSession {
 				value, _ = s.Next()
 			}
 			event.Open.Capabilities = append(event.Open.Capabilities,
@@ -542,10 +543,10 @@ func parseTextState(text string) *Event {
 			if v, ok := s.Next(); ok {
 				event.Reason = v
 			}
-		case "update-send-denied", rsClientLeaf, "is-ibgp", "rr-client":
+		case tokenUpdateSendDenied, rsClientLeaf, "is-ibgp", "rr-client":
 			var seen *bool
 			switch tok {
-			case "update-send-denied":
+			case tokenUpdateSendDenied:
 				seen = &updateSendSeen
 			case rsClientLeaf:
 				seen = &rsClientSeen
@@ -567,7 +568,7 @@ func parseTextState(text string) *Event {
 				return nil
 			}
 			switch tok {
-			case "update-send-denied":
+			case tokenUpdateSendDenied:
 				event.UpdateSendDenied = flag
 			case rsClientLeaf:
 				event.RSClient = flag
@@ -583,7 +584,7 @@ func parseTextState(text string) *Event {
 				return nil
 			}
 			event.InitialReplay = token
-		case "session-generation", "peer-owner":
+		case "session-generation", tokenPeerOwner:
 			value, ok := s.Next()
 			// refuse-by-default: guards routeServer.dispatchText -- nil is the parser's refusal of a down whose generation it cannot read, and dispatchText hands handleState no event for it, never a departure with a guessed one
 			if !ok {
@@ -593,7 +594,7 @@ func parseTextState(text string) *Event {
 			if err != nil {
 				return nil
 			}
-			if tok == "peer-owner" {
+			if tok == tokenPeerOwner {
 				event.PeerOwner = generation
 			} else {
 				event.SessionGeneration = generation

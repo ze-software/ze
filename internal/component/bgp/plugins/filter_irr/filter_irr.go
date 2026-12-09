@@ -222,8 +222,8 @@ func runFilterIRR(conn net.Conn) int {
 	// plugin runs internal, the filter-update batch when it runs forked.
 	p.OnFilter(plug.evaluate)
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return plug.handleCommand(command, args)
+	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return plug.handleCommandWithPipes(command, args, pipes)
 	})
 	p.OnDoctorCheck(plug.answerDoctorCheck)
 
@@ -262,6 +262,7 @@ func runFilterIRR(conn net.Conn) int {
 
 	if err := p.Run(ctx, &sdk.Registration{
 		Commands:         commandDecls(),
+		Pipes:            pipeDecls(),
 		Sends:            filterIRRBusSends(),
 		Receives:         filterIRRBusReceives(),
 		WantsConfig:      []string{configRootBGP},
@@ -942,9 +943,83 @@ func oversizedListError(family string, pl irr.PrefixList) error {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show bgp irr", ShortHelp: "Show IRR filter status per ASN"},
-		{Name: "show bgp irr prefix", ShortHelp: "Show IRR-resolved prefixes for a peer", Args: []string{"<peer>"}},
-		{Name: "show bgp irr check", ShortHelp: "Check if a prefix is accepted by IRR filter", Args: []string{"<peer>", "<prefix>"}},
+		{
+			Name:      cmdShowIRR,
+			ShortHelp: "Show IRR filter status and prefix lists",
+			Description: "Shows enrolled IRR ASNs, enforcement status, and prefix counts. " +
+				"Materialize prefix lists lazily with | prefixes or | get prefixes, " +
+				"and narrow with | limit asn <asn> or | limit peer <sel>.",
+			Shape:   "tab",
+			Columns: irrEntryColumns,
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowIRR, Summary: "Show IRR filter enforcement status for all enrolled ASNs"},
+				{Command: cmdShowIRR + " | status", Summary: "Show IRR filter health rollups and entries"},
+				{Command: cmdShowIRR + " | summary", Summary: "Show concise IRR filter counts"},
+				{Command: cmdShowIRR + " | prefixes | limit peer 192.0.2.1", Summary: "Show resolved IRR prefixes for one peer"},
+				{Command: cmdShowIRR + " | limit asn 65001", Summary: "Show IRR filter status for one ASN"},
+			},
+		},
+		{
+			Name:      cmdShowIRRCheck,
+			ShortHelp: "Check if a prefix is accepted by IRR filter",
+			Args:      []string{"<peer>", "<prefix>"},
+			Shape:     "doc",
+			Columns:   irrCheckColumns,
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowIRRCheck + " peer 192.0.2.1 prefix 198.51.100.0/24", Summary: "Check whether a peer's IRR filter accepts a prefix"},
+			},
+		},
+	}
+}
+
+// pipeDecls declares the pipe operations and aliases bgp-filter-irr owns on
+// `show bgp irr`. Both registry.Registration (register.go) and sdk.Registration
+// call this single helper so Stage 1 and the compiled registry agree.
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpStatus,
+			Description: "Show IRR filter health rollups and enforcement status",
+			Argument:    busKeywordNone,
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpSummary,
+			Description: "Show compact IRR filter counts",
+			Argument:    busKeywordNone,
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpLimit,
+			Description: "Narrow IRR entries or prefix lists by ASN or peer",
+			Argument:    "text",
+			Keys:        []string{limitKeyASN, limitKeyPeer},
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpGet,
+			Description: "Extract a nested branch or lazy IRR prefix list",
+			Argument:    "text",
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpDepth,
+			Description: "Expand nested structures up to depth N",
+			Argument:    "count",
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpRecursive,
+			Description: "Expand all nested structures including lazy IRR prefix lists",
+			Argument:    busKeywordNone,
+		},
+		{
+			Command:     cmdShowIRR,
+			Name:        pipeOpPrefixes,
+			Description: "Materialize resolved IRR prefix lists (narrow with | limit peer or | limit asn)",
+			Expansion:   "get " + branchPrefixes,
+		},
 	}
 }
 

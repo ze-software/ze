@@ -309,7 +309,7 @@ func pluginShellExtra2CredentialResolution(ctx context.Context, args []string) e
 		envSSHPort:     common["ZE_SSH_PORT"],
 		envSSHPassword: valueTestPassword,
 	}
-	login := pluginShellExtra2RunCombined(ctx, loginEnv, "cli", "--user", "alice", "-c", "show bgp peer")
+	login := pluginShellExtra2RunCombined(ctx, loginEnv, "cli", "--user", "alice", "-c", "show bgp")
 	if login.err != nil {
 		return fmt.Errorf("ze cli --user alice must log in with no credential store: %w\nOUTPUT: %s%s\n%s", login.err, login.stdout, login.stderr, pluginShellExtra2Log(pluginShellExtra2DaemonLog))
 	}
@@ -327,7 +327,7 @@ func pluginShellExtra2CredentialResolution(ctx context.Context, args []string) e
 	}
 	fmt.Fprintln(os.Stderr, "OK: AC-6 -- alice logged in with no credential store")
 
-	missing := pluginShellExtra2RunCombined(ctx, common, "cli", "-c", "show bgp peer")
+	missing := pluginShellExtra2RunCombined(ctx, common, "cli", "-c", "show bgp")
 	if missing.err == nil {
 		return fmt.Errorf("ze cli with no store and no --user must not succeed\nOUTPUT: %s%s", missing.stdout, missing.stderr)
 	}
@@ -396,7 +396,7 @@ func pluginShellExtra2PlaintextPasswordAtBoot(ctx context.Context, args []string
 		envSSHHost:     addrLoopback,
 		envSSHPort:     port,
 		envSSHPassword: "labsecret",
-	}, "cli", "--user", "lab", "-c", "show bgp peer")
+	}, "cli", "--user", "lab", "-c", "show bgp")
 	if login.err != nil {
 		return fmt.Errorf("plaintext-password in a config file must authenticate: %w\nOUTPUT: %s%s\n%s", login.err, login.stdout, login.stderr, pluginShellExtra2Log(pluginShellExtra2DaemonLog))
 	}
@@ -513,7 +513,10 @@ func pluginShellExtra2BootConfig(ctx context.Context, configPath, logPath string
 	finished := false
 	booted := Poll(ctx, 100, pluginShellExtra2PollDelay, func() bool {
 		log := pluginShellExtra2Log(logPath)
-		if strings.Contains(log, "Ze running") || strings.Contains(log, "hub: started") {
+		if strings.Contains(log, logZeRunning) {
+			return true
+		}
+		if strings.Contains(log, "hub: started") {
 			return true
 		}
 		select {
@@ -528,7 +531,7 @@ func pluginShellExtra2BootConfig(ctx context.Context, configPath, logPath string
 		booted = false
 	} else {
 		log := pluginShellExtra2Log(logPath)
-		booted = booted && (strings.Contains(log, "Ze running") || strings.Contains(log, "hub: started"))
+		booted = booted && (strings.Contains(log, logZeRunning) || strings.Contains(log, "hub: started"))
 		_ = syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
 		select {
 		case <-done:

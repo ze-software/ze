@@ -93,12 +93,12 @@ func igpCostAwaitBest(ctx context.Context, plugin *sdk.Plugin, wantPeer string) 
 	}) {
 		return nil
 	}
-	return fmt.Errorf("best path for %s is not from %s; show bgp rib best: %s", igpCostPrefix, wantPeer, seen)
+	return fmt.Errorf("best path for %s is not from %s; show bgp rib | best: %s", igpCostPrefix, wantPeer, seen)
 }
 
 // igpCostBestPeer reads the peer that bgp-rib selected for igpCostPrefix.
 func igpCostBestPeer(ctx context.Context, plugin *sdk.Plugin) (peer, raw string) {
-	data, err := requireDone02(ctx, plugin, "show bgp rib best")
+	data, err := requireDone02(ctx, plugin, "show bgp rib | best")
 	if err != nil {
 		return "", err.Error()
 	}

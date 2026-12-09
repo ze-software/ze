@@ -576,7 +576,7 @@ func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, el
 	}
 	if err != nil {
 		logger().Warn("ordinary refresh was refused", "peer", peer, "session", session, "error", err,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 	}
 }
 
@@ -627,7 +627,7 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 			r.settleReplaySessionRetired(target.owner, target.session, err)
 		}
 		logger().Warn("refresh replay stopped before BoRR: its destination session ended", "peer", target.peer,
-			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return
 	}
 
@@ -643,7 +643,7 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 		if len(pending) > 0 {
 			logger().Warn("refresh replay withheld EoRR: policy-withdrawn pending routes require replay-result-version 1",
 				"peer", target.peer, "session", target.session, "family", fam, "pending", len(pending),
-				"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return
 		}
 	}
@@ -653,7 +653,7 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 			r.settleReplaySessionRetired(target.owner, target.session, err)
 		}
 		logger().Warn("refresh replay stopped before EoRR: its destination session ended", "peer", target.peer,
-			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 	}
 }
 
@@ -691,7 +691,7 @@ func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayD
 		if err != nil {
 			logger().Warn("transactional refresh replay did not settle held route; withholding EoRR",
 				"peer", target.peer, "session", target.session, "family", fam, "prefix", route.Prefix,
-				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return err
 		}
 	}
@@ -716,7 +716,7 @@ func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayD
 		if err != nil {
 			logger().Warn("transactional refresh replay did not settle pending route; withholding EoRR",
 				"peer", target.peer, "session", target.session, "family", fam, "prefix", route.Prefix,
-				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"error", err, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return err
 		}
 	}

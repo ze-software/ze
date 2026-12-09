@@ -109,9 +109,9 @@ cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=35s
 
 # Wait for initial sync (static route + EOR -> updates-sent=2).
-command=show bgp peer | limit peer peer1 | extensive
+command=show bgp | limit peer peer1 | extensive | json compact
 expect=output:matches=established:timeout=15
-command=show bgp peer | limit peer peer1 | extensive
+command=show bgp | limit peer peer1 | extensive | json compact
 expect=output:contains="updates-sent":2:timeout=15
 
 # Announce direct route 192.168.2.0/24 (updates-sent -> 3), which releases
@@ -119,7 +119,7 @@ expect=output:contains="updates-sent":2:timeout=15
 # (updates-sent -> 5).
 command=send bgp 127.0.0.1 update text origin igp nhop 10.0.0.2 local-preference 100 nlri add 192.168.2.0/24
 expect=output:json=announced=1:timeout=5
-command=show bgp peer | limit peer peer1 | extensive
+command=show bgp | limit peer peer1 | extensive | json compact
 expect=output:contains="updates-sent":5:timeout=15
 
 # Operator runs `clear bgp rib out` for the `rib { from disable; }` peer:
@@ -128,7 +128,7 @@ command=clear bgp rib out 127.0.0.1
 expect=output:json=peers=1:timeout=5
 expect=output:json=resent=2:timeout=5
 expect=output:json=refused=0:timeout=5
-command=show bgp peer | limit peer peer1 | extensive
+command=show bgp | limit peer peer1 | extensive | json compact
 expect=output:contains="updates-sent":7:timeout=15
 
 expect=exit:code=0

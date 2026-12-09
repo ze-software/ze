@@ -155,7 +155,7 @@ func (r *realGRRIB) routes(prefix string) []map[string]any {
 	}
 	raw, err := r.engine.ExecutePeerPipe(r.ctx, "show bgp rib", nil, "*", []rpc.PipeOperation{
 		{Name: "received"},
-		{Name: "prefix", Args: []string{prefix}},
+		{Name: "limit", Args: []string{"prefix", prefix}},
 	})
 	require.NoError(r.t, err)
 	require.NoError(r.t, json.Unmarshal(raw, &data))
@@ -166,7 +166,8 @@ func (r *realGRRIB) requireStale(prefix string, level int) {
 	r.t.Helper()
 	routes := r.routes(prefix)
 	require.Len(r.t, routes, 1, prefix)
-	require.Equal(r.t, float64(level), routes[0]["stale-level"], prefix)
+	attrs, _ := routes[0]["attributes"].(map[string]any)
+	require.Equal(r.t, float64(level), attrs["stale-level"], prefix)
 }
 
 const grReceivedAttrs = "40010100400200400304c0000201"
@@ -178,7 +179,8 @@ func (r *realGRRIB) communities(prefix string) []uint32 {
 	r.t.Helper()
 	routes := r.routes(prefix)
 	require.Len(r.t, routes, 1, prefix)
-	raw, present := routes[0]["community"]
+	attrs, _ := routes[0]["attributes"].(map[string]any)
+	raw, present := attrs["community"]
 	if !present {
 		return nil
 	}

@@ -19,7 +19,7 @@ import (
 // aliasPeersAggregateKeys are the keys of the record `show bgp` answers beside
 // its peer rows. `| peers` keeps the rows alone, so none of them may render.
 var aliasPeersAggregateKeys = []string{
-	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished,
+	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished, "peers-not-established",
 	fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
 }
 
@@ -308,12 +308,9 @@ system {
 		if !strings.Contains(rows, "192.0.2.2") {
 			return fmt.Errorf("the alias dropped the second peer row: %q", rows)
 		}
-		if strings.Contains(rows, "192.0.2.254") {
-			return fmt.Errorf("the router-id survived `| peers`: %q", rows)
-		}
-		// A peer row carries its own local-as, so the aggregate record is
-		// proven gone by its keys: an aggregate renders as an unindented line
-		// that starts with its key, and no such line may remain.
+		// A peer row carries its own local-as and router-id, so the aggregate
+		// record is proven gone by its keys: an aggregate renders as an unindented
+		// line that starts with its key, and no such line may remain.
 		for line := range strings.SplitSeq(rows, "\n") {
 			fields := strings.Fields(line)
 			if len(fields) == 0 {
@@ -360,9 +357,6 @@ system {
 		if !strings.Contains(asJSON, `"address"`) {
 			return fmt.Errorf("`| peers | json` dropped the rows: %q", asJSON)
 		}
-		if strings.Contains(asJSON, "router-id") {
-			return fmt.Errorf("`| peers | json` kept the aggregates: %q", asJSON)
-		}
 		var jsonRows []map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(asJSON), &jsonRows); err != nil {
 			return fmt.Errorf("`| peers | json` is not a JSON array of peer rows: %w: %q", err, asJSON)
@@ -371,10 +365,10 @@ system {
 			return fmt.Errorf("`| peers | json` returned no peer rows: %q", asJSON)
 		}
 		// Decoding as a JSON array already proves no outer aggregate object
-		// survived; each peer row carries its own local-as and uptime, so
+		// survived; each peer row carries its own router-id, local-as and uptime, so
 		// verify every aggregate-only key is absent from every row as well.
 		aggregateOnlyKeys := []string{
-			fieldRouterID, fieldPeersConfigured, fieldPeersEstablished, fieldTableVersion,
+			fieldPeersConfigured, fieldPeersEstablished, "peers-not-established", fieldTableVersion,
 			fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
 			fieldPeers,
 		}

@@ -233,7 +233,9 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 		require.True(t, isMap)
 		if row[rowKeyPrefix] == pfxSelf.String() {
 			foundSelfShow = true
-			assert.Equal(t, selfNH.String(), row["next-hop"], "show bgp rib sent must preserve actual sent IP next hop")
+			attrs, hasAttrs := row[rowKeyAttributes].(map[string]any)
+			require.True(t, hasAttrs, "show bgp rib sent must nest attributes")
+			assert.Equal(t, selfNH.String(), attrs["next-hop"], "show bgp rib sent must preserve actual sent IP next hop")
 			_, hasNHSelf := row[bgptypes.NextHopSelfMeta]
 			_, hasSelected := row[bgptypes.SelectedMeta]
 			assert.False(t, hasNHSelf)

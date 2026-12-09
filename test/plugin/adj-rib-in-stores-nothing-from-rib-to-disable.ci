@@ -5,7 +5,7 @@
 # error, subscribed scripts still receive peer A's route, and a normal control
 # peer C's route IS stored and replayed to peer B?
 # A unit test cannot decide this because it spans live RPKI validation, UP state
-# projection of `rib-to-disable` into `bgp-adj-rib-in`, live `show bgp adj-rib-in`
+# projection of `rib-to-disable` into `bgp-adj-rib-in`, live `show bgp rib | adj-rib-in`
 # storage queries, live peer-up self-replay, and explicit replay wire bytes.
 #
 # VALIDATES: spec-exabgp-origin-intake-compatibility AC-26 (design item 9).
@@ -19,7 +19,7 @@
 #      (proving peer A's route entered Ze and was not dropped on import).
 #   2. Only AFTER collector recorded 10.0.1.0/24, control Peer C (127.0.0.3,
 #      AS 65003, normal) sends 10.0.2.0/24 (180A0002, origin-as 65001, VRP Valid).
-#      `show bgp adj-rib-in` holds 10.0.2.0/24 and holds NOTHING for 10.0.1.0/24.
+#      `show bgp rib | adj-rib-in` holds 10.0.2.0/24 and holds NOTHING for 10.0.1.0/24.
 #   3. Peer B (127.0.0.2, AS 65002, normal) then starts: it receives peer C's
 #      10.0.2.0/24 on peer-up self-replay (seq=1) and EOR (seq=2), and again on
 #      explicit `request bgp adj-rib-in replay 127.0.0.2 0` (seq=3), while
@@ -194,10 +194,10 @@ cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-implied poll-file-co
 
 # 2. Release control peerC and wait until 10.0.2.0/24 is stored in bgp-adj-rib-in.
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-touch-file collector.got-peerA:exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp adj-rib-in" 10.0.2.0/24:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib | adj-rib-in" 10.0.2.0/24:exit=0
 
 # 3. bgp-adj-rib-in holds peerC's 10.0.2.0/24 and holds NOTHING from peerA.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp adj-rib-in":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | adj-rib-in":exit=0
 expect=stdout:contains=10.0.2.0/24
 reject=stdout:contains=10.0.1.0/24
 

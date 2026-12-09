@@ -37,7 +37,7 @@ func p12PrefixRuleOrder(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	total, ok := p12RouteTotal(ctx, plugin)
 	if !ok {
-		return fmt.Errorf("show bgp adj-rib-in status did not return total-routes")
+		return fmt.Errorf("show bgp rib | adj-rib-in | status did not return total-routes")
 	}
 	if total != 1 {
 		return fmt.Errorf("expected 1 route (one prefix denied, one accepted by the rule written first), got %d", total)
@@ -57,7 +57,7 @@ func p12PrefixReject(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	total, ok := p12RouteTotal(ctx, plugin)
 	if !ok {
-		return fmt.Errorf("show bgp adj-rib-in status did not return total-routes")
+		return fmt.Errorf("show bgp rib | adj-rib-in | status did not return total-routes")
 	}
 	if total != 0 {
 		return fmt.Errorf("expected 0 routes (implicit deny), got %d", total)

@@ -25,7 +25,7 @@
     "rid": "RFC9494-4.2-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime",
-    "unit-sha": "ae839b8f9fff0a19",
+    "unit-sha": "10792a9fc0ef358d",
     "claim-sha": "0f928683cd44ad0a",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",

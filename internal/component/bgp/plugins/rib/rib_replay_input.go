@@ -85,14 +85,14 @@ func (e ribOutEntry) stampReplayInput(route *Route) bool {
 	if e.InputKind == ribOutInputUnrecorded {
 		logger().Warn("route left out of the replay: its sent record has no recorded export input, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return false
 	}
 	input, meta, readable := e.replayInput()
 	if !readable {
 		logger().Warn("route left out of the replay: its recorded export input cannot be read back from the attribute pool, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return false
 	}
 	route.PrePolicy = input
@@ -104,7 +104,7 @@ func (e ribOutEntry) stampReplayInput(route *Route) bool {
 	if !source.Named() {
 		logger().Warn("route left out of the replay: it was forwarded from a received route, and its sent record does not name the peer, connection and message it was received on, so the route cannot be sent again under the policy of its source",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
-			"source-peer", source.Peer, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			"source-peer", source.Peer, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return false
 	}
 	route.ReplaySource = source

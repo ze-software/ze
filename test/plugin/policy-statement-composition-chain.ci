@@ -137,7 +137,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start policy-composition.conf:name=daemon:ready=Ze running.
 
 # Wait for peer establishment and both accepted prefixes in the BGP RIB.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 0.0.0.0/0 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
@@ -150,12 +150,12 @@ reject=stdout:pattern=10\.0\.0\.0/24
 reject=stdout:pattern=203\.0\.113\.0/24
 
 # 2. 0.0.0.0/0 carries group community 65001:1 AND ALLOW-DEFAULT local-preference 200.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | received | prefix 0.0.0.0/0 | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | received | limit prefix 0.0.0.0/0 | json":exit=0
 expect=stdout:pattern=(?s)"local-preference":\s*\{[^}]*"value":\s*200
 expect=stdout:pattern=(?s)"community":\s*\{[^}]*"65001:1"
 
 # 3. 198.51.100.0/24 carries group community 65001:1 AND ALLOW-REGIONAL local-preference 150.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | received | prefix 198.51.100.0/24 | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | received | limit prefix 198.51.100.0/24 | json":exit=0
 expect=stdout:pattern=(?s)"local-preference":\s*\{[^}]*"value":\s*150
 expect=stdout:pattern=(?s)"community":\s*\{[^}]*"65001:1"
 

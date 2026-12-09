@@ -73,7 +73,7 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		}
 	}
-	read := d.Lookup("show bgp peer")
+	read := d.Lookup("show bgp")
 	require.NotNil(t, read)
 	require.False(t, read.RequiresSelector)
 	require.Empty(t, read.ArgDefs)

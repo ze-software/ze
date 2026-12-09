@@ -116,7 +116,7 @@ docker compose -f deploy/docker/compose.yaml up -d
 ```bash
 docker compose -f deploy/docker/compose.yaml logs ze
 docker compose -f deploy/docker/compose.yaml exec ze /ze status
-docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp peer"
+docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp"
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 ```
 
@@ -147,7 +147,7 @@ there is no bind-mounted file competing with the committed configuration.
 ```bash
 # Recreate without discarding the store, then verify your configuration.
 docker compose -f deploy/docker/compose.yaml up -d --force-recreate
-docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp peer"
+docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp"
 
 # Stop and remove the container; retain its volume.
 docker compose -f deploy/docker/compose.yaml down

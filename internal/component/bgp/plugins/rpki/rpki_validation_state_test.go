@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestValidationStateIsMeasuredNotAsserted drives the two RPKI status fields an operator
@@ -29,11 +31,11 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 		rp := newStatePlugin(t)
 		rp.startSessions(&rpkiConfig{})
 
-		status := commandJSON(t, rp, "show bgp rpki status")
+		status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 		assert.Equal(t, false, status["running"],
 			"nothing is running: the config names no cache server, so the adj-rib-in validation gate was never enabled")
 
-		summary := commandJSON(t, rp, "show bgp rpki summary")
+		summary := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpSummary})
 		assert.Equal(t, false, summary["validation-enabled"])
 		assert.EqualValues(t, 0, summary["sessions-total"])
 	})
@@ -42,12 +44,12 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 		rp := newStatePlugin(t)
 		rp.startSessions(oneCache(refusedPort(t), 100))
 
-		status := commandJSON(t, rp, "show bgp rpki status")
+		status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 		assert.Equal(t, true, status["running"],
 			"the config names a cache server, so the validation gate is on and every prefix is looked up")
 		assert.Equal(t, false, status["synced"])
 
-		summary := commandJSON(t, rp, "show bgp rpki summary")
+		summary := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpSummary})
 		assert.Equal(t, false, summary["validation-enabled"],
 			"no cache has delivered a set, so every prefix reads not-found for want of data rather than for want of a ROA")
 		assert.EqualValues(t, 1, summary["sessions-total"],
@@ -63,11 +65,11 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 		waitAccept(t, accepts, "the group never opened a connection to the configured cache server")
 		requireSynced(t, rp, 1)
 
-		status := commandJSON(t, rp, "show bgp rpki status")
+		status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 		assert.Equal(t, true, status["running"])
 		assert.Equal(t, true, status["synced"])
 
-		summary := commandJSON(t, rp, "show bgp rpki summary")
+		summary := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpSummary})
 		assert.Equal(t, true, summary["validation-enabled"],
 			"the cache answered, so every route reaches a verdict; that the set is empty is the verdict, not the absence of one")
 		assert.EqualValues(t, 0, summary["vrp-count"])
@@ -86,9 +88,9 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 func TestInactiveConfigReplacesReportedASPAPolicy(t *testing.T) {
 	rp := newStatePlugin(t)
 	rp.startSessions(&rpkiConfig{ASPAValidation: true})
-	assert.Equal(t, true, commandJSON(t, rp, "show bgp rpki status")["aspa-enabled"])
+	assert.Equal(t, true, commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})["aspa-enabled"])
 	rp.startSessions(&rpkiConfig{})
-	status := commandJSON(t, rp, "show bgp rpki status")
+	status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 	assert.Equal(t, false, status["running"])
 	assert.Equal(t, false, status["aspa-enabled"])
 }
@@ -111,9 +113,9 @@ func newStatePlugin(t *testing.T) *rPKIPlugin {
 
 // commandJSON drives the plugin's real command entry point, the one the CLI dispatcher
 // calls, and returns the decoded answer.
-func commandJSON(t *testing.T, rp *rPKIPlugin, command string) map[string]any {
+func commandJSON(t *testing.T, rp *rPKIPlugin, pipes ...sdk.PipeOperation) map[string]any {
 	t.Helper()
-	status, data, err := rp.handleCommand(command, nil)
+	status, data, err := rp.handleCommandWithPipes(commandShowRPKI, nil, pipes)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	return parseJSON(t, data)

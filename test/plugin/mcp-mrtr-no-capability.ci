@@ -29,7 +29,7 @@
 
 stdin=mcp:terminator=EOF_MCP
 probe tools/call {"name":"ze_execute","arguments":{}}
-elicit-answer accept show bgp peer
+elicit-answer accept show bgp
 @ze_execute {}
 EOF_MCP
 

@@ -29,7 +29,7 @@ const (
 // Path Identifier 0 is held as a route that carries identifier 0.
 //
 // Method: the source announces 10.0.0.0/24 with identifier 0 on a session that
-// negotiated ADD-PATH. The driver polls `show bgp adj-rib-in` until the
+// negotiated ADD-PATH. The driver polls `show bgp rib | adj-rib-in` until the
 // source's route is there, then requires its key to name identifier 0. A
 // presence test on the identifier's value reads 0 as "no identifier" and keys
 // the route as the bare prefix, which is a different route from the one the
@@ -44,7 +44,7 @@ func addPathIdentifierZero02(ctx context.Context, plugin *sdk.Plugin) error {
 	var keys []string
 	var answer string
 	if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp adj-rib-in")
+		raw, err := requireDone02(ctx, plugin, "show bgp rib | adj-rib-in")
 		if err != nil {
 			answer = err.Error()
 			return false
@@ -80,24 +80,24 @@ func addPathIdentifierZero02(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 // adjRIBInKeys02 returns every route key of 10.0.0.0/24 in a
-// `show bgp adj-rib-in` answer, whatever peer holds it. The answer is
-// {"adj-rib-in": {<peer>: [<route>...]}}. An answer that does not decode is an
-// error, never "no keys yet".
+// `show bgp rib | adj-rib-in` answer attributed to 127.0.0.1. The answer is
+// {"routes": [<route>...]}. An answer that does not decode is an error, never
+// "no keys yet".
 func adjRIBInKeys02(raw []byte) ([]string, error) {
 	data, err := map02(raw)
 	if err != nil {
 		return nil, fmt.Errorf("adj-rib-in answer does not decode: %w", err)
 	}
-	peers, _ := data["adj-rib-in"].(map[string]any)
+	routes, _ := data["routes"].([]any)
 	var keys []string
-	for _, value := range peers {
-		routes, _ := value.([]any)
-		for _, route := range routes {
-			row, _ := route.(map[string]any)
-			key, _ := row["key"].(string)
-			if key == addPathZeroKey || key == addPathZeroBareKey {
-				keys = append(keys, key)
-			}
+	for _, route := range routes {
+		row, _ := route.(map[string]any)
+		if row[columnAddress] != addrLoopback {
+			continue
+		}
+		key, _ := row["key"].(string)
+		if key == addPathZeroKey || key == addPathZeroBareKey {
+			keys = append(keys, key)
 		}
 	}
 	return keys, nil

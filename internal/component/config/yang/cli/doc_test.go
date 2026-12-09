@@ -12,11 +12,11 @@ import (
 // PREVENTS: Missing command documentation.
 func TestDocCommand(t *testing.T) {
 	var buf bytes.Buffer
-	err := formatDocCommand(&buf, "show bgp peer")
+	err := formatDocCommand(&buf, "show bgp")
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "show bgp peer")
+	assert.Contains(t, out, "show bgp")
 	assert.Contains(t, out, "read-only")
 }
 
@@ -37,7 +37,8 @@ func TestDocList(t *testing.T) {
 	require.NoError(t, err)
 
 	out := buf.String()
-	assert.Contains(t, out, "show bgp peer", "should list show bgp peer")
+	assert.Contains(t, out, "show bgp", "should list show bgp")
+	assert.Contains(t, out, "show bgp rib", "should list show bgp rib")
 	assert.Contains(t, out, "request shutdown", "should list request shutdown")
 	assert.Contains(t, out, "Command", "should have header")
 }
@@ -69,9 +70,9 @@ func TestDocCommandNoParams(t *testing.T) {
 // PREVENTS: Case-insensitive matching failure.
 func TestDocCommandCaseInsensitive(t *testing.T) {
 	var buf bytes.Buffer
-	err := formatDocCommand(&buf, "SHOW BGP PEER")
+	err := formatDocCommand(&buf, "SHOW BGP RIB")
 	require.NoError(t, err)
-	assert.Contains(t, buf.String(), "show bgp peer")
+	assert.Contains(t, buf.String(), "show bgp rib")
 }
 
 // PREVENTS: Empty command string treated as valid.

@@ -1250,13 +1250,15 @@ func (jt *routesDocument) drain() {
 
 // Row fields that say which peer a route belongs to and which way it went.
 // They are FIELDS rather than levels of an envelope, which is what lets a
-// filter select on them: `show bgp rib | peer 10.0.0.1 | direction in` cannot
-// be expressed against an object keyed by direction and then by peer.
+// filter select on them.
 const (
-	rowKeyPeer      = "peer"
-	rowKeyDirection = "direction"
-	rowKeyFamily    = "family"
-	rowKeyPrefix    = "prefix"
+	rowKeyAddress    = "address"
+	rowKeyPeer       = "peer"
+	rowKeyDirection  = "direction"
+	rowKeyFamily     = "family"
+	rowKeyPrefix     = "prefix"
+	rowKeyAttributes = "attributes"
+	rowKeyNextHop    = "next-hop"
 )
 
 func (jt *routesDocument) Meta() PipelineMeta {
@@ -1291,6 +1293,8 @@ func showRowJSON(item RouteItem) ([]byte, error) {
 }
 
 // serializeRouteItem converts a RouteItem to a JSON-serializable map.
+// BGP path attributes are always nested under "attributes" so `show bgp rib`
+// and `show bgp rib | best` share one uniform route payload shape.
 func serializeRouteItem(item RouteItem) map[string]any {
 	routeMap := map[string]any{
 		rowKeyFamily: item.Family,
@@ -1298,7 +1302,11 @@ func serializeRouteItem(item RouteItem) map[string]any {
 	}
 
 	if item.HasInEntry {
-		enrichRouteMapFromEntry(routeMap, item.InEntry)
+		attrs := make(map[string]any)
+		enrichRouteMapFromEntry(attrs, item.InEntry)
+		if len(attrs) > 0 {
+			routeMap[rowKeyAttributes] = attrs
+		}
 		if item.addPath {
 			routeMap["path-id"] = item.pathID
 			routeMap["add-path"] = true
@@ -1308,19 +1316,21 @@ func serializeRouteItem(item RouteItem) map[string]any {
 		writeSRv6SIDIneligible(routeMap, item.srv6SIDUnresolvable)
 		writeRouteAge(routeMap, item.InEntry.ChangedAt, item.readAt)
 	} else if item.OutRoute != nil {
-		if item.OutRoute.NextHop != "" {
-			routeMap["next-hop"] = item.OutRoute.NextHop
-		}
 		if item.OutRoute.AddPath {
 			routeMap["path-id"] = item.OutRoute.PathID
-		}
-		if item.OutRoute.AddPath {
 			routeMap["add-path"] = true
 		}
 		if item.OutRoute.RawNLRI != "" {
 			routeMap["raw-nlri"] = item.OutRoute.RawNLRI
 		}
-		enrichRouteMapFromRoute(routeMap, item.OutRoute)
+		attrs := make(map[string]any)
+		if item.OutRoute.NextHop != "" {
+			attrs["next-hop"] = item.OutRoute.NextHop
+		}
+		enrichRouteMapFromRoute(attrs, item.OutRoute)
+		if len(attrs) > 0 {
+			routeMap[rowKeyAttributes] = attrs
+		}
 	}
 
 	return routeMap
@@ -1336,18 +1346,25 @@ const (
 	scopeCandidates   = "candidates"
 )
 
-// Pipeline stage keywords: the vocabulary an operator types after a pipe.
-// apply(), filterKeywords and terminalKeywords each transcribe this set, and
-// parseBestPipelineOperations (rib_pipeline_best.go) reads the same two maps, so the
-// spelling lives here once and the tables cannot drift apart. A keyword that
-// names a route field uses that field's row key above, because the filter
-// selects on the field the output is keyed by.
+// View and depth pipe operations on unified `show bgp rib`.
 const (
-	// filterLimit is the keyed narrowing operation (`| limit peer <selector>`).
+	pipeOpBest      = "best"
+	pipeOpStatus    = "status"
+	pipeOpSummary   = "summary"
+	pipeOpDepth     = "depth"
+	pipeOpRecursive = "recursive"
+
+	limitKeyProtocol = "protocol"
+
+	errDepthRequiresPositiveNumber = "depth requires a positive number"
+)
+
+// Pipeline stage keywords: the vocabulary an operator types after a pipe.
+const (
+	// filterLimit is the keyed narrowing operation (`| limit <key> <value>`).
 	filterLimit = "limit"
-	// filterPath is the pipeline keyword for AS-path filtering.
+	// filterPath is the pipeline keyword for AS-path filtering (`| limit path`).
 	filterPath          = "path"
-	filterASPath        = "aspath"
 	filterRegexp        = "regexp"
 	filterCIDROnly      = "cidr-only"
 	filterCommunity     = "community"
@@ -1358,40 +1375,95 @@ const (
 	filterLast          = "last"
 
 	// filterCovering selects the received routes whose prefix contains one
-	// address. It is a source selector like `peer`, not a stage: the walk reads
-	// it (receivedWalk, rib_pipeline_covering.go), so apply() and filterKeywords
-	// do not carry it.
+	// address (`| limit covering <ip>`).
 	filterCovering = "covering"
 
-	// filterExact selects the received routes of one prefix, read from the
-	// trie by the prefix itself. It is a source selector for the reason
-	// filterCovering states. `prefix` stays the text filter: it keeps any row
-	// whose prefix text starts with its value, longer prefixes included.
+	// filterExact selects the received routes of one prefix (`| limit exact <pfx>`).
 	filterExact = "exact"
 
 	terminalCount     = "count"
 	terminalHistogram = "histogram"
 	terminalGraph     = "graph"
-	terminalDetail    = "detail"
 	terminalTotals    = "totals"
 )
 
-// showPipeline builds and executes a pipeline from the operations the engine
-// declared for the line: an optional scope, filter stages and a terminal
-// (parsePipelineOperations). Called by handleCommand for "show bgp rib".
-// Holds r.peerMu.RLock for source construction alone (newShowSource); each
-// source takes it again per peer inside Next, so no lock is held while a row
-// is serialized, which is what lets markBestFacts take a bestPrev shard lock.
-// The whole answer is built and returned, so nothing is written to a transport
-// while a lock is held (AC-5 of spec-record-answers-3-zero-alloc).
-//
-// The read lock covers the peer-keyed maps and the adj-rib-out entries
-// handleSent writes under peerMu.Lock. It does NOT cover an adj-rib-in entry's
-// pool handles, which PeerRIB.Remove releases under PeerRIB's own lock alone:
-// see inboundSource and plan/journal/false-synchronization-claim.md. A converted
-// walk covers those with a reference instead (bestSource.Next,
-// rib_pipeline_best.go), and this one is not converted.
+// toCommandPipeOps converts SDK pipe operations into command.PipeOperation so
+// RIB handlers can use command.HasPipeOperation, command.PipeKeyValues, and
+// command.PipeDepth directly.
+func toCommandPipeOps(operations []sdk.PipeOperation) []command.PipeOperation {
+	if len(operations) == 0 {
+		return nil
+	}
+	out := make([]command.PipeOperation, len(operations))
+	for i, op := range operations {
+		out[i] = command.PipeOperation{Name: op.Name, Args: op.Args}
+	}
+	return out
+}
+
+func stripLimitKey(operations []sdk.PipeOperation, key string) []sdk.PipeOperation {
+	out := make([]sdk.PipeOperation, 0, len(operations))
+	for _, op := range operations {
+		if strings.EqualFold(op.Name, filterLimit) && len(op.Args) == 2 && strings.EqualFold(op.Args[0], key) {
+			continue
+		}
+		out = append(out, op)
+	}
+	return out
+}
+
+// showPipeline builds and executes the unified `show bgp rib` pipeline from
+// the operations the engine declared for the line.
 func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperation) any {
+	cmdOps := toCommandPipeOps(operations)
+	hasBest := command.HasPipeOperation(cmdOps, pipeOpBest)
+	hasStatus := command.HasPipeOperation(cmdOps, pipeOpStatus)
+	hasSummary := command.HasPipeOperation(cmdOps, pipeOpSummary)
+	hasReason := command.HasPipeOperation(cmdOps, bestTerminalReason)
+	depthVal, recursive := command.PipeDepth(cmdOps)
+	expandProvenance := recursive || depthVal >= 2
+	protocols := command.PipeKeyValues(cmdOps, filterLimit, limitKeyProtocol)
+
+	if hasStatus && hasSummary {
+		return refusePipeline("use either | status or | summary, not both", "show bgp rib | status")
+	}
+	if hasBest && (hasStatus || hasSummary) {
+		return r.bestPathStatus()
+	}
+	if hasStatus {
+		famFilter, refusal, refused := singleStatusFamilyFilter(cmdOps)
+		if refused {
+			return refusal
+		}
+		return r.statusWithPrefixCounts(famFilter, true)
+	}
+	if hasSummary {
+		famFilter, refusal, refused := singleStatusFamilyFilter(cmdOps)
+		if refused {
+			return refusal
+		}
+		return r.ribSummary(famFilter)
+	}
+	if hasBest {
+		if len(protocols) > 0 {
+			return refusePipeline("limit protocol is not available with | best", "show bgp rib | limit protocol "+protocols[0])
+		}
+		return r.bestPipeline(selector, operations)
+	}
+	if hasReason {
+		return refusePipeline("reason explains best-path selection and requires | best", "show bgp rib | best | reason")
+	}
+	if len(protocols) > 1 {
+		return refusePipeline("duplicate protocol filter: specify one protocol", "show bgp rib | limit protocol "+protocols[0])
+	}
+	if len(protocols) == 1 {
+		_, data, err := r.showProtocolPipeline(protocols[0], stripLimitKey(operations, limitKeyProtocol))
+		if err != nil {
+			return pipelineRefusal{reason: err}
+		}
+		return data
+	}
+
 	scope, pipeSelector, walk, stages, errMsg := parsePipelineOperations(operations)
 	if errMsg != "" {
 		return refusePipeline(errMsg, "show bgp rib | count")
@@ -1416,6 +1488,27 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 		return pipelineRefusal{reason: err}
 	}
 
+	// Lazy provenance (AC-6, R-8): exact or covering lookup combined with
+	// | recursive or | depth >= 2 enriches matching routes with detail fields.
+	_, isExact := walk.(exactRead)
+	_, isCovering := walk.(coveringRead)
+	if !hasTerminal(stages) && expandProvenance && (isExact || isCovering) {
+		source, release := r.newShowSource(selector, scope, walk, false)
+		defer release()
+
+		current := source
+		var inspection inspectionRun
+		defer inspection.release()
+		for _, stage := range stages {
+			current = inspection.apply(stage, current)
+		}
+		answer := r.enrichRouteProvenance(current)
+		if inspection.err != nil {
+			return pipelineRefusal{reason: inspection.err}
+		}
+		return answer
+	}
+
 	// A walk with no terminal STREAMS: it answers a row generator and the
 	// daemon never holds the whole table as one document
 	// (spec-record-answers-3-zero-alloc AC-4).
@@ -1433,20 +1526,14 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 	var inspection inspectionRun
 	defer inspection.release()
 	for _, stage := range stages {
-		var answer any
-		switch stage.kind {
-		case terminalTotals:
-			answer = countRouteDestinations(current)
-		case terminalDetail:
-			answer = r.routeDetail(current, scope, stage.arg, walk)
-		default:
-			current = inspection.apply(stage, current)
-			continue
+		if stage.kind == terminalTotals {
+			answer := countRouteDestinations(current)
+			if inspection.err != nil {
+				return pipelineRefusal{reason: inspection.err}
+			}
+			return answer
 		}
-		if inspection.err != nil {
-			return pipelineRefusal{reason: inspection.err}
-		}
-		return answer
+		current = inspection.apply(stage, current)
 	}
 
 	// Execute terminal — drain it and return metadata
@@ -1463,6 +1550,17 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 
 	// count terminal
 	return map[string]any{jsonKeyCount: meta.Count}
+}
+
+func singleStatusFamilyFilter(ops []command.PipeOperation) (string, pipelineRefusal, bool) {
+	families := command.PipeKeyValues(ops, filterLimit, rowKeyFamily)
+	if len(families) == 0 {
+		return "", pipelineRefusal{}, false
+	}
+	if len(families) > 1 {
+		return "", refusePipeline("specify at most one | limit family for status or summary", "show bgp rib | limit family ipv4/unicast | status"), true
+	}
+	return families[0], pipelineRefusal{}, false
 }
 
 // showRowsEnvelopeKey names the list `show bgp rib` answers with. One envelope,
@@ -1570,7 +1668,7 @@ type pipelineStage struct {
 
 func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	switch s.kind {
-	case filterPath, filterASPath:
+	case filterPath:
 		return newPathFilter(upstream, s.arg)
 	case filterRegexp:
 		return &routePredicateFilter{upstream: upstream, matches: asPathRegexpMatch(s.pattern)}
@@ -1600,30 +1698,14 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	return upstream
 }
 
-// isPathStage reports whether keyword builds a pathFilter, under either of
-// its two spellings. apply() builds the filter for both, so the parsers
-// validate the value of both: a spelling left unvalidated would accept a
-// pattern the matcher refuses, and answer no route.
-func isPathStage(keyword string) bool {
-	return keyword == filterPath || keyword == filterASPath
-}
-
-// filterKeywords are pipeline stage keywords that require a value argument.
+// filterKeywords are top-level non-keyed pipeline stage keywords that take a value.
 var filterKeywords = map[string]bool{
-	filterPath:      true,
-	filterASPath:    true,
-	filterRegexp:    true,
-	rowKeyPrefix:    true,
-	filterCommunity: true,
-	rowKeyFamily:    true,
-	filterMatch:     true,
-	filterFirst:     true,
-	filterLast:      true,
+	filterMatch: true,
+	filterFirst: true,
+	filterLast:  true,
 }
 
-// terminalKeywords are pipeline terminal keywords that take no value. The
-// `json` word the RIB once took here is gone: `| json` is the engine's format,
-// applied to the bare answer, which holds the same routes (D-7).
+// terminalKeywords are pipeline terminal keywords that take no value.
 var terminalKeywords = map[string]bool{
 	terminalCount:     true,
 	terminalHistogram: true,
@@ -1632,8 +1714,6 @@ var terminalKeywords = map[string]bool{
 
 // scopeKeywords are the scope operations: at most one per line, taken at any
 // position before the terminal (parsePipelineOperations).
-// TestRIBScopeKeywordsMatchTheDeclaredOperations compares these keys with the
-// pipe filters registered for the RIB commands.
 var scopeKeywords = map[string]string{
 	"advertised":    scopeSent,
 	"sent":          scopeSent,
@@ -1642,33 +1722,19 @@ var scopeKeywords = map[string]string{
 	"candidates":    scopeCandidates,
 }
 
+// validLimitKeys lists all 11 keyed filters accepted under `| limit <key> <val>`.
+const validLimitKeysList = "peer, family, prefix, exact, covering, path, regexp, community, community-list, as-path-list, protocol"
+
 // parsePipelineOperations reads the operations the engine declared for the
 // line into scope, selector, received walk and ordered stage list.
 // Returns (scope, peerSelector, walk, stages, errorMessage).
-//
-// The engine hands the declared list in chain order, each operation's name
-// and its decoded argument words (sdk.PipeOperation, from the partition in
-// internal/component/command). Nothing here reads a command argument: a
-// selection word typed on the path is refused by the engine's argument
-// validator before the command reaches this plugin
-// (command.RefusePipeOperationWords).
-//
-// A scope (received, advertised, sent, sent-received) is taken at any
-// position before the terminal, and a second scope is refused naming both.
-// Filters must precede the terminal, and at most one terminal is allowed.
-//
-// `covering <address>` and `exact <prefix>` are read into the walk, the way
-// `peer` is read into the selector, and the value is parsed here once rather
-// than per row. The walk answers every received route unless one of them was
-// given; both in one command is refused (walkConflictRefusal). Whether the
-// scope can take such a walk is the caller's to judge: `show bgp rib` refuses
-// it on sent routes, and `show bgp rib protocol` has received routes only.
 func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, receivedWalk, []pipelineStage, string) {
 	scope := scopeSentReceived
 	selector := ""
 	var walk receivedWalk = wholeTableRead{}
 	var stages []pipelineStage
 	inspection := false
+	expandProvenance := false
 
 	sawTerminal := false
 	scopeName := ""
@@ -1692,6 +1758,31 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			continue
 		}
 
+		if keyword == pipeOpRecursive {
+			if problem := operationTakesNoValue(operation); problem != "" {
+				return "", "", nil, nil, problem
+			}
+			expandProvenance = true
+			continue
+		}
+		if keyword == pipeOpDepth {
+			value, problem := operationValue(operation, errDepthRequiresPositiveNumber)
+			if problem != "" {
+				return "", "", nil, nil, problem
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return "", "", nil, nil, errDepthRequiresPositiveNumber
+			}
+			if n <= 0 {
+				return "", "", nil, nil, errDepthRequiresPositiveNumber
+			}
+			if n >= 2 {
+				expandProvenance = true
+			}
+			continue
+		}
+
 		if isShowTerminal(keyword) {
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", "", nil, nil, problem
@@ -1704,6 +1795,10 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			continue
 		}
 
+		if problem := retiredFilterRefusal(keyword); problem != "" {
+			return "", "", nil, nil, problem
+		}
+
 		if !isShowFilter(keyword) && keyword != filterCIDROnly {
 			var tb textbuf.Buffer
 			return "", "", nil, nil, tb.Str("unknown keyword: ").Str(keyword).String()
@@ -1713,88 +1808,102 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			return "", "", nil, nil, tb.Str("filter after terminal: ").Str(keyword).String()
 		}
 
-		switch keyword {
-		case filterCommunityList, filterASPathList:
-			value, problem := operationValue(operation, keyword+" requires a list name")
+		if keyword == filterLimit {
+			key, value, problem := parseLimitOperation(operation)
 			if problem != "" {
 				return "", "", nil, nil, problem
 			}
-			inspection = true
-			stages = append(stages, pipelineStage{kind: keyword, arg: value})
-		case terminalDetail:
-			if _, whole := walk.(wholeTableRead); !whole {
-				return "", "", nil, nil, "detail takes its own prefix or address; remove exact or covering"
+			switch key {
+			case rowKeyPeer:
+				if selector != "" {
+					return "", "", nil, nil, "duplicate peer filter"
+				}
+				selector = value
+			case filterCovering:
+				if _, held := walk.(coveringRead); held {
+					return "", "", nil, nil, "duplicate covering filter: one address per lookup"
+				}
+				addr, errMsg := parseCoveringAddress(value)
+				if errMsg != "" {
+					return "", "", nil, nil, errMsg
+				}
+				if held, isExact := walk.(exactRead); isExact {
+					return "", "", nil, nil, walkConflictRefusal(addr, held.prefix)
+				}
+				walk = coveringRead{address: addr}
+			case filterExact:
+				if _, held := walk.(exactRead); held {
+					return "", "", nil, nil, "duplicate exact filter: one prefix per lookup"
+				}
+				pfx, errMsg := parseExactPrefix(value)
+				if errMsg != "" {
+					return "", "", nil, nil, errMsg
+				}
+				if held, isCovering := walk.(coveringRead); isCovering {
+					return "", "", nil, nil, walkConflictRefusal(held.address, pfx)
+				}
+				walk = exactRead{prefix: pfx}
+			case filterCommunityList, filterASPathList:
+				inspection = true
+				stages = append(stages, pipelineStage{kind: key, arg: value})
+			case limitKeyProtocol:
+				// Protocol selection is dispatched by showPipeline before
+				// parsePipelineOperations; accept here for direct callers.
+			case rowKeyFamily, rowKeyPrefix, filterPath, filterRegexp, filterCommunity:
+				stage, stageErr := buildValueFilterStage(key, value)
+				if stageErr != "" {
+					return "", "", nil, nil, stageErr
+				}
+				stage.row = showRowJSON
+				stages = append(stages, stage)
+			default:
+				var tb textbuf.Buffer
+				return "", "", nil, nil, tb.Str("limit does not accept key ").Quoted(key).
+					Str(" (valid keys: ").Str(validLimitKeysList).Byte(')').String()
 			}
-			value, problem := operationValue(operation, "detail requires a prefix or IP address")
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			walk, problem = parseDetailWalk(value)
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			if scopeName == "" {
-				scope = scopeCandidates
-			}
-			stages = append(stages, pipelineStage{kind: keyword, arg: value, terminal: true})
-			sawTerminal = true
-		case filterLimit:
-			if selector != "" {
-				return "", "", nil, nil, "duplicate peer filter"
-			}
-			value, problem := parseLimitPeerOperation(operation)
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			selector = value
-		case filterCovering:
-			if _, held := walk.(coveringRead); held {
-				return "", "", nil, nil, "duplicate covering filter: one address per lookup"
-			}
-			value, problem := operationValue(operation, "covering requires a value: an IP address such as 192.0.2.1")
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			addr, errMsg := parseCoveringAddress(value)
-			if errMsg != "" {
-				return "", "", nil, nil, errMsg
-			}
-			if held, isExact := walk.(exactRead); isExact {
-				return "", "", nil, nil, walkConflictRefusal(addr, held.prefix)
-			}
-			walk = coveringRead{address: addr}
-		case filterExact:
-			if _, held := walk.(exactRead); held {
-				return "", "", nil, nil, "duplicate exact filter: one prefix per lookup"
-			}
-			value, problem := operationValue(operation, "exact requires a value: a prefix with its mask such as 10.0.0.0/8")
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			pfx, errMsg := parseExactPrefix(value)
-			if errMsg != "" {
-				return "", "", nil, nil, errMsg
-			}
-			if held, isCovering := walk.(coveringRead); isCovering {
-				return "", "", nil, nil, walkConflictRefusal(held.address, pfx)
-			}
-			walk = exactRead{prefix: pfx}
-		default:
-			stage, problem := filterStage(operation)
-			if problem != "" {
-				return "", "", nil, nil, problem
-			}
-			// `show bgp rib` and `show bgp rib protocol` answer the rows
-			// showRow writes (showRows, routesDocument).
-			stage.row = showRowJSON
-			stages = append(stages, stage)
+			continue
 		}
+
+		stage, problem := filterStage(operation)
+		if problem != "" {
+			return "", "", nil, nil, problem
+		}
+		stage.row = showRowJSON
+		stages = append(stages, stage)
 	}
 
-	if inspection && scopeName == "" {
-		scope = scopeCandidates
+	if scopeName == "" {
+		switch {
+		case inspection:
+			scope = scopeCandidates
+		case expandProvenance:
+			if _, whole := walk.(wholeTableRead); !whole {
+				scope = scopeCandidates
+			}
+		default:
+			if _, whole := walk.(wholeTableRead); !whole {
+				scope = scopeReceived
+			}
+		}
 	}
 	return scope, selector, walk, stages, ""
+}
+
+// retiredFilterRefusal returns an actionable Stage 3 hint when a legacy bare
+// single-key filter name is passed directly instead of `| limit <key> <val>`.
+func retiredFilterRefusal(keyword string) string {
+	switch keyword {
+	case "detail":
+		return "detail is retired; use | limit exact <prefix> | recursive or | limit covering <address> | recursive"
+	case "aspath":
+		return "aspath is retired; use | limit path <pattern>"
+	case rowKeyFamily, rowKeyPrefix, filterCovering, filterExact, filterPath,
+		filterRegexp, filterCommunity, filterCommunityList, filterASPathList:
+		var tb textbuf.Buffer
+		return tb.Str(keyword).Str(" moved under | limit; use | limit ").Str(keyword).Str(" <value>").String()
+	default:
+		return ""
+	}
 }
 
 // isShowTerminal reports whether keyword is a value-free terminal operation of
@@ -1806,70 +1915,39 @@ func isShowTerminal(keyword string) bool {
 	return terminalKeywords[keyword]
 }
 
-// isShowFilter reports whether keyword is a filter or a source selector of
-// `show bgp rib`: a word that takes a value and precedes the terminal.
+// isShowFilter reports whether keyword is a filter of `show bgp rib`.
 func isShowFilter(keyword string) bool {
-	switch keyword {
-	case filterLimit, filterCovering, filterExact, terminalDetail:
-		return true
-	}
-	if isInspectionPolicy(keyword) {
+	if keyword == filterLimit {
 		return true
 	}
 	return filterKeywords[keyword]
 }
 
-// parseLimitPeerOperation reads a keyed `limit peer <selector>` pipe operation.
-// Both parsePipelineOperations and parseBestPipelineOperations call it so
-// `show bgp rib`, `show bgp peer rib`, `show bgp rib protocol`, and
-// `show bgp rib best` enforce one contract for `| limit`.
-func parseLimitPeerOperation(operation sdk.PipeOperation) (string, string) {
+// parseLimitOperation reads a keyed `| limit <key> <value>` pipe operation.
+func parseLimitOperation(operation sdk.PipeOperation) (key, value, problem string) {
 	if len(operation.Args) < 2 {
-		return "", "limit requires a key and value, as in | limit peer <selector>"
+		return "", "", "limit requires <key> <value> (valid keys: " + validLimitKeysList + ")"
 	}
 	if len(operation.Args) > 2 {
 		var tb textbuf.Buffer
-		return "", tb.Str(`limit takes a key and one value: quote a value that holds a space, as in | limit peer "`).
-			Str(strings.Join(operation.Args[1:], " ")).Str(`"`).String()
+		return "", "", tb.Str(`limit takes <key> <value>: quote a value that holds a space, as in | limit `).
+			Str(operation.Args[0]).Str(` "`).Str(strings.Join(operation.Args[1:], " ")).Str(`"`).String()
 	}
-	if !strings.EqualFold(operation.Args[0], rowKeyPeer) {
+	key = strings.ToLower(operation.Args[0])
+	value = operation.Args[1]
+	if value == "" {
 		var tb textbuf.Buffer
-		return "", tb.Str("limit accepts only key peer, not ").Str(operation.Args[0]).String()
+		return "", "", tb.Str("limit ").Str(key).Str(" requires a value").String()
 	}
-	if operation.Args[1] == "" {
-		return "", "limit peer requires a value"
-	}
-	return operation.Args[1], ""
+	return key, value, ""
 }
 
-// filterStage builds the stage of one value-taking filter operation, after
-// validating its value. Both parsers call it, so `show bgp rib` and
-// `show bgp rib best` refuse the same values the same way.
-//
-// first and last take a positive count. The engine validated the count kind
-// when it took the operation (command.ArgCount), and this check holds the
-// same contract for a caller that reaches the plugin by another route: a
-// non-numeric or non-positive N is refused rather than clamped, and N is
-// never preallocated.
-func filterStage(operation sdk.PipeOperation) (pipelineStage, string) {
-	keyword := operation.Name
-	if keyword == filterCIDROnly {
-		return pipelineStage{kind: keyword}, operationTakesNoValue(operation)
-	}
-	var missing textbuf.Buffer
-	value, problem := operationValue(operation, missing.Str(keyword).Str(" requires a value").String())
-	if problem != "" {
-		return pipelineStage{}, problem
-	}
-	if isPathStage(keyword) {
+// buildValueFilterStage validates value and builds a value-taking filter stage
+// for one keyed `| limit <key> <value>` entry.
+func buildValueFilterStage(keyword, value string) (pipelineStage, string) {
+	if keyword == filterPath {
 		if errMsg := validatePathPattern(value); errMsg != "" {
 			return pipelineStage{}, errMsg
-		}
-	}
-	if keyword == filterFirst || keyword == filterLast {
-		if n, err := strconv.Atoi(value); err != nil || n <= 0 {
-			var tb textbuf.Buffer
-			return pipelineStage{}, tb.Str(keyword).Str(" requires a positive number").String()
 		}
 	}
 	stage := pipelineStage{kind: keyword, arg: value}
@@ -1888,6 +1966,27 @@ func filterStage(operation sdk.PipeOperation) (pipelineStage, string) {
 		stage.community = attribute.Community(community)
 	}
 	return stage, ""
+}
+
+// filterStage builds the stage of one non-keyed filter operation (`cidr-only`,
+// `match`, `first`, `last`), after validating its argument.
+func filterStage(operation sdk.PipeOperation) (pipelineStage, string) {
+	keyword := operation.Name
+	if keyword == filterCIDROnly {
+		return pipelineStage{kind: keyword}, operationTakesNoValue(operation)
+	}
+	var missing textbuf.Buffer
+	value, problem := operationValue(operation, missing.Str(keyword).Str(" requires a value").String())
+	if problem != "" {
+		return pipelineStage{}, problem
+	}
+	if keyword == filterFirst || keyword == filterLast {
+		if n, err := strconv.Atoi(value); err != nil || n <= 0 {
+			var tb textbuf.Buffer
+			return pipelineStage{}, tb.Str(keyword).Str(" requires a positive number").String()
+		}
+	}
+	return pipelineStage{kind: keyword, arg: value}, ""
 }
 
 // operationValue answers the one value a filter operation carries, or the

@@ -178,7 +178,7 @@ func TestShowBGPRIBBestFormatsVPNRoute(t *testing.T) {
 	feedReceived(r, 1, peer, ctxID, makeIPv4UnicastUpdateBody(nhV4.As4(), []byte{24, 198, 51, 100}))
 	feedReceived(r, 1, peer, ctxID, makeMPReachUpdateBody(family.IPv6Unicast, nhV6.AsSlice(), []byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x02}))
 
-	status, payload, err := r.handleCommand(cmdShowRIBBest, "*", nil)
+	status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpBest)...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 

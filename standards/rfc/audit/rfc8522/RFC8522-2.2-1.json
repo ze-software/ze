@@ -2,7 +2,7 @@
   "note": "Re-audited against RFC 8522 Section 2.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM queries against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact \"show ping 192.0.2.1\" dispatch. {single-polarity: positive} holds against parseRFC8522Query unconditionally ignoring random.",
   "requirement_sha": "15591973db517982",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "1fa7cf97cc76844e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "f9138b95bf84684a"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "993fa032075f8b61"

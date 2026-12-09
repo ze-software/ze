@@ -10,11 +10,22 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+func plugin15PeerRow(m map[string]any, address string) map[string]any {
+	rows, _ := m["peers"].([]any)
+	for _, value := range rows {
+		row, ok := value.(map[string]any)
+		if ok && row[fieldAddress] == address {
+			return row
+		}
+	}
+	return nil
+}
+
 func plugin15RPKIPassthrough(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15RPKIReady(ctx, p, false); err != nil {
 		return err
 	}
-	r := plugin15PollCommand(ctx, p, "show bgp adj-rib-in", 40, 250*time.Millisecond, func(r plugin15Result) bool {
+	r := plugin15PollCommand(ctx, p, "show bgp rib | adj-rib-in", 40, 250*time.Millisecond, func(r plugin15Result) bool {
 		return plugin15Done(r) && strings.Contains(r.text(), "0.0.0.0")
 	})
 	if !plugin15Done(r) {
@@ -32,7 +43,7 @@ func plugin15RPKIPassthrough(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin15RPKICount(ctx context.Context, p *sdk.Plugin) float64 {
-	r := plugin15Dispatch(ctx, p, "show bgp rpki status")
+	r := plugin15Dispatch(ctx, p, "show bgp rpki | status")
 	m, err := plugin15Map(r)
 	if err != nil {
 		return -1
@@ -45,9 +56,9 @@ func plugin15RPKICount(ctx context.Context, p *sdk.Plugin) float64 {
 }
 
 func plugin15UpdatesReceived(ctx context.Context, p *sdk.Plugin) float64 {
-	r := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer1 | extensive")
+	r := plugin15Dispatch(ctx, p, "show bgp | limit peer peer1 | extensive")
 	m, _ := plugin15Map(r)
-	peer := plugin15NestedMap(m, "peers", "127.0.0.1")
+	peer := plugin15PeerRow(m, "127.0.0.1")
 	return plugin15Number(peer["updates-received"])
 }
 
@@ -88,7 +99,7 @@ func plugin15RPKIPerPeer(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin14AssertRouteValidation(ctx, p, "10.0.1.0/24", 3, false, "per-peer accept override"); err != nil {
 		return err
 	}
-	status, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rpki status"))
+	status, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rpki | status"))
 	if err != nil {
 		return err
 	}
@@ -130,7 +141,7 @@ func plugin15RPKILateSync(ctx context.Context, p *sdk.Plugin) error {
 	if count != 0 {
 		return fmt.Errorf("the cache synced before the UPDATE arrived, so this run does not exercise re-validation")
 	}
-	before, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp adj-rib-in"))
+	before, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
 	if err != nil {
 		return err
 	}
@@ -147,7 +158,7 @@ func plugin15RPKILateSync(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin14AssertRouteValidation(ctx, p, "10.0.1.0/24", 3, true, "after cache synchronization"); err != nil {
 		return err
 	}
-	after, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp adj-rib-in"))
+	after, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
 	if err != nil {
 		return err
 	}
@@ -320,18 +331,18 @@ func plugin15RPKIPendingWithdrawRelay(ctx context.Context, p *sdk.Plugin) error 
 }
 
 // plugin15SourceMissing builds the error for a source UPDATE ze did not count
-// within its wait, carrying the source session as `show bgp peer source
-// detail` shows it at that moment. A stalled read and a budget too tight
+// within its wait, carrying the source session as `show bgp | limit peer source
+// | extensive` shows it at that moment. A stalled read and a budget too tight
 // under load then read apart: a stalled read shows an established session
 // with no last-read, or one older than the release, while a slow run shows
 // the counters still moving. A missing last-read is printed as never, the
 // producer's omission of a zero read time.
 func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) error {
-	m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer | limit peer source | extensive"))
+	m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp | limit peer source | extensive"))
 	if err != nil {
 		return fmt.Errorf("%s; the source session detail could not be read: %w", message, err)
 	}
-	row := plugin15NestedMap(m, "peers", "127.0.0.1")
+	row := plugin15PeerRow(m, "127.0.0.1")
 	if row == nil {
 		return fmt.Errorf("%s; the source session detail named no peer 127.0.0.1: %v", message, m)
 	}
@@ -347,7 +358,7 @@ func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) e
 func plugin15AssertRouteAbsent(ctx context.Context, p *sdk.Plugin, prefix, label string) error {
 	var last map[string]any
 	if Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp adj-rib-in"))
+		m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
 		if err != nil {
 			return false
 		}
@@ -404,17 +415,17 @@ func plugin15PeerSent(ctx context.Context, p *sdk.Plugin) float64 {
 	return updates - eor
 }
 
-// plugin15PeerCount reads one counter of `show bgp peer | limit peer <name> | extensive`.
+// plugin15PeerCount reads one counter of `show bgp | limit peer <name> | extensive`.
 func plugin15PeerCount(ctx context.Context, p *sdk.Plugin, name, address, counter string) float64 {
-	m, _ := plugin15Map(plugin15Dispatch(ctx, p, "show bgp peer | limit peer "+name+" | extensive")) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
-	return plugin15Number(plugin15NestedMap(m, "peers", address)[counter])
+	m, _ := plugin15Map(plugin15Dispatch(ctx, p, "show bgp | limit peer "+name+" | extensive")) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
+	return plugin15Number(plugin15PeerRow(m, address)[counter])
 }
 
 func plugin15RPKITimeout(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15RPKIReady(ctx, p, false); err != nil {
 		return err
 	}
-	r := plugin15PollCommand(ctx, p, "show bgp adj-rib-in", 60, 500*time.Millisecond, func(r plugin15Result) bool {
+	r := plugin15PollCommand(ctx, p, "show bgp rib | adj-rib-in", 60, 500*time.Millisecond, func(r plugin15Result) bool {
 		text := r.text()
 		return plugin15Done(r) && strings.Contains(text, "10.0.1.0/24") && !strings.Contains(text, `"validation-state":4`) && !strings.Contains(text, `"validation-state": 4`)
 	})
@@ -450,7 +461,7 @@ func plugin15RPKIRouteState(ctx context.Context, p *sdk.Plugin, prefix string, s
 // is Valid. The standby 127.0.0.2 (preference 20) holds the same prefix for AS 65999, so on its
 // data the route is Invalid and `invalid reject` makes it ineligible. Each step waits for the
 // state the operator sees (the route's validation state and eligibility, and which cache
-// `show bgp rpki status` names as synced) before it moves the next cache: the observer writes
+// `show bgp rpki | status` names as synced) before it moves the next cache: the observer writes
 // rpki-preferred.down to take the preferred cache down only after Ze uses it, and
 // rpki-preferred.up to bring it back only after Ze failed over to the standby.
 func plugin15RPKICacheFailover(ctx context.Context, p *sdk.Plugin) error {
@@ -486,13 +497,13 @@ func plugin15RPKICacheFailover(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
-// plugin15AssertSyncedCache waits until `show bgp rpki status` lists exactly one synced cache
+// plugin15AssertSyncedCache waits until `show bgp rpki | status` lists exactly one synced cache
 // server, the one at address, and returns an error naming the last rows it read when it never
 // does.
 func plugin15AssertSyncedCache(ctx context.Context, p *sdk.Plugin, address, label string) error {
 	var rows []any
 	if Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		status, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rpki status"))
+		status, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rpki | status"))
 		if err != nil {
 			return false
 		}
@@ -508,7 +519,7 @@ func plugin15AssertSyncedCache(ctx context.Context, p *sdk.Plugin, address, labe
 	}) {
 		return nil
 	}
-	return fmt.Errorf("%s: show bgp rpki status never named %s as the one synced cache: %v", label, address, rows)
+	return fmt.Errorf("%s: show bgp rpki | status never named %s as the one synced cache: %v", label, address, rows)
 }
 
 func plugin15RPKIAccept(ctx context.Context, p *sdk.Plugin) error {

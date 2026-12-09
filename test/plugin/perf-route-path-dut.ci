@@ -139,7 +139,7 @@ cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=recei
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start perf-route-path-dut.conf:name=daemon:ready=Ze running.
 
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer" 127.0.0.1 127.0.0.2 established:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp" 127.0.0.1 127.0.0.2 established:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show fib dummy" 192.0.2.0/24 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:

@@ -15,20 +15,24 @@ import (
 
 func policyFinalImportedAttributes(ctx context.Context, plugin *sdk.Plugin, prefix string, med byte) error {
 	var stored struct {
-		Peers map[string][]struct {
+		Routes []struct {
+			Address    string `json:"address"`
 			Key        string `json:"key"`
 			Attributes string `json:"attr-hex"`
 			NextHop    string `json:"nhop-hex"`
-		} `json:"adj-rib-in"`
+		} `json:"routes"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp adj-rib-in", &stored)
+	status, err := Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &stored)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
-		return fmt.Errorf("show bgp adj-rib-in: status=%s", status)
+		return fmt.Errorf("show bgp rib | adj-rib-in: status=%s", status)
 	}
-	for _, route := range stored.Peers["127.0.0.1"] {
+	for _, route := range stored.Routes {
+		if route.Address != addrLoopback {
+			continue
+		}
 		if route.Key != "ipv4/unicast:"+prefix {
 			continue
 		}

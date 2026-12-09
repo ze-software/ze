@@ -102,11 +102,11 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 	}{
 		{
 			name: "capabilities",
-			args: []string{"show", namespaceBGP, fieldPeer, addrLoopback, "detail", "|", "capabilities", "|", "json"},
+			args: []string{"show", namespaceBGP, "|", "limit", fieldPeer, addrLoopback, "|", "capabilities", "|", "json"},
 		},
 		{
-			name: "detail",
-			args: []string{"show", namespaceBGP, fieldPeer, addrLoopback, "detail", "|", "json"},
+			name: "extensive",
+			args: []string{"show", namespaceBGP, "|", "limit", fieldPeer, addrLoopback, "|", "extensive", "|", "json"},
 		},
 	}
 	for _, surface := range surfaces {
@@ -119,7 +119,7 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 		if surface.name == "capabilities" {
 			var answer struct {
 				Peers []struct {
-					Peer                string `json:"peer"`
+					Address             string `json:"address"`
 					NegotiationComplete bool   `json:"negotiation-complete"`
 					Negotiated          struct {
 						PathsLimit *pathsLimitPeerOutput `json:"paths-limit"`
@@ -132,7 +132,7 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 			if len(answer.Peers) != 1 {
 				return fmt.Errorf("peer capabilities lost established peer: %s", result.out)
 			}
-			if answer.Peers[0].Peer != addrLoopback {
+			if answer.Peers[0].Address != addrLoopback {
 				return fmt.Errorf("peer capabilities named unexpected peer: %s", result.out)
 			}
 			if !answer.Peers[0].NegotiationComplete {
@@ -141,7 +141,8 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 			limits = answer.Peers[0].Negotiated.PathsLimit
 		} else {
 			var answer struct {
-				Peers map[string]struct {
+				Peers []struct {
+					Address      string `json:"address"`
 					Capabilities struct {
 						NegotiationComplete bool                  `json:"negotiation-complete"`
 						PathsLimit          *pathsLimitPeerOutput `json:"paths-limit"`
@@ -149,20 +150,30 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 				} `json:"peers"`
 			}
 			if err := json.Unmarshal([]byte(result.out), &answer); err != nil {
-				return fmt.Errorf("peer detail JSON: %w: %s", err, result.out)
+				return fmt.Errorf("peer extensive JSON: %w: %s", err, result.out)
 			}
-			peer, ok := answer.Peers[addrLoopback]
-			if !ok || !peer.Capabilities.NegotiationComplete {
-				return fmt.Errorf("peer detail lost established peer: %s", result.out)
+			var found bool
+			for i := range answer.Peers {
+				if answer.Peers[i].Address != addrLoopback {
+					continue
+				}
+				if !answer.Peers[i].Capabilities.NegotiationComplete {
+					return fmt.Errorf("peer extensive negotiation incomplete: %s", result.out)
+				}
+				limits = answer.Peers[i].Capabilities.PathsLimit
+				found = true
+				break
 			}
-			limits = peer.Capabilities.PathsLimit
+			if !found {
+				return fmt.Errorf("peer extensive lost established peer: %s", result.out)
+			}
 		}
 		if limits == nil || !maps.Equal(limits.Send, wantSend) || !maps.Equal(limits.Receive, wantReceive) {
 			return fmt.Errorf("peer %s lost PATHS-LIMIT send=%v receive=%v: %s", surface.name, wantSend, wantReceive, result.out)
 		}
 
-		args[len(args)-1] = renderText
-		result = session.run(ctx, args...)
+		textArgs := append(slices.Clone(args[:len(args)-2]), "|", "recursive", "|", renderText)
+		result = session.run(ctx, textArgs...)
 		if result.code != 0 {
 			return fmt.Errorf("peer %s text exit=%d: %s", surface.name, result.code, result.out)
 		}

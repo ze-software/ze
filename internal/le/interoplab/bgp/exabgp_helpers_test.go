@@ -75,7 +75,7 @@ func TestExaBGPProfileOrderAndTimingFixture(t *testing.T) {
 			fmt.Fprintln(digest, command) //nolint:errcheck // hash.Hash.Write never returns an error
 		}
 	}
-	const want = "354cd375f805f1ff1c89a759bbbbc999d5062218f816a0ae26acf631d7364c87"
+	const want = "507d5100f4d11664a3d5717977d86f5adfd3746bb7de303f3e5f1c3124ff1f33"
 	if got := hex.EncodeToString(digest.Sum(nil)); got != want {
 		t.Fatalf("ExaBGP profile digest = %s, want %s", got, want)
 	}

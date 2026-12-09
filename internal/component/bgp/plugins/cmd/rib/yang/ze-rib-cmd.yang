@@ -4,6 +4,7 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-08 { description "Unify RIB and Adj-RIB-In inspection onto show bgp rib with keyed | limit filters and view pipes; retire status, best, best status, and protocol subcommands; declare mandatory family and address leaves on show bgp rib rpf."; }
     revision 2026-12-06 { description "Rename the RIB peer narrowing pipe operation from | peer <selector> to | limit peer <selector>."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-rib read-only sample producer."; }
     revision 2026-11-20 { description "show bgp rib and show bgp rib protocol name their pipe operations: the scope, the filters and the reductions are typed after a pipe, and show bgp rib protocol takes no scope."; }
@@ -16,9 +17,6 @@ module ze-rib-cmd {
 
         container bgp {
             config false;
-            description "Lists the router and every configured peer. The summary pipe shows
-session status and route counts. Use the family command to limit the view
-to one address family.";
             ze:help "BGP peers, sessions, RIB, and protocol tools.";
 
             container rib {
@@ -26,43 +24,14 @@ to one address family.";
                 ze:command "ze-bgp:rib-routes";
                 ze:rpc "ze-rib-api:show";
                 ze:task-support required;
-                description "Look at received or advertised routes, each choice a pipe operation
-typed after the command: the scope | received, | advertised (or | sent) or
-| sent-received; the filters | limit peer, | family, | prefix (a text match that
-can also list longer prefixes), | path (or | aspath), | community, | match,
-| covering, which lists the received routes whose prefix contains an IP
-address, and | exact, which lists the received routes of one prefix; then
-| count, | first, | last, | histogram or | graph. This is the main route
-inspection command.";
-                ze:help "Query routes in the BGP RIB.";
-
-                container best {
-                    config false;
-                    ze:command "ze-bgp:rib-best";
-                    ze:rpc "ze-rib-api:best";
-                    description "Same filters as 'show bgp rib', except covering and exact,
-which read received routes only. Use '| reason' to see why each
-path was selected (local-pref, AS path length, MED, etc.).";
-                    ze:help "Show the winning route for each prefix.";
-
-                    container status {
-                        config false;
-                        ze:command "ze-bgp:rib-best-status";
-                        ze:rpc "ze-rib-api:best-status";
-                        description "Reports idle, pending, or running, plus the last run duration.";
-                        ze:help "Check whether best-path computation is still running.";
-                    }
-                }
-
-                container status {
-                    config false;
-                    ze:command "ze-bgp:rib-status";
-                    ze:rpc "ze-rib-api:status";
-                    description "Shows total peers, received/accepted/advertised route counts, and
-per-family breakdowns. Use this to confirm convergence after a
-peer comes up.";
-                    ze:help "Get a quick RIB overview without dumping routes.";
-                }
+                description "Inspect BGP RIB, best-path, status, and Adj-RIB-In views through pipe
+operations: | received, | sent (or | advertised), | best (with | reason),
+| adj-rib-in, | pre-policy, | status, | summary; server-side narrowing via
+| limit <key> <value> (peer, family, prefix, exact, covering, path, regexp,
+community, community-list, as-path-list, protocol); lazy provenance via
+| recursive or | depth 2 on exact and covering lookups; and | count, | first,
+| last, | match, | histogram, | graph, or | totals.";
+                ze:help "Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB.";
 
                 container rpf {
                     config false;
@@ -70,25 +39,21 @@ peer comes up.";
                     description "Performs a longest-prefix-match and returns the best-path entry.
 Use this to verify RPF checks would pass for a given source.";
                     ze:help "Reverse-path forwarding lookup in the Loc-RIB.";
-                }
 
-                container protocol {
-                    config false;
-                    ze:command "ze-bgp:rib-protocol";
-                    description "Answers the same rows as show bgp rib, limited to the Adj-RIB-In
-tables one protocol feeds. bgp reads the BGP peers. Every other protocol, bmp for
-example, reads the tables its monitored peers fill. The pipe operations are
-the ones show bgp rib takes, without a scope, because these tables hold
-received routes only: | limit peer <selector> limits the answer to the matching
-peers, and a scope such as | advertised is refused.";
-                    ze:help "Query the routes one protocol feeds into the RIB.";
-
-                    leaf protocol {
-                        type string { length "1..32"; }
+                    leaf family {
+                        type zt:address-family;
                         mandatory true;
-                        description "The name of a registered protocol. The bgp-rib plugin refuses a
-name the protocol registry does not hold and names the registered ones.";
-                        ze:help "Registered protocol name";
+                        ze:keyword-only;
+                        description "Address family to look up, such as ipv4/unicast or ipv6/unicast.";
+                        ze:help "Address family, such as ipv4/unicast";
+                    }
+
+                    leaf address {
+                        type zt:ip-address;
+                        mandatory true;
+                        ze:keyword-only;
+                        description "Source IP address to check against the Loc-RIB.";
+                        ze:help "Source IP address";
                     }
                 }
             }

@@ -39,7 +39,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "RFC 9234 Only-To-Customer or RFC 7454 upstream-ASN checks rejected or suppressed routes on one or more " +
 			"peers within the last hour. Dropping leaked routes is expected protection behavior; this warning surfaces the peer, " +
 			"reason, and count so operators can verify whether a peer is leaking or a role is misconfigured. Remedy: inspect the " +
-			"peer's configured role and received routes with `ze show bgp peer | limit peer <peer> | extensive`.",
+			"peer's configured role and received routes with `ze show bgp | limit peer <peer> | extensive`.",
 		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPRoleRoutesDropped},
 	},
 	{

@@ -882,7 +882,7 @@ func (bp *BMPPlugin) handleCommand(command string) (string, any, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		status, data, err := bp.plugin.DispatchCommandArgs(ctx, "show bgp rib protocol", []string{protocolBMP}, "")
+		status, data, err := bp.plugin.DispatchCommand(ctx, "show bgp rib | limit protocol "+protocolBMP)
 		if err != nil {
 			return statusError, "", err
 		}

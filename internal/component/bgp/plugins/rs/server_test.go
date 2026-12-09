@@ -486,14 +486,16 @@ func TestFilterReplayByFamily(t *testing.T) {
 
 // --- Command tests ---
 
-// TestHandleCommand_Status verifies "show bgp rs status" command response.
+// TestHandleCommand_Status verifies "show bgp rs | status" command response
+// and refusal of retired "show bgp rs status".
 //
-// VALIDATES: RS responds to status command with done status and running JSON.
+// VALIDATES: RS responds to status view with done status and running JSON, and
+// refuses retired "show bgp rs status" with its Stage 3 fix.
 // PREVENTS: Command handler returning wrong status or data.
 func TestHandleCommand_Status(t *testing.T) {
 	rs := newTestRouteServer(t)
 
-	status, data, err := rs.handleCommand("show bgp rs status")
+	status, data, err := rs.handleCommandWithPipes("show bgp rs", nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -507,21 +509,31 @@ func TestHandleCommand_Status(t *testing.T) {
 	if !strings.Contains(string(raw), `"running":true`) {
 		t.Errorf("expected running:true in data, got %s", raw)
 	}
+
+	retiredStatus, _, retiredErr := rs.handleCommand("show bgp rs status")
+	if retiredErr == nil || retiredStatus != statusError {
+		t.Fatalf("retired show bgp rs status: status=%q err=%v, want error", retiredStatus, retiredErr)
+	}
+	if !strings.Contains(retiredErr.Error(), "show bgp rs | status") {
+		t.Errorf("retired error = %q, want fix naming show bgp rs | status", retiredErr.Error())
+	}
 }
 
-// TestHandleCommand_Peers verifies "show bgp rs peers" command response.
+// TestHandleCommand_Peers verifies "show bgp rs" peer listing response and
+// refusal of retired "show bgp rs peers".
 //
-// VALIDATES: RS responds to peers command with peer list JSON.
+// VALIDATES: RS responds to bare show bgp rs with peer list JSON and refuses
+// retired "show bgp rs peers" with its Stage 3 fix.
 // PREVENTS: Command handler missing peer data.
 func TestHandleCommand_Peers(t *testing.T) {
 	rs := newTestRouteServer(t)
 
 	rs.mu.Lock()
-	rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{Address: "10.0.0.1", DestinationSession: 201, SessionGeneration: 3, ASN: 65001, Up: true, RSClient: true}
-	rs.peers[rsFixtureKey("10.0.0.2", 2, 102)] = &PeerState{Address: "10.0.0.2", DestinationSession: 202, SessionGeneration: 3, ASN: 65002, Up: false}
+	rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{Name: "p1", Address: "10.0.0.1", DestinationSession: 201, SessionGeneration: 3, ASN: 65001, Up: true, RSClient: true}
+	rs.peers[rsFixtureKey("10.0.0.2", 2, 102)] = &PeerState{Name: "p2", Address: "10.0.0.2", DestinationSession: 202, SessionGeneration: 3, ASN: 65002, Up: false}
 	rs.mu.Unlock()
 
-	status, data, err := rs.handleCommand("show bgp rs peers")
+	status, data, err := rs.handleCommand("show bgp rs")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -530,6 +542,14 @@ func TestHandleCommand_Peers(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(data), "10.0.0.1") {
 		t.Errorf("expected peer 10.0.0.1 in data, got %q", data)
+	}
+
+	retiredStatus, _, retiredErr := rs.handleCommand("show bgp rs peers")
+	if retiredErr == nil || retiredStatus != statusError {
+		t.Fatalf("retired show bgp rs peers: status=%q err=%v, want error", retiredStatus, retiredErr)
+	}
+	if !strings.Contains(retiredErr.Error(), "show bgp rs") {
+		t.Errorf("retired error = %q, want fix naming show bgp rs", retiredErr.Error())
 	}
 }
 

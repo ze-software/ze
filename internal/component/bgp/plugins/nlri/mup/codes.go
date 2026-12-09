@@ -22,7 +22,7 @@ const (
 	codeDoctorBGPMUPLocatorMismatch = "doctor-bgp-mup-locator-mismatch"
 
 	fixBGPMUPLocatorUnresolved = "ze show isis database"
-	fixBGPMUPLocatorMismatch   = "ze show bgp peer"
+	fixBGPMUPLocatorMismatch   = "ze show bgp"
 )
 
 var mupDiagnosticCodes = []diagnostic.CodeMeta{
@@ -49,7 +49,7 @@ var mupDiagnosticCodes = []diagnostic.CodeMeta{
 			"was treated as withdrawn (RFC 7606) because its MP_REACH_NLRI next hop or ISD Address field did not " +
 			"match any IPv6 or IPv4 address or prefix held by the proven IS-IS originator of its Prefix-SID SRv6 locator " +
 			"(draft-ietf-bess-mup-safi Sections 3.3.3 and 3.3.6). Inspect the peer's BGP announcements and IS-IS " +
-			"locator advertisements with ze show bgp peer and ze show isis database.",
+			"locator advertisements with ze show bgp and ze show isis database.",
 		Examples: []string{
 			fixBGPMUPLocatorMismatch,
 			fixBGPMUPLocatorUnresolved,

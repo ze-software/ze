@@ -13,13 +13,13 @@
 | A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them | Describing a pipe as only a filter; a pipe operation that changes what the command does; refusing a pipe operation because it adds to the answer or sends it elsewhere; limiting the operations a command may replace to a fixed list of names; a replacement whose answer has another data format than the generic's; a command replacing the output format, paging, `save` or `log` | 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b | 2026-11-30 |
 | When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the marker, restart, reboot and full-store restore report the error and keep the running daemon and peers. A rejected restore discards its unaccepted snapshot. | A successful acknowledgement or a teardown after marker publication failed | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
 | In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above and each nested list full-width below under its key heading, and a list holding a single object renders vertically as key-value rows instead of horizontal columns; structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) keep their data shape unchanged | Nesting a sibling list inside the right-hand value column of a key-value record; rendering a single-object list as horizontal columns in `\| text` or `\| table`; changing structured JSON, YAML, NDJSON, or raw payloads to achieve the layout | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
-| BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations (`\| capabilities` and `\| statistics`) on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail` (moving onto bare `show bgp peer` when `spec-fixit-selector-narrows-through-a-pipe.md` lands), never subcommands under `show bgp peer`; `RegisterChildBoundary` confines a parent command's declared pipe filters to the parent just like its shapes, columns, and aliases | Subcommands `show bgp peer <sel> capabilities` or `show bgp peer <sel> statistics` (or `show bgp peer capabilities \| limit ...`); leaking `show bgp`'s declared pipe filters to unrelated `show bgp *` children | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
+| `show bgp peer` and `show bgp family` are retired into `show bgp` (`\| limit peer <sel>`, `\| limit family <afi/safi>`, `\| peers`), so BGP peer `capabilities` and `statistics` views live on `show bgp` alone (reachable through `\| capabilities` / `\| get capabilities` and `\| statistics` / `\| get statistics`), while `RegisterChildBoundary` continues to confine `show bgp`'s declared pipes away from sibling `show bgp *` subjects | Subcommands `show bgp peer`, `show bgp family`, `show bgp peer <sel> capabilities`, or `show bgp peer <sel> statistics`; leaking `show bgp`'s declared pipe filters to unrelated `show bgp *` children | plan/records/ruling-cli-table-layout-and-single-row.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
 | Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists | Adding or restoring `request interface` (`migrate`, `up`, `down`, `mtu`, `mac`), `ze interface migrate`, or any `request interface` mutation command | plan/records/ruling-no-request-interface-mutations.md | 2026-12-06 |
 | The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change the machine's state directly, in place of the Unix commands. The CLI has no such command: an interface change made from the CLI goes through configuration editing and `commit` | Removing the shell `ze interface up`, `down`, `mtu` or `mac` commands; adding an interface state, MTU or MAC mutation command to the CLI | plan/records/ruling-ze-interface-mutations-follow-config.md | 2026-12-08 |
 | Each operational subject owns one rich, logically nested data tree. Its bare default prints what an operator needs with no pipe. Default rendering stops at a bounded depth and summarizes deeper objects or tables, and heavy collections evaluate lazily on the server. `\| depth <n>` and `\| recursive` expand deeper, and `\| get <field>` (plus short command aliases) re-roots a nested branch to depth `0`. | Splitting one subject into separate view or sub-table subcommands (`show bgp peer*`, `show bgp rpki status`/`summary`/`cache`/`roa`/`aspa`, `show host` section leaves). Dumping table-in-table output or unrequested large collections by default. | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-07 |
 | `\| status` and `\| summary` are standard pipe commands across subjects. Server-side indexed narrowing uses `\| limit <key> <value>`. Generic row filtering and shaping follow a simpler Nushell-inspired set: `\| where <field> <op> <value>` (accepting `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=`), `\| exclude <text>`, `\| sort <field> [desc]`, `\| select <fields...>` (replacing `\| display`), and `\| hide <fields...>`. | Path-baked `status`, `summary`, `brief`, or `detail` subcommands. Ad-hoc single-key pipe names outside `\| limit <key> <value>`. Keeping `\| display` as a duplicate name for `\| select`. | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-07 |
 | Human rendering (`\| text` and `\| table`) fits the terminal horizontally. Ze uses horizontal columns when they fit and switches to transposed layout (items across the top, fields down the left) or stacked vertical blocks when columns overflow. Explicit `\| transpose`, `\| vertical`, and `\| wide` override auto-fit. Structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) never change shape with screen width. | Wrapping broken horizontal table borders across narrow terminals. Altering structured JSON, YAML, NDJSON, or raw payloads to fit screen width. | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-07 |
-| `\| resolve` and `\| origin` decoration shape on identity-keyed maps: Keep the raw IP address as the map key and inject `<key>-name` / `<key>-origin` inside each row object. | Rewriting or replacing the raw IP address key of an identity-keyed answer to carry the `\| resolve` or `\| origin` decoration; placing that decoration anywhere but inside the row the key names | plan/records/ruling-show-bgp-decoration-inside-keyed-rows.md, 8be63d3119 | 2026-11-24 |
+| Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every operational answer uses lists of rows carrying identity fields (`address`, `peer`, `owner`), `\| resolve` and `\| origin` decorate declared `address-fields` uniformly on row arrays, and the `identity-key` Stage 1 member and map-key walk arm are removed | Adding identity-keyed map answers or restoring the removed `identity-key` Stage 1 field and map-key decoration branch | plan/records/ruling-show-bgp-decoration-inside-keyed-rows.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
 | `peer` vs `address` field names across all five `show bgp` peer-row commands: Carry both fields with distinct meanings on all five commands (`show bgp`, `show bgp peer statistics`, `show bgp rs peers`, `show bgp peer capabilities`, `show bgp health`): `peer` holds the configured peer name (for example `"edge1"`) and `address` holds the peer's IP address (for example `"192.0.2.1"`). | A peer row holding the peer's IP address under `peer` or its configured name under `address`; a peer row of these answers carrying one of the two facts without the other | plan/records/ruling-show-bgp-peer-and-address-keys.md, 8be63d3119 | 2026-11-24 |
 | Uniform route payload shape and pipe lookup: Nest `show bgp rib` path attributes under `attributes` to match `show bgp rib best` uniformly (separating route metadata from BGP path attributes on both commands), and teach pipe operators (`display`, `where`, `resolve`, `origin`) nested attribute lookup. | A route row of `show bgp rib` writing its BGP path attributes flat beside the route's RIB facts while `show bgp rib best` nests them, or the reverse; a pipe operator that cannot reach a field inside `attributes` | plan/records/ruling-show-bgp-rib-attributes-nested.md, 8be63d3119 | 2026-11-24 |
 
@@ -32,7 +32,7 @@
 | Full-store restore captures the daemon's restart action before staging the backup. Once the private snapshot is verified, the storage owner passes its identity to restart preparation. A preparation failure rejects the restore and preserves the running store. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestoreRestart, internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter | verified: TestFullRestoreGRMarkerAdmission exercises a refused restore followed by a successful retry | 2026-12-01 |
 | Restart and reboot prepare a local BGP marker before returning success when graceful restart is enabled. If durable publication fails, the operator receives the storage error and the current daemon keeps serving. An accepted response releases teardown after the transport writes it. | internal/component/plugin/server/daemon_restart.go Server.acceptStop, internal/component/bgp/config/register.go prepareGRMarker, cmd/ze/hub/infra_setup.go infraSetup | verified: TestRestartGRMarkerAdmission covers preparation failure, retry and response delivery on both requests | 2026-12-01 |
 | Before accepting a full-store restore, the admission lock covers construction of its on-disk snapshot and ownership record. Only then is the snapshot assigned to the accepted recovery state. | internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter, internal/component/config/storage/daemon_recovery_snapshot.go buildRecoverySnapshot | verified: StageWriter assigns recoveryAccepted after buildRecoverySnapshot returns | 2026-12-01 |
-| `show bgp rib status` is declared one document: its `route-counts` member is keyed by peer address, and its `route-counts-by-owner` and `gr-state` members are keyed by owner id, each `gr-state` object holding the address in `peer-address`. `show bgp rib best status` holds no peer address. | internal/component/bgp/plugins/rib/rib_commands.go RIBManager.status and bestPathStatus, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.add and encodeRIBStatusCounts, internal/component/bgp/plugins/cmd/rib/rib.go registerRibAnswerShapes | verified: the functions read on 2026-12-07; no daemon was run | 2026-12-07 |
+| `show bgp rib \| status` returns JSON arrays of rows: `route-counts` rows carry `address` (and `peer` when unique), `route-counts-by-owner` rows carry `owner` (and `address` / `peer` when known), and `gr-state` rows carry `owner` and `address`. `show bgp rib` declares `address`, `peer`, `best-peer`, and `next-hop` as address fields so `\| resolve` and `\| origin` decorate status, route, and `\| best` rows uniformly. | internal/component/bgp/plugins/rib/rib_commands.go RIBManager.statusWithPrefixCounts, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.add, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeAddressRows, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeOwnerRows, internal/component/bgp/plugins/cmd/rib/rib.go registerPipeFilters | verified: functions read on 2026-12-08; no daemon was run | 2026-12-08 |
 
 ---
 
@@ -180,7 +180,7 @@ aggregate would hide the cleanup failure.
 The daemon serves the LONGEST registered key that prefixes the input and hands the
 rest to that handler as arguments. A parent registered at a short path would
 therefore own the whole subtree below it, children another owner registered
-included. `show bgp` is a builtin key; `show bgp rpki status` is a PLUGIN name that
+included. `show bgp` is a builtin key; `show bgp rpki` is a PLUGIN name that
 `Dispatch` reaches only after the builtin match fails, so an unguarded match sends
 the rpki subtree to the parent overview handler.
 
@@ -188,11 +188,11 @@ the rpki subtree to the parent overview handler.
 registered command. It asks all three registries the dispatcher resolves from: the
 builtin keys, the plugin registry, and the subsystem handlers. The test is a
 registered PATH, never the presence of leftover tokens, because leftovers are how
-every argument-taking command works. `show bgp family ipv4 unicast` reaches the registered family command with the
-two values after its path; by owner decision (`plan/records/ruling-bgp-family-keyword.md`),
-this family view places its required `<afi>` and `<safi>` selector pair after
-the `family` keyword while summary, capabilities, and statistics projections
-(`| summary`, `| capabilities`, `| statistics`) remain pipe operations.
+every argument-taking command works. `show bgp rib rpf family ipv4/unicast address 192.0.2.1`
+reaches the registered `show bgp rib rpf` command with its required `family` and
+`address` leaves, while BGP family narrowing and per-peer views live as pipe
+operations on `show bgp` (`| limit family <afi/safi>`, `| summary`, `| capabilities`,
+`| statistics`).
 
 A command whose required leaves carry `ze:positional-only` consumes them
 in command-model order after the last path keyword. The CLI takes bare values
@@ -2106,15 +2106,15 @@ applied. Given no file, it refuses and names `show config running`. REST
 ### Peer Commands
 
 ```
-show bgp                              # Router summary and all peers (also | summary, | peers, | capabilities, | statistics)
-show bgp family <afi> <safi>          # Peers for one family (also | summary, | peers, | capabilities, | statistics)
-show bgp peer                         # List all peers (lightweight; narrow with | limit peer <sel>)
-show bgp peer | extensive             # Show full peer detail (narrow with | limit peer <sel>)
-show bgp peer | limit peer <sel> | session-facts  # Structured ordered per-session facts (live + configured-only)
-show bgp peer | limit peer <sel> | capabilities   # Show negotiated capabilities for matched peers
-show bgp peer | limit peer <sel> | statistics     # Show per-peer update statistics with rates
-show bgp peer history | limit peer <sel>          # Show FSM transition history
-show bgp peer rib | limit peer <sel>              # Show peer Adj-RIB routes
+show bgp                                          # Router summary and peers[] array (also | status, | summary, | peers, | extensive, | recursive)
+show bgp | limit family <afi/safi>                # Narrow peers to one address family
+show bgp | limit peer <sel>                       # Narrow to matching peer(s)
+show bgp | limit peer <sel> | extensive           # Show full peer detail
+show bgp | limit peer <sel> | session-facts       # Structured ordered per-session facts (live + configured-only)
+show bgp | limit peer <sel> | capabilities        # Show negotiated capabilities for matched peers
+show bgp | limit peer <sel> | statistics          # Show per-peer update statistics with rates
+show bgp | limit peer <sel> | history             # Show FSM transition history (omit | limit peer for all peers)
+show bgp rib | limit peer <sel>                   # Show peer Adj-RIB routes
 request peer <selector> teardown [<cease-subcode>]  # Disconnect peer
 request peer <selector> notify <code> <subcode> [<text>]  # Disconnect one peer with any NOTIFICATION
 request peer <selector> notify <code> <subcode> hex <octets>  # The same, the Data field verbatim in hex
@@ -2125,8 +2125,8 @@ request peer <sel> flush           # Wait for forward pool to drain (barrier)
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- peer RPCs -->
 
-`show bgp`, `show bgp family <afi> <safi>`, and the peer list, detail, health,
-`| capabilities`, and `| statistics` answers report two states for each peer:
+`show bgp` and its `| status`, `| summary`, `| extensive`, `| capabilities`, and
+`| statistics` views report two states for each peer:
 
 | Key | Meaning |
 |-----|---------|
@@ -2136,13 +2136,13 @@ request peer <sel> flush           # Wait for forward pool to drain (barrier)
 | `reason-detail` | Additional reason text, when available. |
 | `next-retry` | The next retry deadline as an RFC 3339 timestamp, when available. |
 
-The peer history command reports recorded transitions with uppercase names in
-`from` and `to` and the recorded transition `reason`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, buildPeerDetailResponse, handlePeerHistory -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
+`show bgp | history` reports recorded transitions with uppercase names in `from`
+and `to` and the recorded transition `reason`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, buildPeerHistoryResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
 
-`show bgp` answers one row per peer. Two of its keys carry what the operator
-configured to identify the peer, and each has one source:
+`show bgp` answers one row per peer in the `peers` array. Two of its keys carry
+what the operator configured to identify the peer, and each has one source:
 
 | Key | Source | Empty when |
 |-----|--------|-----------|
@@ -2153,21 +2153,22 @@ Both keys are present on every row. The description is delivered to a running
 peer by a configuration reload without a session restart, and the handler reads
 it from the peer snapshot on each call. Only that snapshot carries it: the peer
 object of a BGP event has `group` and no `description`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildBgpOverviewResponse -->
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-`show bgp peer | extensive` (narrowed with `| limit peer <selector>`) reports the peer's effective `import-policy`
-and `export-policy` chains — including built-in `next-hop:auto`, `next-hop:self`,
-or `next-hop:unchanged` in `export-policy` — rather than a separate session
-`next-hop` field (`session { next-hop }` is removed). For plugin senders
-(including the ExaBGP wrapper's `status` query), `handleBgpPeerList` enforces
-canonical per-peer bus authorization via `authorizeLiveDetailPeers` against the sender's compiled
-`cli:show bgp peer` grant and refuses a zero-value sender fail-closed; operator
-callers continue to see all matching peers.
+`show bgp | extensive` (narrowed with `| limit peer <selector>`) reports each
+peer's effective `import-policy` and `export-policy` chains — including built-in
+`next-hop:auto`, `next-hop:self`, or `next-hop:unchanged` in `export-policy` —
+rather than a separate session `next-hop` field (`session { next-hop }` is
+removed). For plugin senders (including the ExaBGP wrapper's `status` query),
+`handleBgpOverview` enforces canonical per-peer bus authorization through
+`authorizeLiveOverviewPeers` against the sender's compiled `cli:show bgp` grant
+and refuses a zero-value sender fail-closed. Operator callers continue to see
+all matching peers.
 
-`show bgp peer | session-facts` (optionally narrowed via `| limit peer <selector>`) is a command-owned pipe
+`show bgp | session-facts` (optionally narrowed with `| limit peer <selector>`) is a command-owned pipe
 operation that returns a deterministically ordered `peers` list sorted by
 `(address, configured-port, canonical-path)` rather than an address-keyed map,
 preserving multiple peers sharing an IP on different ports and joining live
@@ -2179,15 +2180,15 @@ secrets. Live-only plugin queries authorize directly against the active
 delivery graph; configured-only static peers authorize through a request-local
 read-only preview guarded by the non-blocking `appliedGen` counter without
 acquiring `txLock`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, handleBgpPeerList, buildPeerDetailResponse -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, addPeerDetailFields -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 
-`show bgp peer history | limit peer <selector>` reads the peer's retained FSM transitions
-through the registered BGP adapter. Each row carries the source and destination
-states, plus the timestamp and reason when recorded.
+`show bgp | history` (narrowed with `| limit peer <selector>`) reads retained
+FSM transitions through the registered BGP adapter. Each row carries `peer`,
+`address`, `from`, `to`, `timestamp`, and `reason` when recorded.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- PeerFSMHistory -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handlePeerHistory -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerHistoryResponse, buildPeerHistoryRows -->
 
 `create bgp peer` (`ze-bgp:peer-create`) and `delete bgp peer`
 (`ze-bgp:peer-delete`) change the running peer set and never write the
@@ -2465,29 +2466,30 @@ an API route (`docs/architecture/api/update-syntax.md`, "Watchdog Commands").
 ### RIB Commands
 
 ```
-show bgp rib [| scope] [| filters...] [| terminal]  # Unified route display with pipeline
-    source filters: received | advertised
-    filters: limit peer <selector>, path <pattern>, prefix <pattern>, community <value>,
-             family <afi/safi>
+show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route display with pipeline
+    views: received | advertised | sent | sent-received | candidates | best [| reason] |
+           adj-rib-in | pre-policy | status | summary
+    limit keys: peer, family, prefix, exact, covering, path, regexp, community,
+                community-list, as-path-list, protocol
     path pattern: <asn>[,<asn>...] is a run anywhere in the AS path;
              ^ first ties the run to the start of the path, $ last ties it to the end
              (65001$: originated by AS 65001; ^65010,65001$: exactly that path)
-    terminals: count, histogram, graph (AS topology as nodes and edges, drawn as boxes in text)
+    terminals: count, first <n>, last <n>, totals, histogram, graph (AS topology in text)
     received row: age is the whole seconds since the route's stored attributes last
              changed; an equal re-announcement keeps it growing. Absent when the RIB
              holds no time for the route, and on advertised rows
-show bgp rib best [filters...] [terminal]   # Best-path per prefix (RFC 4271 §9.1.2)
-    best row: no age, with or without the json terminal. The RIB records when the
-             winning route last changed, not when it became best; the age is on
-             that route's received row
-show bgp rib status                         # RIB status (peer/route counts)
+    best row (show bgp rib | best): no age, with or without | json. The RIB records
+             when the winning route last changed, not when it became best; the age
+             is on that route's received row
+    provenance: show bgp rib | limit exact <prefix> | recursive (or | limit covering <ip> | recursive)
+show bgp rib | status                        # RIB status (peer/owner route-count arrays and gr-state)
 clear bgp rib in <selector>                  # Clear Adj-RIB-In (* for all peers)
 clear bgp rib out <selector> [family <family>] # Resend Adj-RIB-Out (* for all, optional family)
 clear bgp rib out-excluding-owner owner <id> [family <family>] # Replay except one exact configured owner
 clear bgp rib advertised <selector> [family <family>] # Withdraw Adj-RIB-Out (* for all, optional family)
 request bgp rib inject <peer> <family> <prefix> [attrs] # Insert synthetic forwarding candidate (no session needed)
 request bgp rib withdraw <peer> <family> <prefix>       # Remove matching synthetic forwarding candidate
-show bgp rib rpf <family> <source-addr>      # RPF lookup (longest-prefix-match in Loc-RIB)
+show bgp rib rpf family <family> address <source-addr>  # RPF lookup (longest-prefix-match in Loc-RIB)
 ```
 
 Generic pipes apply to the answer the command produced. The operator language has exactly one statement, `pipeCatalog`, and [`docs/features/pipe-operators.generated.md`](../../features/pipe-operators.generated.md) is that table published; naming the operators here again is the drift this catalog exists to end. What a given command owes is published per command by `ze help command --json`, derived from the shape it declares, and an operator the shape cannot support is refused by name before the command runs.
@@ -2612,9 +2614,10 @@ show adj-rib out [<afi> <safi>]
 The `show neighbor` and `peer show` forms above are ExaBGP process-API commands
 answered by the `ze exabgp plugin` bus endpoint wrapper in ExaBGP's 5.0.15 or
 6.0 format (`docs/architecture/exabgp-bridge.md`), backed by Ze's native
-`show bgp peer | limit peer <selector> | session-facts` (or `show bgp peer | session-facts` for all peers). On Ze's own CLI, `show
-neighbor` displays the host kernel neighbor (ARP/ND) table, while native BGP
-peer inspection uses `show bgp peer | limit peer <selector> | extensive` (and `| session-facts`).
+`show bgp | limit peer <selector> | session-facts` (or `show bgp | session-facts`
+for all peers). On Ze's own CLI, `show neighbor` displays the host kernel
+neighbor (ARP/ND) table, while native BGP peer inspection uses
+`show bgp | limit peer <selector> | extensive` (and `| session-facts`).
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
 
@@ -3012,25 +3015,28 @@ message is rejected and the walk continues. That row reaches the operator under
 
 ### Show BGP peer detail
 
-`GET /api/v1/peers/rs1` dispatches `show bgp peer | limit peer rs1 | extensive`. This excerpt
-from the response's `data` shows a peer waiting to retry after a refused TCP
-connection.
+`GET /api/v1/peers/rs1` dispatches `show bgp | limit peer rs1 | recursive` and
+maps the matching row from `peers[]` into the REST response. This excerpt from
+`show bgp | limit peer rs1 | extensive | json` shows a peer waiting to retry
+after a refused TCP connection.
 
 ```json
 {
-  "peers": {
-    "127.0.0.1": {
+  "peers": [
+    {
+      "peer": "rs1",
+      "address": "127.0.0.1",
       "state": "idle",
       "peer-state": "connecting",
       "state-reason": "connect-refused",
       "reason-detail": "dial tcp 127.0.0.1:0->127.0.0.1:63459: connect: connection refused",
       "next-retry": "2026-12-03T14:55:04.289040639Z"
     }
-  }
+  ]
 }
 ```
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerByName -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerDetailResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 
 ### Show Adj-RIB
 
@@ -3055,7 +3061,7 @@ connection.
 
 > **Note:** This tree shows the **internal noun-first dispatch structure**, not
 > the user-facing grammar. User-facing commands are verb-first
-> (`show`/`request`/`clear`/`update`/`monitor` roots, e.g. `show bgp peer | limit peer <sel> | extensive`,
+> (`show`/`request`/`clear`/`update`/`monitor` roots, such as `show bgp | limit peer <sel> | extensive`,
 > `send bgp <sel> cached <id>`, `clear bgp rib in`); the noun-first RPCs below remain
 > only for internal dispatch. Nodes such as `peer/<selector>/announce` and
 > `peer/<selector>/withdraw` reflect removed verbs (see "Removed Commands").
@@ -3709,7 +3715,7 @@ share one `selector` leaf on the `peer` container. `inheritArgDefs`
 module is merged, anchored to the container's name (`WithAnchor`), and the renderer
 places the value right after that keyword. The command under such a container
 that acts on no single member of the set can state `ze:inherit "none"` (no in-tree
-command currently uses it, since display commands such as `show bgp peer` carry no path
+command currently uses it, since display commands such as `show bgp` carry no path
 selector leaf). The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (`anchoredDef`, `plugin/server/command.go`),
 and a surface that builds a command from a name-to-value map writes the value
@@ -4086,13 +4092,13 @@ name alone. The selected candidate's summary is on message line 2, whole
 
 Seven registries let a command say something about itself to the CLI. Each one is
 keyed by command path. The first five resolve a command to the declaration
-registered on the longest path that is a prefix of it: `show bgp rib best`
-picks up a declaration on `show bgp rib` unless it registers one of its own,
-and a command that must NOT inherit registers an EMPTY declaration (absent and
-empty are different answers). The sixth (`RegisterFailures`) and seventh
-(`RegisterExamples`) resolve by exact normalized command path alone
-(`commandRegistry[T].get`). Operational failure modes and canonical examples
-belong to one command and never inherit.
+registered on the longest path that is a prefix of it: a child command picks up
+a declaration on its parent unless the child registers one of its own or the
+parent installs `RegisterChildBoundary`, and a command that must NOT inherit
+registers an EMPTY declaration (absent and empty are different answers). The
+sixth (`RegisterFailures`) and seventh (`RegisterExamples`) resolve by exact
+normalized command path alone (`commandRegistry[T].get`). Operational failure
+modes and canonical examples belong to one command and never inherit.
 
 | Registry | Declares | Read by |
 |----------|----------|---------|
@@ -4129,7 +4135,7 @@ skipped exactly where dispatch binds it, so a command-declared pipe operation
 resolves cleanly on both the dispatcher and every surface's own partition. A word
 the model places nowhere inside the path still does not reach the declaration.
 The refusal of an operation typed as an argument names the registered path and
-writes its fix from the command as typed, for example `fix: show bgp peer rib | received`.
+writes its fix from the command as typed, for example `fix: show bgp rib | received`.
 
 An override keeps its generic's meaning as well as its answer shape, and the
 shape check cannot see meaning. For `match` the meaning has one definition,
@@ -4139,14 +4145,13 @@ The generic reads it over the rows of an answer (`matchRows`) and over one
 event of a stream (`applyEventMatch`). A command that overrides `match` to
 select its rows before its answer exists calls `command.RowHoldsText` over the
 row it would answer, so it keeps exactly the rows the generic keeps over the
-bare answer. The RIB does this for `show bgp rib`, `show bgp rib protocol`
-and `show bgp rib best`, each over its own row: a `show bgp rib` row shows the
-route's direction, a best-path row does not, and `| match received` keeps
-rows on the first and none on the second, as the generic does. An override
-that searched a field list of its own is a second definition, and it differs
-from the row the day a field is added to one of the two.
-`TestRIBOverridesKeepGenericMeaning` and
-`TestRIBBestOverridesKeepGenericMeaning` compare each RIB override with the
+bare answer. The RIB does this for `show bgp rib` (including `| limit protocol`
+and `| best`), each over its own row: a `show bgp rib` row shows the route's
+direction, a `| best` row does not, and `| match received` keeps rows on the
+first and none on the second, as the generic does. An override that searched a
+field list of its own is a second definition, and it differs from the row the
+day a field is added to one of the two. `TestRIBOverridesKeepGenericMeaning`
+and `TestRIBBestOverridesKeepGenericMeaning` compare each RIB override with the
 generic over the same rows.
 
 <!-- source: internal/component/command/pipe.go -- RowHoldsText, rowHoldsText, matchRows, applyEventMatch -->
@@ -4238,17 +4243,16 @@ because the answer alone reads as that list's rows. `system command help` and
 asked about has them), and without the declaration `| count` counted the pipe
 operations.
 
-An answer HAS rows in two spellings, and the second is what makes an identity
-readable. A LIST is rows. A MAP whose values share one shape is rows keyed by
-identity, and the key names each row: `show bgp peer` maps a peer address
-to that peer's record, and `show bgp adj-rib-in` maps a peer address to that
-peer's routes. A row operator keeps the spelling it was given, so
-`show bgp adj-rib-in | first 1` answers one peer's routes under that peer's
-address. Each route object carries `filtered` (`bool`) and, when denied on
-ingress for an `rs-client` peer, `filter-step` (the denying ingress step name);
-`show bgp adj-rib-in status` reports `filtered-routes` and `validation-decisions-dropped` alongside `total-routes`.
-A map that mixes an object with a list under different keys is one
-document, because its keys are field names rather than identities.
+An answer holds rows as a JSON array of row objects, each carrying its own
+identity field (such as `address`, `peer`, or `owner`). A map whose values all
+share one record shape can still be read as rows by `rowSet`, while a map that
+mixes an object with a list under different keys is one document because its
+keys are field names rather than identities. In `show bgp rib | adj-rib-in`,
+each route row carries `address` (peer IP), `peer` (configured name when
+present), `filtered` (`bool`), and, when denied on ingress for an `rs-client`
+peer, `filter-step` (the denying ingress step name). `show bgp rib | adj-rib-in
+| status` reports `filtered-routes` and `validation-decisions-dropped` beside
+`total-routes` and a `peers` array of per-peer count rows.
 <!-- source: internal/component/command/answer_shape.go -- rowSet, identityValuesShareOneShape, selectRows -->
 
 Both halves of that message are derived, because one operator needs more than
@@ -4281,18 +4285,21 @@ as an address.
 <!-- source: internal/component/command/pipe_origin.go -- originJSON -->
 
 Every `show bgp` command declares a shape, and two channels write them. Go
-compiled into the daemon declares twenty paths. Nine of those name an address
-field. `show bgp rib` and `show bgp irr` are served by a plugin process, and an
-in-core shim declares for them. Scope is therefore the registration site rather
-than the process boundary.
+compiled into the daemon declares the ten builtin and shim-backed paths
+(`show bgp`, `show bgp update-delay`, `show bgp rib`, `show bgp rib rpf`,
+`show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
+`show bgp reject-asn known transit-free`, `show bgp decode`, and
+`show bgp encode`). `show bgp rib` (including its `| adj-rib-in` and
+`| pre-policy` forwarding to `bgp-adj-rib-in`) and `show bgp irr` are served by
+plugin processes, and in-core shims declare for them. Scope is therefore the
+registration site rather than the process boundary.
 
-A plugin process declares the other eleven in its Stage 1 message. Six sit under
-`show bgp rpki`, two under `show bgp rs`, two under `show bgp adj-rib-in`, and
-`show bgp healthcheck` is the eleventh. Four of the eleven name an address
-field. See "A plugin declares its own answer shape" below.
+Plugin processes declare the other three visible BGP paths in their Stage 1
+messages: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. See
+"A plugin declares its own answer shape" below.
 
 A SELECTOR spelling on an action path declares nothing of its own. Display
-commands (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`) carry no
+commands (`show bgp`, `show bgp rib`, `show bgp rs`, `show bgp irr`) carry no
 selector inside the command path and instead narrow through `| limit peer <sel>`,
 so their declared shape sits directly on the registered command path and applies
 before dispatch.
@@ -4543,23 +4550,26 @@ the chain it stands for. The chain is expanded in the process that PARSES it,
 and for a plugin's alias that process MUST be the daemon. Read "Where an alias
 resolves, and where it does not" below.
 
-`show bgp` and `show bgp family` register `peers` as a pipe alias (`select peers`)
-and declare `summary` as a `PipeFilter` override (because `summary` is a standard
-overridable operator in `pipeCatalog`).
+`show bgp` registers `peers` as a pipe alias (`select peers`) and declares
+`status`, `summary`, `capabilities`, `statistics`, `history`, `session-facts`,
+`extensive`, `get`, `depth`, `recursive`, and keyed `limit` (`peer`, `family`)
+as command-owned pipe operations.
 
 | Pipe | Kind | Fields returned |
 |------|------|-----------------|
-| `summary` | declared override (`ArgNone`) | Router and family aggregates plus a compact 19-column peer table (`state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths, and prefix counts). |
+| `summary` | declared override (`ArgNone`) | Router and family aggregates plus a compact peer table (`state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths, and prefix counts). |
 | `peers` | alias (`select peers`) | The complete peer rows under `peers`. |
 
-The BGP RPKI plugin declares `summary` as a pipe override (`Argument: "none"`)
-on `show bgp rpki` over the Stage 1 channel. `show bgp rpki | summary` returns
-its seven scalar counters directly and skips `cache-servers` serialization.
+The BGP RPKI plugin declares `status`, `summary`, `get`, `depth`, `recursive`,
+and keyed `limit` (`prefix`, `asn`) as pipe operations plus `cache`, `roas`,
+and `aspas` as aliases (`get cache-servers`, `get roas`, `get aspas`) on
+`show bgp rpki` over the Stage 1 channel. `show bgp rpki | summary` returns its
+seven scalar counters directly and skips `cache-servers` serialization.
 
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, checkAlias, checkedAlias, lookupAlias, AliasesForCommand -->
 <!-- source: internal/component/command/pipe.go -- parsePipeChain, expandAliases, parsePipeOps -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverviewView, projectSummaryPeerRow -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes -->
 
 ### A plugin declares a pipe alias in its Stage 1 message
@@ -4589,8 +4599,15 @@ the plugin's handler runs, the plugin's counterpart of `RegisterPipeFilters`.
 The value is the catalog's closed argument vocabulary (`none`, `optional`,
 `text`, `count`, `fields`, `path`), the one a compiled-in `PipeFilter` states
 in its `Argument` field, so the partition validates a builtin's and a plugin's
-operation by one rule. An entry states exactly one of the two fields:
-`validatePipeDecls` refuses both, or neither ("expands to nothing"), by name.
+operation by one rule.
+
+When `argument` is `text`, the entry CAN also declare `keys` for keyed
+operations such as `| limit <key> <value>`. Stage 1 allows 1 to 16 unique
+lowercase ASCII `[a-z][a-z0-9-]*` keys of 1 to 64 bytes. `registerPluginPipes`
+forwards `keys` into `PipeFilter.Keys` for Tab completion and key validation.
+An entry states exactly one of `expansion` and `argument`. `validatePipeDecls`
+refuses both, neither ("expands to nothing"), or `keys` on a non-`text` entry
+by name.
 
 `registerPluginPipes` hands the operations to `RegisterPluginPipeFilters`,
 which records them into `pipeFilterRegistry` under the plugin's name, before
@@ -4693,9 +4710,10 @@ and the config-reload stop path. The other is the family-conflict unwind inside
 
 #### The engine derives the barrier that stops an alias below its command
 
-An alias on `show bgp rpki` is inherited by `show bgp rpki roa`, because `roa`
-registers nothing of its own and the lookup resolves the longest registered
-prefix. That offers the name on a leaf whose answer cannot carry it.
+An alias on a parent plugin command would otherwise be inherited by any child
+command that the same plugin declares below it, because lookup resolves the
+longest registered prefix. That would offer the name on a child whose answer
+cannot carry it.
 
 `aliasBarriers` derives the answer from the plugin's own command list. It reads
 every command the plugin declared that sits strictly below a path carrying one
@@ -4735,23 +4753,22 @@ the seven `summaryFieldNames` and skips `cache-servers`.
 
 Four of the seven RPKI aggregate fields are computed. `vrp-count` sums the two
 family counts, and `sessions-established` counts the sessions in one state.
-`sessions-total` spells what `show bgp rpki status` calls `sessions`.
+`sessions-total` counts every configured RTR cache session.
 `validation-enabled` reads whether an unexpired payload set is available.
 
-Two questions send a candidate back to being a subcommand or a declared pipe
-operation rather than an alias. Would the operator have to supply a value? An
-alias takes no argument. Does the answer need data the parent's payload does not
-carry? An alias reshapes what was returned.
+Two questions decide whether a view stays a pipe alias or becomes a declared
+pipe operation (or a separate computation command). Would the operator have to
+supply a value? An alias takes no argument, so narrowing takes a keyed pipe
+operation (`show bgp rpki | roas | limit prefix 192.0.2.0/24`). Does the answer
+need lazy data that the bare payload skips? `show bgp rpki | cache` expands to
+`get cache-servers`, whose rows carry `preference`, `session-id`, `serial`, and
+three RTR intervals alongside the summary fields. `preference` is the cache the
+router connects to FIRST rather than a label: RFC 8210 Section 10 loads from
+the most preferred cache that answers, and the next one is contacted only when
+it does not, so the row says which cache the records in hand came from.
 
-`show bgp rpki roa 192.0.2.0/24` fails both and stays a subcommand.
-`show bgp rpki cache` fails the second one: it reports `preference`,
-`session-id`, `serial` and three intervals that the bare answer does not carry.
-`preference` is the cache the router connects to FIRST rather than a label:
-RFC 8210 Section 10 loads from the most preferred cache that answers, and the
-next one is contacted only when it does not, so the row says which cache the
-records in hand came from.
-
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand, appendSummaryFields, appendCacheServers, summaryFieldNames -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand -->
 
 #### Where an alias resolves, and where it does not
 
@@ -4845,9 +4862,9 @@ Inside a daemon there is only one channel: `registerPluginShapes`
 into the three registries at the plugin's own command path, and every later read
 resolves to the longest declared path that is a prefix of the command. A reader
 that asked the registries first and the plugin second gave an ancestor's
-declaration to a command that declares its own, and `show bgp rib help`
-published the eleven route columns of `show bgp rib` and offered `| resolve` on
-an answer holding no address.
+declaration to a child command that declared its own. That mismatch published a
+parent's route columns and offered `| resolve` on a child answer holding no
+address.
 
 Two rules follow from reproducing what a daemon holds. A plugin declaration that
 names no column and no address field is a BARRIER and not an absence, so a
@@ -4864,12 +4881,10 @@ The alias channel is weighed by PATH LENGTH beside the registry, as the three
 above are. `lookupAlias` reads the set on the longest registered prefix and
 never falls back to a shorter one, so a plugin's alias on a longer path SHADOWS
 an in-tree ancestor's rather than joining it, and the two merge only where they
-sit on ONE path. The barrier holds on the read side for the same reason:
-`show bgp rpki` answers to `summary`, and `show bgp rpki roa` answers to nothing
-at all, because the daemon writes an empty declaration on a command the same
-plugin declares below its alias path, and no path is longer than the command
-itself. The global aliases sit under both, as they sit under every registered
-set.
+sit on ONE path. The barrier holds on the read side for the same reason: the
+daemon writes an empty declaration on any child command a plugin declares below
+an aliased parent path, so no parent alias leaks downward. The global aliases
+sit under both, as they sit under every registered set.
 
 `./le plugin declarations check` gates BOTH channels. It compares what a
 plugin's runner passes to `p.Run` against what its `registry.Registration`
@@ -4901,9 +4916,8 @@ All three readers name a purely plugin-provided command. Each walks
 `registry.All()` after its own registry, because a plugin's command is
 dispatched through the plugin and reaches neither the YANG command tree nor the
 local command registry. Until 2026-09-07 the two published catalogs named none
-of them: `ze help command --json` answered 270 commands at `ze_core,ze_bgp` and
-`show bgp rpki roa` was not one, although it declares a shape, a column order
-and an address field. It answers 313 now.
+of them, even when a plugin command declared a shape, a column order, and an
+address field; both catalogs now include every visible plugin command.
 
 Two rules govern what such an entry carries.
 
@@ -4999,7 +5013,7 @@ reason.
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/column_order.go -- declarationRegistry, declare, declareFor, withdraw -->
 <!-- source: internal/component/command/completer.go -- completeCommandFields, completePipeForCommand, completePipeArg -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters, registerRibAnswerShapes -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 <!-- source: internal/component/bgp/plugins/filter_irr/cmd_irr.go -- registerIRRShapes -->
 
 ### The chain over a row generator

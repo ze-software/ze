@@ -19,9 +19,20 @@ import (
 
 const peerListColumnOrderFixture = "ui/show-bgp-peer-list-column-order"
 
+// peerListOrder is the peer-row column order declared on `show bgp` in
+// internal/component/bgp/plugins/cmd/peer/peer.go.
 var peerListOrder = []string{
-	columnName, columnHostname, columnDomain, columnGroup, columnRemoteAS,
-	columnState, fieldPeerState, columnStateReason, columnReasonDetail, columnNextRetry, columnUptime,
+	columnAddress, fieldPeer, columnRemoteAS, "peer-type",
+	columnState, fieldPeerState, columnStateReason,
+	"administrative-down", "up-down",
+	"bgp-version", fieldLocalAS, columnUptime,
+	"description", columnGroup,
+	"updates-received", "updates-sent",
+	columnKeepalivesReceived, "keepalives-sent",
+	"eor-received", "eor-sent",
+	"connections-established", columnConnectionsDropped,
+	"connect", "accept",
+	"timers", "messages", "capabilities", "statistics",
 }
 
 func init() {
@@ -286,40 +297,62 @@ system {
 		environmentValue{envConfigDir, cwd},
 	)
 
-	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer | table"}, cliEnv, nil)
+	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp | peers | wide | table"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp peer | table: %w", err)
+		return fmt.Errorf("run show bgp | peers | wide | table: %w", err)
 	}
 	if table.ExitCode != 0 {
-		return fmt.Errorf("show bgp peer | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
+		return fmt.Errorf("show bgp | peers | wide | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
 	}
 	if !strings.Contains(table.Stdout, "│") {
 		return fmt.Errorf("| table did not answer a table: %q", table.Stdout)
 	}
 
-	// remote-as identifies the header row unambiguously: no cell carries it.
+	// Remote AS identifies the header row unambiguously: no cell carries it.
 	var header []string
 	for line := range strings.SplitSeq(table.Stdout, "\n") {
-		if strings.Contains(line, "remote-as") {
-			header = strings.Fields(strings.ReplaceAll(line, "│", " "))
-			break
+		if !strings.Contains(line, summaryHeadingRemoteAS) {
+			continue
 		}
+		for cell := range strings.SplitSeq(line, "│") {
+			trimmed := strings.TrimSpace(cell)
+			if trimmed == "" {
+				continue
+			}
+			header = append(header, bgpStage3HeadingKey(trimmed))
+		}
+		break
 	}
 	if header == nil {
 		return fmt.Errorf("no peer table in the answer: %q", table.Stdout)
 	}
 
-	expected := make([]string, 0, len(peerListOrder))
+	declaredSet := make(map[string]struct{}, len(peerListOrder))
+	for _, key := range peerListOrder {
+		declaredSet[key] = struct{}{}
+	}
+	expected := make([]string, 0, len(header))
 	for _, key := range peerListOrder {
 		if uiShowBgpPeerListColumnOrderContainsString(header, key) {
 			expected = append(expected, key)
 		}
 	}
+	var undeclared []string
+	for _, key := range header {
+		if _, ok := declaredSet[key]; !ok {
+			undeclared = append(undeclared, key)
+		}
+	}
+	slices.Sort(undeclared)
+	expected = append(expected, undeclared...)
 	if !uiShowBgpPeerListColumnOrderEqualStrings(header, expected) {
 		return fmt.Errorf("peer list columns %q, want %q", header, expected)
 	}
-	if !uiShowBgpPeerListColumnOrderContainsString(header, "name") || !uiShowBgpPeerListColumnOrderContainsString(header, "group") {
-		return fmt.Errorf("the fixture lost the keys the order is about: %q", header)
+	if !uiShowBgpPeerListColumnOrderContainsString(header, fieldPeer) {
+		return fmt.Errorf("the fixture lost the peer key the order is about: %q", header)
+	}
+	if !uiShowBgpPeerListColumnOrderContainsString(header, columnGroup) {
+		return fmt.Errorf("the fixture lost the group key the order is about: %q", header)
 	}
 	alphabetical := append([]string(nil), header...)
 	slices.Sort(alphabetical)
@@ -329,22 +362,25 @@ system {
 
 	// A program reads the YAML rendering, so the declared display order must
 	// not have reached it.
-	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp peer | yaml"}, cliEnv, nil)
+	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp | peers | yaml"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp peer | yaml: %w", err)
+		return fmt.Errorf("run show bgp | peers | yaml: %w", err)
 	}
 	if yaml.ExitCode != 0 {
-		return fmt.Errorf("show bgp peer | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
+		return fmt.Errorf("show bgp | peers | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
 	}
 	if strings.Contains(yaml.Stdout, "│") {
 		return fmt.Errorf("| yaml answered a table: %q", yaml.Stdout)
 	}
 	groupAt := strings.Index(yaml.Stdout, "group:")
-	nameAt := strings.Index(yaml.Stdout, "name:")
-	if groupAt < 0 || nameAt < 0 {
-		return fmt.Errorf("| yaml lost the keys the order is about: %q", yaml.Stdout)
+	peerAt := strings.Index(yaml.Stdout, "peer:")
+	if groupAt < 0 {
+		return fmt.Errorf("| yaml lost the group key the order is about: %q", yaml.Stdout)
 	}
-	if groupAt >= nameAt {
+	if peerAt < 0 {
+		return fmt.Errorf("| yaml lost the peer key the order is about: %q", yaml.Stdout)
+	}
+	if groupAt >= peerAt {
 		return fmt.Errorf("| yaml took the declared order instead of its alphabetical keys: %q", yaml.Stdout)
 	}
 

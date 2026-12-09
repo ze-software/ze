@@ -24,7 +24,7 @@ import (
 // StatusPeerCommand is the ze command whose answer names every peer and its
 // FSM state. ExaBGP's status lists reactor._peers, every peer the daemon
 // holds, so no peer limit is applied.
-const StatusPeerCommand = "show bgp peer | extensive"
+const StatusPeerCommand = "show bgp | extensive"
 
 // daemonStart is when this daemon started, as ExaBGP's
 // reactor.daemon_start_time is (src/exabgp/reactor/loop.py, `time.time()` in
@@ -75,14 +75,20 @@ func StatusReply(peers []StatusPeer, asJSON bool) []byte {
 	return out.Bytes()
 }
 
-// statusDetailRow is the part of one `show bgp peer | extensive` row the status
+// statusDetailRow is the part of one `show bgp | extensive` row the status
 // line reads. Local-ip is absent when ze holds no local address.
 type statusDetailRow struct {
+	Address  string      `json:"address"`
 	LocalIP  string      `json:"local-ip"`
 	LocalAS  *asn.Number `json:"local-as"`
 	RemoteAS *asn.Number `json:"remote-as"`
 	RouterID string      `json:"router-id"`
 	State    string      `json:"state"`
+}
+
+type parsedStatusRow struct {
+	address netip.Addr
+	row     statusDetailRow
 }
 
 // errStatusStandalone is the refusal of `status` by the standalone runner
@@ -102,9 +108,8 @@ var errStatusDetail = errors.New("the bridge cannot list the peers for `status`"
 //	router-id <id> family-allowed in-open
 //
 // `in-open` because ze negotiates no multi-session. ExaBGP lists its peers in
-// configuration order, which ze's answer, a map keyed by address, does not
-// carry, so the peers are ordered by address. A missing or unrecognized FSM
-// state is an error.
+// configuration order, which ze's answer does not guarantee, so the peers are
+// ordered by address. A missing or unrecognized FSM state is an error.
 func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 	// The engine may carry the document as one JSON string; it is unwrapped
 	// once, as every other reader of a dispatch answer does.
@@ -113,24 +118,27 @@ func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 		detail = json.RawMessage(encoded)
 	}
 	var answer struct {
-		Peers map[string]statusDetailRow `json:"peers"`
+		Peers []statusDetailRow `json:"peers"`
 	}
 	if err := json.Unmarshal(detail, &answer); err != nil {
 		return nil, errors.Join(errStatusDetail, err)
 	}
-	addresses := make([]netip.Addr, 0, len(answer.Peers))
-	for key := range answer.Peers {
-		address, err := netip.ParseAddr(key)
+	rows := make([]parsedStatusRow, 0, len(answer.Peers))
+	for _, row := range answer.Peers {
+		address, err := netip.ParseAddr(row.Address)
 		if err != nil {
 			return nil, errors.Join(errStatusDetail, err)
 		}
-		addresses = append(addresses, address)
+		rows = append(rows, parsedStatusRow{address: address, row: row})
 	}
-	slices.SortFunc(addresses, netip.Addr.Compare)
+	slices.SortFunc(rows, func(a, b parsedStatusRow) int {
+		return a.address.Compare(b.address)
+	})
 
-	peers := make([]StatusPeer, 0, len(addresses))
-	for _, address := range addresses {
-		row := answer.Peers[address.String()]
+	peers := make([]StatusPeer, 0, len(rows))
+	for i := range rows {
+		address := rows[i].address
+		row := &rows[i].row
 		if row.State == "" {
 			var tb textbuf.Buffer
 			return nil, errors.Join(errStatusDetail,
@@ -142,7 +150,7 @@ func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 			return nil, errors.Join(errStatusDetail,
 				errors.New(tb.Str("peer ").Addr(address).Str(" carries an unrecognized state: ").Str(row.State).String()))
 		}
-		peers = append(peers, StatusPeer{Name: statusPeerName(address, &row), State: state.String()})
+		peers = append(peers, StatusPeer{Name: statusPeerName(address, row), State: state.String()})
 	}
 	return peers, nil
 }

@@ -104,7 +104,7 @@ func assertSameNames(t *testing.T, path, subject string, want, got []string) {
 // PREVENTS: the wiki and the website publishing a command list that omits every
 // purely plugin-provided command.
 func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
-	const path = "show bgp rpki roa"
+	const path = "show bgp rpki"
 
 	for _, entry := range collectForTest(t) {
 		if entry.Path != path {
@@ -113,8 +113,12 @@ func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 		if entry.AnswerShape != "tab" {
 			t.Errorf("%q publishes shape %q, want tab", path, entry.AnswerShape)
 		}
-		assertSameOrders(t, path, [][]string{{"prefix", "max-length", "asn"}}, entry.ColumnOrders)
-		assertSameNames(t, path, "address field", []string{"prefix"}, entry.AddressFields)
+		assertSameOrders(t, path, [][]string{{
+			"address", "port", "preference", "state", "synced", "version",
+			"session-id", "serial", "refresh-interval", "retry-interval",
+			"expire-interval",
+		}}, entry.ColumnOrders)
+		assertSameNames(t, path, "address field", []string{"address"}, entry.AddressFields)
 		if entry.ShortHelp == "" {
 			t.Errorf("%q publishes no summary", path)
 		}

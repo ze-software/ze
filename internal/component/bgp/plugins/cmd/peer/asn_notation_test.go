@@ -11,11 +11,11 @@ import (
 )
 
 // TestPeerRowsFollowTheConfiguredNotation proves the AS numbers an operator
-// reads on `show bgp peer | extensive` are written in the notation
+// reads on `show bgp | extensive` are written in the notation
 // bgp/as-notation selected. The method builds the rows twice, once per
 // notation, and compares the JSON each answer marshals to.
 //
-// VALIDATES: handleBgpPeerList with | extensive writes remote-as and local-as as asn.Number.
+// VALIDATES: handleBgpOverview with | extensive writes remote-as and local-as as asn.Number.
 // PREVENTS: the leaf reaching the RIB rows and not the peer rows, which is the
 // operator setting a notation and reading two spellings of one AS number.
 func TestPeerRowsFollowTheConfiguredNotation(t *testing.T) {
@@ -76,12 +76,12 @@ func TestCreatedPeerEchoFollowsTheConfiguredNotation(t *testing.T) {
 	}
 }
 
-// marshalPeerDetail runs `show bgp peer | extensive` and returns its payload JSON.
+// marshalPeerDetail runs `show bgp | extensive` and returns its payload JSON.
 func marshalPeerDetail(t *testing.T, reactor *mockReactor) string {
 	t.Helper()
-	resp, err := handleBgpPeerList(newTestContext(reactor), peerViewArgs(pipeOpExtensive))
+	resp, err := handleBgpOverview(newTestContext(reactor), peerViewArgs(pipeOpExtensive))
 	if err != nil {
-		t.Fatalf("handleBgpPeerList(| extensive): %v", err)
+		t.Fatalf("handleBgpOverview(| extensive): %v", err)
 	}
 	encoded, err := json.Marshal(resp.Data)
 	if err != nil {

@@ -22,10 +22,12 @@ import (
 // ColumnOrder of registerColumns in
 // internal/component/bgp/plugins/cmd/peer/peer.go.
 var bgpSummaryPeerOrder = []string{
-	columnAddress, columnName, columnHostname, columnDomain, "description", columnGroup, columnRemoteAS, "peer-type",
-	columnState, fieldPeerState, columnStateReason, columnReasonDetail, columnNextRetry,
+	columnAddress, "peer", columnRemoteAS, "peer-type",
+	columnState, fieldPeerState, columnStateReason, "reason-detail", "next-retry",
 	"administrative-down", "family-negotiated", "up-down", "established-at",
-	"bgp-version", fieldLocalAS, columnUptime, "state-changed", "last-error",
+	"bgp-version", fieldLocalAS, fieldRouterID, columnUptime,
+	"hostname", "domain", "description", columnGroup,
+	"state-changed", "last-error",
 	"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
 	"incoming-queue-updates", "outgoing-queue-work-items", "outgoing-buffer-bytes",
 	"accepted-prefixes", "sent-prefixes",
@@ -33,16 +35,18 @@ var bgpSummaryPeerOrder = []string{
 	"updates-received", "updates-sent",
 	columnKeepalivesReceived, "keepalives-sent",
 	"eor-received", "eor-sent",
-	"connections-established", columnConnectionsDropped,
+	"connections-established", columnConnectionsDropped, "flap-count", "connect-retry-counter",
+	"connect", "accept",
+	"timers", "messages", "capabilities", "statistics",
 }
 
 // bgpSummaryRecordOrder is the order `show bgp` declares for the record that
 // carries the peer rows, the second ColumnOrder of the same registration.
 var bgpSummaryRecordOrder = []string{
 	fieldRouterID, fieldLocalAS, columnUptime,
-	fieldPeersConfigured, fieldPeersEstablished,
-	fieldFamily, "peers-in-family", fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes,
-	fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
+	fieldPeersConfigured, fieldPeersEstablished, "peers-not-established",
+	"family", "peers-in-family", "table-version", "rib-entries", "rib-record-bytes",
+	"peer-record-bytes", "peer-outgoing-buffer-bytes", fieldPeers,
 }
 
 // bgpPeerColumnHeadings maps each heading `show bgp` declares for a peer-row
@@ -50,8 +54,8 @@ var bgpSummaryRecordOrder = []string{
 // internal/component/bgp/plugins/cmd/peer/peer.go). A column with no declared
 // heading is headed by its key.
 var bgpPeerColumnHeadings = map[string]string{
-	"Neighbor": columnAddress, "Peer": columnName, "Remote AS": columnRemoteAS, "Local AS": fieldLocalAS,
-	"V": "bgp-version", "State": columnState, "Peer state": fieldPeerState,
+	"Neighbor": columnAddress, "Peer": "peer", summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
+	"V": "bgp-version", summaryHeadingState: columnState, "Peer state": fieldPeerState,
 	"Reason": columnStateReason, "Admin down": "administrative-down",
 	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
 	"MsgRcvd": "messages-received", "MsgSent": "messages-sent", "PfxRcd": "accepted-prefixes",
@@ -275,14 +279,13 @@ system {
 	if len(header) == 0 || header[0] != columnAddress {
 		return fmt.Errorf("the peer row must lead with the peer it is about: %q", header)
 	}
-	// Six columns say which peer this is: address, name, description, group,
-	// remote-as and peer-type. Both peers sit in the group transit, so the
-	// group column is present, and state is the first column after them.
-	if len(header) <= 6 || header[6] != columnState {
-		return fmt.Errorf("state must be the seventh column, directly after the six that identify the peer, not buried: %q", header)
+	// Four identity columns lead every peer row (`address`, `peer`, `remote-as`,
+	// `peer-type`), and `state` sits directly after them.
+	if len(header) <= 4 {
+		return fmt.Errorf("state must be the fifth column, directly after the four that identify the peer, not buried: %q", header)
 	}
-	if header[len(header)-1] != columnConnectionsDropped {
-		return fmt.Errorf("the fault counter must come last: %q", header)
+	if header[4] != columnState {
+		return fmt.Errorf("state must be the fifth column, directly after the four that identify the peer, not buried: %q", header)
 	}
 	if sortedBGPColumnOrderStrings(header) {
 		return fmt.Errorf("the peer columns are still alphabetical: %q", header)
@@ -467,13 +470,22 @@ func presentBGPColumnOrderKeys(order, actual []string) []string {
 	for _, key := range actual {
 		present[key] = struct{}{}
 	}
-	result := make([]string, 0, len(order))
+	declared := make(map[string]struct{}, len(order))
+	result := make([]string, 0, len(actual))
 	for _, key := range order {
+		declared[key] = struct{}{}
 		if _, ok := present[key]; ok {
 			result = append(result, key)
 		}
 	}
-	return result
+	var rest []string
+	for _, key := range actual {
+		if _, ok := declared[key]; !ok {
+			rest = append(rest, key)
+		}
+	}
+	slices.Sort(rest)
+	return append(result, rest...)
 }
 
 func equalBGPColumnOrderStrings(left, right []string) bool {

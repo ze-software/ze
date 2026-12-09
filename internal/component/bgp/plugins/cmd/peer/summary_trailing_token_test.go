@@ -64,7 +64,8 @@ func TestShowBgpRefusesATokenAfterTheFamily(t *testing.T) {
 		resp, err := d.Dispatch(ctx, "show bgp ipv4 "+strings.Repeat("z", 4096))
 		require.Error(t, err)
 		assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
-		assert.Less(t, len(resp.Error), 160, "operator input must not reach the envelope unbounded")
+		assert.Less(t, len(resp.Error), 256, "operator input must not reach the envelope unbounded")
+		assert.NotContains(t, resp.Error, strings.Repeat("z", maxFamilyArgLen+1))
 	})
 
 	t.Run("the retired family points to its modeled replacement", func(t *testing.T) {
@@ -72,14 +73,14 @@ func TestShowBgpRefusesATokenAfterTheFamily(t *testing.T) {
 		require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "show bgp family ipv4 unicast")
+		assert.Contains(t, resp.Error, "show bgp | limit family ipv4/unicast")
 	})
 
 	t.Run("the retired summary points to the pipe", func(t *testing.T) {
 		resp, err := d.Dispatch(ctx, "show bgp summary ipv4")
 		require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
 		require.NotNil(t, resp)
-		assert.Contains(t, resp.Error, "show bgp family ipv4 unicast | summary")
+		assert.Contains(t, resp.Error, "show bgp | limit family ipv4/unicast | summary")
 	})
 
 	t.Run("the bare command still answers", func(t *testing.T) {

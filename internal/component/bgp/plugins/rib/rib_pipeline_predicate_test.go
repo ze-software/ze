@@ -9,7 +9,7 @@ import (
 )
 
 func TestASPathRegexpSeparatesWholeASNumbers(t *testing.T) {
-	_, _, _, stages, problem := parsePipelineOperations(ribPipe("regexp", "_64501_(64502|64503)$"))
+	_, _, _, stages, problem := parsePipelineOperations(ribPipe("limit", "regexp", "_64501_(64502|64503)$"))
 	require.Empty(t, problem)
 	require.Len(t, stages, 1)
 	src := &sliceSource{items: []RouteItem{
@@ -26,12 +26,12 @@ func TestASPathRegexpSeparatesWholeASNumbers(t *testing.T) {
 }
 
 func TestRIBRegexRejectsInvalidSyntax(t *testing.T) {
-	_, _, _, _, problem := parsePipelineOperations(ribPipe("regexp", "["))
+	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", "regexp", "["))
 	require.Contains(t, problem, "invalid AS-path regular expression")
 }
 
 func TestRIBCommunityRejectsInvalidInput(t *testing.T) {
-	_, _, _, _, problem := parsePipelineOperations(ribPipe("community", "65536:7"))
+	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", "community", "65536:7"))
 	require.Contains(t, problem, "invalid community ASN")
 }
 

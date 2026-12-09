@@ -170,12 +170,17 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 		// frame's EOR counter advances only after that verdict and hold finish.
 		var received commandResult07
 		if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-			received = command07(ctx, p, "show bgp peer | limit peer 127.0.0.1 | extensive")
+			received = command07(ctx, p, "show bgp | limit peer 127.0.0.1 | extensive")
 			if received.status != statusDone {
 				return false
 			}
-			peer := object07(object07(object07(received.data)["peers"])["127.0.0.1"])
-			return number07(peer["eor-received"]) >= 1
+			for _, value := range array07(object07(received.data)["peers"]) {
+				peer := object07(value)
+				if peer[fieldAddress] == "127.0.0.1" && number07(peer["eor-received"]) >= 1 {
+					return true
+				}
+			}
+			return false
 		}) {
 			return fmt.Errorf("the End-of-RIB following the initial rejected UPDATE never arrived: status=%s data=%s error=%w", received.status, text07(received.data), received.err)
 		}
@@ -598,12 +603,17 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 	scenario := func(ctx context.Context, p *sdk.Plugin) error {
 		var received commandResult07
 		if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-			received = command07(ctx, p, "show bgp peer | limit peer 127.0.0.1 | extensive")
+			received = command07(ctx, p, "show bgp | limit peer 127.0.0.1 | extensive")
 			if received.status != statusDone {
 				return false
 			}
-			peer := object07(object07(object07(received.data)["peers"])["127.0.0.1"])
-			return number07(peer["eor-received"]) >= 1
+			for _, value := range array07(object07(received.data)["peers"]) {
+				peer := object07(value)
+				if peer[fieldAddress] == "127.0.0.1" && number07(peer["eor-received"]) >= 1 {
+					return true
+				}
+			}
+			return false
 		}) {
 			return fmt.Errorf("the End-of-RIB following the unresolved UPDATE never arrived: status=%s data=%s error=%w", received.status, text07(received.data), received.err)
 		}

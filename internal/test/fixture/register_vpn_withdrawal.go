@@ -212,7 +212,7 @@ func vpnWithdrawalWaitHeld(ctx context.Context, plugin *sdk.Plugin, address stri
 
 func vpnWithdrawalWaitSent(ctx context.Context, plugin *sdk.Plugin, count int) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp peer | limit peer 127.0.0.2 | extensive")
+		result := command13(ctx, plugin, "show bgp | limit peer 127.0.0.2 | extensive")
 		return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= count
 	})
 }

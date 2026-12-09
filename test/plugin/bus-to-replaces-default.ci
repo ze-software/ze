@@ -354,7 +354,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=26:exec=le test fixture plugin/bus-wait-file edge1-s3.up:exit=0
 cmd=foreground:seq=27:exec=le test fixture plugin/bus-wait-file lab-s3.up:exit=0
 # Causal fences: Ze received lab's UPDATE on the wire, and edge1's route reached both collector and Loc-RIB.
-cmd=foreground:seq=28:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer lab | extensive | json" '"updates-received": 1':exit=0
+cmd=foreground:seq=28:exec=le test fixture daemon/await-answer-all "show bgp | limit peer lab | extensive | json" '"updates-received": 1':exit=0
 cmd=foreground:seq=29:exec=le test fixture plugin/bus-assert-implied poll-file-contains s3-collector.log 203.0.113.0/24:exit=0
 cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
 

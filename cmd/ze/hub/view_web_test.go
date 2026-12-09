@@ -91,7 +91,7 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 		if input == "show bgp" {
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"router-id": "192.0.2.1", "peers": []any{map[string]any{"address": "10.0.0.9", "remote-as": 9}}}), nil
 		}
-		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"peers": map[string]any{"10.0.0.9": map[string]any{"description": "bound-peer"}}}), nil
+		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"peers": []any{map[string]any{"address": "10.0.0.9", "description": "bound-peer"}}}), nil
 	})
 	actions := make(chan cli.BrowserViewAction, cli.BrowserViewActionQueueMax)
 	frames := make(chan cli.BrowserViewFrame, 1)
@@ -139,7 +139,7 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 		return false
 	})
 	assert.Equal(t, "show bgp", <-inputs)
-	assert.Equal(t, "show bgp peer 10.0.0.9 detail", <-inputs)
+	assert.Equal(t, "show bgp | limit peer 10.0.0.9 | extensive", <-inputs)
 	actions <- cli.BrowserViewAction{ID: "stop"}
 	select {
 	case err := <-done:

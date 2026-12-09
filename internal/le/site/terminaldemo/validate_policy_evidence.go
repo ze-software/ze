@@ -145,7 +145,7 @@ func checkTransitConnectionLog(document string) error {
 // receive-side fence for the earlier exclusions, not merely a send-side marker.
 func requireIRRRoutes(document string, accepted bool) error {
 	var answer struct {
-		Routes map[string][]rpkiDemoRoute `json:"adj-rib-in"`
+		Routes []rpkiDemoRoute `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
 		return err
@@ -155,7 +155,10 @@ func requireIRRRoutes(document string, accepted bool) error {
 		control, excludedControl = irrHealthyControl, irrWrongControl
 	}
 	found, completed := false, false
-	for _, route := range answer.Routes["127.0.0.4"] {
+	for _, route := range answer.Routes {
+		if route.Address != "127.0.0.4" {
+			continue
+		}
 		switch route.Key {
 		case "ipv4/unicast:192.168.0.0/24":
 			return fmt.Errorf("IRR admitted the outside prefix: %s", document)
@@ -179,34 +182,44 @@ func requireIRRRoutes(document string, accepted bool) error {
 // The control calls this while the previous fixture is stopped, before starting
 // its successor. A cleared RIB and departed session fence retained control routes.
 func requireIRRCustomerCleared() error {
-	document, err := showcaseCLI("show bgp peer | limit peer customer | extensive | json | no-more")
+	document, err := showcaseCLI("show bgp | limit peer customer | extensive | json | no-more")
 	if err != nil {
 		return err
 	}
 	var peers struct {
-		Peers map[string]struct {
+		Peers []struct {
+			Address   string `json:"address"`
 			PeerState string `json:"peer-state"`
 		} `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(document), &peers); err != nil {
 		return err
 	}
-	peer, found := peers.Peers["127.0.0.4"]
+	var (
+		peerState string
+		found     bool
+	)
+	for _, entry := range peers.Peers {
+		if entry.Address == "127.0.0.4" {
+			peerState, found = entry.PeerState, true
+			break
+		}
+	}
 	if !found {
 		return fmt.Errorf("customer peer missing while waiting for session departure: %s", document)
 	}
-	if peer.PeerState == "" {
+	if peerState == "" {
 		return fmt.Errorf("customer peer lacks peer-state while waiting for session departure: %s", document)
 	}
-	if peer.PeerState == peerEstablished {
+	if peerState == peerEstablished {
 		return fmt.Errorf("previous customer session remains established")
 	}
-	document, err = showcaseCLI("show bgp adj-rib-in | json | no-more")
+	document, err = showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
 	if err != nil {
 		return err
 	}
 	var answer struct {
-		Routes map[string][]rpkiDemoRoute `json:"adj-rib-in"`
+		Routes []rpkiDemoRoute `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
 		return err
@@ -214,8 +227,10 @@ func requireIRRCustomerCleared() error {
 	if answer.Routes == nil {
 		return fmt.Errorf("customer departure answer lacks Adj-RIB-In: %s", document)
 	}
-	if len(answer.Routes["127.0.0.4"]) != 0 {
-		return fmt.Errorf("previous customer routes have not cleared: %s", document)
+	for _, route := range answer.Routes {
+		if route.Address == "127.0.0.4" {
+			return fmt.Errorf("previous customer routes have not cleared: %s", document)
+		}
 	}
 	return nil
 }
@@ -250,7 +265,7 @@ func requireIRRCustomerStarted() error {
 	if err := requireAll(string(data), "sending route 10.0.1.0/24 origin-as=65001", "sending route 192.0.2.0/24 origin-as=65001"); err != nil {
 		return err
 	}
-	peers, err := showcaseCLI("show bgp peer | json | no-more")
+	peers, err := showcaseCLI("show bgp | json | no-more")
 	if err != nil {
 		return err
 	}

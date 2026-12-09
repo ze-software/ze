@@ -178,7 +178,7 @@ func vppECMPScenario(ctx context.Context, p *sdk.Plugin, logPath string) error {
 
 func waitVPPECMPRuntimeReady(ctx context.Context, p *sdk.Plugin) error {
 	if !Poll(ctx, 60, vppECMPPollDelay, func() bool {
-		return fixture06DispatchDone(ctx, p, "show bgp rib status") == nil
+		return fixture06DispatchDone(ctx, p, "show bgp rib | status") == nil
 	}) {
 		return errors.New("bgp-rib plugin did not become ready")
 	}

@@ -68,7 +68,7 @@ func pendingRefusalRun(ctx context.Context, address string, filtered bool) (resu
 			result = errors.Join(result, fmt.Errorf("owned daemon exit: %w", err))
 		}
 	}()
-	if err := pendingRefusalPoll(ctx, "show bgp peer | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
+	if err := pendingRefusalPoll(ctx, "show bgp | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
 		_, err := pendingRefusalPeerRow(data)
 		// refuse-by-default: guards pendingRefusalPoll -- an unreadable peer row cannot satisfy the positive readiness barrier; timeout retains the last answer
 		return err == nil
@@ -306,6 +306,7 @@ func pendingRefusalPoll(ctx context.Context, command string, predicate func([]by
 }
 
 type pendingRefusalPeerDetail struct {
+	Address     string `json:"address"`
 	State       string `json:"state"`
 	Established uint64 `json:"connections-established"`
 	Dropped     uint64 `json:"connections-dropped"`
@@ -314,20 +315,21 @@ type pendingRefusalPeerDetail struct {
 
 func pendingRefusalPeerRow(data []byte) (pendingRefusalPeerDetail, error) {
 	var answer struct {
-		Peers map[string]pendingRefusalPeerDetail `json:"peers"`
+		Peers []pendingRefusalPeerDetail `json:"peers"`
 	}
 	if err := json.Unmarshal(data, &answer); err != nil {
 		return pendingRefusalPeerDetail{}, err
 	}
-	row, found := answer.Peers[pendingRefusalPeer]
-	if !found {
-		return row, errors.New("configured peer missing from daemon detail")
+	for _, row := range answer.Peers {
+		if row.Address == pendingRefusalPeer {
+			return row, nil
+		}
 	}
-	return row, nil
+	return pendingRefusalPeerDetail{}, errors.New("configured peer missing from daemon detail")
 }
 
 func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
-	return pendingRefusalPoll(ctx, "show bgp peer | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
+	return pendingRefusalPoll(ctx, "show bgp | limit peer "+pendingRefusalPeer+" | extensive", func(data []byte) bool {
 		row, err := pendingRefusalPeerRow(data)
 		if err != nil {
 			return false
@@ -439,7 +441,7 @@ type pendingRefusalReport struct {
 }
 
 func (row pendingRefusalReport) check(command, endpoint string) error {
-	if row.Fix != "ze show bgp peer" {
+	if row.Fix != "ze show bgp" {
 		return fmt.Errorf("%s refusal has wrong fix: %+v", command, row)
 	}
 	for _, text := range []string{"write NOTIFICATION", "input/output error"} {

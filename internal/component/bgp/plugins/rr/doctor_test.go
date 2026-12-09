@@ -397,7 +397,7 @@ func TestDoctorReflectorReplayAndSessionReady(t *testing.T) {
 	assert.Contains(t, runtimeRows[0].Message, "192.0.2.10")
 	assert.Contains(t, runtimeRows[0].Message, "delayed behind the replay fence")
 	assert.Contains(t, runtimeRows[0].Message, "End-of-RIB is not held")
-	assert.Equal(t, "ze show bgp peer | limit peer 192.0.2.10 | extensive", runtimeRows[0].Fix)
+	assert.Equal(t, "ze show bgp | limit peer 192.0.2.10 | extensive", runtimeRows[0].Fix)
 
 	issues := pub.snapshot()
 	require.Len(t, issues, 2)

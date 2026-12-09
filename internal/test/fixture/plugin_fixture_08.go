@@ -90,7 +90,7 @@ func number08(v any) float64 {
 }
 
 func peerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string) (float64, bool) {
-	status, raw, err := command08(ctx, p, "show bgp peer | limit peer "+peer+" | extensive")
+	status, raw, err := command08(ctx, p, "show bgp | limit peer "+peer+" | extensive")
 	if err != nil || status != statusDone {
 		return 0, false
 	}
@@ -98,7 +98,7 @@ func peerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string) (fl
 	if err != nil {
 		return 0, false
 	}
-	peers, ok := obj["peers"].(map[string]any)
+	peers, ok := obj["peers"].([]any)
 	if !ok {
 		return 0, false
 	}
@@ -284,7 +284,7 @@ func forwardLoad08(expected int, required []string, label string) plugin08Scenar
 		}
 		var total float64
 		if !Poll(ctx, 80, 250*time.Millisecond, func() bool {
-			status, raw, err := command08(ctx, p, "show bgp adj-rib-in status")
+			status, raw, err := command08(ctx, p, "show bgp rib | adj-rib-in | status")
 			if err != nil || status != statusDone {
 				return false
 			}

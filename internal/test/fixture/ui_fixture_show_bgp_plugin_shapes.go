@@ -142,6 +142,9 @@ func showBGPPluginShapes(ctx context.Context) error {
     endpoint rpki {
         internal bgp-rpki
     }
+    endpoint bgp-rib {
+        internal bgp-rib
+    }
     endpoint adj-rib-in {
         internal bgp-adj-rib-in
     }
@@ -290,7 +293,7 @@ system {
 	// rather than assuming they exist as soon as the daemon's ready file does.
 	var lastCacheRows []map[string]any
 	cacheReady, err := f.Poll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
-		result, observeErr := f.Observe(ctx, dir, cliEnv, "", "ze", "cli", "-c", "show bgp rpki cache | json")
+		result, observeErr := f.Observe(ctx, dir, cliEnv, "", "ze", "cli", "-c", "show bgp rpki | cache | json")
 		if observeErr != nil || result.code != 0 {
 			lastCacheRows = nil
 			return false, nil //nolint:nilerr // the daemon has not published the cache yet, so the poll continues
@@ -307,11 +310,11 @@ system {
 		return err
 	}
 	if !cacheReady {
-		return fmt.Errorf("`show bgp rpki cache` never listed the two configured cache servers: %v", lastCacheRows)
+		return fmt.Errorf("`show bgp rpki | cache` never listed the two configured cache servers: %v", lastCacheRows)
 	}
 
 	// AC-9: select narrows every cache row to exactly the two selected fields.
-	answer, err := cli("show bgp rpki cache | select address state | json")
+	answer, err := cli("show bgp rpki | cache | select address state | json")
 	if err != nil {
 		return err
 	}
@@ -330,7 +333,7 @@ system {
 	}
 
 	// AC-10: resolve acts on address even when TEST-NET reverse lookup has no answer.
-	answer, err = cli("show bgp rpki cache | resolve | json compact")
+	answer, err = cli("show bgp rpki | cache | resolve | json compact")
 	if err != nil {
 		return err
 	}
@@ -348,7 +351,7 @@ system {
 	}
 
 	// AC-13: both row-shaped commands accept count, and an empty set answers zero.
-	answer, err = cli("show bgp rs peers | count")
+	answer, err = cli("show bgp rs | count")
 	if err != nil {
 		return err
 	}
@@ -357,7 +360,7 @@ system {
 		return err
 	}
 	if count != 0 {
-		return fmt.Errorf("`show bgp rs peers | count` = %v, want 0", decoded)
+		return fmt.Errorf("`show bgp rs | count` = %v, want 0", decoded)
 	}
 	answer, err = cli("show bgp healthcheck | count")
 	if err != nil {
@@ -371,27 +374,39 @@ system {
 		return fmt.Errorf("`show bgp healthcheck | count` = %v, want 0", decoded)
 	}
 
-	// AC-16: the rows of `show bgp adj-rib-in` are its peers, each keyed by the
-	// peer address, so the row operators apply. No peer is configured here, so
-	// the row set is empty and the count is zero: what this asserts is that the
-	// operator is ADMITTED, which the `doc` declaration used to refuse by name.
-	answer, err = cli("show bgp adj-rib-in | count")
+	// AC-16: `show bgp rib | adj-rib-in` carries route rows, so the row
+	// operators apply. No peer is configured here, so the row set is empty and
+	// the count is zero: what this asserts is that the operator is ADMITTED.
+	ribReady, err := f.Poll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
+		result, observeErr := f.Observe(ctx, dir, cliEnv, "", "ze", "cli", "-c", "show bgp rib | adj-rib-in | count")
+		if observeErr != nil {
+			return false, nil //nolint:nilerr // bgp-rib has not finished registering yet, so the poll continues
+		}
+		if result.code != 0 {
+			return false, nil
+		}
+		answer = result.stdout
+		return true, nil
+	})
 	if err != nil {
 		return err
+	}
+	if !ribReady {
+		return errors.New("`show bgp rib | adj-rib-in | count` never became ready")
 	}
 	count, decoded, err = pluginShapesCount(answer)
 	if err != nil {
 		return err
 	}
 	if count != 0 {
-		return fmt.Errorf("`show bgp adj-rib-in | count` = %v, want 0", decoded)
+		return fmt.Errorf("`show bgp rib | adj-rib-in | count` = %v, want 0", decoded)
 	}
-	answer, err = cli("show bgp adj-rib-in | first 1 | json")
+	answer, err = cli("show bgp rib | adj-rib-in | first 1 | json")
 	if err != nil {
 		return err
 	}
 	if strings.Contains(answer, "cannot apply here") {
-		return fmt.Errorf("`show bgp adj-rib-in | first 1` was refused: %s", answer)
+		return fmt.Errorf("`show bgp rib | adj-rib-in | first 1` was refused: %s", answer)
 	}
 
 	refusals := []struct {
@@ -399,16 +414,18 @@ system {
 		operator string
 		reason   string
 	}{
-		// AC-11 and AC-12, followed by the other document-shaped answers.
-		{"show bgp rpki summary | first 2", pipeFirst, shapeOneDocument},
-		{"show bgp rpki status | count", pipeCount, shapeOneDocument},
-		{"show bgp rs status | count", pipeCount, shapeOneDocument},
-		{"show bgp adj-rib-in status | count", pipeCount, shapeOneDocument},
-		// AC-10b: address-field requirements are declared per child command.
-		{"show bgp rpki summary | resolve", pipeResolve, shapeIPAddress},
-		{"show bgp rpki aspa | origin", pipeOrigin, shapeIPAddress},
-		{"show bgp rs status | resolve", pipeResolve, shapeIPAddress},
-		{"show bgp adj-rib-in | resolve", pipeResolve, shapeIPAddress},
+		// AC-11 and AC-12: live document-shaped commands reject row operators
+		// before dispatch.
+		{"show bgp update-delay | first 2", pipeFirst, shapeOneDocument},
+		{"show bgp update-delay | count", pipeCount, shapeOneDocument},
+		{"show bgp decode | count", pipeCount, shapeOneDocument},
+		{"show bgp rib rpf | count", pipeCount, shapeOneDocument},
+		{"show bgp irr check | first 1", pipeFirst, shapeOneDocument},
+		// AC-10b: address-field requirements are declared per command.
+		{"show bgp update-delay | resolve", pipeResolve, shapeIPAddress},
+		{"show bgp decode | resolve", pipeResolve, shapeIPAddress},
+		{"show bgp irr check | origin", pipeOrigin, shapeIPAddress},
+		{"show bgp irr | resolve", pipeResolve, shapeIPAddress},
 		{"show bgp healthcheck | resolve", pipeResolve, shapeIPAddress},
 	}
 	for _, refusalCase := range refusals {

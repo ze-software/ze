@@ -165,11 +165,11 @@ expect=stdout:pattern=(?s)"name":\s*"plugins",\s*"status":\s*"healthy"
 
 # Steps 4-7: live CLI dispatch proves compiled-in plugins across BGP and
 # forwarding/sysctl completed all 5 stages and serve normally.
-cmd=foreground:seq=4:exec=ze cli -c "show bgp rib status | json":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show bgp rib | status | json":exit=0
 expect=stdout:contains="running": true
 expect=stdout:contains="routes-in": 0
 
-cmd=foreground:seq=5:exec=ze cli -c "show bgp adj-rib-in status | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | adj-rib-in | status | json":exit=0
 expect=stdout:contains="running": true
 expect=stdout:contains="total-routes": 0
 

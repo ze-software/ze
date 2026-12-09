@@ -101,5 +101,5 @@ cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor |
 cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-bgp-healthcheck-down"
 expect=stdout:contains=dns
-expect=stdout:contains="fix": "ze show bgp healthcheck dns"
+expect=stdout:contains="fix": "ze show bgp healthcheck | limit name dns"
 cmd=stop:seq=5:name=daemon:signal=term

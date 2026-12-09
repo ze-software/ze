@@ -38,16 +38,20 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
-	// bgp-rpki declares all three in commandDecls()
+	// bgp-rpki declares show bgp rpki in commandDecls()
 	// (internal/component/bgp/plugins/rpki/rpki.go). No YANG node carries the
 	// path and no builtin RPC answers it, so the entry can only have come from
 	// registry.Registration.Commands.
-	const path = "show bgp rpki roa"
+	const path = "show bgp rpki"
 	entry, found := byPath[path]
 	require.True(t, found, "the catalog names no %q", path)
 	assert.Equal(t, "tab", entry.AnswerShape)
-	assert.Equal(t, [][]string{{"prefix", "max-length", "asn"}}, entry.ColumnOrders)
-	assert.Equal(t, []string{"prefix"}, entry.AddressFields)
+	assert.Equal(t, [][]string{{
+		"address", "port", "preference", "state", "synced", "version",
+		"session-id", "serial", "refresh-interval", "retry-interval",
+		"expire-interval",
+	}}, entry.ColumnOrders)
+	assert.Equal(t, []string{"address"}, entry.AddressFields)
 	assert.NotEmpty(t, entry.ShortHelp, "%q publishes no summary", path)
 	assert.NotEmpty(t, entry.PipeOperations, "%q publishes no operator", path)
 
@@ -59,10 +63,10 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 
 }
 
-// VALIDATES: AC-2. The catalog reports a pipe ALIAS a plugin declares, which
+// VALIDATES: AC-2. The catalog reports pipe ALIASES a plugin declares, which
 // until now reached the daemon's Stage 1 message alone and so reached no reader
-// outside a running daemon. bgp-rpki puts `summary` on `show bgp rpki`
-// (internal/component/bgp/plugins/rpki/rpki.go, pipeDecls).
+// outside a running daemon. bgp-rpki puts `cache`, `roas`, and `aspas` on
+// `show bgp rpki` (internal/component/bgp/plugins/rpki/rpki.go, pipeDecls).
 // PREVENTS: the published catalog listing a plugin's commands without the names
 // they answer to, which is the second of the two deferral rows this spec exists
 // to close.
@@ -81,33 +85,38 @@ func TestHelpCommandReportsAPluginDeclaredAlias(t *testing.T) {
 	const path = "show bgp rpki"
 	entry, found := byPath[path]
 	require.True(t, found, "the catalog names no %q", path)
-	require.Len(t, help.Aliases(&entry), 1, "%q publishes %d aliases", path, len(help.Aliases(&entry)))
-	assert.Equal(t, "summary", help.Aliases(&entry)[0].Name)
-	assert.NotEmpty(t, help.Aliases(&entry)[0].Description, "the alias publishes no summary")
-	assert.NotEmpty(t, help.Aliases(&entry)[0].Expansion,
-		"the alias publishes no expansion, which is the whole of what the name does")
+	aliases := help.Aliases(&entry)
+	require.Len(t, aliases, 3, "%q publishes %d aliases", path, len(aliases))
+	byAlias := make(map[string]struct{ desc, exp string }, len(aliases))
+	for _, a := range aliases {
+		byAlias[a.Name] = struct{ desc, exp string }{desc: a.Description, exp: a.Expansion}
+	}
+	for name, wantExp := range map[string]string{
+		"cache": "get cache-servers",
+		"roas":  "get roas",
+		"aspas": "get aspas",
+	} {
+		got, ok := byAlias[name]
+		require.True(t, ok, "%q missing plugin-declared alias %q", path, name)
+		assert.NotEmpty(t, got.desc, "alias %q publishes no summary", name)
+		assert.Equal(t, wantExp, got.exp, "alias %q publishes wrong expansion", name)
+	}
 
-	// The barrier holds. An alias sits on ONE command path, and the plugin's
-	// own commands below it answer to no inherited name
-	// (internal/component/command/alias.go, aliasBarriers).
-	for _, below := range []string{"show bgp rpki roa", "show bgp rpki summary"} {
-		child, named := byPath[below]
-		require.True(t, named, "the catalog names no %q", below)
-		assert.Empty(t, help.Aliases(&child), "%q inherited an alias that sits on %q", below, path)
+	// Retired RPKI subcommands no longer appear in the catalog.
+	for _, retired := range []string{"show bgp rpki roa", "show bgp rpki summary"} {
+		_, named := byPath[retired]
+		assert.False(t, named, "retired command %q still reached the published catalog", retired)
 	}
 }
 
-// VALIDATES: a command that declares its OWN answer publishes it, and does not
-// publish the declaration of an ancestor path. `show bgp rib` declares the
-// eleven route columns and two address fields
-// (internal/component/bgp/plugins/cmd/rib/rib.go), and the three meta-commands
-// under it answer subcommand names, command rows and event names.
-// PREVENTS: the two channels resolving one after the other rather than by path
-// length together. `ze help command --json` published route columns and
-// `| resolve` on `show bgp rib help`, `show bgp rib commands` and
-// `show bgp rib events`, whose producers (ribHelp, ribCommandList,
-// ribEventList, internal/component/bgp/plugins/rib/rib_commands.go) write not
-// one of the eleven keys and hold no address.
+// VALIDATES: a child command that declares its OWN answer publishes it, and
+// does not inherit the declaration of an ancestor path. `show bgp rib` declares
+// route/best/status column orders and four address fields
+// (internal/component/bgp/plugins/cmd/rib/rib.go), while its child
+// `show bgp rib rpf` declares a `doc` shape, its own column order, and its own
+// two address fields (`source`, `next-hop`).
+// PREVENTS: ancestor answer shapes, column orders, or address fields leaking
+// onto child commands across a child boundary.
 func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
 	var out bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
@@ -120,29 +129,32 @@ func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
-	// The ancestor still declares the routes, so the test compares two answers
-	// rather than asserting one absence.
+	// The ancestor still declares the routes, best-path, and status tables, so
+	// the test compares parent and child declarations side by side.
 	parent, found := byPath["show bgp rib"]
 	require.True(t, found, "the catalog names no \"show bgp rib\"")
 	assert.Equal(t, "tab", parent.AnswerShape)
-	assert.Equal(t, []string{"peer", "next-hop"}, parent.AddressFields)
-	require.Len(t, parent.ColumnOrders, 1)
-	routeColumns := parent.ColumnOrders[0]
+	assert.Equal(t, []string{"address", "peer", "best-peer", "next-hop"}, parent.AddressFields)
+	require.Len(t, parent.ColumnOrders, 3)
 
-	for path, want := range map[string]help.CommandEntry{
-		"show bgp rib help":     {AnswerShape: "map"},
-		"show bgp rib events":   {AnswerShape: "map"},
-		"show bgp rib commands": {AnswerShape: "tab", ColumnOrders: [][]string{{"name", "description"}}},
-	} {
-		entry, named := byPath[path]
-		require.True(t, named, "the catalog names no %q", path)
-		assert.Equal(t, want.AnswerShape, entry.AnswerShape, "%q publishes the wrong shape", path)
-		assert.Equal(t, want.ColumnOrders, entry.ColumnOrders, "%q publishes the wrong column order", path)
-		assert.Empty(t, entry.AddressFields,
-			"%q declares an address field, and its answer holds no address", path)
-		for _, order := range entry.ColumnOrders {
-			assert.NotEqual(t, routeColumns, order,
-				"%q publishes the route column order of its parent", path)
+	const childPath = "show bgp rib rpf"
+	child, named := byPath[childPath]
+	require.True(t, named, "the catalog names no %q", childPath)
+	assert.Equal(t, "doc", child.AnswerShape, "%q publishes the wrong shape", childPath)
+	assert.Equal(t, [][]string{{
+		"source", "family", "found", "matched-prefix", "next-hop", "distance", "metric",
+	}}, child.ColumnOrders, "%q publishes the wrong column order", childPath)
+	assert.Equal(t, []string{"source", "next-hop"}, child.AddressFields,
+		"%q publishes the wrong address fields", childPath)
+	for _, childOrder := range child.ColumnOrders {
+		for _, parentOrder := range parent.ColumnOrders {
+			assert.NotEqual(t, parentOrder, childOrder,
+				"%q publishes a column order of its parent", childPath)
 		}
+	}
+
+	for _, retired := range []string{"show bgp rib help", "show bgp rib events", "show bgp rib commands"} {
+		_, stillPresent := byPath[retired]
+		assert.False(t, stillPresent, "retired command %q still reached the published catalog", retired)
 	}
 }

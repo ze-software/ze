@@ -11,7 +11,7 @@ import (
 
 const (
 	codeOpenConnectionRefused             = "doctor-bgp-open-connection-refused"
-	openConnectionRefusalFix              = "ze show bgp peer"
+	openConnectionRefusalFix              = "ze show bgp"
 	openIdentifierRefusalAction           = "configure a nonzero BGP Identifier on the peer; for iBGP it must differ from this speaker's identifier"
 	codeBFDWaitHoldExpired                = "doctor-bgp-bfd-wait-hold-expired"
 	bfdWaitHoldExpiryFix                  = "ze show bfd sessions"
@@ -26,7 +26,7 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeOpenConnectionRefused,
 		Title:       "BGP connection refused during OPEN validation",
-		Description: "Ze refused a connection because the peer AS does not match its prepared configuration or the BGP Identifier is unacceptable. The event records that connection only; another selected session can remain healthy. Check the event's advertised and local values, correct the AS configuration or the peer's BGP Identifier, and check the current peer state with ze show bgp peer.",
+		Description: "Ze refused a connection because the peer AS does not match its prepared configuration or the BGP Identifier is unacceptable. The event records that connection only; another selected session can remain healthy. Check the event's advertised and local values, correct the AS configuration or the peer's BGP Identifier, and check the current peer state with ze show bgp.",
 		Examples:    []string{openConnectionRefusalFix, "ze show diagnostic " + codeOpenConnectionRefused},
 	}); err != nil {
 		panic("BUG: bgp reactor: OPEN refusal diagnostic registration failed: " + err.Error())

@@ -37,9 +37,10 @@ type dispatchEngine struct {
 	plugin *sdk.Plugin
 }
 
-// peerDetailAnswer is the part of `show bgp peer | limit peer <peer> | extensive` the worker reads.
+// peerDetailAnswer is the part of `show bgp | limit peer <peer> | recursive` the worker reads.
 type peerDetailAnswer struct {
-	Peers map[string]struct {
+	Peers []struct {
+		Address      string `json:"address"`
 		State        string `json:"state"`
 		Capabilities struct {
 			RouteRefresh bool `json:"route-refresh"`
@@ -49,7 +50,7 @@ type peerDetailAnswer struct {
 
 func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSession, error) {
 	var tb textbuf.Buffer
-	command := tb.Str("show bgp peer | limit peer ").Str(peer.String()).Str(" | extensive").String()
+	command := tb.Str("show bgp | limit peer ").Str(peer.String()).Str(" | recursive").String()
 	status, data, err := e.plugin.DispatchCommand(ctx, command)
 	if err != nil {
 		return peerSession{}, err
@@ -61,14 +62,20 @@ func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSessi
 	if err := json.Unmarshal(data, &answer); err != nil {
 		return peerSession{}, err
 	}
-	row, ok := answer.Peers[peer.String()]
-	if !ok {
-		return peerSession{}, errReadmitPeerAbsent
+	for i := range answer.Peers {
+		row := &answer.Peers[i]
+		parsed, err := netip.ParseAddr(row.Address)
+		if err != nil {
+			continue
+		}
+		if parsed == peer {
+			return peerSession{
+				established:  row.State == peerStateUp,
+				routeRefresh: row.Capabilities.RouteRefresh,
+			}, nil
+		}
 	}
-	return peerSession{
-		established:  row.State == peerStateUp,
-		routeRefresh: row.Capabilities.RouteRefresh,
-	}, nil
+	return peerSession{}, errReadmitPeerAbsent
 }
 
 // refresh asks the peer to send the family again.

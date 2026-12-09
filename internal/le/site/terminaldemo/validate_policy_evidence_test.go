@@ -83,9 +83,9 @@ func TestIRRRequiresCompletedAnnouncements(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			routes := make([]rpkiDemoRoute, 0, len(test.keys))
 			for _, key := range test.keys {
-				routes = append(routes, rpkiDemoRoute{Key: key})
+				routes = append(routes, rpkiDemoRoute{Address: "127.0.0.4", Key: key})
 			}
-			document, err := json.Marshal(map[string]any{"adj-rib-in": map[string][]rpkiDemoRoute{"127.0.0.4": routes}})
+			document, err := json.Marshal(map[string]any{"routes": routes})
 			if err != nil {
 				t.Fatal(err)
 			}

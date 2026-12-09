@@ -116,7 +116,7 @@ Some features carry their own administrative switch, which the
 protocol respects. A BGP peer has the `shutdown` container:
 `set bgp peer <name> shutdown` and a commit hold the peer
 administratively down. The protocol knows the peer exists: it stays in
-`show bgp peer`, its `administrative-down` field reads `true`, and an
+`show bgp`, its `administrative-down` field reads `true`, and an
 Established session is closed with a Cease NOTIFICATION, subcode 2
 (Administrative Shutdown).
 
@@ -127,14 +127,14 @@ Established session is closed with a Cease NOTIFICATION, subcode 2
 node is *absent*, not *present-but-disabled*. A deactivated BGP peer is
 removed like a deleted one: its neighbour receives a Cease
 NOTIFICATION, subcode 3 (Peer De-configured), its routes are
-withdrawn, and it leaves `show bgp peer`. Activating it and committing
+withdrawn, and it leaves `show bgp`. Activating it and committing
 brings it back as a new session.
 
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- doRemovePeer -->
 
 Pick the right tool:
 
-- "I want the peer to stay in `show bgp peer`, held administratively
+- "I want the peer to stay in `show bgp`, held administratively
   down" -- use `set bgp peer <name> shutdown`.
 - "I want this block of config parked for a week, and the runtime
   should not know about it" -- use `deactivate`.

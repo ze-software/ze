@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -19,9 +18,11 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // errUnknownCommandMarker is the engine's ErrUnknownCommand text ("unknown
@@ -142,6 +143,15 @@ func (rs *routeServer) handleState(event *Event) {
 		if event.UpdateSendDenied {
 			rs.handleUpWithoutReplay(key, event)
 			return
+		}
+		if event.PeerName != "" {
+			rs.mu.Lock()
+			if peer := rs.peers[key]; peer != nil {
+				peer.Name = event.PeerName
+			} else {
+				rs.peers[key] = &PeerState{Address: key.address.String(), Name: event.PeerName}
+			}
+			rs.mu.Unlock()
 		}
 		rs.handleStateUp(key, event.InitialReplay, event.DestinationSession, event.SessionGeneration)
 		return
@@ -809,6 +819,9 @@ func (rs *routeServer) handleUpWithoutReplay(key workerKey, event *Event) {
 		peer = &PeerState{Address: peerAddr}
 		rs.peers[key] = peer
 	}
+	if event.PeerName != "" {
+		peer.Name = event.PeerName
+	}
 	for siblingKey, sibling := range rs.peers {
 		if siblingKey.owner == key.owner && siblingKey != key {
 			sibling.Up = false
@@ -1059,7 +1072,7 @@ func (p replayProgress) coversCut(cut uint64) bool {
 // give-up branch only), so the allocation is not on any hot path.
 func (p replayProgress) ingestedString() string {
 	if p.ingested == nil {
-		return "none"
+		return tokenNone
 	}
 	return textbuf.StringUint(*p.ingested)
 }
@@ -1103,6 +1116,9 @@ func (rs *routeServer) handleOpen(event *Event) {
 		rs.peers[key] = &PeerState{Address: key.address.String()}
 	}
 	peer := rs.peers[key]
+	if event.PeerName != "" {
+		peer.Name = event.PeerName
+	}
 
 	peer.ASN = event.PeerASN
 
@@ -1194,30 +1210,180 @@ func (rs *routeServer) runCapturedRefresh(ctx context.Context, done chan struct{
 	}
 }
 
-// handleCommand processes command requests via SDK execute-command callback.
-// Returns (status, data, error) for the SDK to send back to the engine.
+// handleCommand processes command requests without declared pipe operations.
 func (rs *routeServer) handleCommand(command string) (string, any, error) {
+	return rs.handleCommandWithPipes(command, nil, nil)
+}
+
+// handleCommandWithPipes processes command requests via SDK execute-command callback.
+// Returns (status, data, error) for the SDK to send back to the engine.
+func (rs *routeServer) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
-	case "show bgp rs status":
-		return statusDone, map[string]any{"running": true, "lifecycle": rs.lifecycleStatus()}, nil
+	case cmdShowBGPRS:
+		return rs.showRSCommand(args, pipes)
 	case "show bgp rs peers":
-		return statusDone, rs.peerStatus(), nil
+		return statusError, "", opererr.New(
+			`"show bgp rs peers" is retired`,
+			"route server peer listing moved onto bare show bgp rs",
+			cmdShowBGPRS,
+		)
+	case "show bgp rs status":
+		return statusError, "", opererr.New(
+			`"show bgp rs status" is retired`,
+			"route server status moved onto show bgp rs as the | status pipe view",
+			cmdShowBGPRS+" | status",
+		)
 	default:
-		return statusError, "", fmt.Errorf("unknown command: %s", command)
+		return statusError, "", opererr.New(
+			"unknown command: "+command,
+			"bgp-rs serves show bgp rs",
+			cmdShowBGPRS,
+		)
 	}
+}
+
+func (rs *routeServer) showRSCommand(args []string, pipes []sdk.PipeOperation) (string, any, error) {
+	if len(args) > 0 {
+		switch strings.ToLower(args[0]) {
+		case tokenPeers:
+			return statusError, "", opererr.New(
+				`"show bgp rs peers" is retired`,
+				"route server peer listing moved onto bare show bgp rs",
+				cmdShowBGPRS,
+			)
+		case pipeOpStatus:
+			return statusError, "", opererr.New(
+				`"show bgp rs status" is retired`,
+				"route server status moved onto show bgp rs as the | status pipe view",
+				cmdShowBGPRS+" | status",
+			)
+		default:
+			return statusError, "", opererr.New(
+				"show bgp rs does not accept positional arguments",
+				"narrow route server peers with | limit peer <sel>, or view | status or | summary",
+				cmdShowBGPRS+" | limit peer <peer>",
+			)
+		}
+	}
+
+	selectors, err := parseRSLimitPeers(pipes)
+	if err != nil {
+		return statusError, "", err
+	}
+
+	wantStatus := rsHasPipeOp(pipes, pipeOpStatus)
+	wantSummary := rsHasPipeOp(pipes, pipeOpSummary)
+	if wantStatus && wantSummary {
+		return statusError, "", opererr.New(
+			"cannot combine | status and | summary on show bgp rs",
+			"status and summary are mutually exclusive views",
+			cmdShowBGPRS+" | status",
+		)
+	}
+
+	rows, peersUp := rs.peerRows(selectors)
+	peersTotal := len(rows)
+	peersDown := peersTotal - peersUp
+
+	if wantStatus {
+		return statusDone, map[string]any{
+			tokenRunning:  true,
+			"lifecycle":   rs.lifecycleStatus(),
+			"peers-total": peersTotal,
+			"peers-up":    peersUp,
+			"peers-down":  peersDown,
+		}, nil
+	}
+	if wantSummary {
+		return statusDone, map[string]any{
+			tokenRunning:  true,
+			"peers-total": peersTotal,
+			"peers-up":    peersUp,
+			"peers-down":  peersDown,
+		}, nil
+	}
+
+	return statusDone, map[string]any{
+		tokenRunning: true,
+		"lifecycle":  rs.lifecycleStatus(),
+		tokenPeers:   rows,
+	}, nil
+}
+
+func rsHasPipeOp(pipes []sdk.PipeOperation, name string) bool {
+	for _, op := range pipes {
+		if strings.EqualFold(op.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseRSLimitPeers(pipes []sdk.PipeOperation) ([]string, error) {
+	var selectors []string
+	for _, op := range pipes {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		if len(op.Args) != 2 {
+			return nil, opererr.New(
+				"show bgp rs | limit requires <key> <value>",
+				"valid limit key for show bgp rs is peer",
+				cmdShowBGPRS+" | limit peer <peer>",
+			)
+		}
+		if !strings.EqualFold(op.Args[0], tokenPeer) {
+			return nil, opererr.New(
+				"unknown | limit key for show bgp rs: "+op.Args[0],
+				"valid limit key for show bgp rs is peer",
+				cmdShowBGPRS+" | limit peer <peer>",
+			)
+		}
+		if strings.TrimSpace(op.Args[1]) == "" {
+			return nil, opererr.New(
+				"show bgp rs | limit peer requires a non-empty peer selector",
+				"provide a configured peer name or peer IP address",
+				cmdShowBGPRS+" | limit peer <peer>",
+			)
+		}
+		selectors = append(selectors, op.Args[1])
+	}
+	return selectors, nil
+}
+
+func matchesRSPeerSelector(p *PeerState, selectors []string) bool {
+	if len(selectors) == 0 {
+		return true
+	}
+	peerIP, peerIPErr := netip.ParseAddr(p.Address)
+	for _, sel := range selectors {
+		if p.Name != "" && strings.EqualFold(p.Name, sel) {
+			return true
+		}
+		if p.Address == sel {
+			return true
+		}
+		if peerIPErr == nil {
+			if selIP, err := netip.ParseAddr(sel); err == nil && selIP == peerIP {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // peerStatus returns peer state, one row for each peer, in ascending peer
 // address order.
 //
 // The order is sorted rather than the Go map iteration order so that the row
-// operators of a shaped answer -- "first", "last", "display" -- select the same
+// operators of a shaped answer -- "first", "last", "select" -- select the same
 // peer on every call (internal/component/command/answer_shape.go, rowSet).
-// handleState keys rs.peers by the peer address and writes that same string into
-// PeerState.Address, so the key and the row's own "address" field carry one
-// value and one sort key answers for both. This snapshot runs on the command
-// goroutine, never on a forward path.
 func (rs *routeServer) peerStatus() any {
+	rows, _ := rs.peerRows(nil)
+	return map[string]any{tokenPeers: rows}
+}
+
+func (rs *routeServer) peerRows(selectors []string) (rows []map[string]any, peersUp int) {
 	rs.mu.RLock()
 	defer rs.mu.RUnlock()
 	keys := make([]workerKey, 0, len(rs.peers))
@@ -1242,10 +1408,23 @@ func (rs *routeServer) peerStatus() any {
 		}
 		return 0
 	})
-	rows := make([]map[string]any, 0, len(keys))
+	rows = make([]map[string]any, 0, len(keys))
 	for _, key := range keys {
 		p := rs.peers[key]
-		row := map[string]any{tokenAddress: p.Address, "remote": map[string]any{"as": p.ASN}, "up": p.Up, "peer-owner": textbuf.StringUint(key.owner), tokenConnectionID: textbuf.StringUint(key.connectionID)}
+		if !matchesRSPeerSelector(p, selectors) {
+			continue
+		}
+		if p.Up {
+			peersUp++
+		}
+		row := map[string]any{
+			tokenPeer:         p.Name,
+			tokenAddress:      p.Address,
+			tokenRemote:       map[string]any{"as": p.ASN},
+			"up":              p.Up,
+			tokenPeerOwner:    textbuf.StringUint(key.owner),
+			tokenConnectionID: textbuf.StringUint(key.connectionID),
+		}
 		if p.Up {
 			if p.Families != nil {
 				row["families"] = recordedFamilyNames(p.Families)
@@ -1253,7 +1432,7 @@ func (rs *routeServer) peerStatus() any {
 		}
 		rows = append(rows, row)
 	}
-	return map[string]any{"peers": rows}
+	return rows, peersUp
 }
 
 // recordedFamilyNames is the recorded family set as sorted family names.

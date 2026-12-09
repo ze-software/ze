@@ -111,7 +111,7 @@ func bootZEStrippedConfig(ctx context.Context, path string) (strippedOptionalPro
 
 // strippedDaemonRunning is the line a YANG-config daemon prints once it runs
 // (cmd/ze/hub/main.go, runYANGConfig).
-const strippedDaemonRunning = "Ze running"
+const strippedDaemonRunning = logZeRunning
 
 // strippedReloadComplete is the line a finished SIGHUP reload prints
 // (cmd/ze/hub/main_reload.go, reloadCompleteLine).

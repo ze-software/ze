@@ -28,16 +28,8 @@ type wantShape struct {
 // that PRODUCES its answer. The producer is named on every row, because that
 // function is the only thing that can settle whether a column name exists.
 var wantShapes = map[string]wantShape{
-	// overviewCommand, through appendCacheServers.
+	// overviewCommand, through appendFullCacheServers.
 	"show bgp rpki": {
-		shape:         "tab",
-		columns:       []string{"address", "port", "state", "synced", "version"},
-		addressFields: []string{"address"},
-	},
-	// statusCommand: two candidate row sets, so no single one.
-	"show bgp rpki status": {shape: "doc"},
-	// cacheCommand.
-	"show bgp rpki cache": {
 		shape: "tab",
 		columns: []string{
 			"address", "port", "preference", "state", "synced", "version",
@@ -45,19 +37,6 @@ var wantShapes = map[string]wantShape{
 			"expire-interval",
 		},
 		addressFields: []string{"address"},
-	},
-	// roaCommand and roaLookupCommand.
-	"show bgp rpki roa": {
-		shape:         "tab",
-		columns:       []string{"prefix", "max-length", "asn"},
-		addressFields: []string{"prefix"},
-	},
-	// summaryCommand: the aggregate keys alone.
-	"show bgp rpki summary": {shape: "doc"},
-	// aspaCommand, both branches.
-	"show bgp rpki aspa": {
-		shape:   "tab",
-		columns: []string{"customer-asn", "providers"},
 	},
 	// A verdict for one prefix, outside the population this spec measured.
 	"request bgp rpki validate": {},
@@ -89,7 +68,7 @@ func declByName(t *testing.T, decls []sdk.CommandDecl, want map[string]wantShape
 // TestCommandDeclsDeclareTheAnswerShape holds every rpki command to declaring
 // what its answer holds.
 //
-// VALIDATES: AC-17 for the six `show bgp rpki` paths.
+// VALIDATES: AC-17 for the unified `show bgp rpki` path.
 // PREVENTS: a command reaching no pre-dispatch check. validateDeclaredShape
 // (internal/component/command/pipe.go) returns at `if !declared`, so an
 // undeclared command accepts every operator until its answer is in hand, and
@@ -201,34 +180,14 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 		rows    func(*testing.T, *rPKIPlugin) []map[string]any
 	}{
 		{"show bgp rpki", "show bgp rpki", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
-			_, data, err := rp.overviewCommand()
+			_, data, err := rp.overviewCommand(false, rpkiLimitFilter{})
 			require.NoError(t, err)
 			return rowsUnder(t, data, "cache-servers")
 		}},
-		{"show bgp rpki cache", "show bgp rpki cache", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
+		{"show bgp rpki | cache", "show bgp rpki", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
 			_, data, err := rp.cacheCommand()
 			require.NoError(t, err)
 			return rowsUnder(t, data, "cache-servers")
-		}},
-		{"show bgp rpki roa", "show bgp rpki roa", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
-			_, data, err := rp.roaCommand(nil)
-			require.NoError(t, err)
-			return rowsUnder(t, data, "entries")
-		}},
-		{"show bgp rpki roa <prefix>", "show bgp rpki roa", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
-			_, data, err := rp.roaCommand([]string{"10.0.0.0/8"})
-			require.NoError(t, err)
-			return rowsUnder(t, data, "entries")
-		}},
-		{"show bgp rpki aspa", "show bgp rpki aspa", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
-			_, data, err := rp.aspaCommand(nil)
-			require.NoError(t, err)
-			return rowsUnder(t, data, "entries")
-		}},
-		{"show bgp rpki aspa <customer-asn>", "show bgp rpki aspa", func(t *testing.T, rp *rPKIPlugin) []map[string]any {
-			_, data, err := rp.aspaCommand([]string{"65001"})
-			require.NoError(t, err)
-			return rowsUnder(t, data, "entries")
 		}},
 	}
 
@@ -291,30 +250,23 @@ func sortedRowKeys(row map[string]any) string {
 	return strings.Join(keys, " ")
 }
 
-// TestDocCommandsHoldNoSingleRowSet proves the two `doc` declarations describe
-// the answers rather than hiding rows from an operator.
+// TestDocCommandsHoldNoSingleRowSet proves the `| status` and `| summary`
+// views hold no single row set.
 //
-// VALIDATES: A-4 for `show bgp rpki status`.
-// PREVENTS: declaring doc over an answer that does hold one row set, which
-// would refuse `| count` and `| first` on a command that can serve them.
-//
-// candidateRowSets mirrors the test rowsInKeyed
-// (internal/component/command/answer_shape.go) applies: an envelope key whose
-// value is an array, or a map whose every value is an object, is a candidate
-// row set. Exactly one candidate is what makes an answer rows; two candidates
-// and zero candidates are both one document, for opposite reasons.
+// VALIDATES: A-4 for `show bgp rpki | status` and `show bgp rpki | summary`.
+// PREVENTS: status or summary views shifting to a single-row-set shape.
 func TestDocCommandsHoldNoSingleRowSet(t *testing.T) {
 	rp := populatedPlugin()
 
 	_, status, err := rp.statusCommand()
 	require.NoError(t, err)
 	assert.Greater(t, len(candidateRowSets(parseJSON(t, status))), 1,
-		"`show bgp rpki status` declares doc because it holds more than one candidate row set")
+		"`show bgp rpki | status` holds more than one candidate row set")
 
 	_, summary, err := rp.summaryCommand()
 	require.NoError(t, err)
 	assert.Empty(t, candidateRowSets(parseJSON(t, summary)),
-		"`show bgp rpki summary` declares doc because it holds no row set")
+		"`show bgp rpki | summary` holds no row set")
 }
 
 // candidateRowSets answers the envelope keys holding something rowsInKeyed

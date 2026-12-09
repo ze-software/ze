@@ -28,17 +28,27 @@ func TestRIBStatusCountsDestinationsPerOwner(t *testing.T) {
 	r.ribOut.Set(1, fam, ribOutKey{Prefix: prefix, PathID: 1}, ribOutEntry{})
 	r.ribOut.Set(1, fam, ribOutKey{Prefix: prefix, PathID: 2}, ribOutEntry{})
 
-	plain := r.status(fam.String()).(map[string]any)
-	plainOwners := plain["route-counts-by-owner"].(map[string]any)
-	require.Equal(t, map[string]any{"in": 2, "out": 2}, plainOwners["1"])
+	ownerRow := func(rows []map[string]any, owner string) map[string]any {
+		for _, row := range rows {
+			if row["owner"] == owner {
+				return row
+			}
+		}
+		require.Fail(t, "owner missing from route-counts-by-owner", "owner %q not in %v", owner, rows)
+		return nil
+	}
 
-	resultCode, status, err := r.handleCommand("show bgp rib status", "", []string{fam.String(), "prefix-counts"})
+	plain := r.statusWithPrefixCounts(fam.String(), false)
+	plainOwners := plain["route-counts-by-owner"].([]map[string]any)
+	require.Equal(t, map[string]any{"owner": "1", rowKeyAddress: addr.String(), "in": 2, "out": 2}, ownerRow(plainOwners, "1"))
+
+	resultCode, status, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(filterLimit, rowKeyFamily, fam.String(), pipeOpStatus)...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, resultCode)
 	data := status.(map[string]any)
-	owners := data["route-counts-by-owner"].(map[string]any)
-	require.Equal(t, map[string]any{"in": 2, "out": 2, "accepted-prefixes": 1, "sent-prefixes": 1}, owners["1"])
-	require.Equal(t, map[string]any{"in": 0, "out": 0, "accepted-prefixes": 0, "sent-prefixes": 0}, owners["2"])
+	owners := data["route-counts-by-owner"].([]map[string]any)
+	require.Equal(t, map[string]any{"owner": "1", rowKeyAddress: addr.String(), "in": 2, "out": 2, "accepted-prefixes": 1, "sent-prefixes": 1}, ownerRow(owners, "1"))
+	require.Equal(t, map[string]any{"owner": "2", rowKeyAddress: addr.String(), "in": 0, "out": 0, "accepted-prefixes": 0, "sent-prefixes": 0}, ownerRow(owners, "2"))
 }
 
 func TestRIBStatusSelectedTableRevisionIsFamilyScoped(t *testing.T) {

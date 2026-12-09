@@ -201,7 +201,7 @@ cmd=foreground:seq=23:exec=le test fixture plugin/bus-assert-implied poll-file-c
 
 cmd=foreground:seq=24:exec=le test fixture plugin/bus-touch-file send-ctl.go:exit=0
 cmd=foreground:seq=25:exec=le test fixture plugin/bus-wait-file send-ctl.done:exit=0
-cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | extensive | json" '"updates-sent": 2':exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show bgp | limit peer edge1 | extensive | json" '"updates-sent": 2':exit=0
 cmd=foreground:seq=27:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/acme 0:exit=0
 
 cmd=stop:seq=28:name=daemon2:signal=term

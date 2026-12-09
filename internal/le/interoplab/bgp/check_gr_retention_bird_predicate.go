@@ -32,10 +32,11 @@ var (
 	grRetentionAfterPrefixes   = []string{grRetentionPrefix1, grRetentionPrefix2}
 )
 
-// zeGRRetentionPeerDetail is the subset of Ze's `show bgp peer | limit peer <address> | extensive`
-// JSON answer produced by handleBgpPeerDetail (cmd/peer/peer.go). Pointer fields
+// zeGRRetentionPeerDetail is the subset of Ze's `show bgp | limit peer <address> | extensive`
+// JSON answer produced by handleBgpOverview (cmd/peer/summary.go). Pointer fields
 // ensure missing counters fail closed instead of defaulting to zero.
 type zeGRRetentionPeerDetail struct {
+	Address     string  `json:"address"`
 	State       *string `json:"state"`
 	PeerState   *string `json:"peer-state"`
 	Established *uint64 `json:"connections-established"`
@@ -77,19 +78,28 @@ type grRetentionPeerDetail struct {
 	grRestartTime         uint16
 }
 
-// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit peer <address> | extensive`
+// decodeGRRetentionPeerDetail decodes Ze's `show bgp | limit peer <address> | extensive`
 // JSON answer and refuses any missing peer entry or omitted counter.
 func decodeGRRetentionPeerDetail(output, address string) (grRetentionPeerDetail, error) {
 	var document struct {
-		Peers map[string]zeGRRetentionPeerDetail `json:"peers"`
+		Peers []zeGRRetentionPeerDetail `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
 		return grRetentionPeerDetail{}, fmt.Errorf("decode ze peer detail JSON: %w", err)
 	}
 	if document.Peers == nil {
-		return grRetentionPeerDetail{}, errors.New("ze peer detail JSON omits peers map")
+		return grRetentionPeerDetail{}, errors.New("ze peer detail JSON omits peers list")
 	}
-	row, found := document.Peers[address]
+	var (
+		row   zeGRRetentionPeerDetail
+		found bool
+	)
+	for _, entry := range document.Peers {
+		if entry.Address == address {
+			row, found = entry, true
+			break
+		}
+	}
 	if !found {
 		return grRetentionPeerDetail{}, fmt.Errorf("ze peer detail JSON omits peer %s", address)
 	}
@@ -214,22 +224,23 @@ func requireGRRetentionCleanTCPDropLogs(logs, birdAddress string) error {
 	return nil
 }
 
-// zeGRRetentionRIBStatus is the subset of Ze's `show bgp rib status` JSON
+// zeGRRetentionRIBStatus is the subset of Ze's `show bgp rib | status` JSON
 // answer produced by statusWithPrefixCounts (plugins/rib/rib_commands.go).
 type zeGRRetentionRIBStatus struct {
 	Running     *bool `json:"running"`
 	RoutesIn    *int  `json:"routes-in"`
 	StaleRoutes *int  `json:"stale-routes"`
-	RouteCounts map[string]struct {
-		In *int `json:"in"`
+	RouteCounts []struct {
+		Address string `json:"address"`
+		In      *int   `json:"in"`
 	} `json:"route-counts"`
-	GRState map[string]struct {
-		PeerAddress *string `json:"peer-address"`
+	GRState []struct {
+		Address     *string `json:"address"`
 		RestartTime *uint16 `json:"restart-time"`
 	} `json:"gr-state"`
 }
 
-// grRetentionRIBStatus is Ze's decoded `show bgp rib status` snapshot for the
+// grRetentionRIBStatus is Ze's decoded `show bgp rib | status` snapshot for the
 // BIRD peer. Pointer fields keep absent entries distinct from zero values.
 type grRetentionRIBStatus struct {
 	routesIn      int
@@ -238,7 +249,7 @@ type grRetentionRIBStatus struct {
 	grRestartTime *uint16
 }
 
-// decodeGRRetentionRIBStatus decodes `show bgp rib status` and refuses any
+// decodeGRRetentionRIBStatus decodes `show bgp rib | status` and refuses any
 // missing required counter or non-running RIB answer.
 func decodeGRRetentionRIBStatus(output, birdAddress string) (grRetentionRIBStatus, error) {
 	var raw zeGRRetentionRIBStatus
@@ -264,15 +275,18 @@ func decodeGRRetentionRIBStatus(output, birdAddress string) (grRetentionRIBStatu
 		routesIn:    *raw.RoutesIn,
 		staleRoutes: *raw.StaleRoutes,
 	}
-	if count, ok := raw.RouteCounts[birdAddress]; ok && count.In != nil {
-		in := *count.In
-		status.peerRoutesIn = &in
+	for _, count := range raw.RouteCounts {
+		if count.Address == birdAddress && count.In != nil {
+			in := *count.In
+			status.peerRoutesIn = &in
+			break
+		}
 	}
 	for _, entry := range raw.GRState {
-		if entry.PeerAddress == nil {
+		if entry.Address == nil {
 			continue
 		}
-		if *entry.PeerAddress != birdAddress {
+		if *entry.Address != birdAddress {
 			continue
 		}
 		if entry.RestartTime == nil {

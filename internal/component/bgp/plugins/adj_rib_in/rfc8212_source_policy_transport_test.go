@@ -78,17 +78,26 @@ func adjTransportReplayed(t *testing.T, ctx context.Context, engine *pluginengin
 	return counts
 }
 
-// adjTransportHeld is the route count the plugin's status command reports
-// for the source, which counts stored routes whatever their eligibility.
+// adjTransportHeld is the route count the plugin's query-status plumbing
+// command reports for the source in its `peers[]` row array, which counts
+// stored routes whatever their eligibility.
 func adjTransportHeld(t *testing.T, ctx context.Context, engine *pluginengine.Engine) int {
 	t.Helper()
-	document, err := engine.Execute(ctx, "show bgp adj-rib-in status", nil)
+	document, err := engine.Execute(ctx, cmdAdjRIBInQueryStatus, nil)
 	require.NoError(t, err)
 	var status struct {
-		Peers map[string]int `json:"peers"`
+		Peers []struct {
+			Address string `json:"address"`
+			Routes  int    `json:"routes"`
+		} `json:"peers"`
 	}
 	require.NoError(t, json.Unmarshal(document, &status), string(document))
-	return status.Peers[adjTransportSource]
+	for _, peer := range status.Peers {
+		if peer.Address == adjTransportSource {
+			return peer.Routes
+		}
+	}
+	return 0
 }
 
 // adjTransportPhase sends one lifecycle request of transaction tx1 for the

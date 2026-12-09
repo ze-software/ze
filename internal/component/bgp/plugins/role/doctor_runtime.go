@@ -25,7 +25,7 @@ const (
 	fixShowDoctor              = "ze show doctor"
 	fixShowErrors              = "ze show errors"
 	fixConfigValidate          = "ze config validate"
-	fixShowBGPPeerPrefix       = "ze show bgp peer | limit peer "
+	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
 	fixShowBGPPeerDetailSuffix = " | extensive"
 )
 

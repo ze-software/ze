@@ -55,7 +55,7 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 				t.Run(surface.name, func(t *testing.T) {
 					var handler pluginserver.Handler
 					for _, reg := range pluginserver.AllBuiltinRPCs() {
-						if reg.WireMethod == "ze-bgp:peer-list" {
+						if reg.WireMethod == "ze-bgp:overview" {
 							handler = reg.Handler
 							break
 						}
@@ -73,7 +73,7 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 
 					for _, format := range []string{"json", "text"} {
 						_, render, refusal := command.ProcessPipesDefaultFormatChecked(
-							"show bgp peer | limit peer "+p.Settings().Address.String()+" | "+surface.pipe+" | "+format,
+							"show bgp | limit peer "+p.Settings().Address.String()+" | "+surface.pipe+" | "+format,
 							"",
 						)
 						require.Empty(t, refusal)
@@ -90,14 +90,15 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 								row = decoded.Peers[0]
 							} else {
 								var decoded struct {
-									Peers json.RawMessage `json:"peers"`
+									Peers []struct {
+										Address      string         `json:"address"`
+										Capabilities map[string]any `json:"capabilities"`
+									} `json:"peers"`
 								}
 								require.NoError(t, json.Unmarshal([]byte(answer), &decoded))
-								var peers map[string]struct {
-									Capabilities map[string]any `json:"capabilities"`
-								}
-								require.NoError(t, json.Unmarshal(decoded.Peers, &peers))
-								row = peers[p.Settings().Address.String()].Capabilities
+								require.Len(t, decoded.Peers, 1)
+								assert.Equal(t, p.Settings().Address.String(), decoded.Peers[0].Address)
+								row = decoded.Peers[0].Capabilities
 							}
 							assert.Equal(t, state != "disconnected", row["negotiation-complete"])
 						}

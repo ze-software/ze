@@ -14,7 +14,7 @@
     "rid": "RFC8212-3-1",
     "polarity": "negative",
     "unit": "internal/le/interoplab/bgp/check_rfc8212_default_reject.go::checkRFC8212DefaultRejectFRR",
-    "unit-sha": "df70b215ed7d3997",
+    "unit-sha": "390b3d5166477280",
     "claim-sha": "0d1f93a73474014c",
     "route": "mutant",
     "producer": "internal/component/bgp/filterapi/policy.go::UnconfiguredAccepts",

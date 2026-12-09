@@ -109,9 +109,9 @@ func plugin01AnswerUnconditionalFirst(ctx context.Context, _ []string) error {
 		version, scenarioErr := plugin01ReadOneDocument(ctx, plugin, "system version api")
 		if scenarioErr == nil {
 			var peers []byte
-			peers, scenarioErr = plugin01ReadOneDocument(ctx, plugin, "show bgp peer")
+			peers, scenarioErr = plugin01ReadOneDocument(ctx, plugin, "show bgp")
 			if scenarioErr == nil && !bytes.Contains(peers, []byte(`"peers"`)) {
-				scenarioErr = fmt.Errorf("show bgp peer lost its envelope: %.120s", peers)
+				scenarioErr = fmt.Errorf("show bgp lost its envelope: %.120s", peers)
 			}
 		}
 		if scenarioErr == nil {

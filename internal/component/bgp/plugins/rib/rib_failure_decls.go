@@ -12,7 +12,7 @@ import (
 
 const (
 	fixRestartConfiguredPlugin = "ze request plugin restart <configured-name>"
-	fixShowPeerDetail          = "ze show bgp peer | limit peer <peer> | extensive"
+	fixShowPeerDetail          = "ze show bgp | limit peer <peer> | extensive"
 	fixClearRIBOutFamily       = "ze clear bgp rib out <peer> <afi/safi>"
 	fixOwnerExcludedScope      = "ze clear bgp rib out-excluding-owner owner <nonzero-owner> [family <afi/safi>]"
 	fixOwnerExcludedRepeat     = "ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]"

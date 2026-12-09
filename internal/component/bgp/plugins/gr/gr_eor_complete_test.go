@@ -18,10 +18,11 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// realRIBStatus queries the real RIB engine's status command and decodes the JSON map.
+// realRIBStatus queries the real RIB engine's status view and decodes the JSON map.
 func realRIBStatus(t *testing.T, rib *realGRRIB) map[string]any {
 	t.Helper()
-	raw := rib.command("show bgp rib status")
+	raw, err := rib.engine.ExecutePeerPipe(rib.ctx, "show bgp rib", nil, "*", []rpc.PipeOperation{{Name: "status"}})
+	require.NoError(t, err)
 	var status map[string]any
 	require.NoError(t, json.Unmarshal(raw, &status))
 	return status

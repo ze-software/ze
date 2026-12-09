@@ -1,13 +1,16 @@
-// VALIDATES: `show bgp rib protocol` and `request bgp rib fastpath` declare
-// their arguments in the model, so the generated usage line states them and
-// the dispatcher refuses a value the model does not admit.
-// PREVENTS: a grammar spelled in the summary sentence, where `<protocol>` is
+// VALIDATES: `show bgp rib rpf` and `request bgp rib fastpath` declare their
+// arguments in the model, so the generated usage line states them and the
+// dispatcher refuses a value the model does not admit, while retired
+// `show bgp rib protocol` is removed from the model and refused with a Stage 3
+// replacement hint.
+// PREVENTS: a grammar spelled in the summary sentence, where `<address>` is
 // inline HTML under CommonMark and vanishes from the published reference
 // (plan/journal/command-takes-an-untyped-positional-value.md, 2026-09-15).
 
 package rib
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ribLoader loads the embedded modules and the rib command module, so the
@@ -36,24 +40,30 @@ func ribLoader(t *testing.T) *configyang.Resolved {
 	return schema
 }
 
-// TestProtocolAndFastpathStateTheirArguments pins the two generated usage
-// lines and proves each wire method reaches a registered handler.
+// TestProtocolAndFastpathStateTheirArguments pins the generated usage lines
+// for `show bgp rib rpf` (`ze-bgp:rib-rpf`) and `request bgp rib fastpath`
+// (`ze-bgp:rib-fastpath`), proves each wire method reaches a registered
+// handler, and confirms retired `ze-bgp:rib-protocol` is absent.
 func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 	registered := map[string]bool{}
 	for _, reg := range pluginserver.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
-	for _, method := range []string{"ze-bgp:rib-protocol", "ze-bgp:rib-fastpath"} {
+	for _, method := range []string{"ze-bgp:rib-rpf", "ze-bgp:rib-fastpath"} {
 		assert.True(t, registered[method], "%s is not registered, so a command the model declares reaches no handler", method)
 	}
+	assert.False(t, registered["ze-bgp:rib-protocol"], "retired ze-bgp:rib-protocol must not remain registered")
 
 	root := configyang.BuildCommandTree(ribLoader(t))
+	assert.Nil(t, command.FindNode(root, []string{"show", "bgp", "rib", "protocol"}),
+		"retired show bgp rib protocol must not remain in ze-rib-cmd.yang")
+
 	cases := []struct {
 		path string
 		want string
 	}{
-		{"show bgp rib protocol", "show bgp rib protocol <protocol>"},
-		{"request bgp rib fastpath", "request bgp rib fastpath <enable|disable|status>"},
+		{cmdRibRPF, "show bgp rib rpf family <family> address <address>"},
+		{cmdRibFastpath, "request bgp rib fastpath <enable|disable|status>"},
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {
@@ -64,51 +74,58 @@ func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 	}
 }
 
-// TestProtocolAndFastpathDispatchTheDeclaredValues dispatches each command
-// with a value the model admits and one it does not, through the argument
-// definitions the model produces.
+// TestProtocolAndFastpathDispatchTheDeclaredValues dispatches `show bgp rib
+// rpf` and `request bgp rib fastpath` with values the model admits and values
+// it does not, through the argument definitions the model produces.
 //
-// The protocol value is bound to the leaf that repeats the keyword it follows,
-// so the handler receives it as a selector. The reader's own words are pipe
-// operations, which reach the handler in the declared list and leave no
-// argument (TestProtocolRibHandsItsOperationsToTheHandler pins the list); typed
-// as arguments they are refused before any handler runs (AC-8). The fastpath
-// action is a closed set, so a word outside it is refused by name before any
-// handler runs.
+// `show bgp rib rpf` declares mandatory keyword-only `family` and `address`
+// leaves (AC-8), so positional arguments, undeclared `source`, and missing
+// leaves are refused before any handler runs. The fastpath action is a closed
+// set, so a word outside it is refused by name before any handler runs.
 func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 	argDefs := configyang.PathToArgDefs(ribLoader(t))
 
 	cases := []struct {
-		path      string
-		input     string
-		args      []string
-		selectors map[string]string
-		wantErr   string
+		path       string
+		input      string
+		args       []string
+		wantValues map[string]string
+		wantErr    string
 	}{
 		{
-			path:      "show bgp rib protocol",
-			input:     "show bgp rib protocol bmp | limit peer 192.0.2.1",
-			args:      []string{},
-			selectors: map[string]string{"protocol": "bmp"},
+			path:       cmdRibRPF,
+			input:      cmdRibRPF + " family ipv4/unicast address 192.0.2.1",
+			args:       []string{rpfFamilyLeaf, "ipv4/unicast", rpfAddressLeaf, "192.0.2.1"},
+			wantValues: map[string]string{rpfFamilyLeaf: "ipv4/unicast", rpfAddressLeaf: "192.0.2.1"},
 		},
 		{
-			path:    "show bgp rib protocol",
-			input:   "show bgp rib protocol bmp limit peer 192.0.2.1 count",
-			wantErr: "limit is a pipe operation of show bgp rib protocol, not an argument",
+			path:    cmdRibRPF,
+			input:   cmdRibRPF + " family ipv4/unicast",
+			wantErr: "required argument missing: address",
 		},
 		{
-			path:    "show bgp rib protocol",
-			input:   "show bgp rib protocol",
-			wantErr: "required argument missing: protocol",
+			path:    cmdRibRPF,
+			input:   cmdRibRPF,
+			wantErr: "required argument missing: family",
 		},
 		{
-			path:  "request bgp rib fastpath",
-			input: "request bgp rib fastpath enable",
+			path:    cmdRibRPF,
+			input:   cmdRibRPF + " ipv4/unicast 192.0.2.1",
+			wantErr: "ipv4/unicast",
+		},
+		{
+			path:    cmdRibRPF,
+			input:   cmdRibRPF + " family ipv4/unicast source 192.0.2.1",
+			wantErr: "source",
+		},
+		{
+			path:  cmdRibFastpath,
+			input: cmdRibFastpath + " enable",
 			args:  []string{"enable"},
 		},
 		{
-			path:    "request bgp rib fastpath",
-			input:   "request bgp rib fastpath on",
+			path:    cmdRibFastpath,
+			input:   cmdRibFastpath + " on",
 			wantErr: `"on"`,
 		},
 	}
@@ -119,13 +136,12 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 			require.NotEmpty(t, defs, "the model declares no argument for %q", c.path)
 
 			var gotArgs []string
-			var gotSelectors map[string]string
+			var gotValidated command.ValidatedArgs
 			called := false
-			handler := func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-				args := validated.Tokens()
+			handler := func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				called = true
-				gotArgs = args
-				gotSelectors = ctx.Selectors
+				gotArgs = validated.Tokens()
+				gotValidated = validated
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
@@ -138,26 +154,47 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 			if c.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), c.wantErr)
-				if c.input == "show bgp rib protocol" {
-					assert.Contains(t, err.Error(), "This command needs protocol: The name of a registered protocol.")
-					assert.Contains(t, err.Error(), "\nfix: show bgp rib protocol protocol <")
-				}
 				assert.False(t, called, "the handler ran on a value the model refuses")
 				return
 			}
 			require.NoError(t, err)
 			require.NotNil(t, resp)
-			assert.Equal(t, "done", resp.Status)
+			assert.Equal(t, plugin.StatusDone, resp.Status)
 			assert.Equal(t, c.args, gotArgs)
-			assert.Equal(t, c.selectors, gotSelectors)
+			for key, wantVal := range c.wantValues {
+				gotVal, ok := gotValidated.Value(key)
+				require.True(t, ok, "expected bound leaf %q", key)
+				assert.Equal(t, wantVal, gotVal)
+			}
 		})
 	}
 }
 
-// TestProtocolForwarderCarriesTheBoundValue proves the value the dispatcher
-// lifted out of the tail is put back in front of it, which is where the
-// bgp-rib plugin's handler reads the protocol.
+// TestProtocolForwarderCarriesTheBoundValue proves that retired
+// `show bgp rib protocol` tokens passed to `forwardRibRoutes` return an
+// actionable Stage 3 opererr naming `show bgp rib | limit protocol <proto>`,
+// and `forwardRibRPF` requires its bound `family` and `address` leaves.
 func TestProtocolForwarderCarriesTheBoundValue(t *testing.T) {
-	ctx := &pluginserver.CommandContext{Selectors: map[string]string{protocolLeaf: "bmp"}}
-	assert.Equal(t, []string{"bmp", "peer", "192.0.2.1"}, protocolArgs(ctx, []string{"peer", "192.0.2.1"}))
+	cases := []struct {
+		name    string
+		tokens  []string
+		wantFix string
+	}{
+		{"named_protocol", []string{"protocol", "bmp"}, "show bgp rib | limit protocol bmp"},
+		{"bare_protocol", []string{"protocol"}, "show bgp rib | limit protocol <proto>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			validated, err := command.ValidateArgs(tc.tokens, nil, nil)
+			require.NoError(t, err)
+			resp, fwdErr := forwardRibRoutes(&pluginserver.CommandContext{}, validated)
+			require.Error(t, fwdErr)
+			require.NotNil(t, resp)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.ErrorIs(t, fwdErr, pluginserver.ErrUnknownCommand)
+			var oe *opererr.Error
+			require.True(t, errors.As(fwdErr, &oe), "retired protocol refusal must be an opererr")
+			assert.Contains(t, oe.Fix(), tc.wantFix)
+		})
+	}
 }

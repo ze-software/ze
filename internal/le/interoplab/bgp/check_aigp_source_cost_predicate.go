@@ -125,19 +125,30 @@ type aigpSourceFence struct {
 }
 
 func readAIGPSourceFence(output, address string) (aigpSourceFence, error) {
+	type peerRow struct {
+		Address     string  `json:"address"`
+		PeerState   string  `json:"peer-state"`
+		Updates     *uint64 `json:"updates-received"`
+		EOR         *uint64 `json:"eor-received"`
+		Established *uint64 `json:"connections-established"`
+		Dropped     *uint64 `json:"connections-dropped"`
+	}
 	var detail struct {
-		Peers map[string]struct {
-			PeerState   string  `json:"peer-state"`
-			Updates     *uint64 `json:"updates-received"`
-			EOR         *uint64 `json:"eor-received"`
-			Established *uint64 `json:"connections-established"`
-			Dropped     *uint64 `json:"connections-dropped"`
-		} `json:"peers"`
+		Peers []peerRow `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(output), &detail); err != nil {
 		return aigpSourceFence{}, err
 	}
-	peer, ok := detail.Peers[address]
+	var (
+		peer peerRow
+		ok   bool
+	)
+	for _, entry := range detail.Peers {
+		if entry.Address == address {
+			peer, ok = entry, true
+			break
+		}
+	}
 	if !ok {
 		return aigpSourceFence{}, errors.New("source peer detail is absent")
 	}

@@ -22,7 +22,7 @@ const (
 )
 
 // busSendUndeclaredProbeDriver implements S20 (bus-send-undeclared-refused.ci).
-// It declares ONLY cli:show bgp peer, then dispatches show bgp peer
+// It declares ONLY cli:show bgp, then dispatches show bgp
 // (must succeed), clear bgp rib in * (must be refused as undeclared),
 // route-install (must be refused as undeclared), and emit-event of bgp:state
 // (must be refused as undeclared). It writes doneMarker once all four checks
@@ -38,12 +38,12 @@ func busSendUndeclaredProbeDriver(ctx context.Context, args []string) error {
 	}
 
 	reg := &sdk.Registration{
-		Sends: []sdk.MessageSendDecl{{Message: busMsgShowBGPPeer}},
+		Sends: []sdk.MessageSendDecl{{Message: busMsgShowBGP}},
 	}
 	return busRunPlugin(ctx, busSendUndeclaredPlugin, reg, nil, func(ctx context.Context, p *sdk.Plugin) error {
 		epPath := busEndpointPath(busCurrentEndpointName(busSendUndeclaredPlugin))
 
-		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGPPeerList); err != nil {
+		if err := busExpectCLISucceeds(ctx, p, busCmdShowBGP); err != nil {
 			return err
 		}
 		if err := busExpectCLIUndeclared(ctx, p, busCmdClearBGPRibIn, epPath); err != nil {
@@ -71,7 +71,7 @@ func busSendUndeclaredProbeDriver(ctx context.Context, args []string) error {
 		if err := busWriteAtomicFile(doneMarker, "ok\n"); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(os.Stderr, "OK: show bgp peer succeeded and 3 undeclared sends were refused")
+		_, err = fmt.Fprintln(os.Stderr, "OK: show bgp succeeded and 3 undeclared sends were refused")
 		return err
 	})
 }

@@ -83,7 +83,7 @@ func pluginShellExtra4InitCLI(ctx context.Context, port, username, password stri
 }
 
 // pluginShellExtra4Probe is the command every CLI probe in these fixtures runs.
-const pluginShellExtra4Probe = "show bgp peer"
+const pluginShellExtra4Probe = "show bgp"
 
 func pluginShellExtra4CLI(ctx context.Context, configDir, host, port, userFlag, user, password string, insecure bool) (string, error) {
 	arguments := []string{areaCLI}
@@ -468,7 +468,7 @@ func pluginShellExtra4TacacsReadonly(ctx context.Context, args []string) error {
 
 func pluginShellExtra4TacacsSingleConnect(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-singleconnect", args, "admin:testpass:15", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		for _, command := range []string{cmdShowBGP, cmdShowBGPPeerList, cmdShowBGP, cmdShowBGPPeerList} {
+		for _, command := range []string{cmdShowBGP, "show bgp update-delay", cmdShowBGP, "show bgp update-delay"} {
 			if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", command, command); err != nil {
 				return err
 			}

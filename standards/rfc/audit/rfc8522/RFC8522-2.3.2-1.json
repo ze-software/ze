@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts 0% ping (recFail) and missing route (recMiss) return HTTP 200, exact status \"fail\", strict two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping. Negative reachable ping and found route assert status \"success\", not \"fail\".",
   "requirement_sha": "c40cd4b03db1ccc1",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "1fa7cf97cc76844e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "1fa7cf97cc76844e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "f9138b95bf84684a"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",

@@ -37,7 +37,7 @@ var bestNextHopCover = terminalCovers{label: "best path", device: "best-fixture0
 	instance: 4271, addresses: []string{addrPeerOne}}
 
 // showRIBBestAddPath02 proves that two paths one ADD-PATH session announces for
-// one prefix are elected together, so `show bgp rib best` answers ONE row for
+// one prefix are elected together, so `show bgp rib | best` answers ONE row for
 // the prefix, carrying the better path.
 //
 // Method: the peer announces 10.0.0.0/24 under path id 1 with MED 50 and under
@@ -72,7 +72,7 @@ func showRIBBestAddPath02(ctx context.Context, plugin *sdk.Plugin) error {
 	}) {
 		return fmt.Errorf("adj-rib-in holds %d paths for %s, want 2", received, addPathTestPrefix)
 	}
-	raw, err := requireDone02(ctx, plugin, "show bgp rib best")
+	raw, err := requireDone02(ctx, plugin, "show bgp rib | best")
 	if err != nil {
 		return err
 	}

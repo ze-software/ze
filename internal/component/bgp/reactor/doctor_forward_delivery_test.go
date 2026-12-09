@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
-const forwardDeliveryTestFix = "ze show bgp peer | limit peer 10.0.0.2 | extensive"
+const forwardDeliveryTestFix = "ze show bgp | limit peer 10.0.0.2 | extensive"
 
 // VALIDATES: AC-6 and AC-38. Both ordinary overflow branches count the exact
 // routes refused by a stopped pool after the same forwarding path had worked.

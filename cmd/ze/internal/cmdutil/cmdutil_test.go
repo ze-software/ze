@@ -745,10 +745,10 @@ func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
 // IT DOES NOT PROTECT THE HARNESS, AND NOTHING HERE DOES. Every scenario query
 // now goes through the native interop runner, which dispatches `ze cli -c` and
 // therefore never enters RunCommand at all. `show isis neighbor` is asked of
-// FRR's vtysh, not of ze. `show bgp rib status` (zeShowBGPRIBStatus) and
-// `show bgp peer` (the session-state waits in
+// FRR's vtysh, not of ze. `show bgp rib` (the base of `show bgp rib | status`)
+// and `show bgp` (the session-state waits in
 // internal/le/interoplab/bgp/checkers.go, and the base of every
-// `show bgp peer | limit peer <address> | extensive` the BGP checks send) are
+// `show bgp | limit peer <address> | extensive` the BGP checks send) are
 // live harness queries, and they reach the daemon by the `ze cli -c` path this
 // test does not exercise.
 //
@@ -757,8 +757,8 @@ func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
 // form end to end is test/ui/cli-verb-daemon-dispatch.ci.
 func TestInteropHarnessCommandsResolve(t *testing.T) {
 	for _, path := range []string{
-		"show bgp rib status",
-		"show bgp peer",
+		"show bgp rib",
+		"show bgp",
 		"show isis neighbor",
 	} {
 		t.Run(path, func(t *testing.T) {

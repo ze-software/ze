@@ -3,7 +3,7 @@
 # answers with several type-2 parameters above 255 octets (two add-capability
 # lines of 200 octets with codes ze decodes as unknown), so its OPEN takes the
 # RFC 9072 Section 2 form; the rs plugin reads it through
-# capability.ParseFromOptionalParams and `show bgp rs peers` lists exactly the family
+# capability.ParseFromOptionalParams and `show bgp rs` lists exactly the family
 # ze-peer's Multiprotocol capability names.
 # PREVENTS: the one-octet Optional Parameters walk misframing the extended OPEN
 # and recording the ipv4/unicast default (the row then lists ipv4/unicast).
@@ -74,7 +74,7 @@ EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=30s
-await=stderr:contains=PASS: show bgp rs peers families ipv6/unicast
+await=stderr:contains=PASS: show bgp rs families ipv6/unicast
 expect=exit:code=0
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error

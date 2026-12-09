@@ -99,7 +99,7 @@ func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.V
 			fault := opererr.New(
 				tb.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
 				"no configured BGP peer matched the selector",
-				"show bgp peer",
+				"show bgp",
 			)
 			return plugin.OperatorErrorResponse(fault), nil
 		}
@@ -321,7 +321,7 @@ func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.Va
 		fault := opererr.New(
 			tb2.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
 			"no configured BGP peer matched the selector",
-			"show bgp peer",
+			"show bgp",
 		)
 		return plugin.OperatorErrorResponse(fault), nil
 	}

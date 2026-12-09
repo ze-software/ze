@@ -13,6 +13,17 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+func adjRIBInPeerRows(data any, addr string) []any {
+	allRows := list09(map09(data)["routes"])
+	matched := make([]any, 0, len(allRows))
+	for _, entry := range allRows {
+		if map09(entry)[fieldAddress] == addr {
+			matched = append(matched, entry)
+		}
+	}
+	return matched
+}
+
 func findAdjRIBInRow(rows []any, nlriHex string) map[string]any {
 	want := strings.ToLower(nlriHex)
 	for _, entry := range rows {
@@ -30,7 +41,7 @@ func writeStderrOK(line string) {
 
 func requireAdjRIBInStatus(status commandResult09, wantTotal, wantFiltered string) error {
 	if !done09(status) {
-		return fmt.Errorf("show bgp adj-rib-in status failed: %s", status.text)
+		return fmt.Errorf("show bgp rib | adj-rib-in | status failed: %s", status.text)
 	}
 	if !strings.Contains(status.text, wantTotal) {
 		return fmt.Errorf("adj-rib-in status missing %s: %s", wantTotal, status.text)
@@ -50,7 +61,7 @@ func adjRIBInFilteredVisible(ctx context.Context, _ []string) error {
 		if err := p12WaitPeersEOR(ctx, p, "rs-client-peer"); err != nil {
 			return err
 		}
-		status := pollCommand09(ctx, p, "show bgp adj-rib-in status", 80, func(r commandResult09) bool {
+		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 80, func(r commandResult09) bool {
 			return done09(r) && strings.Contains(r.text, `"total-routes":2`) && strings.Contains(r.text, `"filtered-routes":1`)
 		})
 		if err := requireAdjRIBInStatus(status, `"total-routes":2`, `"filtered-routes":1`); err != nil {
@@ -71,11 +82,11 @@ func adjRIBInFilteredVisible(ctx context.Context, _ []string) error {
 			return fmt.Errorf("bgp-rib leaked loop-denied prefix 10.0.1.0/24: %s", ribResp.text)
 		}
 
-		show := dispatch09(ctx, p, "show bgp adj-rib-in")
+		show := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
 		if !done09(show) {
-			return fmt.Errorf("show bgp adj-rib-in failed: %s", show.text)
+			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := list09(map09(map09(show.data)["adj-rib-in"])["127.0.0.1"])
+		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
 		if len(peerRows) != 2 {
 			return fmt.Errorf("127.0.0.1 stored %d rows, expected 2: %s", len(peerRows), show.text)
 		}
@@ -99,15 +110,15 @@ func adjRIBInFilteredVisible(ctx context.Context, _ []string) error {
 
 		// Verify json, yaml, and table pipes each expose the filtered population.
 		for _, pipe := range []string{"| json", "| yaml", "| table"} {
-			rendered := dispatch09(ctx, p, "show bgp adj-rib-in "+pipe)
+			rendered := dispatch09(ctx, p, "show bgp rib | adj-rib-in "+pipe)
 			if !done09(rendered) {
-				return fmt.Errorf("show bgp adj-rib-in %s failed: %s", pipe, rendered.text)
+				return fmt.Errorf("show bgp rib | adj-rib-in %s failed: %s", pipe, rendered.text)
 			}
 			if !strings.Contains(rendered.text, "filtered") {
-				return fmt.Errorf("show bgp adj-rib-in %s omitted filtered: %s", pipe, rendered.text)
+				return fmt.Errorf("show bgp rib | adj-rib-in %s omitted filtered: %s", pipe, rendered.text)
 			}
 			if !strings.Contains(rendered.text, "loop") {
-				return fmt.Errorf("show bgp adj-rib-in %s omitted loop: %s", pipe, rendered.text)
+				return fmt.Errorf("show bgp rib | adj-rib-in %s omitted loop: %s", pipe, rendered.text)
 			}
 		}
 
@@ -130,25 +141,25 @@ func adjRIBInFilteredVisible(ctx context.Context, _ []string) error {
 }
 
 // adjRIBInFilteredStatus verifies that an import-policy-denied UPDATE on an
-// rs-client peer is counted separately in show bgp adj-rib-in status alongside
+// rs-client peer is counted separately in show bgp rib | adj-rib-in | status alongside
 // total-routes and carries filter-step "peer-policy-chain".
 func adjRIBInFilteredStatus(ctx context.Context, _ []string) error {
 	return observe09(ctx, "adj-rib-in-filtered-status", func(ctx context.Context, p *sdk.Plugin) error {
 		if err := p12WaitPeersEOR(ctx, p, "rs-client-peer"); err != nil {
 			return err
 		}
-		status := pollCommand09(ctx, p, "show bgp adj-rib-in status", 80, func(r commandResult09) bool {
+		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 80, func(r commandResult09) bool {
 			return done09(r) && strings.Contains(r.text, `"total-routes":2`) && strings.Contains(r.text, `"filtered-routes":1`)
 		})
 		if err := requireAdjRIBInStatus(status, `"total-routes":2`, `"filtered-routes":1`); err != nil {
 			return err
 		}
 
-		show := dispatch09(ctx, p, "show bgp adj-rib-in")
+		show := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
 		if !done09(show) {
-			return fmt.Errorf("show bgp adj-rib-in failed: %s", show.text)
+			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := list09(map09(map09(show.data)["adj-rib-in"])["127.0.0.1"])
+		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
 		deniedRow := findAdjRIBInRow(peerRows, "180a0002")
 		if deniedRow == nil {
 			return fmt.Errorf("policy-denied 10.0.2.0/24 missing from adj-rib-in: %s", show.text)
@@ -161,12 +172,12 @@ func adjRIBInFilteredStatus(ctx context.Context, _ []string) error {
 		}
 
 		for _, pipe := range []string{"| json", "| yaml", "| table"} {
-			rendered := dispatch09(ctx, p, "show bgp adj-rib-in status "+pipe)
+			rendered := dispatch09(ctx, p, "show bgp rib | adj-rib-in | status "+pipe)
 			if !done09(rendered) {
-				return fmt.Errorf("show bgp adj-rib-in status %s failed: %s", pipe, rendered.text)
+				return fmt.Errorf("show bgp rib | adj-rib-in | status %s failed: %s", pipe, rendered.text)
 			}
 			if !strings.Contains(rendered.text, "filtered-routes") {
-				return fmt.Errorf("show bgp adj-rib-in status %s omitted filtered-routes: %s", pipe, rendered.text)
+				return fmt.Errorf("show bgp rib | adj-rib-in | status %s omitted filtered-routes: %s", pipe, rendered.text)
 			}
 		}
 
@@ -180,7 +191,7 @@ func adjRIBInFilteredStatus(ctx context.Context, _ []string) error {
 // peer's absence of the filtered prefix on replay is non-vacuous.
 func adjRIBInFilteredNotReplayed(ctx context.Context, _ []string) error {
 	return passiveObserve09(ctx, "adj-rib-in-filtered-not-replayed", &sdk.Registration{}, func(ctx context.Context, p *sdk.Plugin) error {
-		status := pollCommand09(ctx, p, "show bgp adj-rib-in status", 120, func(r commandResult09) bool {
+		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 120, func(r commandResult09) bool {
 			return done09(r) && strings.Contains(r.text, `"total-routes":2`) && strings.Contains(r.text, `"filtered-routes":1`)
 		})
 		if err := requireAdjRIBInStatus(status, `"total-routes":2`, `"filtered-routes":1`); err != nil {
@@ -201,17 +212,17 @@ func adjRIBInFilteredAbsentForPlainPeer(ctx context.Context, _ []string) error {
 		if err := p12WaitPeersEOR(ctx, p, "plain-peer"); err != nil {
 			return err
 		}
-		status := pollCommand09(ctx, p, "show bgp adj-rib-in status", 80, func(r commandResult09) bool {
+		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 80, func(r commandResult09) bool {
 			return done09(r) && strings.Contains(r.text, `"total-routes":1`)
 		})
 		if err := requireAdjRIBInStatus(status, `"total-routes":1`, `"filtered-routes":0`); err != nil {
 			return err
 		}
-		show := dispatch09(ctx, p, "show bgp adj-rib-in")
+		show := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
 		if !done09(show) {
-			return fmt.Errorf("show bgp adj-rib-in failed: %s", show.text)
+			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := list09(map09(map09(show.data)["adj-rib-in"])["127.0.0.1"])
+		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
 		if len(peerRows) != 1 {
 			return fmt.Errorf("plain peer stored %d rows, want 1: %s", len(peerRows), show.text)
 		}

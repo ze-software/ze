@@ -86,7 +86,7 @@ func TestRPKIReloadRetainsAndRevalidatesReceivedRoutes(t *testing.T) {
 	if err := rp.replaceConfig(accept, &rotated); err != nil {
 		t.Fatal(err)
 	}
-	if summary := commandJSON(t, rp, "show bgp rpki summary"); summary["validation-enabled"] != true || summary["sessions-synced"] != float64(0) {
+	if summary := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpSummary}); summary["validation-enabled"] != true || summary["sessions-synced"] != float64(0) {
 		t.Fatalf("transport rotation lost the unexpired data or credited an unauthenticated session: %v", summary)
 	}
 	if err := rp.replaceConfig(&rotated, accept); err != nil {
@@ -143,23 +143,25 @@ func TestRPKIReloadRetainsAndRevalidatesReceivedRoutes(t *testing.T) {
 
 func assertRPKIReloadRoute(t *testing.T, ctx context.Context, adj *rpc.DirectBridge, key ribevents.ValidationRoute, eligible bool, state uint8, attributes string) {
 	t.Helper()
-	out, err := adj.ExecuteCommand(ctx, "observe", "show bgp adj-rib-in", nil, "", nil)
+	out, err := adj.ExecuteCommand(ctx, "observe", "request bgp adj-rib-in query-routes", nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var data struct {
-		Peers map[string][]struct {
-			Key        string `json:"key"`
+		Routes []struct {
+			Address    string `json:"address"`
+			Family     string `json:"family"`
+			Prefix     string `json:"prefix"`
 			State      uint8  `json:"validation-state"`
 			Ineligible bool   `json:"ineligible"`
 			Attributes string `json:"attr-hex"`
-		} `json:"adj-rib-in"`
+		} `json:"routes"`
 	}
 	if err := json.Unmarshal(out.Data, &data); err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range data.Peers[key.Peer.String()] {
-		if route.Key == "ipv4/unicast:192.0.2.0/24" {
+	for _, route := range data.Routes {
+		if route.Address == key.Peer.String() && route.Family == "ipv4/unicast" && route.Prefix == "192.0.2.0/24" {
 			if route.State != state || route.Ineligible == eligible || route.Attributes != attributes {
 				t.Fatalf("retained route state=%d ineligible=%t attrs=%s", route.State, route.Ineligible, route.Attributes)
 			}
@@ -559,7 +561,7 @@ func TestRPKIReloadRotatesAndRestoresTLSIdentity(t *testing.T) {
 		ticker := time.NewTicker(time.Millisecond)
 		defer ticker.Stop()
 		for {
-			out, err := bridge.ExecuteCommand(ctx, "observe", "show bgp rpki status", nil, "", nil)
+			out, err := bridge.ExecuteCommand(ctx, "observe", commandShowRPKI, nil, "", []rpc.PipeOperation{{Name: pipeOpStatus}})
 			if err != nil {
 				t.Fatal(err)
 			}

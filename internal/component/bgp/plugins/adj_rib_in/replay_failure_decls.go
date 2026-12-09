@@ -14,7 +14,7 @@ const (
 	fixReplayCutUsage      = "ze request bgp adj-rib-in replay-routes <peer> <cursor> <max-msg-id> [family <afi/safi>]"
 	fixReplayFamilyUsage   = "ze request bgp adj-rib-in replay-routes <peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>"
 	fixReplaySourceUsage   = "ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>"
-	fixShowAdjRIBInStatus  = "ze show bgp adj-rib-in status"
+	fixShowAdjRIBInStatus  = "ze show bgp rib | adj-rib-in | status"
 )
 
 func replayRoutesFailureDecls() []sdk.CommandFailureDecl {

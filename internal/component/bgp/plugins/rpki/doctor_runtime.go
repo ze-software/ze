@@ -26,7 +26,7 @@ const (
 	fixShowDoctor   = "ze show doctor"
 	fixShowErrors   = "ze show errors"
 	fixShowRPKI     = "ze show bgp rpki"
-	fixShowRPKIASPA = "ze show bgp rpki aspa"
+	fixShowRPKIASPA = "ze show bgp rpki | aspas"
 )
 
 // raiseRPKIInternalDefect queues a transient error event under

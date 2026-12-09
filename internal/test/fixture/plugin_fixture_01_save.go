@@ -109,7 +109,7 @@ func plugin01SaveDeletesAPeer(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if !Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}
@@ -194,17 +194,17 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 	if err != nil || status != rpc.StatusDone {
 		return fmt.Errorf("show system reload status after the reload: status=%s: %w", status, err)
 	}
-	if outcome["last-outcome"] != "applied" {
+	if outcome["last-outcome"] != reloadOutcomeApplied {
 		return fmt.Errorf("the reload of the saved file was not applied: %v", outcome)
 	}
 
 	// The NAME is what proves the reload read the file. Before it, the created
 	// peer has none: a command builds a peer that carries no name of its own,
-	// and `show bgp peer` keys its rows by address either way. The name
-	// the save wrote reaches the running peer only by being loaded from the
-	// file, so this poll cannot pass on the state that was already there.
+	// and `show bgp` carries each peer row under its address either way. The
+	// name the save wrote reaches the running peer only by being loaded from
+	// the file, so this poll cannot pass on the state that was already there.
 	if !Poll(ctx, 40, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}
@@ -212,7 +212,7 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 		if _, deleted := rows["127.0.0.1"]; deleted {
 			return false
 		}
-		return plugin01Object(rows["192.0.2.7"])["name"] == savedPeerName
+		return plugin01Object(rows["192.0.2.7"])[fieldPeer] == savedPeerName
 	}) {
 		return fmt.Errorf("after the reload no peer 192.0.2.7 named %s is running, and the deleted peer must stay gone",
 			savedPeerName)
@@ -228,12 +228,12 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 func plugin01SavedFileStarts(ctx context.Context, plugin *sdk.Plugin) error {
 	var rows map[string]any
 	if !Poll(ctx, 80, plugin01PollDelay, func() bool {
-		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp peer")
+		current, status, err := plugin01DispatchMap(ctx, plugin, "show bgp")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}
 		rows = plugin01PeerRows(current)
-		return plugin01Object(rows["192.0.2.7"])["name"] == savedPeerName
+		return plugin01Object(rows["192.0.2.7"])[fieldPeer] == savedPeerName
 	}) {
 		return fmt.Errorf("a daemon started on the saved file runs no peer 192.0.2.7 named %s: %v", savedPeerName, rows)
 	}

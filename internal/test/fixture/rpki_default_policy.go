@@ -51,7 +51,7 @@ func rpkiDefaultPolicyState(ctx context.Context, plugin *sdk.Plugin) error {
 		Synced  *bool   `json:"synced"`
 		VRPs    *uint64 `json:"vrp-count-ipv4"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp rpki status", &cache)
+	status, err := Dispatch(ctx, plugin, "show bgp rpki | status", &cache)
 	if err != nil {
 		return err
 	}
@@ -77,28 +77,25 @@ func rpkiDefaultPolicyState(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("RPKI cache has %d IPv4 VRPs, want the one scripted covering VRP", *cache.VRPs)
 	}
 	var answer struct {
-		Peers map[string][]rpkiDefaultPolicyRoute `json:"adj-rib-in"`
+		Routes []rpkiDefaultPolicyRoute `json:"routes"`
 	}
-	status, err = Dispatch(ctx, plugin, plugin14AdjRIBInCommand, &answer)
+	status, err = Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &answer)
 	if err != nil {
 		return err
 	}
 	if status != rpc.StatusDone {
 		return fmt.Errorf("received-route inspection answered %q instead of done", status)
 	}
-	if len(answer.Peers) != 1 {
-		return fmt.Errorf("received-route inspection has %d peers, want only 127.0.0.1", len(answer.Peers))
-	}
-	routes, found := answer.Peers[addrLoopback]
-	if !found {
-		return errors.New("received-route inspection omitted the scripted peer 127.0.0.1")
-	}
+	routes := answer.Routes
 	if len(routes) != 2 {
 		return fmt.Errorf("received-route inspection has %d routes, want Invalid and Valid controls", len(routes))
 	}
 	// The command's documented state values are 1 (Valid) and 3 (Invalid).
 	expected := map[string]uint8{"ipv4/unicast:10.0.1.0/24": 3, "ipv4/unicast:10.0.2.0/24": 1}
 	for _, route := range routes {
+		if route.Address != addrLoopback {
+			return fmt.Errorf("received-route inspection attributed %q to %q, want %s", route.Key, route.Address, addrLoopback)
+		}
 		state, found := expected[route.Key]
 		if !found {
 			return fmt.Errorf("received-route inspection returned unknown or duplicate route %q", route.Key)
@@ -130,6 +127,7 @@ func rpkiDefaultPolicyState(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 type rpkiDefaultPolicyRoute struct {
+	Address    string `json:"address"`
 	Key        string `json:"key"`
 	State      *uint8 `json:"validation-state"`
 	Ineligible *bool  `json:"ineligible"`

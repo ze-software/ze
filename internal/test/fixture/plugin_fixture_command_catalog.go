@@ -16,67 +16,80 @@ import (
 
 const (
 	catalogCommandRPKI     = "show bgp rpki"
-	catalogCommandROA      = "show bgp rpki roa"
-	catalogCommandAdjRIBIn = "show bgp adj-rib-in"
-	// catalogCommandRib and catalogCommandRibHelp are the ancestor and the
+	catalogCommandIRR      = "show bgp irr"
+	catalogCommandIRRCheck = "show bgp irr check"
+	catalogCommandNTP      = "show system ntp"
+	// catalogCommandRib and catalogCommandRibRPF are the ancestor and the
 	// child of the resolution rule this fixture reads last. The ancestor's
-	// declaration is in the REGISTRY (RegisterShape and RegisterColumns,
-	// internal/component/bgp/plugins/cmd/rib/rib.go) and the child's is on the
-	// plugin's registration, so the two channels have to be weighed together.
-	catalogCommandRib     = "show bgp rib"
-	catalogCommandRibHelp = "show bgp rib help"
+	// declaration is in the REGISTRY (RegisterShape, RegisterColumns, and
+	// RegisterPipeFilters, internal/component/bgp/plugins/cmd/rib/rib.go) and
+	// the child's own shape, fields, and empty filter floor sit below it so
+	// exact-path resolution wins over the ancestor.
+	catalogCommandRib    = "show bgp rib"
+	catalogCommandRibRPF = "show bgp rib rpf"
 	// catalogSourceRPKI is the plugin instance the configuration below names.
 	// commandHelp answers cmd.Process.Name() for a command the plugin registry
 	// holds, and "builtin" for one the dispatcher's own table holds
-	// (handleBgpCommandHelp, internal/plugins/meta/cmd/help.go). So this value
-	// is what says a PLUGIN's declaration is the thing being reported.
+	// (BuildCommandHelp, internal/component/plugin/server/system.go). So this
+	// value is what says a PLUGIN's declaration is the thing being reported.
 	catalogSourceRPKI = "rpki"
-	catalogShapeMap   = "map"
 	catalogKeyShape   = "answer-shape"
 	catalogKeyColumns = "column-orders"
 	catalogKeyAddress = "address-fields"
-	// Both surfaces answer one `pipe-operations` list (commandHelp,
-	// internal/plugins/meta/cmd/help.go; commandEntry,
+	// Both surfaces answer one `pipe-operations` list (BuildCommandHelp,
+	// internal/component/plugin/server/system.go; commandEntry,
 	// internal/plugins/help/help_command.go), each entry naming its source.
 	catalogKeyOperations = "pipe-operations"
-	catalogSourceAlias   = "alias"
 	// An override and a command operation are what the command runs itself.
 	catalogSourceOverride = "override"
 	catalogSourceCommand  = "command"
 )
 
-// catalogROAColumns is the column ORDER `show bgp rpki roa` declares
+// catalogRPKIColumns is the column ORDER `show bgp rpki` declares
 // (commandDecls, internal/component/bgp/plugins/rpki/rpki.go). Nothing else in
-// the answer carries it: it is neither alphabetical (asn, max-length, prefix)
-// nor a shape a reader could derive from the rows, so a surface that invented a
-// list rather than reading the declaration answers a different one.
-var catalogROAColumns = []string{columnPrefix, "max-length", "asn"}
+// the answer carries it: it is neither alphabetical nor a shape a reader could
+// derive from the rows, so a surface that invented a list rather than reading
+// the declaration answers a different one.
+var catalogRPKIColumns = []string{
+	columnAddress, "port", "preference", columnState, "synced", "version",
+	"session-id", "serial", "refresh-interval", "retry-interval",
+	"expire-interval",
+}
 
-// catalogAddressFieldsROA is the field `show bgp rpki roa` declares as an IP
+// catalogAddressFieldsRPKI is the field `show bgp rpki` declares as an IP
 // address. Its presence is what admits `| resolve` and `| origin` there.
-var catalogAddressFieldsROA = []string{columnPrefix}
+var catalogAddressFieldsRPKI = []string{columnAddress}
 
-// catalogRibColumns is the ROUTE column order `show bgp rib` declares in the
-// registry, and catalogAddressFieldsRib its two address fields. They are what
-// `show bgp rib help` published until the two channels were weighed by path
-// length together: an operator was offered eleven route columns and
-// `| resolve` on an answer that lists subcommand names.
+// catalogRibOrders and catalogAddressFieldsRib are the column orders and four
+// address fields `show bgp rib` declares in the registry, beside the distinct
+// `show bgp rib rpf` declaration below it.
 var (
-	catalogRibColumns = []string{
-		fieldPeer, "direction", fieldFamily, columnPrefix, columnNextHop, "path-id",
-		fieldASPath, columnOrigin, "local-preference", fieldMED, "community",
+	catalogRibOrders = [][]string{
+		{
+			columnAddress, fieldPeer, "direction", fieldFamily, columnPrefix, "path-id",
+			columnNextHop, fieldASPath, columnOrigin, "local-preference", fieldMED, "community", "attributes",
+		},
+		{
+			fieldFamily, columnPrefix, "best-peer", "multipath-peers", "attributes",
+		},
+		{
+			"running", "peers", "routes-in", "routes-out", "stale-routes",
+			"route-counts", "route-counts-by-owner", "gr-state",
+		},
 	}
-	catalogAddressFieldsRib = []string{fieldPeer, columnNextHop}
+	catalogAddressFieldsRib    = []string{columnAddress, fieldPeer, "best-peer", columnNextHop}
+	catalogRibRPFColumns       = []string{"source", fieldFamily, "found", "matched-prefix", columnNextHop, "distance", "metric"}
+	catalogAddressFieldsRibRPF = []string{"source", columnNextHop}
 )
 
-// catalogConfig starts two in-tree plugins and no peer. bgp-rpki declares an
-// answer shape, a column order, an address field and a pipe alias;
-// bgp-adj-rib-in declares a shape and deliberately no column order. bgp-rib
-// declares a shape for `show bgp rib help` under a `show bgp rib` whose
-// declaration is in the REGISTRY, which is the one case where the two channels
-// answer for the same command at different depths. None of the three needs a
-// session, a cache server or a peer to declare any of it: a declaration reaches
-// the daemon in the plugin's Stage 1 message at startup.
+// catalogConfig starts the in-tree plugins under test and no peer. bgp-rpki
+// declares an answer shape, non-alphabetical column order, address field, and
+// pipe operations; bgp-filter-irr declares `summary` on `show bgp irr` and no
+// override on child `show bgp irr check`; ntp declares a shape (`doc`) and
+// deliberately no column order on `show system ntp`; bgp-rib declares
+// `show bgp rib` and child `show bgp rib rpf`. None of them needs a session,
+// a cache server or a peer to declare any of it: a declaration reaches the
+// daemon in the plugin's Stage 1 message at startup.
 const catalogConfig = `bgp {
     router-id 192.0.2.254
     session {
@@ -89,8 +102,14 @@ bus {
     endpoint rpki {
         internal bgp-rpki
     }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in
+    endpoint irr {
+        internal irr
+    }
+    endpoint filter-irr {
+        internal bgp-filter-irr
+    }
+    endpoint ntp {
+        internal ntp
     }
     endpoint rib {
         internal bgp-rib
@@ -126,28 +145,45 @@ func commandCatalogPluginShape(ctx context.Context, args []string) error {
 	defer daemon.stop() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	// A plugin's commands reach the registry on its Stage 1 message, which is
-	// sent after the daemon writes its ready file. Poll the answer rather than
+	// sent after the daemon writes its ready file. Poll the answers rather than
 	// the elapsed time.
-	var roaHelp map[string]any
+	var rpkiHelp map[string]any
 	if !Poll(ctx, 200, 100*time.Millisecond, func() bool {
-		doc, helpErr := catalogHelp(ctx, cliEnv, catalogCommandROA)
+		doc, helpErr := catalogHelp(ctx, cliEnv, catalogCommandRPKI)
 		if helpErr != nil {
 			return false
 		}
-		roaHelp = doc
-		return doc["command"] == catalogCommandROA
+		if doc["command"] != catalogCommandRPKI {
+			return false
+		}
+		irrDoc, irrErr := catalogHelp(ctx, cliEnv, catalogCommandIRR)
+		if irrErr != nil {
+			return false
+		}
+		if catalogSummaryOverride(irrDoc) == nil {
+			return false
+		}
+		ntpDoc, ntpErr := catalogHelp(ctx, cliEnv, catalogCommandNTP)
+		if ntpErr != nil {
+			return false
+		}
+		if ntpDoc[catalogKeyShape] != shapeDoc {
+			return false
+		}
+		rpkiHelp = doc
+		return true
 	}) {
-		return fmt.Errorf("`show command help %q` never named the command: %v\n%s", catalogCommandROA, roaHelp, daemon.stderr.String())
+		return fmt.Errorf("plugin Stage 1 declarations never settled in `show command help`: last rpki=%v\n%s", rpkiHelp, daemon.stderr.String())
 	}
 
-	if err := catalogCheckDaemon(ctx, cliEnv, roaHelp); err != nil {
+	if err := catalogCheckDaemon(ctx, cliEnv, rpkiHelp); err != nil {
 		return err
 	}
 	published, err := catalogCheckClient(ctx)
 	if err != nil {
 		return err
 	}
-	if err := catalogCheckAgreement(roaHelp, published[catalogCommandROA]); err != nil {
+	if err := catalogCheckAgreement(rpkiHelp, published[catalogCommandRPKI]); err != nil {
 		return err
 	}
 
@@ -155,45 +191,49 @@ func commandCatalogPluginShape(ctx context.Context, args []string) error {
 	return nil
 }
 
-// catalogCheckDaemon reads the declaration keys and both halves of the alias
+// catalogCheckDaemon reads the declaration keys and both halves of the override
 // barrier from the running daemon.
-func catalogCheckDaemon(ctx context.Context, cliEnv []string, roaHelp map[string]any) error {
-	if source, _ := roaHelp["source"].(string); source != catalogSourceRPKI {
-		return fmt.Errorf("`show command help %q` reports source %q, want the plugin instance %q: the daemon answered about something other than a plugin's command", catalogCommandROA, source, catalogSourceRPKI)
+func catalogCheckDaemon(ctx context.Context, cliEnv []string, rpkiHelp map[string]any) error {
+	if source, _ := rpkiHelp["source"].(string); source != catalogSourceRPKI {
+		return fmt.Errorf("`show command help %q` reports source %q, want the plugin instance %q: the daemon answered about something other than a plugin's command", catalogCommandRPKI, source, catalogSourceRPKI)
 	}
-	if err := catalogCheckROAFields(roaHelp, "show command help"); err != nil {
+	if err := catalogCheckRPKIFields(rpkiHelp, "show command help"); err != nil {
 		return err
 	}
 
-	// The override barrier, both halves. bgp-rpki declares `summary` as an
-	// override on `show bgp rpki`; `show bgp rpki roa` is a command the same
+	// The override barrier, both halves. bgp-filter-irr declares `summary` as
+	// an override on `show bgp irr`; `show bgp irr check` is a command the same
 	// plugin declares below that path, so it must not inherit the override.
-	rpkiHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRPKI)
+	irrHelp, err := catalogHelp(ctx, cliEnv, catalogCommandIRR)
 	if err != nil {
 		return err
 	}
-	override := catalogSummaryOverride(rpkiHelp)
+	override := catalogSummaryOverride(irrHelp)
 	if override == nil {
-		return fmt.Errorf("`show command help %q` reports no `%s` override, only %v", catalogCommandRPKI, aliasSummary, catalogOverrideNames(rpkiHelp))
+		return fmt.Errorf("`show command help %q` reports no `%s` override, only %v", catalogCommandIRR, aliasSummary, catalogOverrideNames(irrHelp))
 	}
 	desc, ok := override["description"].(string)
 	if !ok {
-		return fmt.Errorf("`show command help %q` reports `%s` override with non-string description: %v", catalogCommandRPKI, aliasSummary, override)
+		return fmt.Errorf("`show command help %q` reports `%s` override with non-string description: %v", catalogCommandIRR, aliasSummary, override)
 	}
 	if desc == "" {
-		return fmt.Errorf("`show command help %q` reports `%s` override with empty description: %v", catalogCommandRPKI, aliasSummary, override)
+		return fmt.Errorf("`show command help %q` reports `%s` override with empty description: %v", catalogCommandIRR, aliasSummary, override)
 	}
-	if catalogSummaryOverride(roaHelp) != nil {
-		return fmt.Errorf("`show command help %q` inherits `%s` override from its parent: the override barrier is gone", catalogCommandROA, aliasSummary)
+	irrCheckHelp, err := catalogHelp(ctx, cliEnv, catalogCommandIRRCheck)
+	if err != nil {
+		return err
+	}
+	if catalogSummaryOverride(irrCheckHelp) != nil {
+		return fmt.Errorf("`show command help %q` inherits `%s` override from its parent: the override barrier is gone", catalogCommandIRRCheck, aliasSummary)
 	}
 
 	// A second plugin, declaring a shape and deliberately no column order, so
 	// a reader answering a constant rather than the declaration is caught.
-	adjHelp, err := catalogHelp(ctx, cliEnv, catalogCommandAdjRIBIn)
+	ntpHelp, err := catalogHelp(ctx, cliEnv, catalogCommandNTP)
 	if err != nil {
 		return err
 	}
-	if err := catalogCheckAdjRIBInFields(adjHelp, "show command help"); err != nil {
+	if err := catalogCheckNTPFields(ntpHelp, "show command help"); err != nil {
 		return err
 	}
 
@@ -202,52 +242,61 @@ func catalogCheckDaemon(ctx context.Context, cliEnv []string, roaHelp map[string
 	if err != nil {
 		return err
 	}
-	ribHelpHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRibHelp)
+	ribRPFHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRibRPF)
 	if err != nil {
 		return err
 	}
-	if err := catalogCheckExactPathWins(ribHelp, ribHelpHelp, "show command help"); err != nil {
+	if err := catalogCheckExactPathWins(ribHelp, ribRPFHelp, "show command help"); err != nil {
 		return err
 	}
 	return nil
 }
 
 // catalogCheckClient reads the same declarations from `ze help command --json`,
-// which runs in a short-lived process with no daemon in reach, and asks for the
-// whole `show bgp rpki` subtree so the alias barrier is read on this side too.
+// which runs in a short-lived process with no daemon in reach.
 func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) {
 	entries, err := catalogPublished(ctx, catalogCommandRPKI)
 	if err != nil {
 		return nil, err
 	}
-	roa := entries[catalogCommandROA]
-	if roa == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: a plugin's command is absent from the published catalog: %v", catalogCommandRPKI, catalogCommandROA, catalogPaths(entries))
+	rpki := entries[catalogCommandRPKI]
+	if rpki == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: a plugin's command is absent from the published catalog: %v", catalogCommandRPKI, catalogCommandRPKI, catalogPaths(entries))
 	}
-	if err := catalogCheckROAFields(roa, "ze help command --json"); err != nil {
+	if err := catalogCheckRPKIFields(rpki, "ze help command --json"); err != nil {
 		return nil, err
 	}
 
-	parent := entries[catalogCommandRPKI]
-	if parent == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v", catalogCommandRPKI, catalogCommandRPKI, catalogPaths(entries))
-	}
-	if catalogSummaryOverride(parent) == nil {
-		return nil, fmt.Errorf("`ze help command --json` reports no `%s` override on %q, only %v", aliasSummary, catalogCommandRPKI, catalogOverrideNames(parent))
-	}
-	if catalogSummaryOverride(roa) != nil {
-		return nil, fmt.Errorf("`ze help command --json` gives %q the `%s` override its parent declares: the override barrier is gone", catalogCommandROA, aliasSummary)
-	}
-
-	adjEntries, err := catalogPublished(ctx, catalogCommandAdjRIBIn)
+	irrEntries, err := catalogPublished(ctx, catalogCommandIRR)
 	if err != nil {
 		return nil, err
 	}
-	adj := adjEntries[catalogCommandAdjRIBIn]
-	if adj == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v", catalogCommandAdjRIBIn, catalogCommandAdjRIBIn, catalogPaths(adjEntries))
+	irrParent := irrEntries[catalogCommandIRR]
+	if irrParent == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+			catalogCommandIRR, catalogCommandIRR, catalogPaths(irrEntries))
 	}
-	if err := catalogCheckAdjRIBInFields(adj, "ze help command --json"); err != nil {
+	irrChild := irrEntries[catalogCommandIRRCheck]
+	if irrChild == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+			catalogCommandIRR, catalogCommandIRRCheck, catalogPaths(irrEntries))
+	}
+	if catalogSummaryOverride(irrParent) == nil {
+		return nil, fmt.Errorf("`ze help command --json` reports no `%s` override on %q, only %v", aliasSummary, catalogCommandIRR, catalogOverrideNames(irrParent))
+	}
+	if catalogSummaryOverride(irrChild) != nil {
+		return nil, fmt.Errorf("`ze help command --json` gives %q the `%s` override its parent declares: the override barrier is gone", catalogCommandIRRCheck, aliasSummary)
+	}
+
+	ntpEntries, err := catalogPublished(ctx, catalogCommandNTP)
+	if err != nil {
+		return nil, err
+	}
+	ntp := ntpEntries[catalogCommandNTP]
+	if ntp == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v", catalogCommandNTP, catalogCommandNTP, catalogPaths(ntpEntries))
+	}
+	if err := catalogCheckNTPFields(ntp, "ze help command --json"); err != nil {
 		return nil, err
 	}
 
@@ -255,12 +304,17 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	rib, ribHelp := ribEntries[catalogCommandRib], ribEntries[catalogCommandRibHelp]
-	if rib == nil || ribHelp == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q or no %q: %v",
-			catalogCommandRib, catalogCommandRib, catalogCommandRibHelp, catalogPaths(ribEntries))
+	rib := ribEntries[catalogCommandRib]
+	if rib == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+			catalogCommandRib, catalogCommandRib, catalogPaths(ribEntries))
 	}
-	if err := catalogCheckExactPathWins(rib, ribHelp, "ze help command --json"); err != nil {
+	ribRPF := ribEntries[catalogCommandRibRPF]
+	if ribRPF == nil {
+		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+			catalogCommandRib, catalogCommandRibRPF, catalogPaths(ribEntries))
+	}
+	if err := catalogCheckExactPathWins(rib, ribRPF, "ze help command --json"); err != nil {
 		return nil, err
 	}
 	return entries, nil
@@ -270,81 +324,83 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 // declaration channels share: the longest declared path that is a prefix of the
 // command answers, whichever channel it came from.
 //
-// `show bgp rib` declares its answer in the REGISTRY (RegisterShape and
-// RegisterColumns, internal/component/bgp/plugins/cmd/rib/rib.go) and
-// `show bgp rib help` declares its own on the plugin's registration
-// (commandDecls, internal/component/bgp/plugins/rib/rib.go). A reader that asks
-// the registries first and the plugin second answers the ancestor's for the
-// child, which is what published eleven route columns and `| resolve` on an
-// answer holding no address. The ancestor is asserted beside the child, so the
-// test compares two answers rather than pinning one absence.
+// `show bgp rib` declares its answer shape (`tab`), three column orders, four
+// address fields, and RIB route pipe filters; `show bgp rib rpf` declares its
+// own `doc` shape, RPF column order, two RPF address fields, and empty filter
+// floor. The ancestor is asserted beside the child so the test compares both
+// rather than pinning one absence.
 func catalogCheckExactPathWins(parent, child map[string]any, surface string) error {
 	shape, _ := parent[catalogKeyShape].(string)
 	if shape != shapeTab {
 		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRib, shapeTab, parent)
 	}
 	orders := catalogOrders(parent[catalogKeyColumns])
-	if len(orders) != 1 || !slices.Equal(orders[0], catalogRibColumns) {
-		return fmt.Errorf("%s reports column orders %v for %q, want one order %v", surface, orders, catalogCommandRib, catalogRibColumns)
+	if len(orders) != len(catalogRibOrders) {
+		return fmt.Errorf("%s reports %d column orders %v for %q, want %d orders %v", surface, len(orders), orders, catalogCommandRib, len(catalogRibOrders), catalogRibOrders)
+	}
+	for i, want := range catalogRibOrders {
+		if !slices.Equal(orders[i], want) {
+			return fmt.Errorf("%s reports column order %d as %v for %q, want %v", surface, i, orders[i], catalogCommandRib, want)
+		}
 	}
 	if fields := catalogStrings(parent[catalogKeyAddress]); !slices.Equal(fields, catalogAddressFieldsRib) {
 		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRib, catalogAddressFieldsRib)
 	}
 
-	if shape, _ := child[catalogKeyShape].(string); shape != catalogShapeMap {
-		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRibHelp, catalogShapeMap, child)
+	if shape, _ := child[catalogKeyShape].(string); shape != shapeDoc {
+		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRibRPF, shapeDoc, child)
 	}
-	if _, present := child[catalogKeyColumns]; present {
-		return fmt.Errorf("%s gives %q the column order of %q: the exact path lost to its ancestor: %v",
-			surface, catalogCommandRibHelp, catalogCommandRib, child[catalogKeyColumns])
+	rpfOrders := catalogOrders(child[catalogKeyColumns])
+	if len(rpfOrders) != 1 {
+		return fmt.Errorf("%s reports %d column orders %v for %q, want one order %v", surface, len(rpfOrders), rpfOrders, catalogCommandRibRPF, catalogRibRPFColumns)
 	}
-	if _, present := child[catalogKeyAddress]; present {
-		return fmt.Errorf("%s gives %q the address fields of %q, so `| resolve` is offered on an answer holding no address: %v",
-			surface, catalogCommandRibHelp, catalogCommandRib, child[catalogKeyAddress])
+	if !slices.Equal(rpfOrders[0], catalogRibRPFColumns) {
+		return fmt.Errorf("%s reports column order %v for %q, want %v", surface, rpfOrders[0], catalogCommandRibRPF, catalogRibRPFColumns)
 	}
-	// The pipe filters are the fourth declaration a command path resolves, and
-	// the only one a plugin cannot declare: rpc.CommandDecl carries no filter
-	// list, so the barrier is an in-tree RegisterPipeFilters
-	// (internal/component/bgp/plugins/cmd/rib/rib.go). Without it a list of
-	// subcommand names published `| peer`, `| prefix` and `| community`.
+	if fields := catalogStrings(child[catalogKeyAddress]); !slices.Equal(fields, catalogAddressFieldsRibRPF) {
+		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRibRPF, catalogAddressFieldsRibRPF)
+	}
 	if filters := catalogOperations(child, catalogSourceOverride, catalogSourceCommand); len(filters) != 0 {
 		return fmt.Errorf("%s gives %q the route pipe operations of %q, and its answer has no route to filter: %v",
-			surface, catalogCommandRibHelp, catalogCommandRib, filters)
+			surface, catalogCommandRibRPF, catalogCommandRib, filters)
 	}
 	return nil
 }
 
-// catalogCheckROAFields holds one surface to the three values bgp-rpki declares
-// for `show bgp rpki roa`. The column order is the load-bearing one: no reader
-// published a column order at all before the catalog read the declaration.
-func catalogCheckROAFields(entry map[string]any, surface string) error {
+// catalogCheckRPKIFields holds one surface to the three values bgp-rpki
+// declares for `show bgp rpki`. The column order is the load-bearing one: no
+// reader published a column order at all before the catalog read the
+// declaration.
+func catalogCheckRPKIFields(entry map[string]any, surface string) error {
 	shape, _ := entry[catalogKeyShape].(string)
 	if shape != shapeTab {
-		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandROA, shapeTab, entry)
+		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRPKI, shapeTab, entry)
 	}
 	orders := catalogOrders(entry[catalogKeyColumns])
-	if len(orders) != 1 || !slices.Equal(orders[0], catalogROAColumns) {
-		return fmt.Errorf("%s reports column orders %v for %q, want one order %v", surface, orders, catalogCommandROA, catalogROAColumns)
+	if len(orders) != 1 {
+		return fmt.Errorf("%s reports %d column orders %v for %q, want one order %v", surface, len(orders), orders, catalogCommandRPKI, catalogRPKIColumns)
+	}
+	if !slices.Equal(orders[0], catalogRPKIColumns) {
+		return fmt.Errorf("%s reports column order %v for %q, want %v", surface, orders[0], catalogCommandRPKI, catalogRPKIColumns)
 	}
 	fields := catalogStrings(entry[catalogKeyAddress])
-	if !slices.Equal(fields, catalogAddressFieldsROA) {
-		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandROA, catalogAddressFieldsROA)
+	if !slices.Equal(fields, catalogAddressFieldsRPKI) {
+		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRPKI, catalogAddressFieldsRPKI)
 	}
 	return nil
 }
 
-// catalogCheckAdjRIBInFields holds one surface to what bgp-adj-rib-in declares
-// for `show bgp adj-rib-in`: the `map` shape, and no column order. A row there
-// is a peer's route LIST, whose keys sit one level below the row, so the plugin
-// declares no order and a surface that reports one is answering something it
-// derived rather than something a plugin said.
-func catalogCheckAdjRIBInFields(entry map[string]any, surface string) error {
+// catalogCheckNTPFields holds one surface to what ntp declares for
+// `show system ntp`: the `doc` shape, and no column order. A surface that
+// reports a column order is answering something it derived rather than
+// something the plugin declared.
+func catalogCheckNTPFields(entry map[string]any, surface string) error {
 	shape, _ := entry[catalogKeyShape].(string)
-	if shape != catalogShapeMap {
-		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandAdjRIBIn, catalogShapeMap, entry)
+	if shape != shapeDoc {
+		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandNTP, shapeDoc, entry)
 	}
 	if _, present := entry[catalogKeyColumns]; present {
-		return fmt.Errorf("%s reports a column order %q declares nowhere: %v", surface, catalogCommandAdjRIBIn, entry[catalogKeyColumns])
+		return fmt.Errorf("%s reports a column order %q declares nowhere: %v", surface, catalogCommandNTP, entry[catalogKeyColumns])
 	}
 	return nil
 }
@@ -366,7 +422,7 @@ func catalogCheckAgreement(fromDaemon, fromClient map[string]any) error {
 			return fmt.Errorf("the published catalog's %q is not JSON: %w", key, err)
 		}
 		if daemonValue != clientValue {
-			return fmt.Errorf("%q disagrees on %q: the daemon says %s and the published catalog says %s", catalogCommandROA, key, daemonValue, clientValue)
+			return fmt.Errorf("%q disagrees on %q: the daemon says %s and the published catalog says %s", catalogCommandRPKI, key, daemonValue, clientValue)
 		}
 	}
 	return nil

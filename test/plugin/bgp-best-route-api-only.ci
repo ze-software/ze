@@ -45,8 +45,8 @@ await-file ac26-source-up
 await-file ac26-destination-up
 route 127.0.0.2 update text nhop 192.0.2.1 nlri add 10.253.0.0/24
 route 127.0.0.3 update text nhop 192.0.2.1 nlri add 10.253.1.0/24
-has show bgp adj-rib-in => "key":"ipv4/unicast:10.254.0.0/24"
-has show bgp adj-rib-in => "key":"ipv4/unicast:10.254.1.0/24"
+has show bgp rib | adj-rib-in => "prefix":"10.254.0.0/24"
+has show bgp rib | adj-rib-in => "prefix":"10.254.1.0/24"
 route 127.0.0.2 update text nhop 192.0.2.1 nlri add 10.253.2.0/24
 route 127.0.0.3 update text nhop 192.0.2.1 nlri add 10.253.3.0/24
 await-file ac26-source-fence

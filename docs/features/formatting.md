@@ -61,10 +61,10 @@ also be set permanently through YANG config.
 Append `| <operator>` to a command that answers with data, shell-like:
 
 ```
-show bgp peer | table
-show bgp peer | json compact
+show bgp | table
+show bgp | json compact
 show bgp rib | match established
-show bgp peer | first 5
+show bgp | first 5
 ```
 
 A chain takes one format operator: `json`, `ndjson`, `table`, `text`, `yaml`
@@ -114,7 +114,7 @@ still apply `resolve` and `origin` to their legend addresses through the shared
 ### Scripting against the daemon: `| raw`
 
 The SSH exec channel is two surfaces at once. An operator running
-`ssh <host> 'show bgp peer'` gets the format `environment cli format
+`ssh <host> 'show bgp'` gets the format `environment cli format
 default` names. A program that parses the answer wants the data behind that
 rendering, and it must not change the day an operator changes the default.
 
@@ -122,7 +122,7 @@ rendering, and it must not change the day an operator changes the default.
 byte for byte, so it is the stable contract for a script:
 
 ```
-ssh ze-host 'show bgp peer | raw'
+ssh ze-host 'show bgp | raw'
 ```
 
 `| json` is a renderer, not this. It unwraps a single-key object holding an
@@ -156,10 +156,10 @@ operators to any captured JSON via `ze pipe`:
 
 ```
 ze show host cpu | ze pipe table
-ze show bgp peer | ze pipe match established
-ze show bgp peer | ze pipe count
-ze show bgp peer | ze pipe yaml
-ze show bgp peer | ze pipe first 5
+ze show bgp | ze pipe match established
+ze show bgp | ze pipe count
+ze show bgp | ze pipe yaml
+ze show bgp | ze pipe first 5
 ```
 
 `ze pipe` reads stdin (up to 256 MB), applies the pipe chain given as
@@ -295,8 +295,8 @@ the question you asked, and `| hide` drops specific columns and keeps the
 rest in declared order:
 
 ```
-show bgp peer | select state name
-show bgp peer | hide router-id local-address
+show bgp | select state peer
+show bgp | hide router-id local-ip
 ```
 
 With `| select`, those named columns render in that order, and no other column
@@ -306,9 +306,9 @@ the command declared.
 `| fill` brings the rest back, behind what you selected:
 
 ```
-show bgp peer | select state | fill          # then the command's own order
-show bgp peer | select state | fill alpha    # then by field name
-show bgp peer | fill alpha reverse           # every column, reverse by name
+show bgp | select state | fill          # then the command's own order
+show bgp | select state | fill alpha    # then by field name
+show bgp | fill alpha reverse           # every column, reverse by name
 ```
 
 | Written | The remaining columns come back |
@@ -342,7 +342,7 @@ the answer you asked for. The sequence of JSON keys carries no meaning for a
 program, so it stays alphabetical.
 
 ```
-show bgp peer | select state name | json     # two fields per peer
+show bgp | select state peer | json     # two fields per peer
 ```
 
 <!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, applySelect, applyHide -->
@@ -355,7 +355,7 @@ per-command code:
 
 ```
 show bgp | get peers | where peer-state == established | sort uptime desc
-show bgp peer | exclude idle | count
+show bgp | exclude idle | count
 show bgp | status
 show bgp | summary
 ```
@@ -386,9 +386,10 @@ show bgp | summary    # router and table counters, and a compact session table (
 ```
 
 `| peers` is a pipe alias that expands to `| select peers`. `| summary` is a
-standard catalog operator that `show bgp`, `show bgp family`, and `show bgp rpki`
-override in their handlers. On `show bgp`, the override returns the router and
-table aggregates plus the compact 19-column peer session table. On
+standard catalog operator that `show bgp`, `show bgp rib`, `show bgp rpki`,
+`show bgp rs`, `show bgp irr`, and `show bgp healthcheck` override in their
+handlers. On `show bgp`, the override returns the router and table aggregates
+plus the compact peer session table. On
 `show bgp rpki`, the override returns the seven validation counters directly and
 skips serializing `cache-servers`:
 
@@ -411,8 +412,9 @@ sessions.
 
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, AliasesForCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverviewView, projectSummaryPeerRow -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, overviewCommand, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 ### Command-specific filters
@@ -425,22 +427,24 @@ rib`, for example, adds:
 |--------|-------------|
 | `received` / `advertised` (`sent` is another spelling) / `sent-received` | Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default) |
 | `candidates` | Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies |
+| `best` / `reason` | Select the winning best path for each prefix, and explain best-path selection (`\| best \| reason`) |
+| `adj-rib-in` / `pre-policy` | Select raw Adj-RIB-In routes or pre-import retained routes from `bgp-adj-rib-in` |
+| `status` / `summary` | Show RIB or Adj-RIB-In status (`\| status`) or compact RIB totals (`\| summary`) |
 | `limit peer <selector>` | Narrow to routes for matching peer(s) |
-| `family <afi/safi>` | Filter by address family |
-| `prefix <pattern>` | Filter by prefix |
-| `covering <address>` / `exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix |
-| `detail <prefix-or-address>` | Show the available paths, the learned-path decision and advertised peers for an exact prefix or the longest match for an address |
-| `path <pattern>` (`aspath` is another spelling) | Filter by AS path |
-| `regexp <expression>` | Match an RE2 expression against space-separated decimal ASNs. A plain underscore matches a boundary |
+| `limit family <afi/safi>` | Narrow by address family |
+| `limit prefix <pattern>` | Narrow by prefix text |
+| `limit covering <address>` / `limit exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix. Combine with `\| recursive` (or `\| depth 2`) to attach route provenance, learned-path selection, and advertised peers |
+| `limit path <pattern>` / `limit regexp <expression>` | Narrow by AS path pattern or bounded RE2 expression over space-separated decimal ASNs |
+| `limit community <value>` | Narrow by standard community |
+| `limit community-list <name>` / `limit as-path-list <name>` | Select routes that the named Ze policy list permits. These filters read candidates by default and also take the `received` scope |
+| `limit protocol <name>` | Narrow to received routes stored for one protocol RIB (such as `bmp`) |
 | `cidr-only` | Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks |
-| `community <value>` | Filter by standard community |
-| `community-list <name>` / `as-path-list <name>` | On `show bgp rib` and `show bgp peer rib`, select routes the named Ze policy list permits. These filters read candidates by default and also take the `received` scope |
 | `match <pattern>` | An override of the generic `match`, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (the direction on `show bgp rib`, the large and extended communities in the text the row shows) and nothing the row does not show |
 | `count` | Count matching routes without serializing rows, an override of the generic `count` |
 | `first <n>` / `last <n>` | Take first or last N routes, overrides of the generic `first` and `last` |
+| `totals` | Count distinct destinations and individual matching paths |
 | `histogram` | Count routes by family and prefix length |
-| `graph` | Answer the AS-path topology as `nodes` and `edges`; the text format draws it as a box diagram and `\| json` shows the structure. More than 100 ASes is refused: narrow it with a filter first |
-| `reason` | Explain best-path selection (`show bgp rib best` only) |
+| `graph` | Answer the AS-path topology as `nodes` and `edges`. The text format draws it as a box diagram and `\| json` shows the structure. More than 100 ASes is refused: narrow it with a filter first |
 
 These are parsed and validated the same way as generic pipes, but handed to
 the command as its declared operations before it runs, rather than filtering
@@ -452,17 +456,17 @@ fix. A command filter comes before the first generic operator:
 generic over the answer in hand. `show bgp rib | limit peer 10.0.0.1 | count` counts only that peer's
 routes in the RIB iterator. It does not serialize every route and count the
 answer. Both kinds run in the daemon. A generic pipe filters what the command
-already produced. A command filter stops it being produced. The `path`
+already produced. A command filter stops it being produced. The `limit path`
 pattern, with its `^` and `$` anchors, is described in the
 [CLI guide](../guide/cli.md#route-commands).
 
 An override answers what its generic answers (`count` one object with an
 integer `count`, `first N` at most N rows), so a script reads the same shape
-either way. `show bgp rib protocol <protocol>` takes the same set without a
-scope word, and `show bgp rib best` takes neither a scope word nor `covering`
-and `exact`, and adds `reason`. `show command help "<command>"` lists every operation a command
+either way. `show bgp rib | limit protocol <protocol>` rejects scope words,
+and `show bgp rib | best` rejects scope words and `limit covering` / `limit exact`,
+and accepts `reason`. `show command help "<command>"` lists every operation a command
 takes after the pipe, each marked `generic`, `override`, `command` or `alias`.
 
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters, ribScopeFilters, ribAttributeFilters, ribSourceFilters, ribRouteReducers, ribBestReducers -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 <!-- source: internal/component/bgp/plugins/rib/rib_topology.go -- graphTerminal, renderGraphText -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, lookupFilter, validateDeclaredArgument -->

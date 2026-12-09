@@ -259,12 +259,25 @@ func p12NumberAtLeast(value any, minimum int) bool {
 }
 
 func p12PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) map[string]any {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive")
+	status, data, err := p12DispatchObject(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
 	if err != nil || status != statusDone {
 		return nil
 	}
 	rowsValue, _ := p12FindField(data, "peers")
-	rows, _ := rowsValue.(map[string]any)
+	list, ok := rowsValue.([]any)
+	if !ok {
+		return nil
+	}
+	rows := make(map[string]any, len(list))
+	for _, item := range list {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
+			rows[addr] = row
+		}
+	}
 	return rows
 }
 
@@ -400,7 +413,7 @@ func p12EmitOnWire(ctx context.Context, plugin *sdk.Plugin, command string, peer
 }
 
 func p12RouteTotal(ctx context.Context, plugin *sdk.Plugin) (int, bool) {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp adj-rib-in status")
+	status, data, err := p12DispatchObject(ctx, plugin, "show bgp rib | adj-rib-in | status")
 	if err != nil || status != statusDone {
 		return 0, false
 	}

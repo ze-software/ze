@@ -53,7 +53,6 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	for i, cmd := range regInput.Commands {
 		commandNames[i] = cmd.Name
 	}
-	assert.Contains(t, commandNames, "show bgp rib status")
 	assert.Contains(t, commandNames, "show bgp rib")
 	assert.Contains(t, commandNames, "clear bgp rib in")
 	assert.Contains(t, commandNames, "clear bgp rib out")
@@ -62,9 +61,6 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	assert.Contains(t, commandNames, "request bgp rib release-routes")
 	assert.Contains(t, commandNames, "request bgp rib mark-stale")
 	assert.Contains(t, commandNames, "request bgp rib purge-stale")
-	// Best-path commands (RFC 4271 §9.1.2)
-	assert.Contains(t, commandNames, "show bgp rib best")
-	assert.Contains(t, commandNames, "show bgp rib best status")
 	// RPF lookup. Declared here or the engine's command registry cannot route
 	// it: the handler, the CLI proxy (ze-bgp:rib-rpf) and the YANG container
 	// all existed from the start, so it tab-completed while every dispatch
@@ -74,15 +70,23 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	// Route injection (manual RIB manipulation)
 	assert.Contains(t, commandNames, "request bgp rib inject")
 	assert.Contains(t, commandNames, "request bgp rib withdraw")
-	// Meta-commands (introspection)
-	assert.Contains(t, commandNames, "show bgp rib help")
-	assert.Contains(t, commandNames, "show bgp rib commands")
-	assert.Contains(t, commandNames, "show bgp rib events")
-	assert.Contains(t, commandNames, "show bgp rib protocol")
+	// Protocol-scoped route management (BMP integration)
 	assert.Contains(t, commandNames, "request bgp rib withdraw-protocol")
 	assert.Contains(t, commandNames, "request bgp rib withdraw-router")
 	// Zero-copy forward-handle fast path (rib-arch-6)
 	assert.Contains(t, commandNames, "request bgp rib fastpath")
+	// Retired commands moved onto `show bgp rib` pipe views or standard help.
+	for _, retired := range []string{
+		"show bgp rib status",
+		"show bgp rib best",
+		"show bgp rib best status",
+		"show bgp rib help",
+		"show bgp rib commands",
+		"show bgp rib events",
+		"show bgp rib protocol",
+	} {
+		assert.NotContains(t, commandNames, retired)
+	}
 
 	// Verify Stage 1 bus receptions match compiled registration (R-5).
 	require.Equal(t, ribBusReceives(), regInput.Receives,

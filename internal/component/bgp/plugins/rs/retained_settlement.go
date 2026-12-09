@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -231,8 +232,14 @@ func (rs *routeServer) settlementFailure(source workerKey, cause error) error {
 	if len(detail) > 1024 {
 		detail = "cause exceeds this receipt's detail limit"
 	}
-	message := fmt.Sprintf("route-server owner %d connection %d settlement remains owed; current targets [%s], omitted %d; %s; full current details: ze show bgp rs status", source.owner, source.connectionID, strings.Join(targets, ", "), count-len(targets), detail)
-	return &rsSettlementError{cause: cause, message: message}
+	var tb textbuf.Buffer
+	tb.Str("route-server owner ").Uint(source.owner).
+		Str(" connection ").Uint(source.connectionID).
+		Str(" settlement remains owed; current targets [").Str(strings.Join(targets, ", ")).
+		Str("], omitted ").Int(int64(count - len(targets))).
+		Str("; ").Str(detail).
+		Str("; full current details: ze show bgp rs | status")
+	return &rsSettlementError{cause: cause, message: tb.String()}
 }
 
 // lifecycleStatus exposes only current actors, active output and owed work.

@@ -181,7 +181,7 @@ thing** (a term of art like `as-set` or `graceful-restart`, an LSA/object name l
 `opaque-area`, a single attribute like `max-prefix`). When the left part is really an
 **object with members**, it is a namespace, so it gets its own token and becomes a
 container node, exactly like every other object root here: `show traffic stat`, not
-`show traffic-stat`; `show bgp health`, not `show bgp-health`. That keeps completion
+`show traffic-stat`; `show bgp rpki`, not `show bgp-rpki`. That keeps completion
 able to enumerate the members and keeps the command tree mirroring the plugin tree.
 
 Two traps this closes:
@@ -197,7 +197,7 @@ Two traps this closes:
 | Incorrect | Correct | Why |
 |-----------|---------|-----|
 | `show traffic-stat` | `show traffic stat` | `traffic` is a real namespace (traffic-cmd owns it, trafficusage augments it); `stat` is a member |
-| `show bgp-health` | `show bgp health` | `bgp` is the object namespace |
+| `show bgp-rpki` | `show bgp rpki` | `bgp` is the object namespace |
 | `show metrics-query` | `show metrics query` | `metrics` is a real namespace |
 | `show l2tp session-history` | `show l2tp session history` | `session` is a real container under `l2tp` |
 | `resolve peeringdb as-set` | `resolve peeringdb as-set` (unchanged) | `as-set` is one IRR object with no `as` sibling, so the hyphen stays |
@@ -274,7 +274,7 @@ Apply these tests in order. The first that answers yes places the token.
 
 | Test | Register | Form |
 |------|----------|------|
-| Does it name the command's subject, sub-section, action selector (`request peer <sel> teardown`, `clear interface name <n> counters`), or computation input (`show route lookup <ip>`, `show bgp family <afi> <safi>`)? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
+| Does it name the command's subject, sub-section, action selector (`request peer <sel> teardown`, `clear interface name <n> counters`), or computation input (`show route lookup <ip>`, `show bgp rib rpf family <afi/safi> address <ip>`)? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
 | Does it narrow a display command's answer, extend its detail server-side, or render/reduce the answer? | Pipe operator | `\| limit <key> <val>`, `\| extensive`, `\| summary`, `\| json`, `\| count`, `\| match` |
 | Does it change how this process STARTS, before any command exists? Which config, daemon, credentials, plugins, listener or colors | Process option | `--flag` |
 
@@ -282,8 +282,8 @@ A subject filter or computation input belongs to Command grammar, while display
 narrowing (`| limit <key> <val>`) and server-side detail extension
 (`| extensive`) belong to the Pipe operator register (matching
 [`docs/architecture/api/commands.md`](../api/commands.md)). Neither belongs to
-Process options: `show bgp family ipv6 unicast` or `show interface | limit name
-eth0`, never `--family ipv6` or `--name eth0`.
+Process options: `show bgp | limit family ipv6/unicast` or `show interface |
+limit name eth0`, never `--family ipv6` or `--name eth0`.
 
 ### What a `--flag` is never
 
@@ -318,7 +318,7 @@ its four findings means.
 
 | Decision | It forbids | Source | Date |
 |---|---|---|---|
-| An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values. BGP family selection uses `show bgp family <afi> <safi>`. Both `show bgp` and `show bgp family <afi> <safi>` expose `\| summary`. | Accepting an AFI beside subcommands immediately after `show bgp`, or accepting a literal subcommand in a position that also takes a declared value. | plan/records/ruling-bgp-family-keyword.md | 2026-12-01 |
+| The token-position rule for operational commands stays unchanged. BGP family selection folds from `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>`, and `show bgp` exposes `\| summary` across both views. | Accepting an AFI beside subcommands immediately after `show bgp`. Accepting a literal subcommand in a declared value position, or keeping `show bgp family <afi> <safi>` as a subcommand. | plan/records/ruling-bgp-family-keyword.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
 | The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`. | Sibling top-level configuration blocks `bgp-epe` and `bgp-ls-export`. | plan/records/ruling-nest-bgp-feature-config.md | 2026-12-01 |
 
 **`--version`, `-V`, `--help` and `-h` are the one exception, and they are

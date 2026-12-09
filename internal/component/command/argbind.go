@@ -100,14 +100,34 @@ func (v ValidatedArgs) WithPipeOperations(operations []PipeOperation) ValidatedA
 // refuses nothing. Generic operators and aliases are not judged here: only an
 // operation the command itself runs can be typed as an argument of that
 // command by mistake.
-func RefusePipeOperationWords(path, invocation string, args []string) error {
+// IsDeclaredPipeOperation reports whether word names a declared pipe operation
+// of path.
+func IsDeclaredPipeOperation(path, word string) bool {
 	set, declared := lookupPipeFilters(path)
 	if !declared || len(set.filters) == 0 {
+		return false
+	}
+	_, operation := set.byName[strings.ToLower(word)]
+	return operation
+}
+
+func RefusePipeOperationWords(path, invocation string, args []string) error {
+	set, declared := lookupPipeFilters(path)
+	// refuse-by-default: guards validateModelArgsAs -- a command without declared pipe filters has no pipe words to refuse
+	if !declared {
+		return nil
+	}
+	if len(set.filters) == 0 {
 		return nil
 	}
 	first := -1
 	for i, word := range args {
-		if _, operation := set.byName[strings.ToLower(word)]; operation {
+		if op, operation := set.byName[strings.ToLower(word)]; operation {
+			if op.Argument == ArgNone && i+1 < len(args) {
+				if _, nextIsOp := set.byName[strings.ToLower(args[i+1])]; !nextIsOp {
+					continue
+				}
+			}
 			first = i
 			break
 		}

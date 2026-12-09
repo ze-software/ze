@@ -1,7 +1,7 @@
 // Design: docs/guide/command-reference.md -- the operator-facing half of
 // PATHS-LIMIT, capability 76 (draft-abraitis-idr-addpath-paths-limit). The
 // number that silently caps what Ze announces to a peer must be readable from
-// `show bgp peer | extensive` and `show bgp peer | capabilities`, in both
+// `show bgp | extensive` and `show bgp | capabilities`, in both
 // directions, from the negotiated state.
 //
 // VALIDATES: addPathsLimitFields writes capabilities.paths-limit for both
@@ -105,7 +105,7 @@ func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 	)
 	ctx := newTestContext(reactor)
 
-	response, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	response, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 
@@ -126,7 +126,7 @@ func TestPeerCapabilitiesOmitsPathsLimitWhenAddPathCarriesNoLimit(t *testing.T) 
 	reactor := pathsLimitReactor(map[string]string{"ipv4/unicast": "both"}, nil, nil)
 	ctx := newTestContext(reactor)
 
-	response, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	response, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 	require.NoError(t, err)
 
 	negotiated, isMap := firstPeerRow(t, response)["negotiated"].(map[string]any)

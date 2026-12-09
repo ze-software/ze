@@ -582,5 +582,5 @@ func lsWaitSSHAndRESTReady(ctx context.Context, sshPort, restPort string) error 
 	if err := lsWaitTCPReady(ctx, sshPort, "SSH"); err != nil {
 		return err
 	}
-	return lsWaitTCPReady(ctx, restPort, "REST")
+	return lsWaitTCPReady(ctx, restPort, serviceREST)
 }

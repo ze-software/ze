@@ -21,7 +21,7 @@ func TestPeerCompletionsReadAnAsdotList(t *testing.T) {
 	// with it. An earlier version of this test called asn.Configure here, which
 	// manufactured the precondition it claimed to state.
 
-	const dotted = `{"peers":{"192.0.2.1":{"name":"transit-a","remote-as":"1.10","state":"established"}}}`
+	const dotted = `{"peers":[{"address":"192.0.2.1","peer":"transit-a","remote-as":"1.10","state":"established"}]}`
 
 	var out strings.Builder
 	if got := formatPeerCompletions(&out, dotted); got != 0 {
@@ -42,7 +42,7 @@ func TestPeerCompletionsReadAnAsdotList(t *testing.T) {
 // VALIDATES: the tolerant decode accepts a JSON number.
 // PREVENTS: the fix for asdot breaking the form that already worked.
 func TestPeerCompletionsReadAnAsplainList(t *testing.T) {
-	const plain = `{"peers":{"192.0.2.1":{"name":"transit-a","remote-as":65546,"state":"established"}}}`
+	const plain = `{"peers":[{"address":"192.0.2.1","peer":"transit-a","remote-as":65546,"state":"established"}]}`
 
 	var out strings.Builder
 	if got := formatPeerCompletions(&out, plain); got != 0 {

@@ -127,20 +127,30 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 			}
 		}
 	}
-	var detail struct {
-		Peers map[string]struct {
-			Import *rfc8212PolicyProjection `json:"import-policy"`
-			Export *rfc8212PolicyProjection `json:"export-policy"`
-		} `json:"peers"`
+	type detailPeer struct {
+		Address string                   `json:"address"`
+		Import  *rfc8212PolicyProjection `json:"import-policy"`
+		Export  *rfc8212PolicyProjection `json:"export-policy"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp peer | limit peer "+peer+" | extensive", &detail)
+	var detail struct {
+		Peers []detailPeer `json:"peers"`
+	}
+	status, err := Dispatch(ctx, plugin, "show bgp | limit peer "+peer+" | extensive", &detail)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
 		return fmt.Errorf("detail %s status=%s", peer, status)
 	}
-	row, exists := detail.Peers[peer]
+	var row detailPeer
+	exists := false
+	for _, candidate := range detail.Peers {
+		if candidate.Address == peer {
+			row = candidate
+			exists = true
+			break
+		}
+	}
 	if !exists {
 		return fmt.Errorf("detail omitted %s", peer)
 	}

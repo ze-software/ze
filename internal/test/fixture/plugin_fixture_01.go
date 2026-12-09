@@ -133,13 +133,21 @@ func plugin01Array(value any) []any {
 }
 
 func plugin01PeerRows(data map[string]any) map[string]any {
-	return plugin01Object(data["peers"])
+	list := plugin01Array(data["peers"])
+	rows := make(map[string]any, len(list))
+	for _, value := range list {
+		row := plugin01Object(value)
+		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
+			rows[addr] = row
+		}
+	}
+	return rows
 }
 
 func plugin01PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) float64 {
-	command := "show bgp peer | extensive"
+	command := "show bgp | extensive"
 	if peer != "*" && peer != "" {
-		command = "show bgp peer | limit peer " + peer + " | extensive"
+		command = "show bgp | limit peer " + peer + " | extensive"
 	}
 	data, _, err := plugin01DispatchMap(ctx, plugin, command)
 	if err != nil {
@@ -152,7 +160,10 @@ func plugin01PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter 
 		}
 		for _, value := range rows {
 			row := plugin01Object(value)
-			if row["name"] == peer || row["address"] == peer || row["peer"] == peer {
+			if row["address"] == peer {
+				return plugin01Number(row[counter])
+			}
+			if row["peer"] == peer {
 				return plugin01Number(row[counter])
 			}
 		}
@@ -187,7 +198,7 @@ func plugin01Quiesce(ctx context.Context, plugin *sdk.Plugin) error {
 
 func plugin01TotalRoutes(ctx context.Context, plugin *sdk.Plugin, attempts int) bool {
 	return Poll(ctx, attempts, plugin01PollDelay, func() bool {
-		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp adj-rib-in status")
+		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}

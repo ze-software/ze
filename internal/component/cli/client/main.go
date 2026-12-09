@@ -192,8 +192,8 @@ func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed 
 	m.SetRegisteredOperational(registered)
 	m.SetStartMode(unicli.ModeOperational)
 	// A console that ended without committing left its pending changes behind:
-	// the next one opens on the offer to adopt them.
-	m.OfferAdoption()
+	// the next one opens on the offer to resume them.
+	m.OfferResume()
 	m.SetCommandCompleter(unicli.NewCommandCompleter(cmdTree))
 	injectViewFactories(&m, func() (func() (string, error), error) {
 		return func() (string, error) {

@@ -39,7 +39,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 					},
 					{
 						Message: "an ordinary destination has no deciding refresh worker",
-						Fix:     "ze show bgp rib status",
+						Fix:     "ze show bgp rib | status",
 					},
 				},
 			},
@@ -51,7 +51,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 					{
 						Message: "replay target session is not active",
 						Why:     "No live BGP session matches the requested destination.",
-						Fix:     "ze show bgp peer list",
+						Fix:     "ze show bgp | peers",
 					},
 				},
 			},

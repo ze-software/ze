@@ -1,6 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- Validation eligibility
 // Related: plugin_fixture_13.go -- shared command, poll, and counter helpers
-// Related: plugin_fixture_14.go -- plugin14FindRoute for show bgp adj-rib-in rows
 
 package fixture
 
@@ -78,9 +77,9 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 	}
 
 	// The re-announced route MUST still be pending (absent from installed
-	// show bgp adj-rib-in) rather than promoted as Valid by the old verdict.
-	ribBefore := command13(ctx, plugin, "show bgp adj-rib-in")
-	if err := requireDone13("show bgp adj-rib-in before fresh verdict", ribBefore); err != nil {
+	// show bgp rib | adj-rib-in) rather than promoted as Valid by the old verdict.
+	ribBefore := command13(ctx, plugin, "show bgp rib | adj-rib-in")
+	if err := requireDone13("show bgp rib | adj-rib-in before fresh verdict", ribBefore); err != nil {
 		return err
 	}
 	if err := checkPrefixNotInstalled(ribBefore.object()); err != nil {
@@ -98,8 +97,8 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 		return err
 	}
 
-	ribAfter := command13(ctx, plugin, "show bgp adj-rib-in")
-	if err := requireDone13("show bgp adj-rib-in after fresh verdict", ribAfter); err != nil {
+	ribAfter := command13(ctx, plugin, "show bgp rib | adj-rib-in")
+	if err := requireDone13("show bgp rib | adj-rib-in after fresh verdict", ribAfter); err != nil {
 		return err
 	}
 	if err := checkPrefixInstalledWithState(ribAfter.object(), 2); err != nil {
@@ -111,7 +110,7 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 }
 
 func awaitPeerUpdatesReceived(ctx context.Context, plugin *sdk.Plugin, selector string, want int) error {
-	result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+selector+" | extensive", rpkiUnversionedAttempts, rpkiUnversionedDelay,
+	result := pollCommand13(ctx, plugin, "show bgp | limit peer "+selector+" | extensive", rpkiUnversionedAttempts, rpkiUnversionedDelay,
 		func(r commandResult13) bool {
 			return peerCounter13(r, "updates-received") >= want
 		})
@@ -159,11 +158,31 @@ func checkUnversionedAppliedAnswer(answer map[string]any) error {
 	return nil
 }
 
+// rpkiUnversionedFindRoute locates one route for rpkiUnversionedPeerAddr in a
+// show bgp rib | adj-rib-in payload.
+func rpkiUnversionedFindRoute(rib map[string]any, prefix string) (map[string]any, bool) {
+	rows, ok := rib["routes"].([]any)
+	if !ok {
+		return nil, false
+	}
+	wantKey := rpkiUnversionedFamily + ":" + prefix
+	for _, item := range rows {
+		row, isMap := item.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if row[columnAddress] == rpkiUnversionedPeerAddr && row["key"] == wantKey {
+			return row, true
+		}
+	}
+	return nil, false
+}
+
 // checkPrefixNotInstalled verifies rpkiUnversionedPrefix is absent from
-// installed show bgp adj-rib-in rows (i.e. still pending, not promoted from an
-// old verdict).
+// installed show bgp rib | adj-rib-in rows (i.e. still pending, not promoted
+// from an old verdict).
 func checkPrefixNotInstalled(rib map[string]any) error {
-	if route := plugin14FindRoute(rib, rpkiUnversionedPrefix); route != nil {
+	if route, found := rpkiUnversionedFindRoute(rib, rpkiUnversionedPrefix); found {
 		return fmt.Errorf("re-announced %s was already installed (validation-state=%v) instead of staying pending: %v",
 			rpkiUnversionedPrefix, route["validation-state"], route)
 	}
@@ -171,10 +190,10 @@ func checkPrefixNotInstalled(rib map[string]any) error {
 }
 
 // checkPrefixInstalledWithState verifies rpkiUnversionedPrefix is present in
-// show bgp adj-rib-in with the expected validation-state.
+// show bgp rib | adj-rib-in with the expected validation-state.
 func checkPrefixInstalledWithState(rib map[string]any, wantState int) error {
-	route := plugin14FindRoute(rib, rpkiUnversionedPrefix)
-	if route == nil {
+	route, found := rpkiUnversionedFindRoute(rib, rpkiUnversionedPrefix)
+	if !found {
 		return fmt.Errorf("expected %s to be installed after fresh verdict, got: %v", rpkiUnversionedPrefix, rib)
 	}
 	got := number13(route["validation-state"])

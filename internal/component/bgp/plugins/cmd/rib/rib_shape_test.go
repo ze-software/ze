@@ -11,20 +11,20 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 
-	// The BGP peer command plugin declares an EMPTY shape and an EMPTY column
-	// order for every direct child of `show bgp`, `show bgp rib` among them.
-	// Importing it is what makes this test a test: the two packages declare one
-	// path, and this file asserts which declaration the path answers with.
+	// The BGP peer command plugin declares a child boundary on `show bgp`.
+	// Importing it verifies that `show bgp rib` resolves to its own shape and
+	// column orders regardless of package initialization order.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer"
 )
 
-// VALIDATES: AC-4. In a process that imports both command plugins,
-// `show bgp rib` resolves to the `tab` shape and the column order the rib
-// command plugin declares, and it does so whatever order the two packages
+// TestShowBgpRibResolvesToTab verifies AC-4: in a process that imports both
+// command plugins, `show bgp rib` resolves to the `tab` shape and the column
+// orders the rib command plugin declares, whatever order the two packages
 // registered in.
-// PREVENTS: the empty declaration the peer command plugin puts on every child
-// of `show bgp` erasing the rib plugin's declaration, which happened whenever
-// package initialization ran the peer plugin second and which nothing reported.
+//
+// VALIDATES: AC-4.
+// PREVENTS: an empty declaration erasing the rib plugin's declaration when
+// package initialization runs another plugin second.
 func TestShowBgpRibResolvesToTab(t *testing.T) {
 	shape, declared := command.ShapeForCommand(cmdRibShow)
 	if !declared {
@@ -34,12 +34,12 @@ func TestShowBgpRibResolvesToTab(t *testing.T) {
 		t.Errorf("%s resolves to shape %s, want %s", cmdRibShow, shape, command.ShapeTab)
 	}
 	if orders := command.ColumnsForCommand(cmdRibShow); len(orders) == 0 {
-		t.Errorf("%s resolves to no column order, want the one rib.go declares", cmdRibShow)
+		t.Errorf("%s resolves to no column order, want the ones rib.go declares", cmdRibShow)
 	}
 
-	// The peer command plugin's empty declaration, made again with the rib
-	// plugin's already in the registry. It is the adverse initialization order,
-	// and it leaves the registry holding what it held, so no cleanup is owed.
+	// An empty declaration made again with the rib plugin's already in the
+	// registry simulates the adverse initialization order and leaves the
+	// registry holding what it held, so no cleanup is owed.
 	command.RegisterShape([]string{cmdRibShow})
 	command.RegisterColumns([]string{cmdRibShow})
 
@@ -53,164 +53,147 @@ func TestShowBgpRibResolvesToTab(t *testing.T) {
 	}
 }
 
-// TestRibScalarPathsDeclareForThemselves holds the four rib commands that
-// answer a document, not routes, to declaring their own shape.
+// TestRibScalarPathsDeclareForThemselves holds `show bgp rib rpf` (the
+// surviving scalar document command under `show bgp rib`) to declaring its own
+// `doc` shape, refusing `| count`, and isolating its non-route column order
+// from `show bgp rib`'s route columns, while retired subpaths inherit neither.
 //
-// VALIDATES: AC-16.
-// PREVENTS: the inheritance this file's own Phase 1 declaration created. A
-// shape and a column order resolve by the longest registered command path that
-// is a prefix of the command (commandRegistry.lookup in
-// internal/component/command/column_order.go), so `show bgp rib` declaring
-// `tab` reached `show bgp rib status`, `... best status` and `... rpf` too.
-// Each was published as supporting `| count`, `| first` and `| display` over an
-// answer holding no rows, was offered eleven route columns it never writes, and
-// was accepted for `| resolve` on the route row's "peer" field. Nothing
-// reported any of it: the operator was refused after dispatch by the answer's
-// own shape, or not refused at all.
-//
-// `show bgp rib status` is the one whose old refusal was not even reliable. Its
-// answer holds "route-counts" keyed by peer address and, only while a peer is
-// in graceful restart, "gr-state" keyed the same way (RIBManager.status,
-// internal/component/bgp/plugins/rib/rib_commands.go). One row set is rows and
-// two is the ambiguous case rowsInKeyed refuses, so `| count` answered the peer
-// count on a router with no GR peer and was refused on the same router a
-// restart later. The declaration makes the refusal the answer in both.
+// VALIDATES: AC-16 and Stage 3 AC-5/AC-8 child boundary isolation.
+// PREVENTS: `show bgp rib`'s `tab` shape or route columns leaking down onto
+// `show bgp rib rpf` or retired subcommands.
 func TestRibScalarPathsDeclareForThemselves(t *testing.T) {
-	for _, path := range []string{cmdRibStatus, cmdRibBestStatus, cmdRibRPF} {
-		t.Run(path, func(t *testing.T) {
-			shape, declared := command.ShapeForCommand(path)
-			if !declared {
-				t.Fatalf("%s declares no shape of its own", path)
-			}
-			if shape != command.ShapeDoc {
-				t.Errorf("%s resolves to %s, want %s: its answer holds no rows", path, shape, command.ShapeDoc)
-			}
+	t.Run(cmdRibRPF, func(t *testing.T) {
+		shape, declared := command.ShapeForCommand(cmdRibRPF)
+		if !declared {
+			t.Fatalf("%s declares no shape of its own", cmdRibRPF)
+		}
+		if shape != command.ShapeDoc {
+			t.Errorf("%s resolves to %s, want %s: its answer holds no rows", cmdRibRPF, shape, command.ShapeDoc)
+		}
 
-			// The refusal an operator reaches, not the registry reading alone.
-			_, _, errMsg := command.ProcessPipesDefaultFormatChecked(path+" | count", "")
-			if errMsg == "" {
-				t.Errorf("%s | count was accepted; the answer holds no rows", path)
-			} else if !strings.Contains(errMsg, "count") || !strings.Contains(errMsg, "one document") {
-				t.Errorf("%s | count refusal = %q, want it to name count and say the answer is one document", path, errMsg)
-			}
+		// The refusal an operator reaches, not the registry reading alone.
+		_, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibRPF+" | count", "")
+		if errMsg == "" {
+			t.Errorf("%s | count was accepted; the answer holds no rows", cmdRibRPF)
+		} else if !strings.Contains(errMsg, pipeOpCount) || !strings.Contains(errMsg, "one document") {
+			t.Errorf("%s | count refusal = %q, want it to name count and say the answer is one document", cmdRibRPF, errMsg)
+		}
 
-			// The route column order must not reach a document that carries no
-			// route key. Each declares its own, naming the keys its producer
-			// writes, so nothing is inherited.
-			for _, order := range command.ColumnsForCommand(path) {
-				for _, name := range order {
-					if name == "direction" || name == "path-id" || name == "communities" {
-						t.Errorf("%s resolves the route column order (%v); it answers a document", path, order)
-						break
-					}
+		// The route column order must not reach a document that carries no route key.
+		for _, order := range command.ColumnsForCommand(cmdRibRPF) {
+			for _, name := range order {
+				if name == fieldDirection || name == fieldPathID || name == fieldCommunities {
+					t.Errorf("%s resolves the route column order (%v); it answers a document", cmdRibRPF, order)
+					break
 				}
+			}
+		}
+	})
+
+	// Retired subpaths must not inherit `show bgp rib`'s shape or columns.
+	for _, retired := range []string{
+		"show bgp rib status",
+		"show bgp rib best",
+		"show bgp rib best status",
+		"show bgp rib protocol",
+	} {
+		t.Run("retired/"+retired, func(t *testing.T) {
+			if _, has := command.ShapeForCommand(retired); has {
+				t.Errorf("retired path %q inherited a shape", retired)
+			}
+			if orders := command.ColumnsForCommand(retired); len(orders) != 0 {
+				t.Errorf("retired path %q inherited column orders %v", retired, orders)
 			}
 		})
 	}
 }
 
-// TestRibBestDeclaresItsOwnRows holds `show bgp rib best` to the row it
-// actually answers rather than to the route row it inherited.
+// TestRibBestDeclaresItsOwnRows holds unified `show bgp rib` (`| best` view)
+// to declaring `ShapeTab`, the best-path row's column order, `| select prefix
+// best-peer` ordering, and all four address fields (`address`, `peer`,
+// `best-peer`, `next-hop`) for `| origin` and `| resolve`.
 //
-// VALIDATES: AC-14 in the form the payload supports, and AC-15.
-// PREVENTS: eleven route column names ordering a best-path row that carries
-// five keys. bestResult (internal/component/bgp/plugins/rib/rib_pipeline_best.go)
-// writes family, prefix, best-peer, multipath-peers and attributes, and shares
-// exactly two names with the route row `show bgp rib` declares.
-//
-// AC-14 names the chain `| select prefix next-hop`, and that chain cannot
-// answer next-hop for THIS command: the best-path row carries next-hop inside
-// "attributes", and a record naming at least one selected field is cut to the
-// selected ones (tableStyle.orderKeys and selectRecord in
-// internal/component/command/pipe_columns.go, documented in
-// docs/architecture/api/commands.md). So "attributes" goes, and next-hop with
-// it. `| select prefix best-peer` names two keys of the same row and proves
-// the same property: the operator's own order reaches the renderer.
+// VALIDATES: AC-14, AC-15, and Stage 3 AC-5/AC-K3 best-path view columns and
+// address fields on `show bgp rib`.
+// PREVENTS: best-path rows losing their column order or address decoration
+// after `show bgp rib best` moved onto `show bgp rib | best`.
 func TestRibBestDeclaresItsOwnRows(t *testing.T) {
-	shape, declared := command.ShapeForCommand(cmdRibBest)
+	shape, declared := command.ShapeForCommand(cmdRibShow)
 	if !declared || shape != command.ShapeTab {
-		t.Fatalf("%s = %v/%v, want tab/declared", cmdRibBest, shape, declared)
+		t.Fatalf("%s = %v/%v, want tab/declared", cmdRibShow, shape, declared)
 	}
 
-	orders := command.ColumnsForCommand(cmdRibBest)
-	if len(orders) != 1 {
-		t.Fatalf("%s declares %d column orders, want 1", cmdRibBest, len(orders))
+	orders := command.ColumnsForCommand(cmdRibShow)
+	if len(orders) != 3 {
+		t.Fatalf("%s declares %d column orders, want 3 (route, best-path, status)", cmdRibShow, len(orders))
 	}
-	for _, name := range orders[0] {
+	for _, name := range orders[1] {
 		if _, written := bestPathRow(t)[name]; !written {
-			t.Errorf("%s declares column %q, which bestResult does not write", cmdRibBest, name)
+			t.Errorf("%s best-path order declares column %q, which bestResult does not write", cmdRibShow, name)
 		}
 	}
 
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibBest+" | select prefix best-peer", "")
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibShow+" | best | select prefix best-peer", "")
 	if errMsg != "" {
-		t.Fatalf("%s | select prefix best-peer was refused: %s", cmdRibBest, errMsg)
+		t.Fatalf("%s | best | select prefix best-peer was refused: %s", cmdRibShow, errMsg)
 	}
 	answer := format(bestPathFixture)
-	prefixAt := strings.Index(answer, "prefix")
-	peerAt := strings.Index(answer, "best-peer")
+	prefixAt := strings.Index(answer, fieldPrefix)
+	peerAt := strings.Index(answer, fieldBestPeer)
 	if prefixAt < 0 || peerAt < 0 {
-		t.Fatalf("%s | select prefix best-peer answered %q, want both fields", cmdRibBest, answer)
+		t.Fatalf("%s | best | select prefix best-peer answered %q, want both fields", cmdRibShow, answer)
 	}
 	if prefixAt > peerAt {
-		t.Errorf("%s | select prefix best-peer put best-peer before prefix: %q", cmdRibBest, answer)
+		t.Errorf("%s | best | select prefix best-peer put best-peer before prefix: %q", cmdRibShow, answer)
 	}
 	if strings.Contains(answer, "ipv4") {
-		t.Errorf("%s | select kept the family column: %q", cmdRibBest, answer)
+		t.Errorf("%s | best | select kept the family column: %q", cmdRibShow, answer)
 	}
 
-	// `| origin` needs a declared address field. Two of the row's values hold a
-	// bare address: "best-peer", and "next-hop" inside "attributes". "prefix"
-	// and "multipath-peers" hold neither, and declaring either would publish an
-	// operator that decorates nothing: originJSON decorates a map value that
-	// parses as an address (internal/component/command/pipe_origin.go), and a
-	// prefix string fails netip.ParseAddr while an array element is walked past.
-	fields := command.AddressFieldsForCommand(cmdRibBest)
-	want := []string{"best-peer", "next-hop"}
+	// `| origin` and `| resolve` walk all four declared address fields across
+	// route rows, best-path rows, Adj-RIB-In rows, and status row arrays.
+	fields := command.AddressFieldsForCommand(cmdRibShow)
+	want := []string{fieldAddress, fieldPeer, fieldBestPeer, fieldNextHop}
 	if len(fields) != len(want) {
-		t.Fatalf("%s address fields = %v, want %v", cmdRibBest, fields, want)
+		t.Fatalf("%s address fields = %v, want %v", cmdRibShow, fields, want)
 	}
 	for i, name := range want {
 		if fields[i] != name {
-			t.Errorf("%s address fields = %v, want %v", cmdRibBest, fields, want)
+			t.Errorf("%s address fields = %v, want %v", cmdRibShow, fields, want)
 		}
 	}
-	if _, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibBest+" | origin", ""); errMsg != "" {
-		t.Errorf("%s | origin was refused: %s", cmdRibBest, errMsg)
+	if _, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmdRibShow+" | best | origin", ""); errMsg != "" {
+		t.Errorf("%s | best | origin was refused: %s", cmdRibShow, errMsg)
 	}
 }
 
-// TestRibBestFiltersSurviveDeclaration holds the twelve pipe filters
-// `show bgp rib best` registers to folding as they did before it declared a
-// shape.
+// TestRibBestFiltersSurviveDeclaration holds the command-owned pipe operations
+// (`count`, `graph`, `histogram`, `reason`) on unified `show bgp rib` (`| best`
+// view) to reaching `DeclaredOperations` rather than being intercepted by the
+// generic row operator.
 //
-// VALIDATES: AC-22.
-// PREVENTS: a declared shape changing which side of the boundary an operator is
-// answered on. `| count` and `| graph` are the command's OWN operations
-// (registerPipeFilters, rib.go), so the partition hands each to the producer in
-// the declared list and the producer answers it; the row operator never runs.
-// The command line is never rewritten to carry one. A declaration is read by
-// validateDeclaredShape, at a different step and from a different registry, and
-// neither reads the other.
+// VALIDATES: AC-22 and Stage 3 AC-5.
+// PREVENTS: a declared `ShapeTab` changing which side of the boundary a
+// command-owned operation is answered on.
 func TestRibBestFiltersSurviveDeclaration(t *testing.T) {
-	for _, filter := range []string{"count", "graph", "histogram", "reason"} {
+	for _, filter := range []string{pipeOpCount, pipeOpGraph, pipeOpHistogram, pipeOpReason} {
 		t.Run(filter, func(t *testing.T) {
-			typed := cmdRibBest + " | " + filter
+			typed := cmdRibShow + " | best | " + filter
 			commandPart, format, errMsg := command.ProcessPipesDefaultFormatChecked(typed, "")
 			if errMsg != "" {
 				t.Fatalf("%s was refused: %s", typed, errMsg)
 			}
-			if commandPart != cmdRibBest {
-				t.Errorf("%s answered the command %q, want the command part as typed, %q", typed, commandPart, cmdRibBest)
+			if commandPart != cmdRibShow {
+				t.Errorf("%s answered the command %q, want the command part as typed, %q", typed, commandPart, cmdRibShow)
 			}
 
-			// The operation reaches the producer in the declared list, the one
-			// carrier the dispatcher hands it in.
+			// The operations reach the producer in the declared list, the one
+			// carrier the dispatcher hands them in.
 			line, err := command.ReadDispatchLine(typed)
 			if err != nil {
 				t.Fatalf("%s was refused by the dispatcher's read: %v", typed, err)
 			}
-			want := []command.PipeOperation{{Name: filter}}
+			want := []command.PipeOperation{{Name: pipeOpBest}, {Name: filter}}
 			if got := line.DeclaredOperations(); !slices.EqualFunc(got, want, samePipeOperation) {
 				t.Errorf("%s declared %v, want %v", typed, got, want)
 			}
@@ -220,94 +203,102 @@ func TestRibBestFiltersSurviveDeclaration(t *testing.T) {
 			// "2" back would mean the row operator ran after all.
 			answer := format(bestPathFixture)
 			if answer == "2" || strings.Contains(answer, `"count": 2`) {
-				t.Errorf("%s | %s was answered by the row operator: %q", cmdRibBest, filter, answer)
+				t.Errorf("%s | %s was answered by the row operator: %q", cmdRibShow, filter, answer)
 			}
 		})
 	}
 }
 
-// TestPeerRibDeclaresTheRouteShape holds `show bgp peer rib` to the same
-// declaration as `show bgp rib`.
+// TestPeerRibDeclaresTheRouteShape verifies that unified `show bgp rib`
+// declares `ShapeTab`, its three column orders (route, best-path, status), and
+// all four address fields (`address`, `peer`, `best-peer`, `next-hop`), while
+// retired `show bgp peer rib` declares none.
 //
-// VALIDATES: AC-20 for the one path the spec's Current Behavior table missed.
-// PREVENTS: a command that forwards to the SAME plugin command declaring
-// nothing. forwardRibRoutes sends both paths to cmdRibShow with a peer selector
-// (rib.go), so both answer route rows, and only `show bgp rib` said so. The
-// path is not covered by inheritance either way: it sits under `show bgp peer`,
-// whose empty declaration is what it resolved.
+// VALIDATES: Stage 3 AC-3, AC-5, and AC-K3.
+// PREVENTS: retired `show bgp peer rib` retaining route shape declarations or
+// `show bgp rib` missing its column orders or address fields.
 func TestPeerRibDeclaresTheRouteShape(t *testing.T) {
-	shape, declared := command.ShapeForCommand(cmdBgpPeerRib)
+	shape, declared := command.ShapeForCommand(cmdRibShow)
 	if !declared || shape != command.ShapeTab {
-		t.Fatalf("%s = %v/%v, want tab/declared", cmdBgpPeerRib, shape, declared)
+		t.Fatalf("%s = %v/%v, want tab/declared", cmdRibShow, shape, declared)
+	}
+	if orders := command.ColumnsForCommand(cmdRibShow); len(orders) != 3 {
+		t.Fatalf("%s declares %d orders, want 3", cmdRibShow, len(orders))
+	}
+	if got, want := strings.Join(command.AddressFieldsForCommand(cmdRibShow), ","),
+		strings.Join([]string{fieldAddress, fieldPeer, fieldBestPeer, fieldNextHop}, ","); got != want {
+		t.Errorf("%s address fields = %q, want %q", cmdRibShow, got, want)
 	}
 
-	peerRibOrders := command.ColumnsForCommand(cmdBgpPeerRib)
-	ribOrders := command.ColumnsForCommand(cmdRibShow)
-	if len(peerRibOrders) != len(ribOrders) {
-		t.Fatalf("%s declares %d orders, %s declares %d; both answer the same rows",
-			cmdBgpPeerRib, len(peerRibOrders), cmdRibShow, len(ribOrders))
+	const retiredPeerRib = "show bgp peer rib"
+	if _, has := command.ShapeForCommand(retiredPeerRib); has {
+		t.Errorf("retired %s must not declare a shape", retiredPeerRib)
 	}
-	for i := range ribOrders {
-		if strings.Join(peerRibOrders[i], ",") != strings.Join(ribOrders[i], ",") {
-			t.Errorf("%s order %v differs from %s order %v", cmdBgpPeerRib, peerRibOrders[i], cmdRibShow, ribOrders[i])
-		}
+	if orders := command.ColumnsForCommand(retiredPeerRib); len(orders) != 0 {
+		t.Errorf("retired %s must not declare column orders, got %v", retiredPeerRib, orders)
 	}
-	if got, want := strings.Join(command.AddressFieldsForCommand(cmdBgpPeerRib), ","),
-		strings.Join(command.AddressFieldsForCommand(cmdRibShow), ","); got != want {
-		t.Errorf("%s address fields = %q, want %q", cmdBgpPeerRib, got, want)
+	if fields := command.AddressFieldsForCommand(retiredPeerRib); len(fields) != 0 {
+		t.Errorf("retired %s must not declare address fields, got %v", retiredPeerRib, fields)
 	}
 }
 
 // TestDeclaredColumnsExistInPayload holds every column name this package
-// declares to being a key its producer writes.
+// declares on `show bgp rib` (route, best-path, and row-array status orders)
+// and `show bgp rib rpf` to being a key its producer writes.
 //
-// VALIDATES: AC-21 for the rib paths.
-// PREVENTS: the one failure with no signal. A declared name the payload never
-// carries orders nothing and publishes a field that does not exist.
-//
-// The producers run in the bgp-rib plugin PROCESS, in
-// internal/component/bgp/plugins/rib, so each answer is a fixture here rather
-// than a handler call. Each fixture names the function that writes it, and the
-// names were read from that function.
+// VALIDATES: AC-21 and Stage 3 AC-5/AC-8/AC-K3 for the surviving rib paths.
+// PREVENTS: a declared column name that the payload never carries.
 func TestDeclaredColumnsExistInPayload(t *testing.T) {
+	routeRow := decodeFixture(t, `{"address":"198.51.100.1","peer":"edge1","direction":"received",`+
+		`"family":"ipv4/unicast","prefix":"192.0.2.0/24","path-id":0,"next-hop":"198.51.100.1",`+
+		`"as-path":{"value":[65001]},"origin":{"value":"igp"},"local-preference":{"value":100},`+
+		`"med":{"value":0},"community":{"value":["65001:100"]},"attributes":{"next-hop":"198.51.100.1"}}`)
+	// RIBManager.status, rib_commands.go: route-counts, route-counts-by-owner,
+	// and gr-state are row arrays.
+	statusRow := decodeFixture(t, `{"running":true,"peers":2,"routes-in":10,"routes-out":4,`+
+		`"stale-routes":0,`+
+		`"route-counts":[{"address":"192.0.2.1","in":10,"out":4}],`+
+		`"route-counts-by-owner":[{"owner":1,"address":"192.0.2.1","in":10,"out":4}],`+
+		`"gr-state":[{"address":"192.0.2.1","stale-at":"2026-08-24T00:00:00Z","restart-time":120,"expires-at":"2026-08-24T00:02:00Z"}]}`)
+	// RIBManager.rpfLookup, rib_commands.go, the FOUND branch.
+	rpfRow := decodeFixture(t, `{"source":"192.0.2.9","family":"ipv4/unicast","found":true,`+
+		`"matched-prefix":"192.0.2.0/24","next-hop":"198.51.100.1","distance":20,"metric":0}`)
+
+	ribOrders := command.ColumnsForCommand(cmdRibShow)
+	if len(ribOrders) != 3 {
+		t.Fatalf("%s declares %d column orders, want 3", cmdRibShow, len(ribOrders))
+	}
+	rpfOrders := command.ColumnsForCommand(cmdRibRPF)
+	if len(rpfOrders) != 1 {
+		t.Fatalf("%s declares %d column orders, want 1", cmdRibRPF, len(rpfOrders))
+	}
+
 	cases := []struct {
-		path   string
+		name   string
+		order  command.ColumnOrder
 		record map[string]any
 	}{
-		// RIBManager.status, rib_commands.go. "gr-state" is written only while
-		// a peer is in graceful restart, and it is in the fixture because a
-		// declared name has to exist in the branch that writes it.
-		{cmdRibStatus, decodeFixture(t, `{"running":true,"peers":2,"routes-in":10,"routes-out":4,`+
-			`"stale-routes":0,"route-counts":{"192.0.2.1":{"in":10,"out":4}},`+
-			`"gr-state":{"192.0.2.1":{"stale-at":"2026-08-24T00:00:00Z","restart-time":120,"expires-at":"2026-08-24T00:02:00Z"}}}`)},
-		// RIBManager.bestPathStatus, rib_commands.go.
-		{cmdRibBestStatus, decodeFixture(t, `{"running":true,"peers-with-rib":2,"total-routes":10}`)},
-		// RIBManager.rpfLookup, rib_commands.go, the FOUND branch. The
-		// not-found branch writes source, family and found alone, and an order
-		// never hides or invents a key, so naming all seven is correct for both.
-		{cmdRibRPF, decodeFixture(t, `{"source":"192.0.2.9","family":"ipv4 unicast","found":true,`+
-			`"matched-prefix":"192.0.2.0/24","next-hop":"198.51.100.1","distance":20,"metric":0}`)},
-		{cmdRibBest, bestPathRow(t)},
+		{"rib_route", ribOrders[0], routeRow},
+		{"rib_best", ribOrders[1], bestPathRow(t)},
+		{"rib_status", ribOrders[2], statusRow},
+		{cmdRibRPF, rpfOrders[0], rpfRow},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.path, func(t *testing.T) {
-			orders := command.ColumnsForCommand(tc.path)
-			if len(orders) == 0 {
-				t.Fatalf("%s declares no column order", tc.path)
+		t.Run(tc.name, func(t *testing.T) {
+			if len(tc.order) == 0 {
+				t.Fatalf("%s declares no column order", tc.name)
 			}
-			for _, order := range orders {
-				for _, name := range order {
-					if _, written := tc.record[name]; !written {
-						t.Errorf("%s declares column %q; the producer writes %v", tc.path, name, sortedRecordKeys(tc.record))
-					}
+			for _, col := range tc.order {
+				if _, written := tc.record[col]; !written {
+					t.Errorf("%s declares column %q; the producer writes %v", tc.name, col, sortedRecordKeys(tc.record))
 				}
 			}
 		})
 	}
 }
 
-// bestPathFixture is one `show bgp rib best` answer, in the spelling
+// bestPathFixture is one `show bgp rib | best` answer, in the spelling
 // bestResult and bestPathEnvelopeKey produce
 // (internal/component/bgp/plugins/rib/rib_pipeline_best.go). "attributes"
 // carries what enrichRouteMapFromEntry renders, next-hop among it

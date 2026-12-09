@@ -1,4 +1,4 @@
-// VALIDATES: `show bgp peer [| limit peer <sel>] | session-facts` dispatches through the
+// VALIDATES: `show bgp [| limit peer <sel>] | session-facts` dispatches through the
 // registered pipe filter, orders rows by numeric address/port/canonical path,
 // preserves multiple peers sharing an IP on different ports, and answers an
 // empty slice with no error on an empty match.
@@ -59,7 +59,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	ctx := newDispatchContext(reactor)
 
 	// Bare command returns all 3 peers sorted by numeric IP, then remote port, then canonical path.
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | session-facts")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | session-facts")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -81,7 +81,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "operator-shutdown", all.Peers[2]["state-reason"])
 
 	// Exact IP preserves BOTH same-IP peers on different ports.
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.2 | session-facts")
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 192.0.2.2 | session-facts")
 	require.NoError(t, err)
 	raw, err = json.Marshal(resp.Data)
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "/bgp/peer/edge-b", sameIP.Peers[1]["canonical-path"])
 
 	// Non-matching IP returns an empty peers slice with no error.
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 198.51.100.1 | session-facts")
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 198.51.100.1 | session-facts")
 	require.NoError(t, err)
 	raw, err = json.Marshal(resp.Data)
 	require.NoError(t, err)

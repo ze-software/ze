@@ -49,7 +49,7 @@ func init() {
 		[]string{eventUpdate, eventState},
 		[]sdk.MessageSendDecl{
 			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
-			{Message: "cli:show bgp peer"},
+			{Message: "cli:show bgp"},
 			{Message: observerSendQuiesce},
 			{Message: observerSendShutdown},
 		},

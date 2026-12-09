@@ -141,11 +141,11 @@ func update11(ctx context.Context, plugin *sdk.Plugin, command string) error {
 
 func peerDetailReady(ctx context.Context, plugin *sdk.Plugin, attempts int, field string, predicate func(any) bool) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		status, data, err := dispatchMap11(ctx, plugin, "show bgp peer | extensive")
+		status, data, err := dispatchMap11(ctx, plugin, "show bgp | extensive")
 		if err != nil || status != statusDone || data == nil {
 			return false
 		}
-		peers, _ := data["peers"].(map[string]any)
+		peers, _ := data["peers"].([]any)
 		for _, raw := range peers {
 			row, _ := raw.(map[string]any)
 			if predicate(row[field]) {
@@ -438,7 +438,7 @@ func routeCountAtLeastOne(name, output string) Driver {
 			var count int
 			if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 				var ok bool
-				count, ok = routeCount(ctx, p, "show bgp adj-rib-in status")
+				count, ok = routeCount(ctx, p, "show bgp rib | adj-rib-in | status")
 				return ok && count >= 1
 			}) {
 				return fmt.Errorf("expected >=1 route, got %d", count)

@@ -82,7 +82,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=25s
 # The announce is sent once the session is up, so it dispatches to a session.
 # Match "peer-state":"established" explicitly so the JSON key "connections-established":0
 # cannot satisfy the wait before the session actually enters Established.
-command=show bgp peer | limit peer peer1 | extensive
+command=show bgp | limit peer peer1 | extensive | json compact
 expect=output:matches="peer-state"\s*:\s*"established":timeout=15
 
 command=send bgp * update text path-information 7 nhop 192.0.2.1 origin igp local-preference 100 mp ipv4/sr-policy add distinguisher 0 color 300 endpoint 10.0.0.3 preference 300 segment-list weight 1 segment type-a mpls 16001 segment-list weight 2 segment type-a mpls 16002

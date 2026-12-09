@@ -472,7 +472,7 @@ bgp {
 |------|--------|
 | Advertises capability 74 | The BFD Strict-Mode Capability, code 74, length 0, in every OPEN. Draft Section 6 makes this a MUST for a speaker with strict mode enabled |
 | Opens the BFD session early | Before the BGP FSM starts, and keeps it open while BGP is down. Draft Section 7 asks for both, so the BFD handshake is not serialized behind the BGP one |
-| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp peer` and `show bgp peer \| extensive` carry the corresponding `bfd-sub-state` while it waits |
+| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp` and `show bgp \| extensive` carry the corresponding `bfd-sub-state` while it waits |
 
 A fourth leaf, `hold-down`, is optional and described below.
 

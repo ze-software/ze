@@ -11,9 +11,6 @@ module ze-filter-irr-cmd {
 
         container bgp {
             config false;
-            description "Lists the router and every configured peer. The summary pipe shows
-session status and route counts. Use the family command to limit the view
-to one address family.";
             ze:help "BGP peers, sessions, RIB, and protocol tools.";
 
             container irr {
@@ -21,25 +18,11 @@ to one address family.";
                 ze:command "ze-bgp:show-irr-status";
                 description "Lists each enrolled ASN with the AS-SET it is filtered by, the prefix
 counts of the stored copy the filter enforces, which copy that is (server,
-generation, checked-at, refreshed-at), and whether it could be read. The irr
-plugin fetches and stores the copies; show irr answers when each is due.";
-                ze:help "Show IRR filter status per ASN.";
-
-                container prefix {
-                    config false;
-                    ze:command "ze-bgp:show-irr-prefix";
-                    description "Lists all IPv4 and IPv6 prefixes
-in the IRR-resolved prefix-list for the given peer address.";
-                    ze:help "Show IRR-resolved prefixes for a peer.";
-                    leaf peer {
-                        type string;
-                        mandatory true;
-                        description "The address of an IRR-filtered peer, spelled as the configuration
-spells it. The plugin finds the ASN the peer is enrolled under and answers that ASN's
-prefix list. An address no enrolled ASN carries is refused.";
-                        ze:help "Peer address.";
-                    }
-                }
+generation, checked-at, refreshed-at), and whether it could be read. Use
+| prefixes or | get prefixes with | limit peer or | limit asn to materialize
+resolved prefix lists. The irr plugin fetches and stores the copies; show irr
+answers when each is due.";
+                ze:help "Show IRR filter status and prefix lists.";
 
                 container check {
                     config false;

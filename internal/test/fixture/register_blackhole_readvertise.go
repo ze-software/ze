@@ -27,21 +27,26 @@ const blackholeReadvertiseSessions = 6
 // shutdown that ends the test. Without the fence the daemon would stop before
 // the egress gate ran, and every destination's expectation would be vacuous.
 func blackholeReadvertiseFence(ctx context.Context, plugin *sdk.Plugin) error {
-	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp peer | extensive", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp | extensive", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
-		rows := plugin14PeerRows(plugin14Map(value))
+		rows, _ := plugin14Map(value)["peers"].([]any)
 		synced := 0
-		for _, row := range rows {
-			if plugin14Number(plugin14Map(row)["eor-sent"]) >= 1 {
+		var sourceUpdates int
+		for _, item := range rows {
+			row := plugin14Map(item)
+			if plugin14Number(row["eor-sent"]) >= 1 {
 				synced++
+			}
+			if row[columnAddress] == addrLoopback {
+				sourceUpdates = plugin14Number(row["updates-received"])
 			}
 		}
 		if synced < blackholeReadvertiseSessions {
 			return false
 		}
-		return plugin14Number(plugin14Map(rows["127.0.0.1"])["updates-received"]) >= 2
+		return sourceUpdates >= 2
 	})
 	if err != nil {
 		return fmt.Errorf("the source's two UPDATEs never reached a fully synced daemon: %w", err)

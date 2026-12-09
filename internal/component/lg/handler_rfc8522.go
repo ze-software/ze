@@ -47,7 +47,6 @@ const (
 	cmdShowTraceroute  = "show traceroute"
 	cmdShowRoute       = "show route"
 	cmdShowRouteLookup = "show route lookup"
-	cmdShowBGPPeer     = "show bgp peer"
 
 	// Default and safety bounds for RFC 8522 query parameters and abuse mitigation.
 	defaultRFC8522RuntimeSec      = 30.0
@@ -1241,7 +1240,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 	}
 
 	var tb textbuf.Buffer
-	tb.Str(cmdShowBGPPeer).Str(pipePeer).Str(addr.String()).Str(" | extensive")
+	tb.Str(cmdBGPOverview).Str(pipePeer).Str(addr.String()).Str(" | extensive")
 
 	ctx, cancel := rfc8522DispatchCtx(r.Context(), q)
 	defer cancel()
@@ -1262,8 +1261,23 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 		return
 	}
 
-	peersMap, _ := zeData[fieldPeers].(map[string]any)
-	peerObj, found := peersMap[addr.String()].(map[string]any)
+	var peerObj map[string]any
+	var found bool
+	for _, rawPeer := range summaryPeers(zeData) {
+		row, ok := rawPeer.(map[string]any)
+		if !ok {
+			continue
+		}
+		rowAddr, parseErr := netip.ParseAddr(peerAddress(row))
+		if parseErr != nil {
+			continue
+		}
+		if rowAddr == addr {
+			peerObj = row
+			found = true
+			break
+		}
+	}
 	data := s.rfc8522BaseData(start)
 	data["format"] = q.format
 	if !found {

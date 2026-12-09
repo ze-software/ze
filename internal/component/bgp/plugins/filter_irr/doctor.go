@@ -61,7 +61,7 @@ const (
 	// held-prefix cap and cannot track additional rejected prefixes.
 	codeIRRReadmitFull = "doctor-bgp-irr-readmit-full"
 
-	fixShowBGPPeerList  = "ze show bgp peer"
+	fixShowBGPPeerList  = "ze show bgp"
 	fixShowBGPIRR       = "ze show bgp irr"
 	fixConfigValidate   = "ze config validate"
 	exampleShowErrors   = "ze show errors"
@@ -128,7 +128,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "bgp-filter-irr received a filter UPDATE with an invalid peer address",
 		Description: "A BGP filter UPDATE reached bgp-filter-irr with a peer identifier that is not a valid IP address, so rejected " +
 			"prefixes cannot be held for automatic ROUTE-REFRESH re-admission when the IRR prefix list updates. Warnings are " +
-			"rate-limited per peer string. Remedy: inspect peer state and configuration with `ze show bgp peer`.",
+			"rate-limited per peer string. Remedy: inspect peer state and configuration with `ze show bgp`.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPref + codeIRRInvalidPeer},
 	},
 	{
@@ -136,7 +136,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "bgp-filter-irr could not confirm a peer session after re-admission refresh",
 		Description: "bgp-filter-irr asked a peer for a ROUTE-REFRESH after an IRR prefix list authorized previously held prefixes, " +
 			"but querying the peer's session state afterward failed. Any prefix still rejected when the peer re-announces will be " +
-			"held again automatically. Remedy: inspect the peer session with `ze show bgp peer | limit peer <peer> | extensive`.",
+			"held again automatically. Remedy: inspect the peer session with `ze show bgp | limit peer <peer> | extensive`.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPref + codeIRRReadmitConfirmFailed},
 	},
 	{

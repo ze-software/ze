@@ -88,6 +88,8 @@ const (
 	jsonKeyWarning   = "warning"
 	jsonKeyPeers     = "peers"
 	jsonKeyPeerOwner = "peer-owner"
+	jsonKeyRunning   = "running"
+	jsonKeySource    = "source"
 )
 
 const (
@@ -2242,27 +2244,20 @@ const (
 //
 // Each summary is READ from the dispatch table rather than written again here.
 // doRegisterBuiltinCommands (rib_commands.go) already states one for every
-// command it registers, and `show bgp rib commands` answers from that same
-// map, so a second copy on this list would be a future disagreement with
-// nothing to arbitrate it (ai/rules/principles.md). registerBuiltinCommands is
-// idempotent, so calling it here costs one sync.Once check.
-//
-// The three META-commands declare their own answer, and the reason is the
-// resolution rule rather than a preference. A shape, a column order and an
-// address-field list all resolve to the longest declared path that is a prefix
-// of the command, so `show bgp rib`'s route declaration
-// (internal/component/bgp/plugins/cmd/rib/rib.go) reached each of them: every
-// one was published with eleven route columns it never writes and with `peer`
-// and `next-hop` named as address fields, so `| resolve` and `| origin` were
-// offered on an answer holding no address. Their producers are ribHelp,
-// ribCommandList and ribEventList (rib_commands.go).
+// command it registers, so a second copy on this list would be a future
+// disagreement with nothing to arbitrate it (ai/rules/principles.md).
+// registerBuiltinCommands is idempotent, so calling it here costs one sync.Once check.
 func commandDecls() []sdk.CommandDecl {
 	registerBuiltinCommands()
 
 	decls := slices.Concat([]sdk.CommandDecl{
-		// Unified show with pipeline (scope + filters + terminals)
-		{Name: "show bgp rib status"},
-		{Name: "show bgp rib"},
+		// Unified RIB show with keyed | limit filters and view pipes.
+		{
+			Name:          cmdShowRIB,
+			Shape:         shapeTab,
+			AddressFields: []string{rowKeyAddress, rowKeyPeer, "best-peer", rowKeyNextHop},
+			Examples:      ribShowExamples(),
+		},
 		{Name: "clear bgp rib in"},
 		{Name: "clear bgp rib out"},
 		{Name: ownerExcludedResendCommand, Shape: shapeMap, Failures: ownerExcludedResendFailureDecls()},
@@ -2289,25 +2284,19 @@ func commandDecls() []sdk.CommandDecl {
 		// LLGR uses these through the engine dispatcher, not private handlers.
 		{Name: "request bgp rib attach-community"},
 		{Name: "request bgp rib delete-with-community"},
-		// Best-path selection (RFC 4271 §9.1.2)
-		{Name: "show bgp rib best"},
-		{Name: "show bgp rib best status"},
 		// Reverse Path Forwarding query: longest-prefix-match in Loc-RIB
-		{Name: "show bgp rib rpf"},
+		{
+			Name:          "show bgp rib rpf",
+			Shape:         shapeDoc,
+			AddressFields: []string{jsonKeySource, rowKeyNextHop},
+			Examples:      ribRPFExamples(),
+		},
 		// Route injection (manual RIB manipulation)
 		{Name: "request bgp rib inject"},
 		{Name: "request bgp rib withdraw"},
 		// Protocol-scoped route management (BMP integration)
-		{Name: "show bgp rib protocol"},
 		{Name: "request bgp rib withdraw-protocol"},
 		{Name: "request bgp rib withdraw-router"},
-		// Meta-commands (introspection). ribHelp and ribEventList each answer a
-		// list of names, so the rows are those names and no column orders them.
-		// ribCommandList answers one row for each command, and an operator
-		// reads the command before the sentence describing it.
-		{Name: "show bgp rib help", Shape: shapeMap},
-		{Name: "show bgp rib commands", Shape: shapeTab, Columns: []string{"name", "description"}},
-		{Name: "show bgp rib events", Shape: shapeMap},
 		// Zero-copy forward-handle fast path (rib-arch-6)
 		{Name: "request bgp rib fastpath"},
 	}, sourceCommandDecls())
@@ -2315,6 +2304,40 @@ func commandDecls() []sdk.CommandDecl {
 		decls[index].ShortHelp = commandSummary(decls[index].Name)
 	}
 	return decls
+}
+
+func ribShowExamples() []rpc.CommandExampleDecl {
+	return []rpc.CommandExampleDecl{
+		{
+			Command: "show bgp rib | best | limit family ipv4/unicast | reason",
+			Summary: "Explain best-path selection for IPv4 unicast routes",
+		},
+		{
+			Command: "show bgp rib | limit peer edge1 | limit prefix 192.0.2.0/24",
+			Summary: "Show routes for one peer matching a prefix",
+		},
+		{
+			Command: "show bgp rib | limit exact 192.0.2.0/24 | recursive",
+			Summary: "Show route provenance, advertisements, and best-path detail for one prefix",
+		},
+		{
+			Command: "show bgp rib | status",
+			Summary: "Show RIB peer counts, route totals, and graceful restart state",
+		},
+		{
+			Command: "show bgp rib | adj-rib-in | limit peer edge1",
+			Summary: "Show raw Adj-RIB-In routes for one peer",
+		},
+	}
+}
+
+func ribRPFExamples() []rpc.CommandExampleDecl {
+	return []rpc.CommandExampleDecl{
+		{
+			Command: "show bgp rib rpf family ipv4/unicast address 192.0.2.1",
+			Summary: "Run a reverse-path forwarding lookup in the Loc-RIB",
+		},
+	}
 }
 
 // commandSummary answers the one-line summary the dispatch table holds for a

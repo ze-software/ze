@@ -210,12 +210,12 @@ func TestAllRPCDocsHaveParams(t *testing.T) {
 	docs, err := AllRPCDocs()
 	require.NoError(t, err)
 
-	// "show bgp peer" has a "selector" input parameter in ze-bgp-api.yang
+	// "request peer teardown" has a "selector" input parameter in ze-bgp-api.yang.
 	for _, d := range docs {
-		if d.CLICommand != "show bgp peer" {
+		if d.CLICommand != "request peer teardown" {
 			continue
 		}
-		assert.NotEmpty(t, d.Input, "show bgp peer should have input parameters")
+		assert.NotEmpty(t, d.Input, "request peer teardown should have input parameters")
 		found := false
 		for _, leaf := range d.Input {
 			if leaf.Name == "selector" {
@@ -223,10 +223,10 @@ func TestAllRPCDocsHaveParams(t *testing.T) {
 				break
 			}
 		}
-		assert.True(t, found, "show bgp peer should have 'selector' input parameter")
+		assert.True(t, found, "request peer teardown should have 'selector' input parameter")
 		return
 	}
-	t.Fatal("show bgp peer not found in docs")
+	t.Fatal("request peer teardown not found in docs")
 }
 
 // PREVENTS: SourceBoth merge logic failing when a command node precedes its

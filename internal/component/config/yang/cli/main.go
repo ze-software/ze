@@ -73,7 +73,7 @@ func usage() {
 			"ze yang tree --config",
 			`ze cli -c "show yang tree --config | json"`,
 			"ze yang doc --list",
-			`ze yang doc "show bgp peer"`,
+			`ze yang doc "show bgp"`,
 		},
 	}
 	p.WriteErr()

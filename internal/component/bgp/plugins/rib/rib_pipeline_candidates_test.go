@@ -53,7 +53,7 @@ func TestCandidateRouteViewShowsAcceptedAndLocalPaths(t *testing.T) {
 			Prefix    string `json:"prefix"`
 		} `json:"routes"`
 	}
-	answer := r.showPipeline("first", ribPipe("candidates", "exact", prefix.String()))
+	answer := r.showPipeline("first", ribPipe("candidates", "limit", "exact", prefix.String()))
 	require.NoError(t, json.Unmarshal([]byte(anyToJSONStr(t, answer)), &result))
 	require.Len(t, result.Routes, 2)
 	require.Equal(t, "local", result.Routes[0].Direction)

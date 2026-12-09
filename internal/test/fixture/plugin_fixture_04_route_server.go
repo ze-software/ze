@@ -48,7 +48,7 @@ func summaryFlat04(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("%s appeared without a family filter", key)
 		}
 	}
-	filtered, err := requireDone04(ctx, p, "show bgp family ipv4 unicast")
+	filtered, err := requireDone04(ctx, p, "show bgp | limit family ipv4/unicast")
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	v4, err := requireDone04(ctx, p, "show bgp family ipv4 unicast")
+	v4, err := requireDone04(ctx, p, "show bgp | limit family ipv4/unicast")
 	if err != nil {
 		return err
 	}

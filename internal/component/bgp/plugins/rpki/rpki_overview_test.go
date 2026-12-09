@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // orderedKeys returns the keys of a JSON object in the order the writer wrote
@@ -63,7 +65,7 @@ func twoServerPlugin() *rPKIPlugin {
 func TestOverviewCarriesAggregatesBesideCacheRows(t *testing.T) {
 	rp := twoServerPlugin()
 
-	status, data, err := rp.overviewCommand()
+	status, data, err := rp.overviewCommand(false, rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -95,7 +97,7 @@ func TestOverviewCarriesAggregatesBesideCacheRows(t *testing.T) {
 func TestOverviewAggregatesMatchSummaryCommand(t *testing.T) {
 	rp := twoServerPlugin()
 
-	_, overview, err := rp.overviewCommand()
+	_, overview, err := rp.overviewCommand(false, rpkiLimitFilter{})
 	require.NoError(t, err)
 	_, summary, err := rp.summaryCommand()
 	require.NoError(t, err)
@@ -119,11 +121,18 @@ func TestSummaryAliasExpansionNamesEverySummaryField(t *testing.T) {
 	rp := twoServerPlugin()
 
 	decls := pipeDecls()
-	require.Len(t, decls, 1)
-	assert.Equal(t, commandShowRPKI, decls[0].Command)
-	assert.Equal(t, pipeOpSummary, decls[0].Name)
-	assert.Equal(t, "none", decls[0].Argument)
-	assert.Empty(t, decls[0].Expansion)
+	var summaryDecl *sdk.PipeDecl
+	for i := range decls {
+		if decls[i].Name == pipeOpSummary {
+			summaryDecl = &decls[i]
+			break
+		}
+	}
+	require.NotNil(t, summaryDecl, "pipeDecls must declare summary on show bgp rpki")
+	assert.Equal(t, commandShowRPKI, summaryDecl.Command)
+	assert.Equal(t, pipeOpSummary, summaryDecl.Name)
+	assert.Equal(t, "none", summaryDecl.Argument)
+	assert.Empty(t, summaryDecl.Expansion)
 
 	_, summary, err := rp.summaryCommand()
 	require.NoError(t, err)

@@ -73,7 +73,7 @@ func validateShowcaseLab() (err error) {
 func awaitShowcasePeers(environ []string, names ...string) error {
 	var last error
 	for range 300 {
-		answer, err := cli(environ, "show bgp peer | json | no-more")
+		answer, err := cli(environ, "show bgp | json | no-more")
 		if err == nil {
 			err = requireShowcasePeers(answer, names)
 		}
@@ -93,8 +93,8 @@ func awaitShowcasePeers(environ []string, names ...string) error {
 
 func requireShowcasePeers(document string, names []string) error {
 	var answer struct {
-		Peers map[string]struct {
-			Name      string `json:"name"`
+		Peers []struct {
+			Peer      string `json:"peer"`
 			PeerState string `json:"peer-state"`
 		} `json:"peers"`
 	}
@@ -104,7 +104,7 @@ func requireShowcasePeers(document string, names []string) error {
 	for _, name := range names {
 		found := false
 		for _, peer := range answer.Peers {
-			if peer.Name == name {
+			if peer.Peer == name {
 				if peer.PeerState != peerEstablished {
 					return fmt.Errorf("showcase peer %s has peer-state %q, want established", name, peer.PeerState)
 				}

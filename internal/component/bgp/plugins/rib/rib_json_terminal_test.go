@@ -69,11 +69,11 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 		assert.Equal(t, want, bare)
 	})
 
-	t.Run("show bgp rib best", func(t *testing.T) {
+	t.Run("show bgp rib | best", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedBestPathFixture(t, r)
 
-		status, payload, err := r.handleCommand("show bgp rib best", "*", nil)
+		status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, sdk.PipeOperation{Name: pipeOpBest})
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		records, streaming := payload.(sdk.Records)

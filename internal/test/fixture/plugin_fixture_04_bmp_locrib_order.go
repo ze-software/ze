@@ -33,7 +33,7 @@ const (
 	modeLocRIBDumpOrder04 = "locrib-dump-order"
 
 	// scenarioPrefixText04 is the textual CIDR form of scenarioPrefix04 that
-	// show bgp rib best reports once the test peer's route is elected best.
+	// show bgp rib | best reports once the test peer's route is elected best.
 	scenarioPrefixText04 = "10.20.30.0/24"
 
 	// collectorMarkerOK04 is the atomic marker body written by the
@@ -216,7 +216,7 @@ func writeMarkerAtomic04(path, body string) error {
 	return os.Rename(tmp, path)
 }
 
-// hasBestPath04 reports whether a show bgp rib best response contains prefix.
+// hasBestPath04 reports whether a show bgp rib | best response contains prefix.
 func hasBestPath04(value any, prefix string) bool {
 	data, ok := value.(map[string]any)
 	if !ok {
@@ -235,7 +235,7 @@ func hasBestPath04(value any, prefix string) bool {
 //
 //  1. Proves bgp-rib runs in the requested placement (internal or forked).
 //  2. Waits for the BMP collector to connect while loc-rib is still false.
-//  3. Waits for 10.20.30.0/24 to be elected best in show bgp rib best and for
+//  3. Waits for 10.20.30.0/24 to be elected best in show bgp rib | best and for
 //     ze to finish initial sync (eor-sent) with the test peer.
 //  4. Reloads config2.conf (which flips only loc-rib false -> true), forcing
 //     startLocRIB to dump the populated table to the connected collector.
@@ -279,7 +279,7 @@ func bmpLocRIBDumpOrderObserver04(ctx context.Context, args []string) error {
 		defer os.Remove(marker)          //nolint:errcheck // scratch cleanup on exit
 		defer os.Remove(marker + ".tmp") //nolint:errcheck // scratch cleanup on exit
 
-		if _, _, err := pollCommand04(ctx, p, WaitAttempts(25, delay, 100), "show bgp rib best", func(status string, value any) bool {
+		if _, _, err := pollCommand04(ctx, p, WaitAttempts(25, delay, 100), "show bgp rib | best", func(status string, value any) bool {
 			return status == statusDone && hasBestPath04(value, scenarioPrefixText04)
 		}); err != nil {
 			return fmt.Errorf("route %s never became best before reload: %w", scenarioPrefixText04, err)

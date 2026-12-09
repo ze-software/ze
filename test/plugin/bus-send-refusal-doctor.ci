@@ -1,7 +1,7 @@
 # Test: a bus send refusal surfaces in show doctor with participant, reason, and fix line, and increments ze_bus_send_refused_total{participant, message}.
 # QUESTION: when an external endpoint `monitor` is narrowed by
-# `send { allow [ "cli:show bgp peer" ]; }` and dispatches an allowed command
-# (`show bgp peer list`) followed by a disallowed command (`clear bgp rib in *`),
+# `send { allow [ "cli:show bgp" ]; }` and dispatches an allowed command
+# (`show bgp`) followed by a disallowed command (`clear bgp rib in *`),
 # does `show doctor | json` report `doctor-plugin-request-refused` naming
 # `/bus/endpoint/monitor`, `removed by send allow-list`, and the fix line
 # `set bus endpoint monitor send allow "cli:clear bgp rib in *"`, AND does the
@@ -65,7 +65,7 @@ bus {
 		}
 		encoding json;
 		send {
-			allow [ "cli:show bgp peer" ];
+			allow [ "cli:show bgp" ];
 		}
 	}
 }

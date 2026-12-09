@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-08 {
+        description "Remove retired peer-list, overview-family, and bgp-health RPCs while keeping grouping overview-family-input for ze-bgp-reset-cmd; add peers-not-established to overview-output.";
+    }
+
     revision 2026-12-06 {
         description "Remove peer-show, peer-show-capabilities, and peer-show-statistics RPCs; detail, capabilities, and statistics are pipe operations on overview, overview-family, and peer-list.";
     }
@@ -234,31 +238,6 @@ wire. 'async' answers when the command is accepted and is the default.";
 
     // Peer operations
 
-    rpc peer-list {
-        description "Each row carries the peer address, its name, and its peer-group. The remote and
-local ASN, the local bind address, the session FSM state, the peer lifecycle,
-the current reason and the router ID follow. The
-receive hold time, the send hold time, the connect retry interval, and the
-seconds since the session became established close the row.";
-        ze:help "List configured peers.";
-        input {
-            leaf selector {
-                type zt:peer-selector;
-                description "A peer address, a peer name, '*', or a comma-separated list of them. With no
-selector every configured peer is listed.";
-                ze:help "Peer filter";
-            }
-        }
-        output {
-            list peer {
-                description "The rows carry the peer-info fields, including the session FSM state,
-peer lifecycle and current reason.";
-                ze:help "One row for each peer the selector matched.";
-                uses zt:peer-info;
-            }
-        }
-    }
-
     grouping overview-family-input {
         description "The two required names in a registered BGP family.";
         leaf afi {
@@ -312,6 +291,11 @@ is in.";
             description "The number of configured peers whose FSM is in the Established state at the
 time of the answer.";
             ze:help "Peers in Established state";
+        }
+        leaf peers-not-established {
+            type uint32;
+            description "The number of peers in this view whose lifecycle has not reached Established.";
+            ze:help "Peers not in Established state";
         }
         leaf table-version {
             type uint64;
@@ -448,34 +432,15 @@ the session FSM state, peer lifecycle and current reason.";
     }
 
     rpc overview {
-        description "Reports router context and all configured peers, including sessions that are down.
-The summary pipe shows the session FSM state, peer lifecycle, current reason
-and route counts. The peers pipe shows the complete peer rows, including any
-reason detail and retry time.";
-        ze:help "Show the BGP peer overview.";
+        description "Reports router context, speaker health counts, and all matched peers as a JSON
+array of peer rows holding address, configured peer name, and nested timers,
+messages, capabilities, statistics, and last-notification branches. Supports
+server-side narrowing (| limit peer, | limit family) and standard views
+(| status, | summary, | capabilities, | statistics, | history, | session-facts,
+| extensive, | get, | depth, | recursive).";
+        ze:help "Show the BGP speaker and peer overview.";
         output {
             uses overview-output;
-        }
-    }
-
-    rpc overview-family {
-        description "Reports the peers configured for one registered AFI and SAFI, and their negotiation state for that family.";
-        ze:help "Show the BGP peer overview for an address family.";
-        input {
-            uses overview-family-input;
-        }
-        output {
-            uses overview-output;
-            leaf family {
-                type string;
-                description "The registered names of the AFI and SAFI, separated by a slash.";
-                ze:help "Selected BGP family.";
-            }
-            leaf peers-in-family {
-                type uint32;
-                description "The number of peers configured to carry the selected family.";
-                ze:help "Peers configured for this family.";
-            }
         }
     }
 
@@ -1171,47 +1136,6 @@ notification today, so a subscriber that waits for it receives nothing.";
             type string;
             description "A text stating why the session closed.";
             ze:help "Close reason";
-        }
-    }
-
-    // show bgp health (ze-bgp:show-health) points at this rpc from
-    // ze-peer-cmd; the handler is bgp/plugins/cmd/peer/health.go.
-    rpc bgp-health {
-        description "Each row carries the address, session FSM state, peer lifecycle, current
-reason, remote AS when known, and uptime. Beside the rows, count holds the total
-and not-established counts peers whose lifecycle has not reached established.";
-        ze:help "Show BGP peer health.";
-        output {
-            leaf count {
-                type uint32;
-                description "Total number of configured peers.";
-                ze:help "Peer count";
-            }
-            leaf not-established {
-                type uint32;
-                description "Number of peers outside the established lifecycle state.";
-                ze:help "Peers not established";
-            }
-            list peers {
-                description "One health row for each configured peer.";
-                ze:help "Peer health rows";
-                leaf peer {
-                    type zt:ip-address;
-                    description "The peer address.";
-                    ze:help "Peer address";
-                }
-                uses zt:peer-session-state;
-                leaf as {
-                    type zt:asn;
-                    description "The remote AS, when known.";
-                    ze:help "Peer ASN";
-                }
-                leaf uptime {
-                    type string;
-                    description "Elapsed time since the session entered Established, in whole seconds written as a Go duration.";
-                    ze:help "Session uptime";
-                }
-            }
         }
     }
 }

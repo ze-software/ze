@@ -255,7 +255,7 @@ func TestReplayRefusesUnrecordedInput(t *testing.T) {
 		t.Fatalf("collectRibOutRoutes returned %+v, want only recorded sibling %s", routes, recordedKey.Prefix)
 	}
 	logged := logs.String()
-	if !strings.Contains(logged, codeDoctorBGPSelectedOutput) || !strings.Contains(logged, "ze show bgp rib status") {
+	if !strings.Contains(logged, codeDoctorBGPSelectedOutput) || !strings.Contains(logged, "ze show bgp rib | status") {
 		t.Fatalf("expected coded WARN with fix line, got %q", logged)
 	}
 

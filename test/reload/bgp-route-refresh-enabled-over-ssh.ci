@@ -7,7 +7,7 @@
 #                 and commits.
 # Expected:       the commit lands; the capability change restarts the session
 #                 (NOTIFICATION Cease 6/6, RFC 4486 Section 4), and the second
-#                 session negotiates Route Refresh: `show bgp peer detail`
+#                 session negotiates Route Refresh: `show bgp | extensive`
 #                 reports "route-refresh":true. ze-peer advertises capability 2
 #                 on BOTH sessions (RFC 2918 Section 2), so enabling it locally
 #                 changes the negotiated outcome and requires a restart. Without
@@ -94,13 +94,13 @@ bgp {
 EOF_CONF
 
 tmpfs=bgp-route-refresh-enabled-over-ssh.script:terminator=EOF_SCRIPT
-cli show bgp peer | limit peer peer1 | extensive | no-more | json compact
+cli show bgp | limit peer peer1 | extensive | no-more | json compact
 has "negotiation-complete":true
 has "route-refresh":false
 send set bgp peer peer1 session capability route-refresh enable
 send commit now
 wait Session committed:
-cli show bgp peer | limit peer peer1 | extensive | no-more | json compact
+cli show bgp | limit peer peer1 | extensive | no-more | json compact
 has "route-refresh":true
 EOF_SCRIPT
 

@@ -1154,10 +1154,10 @@ func TestAPIBMPProtocolsCountsUnavailableOverHTTP(t *testing.T) {
 // TestAPIPrefixSendsCoveringForBareAddress proves routes/prefix and
 // routes/search ask bgp-rib the question their prefix parameter holds.
 //
-// VALIDATES: on both endpoints a bare address is sent as `covering <address>`
+// VALIDATES: on both endpoints a bare address is sent as `| limit covering <address>`
 // and answers the received route whose prefix contains it, an address no
 // received route contains answers no route, and a prefix with its length is
-// sent as `exact <prefix>`, its host bits cleared, and answers that prefix
+// sent as `| limit exact <prefix>`, its host bits cleared, and answers that prefix
 // alone, with the IPv6 length bound accepted at 128.
 // PREVENTS: the "exact or containing prefix lookup" the contract names
 // answering only a text match: `prefix 10.0.0.0/2` would list 10.0.0.0/24
@@ -1168,13 +1168,13 @@ func TestAPIPrefixSendsCoveringForBareAddress(t *testing.T) {
 		name, query, command string
 		networks             []any
 	}{
-		{"bare address", "10.0.0.1", "show bgp rib | received | covering 10.0.0.1", []any{"10.0.0.0/24"}},
+		{"bare address", "10.0.0.1", "show bgp rib | received | limit covering 10.0.0.1", []any{"10.0.0.0/24"}},
 		// 192.0.2.0/24 is a route Ze SENT; the received scope has no route
 		// containing the address.
-		{"address no received route contains", "192.0.2.1", "show bgp rib | received | covering 192.0.2.1", []any{}},
-		{"prefix with its length", "10.0.0.0/24", "show bgp rib | received | exact 10.0.0.0/24", []any{"10.0.0.0/24"}},
-		{"prefix whose text starts the held one", "10.0.0.0/2", "show bgp rib | received | exact 0.0.0.0/2", []any{}},
-		{"ipv6 last valid length", "2001:db8::1/128", "show bgp rib | received | exact 2001:db8::1/128", []any{}},
+		{"address no received route contains", "192.0.2.1", "show bgp rib | received | limit covering 192.0.2.1", []any{}},
+		{"prefix with its length", "10.0.0.0/24", "show bgp rib | received | limit exact 10.0.0.0/24", []any{"10.0.0.0/24"}},
+		{"prefix whose text starts the held one", "10.0.0.0/2", "show bgp rib | received | limit exact 0.0.0.0/2", []any{}},
+		{"ipv6 last valid length", "2001:db8::1/128", "show bgp rib | received | limit exact 2001:db8::1/128", []any{}},
 	}
 	for _, endpoint := range []string{"routes/prefix", "routes/search"} {
 		for _, tc := range cases {

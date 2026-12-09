@@ -3,5 +3,5 @@
 
 cmd=foreground:seq=1:exec=ze yang doc --list
 expect=exit:code=0
-expect=stdout:contains=show bgp peer
+expect=stdout:contains=show bgp
 expect=stdout:contains=request shutdown

@@ -21,6 +21,7 @@ const (
 )
 
 type rpkiReloadRoute struct {
+	Address    string `json:"address"`
 	Key        string `json:"key"`
 	Family     string `json:"family"`
 	Attributes string `json:"attr-hex"`
@@ -53,8 +54,8 @@ func checkRPKIPolicyReload(ctx context.Context, check *interoplab.CheckContext) 
 	// Preserve the existing independent RTR and per-prefix validation checks.
 	initial := []operation{
 		{kind: opWaitContains, peer: peerStayRTR, command: []string{"wget", "-q", "-O", "-", "http://127.0.0.1:9847/rpki.json"}, contains: []string{"prefix"}},
-		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp rpki status"), minimum: map[string]int{"vrp-count-ipv4": 2, "vrp-count-ipv6": 2}, timeout: 90 * time.Second},
-		{kind: opRequireContains, peer: "ze", command: zeCommand("show bgp rpki roa"), contains: []string{"9.58.0.0/16", "10.58.0.0/16", "2001:db8:58::/48", "2001:db8:59::/48", "4200000001", "65001"}},
+		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp rpki | status"), minimum: map[string]int{"vrp-count-ipv4": 2, "vrp-count-ipv6": 2}, timeout: 90 * time.Second},
+		{kind: opRequireContains, peer: "ze", command: zeCommand("show bgp rpki | roas"), contains: []string{"9.58.0.0/16", "10.58.0.0/16", "2001:db8:58::/48", "2001:db8:59::/48", "4200000001", "65001"}},
 		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("request bgp rpki validate 9.58.0.0/16 4200000001"), fields: map[string]string{fieldState: rpkiStateValid}},
 		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("request bgp rpki validate 9.58.0.0/24 4200000001"), fields: map[string]string{fieldState: rpkiStateValid}},
 		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("request bgp rpki validate 9.58.0.0/25 4200000001"), fields: map[string]string{fieldState: rpkiStateInvalid}},
@@ -189,13 +190,19 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 		return nil, err
 	}
 	var received struct {
-		Peers map[string][]rpkiReloadRoute `json:"adj-rib-in"`
+		Routes []rpkiReloadRoute `json:"routes"`
 	}
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp adj-rib-in", &received); err != nil {
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp rib | adj-rib-in", &received); err != nil {
 		return nil, err
 	}
 	source := networkHostAddress(check.Network, 3)
-	routes, err := requireRPKIReloadRoutes(received.Peers[source], accepted, original)
+	var sourceRoutes []rpkiReloadRoute
+	for _, route := range received.Routes {
+		if route.Address == source {
+			sourceRoutes = append(sourceRoutes, route)
+		}
+	}
+	routes, err := requireRPKIReloadRoutes(sourceRoutes, accepted, original)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +213,7 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 	// The line carries | first, so its answer is the best-path envelope beside
 	// the chain, which queryRPKIReloadJSON's whole-document decode cannot read
 	// into rows.
-	const rpkiReloadBestCommand = "show bgp rib best | first 10"
+	const rpkiReloadBestCommand = "show bgp rib | best | first 10"
 	bestArgv := zeCommand(rpkiReloadBestCommand)
 	bestOutput, err := check.Lab.Query(ctx, "ze", bestArgv, queryEnvironment("ze", bestArgv))
 	if err != nil {
@@ -287,7 +294,7 @@ func requireRPKIReloadCache(ctx context.Context, lab interoplab.CheckerLab) erro
 		Synced  int  `json:"sessions-synced"`
 		VRPs    int  `json:"vrp-count"`
 	}
-	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki summary", &summary); err != nil {
+	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki | summary", &summary); err != nil {
 		return err
 	}
 	// The RTR state returns to idle between polls. Only a completed,
@@ -301,9 +308,9 @@ func requireRPKIReloadCache(ctx context.Context, lab interoplab.CheckerLab) erro
 		ASN       json.Number `json:"asn"`
 	}
 	var payload struct {
-		Entries []vrp `json:"entries"`
+		ROAs []vrp `json:"roas"`
 	}
-	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki roa", &payload); err != nil {
+	if err := queryRPKIReloadJSON(ctx, lab, "show bgp rpki | roas", &payload); err != nil {
 		return err
 	}
 	want := map[vrp]bool{
@@ -312,10 +319,10 @@ func requireRPKIReloadCache(ctx context.Context, lab interoplab.CheckerLab) erro
 		{"2001:db8:58::/48", 56, "4200000001"}: true,
 		{"2001:db8:59::/48", 48, "65001"}:      true,
 	}
-	if len(payload.Entries) != len(want) {
-		return fmt.Errorf("StayRTR payload differs from fixture: %+v", payload.Entries)
+	if len(payload.ROAs) != len(want) {
+		return fmt.Errorf("StayRTR payload differs from fixture: %+v", payload.ROAs)
 	}
-	for _, entry := range payload.Entries {
+	for _, entry := range payload.ROAs {
 		if !want[entry] {
 			return fmt.Errorf("StayRTR payload has unexpected or duplicate VRP: %+v", entry)
 		}
@@ -327,13 +334,19 @@ func requireRPKIReloadCache(ctx context.Context, lab interoplab.CheckerLab) erro
 func readRPKIReloadSource(ctx context.Context, check *interoplab.CheckContext) (rpkiReloadSource, error) {
 	var result rpkiReloadSource
 	var document struct {
-		Peers map[string]map[string]any `json:"peers"`
+		Peers []map[string]any `json:"peers"`
 	}
 	source := networkHostAddress(check.Network, 3)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer | limit peer "+source+" | extensive", &document); err != nil {
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp | limit peer "+source+" | extensive", &document); err != nil {
 		return result, err
 	}
-	peer := document.Peers[source]
+	var peer map[string]any
+	for _, entry := range document.Peers {
+		if addr, ok := entry["address"].(string); ok && addr == source {
+			peer = entry
+			break
+		}
+	}
 	if peer[fieldPeerState] != peerStateEstablished {
 		return result, fmt.Errorf("FRR source is not established: %v", peer)
 	}
@@ -408,13 +421,19 @@ func readRPKIReloadSink(ctx context.Context, check *interoplab.CheckContext) (rp
 		return result, fmt.Errorf("BIRD sink has no established session identity: %s", output)
 	}
 	var document struct {
-		Peers map[string]map[string]any `json:"peers"`
+		Peers []map[string]any `json:"peers"`
 	}
 	sink := networkHostAddress(check.Network, 4)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp peer | limit peer "+sink+" | extensive", &document); err != nil {
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp | limit peer "+sink+" | extensive", &document); err != nil {
 		return result, err
 	}
-	peer := document.Peers[sink]
+	var peer map[string]any
+	for _, entry := range document.Peers {
+		if addr, ok := entry["address"].(string); ok && addr == sink {
+			peer = entry
+			break
+		}
+	}
 	result.LocalAddress, _ = peer["local-ip"].(string)
 	var localOK, remoteOK bool
 	result.LocalPort, localOK = number(peer["local-port"])

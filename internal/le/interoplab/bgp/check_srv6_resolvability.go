@@ -46,7 +46,7 @@ type srv6ResolvabilityRIBRow struct {
 	IneligibleReason  string `json:"ineligible-reason"`
 }
 
-// srv6ResolvabilityBestRow models one winner row of Ze's `show bgp rib best`.
+// srv6ResolvabilityBestRow models one winner row of Ze's `show bgp rib | best`.
 type srv6ResolvabilityBestRow struct {
 	Family   string `json:"family"`
 	Prefix   string `json:"prefix"`
@@ -155,10 +155,10 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 		return interoplab.WithSearchedOutput(fmt.Errorf("ze show doctor missing %s: %w", srv6ResolvabilityDoctorCode, err), last)
 	}
 
-	showBest := zeCommand("show bgp rib best")
+	showBest := zeCommand("show bgp rib | best")
 	bestOut, err := check.Lab.Query(ctx, "ze", showBest, queryEnvironment("ze", showBest))
 	if err != nil {
-		return fmt.Errorf("query Ze show bgp rib best: %w", err)
+		return fmt.Errorf("query Ze show bgp rib | best: %w", err)
 	}
 	if err := srv6ResolvabilityRequireBestVPN(bestOut, frrAddr, false); err != nil {
 		return interoplab.WithSearchedOutput(err, bestOut)
@@ -287,23 +287,23 @@ func srv6ResolvabilityRequireRowExcluded(output, peer string, wantExcluded bool)
 	return fmt.Errorf("ze received RIB lacks %s row from %s", srv6ResolvabilityVPNFamily, peer)
 }
 
-// srv6ResolvabilityRequireBestVPN verifies Ze's `show bgp rib best` JSON
+// srv6ResolvabilityRequireBestVPN verifies Ze's `show bgp rib | best` JSON
 // presence of an ipv6/mpls-vpn winner from peer matches wantPresent.
-// `show bgp rib best | json` renders either a top-level array of best rows or
+// `show bgp rib | best | json` renders either a top-level array of best rows or
 // a {"best-path":[...]} object depending on pipe flattening; accept both.
 func srv6ResolvabilityRequireBestVPN(output, peer string, wantPresent bool) error {
 	trimmed := strings.TrimSpace(output)
 	var rows []srv6ResolvabilityBestRow
 	if strings.HasPrefix(trimmed, "[") {
 		if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
-			return fmt.Errorf("decode Ze show bgp rib best JSON: %w", err)
+			return fmt.Errorf("decode Ze show bgp rib | best JSON: %w", err)
 		}
 	} else {
 		var doc struct {
 			BestPath []srv6ResolvabilityBestRow `json:"best-path"`
 		}
 		if err := json.Unmarshal([]byte(trimmed), &doc); err != nil {
-			return fmt.Errorf("decode Ze show bgp rib best JSON: %w", err)
+			return fmt.Errorf("decode Ze show bgp rib | best JSON: %w", err)
 		}
 		rows = doc.BestPath
 	}

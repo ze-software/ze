@@ -1,8 +1,8 @@
 // Design: docs/guide/command-reference.md -- operator display of peer FQDN
 // (draft-walton-bgp-hostname-capability, code 73).
 //
-// VALIDATES: show bgp, show bgp peer list, show bgp peer detail, and
-//            show bgp peer detail | capabilities display a peer's advertised
+// VALIDATES: show bgp, show bgp | limit peer, show bgp | extensive, and
+//            show bgp | capabilities display a peer's advertised
 //            hostname and domain name when present and omit those keys when absent.
 // PREVENTS:  received code 73 FQDN values being dropped before operator display,
 //            or emitting empty hostname/domain/fqdn keys for peers that did not
@@ -100,44 +100,61 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			ctx := newTestContext(reactor)
 			ctx.Peer = "192.0.2.1"
 
-			// 1. show bgp (summary)
-			sumResp, err := handleBgpSummary(ctx, family.Family{})
+			// 1. show bgp (bare unified overview)
+			sumResp, err := handleBgpOverview(ctx, commandtest.Args())
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, sumResp.Status)
-			sumRow := arrayRowOf("peers")(t, sumResp)
+			sumRow := overviewPeerRow(t, sumResp)
 			assertRowFQDN(t, "show bgp", sumRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			sumCaps, ok := sumRow["capabilities"].(map[string]any)
+			require.True(t, ok)
+			assertCapFQDN(t, "show bgp capabilities", sumCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 2. show bgp peer
-			listResp, err := handleBgpPeerList(ctx, commandtest.Args())
+			// 2. show bgp | limit peer <sel>
+			listResp, err := handleBgpOverview(ctx, peerLimitArgs("192.0.2.1"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, listResp.Status)
-			listRow := keyedPeerRow(t, listResp)
-			assertRowFQDN(t, "show bgp peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			listRow := overviewPeerRow(t, listResp)
+			assertRowFQDN(t, "show bgp | limit peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 
-			// 3. show bgp peer | limit peer <sel> | extensive
-			detailResp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
+			// 3. show bgp | limit peer <sel> | extensive
+			detailResp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, detailResp.Status)
-			detailRow := keyedPeerRow(t, detailResp)
-			assertRowFQDN(t, "show bgp peer | extensive", detailRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			detailRow := overviewPeerRow(t, detailResp)
+			assertRowFQDN(t, "show bgp | extensive", detailRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 			detailCaps, ok := detailRow["capabilities"].(map[string]any)
 			require.True(t, ok)
-			assertCapFQDN(t, "show bgp peer | extensive capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp | extensive capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 4. show bgp peer | limit peer <sel> | capabilities
-			capsResp, err := handleBgpPeerList(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+			// 4. show bgp | limit peer <sel> | capabilities
+			capsResp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, capsResp.Status)
 			capsRaw, err := json.Marshal(capsResp.Data)
 			require.NoError(t, err)
 			var capsDoc map[string]any
 			require.NoError(t, json.Unmarshal(capsRaw, &capsDoc))
-			capsRow := capsDoc["peers"].([]any)[0].(map[string]any)
+			capsPeers, ok := capsDoc["peers"].([]any)
+			require.True(t, ok)
+			require.NotEmpty(t, capsPeers)
+			capsRow, ok := capsPeers[0].(map[string]any)
+			require.True(t, ok)
 			neg, ok := capsRow["negotiated"].(map[string]any)
 			require.True(t, ok)
-			assertCapFQDN(t, "show bgp peer | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 		})
 	}
+}
+
+func overviewPeerRow(t *testing.T, resp *plugin.Response) map[string]any {
+	t.Helper()
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "expected plugin.Map response, got %T", resp.Data)
+	rows, ok := data[fieldPeers].([]map[string]any)
+	require.True(t, ok, "expected []map[string]any under peers, got %T", data[fieldPeers])
+	require.NotEmpty(t, rows, "peers array is empty")
+	return rows[0]
 }
 
 func assertRowFQDN(t *testing.T, surface string, row map[string]any, host, domain string, wantHost, wantDomain bool) {

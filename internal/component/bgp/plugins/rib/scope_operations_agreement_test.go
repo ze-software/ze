@@ -43,25 +43,34 @@ func declaredOperationNames(t *testing.T, path string) []string {
 }
 
 // TestRIBScopeKeywordsMatchTheDeclaredOperations proves scopeKeywords resolves
-// every scope operation the route readers declare, and holds no other word. It
-// replaces TestRIBScopeKeywordsMatchTheYANGModel, whose YANG leaf is gone.
+// every scope operation `show bgp rib` declares, and holds no other word.
 //
-// The scope operations are derived, not listed: they are what `show bgp rib`
-// declares and `show bgp rib protocol` does not, because the protocol reader
-// declares the same set without a scope (D-3). `show bgp peer rib` must
-// declare every one of them too, and `show bgp rib best` none.
+// The scope operations are derived from the declared operations on `show bgp
+// rib` by excluding the non-scope filters, terminals, views, and depth
+// controls, and compared bidirectionally against `scopeKeywords`.
 //
 // PREVENTS: a scope word an operator can type that the pipeline does not
 // recognize, which silently falls back to sent-received and answers about
-// routes the operator did not ask for; and a word the table knows that no
-// command offers.
+// routes the operator did not ask for; and a word the table knows that
+// `show bgp rib` does not offer.
 func TestRIBScopeKeywordsMatchTheDeclaredOperations(t *testing.T) {
-	routes := declaredOperationNames(t, "show bgp rib")
-	protocol := declaredOperationNames(t, "show bgp rib protocol")
+	nonScope := map[string]bool{
+		pipeOpBest:         true,
+		bestTerminalReason: true,
+		"adj-rib-in":       true,
+		"pre-policy":       true,
+		pipeOpStatus:       true,
+		pipeOpSummary:      true,
+		pipeOpDepth:        true,
+		pipeOpRecursive:    true,
+		filterCIDROnly:     true,
+	}
+
+	routes := declaredOperationNames(t, cmdShowRIB)
 	declared := slices.DeleteFunc(slices.Clone(routes), func(name string) bool {
-		return name == terminalDetail || name == terminalTotals || isInspectionPolicy(name) || slices.Contains(protocol, name)
+		return isShowFilter(name) || isShowTerminal(name) || nonScope[name]
 	})
-	require.NotEmpty(t, declared, "show bgp rib declares no operation beyond the protocol reader's")
+	require.NotEmpty(t, declared, "show bgp rib declares no scope operations")
 
 	offered := make([]string, 0, len(scopeKeywords))
 	for keyword := range scopeKeywords {
@@ -71,15 +80,11 @@ func TestRIBScopeKeywordsMatchTheDeclaredOperations(t *testing.T) {
 
 	require.Equal(t, declared, offered)
 
-	peerRib := declaredOperationNames(t, "show bgp peer rib")
-	best := declaredOperationNames(t, "show bgp rib best")
-	// Every declared word resolves to a scope the pipeline
-	// reads, so the table maps rather than merely covering the set.
+	// Every declared word resolves to a scope the pipeline reads, so the table
+	// maps rather than merely covering the set.
 	resolved := []string{scopeSent, scopeReceived, scopeSentReceived, scopeCandidates}
 	for _, value := range declared {
 		require.Contains(t, resolved, scopeKeywords[value],
 			"show bgp rib declares scope %q and scopeKeywords resolves it to something the pipeline does not read", value)
-		require.Contains(t, peerRib, value, "show bgp peer rib does not declare the scope %q", value)
-		require.NotContains(t, best, value, "show bgp rib best declares the scope %q", value)
 	}
 }

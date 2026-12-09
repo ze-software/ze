@@ -89,34 +89,32 @@ EOF_CONFIG
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=25s
 
-# 1. Wait for both holds in the summary, which preserves reactor address/port
+# 1. Wait for both holds in the overview, which preserves reactor address/port
 # order. The reason can be set before the run loop has entered the hold.
-# List and detail use the IPv4 address as a map key. Engine-step JSON paths
-# split on dots, so check the list row and selected detail as quoted JSON.
 command=show bgp
 expect=output:json=peers.0.peer-state=idle-hold:timeout=10s
 expect=output:json=peers.0.address=127.0.0.1
-expect=output:json=peers.0.name=peer1
+expect=output:json=peers.0.peer=peer1
 expect=output:json=peers.0.state=idle
 expect=output:json=peers.0.state-reason=operator-shutdown
 expect=output:json=peers.1.peer-state=idle-hold:timeout=10s
 expect=output:json=peers.1.address=127.0.0.2
-expect=output:json=peers.1.name=peer2
+expect=output:json=peers.1.peer=peer2
 expect=output:json=peers.1.state=idle
 expect=output:json=peers.1.state-reason=operator-shutdown
 expect=output:json=peers.1.reason-detail=planned maintenance
 expect=output:absent="next-retry"
-command=show bgp peer
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{[^{}]*"peer-state"\s*:\s*"idle-hold"
-command=show bgp peer | limit peer peer1 | extensive
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{
+command=show bgp | summary | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"idle-hold"
+command=show bgp | limit peer peer1 | extensive | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"
 expect=output:matches="state-reason"\s*:\s*"operator-shutdown"
 expect=output:absent="reason-detail"
 expect=output:absent="next-retry"
-command=show bgp peer | limit peer peer2 | extensive
-expect=output:matches="127\.0\.0\.2"\s*:\s*\{
+command=show bgp | limit peer peer2 | extensive | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.2"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"
 expect=output:matches="state-reason"\s*:\s*"operator-shutdown"
@@ -130,10 +128,10 @@ expect=output:json=peers.0.address=127.0.0.1
 expect=output:json=peers.0.state=established
 expect=output:json=peers.0.state-reason=none
 expect=output:absent="next-retry"
-command=show bgp peer
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{[^{}]*"peer-state"\s*:\s*"established"
-command=show bgp peer | limit peer peer1 | extensive
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{
+command=show bgp | summary | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"established"
+command=show bgp | limit peer peer1 | extensive | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="peer-state"\s*:\s*"established"
 expect=output:absent="reason-detail"
 # 3. Disabled again with a Shutdown Communication; le test peer asserts the bytes.
@@ -145,10 +143,10 @@ expect=output:json=peers.0.state=idle
 expect=output:json=peers.0.state-reason=operator-shutdown
 expect=output:json=peers.0.reason-detail=back soon
 expect=output:absent="next-retry"
-command=show bgp peer
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{[^{}]*"peer-state"\s*:\s*"idle-hold"
-command=show bgp peer | limit peer peer1 | extensive
-expect=output:matches="127\.0\.0\.1"\s*:\s*\{
+command=show bgp | summary | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"idle-hold"
+command=show bgp | limit peer peer1 | extensive | json
+expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"
 expect=output:matches="state-reason"\s*:\s*"operator-shutdown"

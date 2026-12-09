@@ -1138,7 +1138,7 @@ func TestSRv6UnresolvableVisibilityShowAndDoctor(t *testing.T) {
 		matched := showBGPRIBRows(t, r, "received", "match", reasonSRv6SIDUnresolvable)
 		require.Len(t, matched, 2)
 
-		// Read-only `show bgp rib best` must exclude unresolvable SRv6 routes
+		// Read-only `show bgp rib | best` must exclude unresolvable SRv6 routes
 		// without incrementing ze_rib_srv6_sid_unresolvable_exclusions_total.
 		// ipv4/unicast counted 2 exclusions (tx.Configure reselection + explicit checkBestPathChange);
 		// ipv4/mpls-vpn counted 1 exclusion (feedReceived selection).
@@ -1146,7 +1146,7 @@ func TestSRv6UnresolvableVisibilityShowAndDoctor(t *testing.T) {
 		require.Contains(t, metricsBeforeShowBest, `ze_rib_srv6_sid_unresolvable_exclusions_total{family="ipv4/unicast"} 2`)
 		require.Contains(t, metricsBeforeShowBest, `ze_rib_srv6_sid_unresolvable_exclusions_total{family="ipv4/mpls-vpn"} 1`)
 
-		status, bestPayload, err := r.handleCommand(cmdShowRIBBest, "*", nil)
+		status, bestPayload, err := r.handleCommand(cmdShowRIB, "*", nil, sdk.PipeOperation{Name: pipeOpBest})
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		bestJSON, err := json.Marshal(bestPayload)
@@ -1160,7 +1160,7 @@ func TestSRv6UnresolvableVisibilityShowAndDoctor(t *testing.T) {
 
 		metricsAfterShowBest := scrapeRIBMetrics(t, reg)
 		require.Equal(t, metricsBeforeShowBest, metricsAfterShowBest,
-			"read-only show bgp rib best must not increment ze_rib_srv6_sid_unresolvable_exclusions_total")
+			"read-only show bgp rib | best must not increment ze_rib_srv6_sid_unresolvable_exclusions_total")
 	})
 
 	t.Run("doctor_lifecycle_owner_isolation_and_4096_cap", func(t *testing.T) {

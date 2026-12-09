@@ -87,6 +87,8 @@ func init() {
 	// drawings give the text route the output these tools always printed.
 	command.MustRegisterTextRenderer(keyDecode, drawDecodeText)
 	command.MustRegisterTextRenderer(keyEncode, drawEncodeText)
+	command.RegisterShape([]string{pathDecode, pathEncode}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{pathDecode, pathEncode})
 	command.MustRegisterLocalData("show bgp decode", dataDecode, registry.Meta{
 		ShortHelp: "Decode a hex-encoded BGP message into readable JSON.",
 		Mode:      bgpModeOffline,

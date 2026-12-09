@@ -153,7 +153,7 @@ An unknown family name refuses validation.
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show bgp peer"
+/usr/local/bin/ze cli -c "show bgp"
 /usr/local/bin/ze show warnings
 sudo nft list ruleset | sed -n '/table inet ze_flowspec/,+80p'
 ```

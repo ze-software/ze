@@ -168,7 +168,7 @@ lacks show rib => ecmp-paths
 reload config2.conf
 # After it: the stored prefix was reselected under maximum-paths 2.
 has show rib => ecmp-paths
-has show bgp rib best => multipath-peers
+has show bgp rib | best => multipath-peers
 say MAXIMUM-PATHS-RELOAD: the stored prefix gained its equal-cost path at the reload
 EOF_SCRIPT
 

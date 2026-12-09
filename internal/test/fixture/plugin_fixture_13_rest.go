@@ -299,7 +299,7 @@ func (r restLifecycle13) commit(ctx context.Context, sid, label string) error {
 }
 
 func peerState13(ctx context.Context, plugin *sdk.Plugin, address string) (string, bool) {
-	result := command13(ctx, plugin, "show bgp peer | extensive")
+	result := command13(ctx, plugin, "show bgp | extensive")
 	if !done13(result) {
 		return "", false
 	}
@@ -325,7 +325,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 	driver := restLifecycle13{
 		base:     "http://127.0.0.1:" + args[0] + "/api/v1",
 		peerPort: args[1],
-		headers:  map[string]string{"Authorization": bearerSecret, headerContentType: mediaTypeJSON},
+		headers:  map[string]string{headerAuthorization: bearerSecret, headerContentType: mediaTypeJSON},
 	}
 	return observe13(ctx, "lifecycle-driver", func(ctx context.Context, plugin *sdk.Plugin) error {
 		if _, ok := waitHTTP13(ctx, driver.base+"/commands", driver.headers, 50, 300*time.Millisecond); !ok {
@@ -333,7 +333,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 		}
 		state, present := waitPeerPresent13(ctx, plugin, "127.0.0.1")
 		if !present {
-			return errors.New("peer-alpha not in show bgp peer")
+			return errors.New("peer-alpha not in show bgp")
 		}
 		fmt.Fprintf(os.Stderr, "OK: step 1 - peer-alpha state=%s\n", state)
 		sid, err := driver.createSession(ctx)
@@ -356,7 +356,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 		beta, betaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.2")
 		alpha, alphaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.1")
 		if !betaPresent || !alphaPresent {
-			snapshot := command13(ctx, plugin, "show bgp peer | extensive")
+			snapshot := command13(ctx, plugin, "show bgp | extensive")
 			running, _ := driver.request(ctx, http.MethodGet, "/config/running", nil)
 			return fmt.Errorf("after add: alpha present=%v beta present=%v peers=%s running=%v", alphaPresent, betaPresent, snapshot.text(), running)
 		}

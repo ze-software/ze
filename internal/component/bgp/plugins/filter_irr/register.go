@@ -17,7 +17,7 @@ import (
 func filterIRRBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: "bgp:refresh"},
-		{Message: events.NamespaceCLI + ":show bgp peer"},
+		{Message: events.NamespaceCLI + ":show bgp"},
 		{Message: events.NamespaceCLI + ":request peer"},
 		{Message: store.NoticeNamespace + ":" + store.EventInterestChanged},
 	}
@@ -68,6 +68,7 @@ func init() {
 		RunEngine:               runFilterIRR,
 		InProcessConfigVerifier: verifyIRRConfig,
 		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		Sends:                   filterIRRBusSends(),
 		Receives:                filterIRRBusReceives(),
 		Filters:                 filterDecls(), // the Stage 1 declaration: config load knows irr serves filters

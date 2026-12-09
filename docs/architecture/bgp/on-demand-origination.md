@@ -27,7 +27,7 @@ same announce rail. Export policy still applies: `egressGate` runs the
 destination peer's export chain at the session write gate for every originated
 route. An announce that reached no peer comes back as zero routes added with no
 error; `InjectRoute` logs that at Warn under `bgp.redistribute`, naming the
-prefix and `ze show bgp peer`, because the route is then not announced.
+prefix and `ze show bgp`, because the route is then not announced.
 An absent EBGP export policy rejects originated routes under RFC 8212 Section 3,
 including before the forwarding snapshot exists. IBGP retains its accepting
 default. A conditional default's named filter runs as a one-member library

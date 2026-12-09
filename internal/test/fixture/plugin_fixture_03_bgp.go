@@ -35,7 +35,7 @@ func bgpHealthShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the wire")
 	}
-	value, err := done03(ctx, p, "show bgp health")
+	value, err := done03(ctx, p, "show bgp | status")
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func bgpHealthShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !ok {
 		return fmt.Errorf("bgp-health: expected object, got %T", value)
 	}
-	for _, key := range []string{fieldPeers, fieldCount, "not-established"} {
+	for _, key := range []string{fieldPeers, fieldCount, "peers-not-established"} {
 		if _, exists := data[key]; !exists {
 			return fmt.Errorf("bgp-health: missing key %q", key)
 		}
