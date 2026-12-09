@@ -1,17 +1,19 @@
 {
-  "note": "Recognized case held by the HEAD first-wins pair; unrecognized case now proven: TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded (0xF0 twice) requires Action None, DuplicateRanges exactly the later occurrence, and StripAttrRanges leaving mandatory+first byte for byte; the reactor applies StripAttrRanges (session_validation.go).",
+  "note": "Re-judged 2026-12-09 after 981f9c0fe4 tagged a RIB inject unit, against RFC 7606 Section 3.g: \"If any other attribute (whether recognized or unrecognized) appears more than once in an UPDATE message, then all the occurrences of the attribute other than the first one SHALL be discarded and the UPDATE message will continue to be processed.\" The four previously judged units are unchanged since the last stamp (only the file header of rfc7606_structural_test.go moved, rfc/ to standards/rfc/), so their reading stands: the recognized case by the first-wins and first-occurrence-validated pair, the unrecognized case by TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded (0xF0 twice, DuplicateRanges exactly the later occurrence, StripAttrRanges leaving mandatory+first byte for byte), applied by the reactor. New negative TestInjectDuplicateAttributeKeepsFirst injects MULTI_EXIT_DISC 100 then 200 (flags 0x80, total length 28 correct, no other fault) and asserts 10.0.0.0/24 stored (continues to be processed), the first MED 80 04 04 00 00 00 64 present and the second ...c8 absent in the stored wire form, and the caller's buffer unchanged: keep-last, keep-both and the old path where storage refused the duplicate code and stored no route all go red. It covers the recognized case on the BMP inject path; the unrecognized case on that path runs the same DuplicateRanges strip (repairInjectedAttrs) and is proven at the message layer only. Record: red when repairInjectedAttrs skips the duplicate strip. Source re-judgment only; no test or gate run claimed.",
   "requirement_sha": "12e83ee6ee94ee1c",
   "tests": {
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded": "a8996fb398de9acf",
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded#2": "a8996fb398de9acf",
     "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceIsValidated": "799feaec3cfefdab",
-    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceWins": "799feaec3cfefdab"
+    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceWins": "799feaec3cfefdab",
+    "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectDuplicateAttributeKeepsFirst": "943b05c65fac91c2"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded": "eb2bb0246d8e884e",
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded#2": "eb2bb0246d8e884e",
     "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceIsValidated": "89d4621d5dfdbb6c",
-    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceWins": "022af2a0c9578d2d"
+    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceWins": "022af2a0c9578d2d",
+    "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectDuplicateAttributeKeepsFirst": "9f4f2c549e089276"
   },
   "verdict": "enforced"
 }
