@@ -83,11 +83,12 @@ func (r *realGRRIB) received(wire, attributes string) {
 	r.receivedFamily(family.IPv4Unicast, wire, attributes, "192.0.2.1")
 }
 
-// receivedIPv6 supplies a received path, rather than the unrelated manual
-// forwarding slot whose unrecorded source cannot be retained by GR.
-func (r *realGRRIB) receivedIPv6(attributes string) {
+// receivedIPv6 supplies a received path carrying grReceivedAttrs, rather than
+// the unrelated manual forwarding slot whose unrecorded source cannot be
+// retained by GR.
+func (r *realGRRIB) receivedIPv6() {
 	r.t.Helper()
-	r.receivedFamily(family.IPv6Unicast, "2020010db8", attributes, "::1")
+	r.receivedFamily(family.IPv6Unicast, "2020010db8", grReceivedAttrs, "::1")
 }
 
 func (r *realGRRIB) receivedFamily(selected family.Family, wire, attributes, nextHop string) {

@@ -129,6 +129,10 @@ func sessionFixRefusal(refusal *configyang.ValidationError) *configyang.Validati
 // under the message they answer, which `ze config validate` indents by two.
 const findingDetailIndent = "    "
 
+// repairFixPeerReference is the repair ID of every finding whose fix is a
+// corrected peer setting or cross-reference (an authz profile name included).
+const repairFixPeerReference = "fix-peer-reference"
+
 // writeFindingDetail writes, after the message already in b, why the finding
 // matters and the command that fixes it, each on a line of its own opened by
 // indent, so the finding reads problem, why, `fix:` as an operator error does
@@ -718,19 +722,21 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	// auth-mode (D-1), companion secret, candidate PKI material, and
 	// non-loopback TLS enforcement in credential modes (AC-21) evaluated in
 	// the caller's target context.
-	for _, d := range config.ValidateLGEndpoints(tree, vctx, !scopedLGReported) {
-		if d.Severity == diagnostic.SeverityError {
+	lgDiagnostics := config.ValidateLGEndpoints(tree, vctx, !scopedLGReported)
+	for i := range lgDiagnostics {
+		if lgDiagnostics[i].Severity == diagnostic.SeverityError {
 			result.Valid = false
 		}
-		result.Diagnostics = append(result.Diagnostics, d)
 	}
+	result.Diagnostics = append(result.Diagnostics, lgDiagnostics...)
 	if walkErr == nil && len(failures) == 0 {
-		for _, d := range config.ValidateTarget(tree, path, vctx) {
-			if d.Severity == diagnostic.SeverityError {
+		targetDiagnostics := config.ValidateTarget(tree, path, vctx)
+		for i := range targetDiagnostics {
+			if targetDiagnostics[i].Severity == diagnostic.SeverityError {
 				result.Valid = false
 			}
-			result.Diagnostics = append(result.Diagnostics, d)
 		}
+		result.Diagnostics = append(result.Diagnostics, targetDiagnostics...)
 	}
 
 	// Generic plugin config verification. VerifyPluginConfig also runs the
@@ -778,7 +784,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 
 		if authzErr := infra.ValidateAuthzConfig(tree); authzErr != nil {
 			result.addErrorWithRepair("config-bgp-authz", authzErr.Error(),
-				&diagnostic.Repair{ID: "fix-peer-reference", Summary: "Correct the authz profile reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct the authz profile reference"}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 
@@ -788,7 +794,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		absences, peersErr := infra.ValidateBGPPeersWithPolicy(tree)
 		if peersErr != nil {
 			result.addErrorWithRepair("config-bgp-peer", peersErr.Error(),
-				&diagnostic.Repair{ID: "fix-peer-reference", Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 		for _, a := range absences {
@@ -800,7 +806,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		peers, summaryErr := infra.SummarizeBGPPeers(tree)
 		if summaryErr != nil {
 			result.addErrorWithRepair("config-bgp-peer", summaryErr.Error(),
-				&diagnostic.Repair{ID: "fix-peer-reference", Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
 			return result
 		}
 		result.Config = buildValidationSummary(bgpTree, peers, tree)

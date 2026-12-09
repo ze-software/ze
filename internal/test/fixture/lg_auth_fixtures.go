@@ -41,7 +41,7 @@ const (
 	lgaHeaderContentType   = "Content-Type"
 	lgaHeaderRetryAfter    = "Retry-After"
 	lgaHeaderCacheControl  = "Cache-Control"
-	lgaHeaderHXRequest     = "HX-Request"
+	lgaHeaderHXRequest     = headerHXRequest
 	lgaCacheNoStore        = "no-store"
 	lgaContentTypeJSON     = "application/json"
 	lgaRefusedLimitWindow  = 10
@@ -113,7 +113,7 @@ func lgaDoHTTP(ctx context.Context, client *http.Client, method, endpoint, body 
 
 func lgaBasicHeader(username, password string) map[string]string {
 	raw := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
-	return map[string]string{"Authorization": "Basic " + raw}
+	return map[string]string{headerAuthorization: "Basic " + raw}
 }
 
 func lgaAssertJSendStatus(body, wantStatus string) error {

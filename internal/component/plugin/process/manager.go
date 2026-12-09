@@ -64,6 +64,12 @@ var (
 	ErrManagerNotStarted = errors.New("process manager not started")
 )
 
+// ErrNoProcessServing is the answer of ProcessServing and RunningProcessServing
+// when no process runs the registration (RunningProcessServing: none at
+// plugin.StageRunning), or the registration name is empty. Callers branch on it
+// with errors.Is; it is returned bare so a per-route lookup allocates nothing.
+var ErrNoProcessServing = errors.New("no process runs the registration")
+
 // pluginMetrics holds Prometheus metrics for plugin health.
 // Created by SetMetricsRegistry; nil when metrics are disabled.
 type pluginMetrics struct {
@@ -642,8 +648,9 @@ func (pm *ProcessManager) GetRunningProcess(name string) *Process {
 
 // ProcessServing answers the process that runs the registration a
 // `<plugin>:<filter>` chain reference or a filter insertion names
-// (Process.RegistrationName), at any stage. It answers nil when no process runs
-// it. Runtime senders MUST use RunningProcessServing instead.
+// (Process.RegistrationName), at any stage. It answers ErrNoProcessServing when
+// no process runs it or registration is empty. Runtime senders MUST use
+// RunningProcessServing instead.
 //
 // The process filed under the registration's own name answers in one map
 // lookup, which is the common `bus { endpoint bgp-gr { internal bgp-gr; } }` and every
@@ -655,7 +662,7 @@ func (pm *ProcessManager) GetRunningProcess(name string) *Process {
 // a running daemon takes. Safe for concurrent use.
 func (pm *ProcessManager) ProcessServing(registration string) (*Process, error) {
 	if registration == "" {
-		return nil, nil
+		return nil, ErrNoProcessServing
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
@@ -663,16 +670,17 @@ func (pm *ProcessManager) ProcessServing(registration string) (*Process, error) 
 }
 
 // RunningProcessServing answers the process running registration only when it
-// has reached plugin.StageRunning, or nil when absent or still in its
-// handshake. Ambiguity across multiple blocks serving registration still
-// returns AmbiguousRegistration. Safe for concurrent use.
+// has reached plugin.StageRunning. It answers ErrNoProcessServing when no
+// process runs it or the one that does is still in its handshake. Ambiguity
+// across multiple blocks serving registration still returns
+// AmbiguousRegistration. Safe for concurrent use.
 func (pm *ProcessManager) RunningProcessServing(registration string) (*Process, error) {
 	proc, err := pm.ProcessServing(registration)
 	if err != nil {
 		return nil, err
 	}
-	if proc != nil && proc.Stage() != plugin.StageRunning {
-		proc = nil
+	if proc.Stage() != plugin.StageRunning {
+		return nil, ErrNoProcessServing
 	}
 	return proc, nil
 }
@@ -690,6 +698,9 @@ func (pm *ProcessManager) processServingLocked(registration string) (*Process, e
 			return nil, AmbiguousRegistration(registration, []string{serving.Name(), proc.Name()})
 		}
 		serving = proc
+	}
+	if serving == nil {
+		return nil, ErrNoProcessServing
 	}
 	return serving, nil
 }

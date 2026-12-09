@@ -237,7 +237,7 @@ func wrcCheckWebBasicChallengeAndFormLogin(ctx context.Context, client *http.Cli
 		return errors.New("valid POST /login did not issue ze-session cookie")
 	}
 	authed, err := wrcDo(ctx, client, http.MethodGet, lsWebURL(webPort, goodPost.location), map[string]string{
-		"Cookie": lsCookiePrefix + goodPost.cookie,
+		headerCookie: lsCookiePrefix + goodPost.cookie,
 	}, http.NoBody)
 	if err != nil {
 		return fmt.Errorf("authenticated GET /show/: %w", err)
@@ -253,7 +253,7 @@ func wrcCheckWebHTMXRedirect(ctx context.Context, client *http.Client, webPort s
 	// AC-26: HTMX fragment request with HX-Current-URL returns 200 + HX-Redirect using HX-Current-URL path, never fragment URL.
 	currentURL := lsWebURL(webPort, "/show/environment/")
 	hxResp, err := wrcDo(ctx, client, http.MethodGet, lsWebURL(webPort, "/fragment/detail?path=environment"), map[string]string{
-		"HX-Request":     "true",
+		headerHXRequest:  valueTrue,
 		"HX-Current-URL": currentURL,
 	}, http.NoBody)
 	if err != nil {
@@ -310,7 +310,7 @@ func wrcFixtureRESTUnauthorizedChallenge(ctx context.Context, args []string) err
 	if err != nil {
 		return err
 	}
-	if err := lsWaitTCPReady(ctx, restPort, "REST"); err != nil {
+	if err := lsWaitTCPReady(ctx, restPort, serviceREST); err != nil {
 		return err
 	}
 

@@ -44,7 +44,7 @@ func TestDialRefusedLoginIsLoginRefused(t *testing.T) {
 		go func() { done <- serveKnownHostCommand(listener, hostKeyTestSigner(t)) }()
 		t.Cleanup(func() {
 			_ = listener.Close()
-			<-done // the server's own error is the refused login it was asked to make
+			_ = <-done // the server's own error is the refused login it was asked to make
 		})
 
 		_, err = ExecCommand(Credentials{Host: "127.0.0.1", Port: port, Username: "operator", Auth: "wrong"}, "show version")

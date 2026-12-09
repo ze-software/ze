@@ -328,6 +328,17 @@ func CheckYANGSchema(resolved *yang.Resolved) error {
 	return err
 }
 
+// schemaBuilder holds the diagnostics and OS restrictions of one lowering.
+// Its zero value builds for this process and reports errors by config path.
+// A builder belongs to one call and is NOT safe for concurrent use.
+type schemaBuilder struct {
+	resolved         *yang.Resolved
+	defaultValidator *yang.Validator
+	errors           []error
+	otherOSNodes     []otherOSNode
+	includeSource    bool
+}
+
 func (b *schemaBuilder) buildResolved(loader *yang.Resolved) (*Schema, error) {
 	if err := yang.RefuseRedefinedRoots(loader); err != nil {
 		return nil, err
@@ -661,17 +672,6 @@ func hasReplaceWholeExtension(entry *model.Node) bool {
 		}
 	}
 	return false
-}
-
-// schemaBuilder holds the diagnostics and OS restrictions of one lowering.
-// Its zero value builds for this process and reports errors by config path.
-// A builder belongs to one call and is NOT safe for concurrent use.
-type schemaBuilder struct {
-	resolved         *yang.Resolved
-	defaultValidator *yang.Validator
-	errors           []error
-	otherOSNodes     []otherOSNode
-	includeSource    bool
 }
 
 func (b *schemaBuilder) recordSchemaBuildError(node *model.Node, err error) {

@@ -75,7 +75,7 @@ func TestRFC8277LabeledWithdrawIgnoresCompatibility(t *testing.T) {
 			if got := r.bgpPeers[1].Len(); got != 0 {
 				t.Fatalf("routes after the withdrawal = %d, want 0: the Compatibility field names no route", got)
 			}
-			if got := labelsFor(r, 1, []byte{8, 10}); got != nil {
+			if got := labelsFor(r, []byte{8, 10}); got != nil {
 				t.Fatalf("labels after the withdrawal = %v, want none", got)
 			}
 			changes := vpnBestChanges(bus, labeledFamily)
@@ -126,7 +126,7 @@ func TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility(t *testing.T) {
 			if _, found := r.bgpPeers[1].Lookup(labeledFamily, []byte{0, 0, 0, 7, 8, 10}); found {
 				t.Fatalf("path 7 is still installed after its withdrawal")
 			}
-			if got := labelsFor(r, 1, []byte{0, 0, 0, 9, 8, 10}); !slices.Equal(got, []uint32{200}) {
+			if got := labelsFor(r, []byte{0, 0, 0, 9, 8, 10}); !slices.Equal(got, []uint32{200}) {
 				t.Fatalf("path 9 labels = %v, want [200]: the withdrawal named path 7 only", got)
 			}
 		})

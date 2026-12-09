@@ -1035,10 +1035,10 @@ func ResolveGNMIConfig(tree *Tree) (GNMIListenConfig, bool) {
 func ResolveGNMIListener(tree *Tree) (addr, authMode, secret string, enabled bool) {
 	cfg, enabled := ResolveGNMIConfig(tree)
 	if len(cfg.Servers) > 0 {
-		if cfg.Servers[0].Port != "" {
-			addr = cfg.Servers[0].Listen()
-		} else {
+		if cfg.Servers[0].Port == "" {
 			addr = cfg.Servers[0].Host
+		} else {
+			addr = cfg.Servers[0].Listen()
 		}
 	}
 	return addr, cfg.EffectiveAuthMode(), cfg.Secret, enabled

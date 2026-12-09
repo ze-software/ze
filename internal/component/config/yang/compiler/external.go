@@ -98,8 +98,8 @@ func compileExternalUnit(base *configyang.Resolved, candidates []configyang.Comp
 // attributed is true when err already names the refusing external module.
 func compileExternalAttempt(base *configyang.Resolved, candidates []configyang.CompiledExternalModule, parsed []*gyang.Module) (loader *Loader, emitted []*model.Module, attributed bool, err error) {
 	loader = NewLoader()
-	if err = loadExternalClosure(loader, base, candidates, parsed); err != nil {
-		return loader, nil, true, err
+	if closureErr := loadExternalClosure(loader, base, candidates, parsed); closureErr != nil {
+		return loader, nil, true, closureErr
 	}
 	for _, candidate := range candidates {
 		external := candidate.Declaration

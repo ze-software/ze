@@ -49,7 +49,7 @@ func endsWord(c byte) bool {
 // bareWord reports whether text is one bare token. A leading parenthesis is
 // structural; parentheses inside a word remain data.
 func bareWord(text string) bool {
-	return len(text) > 0 && text[0] != '(' && text[0] != ')' && WordEnd(text) == len(text)
+	return text != "" && text[0] != '(' && text[0] != ')' && WordEnd(text) == len(text)
 }
 
 // QuoteToken preserves every byte, including invalid UTF-8, with config quoting.

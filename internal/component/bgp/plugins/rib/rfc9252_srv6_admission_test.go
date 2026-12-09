@@ -87,7 +87,7 @@ func TestSRv6TranspositionAtLabelWidthIsEligible(t *testing.T) {
 	}
 	// Bits 48..67 of the SID come back from the label: 0xABCDE.
 	want := netip.MustParseAddr("2001:db8:1:abcd:e000::")
-	if sid := storedSRv6SID(t, r, fam, nlriKey, 1, peer); sid != want {
+	if sid := storedSRv6SID(t, r, fam, nlriKey, peer); sid != want {
 		t.Errorf("SID = %v, want %v", sid, want)
 	}
 }

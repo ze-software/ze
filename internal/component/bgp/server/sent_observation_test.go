@@ -215,7 +215,7 @@ type sentObservationLogHold struct {
 }
 
 func (*sentObservationLogHold) Enabled(context.Context, slog.Level) bool { return true }
-func (hold *sentObservationLogHold) Handle(_ context.Context, record slog.Record) error {
+func (hold *sentObservationLogHold) Handle(_ context.Context, record slog.Record) error { //nolint:gocritic // hugeParam: slog.Handler fixes the signature, which takes the record by value
 	if record.Message == "OnMessageSent" {
 		hold.once.Do(func() { close(hold.held); <-hold.release })
 	}

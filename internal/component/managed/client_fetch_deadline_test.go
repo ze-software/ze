@@ -348,7 +348,7 @@ func TestFetchAtConnectAfterHubDropsPush(t *testing.T) {
 	done := make(chan struct{})
 	go func() { // The device's client, until the test ends.
 		defer close(done)
-		RunManagedClient(ctx, cfg)
+		RunManagedClient(ctx, &cfg)
 	}()
 	t.Cleanup(func() {
 		cancel()

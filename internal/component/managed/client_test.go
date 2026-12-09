@@ -338,7 +338,7 @@ func TestRunManagedClientStopsWhenUnmanaged(t *testing.T) {
 	}
 
 	go func() {
-		RunManagedClient(context.Background(), cfg)
+		RunManagedClient(context.Background(), &cfg)
 		close(done)
 	}()
 
@@ -429,7 +429,7 @@ func TestRunManagedClientRefusesNoBaseline(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		RunManagedClient(context.Background(), cfg)
+		RunManagedClient(context.Background(), &cfg)
 	}()
 
 	select {
@@ -504,7 +504,7 @@ func TestRunManagedClientRaisesNoBaselineDefect(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 	const name = "edge-no-baseline"
 
-	RunManagedClient(context.Background(), ClientConfig{Name: name})
+	RunManagedClient(context.Background(), &ClientConfig{Name: name})
 
 	var raised []report.Issue
 	for _, issue := range report.Errors(0) {
@@ -679,7 +679,7 @@ func TestLocalCommitTwiceReconnectsQuietly(t *testing.T) {
 	done := make(chan struct{})
 	go func() { // The device's client, until the test ends.
 		defer close(done)
-		RunManagedClient(ctx, cfg)
+		RunManagedClient(ctx, &cfg)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -782,7 +782,7 @@ func TestManagedClientOldHubOmitsSampleInterval(t *testing.T) {
 		collectCalls.Add(1)
 		return testSampleReport(12.5, now), nil
 	}
-	_ = runClient(t, cfg)
+	_ = runClient(t, &cfg)
 
 	hub := nextSession(t, admitted)
 	fetchReq := hubRequest(t, hub)
@@ -843,7 +843,7 @@ func TestManagedClientSampleIntervalOnFullAndCurrentReplies(t *testing.T) {
 		cfg.SampleCollector = func(_ context.Context, now time.Time) (fleet.SampleReport, error) {
 			return testSampleReport(21.5, now), nil
 		}
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		hub := nextSession(t, admitted)
 		fetchReq := hubRequest(t, hub)
@@ -877,7 +877,7 @@ func TestManagedClientSampleIntervalOnFullAndCurrentReplies(t *testing.T) {
 		cfg.SampleCollector = func(_ context.Context, now time.Time) (fleet.SampleReport, error) {
 			return testSampleReport(44.0, now), nil
 		}
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		hub := nextSession(t, admitted)
 		fetchReq := hubRequest(t, hub)
@@ -915,7 +915,7 @@ func TestManagedClientSampleUnknownMethodDisablesUntilReconnect(t *testing.T) {
 	cfg.SampleCollector = func(_ context.Context, now time.Time) (fleet.SampleReport, error) {
 		return testSampleReport(float64(seq.Add(1)*10), now), nil
 	}
-	_ = runClient(t, cfg)
+	_ = runClient(t, &cfg)
 
 	// Session 1: hub advertises interval, then rejects sample-report as unknown method.
 	first := nextSession(t, admitted)
@@ -993,7 +993,7 @@ func TestManagedClientSampleRefusalKeepsSampling(t *testing.T) {
 	cfg.SampleCollector = func(_ context.Context, now time.Time) (fleet.SampleReport, error) {
 		return testSampleReport(float64(seq.Add(1)*15), now), nil
 	}
-	_ = runClient(t, cfg)
+	_ = runClient(t, &cfg)
 
 	hub := nextSession(t, admitted)
 	fetchReq := hubRequest(t, hub)
@@ -1032,7 +1032,7 @@ func TestManagedClientDynamicConfigChangedSampleInterval(t *testing.T) {
 	cfg.SampleCollector = func(_ context.Context, now time.Time) (fleet.SampleReport, error) {
 		return testSampleReport(float64(seq.Add(1)), now), nil
 	}
-	_ = runClient(t, cfg)
+	_ = runClient(t, &cfg)
 
 	hub := nextSession(t, admitted)
 	// Start with sampling disabled (0).

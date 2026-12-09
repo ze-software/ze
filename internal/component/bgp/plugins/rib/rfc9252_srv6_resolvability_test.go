@@ -114,13 +114,13 @@ func gatherPrefixCandidatesWithLock(r *RIBManager, fam family.Family, pfx netip.
 	return r.gatherPrefixCandidatesForLocked(fam, pfx, admission)
 }
 
-// gatherKeyCandidatesWithLock calls gatherKeyCandidatesForLocked under a
-// panic-safe r.peerMu.RLock so any panic inside candidate admission releases
-// peerMu before t.Cleanup runs.
-func gatherKeyCandidatesWithLock(r *RIBManager, fam family.Family, routeKey []byte, admission candidateAdmission) []*Candidate {
+// gatherKeyCandidatesWithLock calls gatherKeyCandidatesForLocked, with
+// forwarding admission, under a panic-safe r.peerMu.RLock so any panic inside
+// candidate admission releases peerMu before t.Cleanup runs.
+func gatherKeyCandidatesWithLock(r *RIBManager, fam family.Family, routeKey []byte) []*Candidate {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
-	return r.gatherKeyCandidatesForLocked(fam, routeKey, admission)
+	return r.gatherKeyCandidatesForLocked(fam, routeKey, candidateAdmissionForwarding)
 }
 
 // ipv6UnicastSRv6Update builds a BGP UPDATE body for IPv6 unicast carrying
@@ -543,14 +543,14 @@ func TestResolvabilityUsesMergedTransposedSID(t *testing.T) {
 	body, nlri := vpnv4TransposedSRv6Update(nhV4, partialSID, label, 32, 16, 16, 0, 16, 32)
 	feedReceived(r, 1, peer, ctxID, body)
 
-	require.Equal(t, mergedSID, storedSRv6SID(t, r, ipv4VPN, nlri, 1, peer),
+	require.Equal(t, mergedSID, storedSRv6SID(t, r, ipv4VPN, nlri, peer),
 		"entrySRv6SID must reconstruct the merged SID with locator node bits restored")
 
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
 	routeKey, ok := routeIdentity(ipv4VPN, nlri, false, false, scratch[:])
 	require.True(t, ok)
 
-	excluded := gatherKeyCandidatesWithLock(r, ipv4VPN, routeKey, candidateAdmissionForwarding)
+	excluded := gatherKeyCandidatesWithLock(r, ipv4VPN, routeKey)
 	releaseCandidates(excluded)
 	require.Empty(t, excluded, "covering only the partial wire SID must NOT admit the transposed VPNv4 path")
 
@@ -559,7 +559,7 @@ func TestResolvabilityUsesMergedTransposedSID(t *testing.T) {
 	require.True(t, removed)
 	loc.Insert(family.IPv6Unicast, mergedCover, ipv6IGPRoute(10))
 
-	admitted := gatherKeyCandidatesWithLock(r, ipv4VPN, routeKey, candidateAdmissionForwarding)
+	admitted := gatherKeyCandidatesWithLock(r, ipv4VPN, routeKey)
 	defer releaseCandidates(admitted)
 	require.Len(t, admitted, 1, "covering the merged transposed SID must admit the VPNv4 path")
 }
@@ -589,7 +589,7 @@ func TestEVPNUnresolvableSRv6SIDIneligible(t *testing.T) {
 	routeKey, ok := routeIdentity(evpnFamily, nlri, false, false, scratch[:])
 	require.True(t, ok)
 
-	excluded := gatherKeyCandidatesWithLock(r, evpnFamily, routeKey, candidateAdmissionForwarding)
+	excluded := gatherKeyCandidatesWithLock(r, evpnFamily, routeKey)
 	releaseCandidates(excluded)
 	require.Empty(t, excluded, "EVPN route with unresolvable SRv6 Service SID must be excluded (RFC 9252 Section 6)")
 
@@ -603,7 +603,7 @@ func TestEVPNUnresolvableSRv6SIDIneligible(t *testing.T) {
 	_, changed := r.checkBestPathChange(evpnFamily, nlri, false, nil)
 	require.True(t, changed, "EVPN SRv6 route must enter selection once its locator resolves")
 
-	admitted := gatherKeyCandidatesWithLock(r, evpnFamily, routeKey, candidateAdmissionForwarding)
+	admitted := gatherKeyCandidatesWithLock(r, evpnFamily, routeKey)
 	defer releaseCandidates(admitted)
 	require.Len(t, admitted, 1)
 

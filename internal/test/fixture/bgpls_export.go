@@ -126,7 +126,7 @@ func bgplsReload(ctx context.Context, p *sdk.Plugin, source string) error {
 	}) {
 		return fmt.Errorf("%s: reload did not complete after generation %d: status=%s data=%v error=%v", source, baseline, status, result, err) //nolint:errorlint // The last poll error may be nil here; %w would print %!w(<nil>), and it is diagnostic context, not a cause a caller unwraps.
 	}
-	if result["last-outcome"] != "applied" {
+	if result["last-outcome"] != reloadOutcomeApplied {
 		return fmt.Errorf("%s: reload was not applied: %v", source, result)
 	}
 	return nil

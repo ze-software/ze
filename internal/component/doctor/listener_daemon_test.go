@@ -92,7 +92,8 @@ interface {
 }
 
 func reportsOccupiedEndpoint(rows []diagnostic.Diagnostic, endpoint string) bool {
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Code == codeDoctorListenUnavailable && strings.Contains(row.Message, endpoint) {
 			return true
 		}

@@ -36,14 +36,6 @@ type UpdateSender interface {
 	SendUpdate(u *message.Update) error
 }
 
-// recordRefusal gives the destination owner the size of this particular
-// failed group. Other groups in the same commit may already have succeeded.
-func (c *CommitService) recordRefusal(err error, count int, sending bool) {
-	if owner, ok := c.sender.(interface{ RecordRouteRefusal(error, int, bool) }); ok {
-		owner.RecordRouteRefusal(err, count, sending)
-	}
-}
-
 // CommitOptions configures how a commit is performed.
 type CommitOptions struct {
 	SendEOR bool // Whether to send End-of-RIB after commit
@@ -79,6 +71,14 @@ func NewCommitService(sender UpdateSender, ctx *EncodingContext, groupUpdates bo
 		sender:       sender,
 		ctx:          ctx,
 		groupUpdates: groupUpdates,
+	}
+}
+
+// recordRefusal gives the destination owner the size of this particular
+// failed group. Other groups in the same commit may already have succeeded.
+func (c *CommitService) recordRefusal(err error, count int, sending bool) {
+	if owner, ok := c.sender.(interface{ RecordRouteRefusal(error, int, bool) }); ok {
+		owner.RecordRouteRefusal(err, count, sending)
 	}
 }
 

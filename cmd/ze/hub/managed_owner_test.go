@@ -26,16 +26,16 @@ const ownerHubAddress = "192.0.2.1:1791"
 // runUntilCanceled is a stand-in for managed.RunManagedClient: it hands the
 // configuration it was started with to started, and returns when its context
 // is canceled, as the client does.
-func runUntilCanceled(started chan<- managed.ClientConfig) func(context.Context, managed.ClientConfig) {
-	return func(ctx context.Context, client managed.ClientConfig) {
-		started <- client
+func runUntilCanceled(started chan<- managed.ClientConfig) func(context.Context, *managed.ClientConfig) {
+	return func(ctx context.Context, client *managed.ClientConfig) {
+		started <- *client
 		<-ctx.Done()
 	}
 }
 
 // newStandInOwner answers an owner whose client is run, with no commit to
 // wire. The test's cleanup ends it.
-func newStandInOwner(t *testing.T, build ManagedClientBuilder, run func(context.Context, managed.ClientConfig)) *managedClientOwner {
+func newStandInOwner(t *testing.T, build ManagedClientBuilder, run func(context.Context, *managed.ClientConfig)) *managedClientOwner {
 	t.Helper()
 	owner := newManagedClientOwner(build, func(*managed.ClientConfig) {})
 	owner.run = run
@@ -250,7 +250,7 @@ func TestOwnerJoinedBeforeStoreCloses(t *testing.T) {
 	owner := newManagedClientOwner(func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{Server: ownerHubAddress}, nil
 	}, func(*managed.ClientConfig) {})
-	owner.run = func(ctx context.Context, _ managed.ClientConfig) {
+	owner.run = func(ctx context.Context, _ *managed.ClientConfig) {
 		defer close(finished)
 		close(entered)
 		<-ctx.Done()
@@ -356,7 +356,7 @@ func TestOwnerStateAnswersWhileStopWaits(t *testing.T) {
 	canceled := make(chan struct{})
 	owner := newStandInOwner(t, func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{Server: ownerHubAddress}, nil
-	}, func(ctx context.Context, _ managed.ClientConfig) {
+	}, func(ctx context.Context, _ *managed.ClientConfig) {
 		<-ctx.Done()
 		close(canceled)
 		<-release
@@ -405,8 +405,8 @@ func TestManagedClientRunKeepsLastFailure(t *testing.T) {
 	release := make(chan struct{})
 	owner := newStandInOwner(t, func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{Server: ownerHubAddress}, nil
-	}, func(ctx context.Context, client managed.ClientConfig) {
-		started <- client
+	}, func(ctx context.Context, client *managed.ClientConfig) {
+		started <- *client
 		select {
 		case <-release:
 		case <-ctx.Done():

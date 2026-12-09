@@ -90,12 +90,12 @@ bgp {
 			require.NoError(t, os.WriteFile(file, []byte(candidate), 0o600))
 			validationError := ValidateContent(candidate, file)
 			wantCode := exitOK
-			if question.refusal != "" {
+			if question.refusal == "" {
+				require.NoError(t, validationError)
+			} else {
 				wantCode = exitInvalid
 				require.ErrorContains(t, validationError, question.refusal)
 				require.ErrorContains(t, validationError, question.fixLine)
-			} else {
-				require.NoError(t, validationError)
 			}
 			require.Equal(t, wantCode, cmdValidate([]string{"-q", file}), "the normal file command must enforce the same grant graph")
 

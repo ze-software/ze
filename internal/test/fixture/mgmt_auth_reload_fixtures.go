@@ -90,7 +90,7 @@ func marWriteSelfSignedTLS(dir, stem, commonName string) (marTLSPair, error) {
 	if err := pem.Encode(&certBuf, &pem.Block{Type: "CERTIFICATE", Bytes: der}); err != nil {
 		return marTLSPair{}, fmt.Errorf("encode cert PEM: %w", err)
 	}
-	if err := pem.Encode(&keyBuf, &pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}); err != nil {
+	if err := pem.Encode(&keyBuf, &pem.Block{Type: pemPrivateKey, Bytes: keyDER}); err != nil {
 		return marTLSPair{}, fmt.Errorf("encode key PEM: %w", err)
 	}
 	certFile := filepath.Join(dir, stem+".pem")

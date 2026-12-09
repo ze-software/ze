@@ -61,7 +61,7 @@ func CompletedCachedWrite(deadline int64, failure error) *CachedWriteOutput {
 func cachedWriteFailureCause(value CachedWriteFailureCause) (error, error) {
 	switch value {
 	case CachedWriteFailureUnspecified:
-		return nil, nil
+		return nil, nil //nolint:nilnil // false positive: Unspecified decodes to no cause, so the first nil is the answer, not an absent value
 	case CachedWriteFailureCanceled:
 		return context.Canceled, nil
 	case CachedWriteFailureDeadline:

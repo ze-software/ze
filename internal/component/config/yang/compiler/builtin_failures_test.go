@@ -41,5 +41,5 @@ go 1.26
 	require.Empty(t, report.Written)
 	require.NoFileExists(t, filepath.Join(schemaDir, "compiled.go"))
 	require.NoFileExists(t, filepath.Join(schemaDir, "register.go"))
-	require.NoFileExists(t, filepath.Join(root, "internal/component/config/yang/compiled-sources.json"))
+	require.NoFileExists(t, filepath.Join(root, "internal", "component", "config", "yang", "compiled-sources.json"))
 }

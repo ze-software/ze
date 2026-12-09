@@ -21,7 +21,7 @@ func TestStartupFeatureRegistrationOwnsDeclaration(t *testing.T) {
 	flags := []string{"control-punt"}
 	roots := []string{"probe"}
 	var reads []string
-	err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
+	_, err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
 		Flags: flags, ConfigReads: roots, Enabled: func(tree *config.Tree) (bool, error) { return tree.GetContainer("probe") != nil, nil }},
 		func(root string) error { reads = append(reads, root); return nil })
 	if err != nil {
@@ -56,7 +56,7 @@ func TestStartupFeatureRegistrationOwnsDeclaration(t *testing.T) {
 // An inactive registration does not load a plugin or section accidentally.
 func TestStartupFeatureUnselectedDoesNotRender(t *testing.T) {
 	var registrations startupFeatureRegistry
-	err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
+	_, err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
 		Enabled: func(*config.Tree) (bool, error) { return false, nil }}, func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -178,16 +178,16 @@ func TestStartupFeatureRegistrationFailureDoesNotPublish(t *testing.T) {
 	var registrations startupFeatureRegistry
 	input := StartupFeature{Plugin: "probe_plugin.so", Section: "probe", ConfigReads: []string{"probe"}, Enabled: func(*config.Tree) (bool, error) { return true, nil }}
 	want := errors.New("reader was sealed")
-	if err := registrations.register("probe", input, func(string) error { return want }); !errors.Is(err, want) {
+	if _, err := registrations.register("probe", input, func(string) error { return want }); !errors.Is(err, want) {
 		t.Fatalf("registration=%v", err)
 	}
 	if len(registrations.snapshot()) != 0 {
 		t.Fatal("failed read-root registration published the feature")
 	}
-	if err := registrations.register("probe", input, func(string) error { return nil }); err != nil {
+	if _, err := registrations.register("probe", input, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := registrations.register("probe", input, func(string) error { t.Fatal("duplicate reached read registration"); return nil }); err == nil {
+	if _, err := registrations.register("probe", input, func(string) error { t.Fatal("duplicate reached read registration"); return nil }); err == nil {
 		t.Fatal("duplicate registration accepted")
 	}
 }

@@ -51,7 +51,9 @@ func openContributionLab(t *testing.T) *contributionLab {
 		contributions.mu.Lock()
 		delete(contributions.callers, replaceTestOwner)
 		contributions.mu.Unlock()
-		for _, issue := range report.Warnings() {
+		issues := report.Warnings()
+		for i := range issues {
+			issue := &issues[i]
 			if issue.Source == contributionReportSource {
 				report.ClearWarning(issue.Source, issue.Code, issue.Subject)
 			}
@@ -203,7 +205,9 @@ func TestGenerationCleanupWithdrawsOwner(t *testing.T) {
 }
 
 func contributionWarningRaised() bool {
-	for _, issue := range report.Warnings() {
+	issues := report.Warnings()
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Source != contributionReportSource {
 			continue
 		}
@@ -267,7 +271,9 @@ func TestContributionAuthorizedByCompiledIdentity(t *testing.T) {
 			lab.backend.applyErr = nil
 
 			foundAliasFix := false
-			for _, issue := range report.Warnings() {
+			issues := report.Warnings()
+			for i := range issues {
+				issue := &issues[i]
 				if issue.Source == contributionReportSource &&
 					issue.Code == codeDoctorFirewallContributedTables &&
 					strings.Contains(issue.Fix, "ze request plugin restart "+alias) {

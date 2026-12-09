@@ -78,7 +78,7 @@ type aggCapture struct {
 func (c *aggCapture) lastChangeFor(pfx netip.Prefix) (ribevents.BestChangeEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i := len(c.changes) - 1; i >= 0; i-- {
+	for i := range slices.Backward(c.changes) {
 		if c.changes[i].Prefix == pfx {
 			return c.changes[i], true
 		}
@@ -138,7 +138,10 @@ func installAggregateTestConfig(t *testing.T, r *RIBManager, bgpCfg map[string]a
 	require.NoError(t, r.installConfig(cfg, false))
 }
 
-func insertSelectedRoute(t *testing.T, r *RIBManager, owner uint64, peerAddr netip.Addr, peerAS, localAS uint32, fam family.Family, pfx netip.Prefix, spec aggContributorSpec) {
+// aggTestLocalAS is the local AS of every peer insertSelectedRoute registers.
+const aggTestLocalAS uint32 = 65000
+
+func insertSelectedRoute(t *testing.T, r *RIBManager, owner uint64, peerAddr netip.Addr, peerAS uint32, fam family.Family, pfx netip.Prefix, spec aggContributorSpec) {
 	t.Helper()
 	r.peerMu.Lock()
 	pr := r.bgpPeers[owner]
@@ -152,7 +155,7 @@ func insertSelectedRoute(t *testing.T, r *RIBManager, owner uint64, peerAddr net
 	r.peerMeta[owner] = &peerMetadata{
 		Address:  peerAddr,
 		PeerASN:  peerAS,
-		LocalASN: localAS,
+		LocalASN: aggTestLocalAS,
 	}
 	r.peerMu.Unlock()
 
@@ -242,10 +245,10 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 
 	// RFC4271-9.2.2.2-1 negative & RFC4271-9.2.2.2-2 negative: both IGP, both MED=50 -> aggregated with ORIGIN IGP and wire AttrMED=50.
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 50,
 	})
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 50,
 	})
 
@@ -271,7 +274,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 
 	// RFC4271-9.2.2.2-2 positive ({IGP, EGP} -> EGP on wire BestChange + UPDATE).
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginEGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 50,
 	})
 	bc, hasBC = cap.lastChangeFor(aggPfx)
@@ -285,7 +288,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 
 	// RFC4271-9.2.2.2-2 positive ({IGP, INCOMPLETE} -> INCOMPLETE on wire BestChange + UPDATE).
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIncomplete, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 50,
 	})
 	bc, hasBC = cap.lastChangeFor(aggPfx)
@@ -299,7 +302,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 
 	// RFC4271-9.2.2.2-2 positive ({EGP, INCOMPLETE} -> INCOMPLETE on wire BestChange + UPDATE).
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginEGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 50,
 	})
 	agg, active := r.ActiveAggregate(aggPfx)
@@ -309,7 +312,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 	// RFC4271-9.2.2.2-1 positive: differing MED (50 vs 80) MUST NOT be aggregated ->
 	// withdrawn from Loc-RIB, BestChangeDelete emitted, peer withdraw UPDATE dispatched.
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: true, med: 80,
 	})
 	_, active = r.ActiveAggregate(aggPfx)
@@ -324,7 +327,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 	require.Contains(t, cmd, "nlri del 203.0.113.0/24")
 
 	// RFC4271-9.2.2.2-1 positive (present vs absent MED): MED 50 vs no MED MUST NOT be aggregated.
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: false,
 	})
 	_, active = r.ActiveAggregate(aggPfx)
@@ -334,7 +337,7 @@ func TestRFC4271RouteAggregationMEDAndOrigin(t *testing.T) {
 
 	// RFC4271-9.2.2.2-1 negative (both absent MED): aggregated cleanly with no AttrMED on wire.
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, hasMED: false,
 	})
 	_, inLoc = loc.Lookup(family.IPv4Unicast, aggPfx)
@@ -398,10 +401,10 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 	})
 
 	cap.reset()
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, aggregator: &foreignAgg, as4Aggregator: &foreignAS4Agg,
 	})
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1, aggregator: &foreignAgg,
 	})
 
@@ -435,7 +438,7 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 	// and wire AttrAtomicAggregate (length 0) + UPDATE atomic-aggregate appear.
 	cap.reset()
 	withdrawSelectedRoute(t, r, 1, family.IPv4Unicast, p2)
-	insertSelectedRoute(t, r, 2, peer2, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 2, peer2, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer2, atomicAgg: true, aggregator: &foreignAgg,
 	})
 
@@ -564,10 +567,10 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 			},
 		},
 	})
-	insertSelectedRoute(t, r, 11, peerV6a, 65010, 65000, family.IPv6Unicast, v6a, aggContributorSpec{
+	insertSelectedRoute(t, r, 11, peerV6a, 65010, family.IPv6Unicast, v6a, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peerV6a,
 	})
-	insertSelectedRoute(t, r, 12, peerV6b, 65010, 65000, family.IPv6Unicast, v6b, aggContributorSpec{
+	insertSelectedRoute(t, r, 12, peerV6b, 65010, family.IPv6Unicast, v6b, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peerV6b,
 	})
 	bestV6, inLocV6 := loc.Lookup(family.IPv6Unicast, aggV6)
@@ -610,10 +613,10 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 	// Notice 65030 follows the right-most 65010 in BOTH contributors, so ordinary
 	// brief aggregation produces [65010, 65020, 65010, 65030] while consistent brief
 	// aggregation with brief-origin-as=65010 MUST truncate 65030 and produce [65010, 65020, 65010]!
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010, 65020, 65010, 65030, 65041}, nextHop: peer1,
 	})
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010, 65020, 65010, 65030, 65042}, nextHop: peer1,
 	})
 
@@ -666,7 +669,7 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 	require.True(t, agg.AtomicAggregate)
 
 	// Re-insert p2 for remaining checks.
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010, 65020, 65010, 65030, 65042}, nextHop: peer1,
 	})
 
@@ -712,14 +715,15 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 	// Negative 3: non-AS_SEQUENCE boundary (AS_SEQUENCE[65010] + AS_SET{65099} + AS_SEQUENCE[65020]).
 	// parseASPath4ForAggregate MUST stop at AS_SET so 65020 behind AS_SET is NOT treated as part of
 	// the leading sequence.
-	var rawSetPath []byte
-	rawSetPath = append(rawSetPath, byte(attribute.ASSequence), 1, 0, 0, 0xfe, 0x0a) // 65010
-	rawSetPath = append(rawSetPath, byte(attribute.ASSet), 1, 0, 0, 0xfe, 0x4b)      // {65099}
-	rawSetPath = append(rawSetPath, byte(attribute.ASSequence), 1, 0, 0, 0xfe, 0x14) // 65020
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p1, aggContributorSpec{
+	rawSetPath := []byte{
+		byte(attribute.ASSequence), 1, 0, 0, 0xfe, 0x0a, // 65010
+		byte(attribute.ASSet), 1, 0, 0, 0xfe, 0x4b, // {65099}
+		byte(attribute.ASSequence), 1, 0, 0, 0xfe, 0x14, // 65020
+	}
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPathRaw: rawSetPath, nextHop: peer1,
 	})
-	insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, p2, aggContributorSpec{
+	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p2, aggContributorSpec{
 		origin: attribute.OriginIGP, asPathRaw: rawSetPath, nextHop: peer1,
 	})
 	installAggregateTestConfig(t, r, map[string]any{

@@ -96,7 +96,7 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 		if h.reportIssue != nil {
 			return nil, h.reportIssue(in)
 		}
-		return nil, nil
+		return struct{}{}, nil // the engine acknowledges a report with an empty result
 	case "ze-plugin-engine:route-install":
 		var in rpc.RouteInstallInput
 		if err := json.Unmarshal(body, &in); err != nil {
@@ -130,7 +130,9 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 		}
 		return rpc.RouteRemoveOutput{Removed: uint32(len(in.Routes))}, nil
 	default:
-		return nil, nil
+		// Every other engine call is acknowledged with an empty result: the test
+		// judges only the calls above.
+		return struct{}{}, nil
 	}
 }
 

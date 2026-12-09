@@ -435,8 +435,8 @@ func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	}
 
 	limitOp := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}}}
-	local := mustValidate(t, []string{extra}, nil, nil).WithPipeOperations(limitOp)
-	daemon := mustValidate(t, []string{extra}, nil, nil).WithPipeOperations(limitOp)
+	local := mustValidate(t, []string{extra}, nil).WithPipeOperations(limitOp)
+	daemon := mustValidate(t, []string{extra}, nil).WithPipeOperations(limitOp)
 
 	want := `show fleet divergence | limit name edge-01: unexpected word "ze-match-no-such-word"`
 	localAnswer := answerDivergenceShowWith(local, noDaemon)
@@ -450,14 +450,14 @@ func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	assert.Equal(t, "show fleet divergence | limit name edge-01", showRefusal.Fix())
 
 	// Old positional form `show fleet divergence name edge-01` is refused cleanly.
-	oldForm := mustValidate(t, []string{leafDivergenceName, divergenceClient}, nil, nil)
+	oldForm := mustValidate(t, []string{leafDivergenceName, divergenceClient}, nil)
 	_, oldRefusal := divergenceShowLimitName(oldForm)
 	require.NotNil(t, oldRefusal)
 	assert.Contains(t, oldRefusal.Problem(), "unexpected words")
 	assert.Equal(t, "show fleet divergence | limit name <client>", oldRefusal.Fix())
 
 	// Conflicting | limit name values and unknown pipe ops are refused cleanly.
-	conflict := mustValidate(t, nil, nil, nil).WithPipeOperations([]command.PipeOperation{
+	conflict := mustValidate(t, nil, nil).WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}},
 		{Name: pipeOpLimit, Args: []string{leafDivergenceName, "edge-02"}},
 	})
@@ -466,7 +466,7 @@ func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	assert.Contains(t, conflictRefusal.Problem(), "conflicting client names")
 	assert.Equal(t, "show fleet divergence | limit name edge-02", conflictRefusal.Fix())
 
-	unknownOp := mustValidate(t, nil, nil, nil).WithPipeOperations([]command.PipeOperation{
+	unknownOp := mustValidate(t, nil, nil).WithPipeOperations([]command.PipeOperation{
 		{Name: "other", Args: []string{"x"}},
 	})
 	_, unknownOpRefusal := divergenceShowLimitName(unknownOp)
@@ -486,22 +486,23 @@ func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	hub, err := command.NewStringArg(leafDivergenceHubVersion, nil, nil, command.ArgOptions{})
 	require.NoError(t, err)
 	adopt := mustValidate(t, []string{divergenceClient, extra, leafDivergenceVersion, "d"},
-		[]command.ArgDef{name, hash}, nil)
+		[]command.ArgDef{name, hash})
 	_, _, adoptRefusal := adoptArgs(adopt)
 	require.NotNil(t, adoptRefusal)
 	assert.Equal(t, `update fleet divergence name edge-01 adopt: unexpected word "ze-match-no-such-word"`, adoptRefusal.Problem())
 	revert := mustValidate(t, []string{divergenceClient, extra, leafDivergenceVersion, "d", leafDivergenceHubVersion, "v"},
-		[]command.ArgDef{name, hash, hub}, nil)
+		[]command.ArgDef{name, hash, hub})
 	_, _, _, revertRefusal := revertArgs(revert)
 	require.NotNil(t, revertRefusal)
 	assert.Equal(t, `request fleet divergence name edge-01 revert: unexpected word "ze-match-no-such-word"`, revertRefusal.Problem())
 }
 
-// mustValidate answers ValidateArgs over args, defs and preMatched, failing
+// mustValidate answers ValidateArgs over args and defs, with no pre-matched
+// words, failing
 // the test on a refusal.
-func mustValidate(t *testing.T, args []string, defs []command.ArgDef, preMatched map[string]string) command.ValidatedArgs {
+func mustValidate(t *testing.T, args []string, defs []command.ArgDef) command.ValidatedArgs {
 	t.Helper()
-	validated, err := command.ValidateArgs(args, defs, preMatched)
+	validated, err := command.ValidateArgs(args, defs, nil)
 	require.NoError(t, err)
 	return validated
 }

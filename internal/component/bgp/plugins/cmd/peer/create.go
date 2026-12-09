@@ -243,8 +243,8 @@ var peerCreateKeywords = map[string]func(spec *peerCreateSpec, value string) err
 	"receive-hold-time": func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "receive-hold-time", v) },
 	"send-hold-time":    func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "send-hold-time", v) },
 	"connect-retry":     func(s *peerCreateSpec, v string) error { return setSeconds(s.tree, "connect-retry", v) },
-	"connect":           func(s *peerCreateSpec, v string) error { return setConnect(s.tree, v) },
-	"accept":            func(s *peerCreateSpec, v string) error { return setAccept(s.tree, v) },
+	fieldConnect:        func(s *peerCreateSpec, v string) error { return setConnect(s.tree, v) },
+	fieldAccept:         func(s *peerCreateSpec, v string) error { return setAccept(s.tree, v) },
 	"family":            func(s *peerCreateSpec, v string) error { return setFamilies(s.tree, v) },
 	"graceful-restart":  func(s *peerCreateSpec, v string) error { return setGracefulRestart(s.tree, v) },
 	"group-updates":     func(s *peerCreateSpec, v string) error { return setGroupUpdates(s.tree, v) },
@@ -325,7 +325,7 @@ func setConnect(tree map[string]any, value string) error {
 	if err := checkBoolean(value); err != nil {
 		return err
 	}
-	treeReach(tree, "connection", "remote")["connect"] = value
+	treeReach(tree, "connection", "remote")[fieldConnect] = value
 	return nil
 }
 
@@ -333,7 +333,7 @@ func setAccept(tree map[string]any, value string) error {
 	if err := checkBoolean(value); err != nil {
 		return err
 	}
-	treeReach(tree, "connection", "local")["accept"] = value
+	treeReach(tree, "connection", "local")[fieldAccept] = value
 	return nil
 }
 

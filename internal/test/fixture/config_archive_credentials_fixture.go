@@ -253,7 +253,7 @@ func verifyArchiveValidateRefusals(ctx context.Context, cliEnv []string) error {
 		return fmt.Errorf("ze config validate (remote http) exit=%d, want 1\n%s%s", code, stdout, stderr)
 	}
 	combined = stdout + stderr
-	for _, want := range []string{"system/archive[offsite]/location", "https://archive.example.com/configs", "127.0.0.1"} {
+	for _, want := range []string{"system/archive[offsite]/location", "https://archive.example.com/configs", addrLoopback} {
 		if !strings.Contains(combined, want) {
 			return fmt.Errorf("ze config validate (remote http) missing %q in diagnostic:\n%s", want, combined)
 		}

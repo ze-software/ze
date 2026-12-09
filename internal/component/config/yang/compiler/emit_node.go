@@ -82,7 +82,8 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 	if err != nil {
 		return nil, err
 	}
-	path := append(parent, model.QualifiedName{Module: owner, Local: entry.Name})
+	// A fresh slice: appending to parent would let siblings share its spare capacity.
+	path := slices.Concat(parent, []model.QualifiedName{{Module: owner, Local: entry.Name}})
 	node.Children, err = e.children(entry, module, path, prototype)
 	if err != nil {
 		return nil, err
@@ -105,11 +106,11 @@ func (e *schemaEmitter) operationSections(rpc *gyang.RPCEntry, module *model.Mod
 			continue
 		}
 		if section.Node == nil {
-			node, err := e.implicitSection(section, module, path, prototype)
+			node, kept, err := e.implicitSection(section, module, path, prototype)
 			if err != nil {
 				return nil, err
 			}
-			if node != nil {
+			if kept {
 				implicit = append(implicit, node)
 			}
 			continue
@@ -125,20 +126,21 @@ func (e *schemaEmitter) operationSections(rpc *gyang.RPCEntry, module *model.Mod
 }
 
 // implicitSection keeps a section created by a uses-local augment with its
-// grouping instance. For a module-level augment it records only the graft,
-// and linking the selected graft creates the section.
-func (e *schemaEmitter) implicitSection(section *gyang.Entry, module *model.Module, path []model.QualifiedName, prototype bool) (*model.Node, error) {
+// grouping instance, and answers kept true with it. For a module-level augment
+// it records only the graft and answers kept false: linking the selected graft
+// creates the section.
+func (e *schemaEmitter) implicitSection(section *gyang.Entry, module *model.Module, path []model.QualifiedName, prototype bool) (node *model.Node, kept bool, err error) {
 	owner := path[len(path)-1].Module
-	sectionPath := append(path, model.QualifiedName{Module: owner, Local: section.Name})
+	sectionPath := slices.Concat(path, []model.QualifiedName{{Module: owner, Local: section.Name}})
 	children, err := e.children(section, module, sectionPath, prototype)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	hasLocalAugment := slices.ContainsFunc(section.Augmented, func(augment *gyang.Entry) bool {
 		return augment.Node != nil && augment.Node.ParentNode().Kind() == keywordUses
 	})
 	if !hasLocalAugment {
-		return nil, nil
+		return nil, false, nil
 	}
 	kind := model.NodeInput
 	if section.Kind == gyang.OutputEntry {
@@ -150,7 +152,7 @@ func (e *schemaEmitter) implicitSection(section *gyang.Entry, module *model.Modu
 	}
 	return &model.Node{
 		Name: section.Name, Module: owner, Kind: kind, EffectiveConfig: config, Children: children,
-	}, nil
+	}, true, nil
 }
 
 func emitNodeKind(entry *gyang.Entry) (model.NodeKind, error) {

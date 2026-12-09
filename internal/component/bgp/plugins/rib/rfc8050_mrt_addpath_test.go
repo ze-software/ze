@@ -64,6 +64,7 @@ func TestRFC8050MRTSnapshotPreservesPathIDs(t *testing.T) {
 
 	for _, tc := range families {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newTestRIBManager(t)
 
 			apPeer := netip.MustParseAddr("192.0.2.10")

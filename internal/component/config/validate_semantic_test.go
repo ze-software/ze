@@ -9,11 +9,11 @@ func gnmiTree(host, secret string) *Tree {
 	env := tree.GetOrCreateContainer("environment")
 	gnmi := env.GetOrCreateContainer("gnmi")
 	gnmi.Set("enabled", "true")
-	if secret != "" {
+	if secret == "" {
+		gnmi.Set("auth-mode", GNMIAuthModeNone)
+	} else {
 		gnmi.Set("auth-mode", GNMIAuthModeSecret)
 		gnmi.Set("secret", secret)
-	} else {
-		gnmi.Set("auth-mode", GNMIAuthModeNone)
 	}
 	srv := NewTree()
 	srv.Set("ip", host)

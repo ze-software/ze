@@ -58,7 +58,7 @@ type fleetHistoryClientHandle struct {
 	once   sync.Once
 }
 
-func (h *fleetHistoryClientHandle) run(ctx context.Context, cfg managed.ClientConfig) {
+func (h *fleetHistoryClientHandle) run(ctx context.Context, cfg *managed.ClientConfig) {
 	defer close(h.done)
 	managed.RunManagedClient(ctx, cfg)
 }
@@ -172,7 +172,7 @@ func (s *fleetHoldScenario) startControlledSampleClient(
 		done:   make(chan struct{}),
 		store:  devStore,
 	}
-	go handle.run(clientCtx, cfg)
+	go handle.run(clientCtx, &cfg)
 	return handle, nil
 }
 

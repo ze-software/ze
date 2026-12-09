@@ -702,11 +702,11 @@ func lgSimulatedPeersProblem(page string, speakers []chaosscenario.Speaker) stri
 			return fmt.Sprintf("peers page does not list the speaker %s", speaker.Address)
 		}
 		want := map[string]string{
-			"State":     stateEstablished,
-			"Remote AS": strconv.FormatUint(uint64(speaker.AS), 10),
-			"Received":  strconv.Itoa(len(speaker.Announcements)),
+			summaryHeadingState:    stateEstablished,
+			summaryHeadingRemoteAS: strconv.Itoa(int(speaker.AS)),
+			"Received":             strconv.Itoa(len(speaker.Announcements)),
 		}
-		for _, column := range []string{"State", "Remote AS", "Received"} {
+		for _, column := range []string{summaryHeadingState, summaryHeadingRemoteAS, "Received"} {
 			got, cellErr := table.cell(row, column)
 			if cellErr != nil {
 				return "peers page: " + cellErr.Error()

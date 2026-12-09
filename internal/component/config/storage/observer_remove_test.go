@@ -142,11 +142,11 @@ func TestWriteObserverDetachPreservesReplacement(t *testing.T) {
 				// After unlock, the observer may replace itself.
 				detachReplacement = store.SetWriteObserver(func(string) { seen = append(seen, "replacement") })
 			})
-			require.NoError(t, store.WriteFile("client-edge.conf", []byte("first"), 0600))
+			require.NoError(t, store.WriteFile("client-edge.conf", []byte("first"), 0o600))
 			detach()
-			require.NoError(t, store.WriteFile("client-edge.conf", []byte("second"), 0600))
+			require.NoError(t, store.WriteFile("client-edge.conf", []byte("second"), 0o600))
 			detachReplacement()
-			require.NoError(t, store.WriteFile("client-edge.conf", []byte("third"), 0600))
+			require.NoError(t, store.WriteFile("client-edge.conf", []byte("third"), 0o600))
 			require.Equal(t, []string{"first", "replacement"}, seen)
 		})
 	}

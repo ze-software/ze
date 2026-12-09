@@ -17,6 +17,7 @@ import (
 // keyName is the response payload key carrying a table, chain, set or group name.
 const (
 	keyName            = "name"
+	keyTables          = "tables"
 	pipeOpLimit        = "limit"
 	fixShowRulesetPipe = "show firewall ruleset | limit name <name>"
 )
@@ -128,7 +129,7 @@ func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command
 		}
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{"tables": tables},
+			Data:   plugin.Map{keyTables: tables},
 		}, nil
 	}
 
@@ -297,7 +298,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 			}
 			list = append(list, map[string]any{
 				keyName:   n,
-				"tables":  tables,
+				keyTables: tables,
 				"members": total,
 			})
 		}
@@ -336,8 +337,8 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			keyName:  wanted,
-			"tables": perTable,
+			keyName:   wanted,
+			keyTables: perTable,
 		},
 	}, nil
 }

@@ -3,11 +3,11 @@
     "rid": "RFC4724-4.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale",
-    "unit-sha": "aa16d7e570cf98ba",
+    "unit-sha": "8d7a7f5f5481e03f",
     "claim-sha": "f1ee712f89116f4a",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/gr/gr.go::retainPeerFamilies",
-    "producer-sha": "5467e38d9eabae98",
+    "producer-sha": "8b6f1bd0329b82fc",
     "break": "body of retainPeerFamilies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

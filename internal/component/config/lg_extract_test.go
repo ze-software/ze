@@ -10,11 +10,11 @@ func lgTree(tls, secret string) *Tree {
 	env := tree.GetOrCreateContainer("environment")
 	lg := env.GetOrCreateContainer("looking-glass")
 	lg.Set("enabled", "true")
-	if secret != "" {
+	if secret == "" {
+		lg.Set("auth-mode", LGAuthModeOpen)
+	} else {
 		lg.Set("auth-mode", LGAuthModeSecret)
 		lg.Set("secret", secret)
-	} else {
-		lg.Set("auth-mode", LGAuthModeOpen)
 	}
 	srv := NewTree()
 	srv.Set("ip", "0.0.0.0")

@@ -1322,7 +1322,7 @@ func TestSDKCloseUnblocksRead(t *testing.T) {
 	// Verify the goroutine is blocked (not completing before Close).
 	require.Never(t, func() bool {
 		select {
-		case <-readDone:
+		case _ = <-readDone: // any completion fails the check, whatever its error
 			return true
 		default:
 			return false
@@ -2053,7 +2053,7 @@ func TestDirectBridgeCallbackAfterPanicFailsFast(t *testing.T) {
 	require.Error(t, err)
 
 	select {
-	case <-loopDone:
+	case _ = <-loopDone: // the exit is the check; the loop error after a panic is not
 	case <-time.After(time.Second):
 		t.Fatal("bridge event loop did not exit after callback panic")
 	}
@@ -2818,7 +2818,7 @@ func TestPluginRecordEnvelopeErrorsRefused(t *testing.T) {
 		assert.ErrorContains(t, err, rpc.ErrReservedEnvelopeKey.Error())
 
 		cancel()
-		<-errCh
+		_ = <-errCh // the canceled loop exit is awaited, its error is not under test
 	})
 
 	t.Run("over the direct bridge", func(t *testing.T) {
@@ -3003,7 +3003,7 @@ func TestConfigCompleteDeadlineAndReceipt(t *testing.T) {
 			default:
 			}
 			cancel()
-			<-done
+			_ = <-done // the canceled loop exit is awaited, its error is not under test
 		})
 	}
 }
@@ -3037,7 +3037,7 @@ func TestConfigCompleteRequiresDecision(t *testing.T) {
 			}
 			defer func() {
 				cancel()
-				<-done
+				_ = <-done // the canceled loop exit is awaited, its error is not under test
 			}()
 			for _, decision := range []string{"missing", "null", "false", "true"} {
 				t.Run(decision, func(t *testing.T) {

@@ -52,13 +52,17 @@ func framedKey(pathID uint32, key []byte) []byte {
 	return append(framed, key...)
 }
 
+// opaqueAddPathPeerOwner is the owner newOpaqueAddPathPeer registers its peer
+// under.
+const opaqueAddPathPeerOwner uint64 = 1
+
 // newOpaqueAddPathPeer registers an iBGP peer whose fam is stored with
-// ADD-PATH.
-func newOpaqueAddPathPeer(r *RIBManager, owner uint64, peer netip.Addr, fam family.Family) *storage.PeerRIB {
-	r.peerMeta[owner] = &peerMetadata{Address: peer, PeerASN: 65000, LocalASN: 65000}
+// ADD-PATH, under opaqueAddPathPeerOwner.
+func newOpaqueAddPathPeer(r *RIBManager, peer netip.Addr, fam family.Family) *storage.PeerRIB {
+	r.peerMeta[opaqueAddPathPeerOwner] = &peerMetadata{Address: peer, PeerASN: 65000, LocalASN: 65000}
 	rib := storage.NewPeerRIB(peer.String())
 	rib.SetAddPath(fam, true)
-	r.bgpPeers[owner] = rib
+	r.bgpPeers[opaqueAddPathPeerOwner] = rib
 	return rib
 }
 
@@ -84,7 +88,7 @@ func TestAddPathOpaqueOneElectionPerRoute(t *testing.T) {
 	for _, tc := range opaqueFamilyCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRIBManagerWithBus(newTestEventBus())
-			rib := newOpaqueAddPathPeer(r, 1, netip.MustParseAddr("192.0.2.31"), tc.fam)
+			rib := newOpaqueAddPathPeer(r, netip.MustParseAddr("192.0.2.31"), tc.fam)
 
 			rib.Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), framedKey(7, tc.key))
 			first, ok := r.checkBestPathChange(tc.fam, framedKey(7, tc.key), true, nil)
@@ -121,7 +125,7 @@ func TestAddPathOpaqueMixedModeMeetInOneElection(t *testing.T) {
 			r := newTestRIBManagerWithBus(newTestEventBus())
 			addPathPeer := netip.MustParseAddr("192.0.2.31")
 			plainPeer := netip.MustParseAddr("192.0.2.1")
-			newOpaqueAddPathPeer(r, 1, addPathPeer, tc.fam).Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), framedKey(7, tc.key))
+			newOpaqueAddPathPeer(r, addPathPeer, tc.fam).Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 1}, 10, 100), framedKey(7, tc.key))
 			r.peerMeta[2] = &peerMetadata{Address: plainPeer, PeerASN: 65000, LocalASN: 65000}
 			r.bgpPeers[2] = storage.NewPeerRIB(plainPeer.String())
 			r.bgpPeers[2].Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 9}, 10, 500), tc.key)
@@ -151,7 +155,7 @@ func TestAddPathOpaqueWithdrawalKeepsOrPromotes(t *testing.T) {
 	for _, tc := range opaqueFamilyCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRIBManagerWithBus(newTestEventBus())
-			rib := newOpaqueAddPathPeer(r, 1, netip.MustParseAddr("192.0.2.31"), tc.fam)
+			rib := newOpaqueAddPathPeer(r, netip.MustParseAddr("192.0.2.31"), tc.fam)
 			rib.Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 7}, 10, 100), framedKey(7, tc.key))
 			r.checkBestPathChange(tc.fam, framedKey(7, tc.key), true, nil)
 			rib.Insert(tc.fam, unicastAttrs([4]byte{10, 0, 0, 9}, 20, 100), framedKey(9, tc.key))

@@ -71,8 +71,8 @@ func StageLiveFilterRestore(target Storage, path string, selected RestoreSelecti
 		return nil, errors.Join(errors.New("live filter restore needs a daemon tree store; restore stopped ZeFS artifacts with ze data restore"), blob.release(blobReleaseDiscard))
 	}
 	intent, err := stageRestorePublication(target, guard, path, selected, false, firewall)
-	if err = errors.Join(err, guard.Release()); err != nil {
-		return nil, err
+	if joined := errors.Join(err, guard.Release()); joined != nil {
+		return nil, joined
 	}
 	captured := make(map[string]liveRestoreRecord, len(selected.inputs))
 	for _, record := range selected.inputs {

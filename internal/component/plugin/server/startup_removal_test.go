@@ -865,7 +865,9 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 }
 
 func hasStoppedBusWarning(name string) bool {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Code == diagnostic.CodeDoctorPluginStopped && w.Subject == name {
 			return true
 		}

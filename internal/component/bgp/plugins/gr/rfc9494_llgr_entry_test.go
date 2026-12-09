@@ -198,7 +198,7 @@ func TestRFC9494DelayedDownPreservesLLSTDeadlines(t *testing.T) {
 					}}
 					declareLocalLLGR(gp, rib.source, family.IPv4Unicast, family.IPv6Unicast)
 					rib.received("18c63364", grReceivedAttrs)
-					rib.receivedIPv6(grReceivedAttrs)
+					rib.receivedIPv6()
 					require.Len(t, rib.routes("2001:db8::/32"), 1)
 					gp.dispatchHook = func(command string, args ...string) {
 						if command == "request bgp rib source retain-routes" {

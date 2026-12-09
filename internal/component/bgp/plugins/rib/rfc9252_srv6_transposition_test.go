@@ -95,13 +95,17 @@ func vpnv4SRv6Update(label uint32, transposLen byte) (body, nlriKey []byte) {
 	return append(body, attrs...), nlri
 }
 
+// srv6PeerOwner is the owner the SRv6 tests feed their UPDATEs as.
+const srv6PeerOwner uint64 = 1
+
 // storedSRv6SID answers the SRv6 SID the election reads for the one path peer
 // stored under nlri, a VPN NLRI framed without ADD-PATH: it names the path the
 // way checkRouteBestChange names a winner (candidatePath, from the route the
 // session stored) and asks entrySRv6SID, the producer the election calls.
 // It reads the stored path rather than an elected candidate, so a path the
-// election would refuse (isSRv6Ineligible) still has its SID asked.
-func storedSRv6SID(t *testing.T, r *RIBManager, fam family.Family, nlri []byte, peerOwner uint64, peer netip.Addr) netip.Addr {
+// election would refuse (isSRv6Ineligible) still has its SID asked. The path
+// is the one srv6PeerOwner stored.
+func storedSRv6SID(t *testing.T, r *RIBManager, fam family.Family, nlri []byte, peer netip.Addr) netip.Addr {
 	t.Helper()
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
 	routeKey, ok := routeIdentity(fam, nlri, false, false, scratch[:])
@@ -110,7 +114,7 @@ func storedSRv6SID(t *testing.T, r *RIBManager, fam family.Family, nlri []byte, 
 	}
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
-	peerRIB := r.bgpPeers[peerOwner]
+	peerRIB := r.bgpPeers[srv6PeerOwner]
 	if peerRIB == nil {
 		t.Fatalf("peer %s holds no RIB", peer)
 	}
@@ -150,7 +154,7 @@ func TestSRv6TranspositionRestoresFunctionBitsFromNLRILabel(t *testing.T) {
 	body, nlriKey := vpnv4SRv6Update(label, srv6TransposLen)
 	feedReceived(r, 1, peer, ctxID, body)
 
-	got := storedSRv6SID(t, r, fam, nlriKey, 1, peer)
+	got := storedSRv6SID(t, r, fam, nlriKey, peer)
 	want := netip.MustParseAddr(srv6FullSID)
 	if got != want {
 		t.Errorf("SRv6 SID = %v, want %v (partial SID on the wire was %s)", got, want, srv6PartialSID)
@@ -179,7 +183,7 @@ func TestSRv6TranspositionTracksTheLabelValue(t *testing.T) {
 	body, nlriKey := vpnv4SRv6Update(label, srv6TransposLen)
 	feedReceived(r, 1, peer, ctxID, body)
 
-	got := storedSRv6SID(t, r, fam, nlriKey, 1, peer)
+	got := storedSRv6SID(t, r, fam, nlriKey, peer)
 	want := netip.MustParseAddr("2001:db8:1:1234::")
 	if got != want {
 		t.Errorf("SRv6 SID = %v, want %v", got, want)
@@ -215,7 +219,7 @@ func TestSRv6TranspositionWiderThanLabelFieldIsIneligible(t *testing.T) {
 
 	feedReceived(r, 1, peer, ctxID, body)
 
-	if sid := storedSRv6SID(t, r, fam, nlriKey, 1, peer); sid.IsValid() {
+	if sid := storedSRv6SID(t, r, fam, nlriKey, peer); sid.IsValid() {
 		t.Errorf("SID = %v, want none: a %d-bit transposition does not fit a 20-bit label field", sid, tooWide)
 	}
 

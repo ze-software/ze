@@ -425,7 +425,7 @@ func firewallIRRShow07(ctx context.Context, p *sdk.Plugin) error {
 			return false
 		}
 		for _, row := range array07(object07(r.data)["entries"]) {
-			if candidate := object07(row); candidate["name"] == "AS-TEST" {
+			if candidate := object07(row); candidate["name"] == irrTestASSet {
 				entry = candidate
 			}
 		}

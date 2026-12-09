@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -588,7 +589,7 @@ func TestAssetsServeTheHtmxLicence(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	if string(body) != string(want) {
+	if !bytes.Equal(body, want) {
 		t.Errorf("served %d bytes that differ from the vendored %d", len(body), len(want))
 	}
 }

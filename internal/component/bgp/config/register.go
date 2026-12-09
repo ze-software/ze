@@ -35,6 +35,21 @@ const attachmentOwnerBGP = "bgp"
 // attachmentImportBGP names the BGP import policy attachment.
 const attachmentImportBGP = "bgp import"
 
+// The config path elements init spells its retired-leaf and misplaced-block
+// paths with: the bgp root, its group and peer lists, and the bus and rib
+// blocks a peer's config may hold.
+const (
+	configRootBGP   = "bgp"
+	configListGroup = "group"
+	configListPeer  = "peer"
+	configBlockBus  = "bus"
+	configBlockRIB  = "rib"
+)
+
+// reportSourceBGP is the source BGP raises its report-bus issues under, and
+// the one collectPrefixWarnings reads back.
+const reportSourceBGP = "bgp"
+
 // directionImport and directionExport name the two BGP policy chain directions.
 const (
 	directionImport = "import"
@@ -92,27 +107,27 @@ func init() {
 		policychain.BuiltinNextHopAuto,
 	)
 	for _, path := range [][]string{
-		{"bgp", "session"},
-		{"bgp", "group", "session"},
-		{"bgp", "peer", "session"},
-		{"bgp", "group", "peer", "session"},
+		{configRootBGP, "session"},
+		{configRootBGP, configListGroup, "session"},
+		{configRootBGP, configListPeer, "session"},
+		{configRootBGP, configListGroup, configListPeer, "session"},
 	} {
 		zeconfig.MustRegisterRetiredLeaf(path, "next-hop", nil,
 			"export policy (filter { export { filters [ next-hop:self | next-hop:unchanged ]; } } or policy { statement <name> { rule <name> { set { next-hop ...; } action ...; } } })")
 	}
 	const ribMisplacedHint = "bus { participant <path> { rib { to disable; } } }"
 	for _, path := range [][]string{
-		{"bgp", "peer", "bus"},
-		{"bgp", "group", "bus"},
-		{"bgp", "group", "peer", "bus"},
+		{configRootBGP, configListPeer, configBlockBus},
+		{configRootBGP, configListGroup, configBlockBus},
+		{configRootBGP, configListGroup, configListPeer, configBlockBus},
 	} {
-		zeconfig.MustRegisterMisplacedBlock(path, "rib", ribMisplacedHint)
+		zeconfig.MustRegisterMisplacedBlock(path, configBlockRIB, ribMisplacedHint)
 	}
 	for _, path := range [][]string{
-		{"bgp", "rib"},
-		{"bgp", "peer", "rib"},
-		{"bgp", "group", "rib"},
-		{"bgp", "group", "peer", "rib"},
+		{configRootBGP, configBlockRIB},
+		{configRootBGP, configListPeer, configBlockRIB},
+		{configRootBGP, configListGroup, configBlockRIB},
+		{configRootBGP, configListGroup, configListPeer, configBlockRIB},
 	} {
 		zeconfig.MustRegisterMisplacedBlock(path, "to", ribMisplacedHint)
 		zeconfig.MustRegisterMisplacedBlock(path, "from", ribMisplacedHint)
@@ -282,7 +297,7 @@ const grReservationSubject = "GR marker reservation"
 func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 	_, declaration := grmarker.RestartWindow(caps)
 	if declaration == nil {
-		report.ClearWarning("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject)
+		report.ClearWarning(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, grReservationSubject)
 		return
 	}
 	owner, err := storage.RestartMarkerFor(store)
@@ -293,10 +308,10 @@ func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 		fix := grReservationFix(declaration)
 		message := "BGP could not reserve its local graceful restart marker: " + err.Error() + ". Correct the filesystem failure, then restart the capability provider to retry the reservation."
 		slogutil.Logger("bgp.gr").Warn(message, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
-		report.RaiseWarningFix("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject, report.FitMessage(message), fix)
+		report.RaiseWarningFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, grReservationSubject, report.FitMessage(message), fix)
 		return
 	}
-	report.ClearWarning("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject)
+	report.ClearWarning(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, grReservationSubject)
 }
 
 // prepareGRMarker uses the accepted capabilities. A zero-second window

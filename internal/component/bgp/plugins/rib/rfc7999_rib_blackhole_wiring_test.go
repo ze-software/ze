@@ -81,11 +81,12 @@ func blackholeMemberRIB(t *testing.T, peer netip.Addr, group string,
 	return r, loc
 }
 
-// announce inserts one route into the named source store and returns its best-path change.
-func announce(t *testing.T, r *RIBManager, owner uint64, nlri, attrs []byte) (bestChangeEntry, bool) {
+// announce inserts one route into the blackhole peer's source store and
+// returns its best-path change.
+func announce(t *testing.T, r *RIBManager, nlri, attrs []byte) (bestChangeEntry, bool) {
 	t.Helper()
 	fam := family.Family{AFI: 1, SAFI: 1}
-	r.bgpPeers[owner].Insert(fam, attrs, nlri)
+	r.bgpPeers[blackholePeerOwner].Insert(fam, attrs, nlri)
 	return r.checkBestPathChange(fam, nlri, false, nil)
 }
 
@@ -114,7 +115,7 @@ func TestBlackholeRouteTypeStampedOnBestPath(t *testing.T) {
 		authorized:  []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 	})
 
-	change, ok := announce(t, r, blackholePeerOwner,
+	change, ok := announce(t, r,
 		ipv4Prefix(32, 10, 0, 0, 1),
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
@@ -138,7 +139,7 @@ func TestBlackholeNotStampedWithoutAgreement(t *testing.T) {
 	peer := netip.MustParseAddr("192.0.2.1")
 	r, loc := blackholeRIB(t, peer, blackholeConfig{})
 
-	change, ok := announce(t, r, blackholePeerOwner,
+	change, ok := announce(t, r,
 		ipv4Prefix(32, 10, 0, 0, 1),
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
@@ -168,7 +169,7 @@ func TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists(t *testi
 	})
 	require.NotNil(t, r.blackholeCfg.Load(), "the peer must be IN the config map for this case to bite")
 
-	change, ok := announce(t, r, blackholePeerOwner,
+	change, ok := announce(t, r,
 		ipv4Prefix(32, 10, 0, 0, 1),
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
@@ -193,7 +194,7 @@ func TestBlackholeNotStampedOutsideAuthorization(t *testing.T) {
 		authorized:  []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 	})
 
-	change, ok := announce(t, r, blackholePeerOwner,
+	change, ok := announce(t, r,
 		ipv4Prefix(32, 198, 51, 100, 1),
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
@@ -213,7 +214,7 @@ func TestBlackholeNotStampedWithoutTheCommunity(t *testing.T) {
 		authorized:  []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 	})
 
-	change, ok := announce(t, r, blackholePeerOwner,
+	change, ok := announce(t, r,
 		ipv4Prefix(32, 10, 0, 0, 1),
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, noExportValue))
 
@@ -237,11 +238,11 @@ func TestBlackholeStampedOnCommunityOnlyReannounce(t *testing.T) {
 	nlri := ipv4Prefix(32, 10, 0, 0, 1)
 	pfx := netip.MustParsePrefix("10.0.0.1/32")
 
-	first, ok := announce(t, r, blackholePeerOwner, nlri, blackholeAttrBytes([4]byte{192, 168, 1, 1}))
+	first, ok := announce(t, r, nlri, blackholeAttrBytes([4]byte{192, 168, 1, 1}))
 	require.True(t, ok, "first announce not detected")
 	require.Equal(t, routetype.Type(0), first.RouteType)
 
-	second, ok := announce(t, r, blackholePeerOwner, nlri,
+	second, ok := announce(t, r, nlri,
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
 	assert.True(t, ok,
@@ -262,12 +263,12 @@ func TestBlackholeClearedWhenCommunityRemoved(t *testing.T) {
 	nlri := ipv4Prefix(32, 10, 0, 0, 1)
 	pfx := netip.MustParsePrefix("10.0.0.1/32")
 
-	_, ok := announce(t, r, blackholePeerOwner, nlri,
+	_, ok := announce(t, r, nlri,
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 	require.True(t, ok)
 	require.Equal(t, routetype.Blackhole, blackholeLocRIBType(t, loc, pfx))
 
-	change, ok := announce(t, r, blackholePeerOwner, nlri, blackholeAttrBytes([4]byte{192, 168, 1, 1}))
+	change, ok := announce(t, r, nlri, blackholeAttrBytes([4]byte{192, 168, 1, 1}))
 
 	assert.True(t, ok, "removing the community was suppressed: the discard is permanent")
 	assert.Equal(t, routetype.Type(0), change.RouteType)
@@ -296,7 +297,7 @@ func TestBlackholeRemovedWhenPrefixWithdrawn(t *testing.T) {
 	nlri := ipv4Prefix(32, 10, 0, 0, 1)
 	pfx := netip.MustParsePrefix("10.0.0.1/32")
 
-	_, ok := announce(t, r, blackholePeerOwner, nlri,
+	_, ok := announce(t, r, nlri,
 		blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 	require.True(t, ok)
 	require.Equal(t, routetype.Blackhole, blackholeLocRIBType(t, loc, pfx))
@@ -342,7 +343,7 @@ func TestBlackholeRuleForDynamicGroup(t *testing.T) {
 		r, loc := blackholeMemberRIB(t, member, "ix",
 			map[configjson.PeerConfigKey]blackholeConfig{configjson.GroupKey("ix"): groupRule})
 
-		change, ok := announce(t, r, blackholePeerOwner, nlri,
+		change, ok := announce(t, r, nlri,
 			blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
 		require.True(t, ok, "best-path change not detected")
@@ -362,7 +363,7 @@ func TestBlackholeRuleForDynamicGroup(t *testing.T) {
 		r, loc := blackholeMemberRIB(t, member, "",
 			map[configjson.PeerConfigKey]blackholeConfig{configjson.GroupKey("ix"): groupRule})
 
-		change, ok := announce(t, r, blackholePeerOwner, nlri,
+		change, ok := announce(t, r, nlri,
 			blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
 		require.True(t, ok)
@@ -382,7 +383,7 @@ func TestBlackholeRuleForDynamicGroup(t *testing.T) {
 			}},
 		})
 
-		change, ok := announce(t, r, blackholePeerOwner, nlri,
+		change, ok := announce(t, r, nlri,
 			blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue))
 
 		require.True(t, ok)

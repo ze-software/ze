@@ -69,6 +69,12 @@ const (
 	fieldEORReceived        = "eor-received"
 	fieldEORSent            = "eor-sent"
 	fieldConnectionsDropped = "connections-dropped"
+	// fieldConnectionsEstablished, fieldConnect and fieldAccept name the
+	// session counters and the connection direction leaves (`connection remote
+	// connect`, `connection local accept`), in the tree and in the answer.
+	fieldConnectionsEstablished = "connections-established"
+	fieldConnect                = "connect"
+	fieldAccept                 = "accept"
 
 	// What a lifecycle command DID, in the operator's own words. `create bgp
 	// peer`, `delete bgp peer` and `update bgp peer prefix` each answer under

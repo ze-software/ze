@@ -72,10 +72,14 @@ func labeledWithdrawBody(nlriBytes []byte) []byte {
 	return append(body, attrs...)
 }
 
-// labelsFor reads back the MPLS label stack a peer's Adj-RIB-In holds for a
-// labeled unicast prefix. cidrBytes is the label-stripped NLRI key.
-func labelsFor(r *RIBManager, peerOwner uint64, cidrBytes []byte) []uint32 {
-	peerRIB := r.bgpPeers[peerOwner]
+// labeledPeerOwner is the owner whose Adj-RIB-In labelsFor reads: the one the
+// labeled unicast tests feed their UPDATEs as.
+const labeledPeerOwner uint64 = 1
+
+// labelsFor reads back the MPLS label stack labeledPeerOwner's Adj-RIB-In
+// holds for a labeled unicast prefix. cidrBytes is the label-stripped NLRI key.
+func labelsFor(r *RIBManager, cidrBytes []byte) []uint32 {
+	peerRIB := r.bgpPeers[labeledPeerOwner]
 	if peerRIB == nil {
 		return nil
 	}
@@ -106,7 +110,7 @@ func TestLabeledImplicitWithdrawalNoAddPath(t *testing.T) {
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
 		labeledNLRI(0, false, pfx, []uint32{100})))
 	require.Equal(t, 1, r.bgpPeers[1].Len(), "U1 installs the labeled route")
-	require.Equal(t, []uint32{100}, labelsFor(r, 1, cidr))
+	require.Equal(t, []uint32{100}, labelsFor(r, cidr))
 
 	// U2: same prefix, same peer, new label. Section 2.5 makes this an
 	// implicit withdrawal of U1, not a second binding.
@@ -114,7 +118,7 @@ func TestLabeledImplicitWithdrawalNoAddPath(t *testing.T) {
 		labeledNLRI(0, false, pfx, []uint32{200})))
 	assert.Equal(t, 1, r.bgpPeers[1].Len(),
 		"U2 implicitly withdraws U1: one binding for the prefix, not two")
-	assert.Equal(t, []uint32{200}, labelsFor(r, 1, cidr),
+	assert.Equal(t, []uint32{200}, labelsFor(r, cidr),
 		"the new label replaces the old one at the same next hop")
 
 	// Negative: an UPDATE for a different prefix carries no implicit
@@ -124,9 +128,9 @@ func TestLabeledImplicitWithdrawalNoAddPath(t *testing.T) {
 		labeledNLRI(0, false, other, []uint32{300})))
 	assert.Equal(t, 2, r.bgpPeers[1].Len(),
 		"a different prefix must not implicitly withdraw the earlier binding")
-	assert.Equal(t, []uint32{200}, labelsFor(r, 1, cidr),
+	assert.Equal(t, []uint32{200}, labelsFor(r, cidr),
 		"the earlier prefix keeps its label")
-	assert.Equal(t, []uint32{300}, labelsFor(r, 1, []byte{16, 10, 1}))
+	assert.Equal(t, []uint32{300}, labelsFor(r, []byte{16, 10, 1}))
 }
 
 // TestLabeledImplicitWithdrawalAddPath pins RFC 8277 Section 2.5 for a session
@@ -154,7 +158,7 @@ func TestLabeledImplicitWithdrawalAddPath(t *testing.T) {
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
 		labeledNLRI(7, true, pfx, []uint32{100})))
 	require.Equal(t, 1, r.bgpPeers[1].Len())
-	require.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7))
+	require.Equal(t, []uint32{100}, labelsFor(r, cidr7))
 
 	// Negative: a different path ID is a NEW route entry; path 7's entry stays.
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
@@ -170,7 +174,7 @@ func TestLabeledImplicitWithdrawalAddPath(t *testing.T) {
 		labeledNLRI(9, true, pfx, []uint32{300})))
 	assert.Equal(t, 2, r.bgpPeers[1].Len(),
 		"re-advertising path 9 replaces it rather than adding a third route")
-	assert.Equal(t, []uint32{300}, labelsFor(r, 1, cidr9),
+	assert.Equal(t, []uint32{300}, labelsFor(r, cidr9),
 		"the same Path Identifier makes U2 an implicit withdrawal of U1")
 
 	// An explicit MP_UNREACH for path 9 removes exactly that path's entry.
@@ -209,25 +213,25 @@ func TestRFC8277AddPathLabelsBoundPerPath(t *testing.T) {
 
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
 		labeledNLRI(7, true, pfx, []uint32{100})))
-	require.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7))
+	require.Equal(t, []uint32{100}, labelsFor(r, cidr7))
 
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 2}, 20,
 		labeledNLRI(9, true, pfx, []uint32{200})))
-	assert.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7),
+	assert.Equal(t, []uint32{100}, labelsFor(r, cidr7),
 		"a different Path Identifier must not unbind path 7's label")
-	assert.Equal(t, []uint32{200}, labelsFor(r, 1, cidr9), "path 9 binds its own label")
+	assert.Equal(t, []uint32{200}, labelsFor(r, cidr9), "path 9 binds its own label")
 
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 2}, 20,
 		labeledNLRI(9, true, pfx, []uint32{300})))
-	assert.Equal(t, []uint32{300}, labelsFor(r, 1, cidr9),
+	assert.Equal(t, []uint32{300}, labelsFor(r, cidr9),
 		"the same Path Identifier binds the new label and unbinds the old one")
-	assert.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7),
+	assert.Equal(t, []uint32{100}, labelsFor(r, cidr7),
 		"relabelling path 9 must not touch path 7's label")
 
 	feedReceived(r, 1, peer, ctxID, labeledWithdrawBody(labeledNLRI(9, true, pfx, []uint32{300})))
-	assert.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7),
+	assert.Equal(t, []uint32{100}, labelsFor(r, cidr7),
 		"withdrawing path 9 leaves path 7's label bound")
-	assert.Nil(t, labelsFor(r, 1, cidr9), "the withdrawn path holds no label")
+	assert.Nil(t, labelsFor(r, cidr9), "the withdrawn path holds no label")
 }
 
 // TestRFC8277AddPathSameIdentifierRebinds is the boundary of RFC 8277
@@ -254,12 +258,12 @@ func TestRFC8277AddPathSameIdentifierRebinds(t *testing.T) {
 
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
 		labeledNLRI(7, true, pfx, []uint32{100})))
-	require.Equal(t, []uint32{100}, labelsFor(r, 1, cidr7))
+	require.Equal(t, []uint32{100}, labelsFor(r, cidr7))
 
 	feedReceived(r, 1, peer, ctxID, labeledUpdateBody([4]byte{10, 0, 0, 1}, 10,
 		labeledNLRI(7, true, pfx, []uint32{200})))
 	assert.Equal(t, 1, r.bgpPeers[1].Len(), "the same Path Identifier names the same route")
-	assert.Equal(t, []uint32{200}, labelsFor(r, 1, cidr7),
+	assert.Equal(t, []uint32{200}, labelsFor(r, cidr7),
 		"the same Path Identifier rebinds the route: label 100 does not survive beside 200")
 }
 
@@ -341,7 +345,7 @@ func TestLabeledRoutesWithDifferentLabelsAreComparable(t *testing.T) {
 	require.NotNil(t, bestSwapped)
 	assert.Equal(t, peerA.String(), bestSwapped.PeerAddr,
 		"the label value must not change which route wins")
-	assert.Equal(t, []uint32{200}, labelsFor(r, 1, cidr),
+	assert.Equal(t, []uint32{200}, labelsFor(r, cidr),
 		"the winner's own label follows the winning route")
 	assert.Equal(t, uint32(10), bestSwapped.MED, "MED still wins after the label swap")
 	assert.Equal(t, 1, bestRecordCount(r, labeledFamily), "swapping labels creates no second best")

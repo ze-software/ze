@@ -76,9 +76,11 @@ func sampleHealthBytes(t *testing.T, status fleet.HealthStatus, reason string) [
 
 func findReportWarning(device, kind string) (report.Issue, bool) {
 	subject := fitReportSubject(device, kind)
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == doctorComponent && w.Code == CodeDoctorManagedReportFailed && w.Subject == subject {
-			return w, true
+			return *w, true
 		}
 	}
 	return report.Issue{}, false
@@ -206,7 +208,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 				Collect:  func(context.Context) ([]byte, error) { return payload, nil },
 			}}
 		}
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		hub := nextSession(t, admitted)
 		// First request MUST be config-fetch before any report is sent.
@@ -241,7 +243,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 				Collect:  func(context.Context) ([]byte, error) { return payload, nil },
 			}}
 		}
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		hub := nextSession(t, admitted)
 		// Offer a different config so the client holds, uploads held config, and acks holding.
@@ -305,7 +307,7 @@ func TestClientSendsHealthReport(t *testing.T) {
 			},
 		}}
 	}
-	_ = runClient(t, cfg)
+	_ = runClient(t, &cfg)
 
 	hub := nextSession(t, admitted)
 	answerFetchCurrent(t, hub)
@@ -358,7 +360,7 @@ func TestReportUnknownMethodAndTimeout(t *testing.T) {
 				},
 			}
 		}
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		// Session 1: old hub rejects inventory-report with unknown method, accepts health-report.
 		first := nextSession(t, admitted)

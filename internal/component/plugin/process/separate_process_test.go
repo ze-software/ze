@@ -30,7 +30,8 @@ import (
 //     compiled plugin receives the forked exit grace rather than 0;
 //   - RegistrationFor returns the compiled registration identity for running
 //     and stopped/disabled endpoints and empty string for foreign external
-//     programs, while ProcessServing("") and BlocksServing("") return nil.
+//     programs, while ProcessServing("") answers ErrNoProcessServing and
+//     BlocksServing("") returns nil.
 //
 // PREVENTS: separate-process compiled plugins invoking a shell, silently
 // running RunsInProcessOnly plugins out-of-process, receiving the in-daemon
@@ -146,7 +147,7 @@ func TestSeparateProcessExecutionContract(t *testing.T) {
 		assert.Empty(t, pm.RegistrationFor("unknown-endpoint"))
 
 		serving, err := pm.ProcessServing("")
-		require.NoError(t, err)
+		require.ErrorIs(t, err, ErrNoProcessServing, "ProcessServing must refuse an empty registration name")
 		assert.Nil(t, serving, "ProcessServing must guard empty registration name")
 		assert.Nil(t, pm.BlocksServing(""), "BlocksServing must guard empty registration name")
 

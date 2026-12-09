@@ -16,7 +16,7 @@ func positionTree(subject *command.Node) *command.Node {
 }
 
 func TestPositionConflictsOptionalValueBesideChild(t *testing.T) {
-	value, err := command.NewStringArg("prefix", nil, []*regexp.Regexp{regexp.MustCompile(`^[0-9]+$`)}, command.ArgOptions{})
+	value, err := command.NewStringArg("prefix", nil, []*regexp.Regexp{regexp.MustCompile(`^\d+$`)}, command.ArgOptions{})
 	require.NoError(t, err)
 	root := positionTree(&command.Node{
 		WireMethod: "example:show", ArgDefs: []command.ArgDef{value},

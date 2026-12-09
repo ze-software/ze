@@ -40,7 +40,7 @@ func TestLLGROmittedGRFamilyRetainsRealRIB(t *testing.T) {
 					gp.peerCaps[rib.source.owner] = testCap(6)
 					if conventional {
 						gp.peerCaps[rib.source.owner] = testCap(6, famIPv6)
-						rib.receivedIPv6(grReceivedAttrs)
+						rib.receivedIPv6()
 						require.Len(t, rib.routes("2001:db8::/32"), 1)
 					}
 					gp.peerLLGRCaps[rib.source.owner] = &llgrPeerCap{connectionID: rib.source.connectionID, Families: []llgrCapFamily{
@@ -122,7 +122,7 @@ func TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry(t *testing.T) {
 				}}
 				declareLocalLLGR(gp, rib.source, family.IPv4Unicast, family.IPv6Unicast)
 				rib.received("18c63364", grReceivedAttrs)
-				rib.receivedIPv6(grReceivedAttrs)
+				rib.receivedIPv6()
 				// RFC 9494 Section 4.2.
 				rfc9494Down(t, gp, path.structured)
 				synctest.Wait()
@@ -223,7 +223,7 @@ func TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry(t *testing.
 				}}
 				declareLocalLLGR(gp, rib.source, family.IPv4Unicast, family.IPv6Unicast)
 				rib.received("18c63364", grReceivedAttrs)
-				rib.receivedIPv6(grReceivedAttrs)
+				rib.receivedIPv6()
 				entered := make(chan struct{})
 				release := make(chan struct{})
 				finished := make(chan struct{})
@@ -269,10 +269,14 @@ func TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry(t *testing.
 				atExpiry := rib.routes("2001:db8::/32")
 				rib.requireStale("198.51.100.0/24", 2)
 				require.Len(t, atEntry, 1)
-				require.Equal(t, float64(2), atEntry[0]["stale-level"], "immediate-family RPC must not postpone the sibling's GR deadline")
+				atEntryAttrs, ok := atEntry[0]["attributes"].(map[string]any)
+				require.True(t, ok, "route row must carry attributes")
+				require.Equal(t, float64(2), atEntryAttrs["stale-level"], "immediate-family RPC must not postpone the sibling's GR deadline")
 				require.Contains(t, atEntryCommunities, uint32(0xffff0006))
 				require.Len(t, beforeExpiry, 1, "the sibling must survive until its LLST deadline")
-				require.Equal(t, float64(2), beforeExpiry[0]["stale-level"])
+				beforeExpiryAttrs, ok := beforeExpiry[0]["attributes"].(map[string]any)
+				require.True(t, ok, "route row must carry attributes")
+				require.Equal(t, float64(2), beforeExpiryAttrs["stale-level"])
 				require.Empty(t, atExpiry, "immediate-family RPC must not postpone the sibling's LLST expiry")
 			})
 		})

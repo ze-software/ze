@@ -714,7 +714,7 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			managed.RunManagedClient(ctx, *clientCfg)
+			managed.RunManagedClient(ctx, clientCfg)
 		}()
 		t.Cleanup(func() {
 			cancel()

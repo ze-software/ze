@@ -232,10 +232,10 @@ func (a *algorithm) digestOf(key, salt []byte, rounds int) []byte {
 	write(aHash, salt)
 	write(aHash, repeatTo(bDigest, len(key)))
 	for length := len(key); length > 0; length >>= 1 {
-		if length&1 != 0 {
-			write(aHash, bDigest)
-		} else {
+		if length&1 == 0 {
 			write(aHash, key)
+		} else {
+			write(aHash, bDigest)
 		}
 	}
 	result := aHash.Sum(nil)
@@ -259,10 +259,10 @@ func (a *algorithm) digestOf(key, salt []byte, rounds int) []byte {
 	round := a.newHash()
 	for count := range rounds {
 		round.Reset()
-		if count&1 != 0 {
-			write(round, pSequence)
-		} else {
+		if count&1 == 0 {
 			write(round, result)
+		} else {
+			write(round, pSequence)
 		}
 		if count%3 != 0 {
 			write(round, sSequence)
@@ -270,10 +270,10 @@ func (a *algorithm) digestOf(key, salt []byte, rounds int) []byte {
 		if count%7 != 0 {
 			write(round, pSequence)
 		}
-		if count&1 != 0 {
-			write(round, result)
-		} else {
+		if count&1 == 0 {
 			write(round, pSequence)
+		} else {
+			write(round, result)
 		}
 		// Write copied result into the hash state, so Sum may reuse its array.
 		result = round.Sum(result[:0])

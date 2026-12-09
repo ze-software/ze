@@ -389,7 +389,7 @@ func insertionConfigTrigger(ps *reactor.PeerSettings, ins *rpc.FilterInsertion) 
 // notation (standalone peer, grouped peer, or dynamic group template).
 func peerConfigPathPrefix(ps *reactor.PeerSettings) string {
 	if ps == nil {
-		return "bgp"
+		return configRootBGP
 	}
 	var tb textbuf.Buffer
 	if ps.IsDynamic {

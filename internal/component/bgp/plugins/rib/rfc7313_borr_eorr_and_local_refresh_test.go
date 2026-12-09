@@ -83,23 +83,23 @@ func TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale(t *testing.T) {
 			pV6 := netip.MustParsePrefix("2001:db8:100::/48")   // sibling family on peer 1 -> untouched by IPv4 EoRR even while stale
 			pPeer2 := netip.MustParsePrefix("198.51.103.0/24")  // sibling peer -> untouched by peer 1 EoRR even while stale
 
-			insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, pKeep, aggContributorSpec{
+			insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, pKeep, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1,
 			})
-			insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, pDrop, aggContributorSpec{
+			insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, pDrop, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1,
 			})
 			// Peer 1 wins pBackup (shorter AS_PATH [65010]); peer 2 holds backup ([65020, 65021]).
-			insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv4Unicast, pBackup, aggContributorSpec{
+			insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, pBackup, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1,
 			})
-			insertSelectedRoute(t, r, 2, peer2, 65020, 65000, family.IPv4Unicast, pBackup, aggContributorSpec{
+			insertSelectedRoute(t, r, 2, peer2, 65020, family.IPv4Unicast, pBackup, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65020, 65021}, nextHop: peer2,
 			})
-			insertSelectedRoute(t, r, 1, peer1, 65010, 65000, family.IPv6Unicast, pV6, aggContributorSpec{
+			insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv6Unicast, pV6, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65010}, nextHop: peer1V6,
 			})
-			insertSelectedRoute(t, r, 2, peer2, 65020, 65000, family.IPv4Unicast, pPeer2, aggContributorSpec{
+			insertSelectedRoute(t, r, 2, peer2, 65020, family.IPv4Unicast, pPeer2, aggContributorSpec{
 				origin: attribute.OriginIGP, asPath: []uint32{65020}, nextHop: peer2,
 			})
 

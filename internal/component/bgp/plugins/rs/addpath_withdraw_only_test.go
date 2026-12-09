@@ -104,7 +104,7 @@ func rsAddPathUpdate(t *testing.T, withdrawn, attrs, nlri []byte) *bgptypes.RawM
 func TestWithdrawOnePathKeepsTheOther(t *testing.T) {
 	rs := newTestRouteServer(t)
 	source := rsFixtureKey("10.0.0.1", 1, 101)
-	rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102), 202)
+	rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102))
 	path1 := []byte{0, 0, 0, 1, 8, 10}
 	path2 := []byte{0, 0, 0, 2, 8, 10}
 	origin := []byte{0x40, 1, 1, 0}

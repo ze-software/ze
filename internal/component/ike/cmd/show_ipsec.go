@@ -31,6 +31,7 @@ const (
 	pipeOpLimit         = "limit"
 	fixShowVPNIPsecPeer = "show vpn ipsec peer | limit name <name>"
 	jsonKeyPeerName     = "peer-name"
+	jsonKeyPeers        = "peers"
 )
 
 func init() {
@@ -60,7 +61,7 @@ func init() {
 func handleShowVPNIPsecSA(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	table := engine.ActiveTable()
 	if table == nil {
-		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"peers": []map[string]any{}}}, nil
+		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeyPeers: []map[string]any{}}}, nil
 	}
 
 	allSAs := table.All()
@@ -74,7 +75,7 @@ func handleShowVPNIPsecSA(_ *pluginserver.CommandContext, _ command.ValidatedArg
 		rows = append(rows, row)
 	}
 
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"peers": rows}}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeyPeers: rows}}, nil
 }
 
 func handleShowVPNIPsecStatus(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
@@ -151,7 +152,7 @@ func handleShowVPNIPsecPeer(_ *pluginserver.CommandContext, validated command.Va
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data: plugin.Map{
-				"peers": peers,
+				jsonKeyPeers: peers,
 			},
 		}, nil
 	}

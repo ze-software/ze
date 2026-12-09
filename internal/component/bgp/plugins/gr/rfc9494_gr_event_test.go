@@ -18,7 +18,7 @@ import (
 // VALIDATES: handleOpenEvent extracts cap 64 hex from OPEN JSON, decodes it, stores grPeerCap.
 // PREVENTS: GR capability being lost when peer's OPEN arrives before session-down.
 func TestHandleEventOpenCapture(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// GR capability: restart-time=120 (0x0078), IPv4/unicast F-bit=1 (AFI=1 SAFI=1 flags=0x80)
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"open","direction":"received"},"peer":{"remote":{"address":"10.0.0.1","as":65001}},"open":{"asn":65001,"router-id":"1.1.1.1","hold-time":90,"capabilities":[{"code":64,"name":"graceful-restart","value":"00780001018000020180"}]}}}`
@@ -44,7 +44,7 @@ func TestHandleEventOpenCapture(t *testing.T) {
 // VALIDATES: handleOpenEvent ignores OPEN messages without capability code 64.
 // PREVENTS: Spurious GR state for peers without GR capability.
 func TestHandleEventOpenNoGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"open","direction":"received"},"peer":{"remote":{"address":"10.0.0.1","as":65001}},"open":{"asn":65001,"router-id":"1.1.1.1","hold-time":90,"capabilities":[{"code":1,"name":"multiprotocol","value":"00010001"}]}}}`
 
@@ -63,7 +63,7 @@ func TestHandleEventOpenNoGR(t *testing.T) {
 // VALIDATES: handleStateEvent on "down" with reason "tcp-failure" activates GR state manager.
 // PREVENTS: GR not activating when the session drops due to TCP failure.
 func TestHandleEventStateDown(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Pre-store GR capability (as if OPEN was received earlier)
 	gp.peerCaps[701] = &grPeerCap{connectionID: 41,
@@ -85,7 +85,7 @@ func TestHandleEventStateDown(t *testing.T) {
 // VALIDATES: handleStateEvent on "down" with reason "notification" does NOT activate GR.
 // PREVENTS: Route retention when session ended due to NOTIFICATION (RFC 4724).
 func TestHandleEventStateDownNotification(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	gp.peerCaps[701] = &grPeerCap{connectionID: 41,
 		RestartTime: 120,
@@ -105,7 +105,7 @@ func TestHandleEventStateDownNotification(t *testing.T) {
 // VALIDATES: handleStateEvent on "down" for peer without stored GR cap does nothing.
 // PREVENTS: GR activation for peers that never advertised GR capability.
 func TestHandleEventStateDownNoGRCap(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"state"},"peer":{"remote":{"address":"10.0.0.1","as":65001}},"state":"down","reason":"tcp-failure"}}`
 
@@ -120,7 +120,7 @@ func TestHandleEventStateDownNoGRCap(t *testing.T) {
 // VALIDATES: handleEOREvent calls state manager's onEORReceived for the family.
 // PREVENTS: EOR events being ignored, leaving stale routes indefinitely.
 func TestHandleEventEOR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Set up GR state: peer is in GR with IPv4 and IPv6 stale
 	cap := &grPeerCap{connectionID: 41,
@@ -161,7 +161,7 @@ func TestHandleEventEOR(t *testing.T) {
 // VALIDATES: handleEvent refuses invalid JSON before any event can change state.
 // PREVENTS: Plugin crash on malformed event delivery.
 func TestHandleEventInvalidJSON(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	err := gp.handleEvent("not json at all")
 	assert.Error(t, err, "invalid JSON must be refused without panicking")
@@ -172,7 +172,7 @@ func TestHandleEventInvalidJSON(t *testing.T) {
 // VALIDATES: handleEvent silently ignores events with unrecognized message types.
 // PREVENTS: Unexpected behavior or errors from future event types.
 func TestHandleEventUnknownType(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"keepalive"},"peer":{"remote":{"address":"10.0.0.1","as":65001}}}}`
 
@@ -185,7 +185,7 @@ func TestHandleEventUnknownType(t *testing.T) {
 // VALIDATES: handleStateEvent on "up" calls onSessionReestablished with new GR cap.
 // PREVENTS: Stale routes not being purged when peer reconnects without forwarding state.
 func TestHandleEventStateUp(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Set up: peer had GR with IPv4 and IPv6
 	oldCap := &grPeerCap{connectionID: 41,
@@ -219,7 +219,7 @@ func TestHandleEventStateUp(t *testing.T) {
 // VALIDATES: The exact hex bytes from a real GR capability wire encoding are decoded correctly.
 // PREVENTS: Off-by-one or endianness bugs in hex parsing pipeline.
 func TestHandleOpenEventCapHexDecode(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.2", 701, 41)
+	gp := grEventFixture(t, "10.0.0.2", 41)
 
 	// Build event with known hex: restart-time=300 (0x012C), IPv4/unicast F-bit=1
 	// Wire: 0x012C (flags=0, time=300) + 0x0001 0x01 0x80 (AFI=1, SAFI=1, F=1)
@@ -268,7 +268,7 @@ func TestHandleOpenEventCapHexDecode(t *testing.T) {
 // (internal/component/bgp/plugins/gr/gr.go:472-489), LLST included, so an accompanied LLGR
 // capability is honored rather than discarded.
 func TestHandleEventOpenLLGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// GR: restart-time=120, ipv4/unicast F=1
 	// LLGR: ipv4/unicast F=1, LLST=3600 (0x000E10)
@@ -302,7 +302,7 @@ func TestHandleEventOpenLLGR(t *testing.T) {
 // without code 64 leaves foundGR false, and handleOpenEvent deletes the peer's LLGR entry
 // (internal/component/bgp/plugins/gr/gr.go:493-498), so the received LLGR capability is ignored.
 func TestHandleEventOpenLLGR_NoGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Only LLGR capability, no GR
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"open","direction":"received"},"peer":{"remote":{"address":"10.0.0.1","as":65001}},"open":{"asn":65001,"router-id":"1.1.1.1","hold-time":90,"capabilities":[{"code":71,"name":"long-lived-graceful-restart","value":"00010180000e10"}]}}}`
@@ -398,7 +398,7 @@ func buildLLGRCapTLV(families [][7]byte) []byte {
 // VALIDATES: handleStructuredEvent routes "open" events to the structured OPEN handler.
 // PREVENTS: Structured OPEN events being silently dropped by the dispatcher.
 func TestHandleStructuredEventDispatchOpen(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// GR cap: restart-time=120, IPv4/unicast F-bit=1
 	grCap := buildGRCapTLV(0, 120, [][4]byte{{0x00, 0x01, 0x01, 0x80}})
@@ -434,7 +434,7 @@ func TestHandleStructuredEventDispatchOpen(t *testing.T) {
 // VALIDATES: handleStructuredOpen returns early when RawBytes is nil.
 // PREVENTS: Nil pointer dereference on structured events without wire data.
 func TestHandleStructuredOpenNilRawBytes(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	msg := &bgptypes.RawMessage{RawBytes: nil}
 	gp.handleStructuredOpen(grFixtureSource(t, "10.0.0.1", 701, 41), msg)
@@ -454,7 +454,7 @@ func TestHandleStructuredOpenNilRawBytes(t *testing.T) {
 // VALIDATES: handleStructuredOpen does not crash on truncated/malformed wire data.
 // PREVENTS: Panic or error propagation from invalid wire data in structured events.
 func TestHandleStructuredOpenMalformedBytes(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	tests := []struct {
 		name     string
@@ -546,7 +546,7 @@ func TestHandleStructuredOpenValidGR(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gp := grEventFixture(t, "10.0.0.1", 701, 41)
+			gp := grEventFixture(t, "10.0.0.1", 41)
 
 			grCap := buildGRCapTLV(tt.flags, tt.restartTime, tt.families)
 			optParams := buildCapabilityParam(grCap)
@@ -576,7 +576,7 @@ func TestHandleStructuredOpenValidGR(t *testing.T) {
 // VALIDATES: handleStructuredOpen extracts LLGR capability from raw OPEN wire bytes.
 // PREVENTS: LLGR capability being lost when delivered via structured (DirectBridge) path.
 func TestHandleStructuredOpenValidLLGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// GR: restart-time=120, ipv4/unicast F-bit=1
 	grCap := buildGRCapTLV(0, 120, [][4]byte{{0x00, 0x01, 0x01, 0x80}})
@@ -612,7 +612,7 @@ func TestHandleStructuredOpenValidLLGR(t *testing.T) {
 // (internal/component/bgp/plugins/gr/gr.go:281-285), so the LLGR capability is disregarded and
 // never drives an LLGR period.
 func TestHandleStructuredOpenLLGRNoGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Only LLGR capability (code 71), no GR (code 64)
 	llgrCap := buildLLGRCapTLV([][7]byte{{0x00, 0x01, 0x01, 0x80, 0x00, 0x0E, 0x10}})
@@ -637,7 +637,7 @@ func TestHandleStructuredOpenLLGRNoGR(t *testing.T) {
 // VALIDATES: extractGRCaps stops walking when data is too short for a complete TLV.
 // PREVENTS: Out-of-bounds read on malformed capability bytes inside optional params.
 func TestExtractGRCapsTruncatedData(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	tests := []struct {
 		name   string
@@ -692,7 +692,7 @@ func TestExtractGRCapsTruncatedData(t *testing.T) {
 // no-GR cleanup branch (internal/component/bgp/plugins/gr/gr.go:281-285), so both capabilities
 // are retained with their per-family LLST values.
 func TestHandleStructuredOpenGRPlusLLGR(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// GR: restart-time=240, IPv4/unicast F=1, IPv6/unicast F=1
 	grCap := buildGRCapTLV(0, 240, [][4]byte{
@@ -741,7 +741,7 @@ func TestHandleStructuredOpenGRPlusLLGR(t *testing.T) {
 // VALIDATES: handleStructuredEvent does not dispatch unknown event types.
 // PREVENTS: Unexpected side effects from unrecognized structured event types.
 func TestHandleStructuredEventNonOpenType(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	se := &rpc.StructuredEvent{
 		PeerAddress:  "10.0.0.1",
@@ -771,7 +771,7 @@ func TestHandleStructuredEventNonOpenType(t *testing.T) {
 // VALIDATES: handleStructuredEvent type-asserts RawMessage safely.
 // PREVENTS: Panic when RawMessage is set but is not *bgptypes.RawMessage.
 func TestHandleStructuredEventOpenWrongRawMessageType(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	se := &rpc.StructuredEvent{
 		PeerAddress:  "10.0.0.1",
@@ -799,7 +799,7 @@ func TestHandleStructuredEventOpenWrongRawMessageType(t *testing.T) {
 // VALIDATES: handleStructuredOpen handles OPEN messages without any capabilities.
 // PREVENTS: False positives from OPEN messages without GR support.
 func TestHandleStructuredOpenNoCapabilities(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// OPEN with zero-length optional parameters
 	openBody := buildOpenBody(nil)
@@ -822,7 +822,7 @@ func TestHandleStructuredOpenNoCapabilities(t *testing.T) {
 // VALIDATES: handleStructuredOpen skips non-capability optional parameters.
 // PREVENTS: Non-capability parameters being misinterpreted as capability data.
 func TestHandleStructuredOpenNonCapabilityParam(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Optional parameter with type 1 (Authentication, deprecated), not type 2
 	authParam := []byte{0x01, 0x02, 0xAA, 0xBB} // type=1, len=2, data=AABB
@@ -846,7 +846,7 @@ func TestHandleStructuredOpenNonCapabilityParam(t *testing.T) {
 // VALIDATES: handleStructuredOpen deletes pre-existing peerLLGRCaps when GR absent.
 // PREVENTS: Stale LLGR state surviving across OPEN messages without GR.
 func TestHandleStructuredOpenLLGRDeletedWhenPreExisting(t *testing.T) {
-	gp := grEventFixture(t, "10.0.0.1", 701, 41)
+	gp := grEventFixture(t, "10.0.0.1", 41)
 
 	// Pre-populate LLGR state (as if a previous OPEN had both GR+LLGR)
 	gp.peerLLGRCaps[701] = &llgrPeerCap{connectionID: 41,

@@ -1035,7 +1035,8 @@ func UniqueSelectableCommandProvider(command string) (string, bool) {
 		if reg.HideFromSelection {
 			continue
 		}
-		for _, decl := range reg.Commands {
+		for i := range reg.Commands {
+			decl := &reg.Commands[i]
 			if decl.Name != command {
 				continue
 			}

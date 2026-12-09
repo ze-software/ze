@@ -1,10 +1,10 @@
 [
   {
     "rid": "RFC4271-9.2.2.2-2",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin",
-    "unit-sha": "3c88c4a4a8102db7",
-    "claim-sha": "157504199e2ed6cf",
+    "unit-sha": "a535f77c84e5a2e2",
+    "claim-sha": "27ebc4ea4191a762",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateOrigin",
     "producer-sha": "ee0afec75c4cb5d8",
@@ -12,10 +12,10 @@
   },
   {
     "rid": "RFC4271-9.2.2.2-2",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin",
-    "unit-sha": "3c88c4a4a8102db7",
-    "claim-sha": "27ebc4ea4191a762",
+    "unit-sha": "a535f77c84e5a2e2",
+    "claim-sha": "157504199e2ed6cf",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateOrigin",
     "producer-sha": "ee0afec75c4cb5d8",

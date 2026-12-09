@@ -310,7 +310,7 @@ func statementMEDDeleteRulesFromTree(policyTree *config.Tree) map[string]string 
 			if del == nil {
 				continue
 			}
-			if val, ok := del.Get(statementMEDLeaf); ok && val == "true" {
+			if val, ok := del.Get(statementMEDLeaf); ok && val == configTrue {
 				out[stmt.Key] = rule.Key
 				break
 			}

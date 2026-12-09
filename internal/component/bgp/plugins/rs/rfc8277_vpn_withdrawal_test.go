@@ -161,7 +161,7 @@ func TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes(t *testing.T) {
 			t.Run(fam.String()+"/addpath="+strconv.FormatBool(addPath), func(t *testing.T) {
 				rs := newTestRouteServer(t)
 				source := rsFixtureKey(rsLabeledPeer, 1, 101)
-				rsFixtureNativeActors(rs, source, rsFixtureKey("192.0.2.2", 2, 102), 202)
+				rsFixtureNativeActors(rs, source, rsFixtureKey("192.0.2.2", 2, 102))
 				target := rsVPNRoute(fam, addPath, 0, 1, 10, 0x000641)
 				first := rsVPNRoute(fam, addPath, 0, 2, 10, 0x000651)
 				second := rsVPNRoute(fam, addPath, 17, 1, 11, 0x000661)

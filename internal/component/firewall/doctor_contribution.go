@@ -46,7 +46,9 @@ var contributionDoctorCheck = diagnostic.DoctorCheck{
 // for concurrent use; it changes nothing.
 func checkContributedTables(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
-	for _, issue := range report.Warnings() {
+	issues := report.Warnings()
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Source != contributionReportSource {
 			continue
 		}
@@ -81,7 +83,9 @@ func clearContributionWarnings() func(error) {
 		if err != nil {
 			return
 		}
-		for _, issue := range report.Warnings() {
+		issues := report.Warnings()
+		for i := range issues {
+			issue := &issues[i]
 			if issue.Source != contributionReportSource {
 				continue
 			}

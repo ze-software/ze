@@ -201,7 +201,7 @@ func reportGRMarkerFailure(operation string, err error, fix string) {
 	}
 	problem := message.String()
 	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
-	report.RaiseErrorFix("bgp", reactor.CodeDoctorBGPGRMarker, "GR marker "+operation, report.FitMessage(problem), fix)
+	report.RaiseErrorFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, "GR marker "+operation, report.FitMessage(problem), fix)
 }
 
 // formatResponseData converts a command response Data value to a JSON string.
@@ -238,7 +238,7 @@ func collectPrefixWarnings(rl plugin.ReactorIntrospector) []LoginWarning {
 	var warnings []LoginWarning
 	for i := range issues {
 		issue := &issues[i]
-		if issue.Source != "bgp" {
+		if issue.Source != reportSourceBGP {
 			continue
 		}
 		switch issue.Code {

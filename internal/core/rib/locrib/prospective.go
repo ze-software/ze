@@ -37,13 +37,14 @@ func (r *RIB) PreviewSelected(fam family.Family, prefix netip.Prefix, offered Pa
 	}
 	replaced := false
 	r.Inspect(fam, prefix, func(group PathGroup) {
-		for _, path := range group.Paths {
+		for i := range group.Paths {
+			path := &group.Paths[i]
 			if path.key() == offered.key() {
 				consider(offered)
 				replaced = true
 				continue
 			}
-			consider(path)
+			consider(*path)
 		}
 	})
 	if !replaced {

@@ -577,7 +577,8 @@ func firstPassDataPath(entry Cursor) string {
 // remove its declaration or change what the full parser accepts there.
 func refuseFirstPassDeviations(compiled *Resolved, externals []CompiledExternalModule, firstPass []string) error {
 	for _, external := range externals {
-		for _, deviation := range external.Module.Deviations {
+		for i := range external.Module.Deviations {
+			deviation := &external.Module.Deviations[i]
 			entry := firstPassDeviationTarget(compiled, deviation.Target)
 			if !entry.Valid() {
 				continue

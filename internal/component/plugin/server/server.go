@@ -38,6 +38,13 @@ import (
 
 var errFilterUpdateNoProcessManager = errors.New("filter-update: no process manager")
 
+// errNoFilterProcess is the answer of filterProcessIn and runningFilterProcessIn
+// when no process serves the reference prefix: no compiled-in plugin runs that
+// registration and no foreign external program has that endpoint name. It is
+// returned bare so a per-route lookup allocates nothing; a caller that reports
+// it names the plugin.
+var errNoFilterProcess = errors.New("unknown plugin")
+
 // errStage1NoProcessManager refuses a Stage 1 declaration the server cannot
 // judge against the other running blocks.
 var errStage1NoProcessManager = errors.New("stage 1: no process manager to judge the filter declarations against")
@@ -744,37 +751,38 @@ func (s *Server) SetMetricsRegistry(reg metrics.Registry) {
 // pluginName: a compiled-in plugin running registration pluginName (under any
 // endpoint alias or transport), or a foreign external program whose endpoint
 // name is pluginName. An aliased compiled-in plugin is never matched by its
-// endpoint alias. Used for Stage 1 declaration reads; runtime senders use
-// runningFilterProcessIn instead.
+// endpoint alias. It answers errNoFilterProcess when neither exists. Used for
+// Stage 1 declaration reads; runtime senders use runningFilterProcessIn instead.
 func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
 	proc, err := pm.ProcessServing(pluginName)
-	if err != nil {
-		return nil, err
-	}
-	if proc != nil {
+	if err == nil {
 		return proc, nil
+	}
+	if !errors.Is(err, process.ErrNoProcessServing) {
+		return nil, err
 	}
 	if proc = pm.GetProcess(pluginName); proc != nil && proc.RegistrationName() == "" {
 		return proc, nil
 	}
-	return nil, nil
+	return nil, errNoFilterProcess
 }
 
 // runningFilterProcessIn is filterProcessIn restricted to processes at
 // plugin.StageRunning so CallFilterUpdate never sends filter-update to a
-// replacement still in its handshake.
+// replacement still in its handshake. It answers errNoFilterProcess when no
+// running process serves pluginName.
 func runningFilterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
 	proc, err := pm.RunningProcessServing(pluginName)
-	if err != nil {
-		return nil, err
-	}
-	if proc != nil {
+	if err == nil {
 		return proc, nil
+	}
+	if !errors.Is(err, process.ErrNoProcessServing) {
+		return nil, err
 	}
 	if proc = pm.GetRunningProcess(pluginName); proc != nil && proc.RegistrationName() == "" {
 		return proc, nil
 	}
-	return nil, nil
+	return nil, errNoFilterProcess
 }
 
 // CallFilterUpdate judges route by a named plugin's filter, through the plugin's
@@ -793,11 +801,11 @@ func (s *Server) CallFilterUpdate(ctx context.Context, pluginName string, route 
 		return nil, errFilterUpdateNoProcessManager
 	}
 	proc, err := runningFilterProcessIn(pm, pluginName)
+	if errors.Is(err, errNoFilterProcess) {
+		return nil, fmt.Errorf("filter-update: %w %q", err, pluginName)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("filter-update: %w", err)
-	}
-	if proc == nil {
-		return nil, fmt.Errorf("filter-update: unknown plugin %q", pluginName)
 	}
 	conn := proc.Conn()
 	if conn == nil {
@@ -839,11 +847,8 @@ func (s *Server) FilterOnError(pluginName, filterName string) rpc.OnErrorPolicy 
 		return rpc.OnErrorReject
 	}
 	proc, err := filterProcessIn(pm, pluginName)
-	// refuse-by-default: guards refuseAmbiguousRegistration -- Stage 1 refuses a second block, so no running chain meets two
+	// refuse-by-default: guards refuseAmbiguousRegistration -- an unknown plugin (errNoFilterProcess) fails closed, and Stage 1 refuses a second block, so no running chain meets two
 	if err != nil {
-		return rpc.OnErrorReject
-	}
-	if proc == nil {
 		return rpc.OnErrorReject
 	}
 	reg := proc.Registration()
@@ -928,11 +933,8 @@ func (s *Server) filterRegistration(pluginName, filterName string) *plugin.Filte
 		return nil
 	}
 	proc, err := filterProcessIn(pm, pluginName)
-	// refuse-by-default: guards refuseAmbiguousRegistration -- Stage 1 refuses a second block, so no running chain meets two
+	// refuse-by-default: guards refuseAmbiguousRegistration -- an unknown plugin (errNoFilterProcess) declares no filter, and Stage 1 refuses a second block, so no running chain meets two
 	if err != nil {
-		return nil
-	}
-	if proc == nil {
 		return nil
 	}
 	reg := proc.Registration()
@@ -968,11 +970,8 @@ func (s *Server) declaredFilters(process string) ([]registry.DeclaredFilter, boo
 		return nil, false
 	}
 	proc, err := filterProcessIn(pm, process)
-	// refuse-by-default: guards refuseAmbiguousRegistration -- Stage 1 refuses a second block, so no running chain meets two
+	// refuse-by-default: guards refuseAmbiguousRegistration -- an unknown plugin (errNoFilterProcess) has not declared, and Stage 1 refuses a second block, so no running chain meets two
 	if err != nil {
-		return nil, false
-	}
-	if proc == nil {
 		return nil, false
 	}
 	reg := proc.Registration()

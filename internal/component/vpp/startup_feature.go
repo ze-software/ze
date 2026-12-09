@@ -63,23 +63,27 @@ func (r *startupFeatureRegistry) insertLocked(name string, feature startupFeatur
 	r.features[name] = feature
 }
 
-func (r *startupFeatureRegistry) register(name string, input StartupFeature, addRead func(string) error) error {
+// register validates input, records each config root it reads through addRead,
+// and files it under name, answering the feature it filed.
+// RegisterStartupFeature runs it on the package registry, so a test of a
+// private registry exercises the production path. Safe for concurrent use.
+func (r *startupFeatureRegistry) register(name string, input StartupFeature, addRead func(string) error) (startupFeature, error) {
 	feature, err := newStartupFeature(name, input)
 	if err != nil {
-		return err
+		return startupFeature{}, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.checkUnusedLocked(name); err != nil {
-		return err
+		return startupFeature{}, err
 	}
 	for _, root := range feature.reads {
 		if err := addRead(root); err != nil {
-			return err
+			return startupFeature{}, err
 		}
 	}
 	r.insertLocked(name, feature)
-	return nil
+	return feature, nil
 }
 
 func newStartupFeature(name string, input StartupFeature) (startupFeature, error) {

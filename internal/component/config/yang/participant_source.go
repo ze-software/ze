@@ -41,7 +41,8 @@ func renderParticipantSource(module *model.Module) string {
 	out.Str("    revision ").Str(busParticipantsRevision).Str(" {\n")
 	out.Str("        description \"Synthesized from registered participant nodes.\";\n")
 	out.Str("    }\n")
-	for _, graft := range module.Grafts {
+	for i := range module.Grafts {
+		graft := &module.Grafts[i]
 		out.Str("\n    augment \"")
 		for _, step := range graft.Target {
 			out.Byte('/').Str(prefixes[step.Module]).Byte(':').Str(step.Local)

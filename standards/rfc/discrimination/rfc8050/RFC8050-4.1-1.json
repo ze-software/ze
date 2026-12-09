@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC8050-4.1-1",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs",
-    "unit-sha": "f503a6ef21c56e17",
-    "claim-sha": "b2afaae40d05bde7",
+    "unit-sha": "57fb3455d78038f7",
+    "claim-sha": "6bbcb5306a3c0355",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_mrt.go::RIBManager.dumpRIBForMRT",
-    "producer-sha": "0a14bed43fa0a9a6",
+    "producer-sha": "0c2f2456d9b64a58",
     "break": "body of RIBManager.dumpRIBForMRT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8050-4.1-1",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs",
-    "unit-sha": "f503a6ef21c56e17",
-    "claim-sha": "6bbcb5306a3c0355",
+    "unit-sha": "57fb3455d78038f7",
+    "claim-sha": "b2afaae40d05bde7",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_mrt.go::RIBManager.dumpRIBForMRT",
-    "producer-sha": "0a14bed43fa0a9a6",
+    "producer-sha": "0c2f2456d9b64a58",
     "break": "body of RIBManager.dumpRIBForMRT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

@@ -78,7 +78,7 @@ func TestRFC4724SessionDownRetainsAndMarksRoutesStale(t *testing.T) {
 			}
 			gp.peerCaps[rib.source.owner] = cap
 			rib.received("18c63364", grReceivedAttrs)
-			rib.receivedIPv6(grReceivedAttrs)
+			rib.receivedIPv6()
 			require.Len(t, rib.routes("2001:db8::/32"), 1)
 			gp.handleStateEvent(rib.source, map[string]any{"state": "down", "reason": "tcp-failure"})
 			rib.down()

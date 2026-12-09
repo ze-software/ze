@@ -50,7 +50,7 @@ func startWithdrawalReporter(t *testing.T, transport pluginengine.Transport) (*p
 	})
 	engine.SetRPCHandler(func(_ context.Context, method string, _ json.RawMessage) (any, error) {
 		if method == rpc.MethodReportIssue {
-			return nil, nil
+			return struct{}{}, nil // the engine acknowledges a report with an empty result
 		}
 		return nil, pluginengine.ErrUnhandledRPC
 	})

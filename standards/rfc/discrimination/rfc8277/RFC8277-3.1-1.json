@@ -14,18 +14,29 @@
     "rid": "RFC8277-3.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection",
-    "unit-sha": "7f0785841d08bfc6",
+    "unit-sha": "2819f5eda379edf6",
     "claim-sha": "d38556c35ba9a470",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked",
-    "producer-sha": "2e1d8c02c47a4d74",
-    "break": "line 1494: \"for owner, peerRIB := range r.bgpPeers {\" -\u003e \"for owner, peerRIB := range r.bgpPeers { if len(candidates) != 0 { break }\""
+    "producer-sha": "0123d25835507b21",
+    "break": "line 1873: \"for owner, peerRIB := range r.bgpPeers {\" -\u003e \"for owner, peerRIB := range r.bgpPeers { if len(candidates) != 0 { break }\""
+  },
+  {
+    "rid": "RFC8277-3.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable",
+    "unit-sha": "96e2c8427a13395d",
+    "claim-sha": "f71e815fc5d0eed1",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked",
+    "producer-sha": "5e39c48d342c14ff",
+    "break": "line 1777: \"scratch.entry, scratch.labelHandle = path.Entry, path.Labels\" -\u003e \"scratch.entry, scratch.labelHandle = path.Entry, path.Labels; if labels := pool.ResolveLabels(path.Labels); len(labels) \u003e 0 { scratch.LocalPref = ^uint32(0) - labels[0] }\""
   },
   {
     "rid": "RFC8277-3.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable",
-    "unit-sha": "5483fd819f49fbc5",
+    "unit-sha": "96e2c8427a13395d",
     "claim-sha": "0a7fa01e80e19c04",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates",
@@ -34,24 +45,13 @@
   },
   {
     "rid": "RFC8277-3.1-1",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable",
-    "unit-sha": "5483fd819f49fbc5",
-    "claim-sha": "f71e815fc5d0eed1",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked",
-    "producer-sha": "81529a73009b1ee5",
-    "break": "line 1440: \"c.entry, c.labelHandle = path.Entry, path.Labels\" -\u003e \"c.entry, c.labelHandle = path.Entry, path.Labels; if labels := pool.ResolveLabels(path.Labels); len(labels) \u003e 0 { c.LocalPref = ^uint32(0) - labels[0] }\""
-  },
-  {
-    "rid": "RFC8277-3.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection",
-    "unit-sha": "fb8201e02bb9ad41",
+    "unit-sha": "70b136b6e3450f54",
     "claim-sha": "5fe736b392a0397d",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesLocked",
-    "producer-sha": "4f6433ae2d9b60c0",
-    "break": "body of gatherKeyCandidatesLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked",
+    "producer-sha": "0123d25835507b21",
+    "break": "body of gatherKeyCandidatesForLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

@@ -66,7 +66,7 @@ func TestMUPInventoryCommandRoundTrip(t *testing.T) {
 
 				rs := newTestRouteServer(t)
 				source := rsFixtureKey("10.0.0.1", 1, 101)
-				rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102), 202)
+				rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102))
 				records := wireNLRIRecords(t, mupInventoryMessage(t, fam, addPath, false, section))
 				if records == nil {
 					t.Fatal("native inventory extraction returned nil")

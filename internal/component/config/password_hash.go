@@ -188,7 +188,11 @@ func walkHashNodes(tree *Tree, node Node, prefix []string, hash passwordHasher, 
 	}
 	for _, childName := range cp.Children() {
 		child := cp.Get(childName)
-		path := append(prefix, childName)
+		// A fresh slice per child: appending to prefix would let siblings and
+		// their descendants share, and overwrite, one backing array.
+		path := make([]string, len(prefix)+1)
+		copy(path, prefix)
+		path[len(prefix)] = childName
 		if leaf, ok := child.(*LeafNode); ok && leaf.Bcrypt {
 			weakness, did, err := hashPlaintextSibling(tree, childName, path, hash)
 			if err != nil {

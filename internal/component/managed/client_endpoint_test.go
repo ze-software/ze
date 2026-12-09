@@ -167,15 +167,16 @@ func startServingHub(t *testing.T, root *pki.Root, config func() []byte) (addr s
 	return srv.Addrs()[0].String(), seen
 }
 
-// runClient runs RunManagedClient until the test ends and returns a channel
-// closed when it returns.
-func runClient(t *testing.T, cfg ClientConfig) <-chan struct{} {
+// runClient runs RunManagedClient on a copy of cfg, taken now, until the test
+// ends, and returns a channel closed when it returns.
+func runClient(t *testing.T, cfg *ClientConfig) <-chan struct{} {
 	t.Helper()
+	clientCfg := *cfg
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		RunManagedClient(ctx, cfg)
+		RunManagedClient(ctx, &clientCfg)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -201,7 +202,7 @@ func TestRunningClientMovesToTheHubItsConfigNames(t *testing.T) {
 	firstAddr, firstFetched := startServingHub(t, root, func() []byte { return []byte(secondAddr) })
 	access := appliedDevice(t)
 
-	runClient(t, ClientConfig{
+	runClient(t, &ClientConfig{
 		Name: "edge-01", Server: firstAddr, Token: testHubToken, CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return nil }),
@@ -230,7 +231,7 @@ func TestRunningClientStopsWhenItsConfigNamesNoHub(t *testing.T) {
 	addr, _ := startServingHub(t, root, func() []byte { return []byte("none") })
 	access := appliedDevice(t)
 
-	done := runClient(t, ClientConfig{
+	done := runClient(t, &ClientConfig{
 		Name: "edge-01", Server: addr, Token: testHubToken, CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return nil }),

@@ -29,10 +29,10 @@ func dormantReceptionRow(dr *server.BusDormantReception) diagnostic.Diagnostic {
 	var message textbuf.Buffer
 	message.Str("bus reception on ").Str(dr.ParticipantPath).Str(" for message ").Str(dr.Message).
 		Str(" is dormant")
-	if dr.Reason != "" {
-		message.Str(": ").Str(dr.Reason)
-	} else {
+	if dr.Reason == "" {
 		message.Str(": no matching sender is currently active")
+	} else {
+		message.Str(": ").Str(dr.Reason)
 	}
 	var fix textbuf.Buffer
 	fix.Str("configure a sender that declares ").Str(dr.Message).

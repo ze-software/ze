@@ -103,7 +103,7 @@ func ac21RunStorelessStdin(ctx context.Context, dir string) error {
 	}
 
 	goodBanner := "looking glass listening on http://127.0.0.1:" + strconv.Itoa(goodPort) + "/"
-	daemon, err := ac21StartDaemon(ctx, []string{actionStart, "-"}, cfgText, env, "", []string{"Ze running", goodBanner})
+	daemon, err := ac21StartDaemon(ctx, []string{actionStart, "-"}, cfgText, env, "", []string{logZeRunning, goodBanner})
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func ac21RunMemoryStore(ctx context.Context, dir string) error {
 		return err
 	}
 	env := daemonEnvironment(os.Environ(), dir, daemonStoreMemory)
-	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{"Ze running", "looking glass listening on https://", ":" + strconv.Itoa(memPort) + "/"})
+	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{logZeRunning, "looking glass listening on https://", ":" + strconv.Itoa(memPort) + "/"})
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func ac21RunDiskExplicitStart(ctx context.Context, dir string) error {
 	}
 	env := daemonEnvironment(os.Environ(), dir, daemonStoreDisk)
 	goodBanner := "looking glass listening on https://127.0.0.1:" + strconv.Itoa(goodPort) + "/"
-	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{"Ze running", goodBanner})
+	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{logZeRunning, goodBanner})
 	if err != nil {
 		return err
 	}
@@ -264,15 +264,15 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 	}
 
 	env := childEnvironment(daemonEnvironment(os.Environ(), dir, daemonStoreDisk), map[string]string{
-		"ZE_SSH_HOST":     "127.0.0.1",
-		"ZE_SSH_PORT":     strconv.Itoa(sshPort),
-		"ZE_SSH_USERNAME": "webadmin",
-		"ZE_SSH_PASSWORD": "testpass",
-		envNoColor:        "1",
-		"TERM":            "xterm",
+		envSSHHost:     addrLoopback,
+		envSSHPort:     strconv.Itoa(sshPort),
+		envSSHUsername: "webadmin",
+		envSSHPassword: valueTestPassword,
+		envNoColor:     "1",
+		envTerm:        "xterm",
 	})
 	goodBanner := "looking glass listening on https://127.0.0.1:" + strconv.Itoa(goodPort) + "/"
-	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{"Ze running", goodBanner})
+	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{logZeRunning, goodBanner})
 	if err != nil {
 		return err
 	}

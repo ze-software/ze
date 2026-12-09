@@ -65,7 +65,7 @@ type managedClientOwner struct {
 	wire func(*managed.ClientConfig)
 	// run is the client: managed.RunManagedClient, or a test's stand-in. It
 	// MUST return once its context is canceled.
-	run func(context.Context, managed.ClientConfig)
+	run func(context.Context, *managed.ClientConfig)
 
 	op sync.Mutex
 
@@ -292,7 +292,7 @@ func (o *managedClientOwner) claimSlot() bool {
 // does).
 func (o *managedClientOwner) serve(ctx context.Context, run *managedClientRun, client *managed.ClientConfig) {
 	defer close(run.done)
-	o.run(ctx, *client)
+	o.run(ctx, client)
 }
 
 // stopWith runs storeFlag, then ends the running client and returns once its

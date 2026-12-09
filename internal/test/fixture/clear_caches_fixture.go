@@ -150,7 +150,7 @@ func clearIRRCache04(ctx context.Context, p *sdk.Plugin) error {
 		StdErr() //nolint:errcheck // fixture output; the .ci reads it
 	steps := []func() error{
 		func() error {
-			_, err := requireAnswer04(ctx, p, command, map[string]any{clearKeyAction04: clearActionEntry04, fieldName: "AS-TEST", clearKeyFound04: false})
+			_, err := requireAnswer04(ctx, p, command, map[string]any{clearKeyAction04: clearActionEntry04, fieldName: irrTestASSet, clearKeyFound04: false})
 			return err
 		},
 		func() error { return requireRefused04(ctx, p, "clear irr cache", "all", "as-set") },

@@ -39,7 +39,7 @@ func TestSourcePolicyRequiredFields(t *testing.T) {
 				go func() { done <- p.Run(ctx, &Registration{}) }()
 				completeStartup(t, ctx, engine)
 			}
-			defer func() { cancel(); <-done }()
+			defer func() { cancel(); _ = <-done }() // the canceled loop exit is awaited, its error is not under test
 			call := func(params any) (json.RawMessage, error) {
 				if bridged {
 					raw, err := json.Marshal(params)

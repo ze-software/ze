@@ -379,7 +379,7 @@ func (s restoreFilterScenario) waitIRR(ctx context.Context) error {
 			return false // refuse-by-default: guards Poll -- malformed data cannot prove readiness.
 		}
 		for _, entry := range answer.Entries {
-			if entry.ASSet == "AS-TEST" && entry.Status == "ok" && entry.IPv4 == 2 {
+			if entry.ASSet == irrTestASSet && entry.Status == "ok" && entry.IPv4 == 2 {
 				return true
 			}
 		}

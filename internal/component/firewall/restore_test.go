@@ -13,7 +13,7 @@ type restoreRecordingBackend struct {
 	plan     restoreRecordingPlan
 }
 
-func (b *restoreRecordingBackend) PrepareTableRestore(_ context.Context, _ []Table, candidate []Table, _ string) (TableRestoreBackendPlan, error) {
+func (b *restoreRecordingBackend) PrepareTableRestore(_ context.Context, _, candidate []Table, _ string) (TableRestoreBackendPlan, error) {
 	b.prepared = candidate
 	return &b.plan, nil
 }

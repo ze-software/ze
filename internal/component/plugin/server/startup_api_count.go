@@ -65,10 +65,8 @@ func (s *Server) signalAPIReady(proc *process.Process) {
 			s.apiShares.settled[proc.Name()] = true
 		}
 		s.apiShares.mu.Unlock()
-	} else {
-		if !s.apiShares.settle(proc.Name()) {
-			return
-		}
+	} else if !s.apiShares.settle(proc.Name()) {
+		return
 	}
 	s.reactor.SignalAPIReady()
 }

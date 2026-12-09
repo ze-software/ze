@@ -43,7 +43,7 @@ func Read(r io.Reader) ([]byte, error) {
 
 // Write sends the complete declared frame. Its caller sends SSH EOF afterward.
 func Write(w io.Writer, content string) error {
-	if len(content) == 0 {
+	if content == "" {
 		return errors.New("configuration upload is empty")
 	}
 	if len(content) > MaxBytes {

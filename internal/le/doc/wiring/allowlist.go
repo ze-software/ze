@@ -21,6 +21,7 @@ const (
 	goldenPortcheck = "internal/test/golden/portcheck.go"
 	templcheck      = "internal/test/templcheck/templcheck.go"
 	rsvpteEvents    = "internal/plugins/rsvpte/events.go"
+	isisEvents      = "internal/plugins/isis/events.go"
 	l2tpEvents      = "internal/component/l2tp/events/events.go"
 )
 
@@ -119,15 +120,15 @@ var wiringAllowlist = map[allowKey]bool{
 	{Path: "internal/plugins/vrrp/telemetry.go", Name: "stateChangeEvent"}: true,
 	// IS-IS LSDB changes: "Every LSDB change is published as an lsp-change
 	// event" (docs/architecture/isis/isis-6-lsdb.md).
-	{Path: "internal/plugins/isis/events.go", Name: "LSPChange"}: true,
+	{Path: isisEvents, Name: "LSPChange"}: true,
 	// IS-IS adjacency state: isisSends (internal/plugins/isis/register.go),
 	// and "The session-up, session-down and lsp-change events are how other
 	// plugins learn of IS-IS adjacency and database changes"
 	// (docs/architecture/isis/isis-4-component-config.md, its backticks
 	// dropped here). IS-IS itself acts on an adjacency change through the
 	// circuit's own transition hook (flooding_wiring.go), not the bus.
-	{Path: "internal/plugins/isis/events.go", Name: "SessionUp"}:   true,
-	{Path: "internal/plugins/isis/events.go", Name: "SessionDown"}: true,
+	{Path: isisEvents, Name: "SessionUp"}:   true,
+	{Path: isisEvents, Name: "SessionDown"}: true,
 	// OSPF key-chain exhaustion: ospfSends, and the last-key-expiration event
 	// of docs/guide/ospf.md (RFC 5709 Section 3.2).
 	{Path: "internal/plugins/ospf/events.go", Name: "LastKeyExpiration"}: true,

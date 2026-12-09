@@ -109,9 +109,11 @@ func statusNamed(t *testing.T, name string) RuleStatus {
 
 // warningOf answers the bus warning under (host, code, subject), if any.
 func warningOf(code, subject string) (report.Issue, bool) {
-	for _, issue := range report.Warnings() {
+	issues := report.Warnings()
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Source == reportSource && issue.Code == code && issue.Subject == subject {
-			return issue, true
+			return *issue, true
 		}
 	}
 	return report.Issue{}, false

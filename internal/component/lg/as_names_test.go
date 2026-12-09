@@ -150,9 +150,11 @@ func TestASNamesSpentBudgetAsksNothing(t *testing.T) {
 // asNameWarning answers the looking glass's AS name warning on the report
 // bus, when one is raised.
 func asNameWarning() (report.Issue, bool) {
-	for _, issue := range report.Warnings() {
+	issues := report.Warnings()
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Source == asNameReportSource && issue.Code == asNameDoctorCode && issue.Subject == asNameReportSubject {
-			return issue, true
+			return *issue, true
 		}
 	}
 	return report.Issue{}, false

@@ -268,7 +268,7 @@ func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]a
 	// Check rs-client on the session block.
 	var rsClient bool
 	if sessionMap, ok := groupFields["session"].(map[string]any); ok {
-		if v, ok := sessionMap["rs-client"].(string); ok && v == "true" {
+		if v, ok := sessionMap["rs-client"].(string); ok && v == configTrue {
 			rsClient = true
 		}
 	}

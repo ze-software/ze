@@ -376,7 +376,7 @@ func TestReconnectLineNamesCode(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	failed := make(chan struct{}, 1)
-	go RunManagedClient(ctx, ClientConfig{
+	go RunManagedClient(ctx, &ClientConfig{
 		Name:     "edge-01",
 		Server:   "127.0.0.1:1791",
 		Token:    testHubToken,

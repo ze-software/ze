@@ -107,11 +107,12 @@ func handleShowSession(ctx *pluginserver.CommandContext, validated command.Valid
 		)), nil
 	}
 	if _, err := netip.ParseAddr(peer); err != nil {
+		//nolint:nilerr // false positive: the refusal is the answer, carried in the Response; the handler did not fail
 		return plugin.OperatorErrorResponse(opererr.New(
 			"bfd: invalid peer address "+peer+": "+err.Error(),
 			"peer must be a valid IPv4 or IPv6 address",
 			"show bfd session address <peer>",
-		)), nil //nolint:nilerr // operational error in Response
+		)), nil
 	}
 	svc := bfdapi.GetService()
 	if svc == nil {

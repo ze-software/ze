@@ -97,7 +97,7 @@ func TestOpaqueNLRIRecordedAsSplitWireBytes(t *testing.T) {
 func TestPeerDownWithdrawsOpaqueNLRIAsWireCommand(t *testing.T) {
 	rs := newTestRouteServer(t)
 	source := rsFixtureKey("10.0.0.1", 1, 101)
-	rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102), 202)
+	rsFixtureNativeActors(rs, source, rsFixtureKey("10.0.0.2", 2, 102))
 
 	records := wireNLRIRecords(t, bgplsRawMessage(t))
 	require.NotNil(t, records)

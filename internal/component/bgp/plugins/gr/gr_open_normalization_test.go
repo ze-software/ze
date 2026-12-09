@@ -66,7 +66,7 @@ func TestNormalizedOpenRetainsNativeFamilies(t *testing.T) {
 						}
 						rib.received("18c63364", grReceivedAttrs)
 						rib.received("18c63365", grReceivedAttrs+"c00804ffff0007")
-						rib.receivedIPv6(grReceivedAttrs)
+						rib.receivedIPv6()
 						rfc9494Down(t, gp, received.structured)
 						rib.down()
 						rib.requireStale("198.51.100.0/24", 1)

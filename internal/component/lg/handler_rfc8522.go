@@ -478,7 +478,7 @@ func isValidRFC8522Hostname(host string) bool {
 		return false
 	}
 	for _, label := range labels {
-		if len(label) == 0 {
+		if label == "" {
 			return false
 		}
 		if len(label) > 63 {
@@ -1194,8 +1194,7 @@ func formatRFC8522BGPSummaryLines(zeData map[string]any) []string {
 	if localAS, ok := numValue(zeData, "local-as"); ok {
 		tb.Str(", local AS number ").Uint(uint64(localAS))
 	}
-	lines = append(lines, tb.String())
-	lines = append(lines, "Neighbor AS State Up/Down PfxRcd")
+	lines = append(lines, tb.String(), "Neighbor AS State Up/Down PfxRcd")
 	for _, p := range peers {
 		peer, ok := p.(map[string]any)
 		if !ok {

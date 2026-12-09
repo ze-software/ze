@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/managed"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/managed"
 )
 
 // TestOwnerRelaysHubAnswer proves the owner of the daemon's hub client keeps
@@ -29,7 +29,7 @@ func TestOwnerRelaysHubAnswer(t *testing.T) {
 	owner := newManagedClientOwner(func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{Name: "edge-01"}, nil
 	}, func(*managed.ClientConfig) {})
-	owner.run = func(ctx context.Context, client managed.ClientConfig) {
+	owner.run = func(ctx context.Context, client *managed.ClientConfig) {
 		client.OnConnection(true)
 		client.OnHubAnswer(answer)
 		close(reported)

@@ -350,7 +350,7 @@ func lsFixtureRecoveryUser(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, "REST"}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -437,7 +437,7 @@ func lsFixtureShadowedRecoveryName(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {restPort, "REST"}, {webPort, "web"}} {
+	for _, pair := range [][2]string{{sshPort, "SSH"}, {restPort, serviceREST}, {webPort, "web"}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -530,7 +530,7 @@ func lsFixtureAbsentSection(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, "REST"}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -612,7 +612,7 @@ func lsFixtureEmptySet(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, "REST"}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -755,7 +755,7 @@ func lsFixtureSharedToken(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := lsWaitTCPReady(ctx, restPort, "REST"); err != nil {
+	if err := lsWaitTCPReady(ctx, restPort, serviceREST); err != nil {
 		return err
 	}
 	if err := lsWaitTCPReady(ctx, grpcPort, "gRPC"); err != nil {

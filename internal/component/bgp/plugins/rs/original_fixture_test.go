@@ -122,13 +122,17 @@ func rsFixtureNativeOperation(_ context.Context, method string, value any) (any,
 	}
 }
 
+// rsFixtureDestinationSession is the destination session of the recipient
+// rsFixtureNativeActors supplies.
+const rsFixtureDestinationSession uint64 = 202
+
 // rsFixtureNativeActors supplies the original source and its actual useful
 // recipient before direct native inventory operations. No address selects IDs.
-func rsFixtureNativeActors(rs *routeServer, source, target workerKey, session uint64) {
+func rsFixtureNativeActors(rs *routeServer, source, target workerKey) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	rs.peers[source] = &PeerState{Address: source.address.String(), Up: true, RSClient: true, StateSeen: true}
-	rs.peers[target] = &PeerState{Address: target.address.String(), Up: true, RSClient: true, StateSeen: true, DestinationSession: session, SessionGeneration: 3}
+	rs.peers[target] = &PeerState{Address: target.address.String(), Up: true, RSClient: true, StateSeen: true, DestinationSession: rsFixtureDestinationSession, SessionGeneration: 3}
 }
 
 func rsFixtureOriginalRecords(records *nlriRecords, source workerKey) {

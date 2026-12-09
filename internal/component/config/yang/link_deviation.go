@@ -110,7 +110,8 @@ func (d pendingDeviation) applyToNodes(nodes []*model.Node, path []model.Qualifi
 
 func (d pendingDeviation) applyToNode(node *model.Node, inherited model.TriState) (*model.Node, bool, error) {
 	updated := *node
-	for _, operation := range d.record.Operations {
+	for i := range d.record.Operations {
+		operation := &d.record.Operations[i]
 		var err error
 		switch operation.Kind {
 		case model.DeviationAdd:
@@ -145,7 +146,7 @@ func (d pendingDeviation) conflict(location model.Location, cause error) *LinkCo
 	}
 }
 
-func checkDeviationAdd(node *model.Node, op model.DeviationOperation) error {
+func checkDeviationAdd(node *model.Node, op *model.DeviationOperation) error {
 	if op.Declared&model.PropertyType != 0 {
 		return errors.New("type is not permitted in deviate add; use deviate replace on a leaf or leaf-list with an existing type")
 	}
@@ -171,7 +172,7 @@ func checkDeviationAdd(node *model.Node, op model.DeviationOperation) error {
 	return nil
 }
 
-func addDeviationProperties(node *model.Node, op model.DeviationOperation) error {
+func addDeviationProperties(node *model.Node, op *model.DeviationOperation) error {
 	if op.Declared&model.PropertyConfig != 0 {
 		node.Config = op.Config
 	}
@@ -202,7 +203,7 @@ func addDeviationProperties(node *model.Node, op model.DeviationOperation) error
 	return nil
 }
 
-func deleteDeviationProperties(node *model.Node, op model.DeviationOperation) error {
+func deleteDeviationProperties(node *model.Node, op *model.DeviationOperation) error {
 	if op.Declared&model.PropertyConfig != 0 {
 		node.Config = model.Unspecified
 	}
@@ -245,7 +246,7 @@ func deleteDeviationProperties(node *model.Node, op model.DeviationOperation) er
 	return nil
 }
 
-func deviateListBounds(node *model.Node, op model.DeviationOperation) error {
+func deviateListBounds(node *model.Node, op *model.DeviationOperation) error {
 	minimum := op.Declared&model.PropertyMinElements != 0
 	maximum := op.Declared&model.PropertyMaxElements != 0
 	if !minimum && !maximum {

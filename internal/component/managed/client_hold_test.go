@@ -219,7 +219,7 @@ func TestFetchHoldsWhenActiveDiffersFromBaseline(t *testing.T) {
 	addr, fetched := startServingHub(t, root, func() []byte { return []byte(holdHubConfig) })
 	cfg, validated, applied := holdClient(addr, NewBaselineAccess(store))
 
-	done := runClient(t, cfg)
+	done := runClient(t, &cfg)
 
 	select {
 	case <-fetched:
@@ -303,7 +303,7 @@ func TestCurrentAnswerSetsBaseline(t *testing.T) {
 			}
 			cfg, _, applied := holdClient(addr, access)
 
-			runClient(t, cfg)
+			runClient(t, &cfg)
 
 			select {
 			case <-stored:
@@ -378,7 +378,7 @@ func TestNoBaselineAppliesAsToday(t *testing.T) {
 	addr, _ := startServingHub(t, root, func() []byte { return []byte(holdHubConfig) })
 	cfg, validated, applied := holdClient(addr, NewBaselineAccess(store))
 
-	runClient(t, cfg)
+	runClient(t, &cfg)
 
 	select {
 	case data := <-applied:

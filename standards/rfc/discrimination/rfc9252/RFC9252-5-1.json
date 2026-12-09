@@ -14,11 +14,11 @@
     "rid": "RFC9252-5-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible",
-    "unit-sha": "9ff406ed0b3c93c2",
+    "unit-sha": "3ba12c26b2ae7447",
     "claim-sha": "63aecb5105c72a22",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
-    "producer-sha": "d1f15612beac651f",
+    "producer-sha": "7375ddc6cfad732c",
     "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -36,11 +36,11 @@
     "rid": "RFC9252-5-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible",
-    "unit-sha": "7e54a81a598c4c0b",
+    "unit-sha": "a39ab87ebfedae9d",
     "claim-sha": "0d7dd43cc55ed5d5",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
-    "producer-sha": "d1f15612beac651f",
+    "producer-sha": "7375ddc6cfad732c",
     "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

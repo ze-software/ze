@@ -273,7 +273,7 @@ func (client *webRecoveryClient) setFormat(token, value string) webRecoveryRespo
 	return client.post(
 		"/config/set/environment/cli/format/",
 		[]webRecoveryField{{name: fieldLeaf, value: "default"}, {name: fieldValue, value: value}},
-		map[string]string{"Cookie": "ze-session=" + token, "HX-Request": valueTrue},
+		map[string]string{headerCookie: "ze-session=" + token, headerHXRequest: valueTrue},
 	)
 }
 

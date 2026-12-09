@@ -402,7 +402,12 @@ const noBaselineDefect = "this hub client was built without access to the device
 // one Error line and one report-bus error under doctor-internal-defect, before
 // any connection. Only a defect in the code that built cfg leaves Baseline
 // nil, so no configuration change and no doctor fix clears it.
-func RunManagedClient(ctx context.Context, cfg ClientConfig) {
+//
+// RunManagedClient takes its own copy of *config on entry and works only on
+// that copy (its held uploads included), so the caller's struct is never
+// written and the caller may reuse it once this function has returned.
+func RunManagedClient(ctx context.Context, config *ClientConfig) {
+	cfg := *config
 	if cfg.Baseline == nil {
 		logger().Error(noBaselineDefect, "code", diagnostic.CodeDoctorInternalDefect, "name", cfg.Name)
 		report.RaiseErrorFix(doctorComponent, diagnostic.CodeDoctorInternalDefect, "hub client "+cfg.Name,

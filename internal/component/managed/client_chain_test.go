@@ -39,9 +39,11 @@ func chainMemoryDevice(t *testing.T, active, earlier string) storage.Storage {
 }
 
 func findChainDriftWarning() (report.Issue, bool) {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == doctorComponent && w.Code == pluginserver.CodeDoctorManagedChainDrift && w.Subject == chainWarningSubject {
-			return w, true
+			return *w, true
 		}
 	}
 	return report.Issue{}, false
@@ -1059,7 +1061,7 @@ func TestLatchedFailureRetriesOnNewHubChainAndReconnect(t *testing.T) {
 			return baseErr
 		})
 
-		_ = runClient(t, cfg)
+		_ = runClient(t, &cfg)
 
 		// Session 1: v2 fails commit and latches c2 + c2Reply.
 		first := nextSession(t, admitted)

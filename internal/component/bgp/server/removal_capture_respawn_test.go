@@ -158,9 +158,11 @@ func removalCaptureProcess(t *testing.T, srv *pluginserver.Server, name string) 
 // process expires.
 func restartOverlapRaised() []report.Issue {
 	var raised []report.Issue
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Code == process.CodeDoctorPluginRestartOverlap {
-			raised = append(raised, issue)
+			raised = append(raised, *issue)
 		}
 	}
 	return raised

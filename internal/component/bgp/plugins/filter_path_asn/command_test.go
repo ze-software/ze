@@ -114,10 +114,10 @@ func deliverShowConfig(t *testing.T) {
 	require.NoError(t, configure(treeSections(t, tree)))
 }
 
-// answerOf runs one command and decodes its JSON answer.
-func answerOf(t *testing.T, command string, args ...string) map[string]any {
+// answerOf runs one command with no arguments and decodes its JSON answer.
+func answerOf(t *testing.T, command string) map[string]any {
 	t.Helper()
-	return answerOfWithPipe(t, command, args, nil)
+	return answerOfWithPipe(t, command, nil, nil)
 }
 
 // answerOfWithPipe runs one command with declared pipe operations and decodes its JSON answer.

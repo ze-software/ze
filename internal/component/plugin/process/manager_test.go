@@ -573,7 +573,8 @@ func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
 		assert.Same(t, steady, pm.GetRunningProcess("steady"))
 
 		servingRunning, err := pm.RunningProcessServing("reg-replacing")
-		require.NoError(t, err)
+		require.ErrorIs(t, err, ErrNoProcessServing,
+			"RunningProcessServing must answer ErrNoProcessServing at stage %s", stage)
 		assert.Nil(t, servingRunning, "RunningProcessServing must return nil at stage %s", stage)
 	}
 
@@ -588,6 +589,10 @@ func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
 
 	assert.Nil(t, pm.GetRunningProcess("missing"))
 	emptyServing, err := pm.RunningProcessServing("")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrNoProcessServing, "an empty registration name must answer ErrNoProcessServing")
 	assert.Nil(t, emptyServing)
+
+	absentServing, err := pm.RunningProcessServing("reg-absent")
+	require.ErrorIs(t, err, ErrNoProcessServing, "a registration no process runs must answer ErrNoProcessServing")
+	assert.Nil(t, absentServing)
 }

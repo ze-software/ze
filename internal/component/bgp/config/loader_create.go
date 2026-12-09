@@ -54,7 +54,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	if bgpContainer := tree.GetContainer("bgp"); bgpContainer != nil {
 		if sessionContainer := bgpContainer.GetContainer("session"); sessionContainer != nil {
 			if v, ok := sessionContainer.Get("allow-shared-router-id"); ok {
-				allowSharedRouterID = v == "true"
+				allowSharedRouterID = v == configTrue
 			}
 		}
 	}
