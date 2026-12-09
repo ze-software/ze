@@ -36,11 +36,31 @@ func (e *Editor) PendingReview(path []string) (string, error) {
 	return RenderPendingChanges(e.schema, changes)
 }
 
+// pendingReviewFailure explains a review that could not read the committed
+// configuration or the session's files, a storage problem `show doctor`
+// checks. A failure that already carries its own advice (pendingRecordFailure)
+// keeps it, so an unreadable record never reaches the operator as a storage
+// problem.
 func pendingReviewFailure(err error) error {
+	if _, ok := errors.AsType[*opererr.Error](err); ok {
+		return err
+	}
 	return opererr.Wrap(err,
 		"Your pending configuration changes could not be compared with the committed configuration.",
 		"Your edits remain pending; repair the reported configuration or storage problem, then run show | compare again",
 		"run show doctor")
+}
+
+// pendingRecordFailure explains a pending change whose record review cannot
+// read back: an address that does not decode or resolve in the schema, or a
+// kind it does not know. No storage check finds such a record, and the record
+// cannot be repaired in place; `discard all` removes it, with the session's
+// other pending changes.
+func pendingRecordFailure(cause error) error {
+	return opererr.Wrap(cause,
+		"One of your pending changes is recorded in a form that cannot be read back, so show | compare cannot display your pending changes.",
+		"Only discarding removes that record, and it removes your other pending changes too (run show first to note them, then set them again); what is wrong with the record",
+		"discard all")
 }
 
 // pendingReviewChanges reads committed content and the session's saved and
@@ -676,7 +696,7 @@ func RenderPendingChanges(schema *config.Schema, changes []contract.PendingChang
 			b.Str("+ ").Str(change.Path).Byte(' ').Str(value).Byte('\n')
 		default:
 			// PendingChange is an open adapter record, not a validated enum.
-			return "", pendingReviewFailure(errors.New("unrecognized pending change kind"))
+			return "", pendingRecordFailure(errors.New("unrecognized pending change kind"))
 		}
 	}
 	return b.String(), nil
@@ -687,14 +707,14 @@ func RenderPendingChanges(schema *config.Schema, changes []contract.PendingChang
 func pendingReviewAddress(schema *config.Schema, address string) ([]string, error) {
 	path, err := config.ParseEditPath(address)
 	if err != nil {
-		return nil, pendingReviewFailure(errors.New("pending change address cannot be decoded"))
+		return nil, pendingRecordFailure(errors.New("pending change address cannot be decoded"))
 	}
 	if len(path) == 0 {
-		return nil, pendingReviewFailure(errors.New("pending change address is empty"))
+		return nil, pendingRecordFailure(errors.New("pending change address is empty"))
 	}
 	path, err = config.CanonicalEditPath(schema, path)
 	if err != nil {
-		return nil, pendingReviewFailure(errors.New("pending change address cannot be resolved"))
+		return nil, pendingRecordFailure(errors.New("pending change address cannot be resolved"))
 	}
 	return path, nil
 }

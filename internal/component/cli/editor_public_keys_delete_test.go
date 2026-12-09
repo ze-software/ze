@@ -216,3 +216,82 @@ func TestSessionDeleteUnderMissingParentRecordsNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(before), string(after), "a refused delete must not touch the change file")
 }
+
+// TestPublicKeyNamedDefaultShowsItsKey sets a public key the operator named
+// `default`, then reads it back on the screen, in the change view and in the
+// committed file.
+//
+// VALIDATES: `show`, `show | compare` and the committed config name the key
+// `default`.
+// PREVENTS: the key named `default` printing as `public-keys { type ... }`,
+// which hides which key the operator set.
+func TestPublicKeyNamedDefaultShowsItsKey(t *testing.T) {
+	fixture := newWindowFixture(t)
+	model := fixture.model(t, "thomas")
+	_, err := model.dispatchCommand("set system authentication user alice public-keys default type ssh-ed25519")
+	require.NoError(t, err)
+
+	for _, command := range []string{"show system", "show | compare"} {
+		result, err := model.dispatchCommand(command)
+		require.NoError(t, err)
+		shown := result.output
+		if result.configView != nil {
+			shown = result.configView.content
+		}
+		assert.Contains(t, shown, "public-keys default", "%s:\n%s", command, shown)
+	}
+
+	result, err := model.dispatchCommand("commit now")
+	require.NoError(t, err)
+	require.NotContains(t, result.statusMessage, "fail", result.output)
+	active := fixture.active(t)
+	assert.True(t, strings.Contains(active, "public-keys default") || strings.Contains(active, "default ssh-ed25519"),
+		"committed config hides the key:\n%s", active)
+}
+
+// appendUnresolvableDelete appends to the account's change file the record an
+// earlier build wrote for `delete ... k1 type ssh-ed25519`: a structural
+// deletion, stamped with owner's session, addressed past the scalar leaf
+// `type`, which no schema path resolves.
+func appendUnresolvableDelete(t *testing.T, fixture *windowFixture, owner *Model) {
+	t.Helper()
+	changePath := ChangePath(fixture.configPath, owner.editor.session.User)
+	data, err := fixture.store.ReadFile(changePath)
+	require.NoError(t, err)
+	session := owner.editor.session
+	poisoned := string(data) + "#" + session.User + " @" + session.Origin + " %" +
+		session.StartTime.UTC().Format(time.RFC3339) +
+		" delete-container " + publicKeyK1 + " type ssh-ed25519\n"
+	require.NoError(t, fixture.store.WriteFile(changePath, []byte(poisoned), 0o600))
+}
+
+// TestCompareUnreadableRecordNamesDiscard reviews pending changes that hold a
+// record no schema path resolves, then follows the fix the refusal names.
+//
+// VALIDATES: `show | compare` names `discard all` as the fix, never `show
+// doctor`, and running that fix leaves a review that works.
+// PREVENTS: sending the operator to `show doctor`, which has no check for an
+// unreadable pending change and reports unrelated findings.
+func TestCompareUnreadableRecordNamesDiscard(t *testing.T) {
+	fixture := newWindowFixture(t)
+	model := fixture.model(t, "thomas")
+	_, err := model.dispatchCommand("set " + publicKeyK1 + " type ssh-ed25519")
+	require.NoError(t, err)
+	appendUnresolvableDelete(t, fixture, model)
+
+	result, err := model.dispatchCommand("show | compare")
+	refusal := result.output + result.statusMessage
+	if err != nil {
+		refusal += err.Error()
+	}
+	assert.Contains(t, refusal, "cannot be read back", refusal)
+	assert.Contains(t, refusal, "fix: discard all", refusal)
+	assert.NotContains(t, refusal, "show doctor", refusal)
+
+	_, err = model.dispatchCommand("discard all")
+	require.NoError(t, err)
+	result, err = model.dispatchCommand("show | compare")
+	require.NoError(t, err)
+	assert.NotContains(t, result.output+result.statusMessage, "could not be compared")
+	assert.NotContains(t, result.output+result.statusMessage, "cannot be read back")
+}

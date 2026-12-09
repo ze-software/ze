@@ -108,7 +108,8 @@ profile before it runs. Each verb that changes the candidate, the store or the
 running configuration (`set`, `delete`, `commit`, `rollback`, `load` and the
 others) is judged in the profile's `edit` section by its permission string,
 such as `config set` or `config commit`. Browsing is never checked: `edit`,
-`up`, `top`, `show`, `who`, `option` and `help` work for every user. A refused
+`up`, `top`, `show` (`show sessions` included), `option` and `help` work for
+every user. A refused
 line changes nothing and answers:
 
 ```
@@ -170,10 +171,10 @@ candidate intact. See [Web interface](web-interface.md#collections-and-configura
 | `discard all` | Drop every pending change (in an editing session, every change of this session) |
 | `discard <path>` | Drop the pending changes at or under the path, and keep every other change |
 | `rollback <N>` | Restore revision N |
-| `who` | List the editing sessions that hold pending changes, with their session ids |
-| `disconnect <session-id>` | Drop the pending changes of another editing session, named by its id as `who` lists it |
-| `adopt all` | Take over the pending changes of every earlier session of your account |
-| `adopt <session-id>` | Take over the pending changes of one earlier session of your account, named by its id as `who` lists it |
+| `show sessions` | List the editing sessions that hold pending changes, with their session ids |
+| `discard session <session-id>` | Drop the pending changes of another editing session, named by its id as `show sessions` lists it |
+| `resume session all` | Take over the pending changes of every earlier session of your account |
+| `resume session <session-id>` | Take over the pending changes of one earlier session of your account, named by its id as `show sessions` lists it |
 | `top` | Navigate to config root |
 | `top <command>` | Run one command as if at the root, and stay where you are unless the command moves you |
 | `up` | Navigate up one level |
@@ -227,31 +228,44 @@ SSH edits remain pending.
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 
-`disconnect <session-id>` drops another session's pending changes the way
-that session's own `discard all` would: its assignments and structural
-operations, and the changes it saved to the draft. The other sessions of the
-same account keep theirs. Copy the id from `who`. An id that no session holds
-is refused and names `who`, so a mistyped id never reads as done. Your own
-session is refused too and names `discard all`, which drops your changes and
-keeps the session open. A store failure fails the command, and the session's
-changes stay pending. The command needs the `config discard` permission.
-<!-- source: internal/component/cli/editor_commit.go -- DisconnectSession, errDisconnectUnknownSession, errDisconnectOwnSession -->
+`show sessions` lists every editing session that holds pending changes, by
+its id (`user@origin%start`), with its change count, and marks your own with
+`*`. It takes no further word, and outside an editing session it is refused.
+`sessions` is a keyword after `show`, as `confirmed` and `saved` are; no
+configuration node bears the name.
+<!-- source: internal/component/cli/model_commands_session.go -- cmdShowSessions, cmdShowSessionsRequest -->
+
+`discard session <session-id>` drops another session's pending changes the
+way that session's own `discard all` would: its assignments and structural
+operations, and the changes it saved to the draft. It closes no connection.
+The other sessions of the same account keep theirs. Copy the id from
+`show sessions`. `discard session` with no id, and an id that no session
+holds, are refused and name `show sessions`, so a mistyped id never reads as
+done. Your own session is refused too and names `discard all`, which drops
+your changes and keeps the session open. A store failure fails the command,
+and the session's changes stay pending. The command needs the
+`config discard` permission. `session` is a keyword after `discard`, as `all`
+is, so `discard all` and `discard <path>` keep their meaning.
+<!-- source: internal/component/cli/editor_commit.go -- DiscardOtherSession, errDiscardUnknownSession, errDiscardOwnSession -->
+<!-- source: internal/component/cli/model_commands_session.go -- cmdDiscardOtherSession, errUsageDiscardSession -->
 <!-- source: internal/component/cli/config_permission.go -- configPermissions -->
 
-`adopt <session-id>` takes over the pending changes of an earlier session of
-your own account over the same access (SSH, or the attached console): its
-assignments and structural operations, saved or not. They become changes of
-your session, so `show | changes` lists them and `commit now` publishes them.
-`adopt all` takes over every such session, oldest first, so where two of them
-set the same leaf the later value stands. The answer lists what was adopted.
-Another account's session, your own session and an id that no session holds
-are refused and name `who`. `adopt all` with nothing to adopt is refused the
-same way. The command needs the `config set` permission, because it puts
-changes into your candidate as typing them does.
+`resume session <session-id>` takes over the pending changes of an earlier
+session of your own account over the same access (SSH, or the attached
+console): its assignments and structural operations, saved or not. They
+become changes of your session, so `show | changes` lists them and
+`commit now` publishes them. `resume session all` takes over every such
+session, oldest first, so where two of them set the same leaf the later value
+stands. The answer lists what was taken over. Another account's session, your
+own session and an id that no session holds are refused and name
+`show sessions`. `resume session all` with nothing to resume is refused the
+same way, and so is `resume` without `session`. The command needs the
+`config set` permission, because it puts changes into your candidate as
+typing them does.
 [Session mode](#editing-modes) describes when the editor offers it.
-<!-- source: internal/component/cli/editor_adopt.go -- AdoptableSessions, AdoptEarlierSession, errAdoptNotEarlierSession, errAdoptNoEarlierSession -->
-<!-- source: internal/component/cli/model_commands_adopt.go -- cmdAdopt -->
-<!-- source: internal/component/cli/editor_draft.go -- AdoptSession -->
+<!-- source: internal/component/cli/editor_adopt.go -- ResumableSessions, ResumeEarlierSession, errResumeNotEarlierSession, errResumeNoEarlierSession -->
+<!-- source: internal/component/cli/model_commands_adopt.go -- cmdResumeSession -->
+<!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
 
 In an editing session a bare `discard` is refused and names both forms above.
 Without an editing session, a bare
@@ -598,7 +612,13 @@ The removed value comes from the current committed configuration; the review
 does not change the candidate or the original metadata used to detect conflicts.
 Renames, copies, creation and activation retain their recorded operation kinds.
 At an editing context, review includes only operations overlapping that path.
-<!-- source: internal/component/cli/editor_pending_diff.go -- PendingReview, RenderPendingChanges -->
+When one of the session's pending changes is recorded at an address the schema
+cannot read back, review refuses and names `discard all` as the fix: nothing
+else removes such a record, and the discard removes the session's other
+pending changes too, so run `show` first to note them. A review that cannot
+read the committed configuration or the session's files names `show doctor`,
+which checks the configuration store.
+<!-- source: internal/component/cli/editor_pending_diff.go -- PendingReview, RenderPendingChanges, pendingReviewFailure, pendingRecordFailure -->
 
 An explicit comparison target, an alternate `show` source or an explicit
 `format tree` or `format config` pipe selects the tree comparison described
@@ -646,10 +666,10 @@ text output and the JSON output agree.
 What a command says back is masked too. `ze config set` writes
 `set <path> /* SECRET-DATA */` rather than the password the operator typed, and
 so do its `--dry-run` line, the `set` status line of the SSH CLI editor, the
-adoption offer a session opens on and the answer of `adopt`, and both sides of
-a commit conflict. A
-refusal names the rule the value broke and not the value. The path stays in the
-clear, so the operator still reads which leaf was written.
+resume offer a session opens on and the answer of `resume session`, and both
+sides of a commit conflict. A refusal names the rule the value broke and not
+the value. The path stays in the clear, so the operator still reads which leaf
+was written.
 
 To read the actual value of a `ze:sensitive` leaf, copy its `$9$` form from
 the config file and run `ze secret decode '$9$...'`, or `ze secret decode -`
@@ -838,24 +858,24 @@ session's changes. The browser instead keeps its candidate view isolated.
 
 A session that was lost, such as an SSH connection that dropped, leaves its
 pending changes behind under its own session id. A later session cannot commit
-them until it adopts them. When you open an SSH session, `ze config edit` or
+them until it resumes them. When you open an SSH session, `ze config edit` or
 the attached console, and an earlier session of your account over the same
 access holds pending changes, the editor opens on an offer: each such session
 with its id and its changes, secrets masked, and the commands that take them
-over (`adopt <session-id>`, or `adopt all`) or drop them
-(`disconnect <session-id>`). Typing anything else declines: the changes stay
-pending, `who` and `show | changes all` keep counting them, and the next
-session you open is offered them again.
+over (`resume session <session-id>`, or `resume session all`) or drop them
+(`discard session <session-id>`). Typing anything else declines: the changes
+stay pending, `show sessions` and `show | changes all` keep counting them, and
+the next session you open is offered them again.
 
 The editor cannot tell a lost session from one you still have open in another
 terminal: the daemon learns that a connection dropped only when SSH notices,
 which can be long after you reconnected. The offer therefore lists every other
-session of your account over the same access, and you decide. Adopting the
-changes of a session that is still open moves them to the adopting session,
+session of your account over the same access, and you decide. Resuming the
+changes of a session that is still open moves them to the resuming session,
 and the other session no longer commits them. A user whose profile does not
-allow `config set` is not offered adoption.
-<!-- source: internal/component/cli/model_commands_adopt.go -- OfferAdoption, cmdAdopt -->
-<!-- source: internal/component/cli/editor_adopt.go -- AdoptableSessions -->
+allow `config set` is not offered to resume them.
+<!-- source: internal/component/cli/model_commands_adopt.go -- OfferResume, cmdResumeSession -->
+<!-- source: internal/component/cli/editor_adopt.go -- ResumableSessions -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: internal/component/cli/client/main.go -- newAttachedModel -->
 
