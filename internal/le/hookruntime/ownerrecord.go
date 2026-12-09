@@ -1030,8 +1030,10 @@ func braceClosesFrom(text string, from int, quoting *shellQuoting) []int {
 // (`{n..n}`, a sequence), as braceAlternatives reads it.
 func braceSpanAlternatives(text string, span braceSpan) []string {
 	if len(span.commas) == 0 {
-		alternatives := []string{"*"}
-		for _, written := range braceRangeWrites(text[span.open : span.closing+1]) {
+		writes := braceRangeWrites(text[span.open : span.closing+1])
+		alternatives := make([]string, 0, len(writes)+1)
+		alternatives = append(alternatives, "*")
+		for _, written := range writes {
 			alternatives = append(alternatives, string(written))
 		}
 		return alternatives
