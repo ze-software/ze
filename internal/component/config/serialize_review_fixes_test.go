@@ -113,24 +113,44 @@ func TestAnnotateWrittenFilterLinesInlinedDirection(t *testing.T) {
 // TestPositionalListGuardsKeyDefaultNilExtraAndWrittenKey checks every guard
 // added to entriesArePositional and entriesArePositionalForTree.
 //
-// VALIDATES: KeyDefault entries, nil entries, entries with extra values outside
-// the schema, and entries whose written key collides with a child leaf name
-// refuse positional formatting and never panic.
-// PREVENTS: printing `default` as a key in positional rows, dropping unknown
-// values, misparsing colliding written keys, or panicking on nil entries.
+// VALIDATES: KeyDefault entries of a list whose key refuses `default`, nil
+// entries, entries with extra values outside the schema, and entries whose
+// written key collides with a child leaf name refuse positional formatting and
+// never panic. A KeyDefault entry of a list whose key accepts `default` prints
+// that key like any other, and reads back to the same tree.
+// PREVENTS: printing `default` as a key where the parser would refuse it,
+// hiding it where it is the entry's key, dropping unknown values, misparsing
+// colliding written keys, or panicking on nil entries.
 func TestPositionalListGuardsKeyDefaultNilExtraAndWrittenKey(t *testing.T) {
 	iface := List(TypeString, Field("weight", Leaf(TypeUint16)), Field("note", Leaf(TypeString)))
 	iface.KeyName = "name"
 	schema := NewSchema()
 	schema.Define("interface", iface)
 
-	t.Run("key-default keeps block form", func(t *testing.T) {
+	t.Run("key-default keeps block form where default is not a valid key", func(t *testing.T) {
+		slot := List(TypeUint16, Field("weight", Leaf(TypeUint16)), Field("note", Leaf(TypeString)))
+		slot.KeyName = "id"
+		numbered := NewSchema()
+		numbered.Define("slot", slot)
+		tree, err := NewParser(numbered).Parse("slot {\n\tweight 2\n}\n")
+		require.NoError(t, err)
+		assert.False(t, ListUsesMultiBlock(tree.GetList("slot"), slot))
+		got := Serialize(tree, numbered)
+		assert.Equal(t, "slot {\n\tweight 2\n}\n", got)
+		assert.Equal(t, got, FormScreen.Serialize(tree, numbered))
+	})
+
+	t.Run("key-default prints its key where default is a valid key", func(t *testing.T) {
 		tree, err := NewParser(schema).Parse("interface {\n\tweight 2\n}\n")
 		require.NoError(t, err)
-		assert.False(t, ListUsesMultiBlock(tree.GetList("interface"), iface))
 		got := Serialize(tree, schema)
-		assert.Equal(t, "interface {\n\tweight 2\n}\n", got)
-		assert.Equal(t, got, FormScreen.Serialize(tree, schema))
+		assert.Contains(t, got, "default 2")
+		back, err := NewParser(schema).Parse(got)
+		require.NoError(t, err)
+		assert.Equal(t, got, Serialize(back, schema))
+		weight, ok := back.GetList("interface")[KeyDefault].Get("weight")
+		require.True(t, ok)
+		assert.Equal(t, "2", weight)
 	})
 
 	t.Run("extra value outside schema keeps block form", func(t *testing.T) {

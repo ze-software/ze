@@ -391,7 +391,7 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 			b.Str("inactive: ")
 		}
 		b.Str(name)
-		if displayKey != KeyDefault {
+		if !listKeyImplicit(node, displayKey) {
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}

@@ -93,9 +93,9 @@ func TestSerializeOneRow(t *testing.T) {
 			want:  "route r1 {\n\tnext interface \"ppp 0\" 2 \"to the isp\"\n}\n",
 		},
 		{
-			name:  "the anonymous entry keeps its block because default is not a valid key for every list",
+			name:  "the anonymous entry prints its key default where the list's key accepts it",
 			input: "route r1 {\n\tnext {\n\t\tinterface {\n\t\t\tweight 2\n\t\t}\n\t}\n}\n",
-			want:  "route r1 {\n\tnext {\n\t\tinterface {\n\t\t\tweight 2\n\t\t}\n\t}\n}\n",
+			want:  "route r1 {\n\tnext interface default 2\n}\n",
 		},
 		{
 			name:  "two interfaces keep the group and next's block",

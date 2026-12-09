@@ -563,6 +563,18 @@ editor's change view and every saved or file form (a commit, a backup, an
 archive, `ze config migrate`, `ze config fmt`) print the entry's full block,
 `hop 192.0.2.1 {` then `}`.
 
+The parser stores a list's anonymous entry, `name { ... }`, under the key
+`default`, the same key `name default { ... }` stores. A printer omits that key
+only where the word `default` cannot stand as the key: in a keyless list, a list
+keyed by several leaves, and a list whose key type refuses `default` (a numeric
+key, say). In any other keyed list `default` is the entry's key and prints like
+any other: after `set system authentication user alice public-keys default
+type ssh-ed25519`, every screen and every file form names the key `default`
+exactly where it would name a key `k1`, and an anonymous `interface { weight 2 }` under
+a static route's `next` shows as `next interface default 2`. Both read back to
+the tree they were printed from.
+<!-- source: internal/component/config/serialize.go -- listKeyImplicit -->
+
 "Nothing beneath it" is judged by what the block would print, not by what the
 tree holds. An entry whose only content is a `ze:ephemeral` leaf, such as a user
 whose `plaintext-password` is not yet hashed, prints on the screen as its key line, because

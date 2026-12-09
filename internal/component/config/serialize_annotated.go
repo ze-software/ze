@@ -472,7 +472,7 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 			b.Str(" ")
 		}
 		b.Str(name)
-		if displayKey != KeyDefault {
+		if !listKeyImplicit(node, displayKey) {
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}

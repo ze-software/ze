@@ -192,8 +192,8 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 // stores an empty entry under the key through addParsedListEntry, as
 // parseListFieldBlock does for `hop 192.0.2.1 { }`.
 //
-// Each refusal names something the bare line cannot carry: the implicit
-// KeyDefault entry has no key to write, and neither has a repeat of it in a
+// Each refusal names something the bare line cannot carry: a keyless list's
+// anonymous entry has no key to write (listKeyImplicit), and neither has a repeat of it in a
 // keyless list that allows repeats, a deactivated entry keeps the block
 // its `inactive:` line has always opened, and a statement or a comment inside
 // the entry has no line of its own. The entry's comments above it and after
@@ -209,7 +209,7 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 // `user alice` after one reparse, so the editor's validated text and its
 // reparse would disagree in line count.
 func keyOnlyListEntry(entry *Tree, key string, node *ListNode) bool {
-	if key == KeyDefault {
+	if listKeyImplicit(node, key) {
 		return false
 	}
 	entry.mu.RLock()
@@ -306,13 +306,42 @@ func childPrints(child Node, extraValue bool) bool {
 }
 
 // writeListKey writes " key" after a list entry's name, in the spelling the
-// entry's opening line uses, and nothing for the implicit KeyDefault entry.
+// entry's opening line uses, and nothing for the implicit key of a keyless
+// list's anonymous entry (listKeyImplicit).
 func writeListKey(b *textbuf.Buffer, node *ListNode, key string) {
-	if key == KeyDefault {
+	if listKeyImplicit(node, key) {
 		return
 	}
 	b.Str(" ")
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
+}
+
+// listKeyImplicit reports whether key is an implicit key no printer writes:
+// KeyDefault in a list where the word `default` cannot stand as the key. That
+// is a keyless list, a list with no schema node, a list keyed by several
+// leaves (whose address the parser builds from the body), and a list whose
+// key type refuses `default`; there the entry prints as `name { ... }`, the
+// anonymous form the parser reads back to KeyDefault.
+//
+// In any other keyed list `default` is the entry's key like any other: the
+// parser stores `name default { ... }` and the anonymous `name { ... }` under
+// the same key, so the two are one entry, and printing the key shows the
+// operator the key the entry has. `public-keys default { ... }` reads back to
+// the tree it was printed from.
+func listKeyImplicit(node *ListNode, key string) bool {
+	if key != KeyDefault {
+		return false
+	}
+	if node == nil {
+		return true
+	}
+	if node.KeyName == "" {
+		return true
+	}
+	if node.HasMultiLeafKey() {
+		return true
+	}
+	return ValidateListKey(node, nil, KeyDefault) != nil
 }
 
 // serializeContainerInline writes a container Form.canInlineContainer accepted
@@ -871,8 +900,8 @@ func listPrintsOneRowForTree(tree *Tree, name string, entries map[string]*Tree, 
 // `key 1` for priority 1 and read back as link-local 1. Such a list is
 // written one block per entry instead, where every value carries its name.
 // So is a list with a comment inside an entry, which a positional line has no
-// room for, a list with an anonymous KeyDefault entry (which has no key to
-// write), a list with extra values outside the schema, and a list with an
+// room for, a list with a keyless anonymous entry (which has no key to
+// write, listKeyImplicit), a list with extra values outside the schema, and a list with an
 // entry whose key is one of its child names: the parser reads
 // `name { use 000 }` as an anonymous entry setting `use` (parseList), while
 // `name use { ... }` keeps `use` as the key. A deactivated entry or value
@@ -892,7 +921,7 @@ func entriesArePositionalForTree(tree *Tree, name string, entries map[string]*Tr
 
 func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, writtenKey func(string) string) bool {
 	for key := range entries {
-		if key == KeyDefault {
+		if listKeyImplicit(n, key) {
 			return false
 		}
 		if n.Get(key) != nil {
@@ -900,7 +929,7 @@ func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, written
 		}
 		if writtenKey != nil {
 			written := writtenKey(key)
-			if written == KeyDefault {
+			if listKeyImplicit(n, written) {
 				return false
 			}
 			if n.Get(written) != nil {
@@ -1069,7 +1098,8 @@ func (f Form) writeListEntry(b *textbuf.Buffer, entry *Tree, name, key string, n
 			line.Str(" ")
 		}
 		line.Str(name)
-		// KeyDefault is the implicit key, so writeListKey writes nothing for it.
+		// A keyless list's anonymous entry has no key, so writeListKey writes
+		// nothing for it (listKeyImplicit).
 		writeListKey(line, node, key)
 	}
 	if members, ok := inlineLeafListEntry(entry, node, key); ok {
@@ -1343,11 +1373,11 @@ func (t *Tree) ListKeysAsPrinted(name string) []string {
 // to tell which leaf the members landed in.
 //
 // The other four refusals each name something the one line cannot carry: the
-// implicit KeyDefault entry has no key to write the members after, a value
+// anonymous entry of a keyless list has no key to write the members after, a value
 // outside the schema, a deactivated leaf and a deactivated member each own a
 // line of their own.
 func inlineLeafListEntry(entry *Tree, node *ListNode, key string) ([]string, bool) {
-	if key == KeyDefault {
+	if listKeyImplicit(node, key) {
 		return nil, false
 	}
 	children := node.Children()
