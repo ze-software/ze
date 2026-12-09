@@ -34,20 +34,38 @@ type monitoredRouter struct {
 // process these capabilities to know which peer belongs to which address
 // family." Empty when the OPEN advertised none, never defaulted.
 //
-// RIBPeer is the key the peer's routes are stored under in the RIB, the one
-// `show bgp rib protocol bmp | peer <key>` matches. It is bmpCompositeKey's
-// answer, recorded at Peer Up, so a client names the peer by the RIB's own key
-// rather than rebuilding it from Router and an address this struct omits.
+// RIBPeer is the key the peer's pre-policy Adj-RIB-In routes are stored under
+// in the RIB, the one `show bgp rib | limit protocol bmp | limit peer <key>`
+// matches. It is bmpPeerKey's answer, recorded at Peer Up, so a client names
+// the peer by the RIB's own key rather than rebuilding it from Router and an
+// address this struct omits.
+//
+// RIBFeeds lists every stream the router has sent routes on for this peer
+// since its Peer Up, each with the RIB key its routes are stored under
+// (bmpFeedKey): a post-policy or Adj-RIB-Out stream is kept apart from the
+// pre-policy Adj-RIB-In one, so a client lists each by its own key.
 type monitoredPeer struct {
-	Router        string   `json:"router"`
-	RIBPeer       string   `json:"rib-peer"`
-	PeerAS        uint32   `json:"peer-as"`
-	PeerBGPID     string   `json:"peer-bgp-id"`
-	IsIPv6        bool     `json:"ipv6"`
-	IsUp          bool     `json:"up"`
-	Families      []string `json:"families,omitempty"`
-	PeerUpStrings []string `json:"peer-up-strings"`
-	Reason        uint8    `json:"down-reason,omitempty"`
+	Router        string       `json:"router"`
+	RIBPeer       string       `json:"rib-peer"`
+	RIBFeeds      []ribFeedKey `json:"rib-feeds"`
+	PeerAS        uint32       `json:"peer-as"`
+	PeerBGPID     string       `json:"peer-bgp-id"`
+	IsIPv6        bool         `json:"ipv6"`
+	IsUp          bool         `json:"up"`
+	Families      []string     `json:"families,omitempty"`
+	PeerUpStrings []string     `json:"peer-up-strings"`
+	Reason        uint8        `json:"down-reason,omitempty"`
+}
+
+// ribFeedKey names one stream of a monitored peer and its RIB key.
+type ribFeedKey struct {
+	Feed    ribFeed `json:"feed"`
+	RIBPeer string  `json:"rib-peer"`
+}
+
+// hasFeed reports whether the peer's routes have arrived on feed.
+func (p *monitoredPeer) hasFeed(feed ribFeed) bool {
+	return slices.ContainsFunc(p.RIBFeeds, func(k ribFeedKey) bool { return k.Feed == feed })
 }
 
 // peerKey identifies a peer within a router's BMP session. Loc-RIB instances
@@ -76,7 +94,7 @@ func peerStateKey(remote string, ph PeerHeader) peerKey {
 		// RFC 7854 Section 4.2: "It is 4 bytes long if an IPv4 address is
 		// carried in this field (with the 12 most significant bytes
 		// zero-filled)". The IPv4 peer is its final four octets, which is
-		// all bmpCompositeKey reads, so the two keys name the same peer.
+		// all bmpPeerKey reads, so the two keys name the same peer.
 		clear(key.address[:12])
 	}
 	return key
@@ -161,7 +179,7 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 	}
 	s.peers[key] = &monitoredPeer{
 		Router:        remote,
-		RIBPeer:       bmpCompositeKey(remote, ph),
+		RIBPeer:       bmpPeerKey(remote, ph),
 		PeerAS:        ph.PeerAS,
 		PeerBGPID:     b.Reset().Uint(uint64(ph.PeerBGPID >> 24)).Byte('.').Uint(uint64((ph.PeerBGPID >> 16) & 0xFF)).Byte('.').Uint(uint64((ph.PeerBGPID >> 8) & 0xFF)).Byte('.').Uint(uint64(ph.PeerBGPID & 0xFF)).String(),
 		IsIPv6:        ph.IsIPv6(),
@@ -169,6 +187,44 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 		Families:      names,
 		PeerUpStrings: messages,
 	}
+}
+
+// recordFeed notes that a Route Monitoring message of the stream ph names
+// reached the RIB for its peer, so `show bmp peers` lists that stream's key.
+// A peer with no Peer Up has no state to note it in, and is left alone. The
+// read lock answers the common case, a stream already noted.
+func (s *bmpState) recordFeed(remote string, ph PeerHeader) {
+	feed := ph.ribFeed()
+	key := peerStateKey(remote, ph)
+	s.mu.RLock()
+	p, ok := s.peers[key]
+	noted := ok && p.hasFeed(feed)
+	s.mu.RUnlock()
+	if !ok {
+		return
+	}
+	if noted {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok = s.peers[key]
+	if !ok {
+		return
+	}
+	if p.hasFeed(feed) {
+		return
+	}
+	// Kept in feed order, so the list reads the same whatever order the
+	// streams first arrived in.
+	at := len(p.RIBFeeds)
+	for i, k := range p.RIBFeeds {
+		if k.Feed > feed {
+			at = i
+			break
+		}
+	}
+	p.RIBFeeds = slices.Insert(p.RIBFeeds, at, ribFeedKey{Feed: feed, RIBPeer: bmpFeedKey(p.RIBPeer, feed)})
 }
 
 // peerDown marks a peer as down.
@@ -205,6 +261,7 @@ func (s *bmpState) peersCommand() (string, any, error) {
 		peers = append(peers, *p)
 		peers[len(peers)-1].PeerUpStrings = slices.Clone(p.PeerUpStrings)
 		peers[len(peers)-1].Families = slices.Clone(p.Families)
+		peers[len(peers)-1].RIBFeeds = slices.Clone(p.RIBFeeds)
 	}
 	return statusDone, map[string]any{"peers": peers}, nil
 }

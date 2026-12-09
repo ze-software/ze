@@ -186,7 +186,7 @@ checks syntax independently of this runtime capability.
 | Command | Description |
 |---------|-------------|
 | `ze show bmp sessions` | Show receiver sessions, identity, uptime and ordered `initiation-strings` |
-| `ze show bmp peers` | Show monitored peers, OPEN address families, ordered information strings, and each peer's `rib-peer`: the key its routes are stored under, which `show bgp rib \| limit protocol bmp \| limit peer <key>` takes |
+| `ze show bmp peers` | Show monitored peers, OPEN address families, ordered information strings, each peer's `rib-peer` (the key its pre-policy Adj-RIB-In routes are stored under, which `show bgp rib \| limit protocol bmp \| limit peer <key>` takes) and `rib-feeds`: each stream the router has sent routes on for the peer since its Peer Up, with the key that stream's routes are stored under |
 | `ze show bmp collectors` | Show sender collector connection status |
 
 ## Protocol Details
@@ -218,6 +218,17 @@ Ze handles all 7 BMP message types defined in RFC 7854:
 - Requires a nonempty Statistics Report whose count matches its TLVs; unknown stat types and unexpected stat values are ignored
 - Reports Information strings in received order, including duplicates
 - Keeps separate Loc-RIB peer reports for each distinguisher and BGP ID, so an old identity's Peer Down cannot mark its replacement down
+- Reads the per-peer header A flag: a Route Monitoring UPDATE from a peer
+  reported with A set carries a two-octet AS_PATH (RFC 7854 Section 4.2), and
+  is reconciled to four-octet AS_PATH and AGGREGATOR, merging any AS4_PATH, by
+  the same RFC 6793 procedure a BGP session runs on an UPDATE from a two-octet
+  speaker. One whose AS path cannot be read is dropped and reported as
+  malformed. A Loc-RIB Instance Peer has no A flag (RFC 9069 Section 4.2), so
+  that bit is ignored for it
+- Keeps the pre-policy (L=0) and post-policy (L=1) Adj-RIB-In streams and the
+  Adj-RIB-Out (O=1, RFC 8671) streams of one peer apart, each under its own
+  RIB key (see Route Lifecycle), so one never replaces another's copy of a
+  prefix
 - A Ze defect one router's message reaches ends only that router's session: the
   connection closes with nothing sent back (RFC 7854 Section 3.2: "No BMP
   message is ever sent from the monitoring station to the monitored router."),
@@ -622,7 +633,10 @@ The `{name}` parameter is a name `protocols/bmp` lists, which is the peer's
 `10.0.0.1:12345:192.168.1.1` for a peer on an IPv4 router,
 `[2001:db8::8]:4000:2001:db8::1` on an IPv6 router, and
 `10.0.0.1:12345:loc-rib:0:16909060` for a Loc-RIB instance, and
-`10.0.0.1:12345:instance:1:4294967298:192.168.1.1` for an RD instance peer. A
+`10.0.0.1:12345:instance:1:4294967298:192.168.1.1` for an RD instance peer.
+`protocols/bmp` also lists each other stream in the peer's `rib-feeds`, such
+as `10.0.0.1:12345:192.168.1.1:adj-rib-in-post-policy`, with the stream named
+in its description, so each stream's routes are queried by their own name. A
 link-local IPv6 router carries its zone inside the brackets
 (`[fe80::1%eth0]:4000:fe80::2`). A name holding any character other than
 letters, digits, `-`, `_`, `.`, `:`, `[` and `]`, or a zone holding any
@@ -645,7 +659,15 @@ other looking glass frontends.
   that peer with one address keep separate routes and a Peer Down for one
   withdraws only its own.
   `ze show bmp peers` reports this key as `rib-peer`.
-- **Peer Down:** All routes for the monitored peer are withdrawn.
+- **Streams:** that key holds the peer's pre-policy Adj-RIB-In routes (L=0,
+  O=0). The router's other streams for the peer are stored under the key
+  followed by the stream's name: `<key>:adj-rib-in-post-policy` (L=1, O=0),
+  `<key>:adj-rib-out-pre-policy` (L=0, O=1) and
+  `<key>:adj-rib-out-post-policy` (L=1, O=1). A Loc-RIB instance has one
+  stream, under its own key. `ze show bmp peers` lists each stream a peer's
+  routes have arrived on under `rib-feeds`, as `feed` and `rib-peer`.
+- **Peer Down:** All routes for the monitored peer are withdrawn, on every
+  stream. The O flag of the Peer Down is ignored (RFC 8671 Section 6.3).
 - **Session disconnect:** All routes for all peers of that router are withdrawn.
 - **Best-path isolation:** BMP routes are stored under a separate ProtocolID.
   The best-path algorithm only iterates BGP peers, so BMP routes are

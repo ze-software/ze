@@ -39,6 +39,22 @@ func captureBMPLogs(t *testing.T) *bmpSyncWriter {
 	return logs
 }
 
+// waitForCollectorDownLogged waits until the sender session has both recorded
+// why its collector is down and written the coded warning for it. run() records
+// the reason first and logs second, on its own goroutine, so a test that reads
+// the captured log as soon as downReason answers can read it before the warning
+// is written. The wait proves nothing by itself: the caller still asserts the
+// code in the log and the doctor finding.
+func waitForCollectorDownLogged(t *testing.T, ss *senderSession, logs *bmpSyncWriter) {
+	t.Helper()
+	waitFor(t, 3*time.Second, func() bool {
+		if ss.downReason() == "" {
+			return false
+		}
+		return strings.Contains(logs.String(), "code="+codeDoctorBMPCollectorDown)
+	})
+}
+
 func startTestIssueQueue(t *testing.T) (*bmpTestPublisher, *issuequeue.Queue) {
 	t.Helper()
 	pub := &bmpTestPublisher{}
@@ -326,7 +342,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 		assert.Empty(t, bp.runtimeDoctorCheck())
 
 		bp.sessions.Go(ss.run)
-		waitFor(t, 3*time.Second, func() bool { return ss.downReason() != "" })
+		waitForCollectorDownLogged(t, ss, logs)
 
 		assert.Contains(t, logs.String(), "code="+codeDoctorBMPCollectorDown)
 		diags := bp.runtimeDoctorCheck()
@@ -389,7 +405,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 		})
 
 		bp.sessions.Go(ss.run)
-		waitFor(t, 3*time.Second, func() bool { return ss.downReason() != "" })
+		waitForCollectorDownLogged(t, ss, logs)
 
 		assert.Contains(t, logs.String(), "code="+codeDoctorBMPCollectorDown)
 		diags := bp.runtimeDoctorCheck()

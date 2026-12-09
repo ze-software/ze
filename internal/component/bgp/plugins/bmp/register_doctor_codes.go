@@ -22,7 +22,9 @@ const (
 	// max-sessions and a monitored router is refused.
 	codeDoctorBMPReceiverFull = "doctor-bmp-receiver-full"
 	// codeDoctorBMPMalformedMessage fires when a monitored router sends a
-	// malformed BMP frame or a truncated monitored UPDATE.
+	// malformed BMP frame or a malformed monitored UPDATE: a truncated one, one
+	// whose two-octet AS path cannot be read, or one carrying an AS4 attribute
+	// RFC 6793 discards.
 	codeDoctorBMPMalformedMessage = "doctor-bmp-malformed-message"
 	// codeDoctorBMPCollectorDown fires when a configured BMP collector session
 	// is not connected and is backing off for retry.
@@ -119,9 +121,11 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorBMPMalformedMessage,
-		Title: "Malformed BMP message or truncated monitored UPDATE received",
-		Description: "A monitored router sent a malformed BMP frame or a Route Monitoring UPDATE that was too short to parse, " +
-			"so the message was dropped. Remedy: inspect receiver sessions with `ze show bmp sessions` and check the monitored " +
+		Title: "Malformed BMP message or monitored UPDATE received",
+		Description: "A monitored router sent a malformed BMP frame, or a Route Monitoring UPDATE that was too short to parse " +
+			"or whose two-octet AS path could not be read, so the message was dropped. An UPDATE from a two-octet AS peer " +
+			"whose AS4_PATH or AS4_AGGREGATOR RFC 6793 discards is kept without that attribute, and is reported under " +
+			"this code too. Remedy: inspect receiver sessions with `ze show bmp sessions` and check the monitored " +
 			"router's BMP implementation.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPMalformedMessage},
 	},

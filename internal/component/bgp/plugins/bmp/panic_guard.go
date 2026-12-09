@@ -29,13 +29,17 @@ type bmpPanicTasks struct {
 	receive taskguard.Task
 }
 
-// bmpPanics answers the BMP panic boundary. It is built on first use, so the
-// guard's logger is resolved after the log levels are configured. The logger is
-// the plugin's subsystem name, the one the engine hands ConfigureEngineLogger,
-// and never the discard logger the package starts with: a contained panic is
-// always reported.
+// bmpPanics answers the BMP panic boundary, built on first use. The guard logs
+// through slogutil.Follow over the plugin's logger and never through a logger
+// of its own: each slogutil.Logger("bgp.bmp") call registers a fresh level for
+// the subsystem, so a guard that called it took the level away from the
+// plugin's logger, and lost its own to the registration's
+// ConfigureEngineLogger hook when the engine started the plugin again, leaving
+// one of them on a level `request log level bgp.bmp <level>` never reached.
+// The Follow logger reads the logger the hook, or the forked plugin's
+// ConfigLogger, installed last; both run before the plugin accepts a session.
 var bmpPanics = sync.OnceValue(func() *bmpPanicTasks {
-	guard := taskguard.New("bmp", slogutil.Logger("bgp.bmp"))
+	guard := taskguard.New("bmp", slogutil.Follow(logger))
 	return &bmpPanicTasks{
 		guard:   guard,
 		receive: guard.Task("receive", receiveRestart),

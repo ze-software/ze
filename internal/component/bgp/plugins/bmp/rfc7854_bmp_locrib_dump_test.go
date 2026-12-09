@@ -483,6 +483,17 @@ func TestDumpDeadlineResetsSessionWithoutMarker(t *testing.T) {
 		}
 	}
 
+	// resetExpiredDumpTargets writes its WARN after resetSession has closed the
+	// connection, so the closed connection seen above does not mean the line is
+	// written yet: wait for silent-rib's reset line before reading the log.
+	waitFor(t, 5*time.Second, func() bool {
+		for line := range strings.Lines(logs.String()) {
+			if strings.Contains(line, "collector=silent-rib") && strings.Contains(line, "idle-timeout=") {
+				return true
+			}
+		}
+		return false
+	})
 	logOut := logs.String()
 	assert.Contains(t, logOut, "collector=silent-rib")
 	assert.Contains(t, logOut, "idle-timeout=40ms")

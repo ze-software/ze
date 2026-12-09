@@ -105,7 +105,8 @@ func TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey(t *testing.T) {
 // Down of one withdraws only its own.
 //
 // VALIDATES: Route Monitoring injects under bmpCompositeKey for each instance,
-// and Peer Down sends withdraw-protocol for that instance's key alone. The RIB
+// and Peer Down sends withdraw-protocol for each stream key of that instance
+// alone (bmpFeedKey over its four feeds), never the other instance's. The RIB
 // stores and withdraws by that key (rib_inject.go withdrawAllForPeer,
 // TestWithdrawAllForPeer).
 // PREVENTS: a Peer Down for one VRF's peer withdrawing another VRF's routes.
@@ -125,7 +126,7 @@ func TestRDInstancePeersReachTheRIBUnderSeparateKeys(t *testing.T) {
 	}()
 
 	var injected, withdrawn []string
-	for len(injected)+len(withdrawn) < 3 {
+	for len(injected)+len(withdrawn) < 2+len(adjRIBFeeds) {
 		select {
 		case request := <-engine.mux.Requests():
 			switch request.Method {
@@ -159,7 +160,13 @@ func TestRDInstancePeersReachTheRIBUnderSeparateKeys(t *testing.T) {
 	if !slices.Equal(injected, []string{keyOne, keyTwo}) {
 		t.Errorf("routes injected under %q, want %q then %q", injected, keyOne, keyTwo)
 	}
-	if want := []string{"request bgp rib withdraw-protocol " + keyOne}; !slices.Equal(withdrawn, want) {
+	want := []string{
+		"request bgp rib withdraw-protocol " + keyOne,
+		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-in-post-policy",
+		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-out-pre-policy",
+		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-out-post-policy",
+	}
+	if !slices.Equal(withdrawn, want) {
 		t.Errorf("peer down asked %q, want %q", withdrawn, want)
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -947,8 +948,18 @@ func (bp *BMPPlugin) processTermination(remote string, _ *Termination) {
 	}
 }
 
-// bmpCompositeKey builds the composite peer identity used as the key in
-// ribInPool[bmpProtocolID].
+// bmpCompositeKey answers the RIB key a Route Monitoring message's routes are
+// stored under in ribInPool[bmpProtocolID]: the monitored peer's key
+// (bmpPeerKey) followed by the stream the message belongs to (bmpFeedKey).
+func bmpCompositeKey(router string, ph PeerHeader) string {
+	var b textbuf.Buffer
+	writePeerKey(&b, router, ph)
+	writeFeedSuffix(&b, ph.ribFeed())
+	return b.String()
+}
+
+// bmpPeerKey builds the composite identity of one monitored peer, which is the
+// RIB key of its pre-policy Adj-RIB-In stream and the stem of its other ones.
 //
 // For a Global Instance Peer with a zero distinguisher the identity is
 // "<router>:<peer-address>". A Loc-RIB Instance Peer has no peer address to be
@@ -972,15 +983,25 @@ func (bp *BMPPlugin) processTermination(remote string, _ *Termination) {
 // V-flagged IPv4-mapped peer prints "::ffff:a.b.c.d" instead of sharing the
 // plain IPv4 peer's key.
 //
+// The L and O flags are not read: they name a stream of the peer, not the
+// peer, and RFC 8671 Section 6.3 says "BMP receiver implementations SHOULD
+// ignore the O flag in Peer Up and Down Notifications."
+//
 // The key is unique for each peerStateKey, so `show bmp peers` (which reports
 // it as rib-peer) never lists two peers under one RIB key. Every key starts
 // with "<router>:", which is the prefix withdraw-router matches.
-func bmpCompositeKey(router string, ph PeerHeader) string {
+func bmpPeerKey(router string, ph PeerHeader) string {
 	var b textbuf.Buffer
+	writePeerKey(&b, router, ph)
+	return b.String()
+}
+
+// writePeerKey writes bmpPeerKey's answer into b.
+func writePeerKey(b *textbuf.Buffer, router string, ph PeerHeader) {
 	b.Str(router).Byte(':')
 	if ph.PeerType == PeerTypeLocRIB {
-		return b.Str("loc-rib:").Uint(ph.Distinguisher).Byte(':').
-			Uint(uint64(ph.PeerBGPID)).String()
+		b.Str("loc-rib:").Uint(ph.Distinguisher).Byte(':').Uint(uint64(ph.PeerBGPID))
+		return
 	}
 	// RFC 7854 Section 4.2: "In all cases, the effect is that the combination
 	// of the Peer Type and Peer Distinguisher is sufficient to disambiguate
@@ -988,8 +1009,51 @@ func bmpCompositeKey(router string, ph PeerHeader) string {
 	if ph.PeerType != PeerTypeGlobal || ph.Distinguisher != 0 {
 		b.Str("instance:").Uint8(ph.PeerType).Byte(':').Uint(ph.Distinguisher).Byte(':')
 	}
-	return b.Str(peerAddressString(ph)).String()
+	b.Str(peerAddressString(ph))
 }
+
+// bmpFeedKey answers the RIB key of one stream of the peer peerKey names.
+//
+// RFC 7854 Section 5: "When an implementation chooses to send both pre- and
+// post-policy routes, it is effectively multiplexing two update streams onto
+// the BMP session.  The streams are distinguished by their L flags." RFC 8671
+// adds the O flag, which tells the Adj-RIB-Out streams from the Adj-RIB-In
+// ones. Each stream therefore has a RIB key of its own: under one key, the
+// post-policy or Adj-RIB-Out copy of a prefix replaced the pre-policy one.
+// The pre-policy Adj-RIB-In stream keeps the peer's own key, and every other
+// stream appends ":<feed>" (":adj-rib-in-post-policy",
+// ":adj-rib-out-pre-policy", ":adj-rib-out-post-policy").
+func bmpFeedKey(peerKey string, feed ribFeed) string {
+	var b textbuf.Buffer
+	b.Str(peerKey)
+	writeFeedSuffix(&b, feed)
+	return b.String()
+}
+
+// writeFeedSuffix writes the part of bmpFeedKey's answer that names the feed.
+func writeFeedSuffix(b *textbuf.Buffer, feed ribFeed) {
+	switch feed {
+	case ribFeedAdjRIBInPrePolicy, ribFeedLocRIB:
+		return
+	case ribFeedAdjRIBInPostPolicy, ribFeedAdjRIBOutPrePolicy, ribFeedAdjRIBOutPostPolicy:
+		b.Byte(':').Str(feed.String())
+	case ribFeedUnspecified:
+		// PeerHeader.ribFeed never answers it, and no caller builds one.
+		panic("BUG: bmp: RIB key asked for an unspecified feed")
+	}
+}
+
+// peerRIBFeeds answers every stream a peer's routes can be stored under, which
+// is what a Peer Down withdraws.
+func peerRIBFeeds(ph PeerHeader) []ribFeed {
+	if ph.PeerType == PeerTypeLocRIB {
+		return locRIBFeeds[:]
+	}
+	return adjRIBFeeds[:]
+}
+
+// locRIBFeeds is the one stream of a Loc-RIB Instance Peer.
+var locRIBFeeds = [...]ribFeed{ribFeedLocRIB}
 
 // peerAddressString formats the PeerHeader address as a string.
 //
@@ -1081,22 +1145,34 @@ func openMultiprotocolFamilies(open []byte) []family.Family {
 
 func (bp *BMPPlugin) processPeerDown(remote string, m *PeerDown) {
 	bp.state.peerDown(remote, m.Peer, m.Reason)
-	peerKey := bmpCompositeKey(remote, m.Peer)
-	bp.pruneReceiverInjectWarnPeer(peerKey)
 	logger().Info("bmp: peer down",
 		"remote", remote,
 		"peer-as", m.Peer.PeerAS,
 		"reason", m.Reason,
 	)
 
-	if bp.plugin != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw-protocol", []string{protocolBMP, peerKey}, "")
-		if err != nil {
-			if !bp.isStopping() {
-				bp.reportReceiverRIBSyncFailure(peerKey, "withdraw-protocol", "peer down", err)
-			}
+	// The session is down, so every stream of the peer is gone: its
+	// pre-policy and post-policy Adj-RIB-In and both Adj-RIB-Out streams
+	// (bmpFeedKey). The O and L flags of the Peer Down itself are not read
+	// (RFC 8671 Section 6.3).
+	peerKey := bmpPeerKey(remote, m.Peer)
+	for _, feed := range peerRIBFeeds(m.Peer) {
+		bp.withdrawPeerFeed(bmpFeedKey(peerKey, feed))
+	}
+}
+
+// withdrawPeerFeed removes every route the RIB holds under one stream's key.
+func (bp *BMPPlugin) withdrawPeerFeed(feedKey string) {
+	bp.pruneReceiverInjectWarnPeer(feedKey)
+	if bp.plugin == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw-protocol", []string{protocolBMP, feedKey}, "")
+	if err != nil {
+		if !bp.isStopping() {
+			bp.reportReceiverRIBSyncFailure(feedKey, "withdraw-protocol", "peer down", err)
 		}
 	}
 }
@@ -1113,8 +1189,14 @@ func (bp *BMPPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 		return
 	}
 
-	updateBody := m.BGPUpdate[bgpHeaderSize:]
+	// RFC 7854 Section 4.2: the A flag says which AS number width the UPDATE
+	// was written in.
+	updateBody, ok := bp.fourOctetUpdate(remote, m.Peer, m.BGPUpdate[bgpHeaderSize:])
+	if !ok {
+		return
+	}
 	peerKey := bmpCompositeKey(remote, m.Peer)
+	bp.state.recordFeed(remote, m.Peer)
 
 	if err := bp.plugin.InjectWireRoute(protocolBMP, peerKey, updateBody); err != nil {
 		if !bp.isStopping() {
@@ -1124,6 +1206,56 @@ func (bp *BMPPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 			}
 		}
 	}
+}
+
+// fourOctetUpdate answers the UPDATE body with its AS_PATH and AGGREGATOR in
+// four-octet form, the only form the RIB stores and reads: rib_inject.go
+// validates and decodes every injected body as four-octet.
+//
+// RFC 7854 Section 4.2: "The A flag, if set to 1, indicates that the message
+// is formatted using the legacy 2-byte AS_PATH format." Such an UPDATE is what
+// an OLD BGP speaker sent, so it takes the RFC 6793 receive reconciliation the
+// BGP session ingest runs on one (wireu.CollapseAS4Family with a two-octet
+// source): AS_PATH is widened, an AS4_PATH is merged into it, and AGGREGATOR
+// takes the four-octet aggregating node. Read as four-octet instead, a
+// two-octet AS_PATH either fails the RFC 7606 check, so the route is dropped,
+// or decodes to AS numbers nobody sent.
+//
+// A body with A clear is already four-octet and is answered as it is, with no
+// copy. The reconciled body is a fresh buffer handed to the RIB, which is the
+// result-copy case the performance rule permits, and is taken only for a
+// router that monitors a two-octet peer. An UPDATE whose AS path family cannot
+// be reconciled is reported as malformed and dropped, answering false. An AS4
+// attribute the reconciliation discards is reported under the same doctor code,
+// and the route is kept without it.
+func (bp *BMPPlugin) fourOctetUpdate(remote string, ph PeerHeader, body []byte) ([]byte, bool) {
+	if ph.asPathASN4() {
+		return body, true
+	}
+	// RFC 6793 Section 4.2.3
+	dst := make([]byte, wireu.CollapseAS4FamilySize(body))
+	n, discards, err := wireu.CollapseAS4Family(dst, body, false)
+	if err != nil {
+		var detail textbuf.Buffer
+		detail.Str("route monitoring UPDATE from a two-octet AS peer carries an AS path that cannot be read: ").
+			Str(err.Error())
+		bp.reportMalformedMessage(remote, "as-path-two-octet", detail.String())
+		return nil, false
+	}
+	for _, discard := range discards {
+		// RFC 6793 Section 6: "The error SHOULD be logged locally for analysis"
+		var detail textbuf.Buffer
+		detail.Str("route monitoring UPDATE from two-octet AS peer ").Uint(uint64(ph.PeerAS)).
+			Str(" carries a ").Str(discard.Code.String()).Str(" attribute RFC 6793 discards: ").
+			Str(discard.Reason.Error())
+		bp.reportDiscardedAttribute(remote, "as4-attribute-discarded", detail.String())
+	}
+	if n == 0 {
+		return body, true
+	}
+	// Capped at n so nothing appends into the headroom CollapseAS4FamilySize
+	// reserved for the widest reconciliation.
+	return dst[:n:n], true
 }
 
 func (bp *BMPPlugin) processStatisticsReport(remote string, m *statisticsReport) {

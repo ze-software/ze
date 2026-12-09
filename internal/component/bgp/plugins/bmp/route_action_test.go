@@ -52,7 +52,12 @@ func bridgedBMPPlugin(t *testing.T, rec *injectRecorder) *BMPPlugin {
 		closeLog(engineSide, "engine-side")
 	})
 
-	return &BMPPlugin{plugin: sdk.NewWithConn("bgp-bmp", rpc.NewBridgedConn(pluginSide, bridge))}
+	// state as runBMPPlugin builds it: processRouteMonitoring records each
+	// stream a peer's routes arrive on there.
+	return &BMPPlugin{
+		plugin: sdk.NewWithConn("bgp-bmp", rpc.NewBridgedConn(pluginSide, bridge)),
+		state:  newBMPState(),
+	}
 }
 
 // routeMonitoringPeer is a Global Instance peer at 192.0.2.7, so its composite

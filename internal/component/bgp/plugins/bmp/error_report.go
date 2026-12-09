@@ -278,7 +278,23 @@ func (bp *BMPPlugin) pruneMalformedWarnRouter(remote string) {
 	bp.warnMu.Unlock()
 }
 
+// reportMalformedMessage reports a message from a monitored router that was
+// dropped because it is malformed.
 func (bp *BMPPlugin) reportMalformedMessage(remote, kind, detail string) {
+	bp.reportMalformedData(remote, kind, detail, "the message was dropped")
+}
+
+// reportDiscardedAttribute reports a monitored UPDATE that carried an attribute
+// RFC 6793 Section 6 discards: the route still reaches the RIB, without that
+// attribute, so the report names the attribute's loss, not a dropped message.
+func (bp *BMPPlugin) reportDiscardedAttribute(remote, kind, detail string) {
+	bp.reportMalformedData(remote, kind, detail, "the route was kept without that attribute")
+}
+
+// reportMalformedData raises and logs malformed data from a monitored router
+// under codeDoctorBMPMalformedMessage, at most once per router and kind in each
+// bmpWarnWindow. outcome says what the receiver did with the data.
+func (bp *BMPPlugin) reportMalformedData(remote, kind, detail, outcome string) {
 	if bp.isStopping() {
 		return
 	}
@@ -287,7 +303,7 @@ func (bp *BMPPlugin) reportMalformedMessage(remote, kind, detail string) {
 	}
 	var msgBuf textbuf.Buffer
 	msgBuf.Str("Monitored router ").Str(remote).Str(" sent malformed BMP data (").Str(detail).
-		Str("); the message was dropped.")
+		Str("); ").Str(outcome).Byte('.')
 	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
 	subj := fitReportText(remote, rpc.ReportSubjectMax)
 
@@ -304,6 +320,7 @@ func (bp *BMPPlugin) reportMalformedMessage(remote, kind, detail string) {
 		"code", codeDoctorBMPMalformedMessage,
 		"remote", remote,
 		"detail", detail,
+		"outcome", outcome,
 		"fix", fixShowBMPSessions,
 		issuequeue.Outcome(reportErr),
 	)

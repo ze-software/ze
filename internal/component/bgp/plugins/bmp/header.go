@@ -137,6 +137,116 @@ func (h *PeerHeader) isAdjRIBOut() bool {
 	return h.Flags&PeerFlagO != 0
 }
 
+// asPathASN4 answers whether the UPDATE a Route Monitoring message carries
+// encodes AS_PATH and AGGREGATOR with four-octet AS numbers.
+//
+// RFC 7854 Section 4.2: "The A flag, if set to 1, indicates that the message
+// is formatted using the legacy 2-byte AS_PATH format.  If set to 0, the
+// message is formatted using the 4-byte AS_PATH format [RFC6793]."
+//
+// A Loc-RIB Instance Peer has no A flag: RFC 9069 Section 4.2 defines only
+// the F flag for it, and of the other bits says "They MUST be transmitted as
+// 0, and their values MUST be ignored on receipt." Its bit 5 is therefore
+// ignored and its UPDATEs read as four-octet.
+func (h *PeerHeader) asPathASN4() bool {
+	if h.PeerType == PeerTypeLocRIB {
+		return true
+	}
+	return !h.is2ByteAS()
+}
+
+// ribFeed names one of the route streams a monitored router multiplexes for
+// one peer on a BMP session. Each is stored under its own RIB key
+// (bmpCompositeKey), so one stream never overwrites another's routes.
+type ribFeed uint8
+
+const (
+	ribFeedUnspecified ribFeed = iota
+	// ribFeedAdjRIBInPrePolicy is L=0, O=0: what the peer sent, before inbound policy.
+	ribFeedAdjRIBInPrePolicy
+	// ribFeedAdjRIBInPostPolicy is L=1, O=0: the peer's routes after inbound policy.
+	ribFeedAdjRIBInPostPolicy
+	// ribFeedAdjRIBOutPrePolicy is L=0, O=1 (RFC 8671 Section 5.2): routes
+	// for the peer before outbound policy.
+	ribFeedAdjRIBOutPrePolicy
+	// ribFeedAdjRIBOutPostPolicy is L=1, O=1 (RFC 8671 Section 5.1): what was
+	// sent to the peer.
+	ribFeedAdjRIBOutPostPolicy
+	// ribFeedLocRIB is the one stream of a Loc-RIB Instance Peer (RFC 9069),
+	// whose header has no L or O flag.
+	ribFeedLocRIB
+)
+
+// ribFeedNames is the one declaration of each feed's name: the JSON value
+// `show bmp peers` reports, and the RIB key suffix bmpCompositeKey appends.
+var ribFeedNames = [...]string{
+	ribFeedUnspecified:         "unspecified",
+	ribFeedAdjRIBInPrePolicy:   "adj-rib-in-pre-policy",
+	ribFeedAdjRIBInPostPolicy:  "adj-rib-in-post-policy",
+	ribFeedAdjRIBOutPrePolicy:  "adj-rib-out-pre-policy",
+	ribFeedAdjRIBOutPostPolicy: "adj-rib-out-post-policy",
+	ribFeedLocRIB:              "loc-rib",
+}
+
+// String answers the feed's name, for a human and for the JSON a command
+// returns. Code compares the typed value, never this text.
+func (f ribFeed) String() string {
+	if int(f) < len(ribFeedNames) {
+		return ribFeedNames[f]
+	}
+	return ribFeedNames[ribFeedUnspecified]
+}
+
+// MarshalText makes a feed encode as its name in JSON.
+func (f ribFeed) MarshalText() ([]byte, error) {
+	return []byte(f.String()), nil
+}
+
+// UnmarshalText reads a feed back from its name, refusing a name no feed has.
+func (f *ribFeed) UnmarshalText(text []byte) error {
+	for i, name := range ribFeedNames {
+		if ribFeed(i) != ribFeedUnspecified && name == string(text) {
+			*f = ribFeed(i)
+			return nil
+		}
+	}
+	return fmt.Errorf("bmp: unknown RIB feed %q", text)
+}
+
+// adjRIBFeeds lists, in display order, the feeds of a peer that is not a
+// Loc-RIB Instance Peer. A Peer Down withdraws every one of them.
+var adjRIBFeeds = [...]ribFeed{
+	ribFeedAdjRIBInPrePolicy,
+	ribFeedAdjRIBInPostPolicy,
+	ribFeedAdjRIBOutPrePolicy,
+	ribFeedAdjRIBOutPostPolicy,
+}
+
+// ribFeed answers which stream a Route Monitoring message belongs to.
+//
+// RFC 7854 Section 5: "When an implementation chooses to send both pre- and
+// post-policy routes, it is effectively multiplexing two update streams onto
+// the BMP session.  The streams are distinguished by their L flags."
+// RFC 8671 Section 4: "The O flag indicates Adj-RIB-In if set to 0 and
+// Adj-RIB-Out if set to 1."
+// A Loc-RIB Instance Peer carries neither flag (RFC 9069 Section 4.2), so it
+// has one stream.
+func (h *PeerHeader) ribFeed() ribFeed {
+	if h.PeerType == PeerTypeLocRIB {
+		return ribFeedLocRIB
+	}
+	if h.isAdjRIBOut() {
+		if h.isPostPolicy() {
+			return ribFeedAdjRIBOutPostPolicy
+		}
+		return ribFeedAdjRIBOutPrePolicy
+	}
+	if h.isPostPolicy() {
+		return ribFeedAdjRIBInPostPolicy
+	}
+	return ribFeedAdjRIBInPrePolicy
+}
+
 // decodePeerHeader parses a PeerHeader from buf at the given offset.
 // Returns the number of bytes consumed (always PeerHeaderSize on success).
 func decodePeerHeader(buf []byte, off int) (PeerHeader, int, error) {

@@ -72,16 +72,35 @@ func bgpOpen04(asn uint16) []byte {
 }
 
 func bmpPeerHeader04() []byte {
+	return bmpPeerHeaderFor04(1, 0)
+}
+
+// BMP per-peer header flags (RFC 7854 Section 4.2, RFC 8671 Section 4).
+const (
+	bmpFlagL04 = 0x40 // post-policy
+	bmpFlagA04 = 0x20 // legacy two-octet AS_PATH
+	bmpFlagO04 = 0x10 // Adj-RIB-Out
+)
+
+// bmpPeerHeaderFor04 builds the per-peer header of the Global Instance Peer
+// 10.0.0.<lastOctet>, BGP ID 1.2.3.<lastOctet+3> (1.2.3.4 for 10.0.0.1), with
+// the given flags octet.
+func bmpPeerHeaderFor04(lastOctet, flags byte) []byte {
 	out := make([]byte, 42)
-	copy(out[20:26], []byte{0xff, 0xff, 10, 0, 0, 1})
+	out[1] = flags
+	copy(out[20:26], []byte{0xff, 0xff, 10, 0, 0, lastOctet})
 	binary.BigEndian.PutUint32(out[26:30], 65001)
-	binary.BigEndian.PutUint32(out[30:34], 0x01020304)
+	binary.BigEndian.PutUint32(out[30:34], 0x01020300|uint32(lastOctet+3))
 	binary.BigEndian.PutUint32(out[34:38], uint32(time.Now().Unix()))
 	return out
 }
 
 func bmpPeerUp04() []byte {
-	payload := bmpPeerHeader04()
+	return bmpPeerUpFor04(bmpPeerHeader04())
+}
+
+func bmpPeerUpFor04(peerHeader []byte) []byte {
+	payload := peerHeader
 	local := make([]byte, 16)
 	copy(local[10:], []byte{0xff, 0xff, 10, 0, 0, 100})
 	payload = append(payload, local...)
@@ -107,8 +126,30 @@ func bgpUpdate04() []byte {
 }
 
 func bmpRouteMonitoring04() []byte {
-	payload := append(bmpPeerHeader04(), bgpUpdate04()...)
-	return bmpHeader04(0, payload)
+	return bmpRouteMonitoringFor04(bmpPeerHeader04(), bgpUpdate04())
+}
+
+func bmpRouteMonitoringFor04(peerHeader, update []byte) []byte {
+	return bmpHeader04(0, append(peerHeader, update...))
+}
+
+// bgpUpdateTwoOctet04 is an UPDATE an OLD BGP speaker sends for 10.0.1.0/24,
+// with an AS_PATH of 65002 65003 at two octets each (RFC 6793):
+//
+//	40 01 01 00               ORIGIN IGP
+//	40 02 06 02 02 fdea fdeb  AS_PATH, AS_SEQUENCE of 2: 65002 65003
+//	40 03 04 0a 00 00 64      NEXT_HOP 10.0.0.100
+//	18 0a 00 01               NLRI 10.0.1.0/24
+func bgpUpdateTwoOctet04() []byte {
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 2, 0xfd, 0xea, 0xfd, 0xeb, 0x40, 3, 4, 10, 0, 0, 100}
+	body := make([]byte, 0, 4+len(attrs)+4)
+	body = append(body, 0, 0, 0, byte(len(attrs)))
+	body = append(body, attrs...)
+	body = append(body, 24, 10, 0, 1)
+	out := bytes.Repeat([]byte{0xff}, 16)
+	length := 19 + len(body)
+	out = append(out, byte(length>>8), byte(length), 2)
+	return append(out, body...)
 }
 
 func bmpPeerDown04() []byte {
@@ -189,8 +230,126 @@ var bmpIngest04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.Co
 		return fmt.Errorf("route 10.0.0.0/24 not found in show bmp rib: %v", value)
 	}
 	fmt.Fprintln(os.Stderr, "PASS: BMP route 10.0.0.0/24 found in show bmp rib")
-	return nil
+	if err := bmpIngestStreams04(ctx, p, conn); err != nil {
+		return err
+	}
+	return bmpIngestTwoOctet04(ctx, p, conn)
 })
+
+// bmpIngestStreams04 sends the prefix the ingest scenario already stored, on
+// the post-policy Adj-RIB-In and the post-policy Adj-RIB-Out streams of the
+// same peer, and requires the RIB to keep all three copies, each under the
+// key `show bmp peers` lists for its stream.
+//
+// RFC 7854 Section 5: "The streams are distinguished by their L flags." RFC
+// 8671 Section 4: "The O flag indicates Adj-RIB-In if set to 0 and Adj-RIB-Out
+// if set to 1."
+func bmpIngestStreams04(ctx context.Context, p *sdk.Plugin, conn net.Conn) error {
+	if err := writeBMP04(conn,
+		bmpRouteMonitoringFor04(bmpPeerHeaderFor04(1, bmpFlagL04), bgpUpdate04()),
+		bmpRouteMonitoringFor04(bmpPeerHeaderFor04(1, bmpFlagO04|bmpFlagL04), bgpUpdate04()),
+	); err != nil {
+		return err
+	}
+	wantFeeds := []string{"adj-rib-in-pre-policy", "adj-rib-in-post-policy", "adj-rib-out-post-policy"}
+	var keys []string
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp peers", func(status string, value any) bool {
+		keys = bmpFeedKeys04(value, ":10.0.0.1", wantFeeds)
+		return status == statusDone && keys != nil
+	})
+	if err != nil {
+		return err
+	}
+	if keys == nil {
+		return fmt.Errorf("show bmp peers did not list the streams %q of 10.0.0.1: %v", wantFeeds, value)
+	}
+	for _, key := range keys {
+		if _, _, err := pollCommand04(ctx, p, 100, "show bgp rib | limit protocol bmp | limit peer "+key,
+			func(status string, value any) bool {
+				return status == statusDone && containsPrefix04(value)
+			}); err != nil {
+			return fmt.Errorf("stream %s lost route 10.0.0.0/24: %w", key, err)
+		}
+	}
+	fmt.Fprintln(os.Stderr, "PASS: BMP keeps 10.0.0.0/24 on each stream", keys)
+	return nil
+}
+
+// bmpFeedKeys04 answers the RIB key of each wanted stream of the peer whose
+// rib-peer ends in peerSuffix, in the order wanted, or nil while `show bmp
+// peers` does not list exactly those streams.
+func bmpFeedKeys04(value any, peerSuffix string, wanted []string) []string {
+	answer, _ := value.(map[string]any)
+	for _, peer := range mapSlice04(answer["peers"]) {
+		ribPeer, _ := peer["rib-peer"].(string)
+		if !strings.HasSuffix(ribPeer, peerSuffix) {
+			continue
+		}
+		feeds := mapSlice04(peer["rib-feeds"])
+		if len(feeds) != len(wanted) {
+			return nil
+		}
+		keys := make([]string, 0, len(wanted))
+		for i, feed := range feeds {
+			if feed["feed"] != wanted[i] {
+				return nil
+			}
+			key, _ := feed["rib-peer"].(string)
+			if key == "" {
+				return nil
+			}
+			keys = append(keys, key)
+		}
+		return keys
+	}
+	return nil
+}
+
+// bmpIngestTwoOctet04 reports the peer 10.0.0.2 with the A flag set and sends
+// a route whose AS_PATH is written at two octets, then requires the RIB to
+// hold it with the path 65002 65003.
+//
+// RFC 7854 Section 4.2: "The A flag, if set to 1, indicates that the message
+// is formatted using the legacy 2-byte AS_PATH format." Read as four-octet,
+// the path fails the RIB's RFC 7606 check and the route is never stored.
+func bmpIngestTwoOctet04(ctx context.Context, p *sdk.Plugin, conn net.Conn) error {
+	if err := writeBMP04(conn,
+		bmpPeerUpFor04(bmpPeerHeaderFor04(2, bmpFlagA04)),
+		bmpRouteMonitoringFor04(bmpPeerHeaderFor04(2, bmpFlagA04), bgpUpdateTwoOctet04()),
+	); err != nil {
+		return err
+	}
+	var keys []string
+	if _, _, err := pollCommand04(ctx, p, 100, "show bmp peers", func(status string, value any) bool {
+		keys = bmpFeedKeys04(value, ":10.0.0.2", []string{"adj-rib-in-pre-policy"})
+		return status == statusDone && keys != nil
+	}); err != nil {
+		return fmt.Errorf("show bmp peers never listed the stream of the two-octet AS peer 10.0.0.2: %w", err)
+	}
+	key := keys[0]
+	// The answer of the last poll, kept as JSON: on success it is the answer
+	// that held the route, and the AS_PATH is checked in it below.
+	var encoded []byte
+	var encodeErr error
+	_, _, err := pollCommand04(ctx, p, 100, "show bgp rib | limit protocol bmp | limit peer "+key,
+		func(status string, value any) bool {
+			encoded, encodeErr = json.Marshal(value)
+			return status == statusDone && bytes.Contains(encoded, []byte("10.0.1.0"))
+		})
+	if encodeErr != nil {
+		return fmt.Errorf("show bgp rib answer for %s is not JSON-encodable: %w", key, encodeErr)
+	}
+	if err != nil {
+		return fmt.Errorf("two-octet AS route 10.0.1.0/24 not stored under %s: %w", key, err)
+	}
+	for _, asn := range []string{"65002", "65003"} {
+		if !bytes.Contains(encoded, []byte(asn)) {
+			return fmt.Errorf("two-octet AS route 10.0.1.0/24 lost AS %s of its AS_PATH 65002 65003: %s", asn, encoded)
+		}
+	}
+	fmt.Fprintln(os.Stderr, "PASS: BMP two-octet AS_PATH 65002 65003 stored for 10.0.1.0/24 under", key)
+	return nil
+}
 
 // bmpLGHTTPRoutes04 walks the looking glass the way a birdwatcher client does:
 // it lists the BMP protocols, takes the one name it is given, and asks for that

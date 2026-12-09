@@ -448,40 +448,66 @@ func transformBMPProtocols(ze map[string]any) (map[string]any, bmpProtocolsLeftO
 			left.keyless++
 			continue
 		}
-		if _, taken := protocols[name]; taken {
-			left.duplicate++
-			continue
+		addBMPProtocol(protocols, &left, peer, name, "BMP monitored")
+		// Each other stream the router sends for the peer (post-policy,
+		// Adj-RIB-Out) is stored under a key of its own, so it is listed as a
+		// protocol of its own that routes/bmp/{name} answers for. The
+		// pre-policy Adj-RIB-In stream is the rib-peer listed above.
+		feeds, _ := peer["rib-feeds"].([]any)
+		for _, f := range feeds {
+			feed, ok := f.(map[string]any)
+			if !ok {
+				continue
+			}
+			feedName := getStr(feed, "rib-peer")
+			if feedName == name {
+				continue
+			}
+			if feedName == "" {
+				left.keyless++
+				continue
+			}
+			addBMPProtocol(protocols, &left, peer, feedName, "BMP monitored "+getStr(feed, "feed"))
 		}
-		if !isValidBMPPeerKey(name) {
-			left.unroutable++
-			continue
-		}
-		state := peerState(getBool(peer, "up"))
-
-		protocol := map[string]any{
-			"bird_protocol":   name,
-			fieldState:        state,
-			"description":     "BMP monitored",
-			fieldTable:        "bmp",
-			"routes_received": 0,
-			"routes_imported": 0,
-			"routes_exported": 0,
-			"routes_filtered": 0,
-			// Always false: these four are placeholders and no source is
-			// consulted for a BMP-monitored peer at all.
-			"routes_counts_available": false,
-			"routes": map[string]any{
-				"imported":  0,
-				"filtered":  0,
-				"exported":  0,
-				"preferred": 0,
-			},
-		}
-		setNeighborAS(protocol, peer, "peer-as", name)
-		protocols[name] = protocol
 	}
 
 	return apiEnvelope("protocols", protocols), left
+}
+
+// addBMPProtocol lists one BMP RIB key as a birdwatcher protocol, or counts
+// why it cannot be listed.
+func addBMPProtocol(protocols map[string]any, left *bmpProtocolsLeftOut, peer map[string]any, name, description string) {
+	if _, taken := protocols[name]; taken {
+		left.duplicate++
+		return
+	}
+	if !isValidBMPPeerKey(name) {
+		left.unroutable++
+		return
+	}
+	state := peerState(getBool(peer, "up"))
+
+	protocol := map[string]any{
+		"bird_protocol":   name,
+		fieldState:        state,
+		"description":     description,
+		fieldTable:        "bmp",
+		"routes_received": 0,
+		"routes_imported": 0,
+		"routes_exported": 0,
+		"routes_filtered": 0,
+		// Always false: these four are placeholders and no source is
+		// consulted for a BMP-monitored peer at all.
+		"routes_counts_available": false,
+		"routes": map[string]any{
+			"imported":  0,
+			"filtered":  0,
+			"exported":  0,
+			"preferred": 0,
+		},
+	}
+	setNeighborAS(protocol, peer, "peer-as", name)
+	protocols[name] = protocol
 }
 
 // handleAPIRoutesFiltered returns filtered routes per peer.

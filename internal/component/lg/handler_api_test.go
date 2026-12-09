@@ -751,6 +751,65 @@ func TestTransformBMPProtocolsRefusesToNameAKeylessPeer(t *testing.T) {
 	}
 }
 
+// TestTransformBMPProtocolsListsEachStream proves every stream a BMP peer's
+// routes are stored under is listed as a protocol routes/bmp/{name} answers.
+//
+// VALIDATES: the pre-policy Adj-RIB-In key (rib-peer) is listed once, and each
+// other rib-feeds key (post-policy, Adj-RIB-Out) is listed under its own name
+// with its feed in the description. The rib-feeds entry that repeats rib-peer
+// is not counted as a duplicate.
+// PREVENTS: a looking glass that shows only the pre-policy stream of a peer
+// whose router also sends post-policy or Adj-RIB-Out routes, which the RIB
+// stores under keys of their own.
+func TestTransformBMPProtocolsListsEachStream(t *testing.T) {
+	const base = "10.0.0.1:12345:172.16.0.1"
+	ze := map[string]any{
+		"peers": []any{
+			map[string]any{
+				"router":   "10.0.0.1:12345",
+				"rib-peer": base,
+				"peer-as":  float64(64501),
+				"up":       true,
+				"rib-feeds": []any{
+					map[string]any{"feed": "adj-rib-in-pre-policy", "rib-peer": base},
+					map[string]any{"feed": "adj-rib-in-post-policy", "rib-peer": base + ":adj-rib-in-post-policy"},
+					map[string]any{"feed": "adj-rib-out-post-policy", "rib-peer": base + ":adj-rib-out-post-policy"},
+				},
+			},
+		},
+	}
+
+	bw, left := transformBMPProtocols(ze)
+	if left != (bmpProtocolsLeftOut{}) {
+		t.Errorf("left out %+v, want none", left)
+	}
+	protocols, ok := bw["protocols"].(map[string]any)
+	if !ok {
+		t.Fatal("missing protocols map")
+	}
+	want := map[string]string{
+		base:                              "BMP monitored",
+		base + ":adj-rib-in-post-policy":  "BMP monitored adj-rib-in-post-policy",
+		base + ":adj-rib-out-post-policy": "BMP monitored adj-rib-out-post-policy",
+	}
+	if len(protocols) != len(want) {
+		t.Fatalf("listed %d protocols, want %d: %v", len(protocols), len(want), protocols)
+	}
+	for name, description := range want {
+		p, ok := protocols[name].(map[string]any)
+		if !ok {
+			t.Errorf("protocol %q missing: %v", name, protocols)
+			continue
+		}
+		if p["description"] != description {
+			t.Errorf("%s description = %v, want %q", name, p["description"], description)
+		}
+		if p["state"] != "up" {
+			t.Errorf("%s state = %v, want up", name, p["state"])
+		}
+	}
+}
+
 func TestTransformBMPProtocolsEmpty(t *testing.T) {
 	ze := map[string]any{}
 
