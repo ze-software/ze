@@ -1,4 +1,4 @@
-// Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- AEAD and non-AEAD ciphers, integrity
+// Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- AES-CBC decryption, HMAC integrity
 
 package crypto
 
@@ -6,7 +6,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -19,92 +18,6 @@ var (
 	ErrInvalidKeyLength = errors.New("invalid key length")
 	ErrIntegrityFailed  = errors.New("integrity verification failed")
 )
-
-// encryptAESGCM encrypts plaintext using AES-GCM with a 16-byte authentication tag.
-// Returns nonce || ciphertext || tag.
-func encryptAESGCM(key, plaintext, aad []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	ciphertext := gcm.Seal(nonce, nonce, plaintext, aad)
-	return ciphertext, nil
-}
-
-// decryptAESGCM decrypts data produced by EncryptAESGCM (nonce || ciphertext || tag).
-func decryptAESGCM(key, data, aad []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) < gcm.NonceSize() {
-		return nil, ErrDecryptionFailed
-	}
-	nonce := data[:gcm.NonceSize()]
-	ciphertext := data[gcm.NonceSize():]
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
-	if err != nil {
-		return nil, ErrDecryptionFailed
-	}
-	return plaintext, nil
-}
-
-// encryptAESCBC encrypts plaintext using AES-CBC with PKCS#7 padding.
-// Returns iv || ciphertext.
-func encryptAESCBC(key, plaintext []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	padded := pkcs7Pad(plaintext, aes.BlockSize)
-
-	// One buffer carries the whole result: the IV takes the first block and the
-	// ciphertext is encrypted into the rest, so iv || ciphertext needs no
-	// second buffer and no copy. NewCBCEncrypter clones the IV it is given, so
-	// writing the ciphertext after it does not disturb the mode's own state.
-	out := make([]byte, aes.BlockSize+len(padded))
-	iv := out[:aes.BlockSize]
-	if _, err := rand.Read(iv); err != nil {
-		return nil, err
-	}
-	// #nosec G407 -- crypto/rand.Read above fills this entire IV slice; out's initial zeros never reach CBC.
-	mode := cipher.NewCBCEncrypter(block, iv)
-	mode.CryptBlocks(out[aes.BlockSize:], padded)
-	return out, nil
-}
-
-// decryptAESCBC decrypts data produced by EncryptAESCBC (iv || ciphertext).
-func decryptAESCBC(key, data []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) < aes.BlockSize*2 || len(data)%aes.BlockSize != 0 {
-		return nil, ErrDecryptionFailed
-	}
-	iv := data[:aes.BlockSize]
-	ct := data[aes.BlockSize:]
-	mode := cipher.NewCBCDecrypter(block, iv)
-	plaintext := make([]byte, len(ct))
-	mode.CryptBlocks(plaintext, ct)
-	unpadded, err := pkcs7Unpad(plaintext, aes.BlockSize)
-	if err != nil {
-		return nil, ErrDecryptionFailed
-	}
-	return unpadded, nil
-}
 
 // DecryptAESCBCRaw decrypts without unpadding (caller handles IKEv2 padding).
 // Input is iv(blockSize) || ciphertext.
@@ -121,36 +34,6 @@ func DecryptAESCBCRaw(key, data []byte) ([]byte, error) {
 	plaintext := make([]byte, len(ct))
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plaintext, ct)
 	return plaintext, nil
-}
-
-func pkcs7Pad(data []byte, blockSize int) []byte {
-	padding := blockSize - len(data)%blockSize
-	padded := make([]byte, len(data)+padding)
-	copy(padded, data)
-	for i := len(data); i < len(padded); i++ {
-		padded[i] = byte(padding)
-	}
-	return padded
-}
-
-var errBadPadding = errors.New("bad padding")
-
-func pkcs7Unpad(data []byte, blockSize int) ([]byte, error) {
-	if len(data) == 0 || len(data)%blockSize != 0 {
-		return nil, errBadPadding
-	}
-	pad := int(data[len(data)-1])
-	if pad == 0 || pad > blockSize {
-		return nil, errBadPadding
-	}
-	good := byte(1)
-	for i := len(data) - pad; i < len(data); i++ {
-		good &= byte(subtle.ConstantTimeByteEq(data[i], byte(pad)))
-	}
-	if good != 1 {
-		return nil, errBadPadding
-	}
-	return data[:len(data)-pad], nil
 }
 
 func integrityHashFunc(id IntegrityID) func() hash.Hash {

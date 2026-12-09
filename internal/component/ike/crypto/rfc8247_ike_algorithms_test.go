@@ -5,7 +5,9 @@
 // resolves from its configuration name, is computed as specified and is negotiated by the
 // responder (NegotiateIKE). Each MUST NOT algorithm is held by no configuration name, is
 // refused by the negotiation with local policy naming the same value, and is refused by
-// the primitive that would compute it.
+// the primitive that would compute it. ENCR_AES_CBC (RFC8247-2.1-2) is checked in
+// ../engine/rfc8247_aes_cbc_sk_test.go instead, because the engine alone seals its
+// Encrypted payload.
 // PREVENTS: an IKE SA keyed with DES, NULL, MD5, DES-MAC or a 768-bit or group 22 MODP
 // group, and a mandatory algorithm silently dropped from the registries.
 package crypto
@@ -26,7 +28,6 @@ import (
 // demand a case for it in every switch of the shipping code.
 const (
 	rfc8247EncrDES        = 2
-	rfc8247Encr3DES       = 3
 	rfc8247PRFHMACMD5     = 1
 	rfc8247PRFAES128XCBC  = 4
 	rfc8247AuthHMACMD596  = 1
@@ -83,55 +84,6 @@ func TestRFC8247NonAEADCipherNeedsIntegrity(t *testing.T) {
 		p.Integrity = IntegrityTransform{ID: AUTH_NONE}
 	}); err != nil {
 		t.Errorf("AES-GCM with integrity NONE: NegotiateIKE = %v, want it negotiated", err)
-	}
-}
-
-// TestRFC8247AESCBCKeysTheIKESA checks that ENCR_AES_CBC is implemented for the IKE SA with
-// 128-bit and 256-bit keys.
-//
-// RFC 8247 Section 2.1: "ENCR_AES_CBC is raised from SHOULD+ for 128-bit keys and MAY for
-// 256-bit keys in [RFC4307] to MUST."
-func TestRFC8247AESCBCKeysTheIKESA(t *testing.T) {
-	// RFC requirement: RFC8247-2.1-2 positive -- the configuration names aes128 and aes256
-	// resolve to ENCR_AES_CBC with a 128-bit and a 256-bit key, NegotiateIKE selects each,
-	// and the AES-CBC cipher round-trips a block-aligned plaintext under each key size.
-	for name, bits := range map[string]uint16{"aes128": 128, "aes256": 256} {
-		enc, err := LookupEncryption(name)
-		if err != nil {
-			t.Fatalf("LookupEncryption(%s): %v", name, err)
-		}
-		if enc.ID != ENCR_AES_CBC || enc.KeyLength != bits {
-			t.Fatalf("LookupEncryption(%s) = %+v, want ENCR_AES_CBC with a %d-bit key", name, enc, bits)
-		}
-		chosen, err := rfc8247Negotiate(func(p *IKEProposal) { p.Encryption = enc })
-		if err != nil {
-			t.Fatalf("NegotiateIKE over %s: %v", name, err)
-		}
-		if chosen.Encryption.ID != ENCR_AES_CBC || chosen.Encryption.KeyLength != bits {
-			t.Errorf("NegotiateIKE over %s chose %+v", name, chosen.Encryption)
-		}
-		key := bytes.Repeat([]byte{0x2b}, int(bits)/8)
-		plaintext := bytes.Repeat([]byte{0x61}, 32)
-		sealed, err := encryptAESCBC(key, plaintext)
-		if err != nil {
-			t.Fatalf("encryptAESCBC with a %d-bit key: %v", bits, err)
-		}
-		opened, err := decryptAESCBC(key, sealed)
-		if err != nil {
-			t.Fatalf("decryptAESCBC with a %d-bit key: %v", bits, err)
-		}
-		if !bytes.Equal(opened, plaintext) {
-			t.Errorf("AES-CBC with a %d-bit key round-tripped %x, want %x", bits, opened, plaintext)
-		}
-	}
-	// RFC requirement: RFC8247-2.1-2 negative -- the same negotiation refuses ENCR_3DES, a
-	// cipher the IKE registry does not hold, with ErrTransformUnspecified, so the
-	// acceptance above is not a blanket accept.
-	_, err := rfc8247Negotiate(func(p *IKEProposal) {
-		p.Encryption = EncryptionTransform{ID: rfc8247Encr3DES}
-	})
-	if !errors.Is(err, ErrTransformUnspecified) {
-		t.Errorf("ENCR_3DES for the IKE SA: NegotiateIKE = %v, want ErrTransformUnspecified", err)
 	}
 }
 

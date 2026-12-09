@@ -219,7 +219,7 @@ install/read-back therefore does not establish an operator-usable VPP tunnel.
 | `crypto/keys.go` | SKEYSEED, SK_* hierarchy, Child SA KEYMAT (+ unused PFS variant) |
 | `crypto/dh.go` | DH groups 14/19/20 (MODP 2048, ECP 256/384) |
 | `crypto/proposal.go` | `NegotiateIKE`/`NegotiateESP`: first-acceptable-match selection |
-| `crypto/cipher.go` | AES-GCM (AEAD) / AES-CBC+HMAC framing, PRF-based integrity |
+| `crypto/cipher.go` | `DecryptAESCBCRaw` (the engine reads the IKEv2 padding itself), HMAC integrity `ComputeIntegrity`/`VerifyIntegrity`; the AEAD transforms are `crypto/aead.go` |
 | `dataplane/dataplane.go` | `Dataplane` interface, `SAParams`/`SPParams`, backend registry |
 | `dataplane/xfrm_linux.go` | netlink API `XfrmState`/`XfrmPolicy` install/remove (Linux backend) |
 | `dataplane/register.go` | registers the `"xfrm"` and `"vpp"` backend factories |

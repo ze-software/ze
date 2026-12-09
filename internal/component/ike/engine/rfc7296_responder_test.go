@@ -236,12 +236,17 @@ func TestEncodeIKEID(t *testing.T) {
 	}
 }
 
-// establishPSK runs a full in-process PSK handshake and returns both established
-// SAs (initiator and responder) sharing one SK hierarchy, plus the responder's ps.
+// establishPSK runs a full in-process PSK handshake under testIKEGroup and returns both
+// established SAs (initiator and responder) sharing one SK hierarchy, plus the responder's ps.
 func establishPSK(t *testing.T) (ini, resp *SA, ps *PeerSession) {
 	t.Helper()
+	return establishPSKGroup(t, testIKEGroup())
+}
+
+// establishPSKGroup runs the handshake establishPSK runs, under ikeGroup.
+func establishPSKGroup(t *testing.T, ikeGroup ipsec.IKEGroup) (ini, resp *SA, ps *PeerSession) {
+	t.Helper()
 	log := slogutil.DiscardLogger()
-	ikeGroup := testIKEGroup()
 	espGroup := testESPGroup()
 	iniPeer, respPeer := responderTestPeers(ipsec.AuthPreSharedSecret, "rekey-psk")
 

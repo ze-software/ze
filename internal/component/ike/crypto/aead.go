@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-6-ikev2-crypto.md -- the AEAD transforms of the IKEv2 Encrypted payload
-// Related: cipher.go -- the AES-CBC pair and the HMAC integrity helpers
+// Related: cipher.go -- the AES-CBC decryption and the HMAC integrity helpers
 // Related: internal/core/ccm/ccm.go -- the CCM mode an AES CCM transform keys
 
 package crypto

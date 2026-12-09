@@ -2,23 +2,23 @@
   {
     "rid": "RFC8247-2.1-2",
     "polarity": "positive",
-    "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247AESCBCKeysTheIKESA",
-    "unit-sha": "6e76fbf34bf135e1",
-    "claim-sha": "667776171615ff19",
+    "unit": "internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go::TestRFC8247AESCBCKeysTheIKESA",
+    "unit-sha": "d8e198b752990727",
+    "claim-sha": "c0bb073892fb5a6e",
     "route": "revert",
-    "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
-    "producer-sha": "62247f481f88d39a",
-    "break": "body of acceptEncryption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/ike/engine/auth.go::buildSKMessageCBCWithMsgID",
+    "producer-sha": "d32a169a6beea61a",
+    "break": "body of buildSKMessageCBCWithMsgID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8247-2.1-2",
     "polarity": "negative",
-    "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247AESCBCKeysTheIKESA",
-    "unit-sha": "6e76fbf34bf135e1",
-    "claim-sha": "802baea55039c53d",
-    "route": "revert",
+    "unit": "internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go::TestRFC8247AESCBCKeysTheIKESA",
+    "unit-sha": "d8e198b752990727",
+    "claim-sha": "68e77b1262f86c11",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
     "producer-sha": "62247f481f88d39a",
-    "break": "body of acceptEncryption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 268: \"!specifiedEncryption[remote.ID]\" -> \"!specifiedEncryption[remote.ID] && remote.ID != ENCR_3DES\""
   }
 ]

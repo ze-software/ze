@@ -9,7 +9,8 @@ IDs and to Go standard library implementations.
 <!-- source: internal/component/ike/crypto/dh.go -- NewDHExchange, DHExchange.SharedSecret -->
 <!-- source: internal/component/ike/crypto/prf.go -- PRF, PRFPlus -->
 <!-- source: internal/component/ike/crypto/keys.go -- DeriveSKEYSEED, DeriveSKKeys, DeriveChildSAKeys, DeriveChildSAKeysPFS -->
-<!-- source: internal/component/ike/crypto/cipher.go -- AEAD and CBC sealers, HMAC integrity -->
+<!-- source: internal/component/ike/crypto/cipher.go -- DecryptAESCBCRaw, ComputeIntegrity, VerifyIntegrity -->
+<!-- source: internal/component/ike/engine/auth.go -- buildSKMessageCBCWithMsgID, decryptSKPayload -->
 <!-- source: internal/component/ike/crypto/aead.go -- aeadTransforms, AEADICVOctets, SealIKEAEAD, OpenIKEAEAD -->
 <!-- source: internal/core/ccm/ccm.go -- New, the CCM mode of RFC 3610 -->
 <!-- source: internal/component/ike/crypto/proposal.go -- IKEProposal, ESPProposal, acceptEncryption, acceptPRF, acceptIntegrity -->
@@ -148,9 +149,14 @@ carries an ESN transform, owns its value (Section 3.3.2).
 <!-- source: internal/component/ike/engine/responder.go -- espProposalMatches, selectResponderESP -->
 <!-- source: internal/component/ike/engine/create_child.go -- selectNewChildESP -->
 
-**PKCS#7 unpadding is constant time.** IKEv2 encrypts then MACs, so a padding
-oracle is not reachable in practice. The constant-time form is still what ships,
-because the cost is nil and the property does not depend on the caller.
+**The AES-CBC Encrypted payload is sealed in the engine and opened here.**
+`buildSKMessageCBCWithMsgID` (`engine/auth.go`) writes a fresh IV, the IKEv2
+padding and its Pad Length, encrypts in place with `crypto/cipher`'s CBC mode and
+appends the integrity checksum. `decryptSKPayload` verifies that checksum first,
+then `DecryptAESCBCRaw` decrypts and the Pad Length is read. IKEv2 encrypts then
+MACs (RFC 7296 Section 3.14), so a peer without SK_a never reaches the padding
+read, and no padding oracle is reachable. The AEAD ciphers seal and open through
+`SealIKEAEAD` and `OpenIKEAEAD` (`aead.go`).
 
 ## Traps this code exists to avoid
 
