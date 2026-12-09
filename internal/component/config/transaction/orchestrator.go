@@ -43,9 +43,8 @@ var tierFn = func(names []string) ([][]string, error) { return registry.Topologi
 // The bus is the operator-visible feed behind `ze show errors`.
 const (
 	reportSourceConfig       = "config"
-	reportCodeCommitAborted  = "commit-aborted"     // a phase before apply failed; publishAbort names which
-	reportCodeCommitRollback = "commit-rollback"    // apply phase failed, rollback initiated
-	reportCodeCommitSaveFail = "commit-save-failed" // apply succeeded but config file write failed
+	reportCodeCommitAborted  = "commit-aborted"  // a phase before apply failed; publishAbort names which
+	reportCodeCommitRollback = "commit-rollback" // apply phase failed, rollback initiated
 
 	// reportKeyPhase names the transaction phase in the detail map of every
 	// error this file raises, so an operator can group them by phase.
@@ -62,9 +61,6 @@ const (
 	StateRolledBack  = "rolled-back"
 	StateRollingBack = "rolling-back"
 )
-
-// errConfigWriteFailed is a sentinel for config file write failure tests.
-var errConfigWriteFailed = errors.New("config write failed")
 
 // ErrShutdown is the cancellation CAUSE a caller sets, through
 // context.WithCancelCause, when it stops a transaction because the process is
@@ -113,8 +109,7 @@ type PluginStepResult struct {
 // TxResult is the outcome of a transaction execution.
 type TxResult struct {
 	State string // Final state (StateCommitted, StateAborted, StateRolledBack).
-	Err   error  // Non-nil only for real errors (not file write warnings).
-	Saved bool   // True if config file was written successfully.
+	Err   error  // Nil when the transaction committed.
 	// Operations retains actual applied order until the outer reload settles.
 	// The caller MUST undo these in reverse order on outer rejection.
 	Operations []ConfigOperation
@@ -122,9 +117,6 @@ type TxResult struct {
 	// sorted deterministically by plugin name.
 	PluginSteps []PluginStepResult
 }
-
-// ConfigWriter writes the config file after successful apply.
-type ConfigWriter func() error
 
 // RestartFunc restarts a broken plugin via the 5-stage protocol. An error
 // that wraps ErrRestartRefused says the restart was refused before the old
@@ -153,7 +145,6 @@ type TxCoordinator struct {
 	gateway          EventGateway
 	participants     []Participant
 	restartFn        RestartFunc
-	configWriter     ConfigWriter
 	operationPlanner OperationPlanner
 	operationCutover func(context.Context) (context.Context, error)
 	txID             string
@@ -252,9 +243,6 @@ func (o *TxCoordinator) SetVerifyDeadline(d time.Duration) { o.verifyDeadlineOve
 // SetApplyDeadlineOverride overrides the apply deadline (for testing).
 func (o *TxCoordinator) SetApplyDeadlineOverride(d time.Duration) { o.applyDeadlineOverride = d }
 
-// SetConfigWriter sets the function to write the config file after apply.
-func (o *TxCoordinator) SetConfigWriter(fn ConfigWriter) { o.configWriter = fn }
-
 // SetOperationPlanner sets the operation planner used after full-config verify.
 func (o *TxCoordinator) SetOperationPlanner(fn OperationPlanner) { o.operationPlanner = fn }
 
@@ -336,10 +324,9 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 
 	// Phase 3: Commit.
 	o.publishCommitted()
-	saved := o.writeConfigFile(ctx)
-	o.publishApplied(saved)
+	o.publishApplied()
 
-	return &TxResult{State: StateCommitted, Saved: saved, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
+	return &TxResult{State: StateCommitted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
 }
 
 // subscribeAcks registers engine handlers for all config ack event types.
@@ -820,9 +807,8 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 		return &TxResult{State: StateRolledBack, Err: rollbackErr, PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 	}
 	o.publishCommitted()
-	saved := o.writeConfigFile(ctx)
-	o.publishApplied(saved)
-	return &TxResult{State: StateCommitted, Saved: saved, Operations: sorted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
+	o.publishApplied()
+	return &TxResult{State: StateCommitted, Operations: sorted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
 }
 
 // FilterDiffs returns the diff sections this participant receives, deduplicating
@@ -1185,8 +1171,13 @@ func (o *TxCoordinator) publishCommitted() {
 	}
 }
 
-func (o *TxCoordinator) publishApplied(saved bool) {
-	ev := AppliedEvent{TransactionID: o.txID, Saved: saved}
+// publishApplied tells observers the transaction committed. It says nothing
+// about the config being saved: the coordinator writes no file. The reload
+// that ran it publishes the candidate after the whole reload is accepted
+// (promoteReloadCandidate, cmd/ze/hub/main_reload.go), and a publication that
+// fails there rolls the runtime back and refuses the commit.
+func (o *TxCoordinator) publishApplied() {
+	ev := AppliedEvent{TransactionID: o.txID}
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		logger().Error("marshal applied event", "error", err)
@@ -1326,29 +1317,6 @@ func (o *TxCoordinator) handleRollbackAck(ctx context.Context, ack RollbackAck) 
 	o.mu.Lock()
 	o.rollbackRestarts[ack.Plugin] = err
 	o.mu.Unlock()
-}
-
-func (o *TxCoordinator) writeConfigFile(ctx context.Context) bool {
-	if o.configWriter == nil {
-		return true
-	}
-	if err := o.configWriter(); err != nil {
-		logger().Warn("config file write failed (runtime is live)", "error", err)
-		// Raise a commit-save-failed error on the report bus so operators
-		// see it via `ze show errors`. Apply succeeded (runtime is live),
-		// but the config file on disk is out of sync with the running state.
-		report.RaiseErrorContext(
-			ctx,
-			reportSourceConfig,
-			reportCodeCommitSaveFail,
-			o.txID,
-			"config commit succeeded but file write failed: "+err.Error(),
-			"",
-			map[string]any{"error": err.Error(), reportKeyPhase: "save"},
-		)
-		return false
-	}
-	return true
 }
 
 // unsubscribeAcks calls each unsubscribe function recorded by subscribeAcks.

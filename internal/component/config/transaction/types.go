@@ -75,10 +75,11 @@ type CommittedEvent struct {
 	TransactionID string `json:"transaction-id"`
 }
 
-// AppliedEvent is published by the engine after the config file write attempt.
+// AppliedEvent is published by the engine to observers after CommittedEvent.
+// It does not mean the config was saved: the reload publishes the candidate
+// after the whole reload is accepted, outside the transaction.
 type AppliedEvent struct {
 	TransactionID string `json:"transaction-id"`
-	Saved         bool   `json:"saved"` // False if config file write failed.
 }
 
 // VerifyAck is published by a plugin to acknowledge verify.

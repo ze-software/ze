@@ -627,6 +627,19 @@ func promoteReloadCandidate(source reloadSource, store storage.Storage, configPa
 	panic("BUG: reload promotion with an unknown source")
 }
 
+// promotionRefusal answers a reload whose runtime applied and whose candidate
+// promoteReloadCandidate could not publish. This is where a commit whose
+// config cannot be saved is reported: the transaction coordinator writes no
+// file, and the caller puts the previous runtime back rather than run a config
+// that a restart would not load. A restore that fails is added to the answer by
+// withUnwind, on its own line before the fix.
+func promotionRefusal(cause error) error {
+	return opererr.Wrap(cause,
+		"reload: promote candidate: the change could not be saved, so ze refused it",
+		"ze keeps a change only once its config is saved, and puts back the config it ran before. What failed the save",
+		"run ze doctor, fix what it reports (disk space, store integrity), then apply the change again")
+}
+
 // doReload is a test entry point: doReloadContext under a background context,
 // promoting as a commit (reloadSourceCommit). No production path calls it.
 func doReload(s *pluginserver.Server, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator) error {
@@ -1239,10 +1252,11 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 	} else if candidateSet {
 		if err := promoteReloadCandidate(source, store, configPath); err != nil {
+			refusal := promotionRefusal(err)
 			if rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI); rollbackErr != nil {
-				return withUnwind(fmt.Errorf("reload: promote candidate: %w", err), unwindStep{unwindRollback, rollbackErr})
+				return withUnwind(refusal, unwindStep{unwindRollback, rollbackErr})
 			}
-			return withUnwind(fmt.Errorf("reload: promote candidate: %w", err), unwindStep{unwindCandidateCleanup, clearCandidate()})
+			return withUnwind(refusal, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
 	}
 

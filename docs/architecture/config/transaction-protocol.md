@@ -504,8 +504,13 @@ restart. `MarkReloadProcessed` remains an observation fence and emits no event.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigComplete -->
 
 `(config, applied)` and `(config, rolled-back)` are informational events for
-observers (monitoring, web UI refresh, logging). `applied` includes a `saved`
-boolean indicating whether the file write succeeded.
+observers (monitoring, web UI refresh, logging). `applied` says the transaction
+committed, not that the config was saved: the coordinator writes no file. The hub
+publishes the candidate after the whole reload is accepted, and a publication
+that fails restores the previous runtime and refuses the commit ("Runtime
+applied, pointer promotion fails" above).
+<!-- source: internal/component/config/transaction/orchestrator.go -- publishApplied -->
+<!-- source: cmd/ze/hub/main_reload.go -- promoteReloadCandidate -->
 
 ### Persistence Pointers
 
@@ -655,7 +660,7 @@ leaf-list. Both views retain the complete token.
 | `rollback-ok` | Plugin -> engine | Rollback complete with status code. |
 | `committed` | Engine -> plugins | Close section-apply rollback gates through `config-committed`; operation owners retain undo until whole-reload acceptance. |
 | `accepted` | Engine -> plugins | Whole-reload notification carrying the committed transaction ID. Declared completion owners have already returned their cleanup receipts. |
-| `applied` | Engine -> observers | Transaction committed (emitted after `committed`). Includes `saved` flag. |
+| `applied` | Engine -> observers | Transaction committed (emitted after `committed`). Not a save receipt: publication follows the whole reload. |
 | `rolled-back` | Engine -> observers | Transaction rolled back. |
 <!-- source: internal/component/plugin/server/reload_tx.go -- completeBatches, finishWithLock -->
 <!-- source: internal/component/plugin/server/config_tx_bridge.go -- subscribeCommitted -->
@@ -759,7 +764,6 @@ The Go types for these payloads live in
 | Field | JSON key | Type | Description |
 |-------|----------|------|-------------|
 | TransactionID | `transaction-id` | string | Transaction ID |
-| Saved | `saved` | boolean | Whether the config file was written to disk |
 
 **`(config, rolled-back)`**
 
@@ -1333,7 +1337,7 @@ a sibling aborted at the barrier.
 | Rollback callback fails | Log error, continue rollback ack drain for other plugins. |
 | Multiple plugins fail simultaneously | First failure triggers rollback. Subsequent failures are logged. |
 | Plugin receives rollback before starting apply | Skip apply, emit `(config, rollback-ok)` with code `ok`. |
-| Candidate promotion fails (after apply) | The hub attempts to restore the previous runtime and returns an error. Durable explicit-file publication intent is retained for recovery. |
+| Candidate promotion fails (after apply) | The hub attempts to restore the previous runtime and returns an operator error saying the change could not be saved, with its cause and `ze doctor` as the fix. Durable explicit-file publication intent is retained for recovery. |
 | Concurrent commit attempted | Rejected with error. SIGHUP queued instead of rejected. |
 | Engine crashes during transaction | Boot recovers durable explicit-file publication intent before selecting the source. Stale candidate cleanup preserves referenced versions. Plugins reconcile stale apply journals at startup. |
 | Plugin exceeds rollback deadline (3x apply) | Its rollback RPC ends at the deadline and the bridge acks it `broken`, so the engine restarts it. A plugin with no ack at all is named in the rollback outcome and not restarted. |

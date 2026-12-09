@@ -420,16 +420,11 @@ func TestOrchestratorVerifyToApply(t *testing.T) {
 }
 
 // VALIDATES: AC-4 - All apply/ok triggers committed + applied.
-// PREVENTS: Config file write or notification skipped.
+// PREVENTS: Observer notification skipped after a commit.
 func TestOrchestratorApplyAllOk(t *testing.T) {
 	gw := newTestGateway()
-	writerCalled := false
 	p1 := testParticipant{name: "bgp", configRoots: []string{"bgp"}}
 	orch := newTestOrchestrator(t, gw, []testParticipant{p1})
-	orch.SetConfigWriter(func() error {
-		writerCalled = true
-		return nil
-	})
 
 	diffs := map[string][]DiffSection{
 		"bgp": {{Root: "bgp"}},
@@ -453,20 +448,26 @@ func TestOrchestratorApplyAllOk(t *testing.T) {
 		if result.Err != nil {
 			t.Fatalf("unexpected error: %v", result.Err)
 		}
-		if !result.Saved {
-			t.Fatal("Saved = false, want true")
+		if result.State != StateCommitted {
+			t.Fatalf("state = %s, want %s", result.State, StateCommitted)
 		}
 	case <-ctx.Done():
 		t.Fatal("timed out")
 	}
 
-	if !writerCalled {
-		t.Fatal("config writer not called")
+	if len(gw.findEmitted(EventCommitted)) == 0 {
+		t.Fatal("config/committed not emitted")
 	}
-
 	applied := gw.findEmitted(EventApplied)
 	if len(applied) == 0 {
 		t.Fatal("config/applied not emitted")
+	}
+	var ev AppliedEvent
+	if err := json.Unmarshal(applied[0].Payload, &ev); err != nil {
+		t.Fatalf("unmarshal applied: %v", err)
+	}
+	if ev.TransactionID != orch.TransactionID() {
+		t.Fatalf("applied transaction = %q, want %q", ev.TransactionID, orch.TransactionID())
 	}
 }
 
@@ -636,62 +637,6 @@ func TestOrchestratorRollbackOnTimeout(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("timed out")
-	}
-}
-
-// VALIDATES: AC-7 - Write failure produces applied with saved=false.
-// PREVENTS: Rollback triggered by disk write failure.
-func TestOrchestratorFileWriteFailure(t *testing.T) {
-	gw := newTestGateway()
-	p1 := testParticipant{name: "bgp", configRoots: []string{"bgp"}}
-	orch := newTestOrchestrator(t, gw, []testParticipant{p1})
-	orch.SetConfigWriter(func() error {
-		return errConfigWriteFailed
-	})
-
-	diffs := map[string][]DiffSection{
-		"bgp": {{Root: "bgp"}},
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	resultCh := make(chan *TxResult, 1)
-	go func() {
-		resultCh <- orch.Execute(ctx, diffs)
-	}()
-
-	waitForEmit(t, gw, EventVerifyFor("bgp"))
-	p1.respondVerify(gw, orch.TransactionID())
-	waitForEmit(t, gw, EventApplyFor("bgp"))
-	p1.respondApply(gw, orch.TransactionID())
-
-	select {
-	case result := <-resultCh:
-		if result.State != StateCommitted {
-			t.Fatalf("state = %s, want %s", result.State, StateCommitted)
-		}
-		if result.Saved {
-			t.Fatal("Saved = true, want false (write failed)")
-		}
-		if result.Err != nil {
-			t.Fatalf("Err should be nil (write failure is warning, not error), got: %v", result.Err)
-		}
-	case <-ctx.Done():
-		t.Fatal("timed out")
-	}
-
-	// Applied event should have saved=false.
-	applied := gw.findEmitted(EventApplied)
-	if len(applied) == 0 {
-		t.Fatal("config/applied not emitted")
-	}
-	var ev AppliedEvent
-	if err := json.Unmarshal(applied[0].Payload, &ev); err != nil {
-		t.Fatalf("unmarshal applied: %v", err)
-	}
-	if ev.Saved {
-		t.Fatal("AppliedEvent.Saved = true, want false")
 	}
 }
 
@@ -1352,70 +1297,6 @@ func TestCommitRollbackRaisesReportError(t *testing.T) {
 	}
 	if issue.Detail["reason"] == nil {
 		t.Error("detail.reason missing; should carry the apply failure reason")
-	}
-}
-
-// TestCommitSaveFailedRaisesReportError verifies that a ConfigWriter
-// failure after a successful apply pushes a commit-save-failed entry onto
-// the report bus. The transaction still reports StateCommitted because
-// runtime state is live; only the persisted config file is out of sync.
-//
-// VALIDATES: AC-23 -- config/commit-save-failed raised when runtime
-// applied successfully but the config file write failed.
-// PREVENTS: Silent divergence between the running reactor and the
-// persisted config file on disk; without the report entry, operators
-// have no signal that ze show config is out of sync with the live state.
-func TestCommitSaveFailedRaisesReportError(t *testing.T) {
-	report.ResetForTest()
-	defer report.ResetForTest()
-
-	gw := newTestGateway()
-	p1 := testParticipant{name: "bgp", configRoots: []string{"bgp"}}
-	orch := newTestOrchestrator(t, gw, []testParticipant{p1})
-	txID := orch.TransactionID()
-
-	orch.SetConfigWriter(func() error {
-		return errConfigWriteFailed
-	})
-
-	diffs := map[string][]DiffSection{
-		"bgp": {{Root: "bgp"}},
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	resultCh := make(chan *TxResult, 1)
-	go func() {
-		resultCh <- orch.Execute(ctx, diffs)
-	}()
-
-	waitForEmit(t, gw, EventVerifyFor("bgp"))
-	p1.respondVerify(gw, txID)
-
-	waitForEmit(t, gw, EventApplyFor("bgp"))
-	p1.respondApply(gw, txID)
-
-	result := <-resultCh
-	if result.State != StateCommitted {
-		t.Fatalf("state = %s, want %s (runtime should be live even on save failure)", result.State, StateCommitted)
-	}
-	if result.Saved {
-		t.Error("Saved = true, want false (writer returned an error)")
-	}
-
-	issue := findReportError(reportCodeCommitSaveFail, txID)
-	if issue == nil {
-		t.Fatalf("report bus missing commit-save-failed entry for tx %s; have %d errors", txID, len(report.Errors(0)))
-	}
-	if issue.Severity != report.SeverityError {
-		t.Errorf("severity = %s, want error", issue.Severity)
-	}
-	if issue.Detail["phase"] != "save" {
-		t.Errorf("detail.phase = %v, want %q", issue.Detail["phase"], "save")
-	}
-	if issue.Detail["error"] == nil {
-		t.Error("detail.error missing; should carry the writer's error")
 	}
 }
 

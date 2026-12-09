@@ -5,6 +5,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zepki "github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -82,6 +84,12 @@ func TestRunReloadDefersHostMutationsUntilAfterPromotion(t *testing.T) {
 		loadTree(nameServerTree(dir, "203.0.113.99")), nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "promote candidate")
+	// The committer is told the change was not saved, why, and what to run.
+	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "a promotion failure must answer an operator error, got %T: %v", err, err)
+	assert.Contains(t, refusal.Problem(), "could not be saved")
+	assert.Contains(t, refusal.Why(), "puts back the config it ran before")
+	assert.Equal(t, "run ze doctor, fix what it reports (disk space, store integrity), then apply the change again", refusal.Fix())
 
 	afterFailure, err := os.ReadFile(resolvPath)
 	require.NoError(t, err)

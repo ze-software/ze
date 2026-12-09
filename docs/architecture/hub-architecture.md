@@ -337,6 +337,13 @@ reload's own candidate.
 <!-- source: cmd/ze/hub/config_source.go -- promoteSignalCandidate, promoteConfigCandidate -->
 <!-- source: cmd/ze/hub/main_reload.go -- reloadSource, signalReload, promoteReloadCandidate -->
 
+Publishing the candidate is where a change is saved: the config transaction
+writes no file. When publication fails after the runtime applied, the hub puts
+the previous runtime back and refuses the change with an operator error that
+says the change could not be saved, carries the cause, and names `ze doctor` as
+the fix; a restore that also fails takes its own line before the fix.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext, promotionRefusal -->
+
 The staging reads the source and writes the candidate under one hold of the
 config lock (`storage.StageSourceCandidate`). A commit holds the candidate from
 the moment it stages until the source carries its bytes, so it either finishes
