@@ -117,3 +117,46 @@ Owned by `plan/post-release/engineering/spec-reachability-from-ze-main.md` since
 Items 1, 2 and 4 first (verified, operator-visible), then the rest of section 1,
 then section 2 package by package, each with its pages. Test-only helpers kept in
 product files (about 105 files) are not in scope.
+
+## Session state at handoff (2026-12-09, first session)
+
+Committed on local main, not pushed: the IS-IS/OSPFv3 transport loggers (item 1);
+panic guards follow the plugin's logger and level (slogutil.Follow, 13 plugins,
+two commits); the container storage-quota doctor codes (item 7); the transaction's
+unreachable config writer (item 8; hub tests not run, blocked below); the
+reachability check spec (rename, then rewrite, status design: needs the design
+judge, then Thomas's approval).
+
+Uncommitted, written; every changed or deleted test has an independent
+ze-test-judge approval row in `tmp/commit-weakening-approved-e3592644.md`
+(session e3592644). Before committing each, run its tests in the main checkout:
+
+| Work | Where | State |
+|---|---|---|
+| Item 2 BMP A flag and per-feed keys, BMP guard, dump test wait | `bgp/plugins/bmp`, `lg/handler_api.go`, fixture `plugin_fixture_04_bmp.go`, `test/plugin/bmp-lg-ingest.ci`, docs | unit green before the guard change; `TestDoctorBMPCollectorDown` now red, cause under diagnosis; daemon test blocked |
+| RIB inject treat-as-withdraw | `bgp/plugins/rib/rib_inject.go`, `rfc7606_rib_inject_test.go` | rib package green; RFC7606-2-1 tags owe `./le rfc discriminate` and `./le rfc record`; an attribute-discard follow-up may also be in that file |
+| Item 3 built-in authz profiles and the RADIUS Filter-Id fail-open | `authz`, `config/infra`, `config/yang` reference source, three YANG modules, `cmd/ze/hub/aaa_lifecycle.go`, fixtures, drafts under `test/draft/`, docs, `plan/records/ruling-authz-builtin-profiles.md`, journal row, news fragment | authz, compiler, tacacs, radius green; infra, yang, hub blocked; promote the drafts after green |
+| Item 4 dead event-selection parser | `bgp/filter`, `bgp/types/contentconfig.go`, `bgp/format`, api pages | not run; commit carries `remove internal/component/bgp/filter/filter_parse_test.go` |
+| Item 5 DHCPv6-PD: allocation and release wired, Renew/Rebind/Release per IA (RFC 9915), DUID+IAID binding made at Request | `l2tp/ppp`, `l2tp/handler_registry.go`, `reactor_kernel.go`, pool and pppoe tests, l2tp docs, `standards/rfc/short/rfc9915.md` | not run; six new RFC tags owe records; 61 server-role extraction sites still to walk |
+| Item 6 Adj-RIB-Out counters on `/metrics` | `bgp/reactor` adj_rib_out and metrics files, `update-building.md`, `monitoring.md` | reactor blocked |
+| Item 9 typed capability decode deleted | `plugin/ipc`, `pkg/plugin/sdk`, `pkg/plugin/rpc/types.go`, ipc YANG, plugin docs | ipc green; sdk and rpc reds under diagnosis |
+| Item 10 source-grant transaction deleted | `bgp/reactor/source_receipt*.go`; commit removes the two stubbed transaction files | reactor blocked; residual defect (grant removed then rolled back for a DOWN source loses its retained authority) needs a journal row and an owning spec |
+| Item 11 PKI exports deleted | `component/pki`, `pki-store.md` | green; the page's Design decisions row changed, so the commit needs Thomas's `decision-change` from his terminal |
+| Item 12 PPPoE settlement contract deleted | `l2tp/pppoe/dataplane`; commit removes four stubbed files | not run; `spec-pppoe-vpp-dataplane.md` lines ~111-112 and ~130 still name it |
+| Items 13 and 15 web: dead peer panel and `RegisterCLIRoutes` deleted, Detail/Teardown buttons fixed | `component/web`; commit removes the emptied peer-detail templ pair and three goldens | run templ generate and golden update first |
+| Item 14 IKE CBC test re-point and `cipher.go` helpers | `ike/crypto` | in progress at handoff |
+
+Blockers from other sessions' work: `internal/component/cmd/show` does not compile
+(`pipeOpSummary` redeclared, undefined pipe helpers), so the `ze` binary, the hub,
+`config/infra`, `config/yang` and every functional test cannot build; a local
+command `doctor` declares daemon path `show doctor` with no YANG node, so the BGP
+reactor test harness refuses to start; `TestPluginFixture09WaitsForEstablishedTunnel`
+is red in fixture files another session edits.
+
+Not started: section 2 (re-run the audit's second half once the tree compiles);
+connect `doctor-container-store-full` to the store reserve; the `ppp` package
+logger re-registered on every cleanup warning (`start_session.go`); an interop
+scenario for DHCPv6-PD over L2TP; PPPoE prefix delegation; repoint the
+`spec-fixit-unexport-package-private-symbols.md` citation (the spec gate refuses a
+citation repoint after a relocation for a missing Existing Mechanisms section: a
+hook defect).
