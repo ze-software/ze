@@ -15,18 +15,16 @@ import (
 // The doctor codes of the image store, one per problem class of its doctor
 // table (plan/post-release/features/spec-container-2-image-store.md, "Doctor
 // checks and codes"). The image-absent and store-orphan codes are the
-// operator surface package's, so they are not here.
+// operator surface package's, so they are not here. The codes of the storage
+// cap (the kernel capability container-quota and the runtime check
+// container-storage-usage) are not here either: Ze sets no cap and measures no
+// layer or volume yet, and a code whose explanation describes a check that
+// never runs would tell the operator Ze enforces what it does not. Each lands
+// with the probe or the check that reports it.
 const (
 	// The state of the store, reported by the runtime check container-store.
 	codeStoreUnwritable = "doctor-container-store-unwritable"
 	codeStoreFull       = "doctor-container-store-full"
-	// The pair of the kernel capability container-quota, in the scheme of
-	// every container kernel capability (doctor.go).
-	codeKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
-	codeKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
-	// A writable layer or a volume at its cap, reported by the runtime check
-	// container-storage-usage.
-	codeStorageFull = "doctor-container-storage-full"
 	// The failures of one fetch, each raised on the report bus.
 	codeRegistryUnreachable = "doctor-container-registry-unreachable"
 	codeRegistryAuthRefused = "doctor-container-registry-auth-refused"
@@ -165,26 +163,6 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "The container image store is below its free-space reserve",
 		Description: "The filesystem of the data directory holds less free space than the store keeps in reserve, so a fetch is refused rather than fill the filesystem the configuration also lives on. Delete the images no container holds.",
 		Examples:    []string{exampleShowDoctor, exampleDeleteAllImages, "ze show diagnostic " + codeStoreFull},
-	},
-	{
-		Code:        codeKernelQuotaUnavailable,
-		Title:       "The data directory cannot cap a container's storage",
-		Description: "The configuration holds a container to run, and the filesystem of the data directory does not enforce ext4 project quota. Every writable layer and every volume has a size cap the kernel enforces, and Ze never replaces it with a measured cap, so the daemon refuses to start, a reload is refused and ze config validate fails. Point ze.data.dir at an ext4 filesystem mounted with project quota enforced. On the appliance the persistent partition is one, so the partition did not mount as built: read the kernel log with ze show system kernel-log.",
-		Examples:    []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnavailable},
-		HostVerdict: true,
-	},
-	{
-		Code:        codeKernelQuotaUnknown,
-		Title:       "Ze could not tell whether the data directory can cap a container's storage",
-		Description: "The probe of the data directory's filesystem could not read whether ext4 project quota is enforced there. Nothing is refused on an unknown answer. The finding names what could not be read. Make the data directory readable to the daemon, or point ze.data.dir at an ext4 filesystem mounted with project quota enforced.",
-		Examples:    []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnknown},
-		HostVerdict: true,
-	},
-	{
-		Code:        codeStorageFull,
-		Title:       "A container's writable layer or volume is at its cap",
-		Description: "A container wrote as much into its writable layer or into one of its volumes as the configured size allows, and further writes fail inside the container with disk quota exceeded. The finding names the container and the layer or the volume. Clear the writable layer, or raise the size in the container's configuration.",
-		Examples:    []string{exampleShowDoctor, "ze clear container layer name NAME", "ze show diagnostic " + codeStorageFull},
 	},
 	{
 		Code:        codeRegistryUnreachable,

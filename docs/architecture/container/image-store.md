@@ -484,12 +484,18 @@ package (`registerContainerDiagnosticCodes`), so a build without `ze_container`
 holds none of them. The six codes of a fetch's failures are also declared as
 event codes (`registerStoreEventCodes`), after their explanations.
 
+The store sets no size cap on a writable layer or a volume, and measures
+neither, so it registers no code for them. The kernel capability
+`container-quota` (`doctor-container-kernel-quota-unavailable`,
+`doctor-container-kernel-quota-unknown`) and the runtime check
+`container-storage-usage` (`doctor-container-storage-full`) are planned by
+`plan/post-release/features/spec-container-2-image-store.md`, "Capped
+storage". Each code is registered with the probe or the check that reports it.
+
 | Code | Problem | Reported by |
 |------|---------|-------------|
 | `doctor-container-store-unwritable` | The store folder is absent, cannot be written, or is open to group or others | The runtime check `container-store`, from the store's `CheckStore`: no data directory, an absent root, a symbolic link, not a folder, another owner, or access for group or others. A read-only filesystem is not probed yet. Also the WARN line of a start whose preparation failed |
-| `doctor-container-store-full` | The data filesystem is below the store's reserve | The same check, once the store's free-space rule lands: not reported yet |
-| `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | The data directory's filesystem cannot cap a layer or a volume, or Ze could not tell | The kernel capability `container-quota`, not enrolled yet |
-| `doctor-container-storage-full` | A writable layer or a volume is at its cap | The runtime check `container-storage-usage`, not declared yet |
+| `doctor-container-store-full` | The data filesystem is below the store's reserve | Not reported yet: a fetch applies the reserve (`doctor-container-fetch-no-space`), and the check `container-store` does not read free space |
 | `doctor-container-registry-unreachable` | A fetch could not reach the registry | An event of the fetch |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | An event of the fetch |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | An event of the fetch |

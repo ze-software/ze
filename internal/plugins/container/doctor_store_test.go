@@ -21,9 +21,8 @@ import (
 // Every lookup then answers nil, and the event codes refuse to register.
 func TestStoreDiagnosticCodesRegisterFromThePlugin(t *testing.T) {
 	owned := []string{
-		codeStoreUnwritable, codeStoreFull, codeKernelQuotaUnavailable, codeKernelQuotaUnknown,
-		codeStorageFull, codeRegistryUnreachable, codeRegistryAuthRefused, codeImageNotFound,
-		codeImageDigestMismatch, codeImageRefused, codeFetchNoSpace,
+		codeStoreUnwritable, codeStoreFull, codeRegistryUnreachable, codeRegistryAuthRefused,
+		codeImageNotFound, codeImageDigestMismatch, codeImageRefused, codeFetchNoSpace,
 	}
 	if len(storeDiagnosticCodes) != len(owned) {
 		t.Fatalf("the store's code table holds %d codes, want the %d of its doctor table", len(storeDiagnosticCodes), len(owned))
