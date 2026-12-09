@@ -61,7 +61,7 @@ func newSourceReceiptFacts(source *relaySource, connectionID uint64) (*sourceRec
 
 // sourceReceiptStore holds session facts, not routes or GR policy. Its zero
 // value is usable. Entries are bounded by open session-delivery references,
-// current owner leases, actual grant transactions and admitted final writes.
+// current owner leases and admitted final writes.
 // Completed references leave no tombstones. Receipt identifiers never wrap or
 // depend on peer addresses.
 // Safe for concurrent use. mu is a leaf and is never held across I/O or waits.
@@ -69,7 +69,6 @@ type sourceReceiptStore struct {
 	mu      sync.Mutex
 	next    uint64
 	entries map[uint64]*sourceReceiptRecord
-	grants  map[sourceGrantKey]*sourceReceiptGrant
 }
 
 // recoverySource returns the original immutable Session facts, never permission
@@ -95,7 +94,6 @@ type sourceReceiptRecord struct {
 	endLive      context.CancelFunc
 	leases       map[plugin.SelectedOwner]*sourceReceiptLease
 	writes       uint64
-	pins         uint64
 }
 
 // liveSourceReceipt holds the source session's admitted event-delivery lifetime,
@@ -201,10 +199,26 @@ func (store *sourceReceiptStore) acquire(id uint64, owner plugin.SelectedOwner) 
 	return lease, nil
 }
 
+// newSourceReceiptLease requires store.mu and already authenticated original
+// facts/owner. Public acquisition and live enrollment are its only producers.
+// The caller MUST publish it in record.leases and pair it with revoke.
+func newSourceReceiptLease(store *sourceReceiptStore, record *sourceReceiptRecord, owner plugin.SelectedOwner) *sourceReceiptLease {
+	lease := &sourceReceiptLease{store: store, record: record, owner: owner,
+		revoked: make(chan struct{})}
+	if lifetime, bound := owner.ProcessContext(); bound {
+		lease.lifetime, lease.cancel = context.WithCancel(lifetime)
+	} else {
+		// Private primitive/test owners have no Process context. Their
+		// explicit revocation remains the sole lifetime of this lease.
+		lease.lifetime, lease.cancel = context.WithCancel(context.Background())
+	}
+	return lease
+}
+
 // retain records the owning plugin's retention decision on an existing lease.
 // The engine computes no GR duration. Public acquisition cannot replace a lease
-// after event delivery ends; only a real grant transaction's authenticated
-// rollback may restore its pinned existing authority. Safe for concurrent use.
+// after event delivery ends, and nothing restores a revoked lease: a source
+// grant removed and then restored leaves it revoked. Safe for concurrent use.
 func (lease *sourceReceiptLease) retain() error {
 	lease.store.mu.Lock()
 	defer lease.store.mu.Unlock()
@@ -428,9 +442,6 @@ func waitSourceReceiptWrites(ctx context.Context, idle <-chan struct{}) error {
 // dropUnused requires store.mu. It deletes only completed ownership, never
 // historical keys: there is no candidate or route storage in this table.
 func (store *sourceReceiptStore) dropUnused(record *sourceReceiptRecord) {
-	if record.pins != 0 {
-		return
-	}
 	if record.deliveryOpen {
 		return
 	}

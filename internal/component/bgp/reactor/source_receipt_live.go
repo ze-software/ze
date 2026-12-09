@@ -43,9 +43,6 @@ func (store *sourceReceiptStore) beginLive(id uint64, owner plugin.SelectedOwner
 		return sourceReceiptWrite{}, errors.New("source receipt: original delivery changed before admission; reconcile the received snapshot")
 	}
 	source := &record.facts.source
-	if store.grants[sourceGrantKey{peer: source.info.peer, owner: owner}] != nil {
-		return sourceReceiptWrite{}, errors.New("source receipt: original source grant transaction is still open")
-	}
 	if !record.deliveryOpen {
 		return sourceReceiptWrite{}, errForwardNoSource
 	}

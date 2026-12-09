@@ -272,6 +272,43 @@ func TestSourceLeaseGrantRevocationKeepsOtherOwner(t *testing.T) {
 	write.complete()
 }
 
+// TestSourceLeaseGrantRevocationJoinsOldGuard proves the receive-grant removal
+// barrier cancels a retained lease's outstanding write on a source already
+// DOWN before it acknowledges: a canceled wait reports the unsettled write and
+// keeps the source facts owned, and a retry after the write completes leaves
+// no lease or source record behind.
+func TestSourceLeaseGrantRevocationJoinsOldGuard(t *testing.T) {
+	proc := sourceLeaseProcessFactory(t)("rib-one")
+	owner, err := proc.SelectedOwner()
+	require.NoError(t, err)
+	peer, facts := sourceReceiptFixture(t)
+	var store sourceReceiptStore
+	live, err := store.issue(facts)
+	require.NoError(t, err)
+	lease, err := store.acquire(live.ID(), owner)
+	require.NoError(t, err)
+	require.NoError(t, lease.retain())
+	peer.state.Store(int32(PeerStateStopped))
+	live.close()
+	write, err := lease.begin(peer.sourcePolicyEpoch.Load())
+	require.NoError(t, err)
+	defer write.complete()
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	require.ErrorIs(t, store.revokePeerOwner(canceled, peer, owner), context.Canceled,
+		"the barrier cannot acknowledge while an old guard still owns its write")
+	select {
+	case <-write.done():
+	default:
+		t.Fatal("grant revocation failed to cancel its outstanding guard")
+	}
+	require.Error(t, write.current())
+	require.Len(t, store.entries, 1, "the outstanding write keeps its source facts owned")
+	write.complete()
+	require.NoError(t, store.revokePeerOwner(t.Context(), peer, owner))
+	require.Empty(t, store.entries)
+}
+
 // TestSourceLeasePermanentRemovalCancelsAndJoins issues a real final guard and
 // proves exact-peer removal revokes before joining, then leaves no history.
 func TestSourceLeasePermanentRemovalCancelsAndJoins(t *testing.T) {

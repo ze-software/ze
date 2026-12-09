@@ -1,7 +1,8 @@
-// Design: docs/architecture/api/process-protocol.md -- live enrollment and actual source grants.
+// Design: docs/architecture/api/process-protocol.md -- live enrollment and the receive-grant removal barrier.
 package reactor
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,11 +30,12 @@ func TestBoundLiveSourceGrantCutRefusesNewEnrollment(t *testing.T) {
 	boundSourceGrant(t, peer, "foreign")
 	_, err = store.beginLive(live.ID(), owner, peer.sourcePolicyEpoch.Load())
 	require.Error(t, err, "an existing transient guard cannot grant another live write after the receive cut")
-	prepared, err := store.prepareGrant(peer, owner)
-	require.NoError(t, err)
+	// The live receive-grant removal barrier (revokeRemovedSourceGrants)
+	// cancels the held guard and cannot acknowledge until it completes.
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	require.ErrorIs(t, store.revokePeerOwner(canceled, peer, owner), context.Canceled)
+	require.Error(t, write.current(), "the cut's revocation must cancel the held transient guard")
 	write.complete()
-	applied, err := prepared.apply(t.Context())
-	require.NoError(t, err)
-	require.NoError(t, applied.finalize(t.Context()))
 	require.Empty(t, live.record.leases)
 }

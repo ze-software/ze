@@ -3046,20 +3046,31 @@ receipt is already absent and creates no identity or completion history.
 Acquire and Retain still require their original receipt, grant and ownership
 checks. A zero receipt is invalid for every action.
 
-The private reversible grant transaction pins only the existing leases of one
-exact original Peer and selecting Process incarnation. The coordinator must
-first cut that source's receive grant and settle admitted receive delivery;
-prepare can then retain the original session facts without retaining any route
-payload. Apply permanently cancels those old lease contexts and joins admitted
-writes. It does not advance the peer's policy epoch or end its destination role.
-Rollback requires the same authenticated Process and a restored complete,
-explicit source grant. It issues fresh lease contexts from those pins, including
-valid retained sessions already DOWN; an old queued write remains revoked.
-Pins remain until the owner has acknowledged abort or accepted finalization.
-Ordinary acquire cannot use a closed delivery reference to resurrect a lease.
-This primitive alone does not purge plugin candidates or acknowledge a reload:
-the owner lifecycle must also settle candidate removal, re-election and output.
-<!-- source: internal/component/bgp/reactor/source_receipt_transaction.go -- prepareGrant, apply, restore, finish, finalize -->
+A reload that removes a process's complete source grant on a peer revokes that
+process incarnation's leases on that peer. The peer's settings apply publishes
+the new delivery graph first. It then finds each process the old settings
+granted and the new ones do not, cancels the lease contexts of that exact Peer
+and Process incarnation, and joins their admitted writes before it returns.
+Other processes' leases on the same peer, retained ones included, stay usable.
+The revocation does not advance the peer's policy epoch, end its destination
+role or purge the process's candidates. A join that does not finish fails the
+peer's apply, which then restores the previous settings; the revoked leases
+stay revoked, and an outstanding write keeps its source facts owned until it
+completes.
+
+The revocation is permanent. A rollback of the reload re-applies the previous
+settings through the same apply path: the grant is published again, and a
+process attached again to an established session is caught up like any newly
+attached one. No revoked lease is restored. The process acquires a fresh lease
+while the source session's event-delivery reference is open. For a source
+already DOWN at the removal, acquire cannot use the closed delivery reference,
+so the process keeps no retained authority for it after the rollback, and its
+retained routes from that source cannot be sent until the source establishes
+again.
+<!-- source: internal/component/bgp/reactor/dissemination_revoke.go -- revokeRemovedSourceGrants -->
+<!-- source: internal/component/bgp/reactor/source_lease_revoke.go -- revokePeerOwner, revokeSources -->
+<!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- swapPeerJournaledWithGraphDiff, restoreHotSwappableSettings -->
+<!-- source: internal/component/bgp/reactor/source_receipt.go -- acquire -->
 
 The Process caches one selected-owner token while live. Generation cleanup
 uses that same token after Stop or engine exit, rather than constructing a new
@@ -3393,8 +3404,8 @@ connection-owned cancel-and-join mechanism.
 Live legacy replay enrolls a transient write in the existing source-receipt
 lease table. It retains that write's original generation even if an explicit
 acquisition later upgrades the shared lease for retention. The transient row
-leaves when its last actual write settles, and grant rollback does not restore
-completed transient authority. Retained replay requires an already acquired
+leaves when its last actual write settles, and nothing restores completed
+transient authority. Retained replay requires an already acquired
 lease of the actual authenticated process, plus the caller's per-route retained
 membership; the Session-wide receipt alone does not supply that membership.
 

@@ -41,9 +41,11 @@ func TestLiveSourceWriteCannotBorrowLaterRetention(t *testing.T) {
 	require.Empty(t, store.entries)
 }
 
-// TestLiveSourceWriteGrantCleanupJoinsHeldGuard revokes through the existing
-// grant transaction while the live guard is outstanding. A canceled join cannot
-// acknowledge it; completing the actual writer allows the same apply to finish.
+// TestLiveSourceWriteGrantCleanupJoinsHeldGuard revokes through the live
+// receive-grant removal barrier (revokePeerOwner, which a reload that removes
+// the grant reaches through revokeRemovedSourceGrants) while the live guard is
+// outstanding. A canceled join cannot acknowledge it; completing the actual
+// writer allows the retried barrier to finish.
 func TestLiveSourceWriteGrantCleanupJoinsHeldGuard(t *testing.T) {
 	peer, facts := sourceReceiptFixture(t)
 	var store sourceReceiptStore
@@ -54,17 +56,13 @@ func TestLiveSourceWriteGrantCleanupJoinsHeldGuard(t *testing.T) {
 	boundSourceGrant(t, peer, "rib")
 	write, err := store.beginLive(live.ID(), owner, peer.sourcePolicyEpoch.Load())
 	require.NoError(t, err)
-	prepared, err := store.prepareGrant(peer, owner)
-	require.NoError(t, err)
 	canceled, stop := context.WithCancel(t.Context())
 	stop()
-	applied, err := prepared.apply(canceled)
-	require.ErrorIs(t, err, context.Canceled)
-	require.NotNil(t, applied)
+	require.ErrorIs(t, store.revokePeerOwner(canceled, peer, owner), context.Canceled)
 	require.Error(t, write.current())
 	require.Error(t, write.lease.lifetime.Err())
 	write.complete()
-	require.NoError(t, applied.finalize(t.Context()))
+	require.NoError(t, store.revokePeerOwner(t.Context(), peer, owner))
 	require.Empty(t, live.record.leases, "completed transient writes leave no source lease history")
 	live.close()
 	require.Empty(t, store.entries)

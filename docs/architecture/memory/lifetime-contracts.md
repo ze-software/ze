@@ -137,14 +137,14 @@ terminal DOWN; reactor stop keeps its notification order and joins afterward.
 <!-- source: internal/component/bgp/reactor/source_lease_revoke.go -- revokePeers, revokePeerOwner -->
 <!-- source: internal/component/plugin/process/selected_owner.go -- SelectedOwner, endSelectedEngine -->
 
-A reversible source-grant change has one additional cold ownership reference:
-its actual transaction pins the original facts of existing exact-owner leases.
-That pin preserves no route bytes and grants no write. Apply cancels the old
-leases permanently; rollback authenticates the same Process and restored exact
-grant before issuing fresh contexts. Prepared abort, accepted finalization and
-acknowledged restoration each release their pins. No historical receipt or
-completed transaction remains to authorize later work.
-<!-- source: internal/component/bgp/reactor/source_receipt_transaction.go -- preparedSourceGrant, appliedSourceGrant, restoredSourceGrant -->
+A source-grant removal adds no ownership reference. The reload that removes a
+process's grant on a peer revokes that incarnation's leases there and joins
+their writes; a revoked lease with an outstanding write keeps its source facts
+owned until that write completes, like any revoked lease. A rollback of the
+reload restores the grant and never the revoked leases, so no historical
+receipt or transaction remains to authorize later work.
+<!-- source: internal/component/bgp/reactor/dissemination_revoke.go -- revokeRemovedSourceGrants -->
+<!-- source: internal/component/bgp/reactor/source_lease_revoke.go -- revokePeerOwner, revokeSources -->
 
 **A forwarding dedup entry borrows an outgoing item, not a pool slot forever.**
 Both rails MUST finish body construction before publishing a materialization
