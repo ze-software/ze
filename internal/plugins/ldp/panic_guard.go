@@ -34,11 +34,17 @@ type ldpPanicTasks struct {
 	discovery taskguard.Task
 }
 
-// ldpPanics builds the guard once, on the first task that defers it. Its line
-// goes to the ldp subsystem logger rather than the engine logger, which may be
-// the discard logger: a contained Ze defect is never silent.
+// ldpPanics builds the guard once, on the first task that defers it. The guard
+// logs through slogutil.Follow over the plugin's logger and never through a
+// logger of its own: each slogutil.Logger("ldp") call registers a fresh level
+// for the subsystem, so a guard that called it took the level away from the
+// plugin's logger, and lost its own to the registration's
+// ConfigureEngineLogger hook when the engine started the plugin again, leaving
+// one of them on a level `request log level ldp <level>` never reached. The
+// Follow logger reads the logger the hook, or the forked plugin's
+// ConfigLogger, installed last; both run before the plugin starts a task.
 var ldpPanics = sync.OnceValue(func() *ldpPanicTasks {
-	guard := taskguard.New("ldp", slogutil.Logger("ldp"))
+	guard := taskguard.New("ldp", slogutil.Follow(logger))
 	return &ldpPanicTasks{
 		guard:     guard,
 		session:   guard.Task(taskSession, sessionRestart),

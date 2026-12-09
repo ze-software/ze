@@ -44,11 +44,16 @@ type rsvpPanicTasks struct {
 	receive   taskguard.Task
 }
 
-// rsvpPanics builds the guard once, on the first task that defers it. Its line
-// goes to the rsvp-te subsystem logger rather than the engine logger, which may
-// be the discard logger: a contained Ze defect is never silent.
+// rsvpPanics builds the guard once, on the first task that defers it. The
+// guard logs through slogutil.Follow over the plugin's logger and never
+// through a logger of its own: one from slogutil.Logger("rsvp-te") wrote under
+// a subsystem of that name, beside the plugin's own `rsvp.te`
+// (CanonicalSubsystemName), so `request log level rsvp.te <level>` never
+// reached it. The Follow logger reads the logger the registration's
+// ConfigureEngineLogger hook, or the forked plugin's ConfigLogger, installed
+// last; both run before the plugin starts a task.
 var rsvpPanics = sync.OnceValue(func() *rsvpPanicTasks {
-	guard := taskguard.New("rsvp-te", slogutil.Logger("rsvp-te"))
+	guard := taskguard.New("rsvp-te", slogutil.Follow(logger))
 	return &rsvpPanicTasks{
 		guard:     guard,
 		signaling: guard.Task(taskSignaling, signalingRestart),

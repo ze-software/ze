@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
@@ -76,6 +78,27 @@ func startGuardedSession(t *testing.T, sess *Session, key string) <-chan struct{
 	return done
 }
 
+// installPluginLogger runs the registration's ConfigureEngineLogger hook under
+// the name the in-process runner passes, as every start of the plugin does
+// before it runs a task (GetInternalPluginRunner; a forked plugin's
+// ConfigLogger does the same), and restores the logger it replaced when the
+// test ends. The guard logs through slogutil.Follow over that logger, so a
+// guarded task run without it would log through the package's discard logger,
+// a state the plugin never runs a task in.
+func installPluginLogger(t *testing.T) {
+	t.Helper()
+	hooks, ok := registry.InternalRunnerHooks(pluginName)
+	if !ok {
+		t.Fatalf("%s is not registered", pluginName)
+	}
+	if hooks.ConfigureEngineLogger == nil {
+		t.Fatalf("the %s registration has no ConfigureEngineLogger hook", pluginName)
+	}
+	previous := logger()
+	t.Cleanup(func() { setLogger(previous) })
+	hooks.ConfigureEngineLogger(plugin.CanonicalSubsystemName(pluginName))
+}
+
 // guardEvidence snapshots what a contained panic leaves: the task's count, the
 // guard's ERROR lines in the log ring, and the crash records.
 type guardEvidence struct {
@@ -128,6 +151,7 @@ func TestLDPReadPanicContained(t *testing.T) {
 	prev := eventBusPtr.Load()
 	setEventBus(bus)
 	t.Cleanup(func() { eventBusPtr.Store(prev) })
+	installPluginLogger(t)
 	before := snapshotGuard(t, taskSession)
 
 	localA, remoteA := sessionPipe(t)
@@ -179,6 +203,7 @@ func TestLDPReadPanicContained(t *testing.T) {
 // Hello still creates its adjacency.
 func TestLDPDiscoveryPanicContained(t *testing.T) {
 	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	installPluginLogger(t)
 	before := snapshotGuard(t, taskDiscovery)
 
 	recvConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})

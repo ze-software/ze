@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -37,6 +39,27 @@ func (f *panickingPopFIB) programPop(inLabel uint32, fec netip.Prefix, nextHop n
 	return f.fakeFIB.programPop(inLabel, fec, nextHop, pathMTU)
 }
 
+// installPluginLogger runs the registration's ConfigureEngineLogger hook under
+// the name the in-process runner passes, as every start of the plugin does
+// before it runs a task (GetInternalPluginRunner; a forked plugin's
+// ConfigLogger does the same), and restores the logger it replaced when the
+// test ends. The guard logs through slogutil.Follow over that logger, so a
+// guarded task run without it would log through the package's discard logger,
+// a state the plugin never runs a task in.
+func installPluginLogger(t *testing.T) {
+	t.Helper()
+	hooks, ok := registry.InternalRunnerHooks(Namespace)
+	if !ok {
+		t.Fatalf("%s is not registered", Namespace)
+	}
+	if hooks.ConfigureEngineLogger == nil {
+		t.Fatalf("the %s registration has no ConfigureEngineLogger hook", Namespace)
+	}
+	previous := logger()
+	t.Cleanup(func() { setLogger(previous) })
+	hooks.ConfigureEngineLogger(plugin.CanonicalSubsystemName(Namespace))
+}
+
 // guardEvidence is what a contained panic leaves: the task's count and the
 // guard's ERROR lines in the log ring.
 type guardEvidence struct {
@@ -50,7 +73,7 @@ func snapshotGuard(t *testing.T, task string) guardEvidence {
 	if !declared {
 		t.Fatalf("task %q is not declared on the rsvp-te guard", task)
 	}
-	entries, err := slogutil.GlobalLogRing().Snapshot(0, "ERROR", "rsvp-te")
+	entries, err := slogutil.GlobalLogRing().Snapshot(0, "ERROR", plugin.CanonicalSubsystemName(Namespace))
 	if err != nil {
 		t.Fatalf("log ring snapshot: %v", err)
 	}
@@ -117,6 +140,7 @@ func awaitResvCount(t *testing.T, ft *fakeTransport, want int) {
 // and recorded. PREVENTS: one bad message ending RSVP-TE on the node.
 func TestRSVPSignalingPanicContained(t *testing.T) {
 	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	installPluginLogger(t)
 	before := snapshotGuard(t, taskSignaling)
 
 	e, ft, fib := testEngine(t, "10.0.0.9", func(c *rsvpteConfig) {
@@ -178,7 +202,7 @@ func TestRSVPSignalingPanicContained(t *testing.T) {
 // task logged.
 func guardRestart(t *testing.T, task string) string {
 	t.Helper()
-	entries, err := slogutil.GlobalLogRing().Snapshot(0, "ERROR", "rsvp-te")
+	entries, err := slogutil.GlobalLogRing().Snapshot(0, "ERROR", plugin.CanonicalSubsystemName(Namespace))
 	if err != nil {
 		t.Fatalf("log ring snapshot: %v", err)
 	}
@@ -214,6 +238,7 @@ func guardRestart(t *testing.T, task string) string {
 // refresh a head-end never receives.
 func TestRSVPSignalingPanicTearsOnlyInstalledState(t *testing.T) {
 	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	installPluginLogger(t)
 	before := snapshotGuard(t, taskSignaling)
 
 	e, ft, fib := testEngine(t, "10.0.0.9", func(c *rsvpteConfig) {

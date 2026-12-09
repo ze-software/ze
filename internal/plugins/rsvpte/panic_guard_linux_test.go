@@ -61,6 +61,7 @@ func rsvpDatagram(payload []byte) []byte {
 // PREVENTS: one bad datagram ending RSVP-TE reception on the node.
 func TestRSVPReadPanicContained(t *testing.T) {
 	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	installPluginLogger(t)
 	before := snapshotGuard(t, taskReceive)
 
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
