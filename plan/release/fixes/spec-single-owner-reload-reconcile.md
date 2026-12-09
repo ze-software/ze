@@ -227,7 +227,7 @@ The umbrella reaches no code itself. Each child's primary wiring test is listed 
 
 ## Owned journal rows
 
-The 7 genuinely open rows moved to Children 1 to 5 (one owner each). The 2 rows that already read `fixed:` in `plan/journal/` (`two-owners-share-one-name` 2026-09-28 and `unwired-feature` 2026-10-11) need no owner. The 8 rows below are ALREADY FIXED AT HEAD (see `## Row routing` and `## Rows found already fixed`), and are retained here solely because their lines in `plan/journal/*.md` still begin with `open:` until flipped to `fixed:`:
+The 7 genuinely open rows moved to Children 1 to 5 (one owner each). The 2 rows that already read `fixed:` in `plan/journal/` (`two-owners-share-one-name` 2026-09-28 and `unwired-feature` 2026-10-11) need no owner. The first 8 rows below are ALREADY FIXED AT HEAD (see `## Row routing` and `## Rows found already fixed`), and are retained here solely because their lines in `plan/journal/*.md` still begin with `open:` until flipped to `fixed:`. The last row (2026-12-09) is a genuinely open BGP reactor defect homed here on 2026-12-09, with no child carrying it yet:
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
@@ -239,6 +239,7 @@ The 7 genuinely open rows moved to Children 1 to 5 (one owner each). The 2 rows 
 | unwired-feature | 2026-08-31 | already fixed at HEAD (`bmp/bmp.go` `applyReceiverConfig` on reload rail); awaiting journal marker flip to `fixed:` |
 | announced-state-never-replayed | 2026-09-06 | already fixed at HEAD (`ae49f963d0` confirms `api-reload` advertises and withdraws `2.0.0.0/24`); awaiting journal flip to `fixed:` |
 | unwired-feature | 2026-09-06 | already fixed at HEAD (`d064818a9b` `exabgp_case.go` + `cmd_exabgp_process.go` SIGHUP reload); awaiting journal flip to `fixed:` |
+| rollback-forgets-partial-apply | 2026-12-09 | OPEN, not fixed: a rolled-back source-grant removal (`revokeRemovedSourceGrants` -> `revokePeerOwner`, undone by `restoreHotSwappableSettings`, `bgp/reactor`) leaves a source already DOWN with no retained authority for that process; no child covers the BGP engine door yet |
 
 ## Rows found already fixed
 
