@@ -131,7 +131,7 @@ var configModeCommands = map[string]bool{
 	cmdCommit: true, cmdSave: true, cmdDiscard: true,
 	cmdRollback: true, cmdLoad: true,
 	cmdTop: true, cmdUp: true,
-	cmdWho: true, cmdDisconnect: true, cmdAdopt: true,
+	cmdResume:  true,
 	cmdCompare: true, cmdHistory: true, cmdRename: true, cmdCopy: true, cmdInsert: true,
 }
 
@@ -144,11 +144,20 @@ func isOperationalVerb(input string) bool {
 	if len(fields) == 0 {
 		return false
 	}
-	switch fields[0] {
-	case cmdShow, cmdWho:
-		return true
+	if fields[0] == cmdShow {
+		// `show sessions` is the editor's alone: no daemon command answers
+		// it, so from operational mode it enters config mode.
+		return !isShowSessions(fields)
 	}
 	return false
+}
+
+// isShowSessions reports whether fields are exactly `show sessions`.
+func isShowSessions(fields []string) bool {
+	if len(fields) != 2 {
+		return false
+	}
+	return fields[1] == cmdSessions
 }
 
 // ShouldEnterConfigMode preserves automatic entry for editor commands that do

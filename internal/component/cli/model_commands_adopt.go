@@ -1,22 +1,26 @@
 // Design: docs/architecture/config/yang-config-design.md -- adopting the pending changes of an earlier session
 // Overview: model_commands.go -- command dispatch
-// Related: editor_adopt.go -- AdoptableSessions, AdoptEarlierSession
-// Related: model_commands_session.go -- who and disconnect, the sibling session commands
+// Related: editor_adopt.go -- ResumableSessions, ResumeEarlierSession
+// Related: model_commands_session.go -- show sessions and discard session, the sibling session commands
 
 package cli
 
 import (
-	"errors"
-
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errUsageAdopt = errors.New("usage: adopt all | adopt <session-id>")
+// errUsageResume refuses a `resume` that is not `resume session all` or
+// `resume session <session-id>`, and names `show sessions`, which lists the
+// ids it takes.
+var errUsageResume = opererr.New("usage: resume session all | resume session <session-id>",
+	"resume session takes over the pending changes of an earlier session of your own account, named by its id exactly as show sessions lists it, or of every one with all",
+	showSessionsCommand)
 
-// writeAdoptableChanges writes one line per pending change, with the value of
+// writeResumableChanges writes one line per pending change, with the value of
 // a secret leaf masked (Editor.PendingChangeSummary).
-func (m *Model) writeAdoptableChanges(b *textbuf.Buffer, changes []config.PendingChange) {
+func (m *Model) writeResumableChanges(b *textbuf.Buffer, changes []config.PendingChange) {
 	for _, change := range changes {
 		b.Str("  ").Str(m.editor.PendingChangeSummary(change)).Byte('\n')
 	}
@@ -30,22 +34,26 @@ func writePendingChangeCount(b *textbuf.Buffer, count int) {
 	}
 }
 
-// cmdAdopt takes over the pending changes of an earlier session of this
-// account and origin, or of every such session with `adopt all`, oldest
-// first, so that a later session's assignment to a leaf replaces an earlier
-// one. The editor refuses any other id (Editor.AdoptEarlierSession). The
-// answer lists what was adopted, secrets masked. Who may run it is the
-// profile's `edit` section under the set permission (ConfigPermission):
-// adopting puts changes into this session's candidate, as typing them does.
-func (m *Model) cmdAdopt(args []string) (commandResult, error) {
-	if len(args) != 1 {
-		return commandResult{}, errUsageAdopt
+// cmdResumeSession answers `resume session <id>` and `resume session all`: it
+// takes over the pending changes of an earlier session of this account and
+// origin, or of every such session, oldest first, so that a later session's
+// assignment to a leaf replaces an earlier one. The editor refuses any other
+// id (Editor.ResumeEarlierSession). The answer lists what was taken over,
+// secrets masked. Who may run it is the profile's `edit` section under the set
+// permission (ConfigPermission): resuming puts changes into this session's
+// candidate, as typing them does.
+func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
+	if len(args) != 2 {
+		return commandResult{}, errUsageResume
 	}
-	targets := []string{args[0]}
-	if args[0] == cmdAll {
-		targets = m.editor.AdoptableSessions()
+	if args[0] != cmdSession {
+		return commandResult{}, errUsageResume
+	}
+	targets := []string{args[1]}
+	if args[1] == cmdAll {
+		targets = m.editor.ResumableSessions()
 		if len(targets) == 0 {
-			return commandResult{}, errAdoptNoEarlierSession(m.editor.session.UserAtOrigin())
+			return commandResult{}, errResumeNoEarlierSession(m.editor.session.UserAtOrigin())
 		}
 	}
 
@@ -53,14 +61,14 @@ func (m *Model) cmdAdopt(args []string) (commandResult, error) {
 	total := 0
 	for _, sid := range targets {
 		changes := m.editor.PendingChanges(sid)
-		if err := m.editor.AdoptEarlierSession(sid); err != nil {
+		if err := m.editor.ResumeEarlierSession(sid); err != nil {
 			return commandResult{}, err
 		}
 		total += len(changes)
-		output.Str("Adopted from ").Str(sid).Str(":\n")
-		m.writeAdoptableChanges(&output, changes)
+		output.Str("Resumed from ").Str(sid).Str(":\n")
+		m.writeResumableChanges(&output, changes)
 	}
-	status.Str("Adopted ")
+	status.Str("Resumed ")
 	writePendingChangeCount(&status, total)
 	status.Str(" from ").Int(int64(len(targets))).Str(" earlier session")
 	if len(targets) != 1 {
@@ -73,25 +81,25 @@ func (m *Model) cmdAdopt(args []string) (commandResult, error) {
 	}, nil
 }
 
-// OfferAdoption shows, when the session opens, the pending changes that
+// OfferResume shows, when the session opens, the pending changes that
 // earlier sessions of this account and origin left behind, secrets masked,
 // with the commands that take them over or drop them. Doing nothing declines:
-// the changes stay pending and `who` keeps listing them. A user whose profile
-// refuses `adopt` is offered nothing, and a model with no editing session has
-// nothing to offer.
+// the changes stay pending and `show sessions` keeps listing them. A user
+// whose profile refuses `resume` is offered nothing, and a model with no
+// editing session has nothing to offer.
 //
 // The owner MUST call it after SetConfigAuthorizer and SetStartMode and
 // before the program runs: the offer goes to the viewport of the mode the
 // session opens in.
-func (m *Model) OfferAdoption() {
+func (m *Model) OfferResume() {
 	if !m.hasEditor() {
 		return
 	}
-	sessions := m.editor.AdoptableSessions()
+	sessions := m.editor.ResumableSessions()
 	if len(sessions) == 0 {
 		return
 	}
-	if err := m.authorizeConfigVerb(cmdAdopt); err != nil {
+	if err := m.authorizeConfigVerb(cmdResume); err != nil {
 		return
 	}
 	var b textbuf.Buffer
@@ -100,10 +108,11 @@ func (m *Model) OfferAdoption() {
 		b.Str("Your earlier session ").Str(sid).Str(" left ")
 		writePendingChangeCount(&b, len(changes))
 		b.Str(":\n")
-		m.writeAdoptableChanges(&b, changes)
-		b.Str("  to take them over, run: ").Str(cmdAdopt).Byte(' ').Str(sid).Byte('\n')
-		b.Str("  to drop them, run: ").Str(cmdDisconnect).Byte(' ').Str(sid).Byte('\n')
+		m.writeResumableChanges(&b, changes)
+		b.Str("  to take them over, run: ").Str(cmdResume).Byte(' ').Str(cmdSession).Byte(' ').Str(sid).Byte('\n')
+		b.Str("  to drop them, run: ").Str(cmdDiscard).Byte(' ').Str(cmdSession).Byte(' ').Str(sid).Byte('\n')
 	}
-	b.Str("To take over every earlier session at once, run: ").Str(cmdAdopt).Byte(' ').Str(cmdAll).Byte('\n')
+	b.Str("To take over every earlier session at once, run: ").
+		Str(cmdResume).Byte(' ').Str(cmdSession).Byte(' ').Str(cmdAll).Byte('\n')
 	m.setViewportText(b.String())
 }

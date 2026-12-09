@@ -1,0 +1,27 @@
+# Test: A session-only command completes in an editing session
+# VALIDATES: With an editing session active, `resume` (a session-only command)
+#   is offered by completion through the model, which filters session commands
+#   out only when no session is active (model.go, filterOutSessionCommands).
+# PREVENTS: the session-command filter hiding `resume` from an operator whose
+#   editor has a session, so `resume session` cannot be discovered by Tab.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  session {
+    asn {
+      local 65000;
+    }
+  }
+  router-id 1.2.3.4;
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=local
+
+# "res" matches only "resume": the completion lists it and the ghost
+# extends the word to its end.
+input=type:text=res
+expect=completion:contains=resume
+expect=ghost:text=ume

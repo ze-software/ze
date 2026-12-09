@@ -283,6 +283,8 @@ func (c *completion) complete(input string, contextPath []string) []Completion {
 		return c.completeOptionPath(tokens[1:], contextPath, endsWithSpace)
 	case cmdDiscard:
 		return c.completeDiscardPath(tokens[1:], contextPath, endsWithSpace)
+	case cmdResume:
+		return completeResume(tokens[1:], endsWithSpace)
 	case cmdCommit:
 		return completeCommit(tokens[1:], endsWithSpace)
 	default: // No subcommand completions for other commands
@@ -559,8 +561,11 @@ func (c *completion) completeShowPath(tokens, contextPath []string, endsWithSpac
 		if len(tokens) == 1 {
 			prefix = tokens[0]
 		}
-		// Offer schema children (peer, rib, etc.) and pipe.
+		// Offer schema children (peer, rib, etc.), the sessions listing and pipe.
 		completions := c.matchEditTargets(contextPath, prefix)
+		completions = append(completions, filterCompletions([]Completion{
+			{Text: cmdSessions, ShortHelp: "List the editing sessions with pending changes", Type: completionKeyword},
+		}, prefix)...)
 		if prefix == "" || prefix == "|" {
 			completions = append(completions, Completion{Text: "|", ShortHelp: "Pipe output through filters", Type: completionKeyword})
 		}
@@ -695,7 +700,7 @@ func completePipeFilter(available []Completion, tokens []string, endsWithSpace b
 }
 
 // completeDiscardPath completes paths for the discard command.
-// Offers "all" alongside YANG path completions in session mode.
+// Offers "all" and "session" alongside YANG path completions.
 func (c *completion) completeDiscardPath(tokens, contextPath []string, endsWithSpace bool) []Completion {
 	if len(tokens) == 0 || (len(tokens) == 1 && !endsWithSpace) {
 		prefix := ""
@@ -704,11 +709,41 @@ func (c *completion) completeDiscardPath(tokens, contextPath []string, endsWithS
 		}
 		results := filterCompletions([]Completion{
 			{Text: cmdAll, ShortHelp: "Discard all pending changes", Type: completionKeyword},
+			{Text: cmdSession, ShortHelp: "Discard another session's pending changes", Type: completionKeyword},
 		}, prefix)
 		results = append(results, c.completeSetPath(tokens, contextPath, endsWithSpace)...)
 		return results
 	}
 	return c.completeSetPath(tokens, contextPath, endsWithSpace)
+}
+
+// completeResume completes `resume session all`: the `session` keyword, then
+// `all`. A session id is typed as `show sessions` lists it.
+func completeResume(tokens []string, endsWithSpace bool) []Completion {
+	// The word being completed: the last token while it is still typed, an
+	// empty word after a space.
+	typed := len(tokens)
+	prefix := ""
+	if !endsWithSpace {
+		if typed > 0 {
+			typed--
+			prefix = tokens[typed]
+		}
+	}
+	switch typed {
+	case 0:
+		return filterCompletions([]Completion{
+			{Text: cmdSession, ShortHelp: "Take over an earlier session's pending changes", Type: completionKeyword},
+		}, prefix)
+	case 1:
+		if tokens[0] != cmdSession {
+			return nil
+		}
+		return filterCompletions([]Completion{
+			{Text: cmdAll, ShortHelp: "Take over every earlier session of your account", Type: completionKeyword},
+		}, prefix)
+	}
+	return nil
 }
 
 // completeCommit completes the commit grammar from contract.CommitSubcommands:

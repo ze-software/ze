@@ -492,13 +492,17 @@ changes, and validation issues. Compare the candidate with the running
 configuration, saved draft, a saved revision or a user's changes. A revision
 selection keeps its identity when a newer revision is saved.
 
-**Editing sessions** lists session identifiers and pending-change counts.
-Accounts with edit permission can disconnect another session; use Discard for
-your own changes. A disconnect drops only that session's pending changes, and
-the account's other sessions keep theirs. An id that no session holds, and
-your own session, are refused with the fix. **Display preferences** changes the shared editor's columns
-and diagnostic presentation for your account. These inspection and preference
-controls are available to read-only accounts.
+**Editing sessions** runs `show sessions`, which lists session identifiers and
+pending-change counts. Accounts with edit permission can drop the changes of
+another session with **Discard session**, which runs
+`discard session <session-id>`; use Discard for your own changes. Discarding a
+session drops only that session's pending changes, and the account's other
+sessions keep theirs. An id that no session holds, and your own session, are
+refused with the fix. **Display preferences** changes the shared editor's
+columns and diagnostic presentation for your account. These inspection and
+preference controls are available to read-only accounts.
+<!-- source: internal/component/web/graphical_inspection.go -- graphicalInspectionWords -->
+
 
 Open **Inspect supplied configuration** to inspect a local file or pasted text
 without loading it into your candidate. Choose the inspection, then select a

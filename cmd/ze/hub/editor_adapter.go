@@ -87,8 +87,8 @@ func (a *editorAdapter) Discard() error { return a.ed.Discard() }
 func (a *editorAdapter) DiscardSessionPath(path []string) error {
 	return a.ed.DiscardSessionPath(path)
 }
-func (a *editorAdapter) DisconnectSession(sessionID string) error {
-	return a.ed.DisconnectSession(sessionID)
+func (a *editorAdapter) DiscardOtherSession(sessionID string) error {
+	return a.ed.DiscardOtherSession(sessionID)
 }
 func (a *editorAdapter) Diff() string { return a.ed.Diff() }
 func (a *editorAdapter) PendingReview(path []string) (string, error) {

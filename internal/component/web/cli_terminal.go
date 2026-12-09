@@ -563,6 +563,11 @@ func terminalAuditContext(mgr *EditorManager, username string, cmd cliCommand, r
 		detail, err := mgr.Diff(username)
 		return audit.ActionConfigCommit, detail, err
 	case verbDiscard:
+		// `discard session <id>` drops another session's changes and records
+		// no row, as the CLI's records none.
+		if discardsOtherSession(cmd) {
+			return "", "", nil
+		}
 		if len(cmd.Args) > 0 {
 			if cmd.Args[0] != discardAll {
 				detail, err := mgr.Diff(username)

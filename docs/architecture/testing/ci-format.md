@@ -3043,8 +3043,9 @@ not take that name). Each session editor, and the initial one under
 validated, the daemon's validation context is set, a saved draft is loaded,
 and the simulated daemon's reload and window are installed. The session id is
 `<user>@<origin>%<start>`. Without `start=` the start is the creation time,
-so a test that types an id (`disconnect alice@ssh%2026-01-01T00:00:00Z`) or
-asserts one in `who` names a `start=`. Two sessions of one user need distinct
+so a test that types an id
+(`discard session alice@ssh%2026-01-01T00:00:00Z`) or asserts one in
+`show sessions` names a `start=`. Two sessions of one user need distinct
 origins or starts, as two logins in one second share an id.
 
 `option=reload:mode=success` simulates the daemon's reload: it promotes the

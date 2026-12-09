@@ -1,5 +1,5 @@
-# Test: who command lists active editing sessions
-# VALIDATES: AC-28 -- who lists all active/orphaned sessions with change counts:
+# Test: show sessions lists active editing sessions
+# VALIDATES: AC-28 -- show sessions lists all active/orphaned sessions with change counts:
 #            alice with her two pending changes, bob (the caller, starred) with his one
 # PREVENTS: Sessions invisible to other editors, or listed with a wrong count
 
@@ -34,7 +34,7 @@ expect=status:contains=set
 
 # Bob asks who is editing (Bob has latest draft state in memory)
 session=bob
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=viewport:contains=alice@ssh
 expect=viewport:contains=bob@ssh

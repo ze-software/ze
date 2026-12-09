@@ -79,13 +79,13 @@ func graphicalInspectionWords(r *http.Request) ([]string, bool, error) {
 		format, err := graphicalInspectionFormat(r)
 		return []string{verbShow, "|", verbCompare, target, "|", "format", format}, true, err
 	case configWordSessions:
-		return []string{verbWho}, true, nil
-	case verbDisconnect:
+		return []string{verbShow, configWordSessions}, true, nil
+	case "discard-session":
 		session := r.FormValue("session")
 		if session == "" {
-			return nil, true, graphicalActionRefusal("Choose an editing session before disconnecting it.")
+			return nil, true, graphicalActionRefusal("Choose an editing session before discarding its changes.")
 		}
-		return []string{verbDisconnect, session}, true, nil
+		return []string{verbDiscard, configWordSession, session}, true, nil
 	case "preference":
 		for _, option := range contract.EditorOptions() {
 			if option.Name != r.FormValue("option") {

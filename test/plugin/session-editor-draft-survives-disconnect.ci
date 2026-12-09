@@ -1,7 +1,7 @@
 # Test: saved work survives a dropped SSH connection, and once adopted `discard all` removes it for good
 # QUESTION: admin edits, runs `save` and loses the connection. Is a new
 #           session of admin offered the change while holding none of its own,
-#           does `adopt all` then `discard all` there drop it, is nothing
+#           does `resume session all` then `discard all` there drop it, is nothing
 #           pending or offered in the session after that, and did the running
 #           daemon keep its config through all three?
 # WHY NOT A UNIT TEST: the draft lives in the daemon's store between three
@@ -9,16 +9,16 @@
 # VALIDATES: docs/guide/config-editor.md: `save` persists work in progress to
 #            the draft; a lost session "leaves its pending changes behind under
 #            its own session id" and the next session opens on an offer;
-#            `adopt all` makes them changes of that session; `discard all`
+#            `resume session all` makes them changes of that session; `discard all`
 #            drops every change of the session, "including after it was saved
 #            to the draft"; nothing reaches the daemon before a commit
 # PREVENTS: a dropped connection losing saved work, a discard that leaves the
-#           adopted draft behind, and a save, an adopt or a discard that
+#           adopted draft behind, and a save, a resume or a discard that
 #           reloads the daemon
 #
 # The second session's `show | changes` answers "No pending changes" before the
-# adopt: the lost session's change is not this session's until then. That the
-# adopt made it this session's is proved by its effect: `discard all` drops
+# resume: the lost session's change is not this session's until then. That the
+# resume made it this session's is proved by its effect: `discard all` drops
 # only the session's own changes, and the third session finds none anywhere
 # (`show | changes all`) and none offered.
 #
@@ -68,11 +68,11 @@ kill
 EOF_EDIT
 
 tmpfs=session-editor-draft-survives-disconnect-back.script:terminator=EOF_BACK
-wait To take over every earlier session at once, run: adopt all
+wait To take over every earlier session at once, run: resume session all
 send show | changes
 wait No pending changes
-send adopt all
-wait Adopted 1 pending change from 1 earlier session
+send resume session all
+wait Resumed 1 pending change from 1 earlier session
 send show | changes all
 wait 1 pending change across 1 sessions
 cli show bgp

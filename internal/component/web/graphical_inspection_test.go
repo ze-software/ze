@@ -165,7 +165,7 @@ func TestGraphicalInspectionStableRevisionCompare(t *testing.T) {
 }
 
 // TestGraphicalInspectionSessionsRetainExactID renders the typed session ID
-// supplied by the editor; read-only users can inspect but cannot disconnect.
+// supplied by the editor; read-only users can inspect but cannot discard another session.
 func TestGraphicalInspectionSessionsRetainExactID(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "192.0.2.51"))
@@ -179,11 +179,11 @@ func TestGraphicalInspectionSessionsRetainExactID(t *testing.T) {
 	response := graphicalActionRequest(t, readOnly, "sessions", "bgp", nil)
 	requireStatus(t, http.StatusOK, response)
 	assert.Contains(t, response.Body.String(), sid)
-	assert.NotContains(t, response.Body.String(), `id="graphical-disconnect-session"`)
-	denied := graphicalActionRequest(t, readOnly, "disconnect", "bgp", url.Values{"session": {sid}})
+	assert.NotContains(t, response.Body.String(), `id="graphical-discard-session"`)
+	denied := graphicalActionRequest(t, readOnly, "discard-session", "bgp", url.Values{"session": {sid}})
 	requireStatus(t, http.StatusForbidden, denied)
 	writable := HandleGraphicalAction(mgr, schema, nil, nil, nil, nil)
-	own := graphicalActionRequest(t, writable, "disconnect", "bgp", url.Values{"session": {sid}})
+	own := graphicalActionRequest(t, writable, "discard-session", "bgp", url.Values{"session": {sid}})
 	requireStatus(t, http.StatusBadRequest, own)
 	assert.Contains(t, own.Body.String(), "own session")
 	assert.Contains(t, mgr.ContentAtPath("testuser", []string{"bgp"}), "192.0.2.51")
@@ -245,7 +245,7 @@ func TestGraphicalInspectionUserCompareKeepsExactMetadataOwner(t *testing.T) {
 	assert.Contains(t, mgr.ContentAtPath(username, []string{"bgp"}), "192.0.2.61")
 }
 
-// TestGraphicalInspectionDisconnectsExactOtherSession verifies the posted
+// TestGraphicalInspectionDisconnectsExactOtherSession verifies discard session: the posted
 // identifier removes only the selected other session's pending changes.
 func TestGraphicalInspectionDisconnectsExactOtherSession(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
@@ -260,7 +260,7 @@ func TestGraphicalInspectionDisconnectsExactOtherSession(t *testing.T) {
 	committed, err := mgr.committedConfig()
 	require.NoError(t, err)
 	handler := HandleGraphicalAction(mgr, schema, nil, nil, nil, nil)
-	response := graphicalActionRequest(t, handler, "disconnect", "bgp", url.Values{"session": {sid}})
+	response := graphicalActionRequest(t, handler, "discard-session", "bgp", url.Values{"session": {sid}})
 	requireStatus(t, http.StatusOK, response)
 	assert.Contains(t, response.Body.String(), sid)
 	assert.Empty(t, current.editor.PendingChanges(sid))

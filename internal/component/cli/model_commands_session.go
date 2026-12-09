@@ -4,15 +4,47 @@
 package cli
 
 import (
-	"errors"
-
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var (
-	errUsageDisconnectSessionId = errors.New("usage: disconnect <session-id>")
-)
+// showSessionsCommand is the line that lists the editing sessions, the fix
+// line of every refusal that names a session id.
+const showSessionsCommand = cmdShow + " " + cmdSessions
+
+// errUsageShowSessions refuses words after `show sessions`: it lists every
+// session and takes no path.
+var errUsageShowSessions = opererr.New("usage: show sessions",
+	"show sessions lists every editing session with pending changes and takes no further word",
+	showSessionsCommand)
+
+// errUsageDiscardSession refuses `discard session` without exactly one id,
+// and names `show sessions`, which lists the ids it takes.
+var errUsageDiscardSession = opererr.New("usage: discard session <session-id>",
+	"discard session drops the pending changes of one other editing session, named by its id exactly as show sessions lists it",
+	showSessionsCommand)
+
+// cmdShowSessionsRequest answers `show sessions`, given the words after
+// `sessions`: none is accepted, and the listing needs an editing session.
+func (m *Model) cmdShowSessionsRequest(args []string) (commandResult, error) {
+	if len(args) != 0 {
+		return commandResult{}, errUsageShowSessions
+	}
+	if !m.editor.HasSession() {
+		return commandResult{}, errShowSessionsRequiresAnActiveEditingSession
+	}
+	return m.cmdShowSessions()
+}
+
+// discardsOtherSession reports whether the arguments of `discard` are its
+// `session <id>` form rather than `all` or a path.
+func discardsOtherSession(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return args[0] == cmdSession
+}
 
 // cmdShowBlame displays blame-annotated configuration with per-line authorship.
 func (m *Model) cmdShowBlame() (commandResult, error) { //nolint:unparam // dispatch table requires (commandResult, error)
@@ -126,8 +158,10 @@ func (m *Model) cmdShowChangesAll() (commandResult, error) {
 	}, nil
 }
 
-// cmdWho lists active sessions with pending changes and change counts.
-func (m *Model) cmdWho() (commandResult, error) {
+// cmdShowSessions answers `show sessions`: the active sessions with pending
+// changes and their change counts. It reads and changes nothing, so it is
+// ungated, as every display is.
+func (m *Model) cmdShowSessions() (commandResult, error) {
 	sessions := m.editor.ActiveSessions()
 	if len(sessions) == 0 {
 		return commandResult{output: "No active sessions."}, nil
@@ -152,25 +186,26 @@ func (m *Model) cmdWho() (commandResult, error) {
 	return commandResult{output: b.String()}, nil
 }
 
-// cmdDisconnectSession drops another session's pending changes and keeps
-// every other session's, the other sessions of its account included. The
-// editor refuses this session's own id and an id no session holds
-// (Editor.DisconnectSession), so the web editor, which runs this same command,
-// gets the same refusals. Who may run it is the profile's `edit` section under
-// the discard permission (ConfigPermission).
-func (m *Model) cmdDisconnectSession(args []string) (commandResult, error) {
-	if len(args) == 0 {
-		return commandResult{}, errUsageDisconnectSessionId
+// cmdDiscardOtherSession answers `discard session <id>`, given the words after
+// `session`: it drops another session's pending changes and keeps every other
+// session's, the other sessions of its account included. It closes no
+// connection. The editor refuses this session's own id and an id no session
+// holds (Editor.DiscardOtherSession), so the web editor, which runs this same
+// command, gets the same refusals. Who may run it is the profile's `edit`
+// section under the discard permission (ConfigPermission).
+func (m *Model) cmdDiscardOtherSession(args []string) (commandResult, error) {
+	if len(args) != 1 {
+		return commandResult{}, errUsageDiscardSession
 	}
 	targetSession := args[0]
 
-	if err := m.editor.DisconnectSession(targetSession); err != nil {
+	if err := m.editor.DiscardOtherSession(targetSession); err != nil {
 		return commandResult{}, err
 	}
 
 	var tb7 textbuf.Buffer
 	return commandResult{
-		statusMessage: tb7.Str("Disconnected session: ").Str(targetSession).String(),
+		statusMessage: tb7.Str("Discarded the pending changes of session ").Str(targetSession).String(),
 		refreshConfig: true,
 		revalidate:    true,
 	}, nil

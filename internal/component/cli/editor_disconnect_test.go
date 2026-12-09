@@ -23,13 +23,13 @@ func disconnectEditor(t *testing.T, store storage.Storage, configPath, user, ori
 	return ed, session
 }
 
-// TestDisconnectKeepsSameAccountSessions proves disconnect drops the target
+// TestDisconnectKeepsSameAccountSessions proves discard session drops the target
 // session's changes only, even when another session of the same account
 // shares its change file.
 //
-// VALIDATES: disconnect filters the account's change file by session, as
+// VALIDATES: discard session filters the account's change file by session, as
 // session discard does (docs/guide/config-editor.md, "Session discard").
-// PREVENTS: disconnecting one session deleting the whole `<cfg>.change.<user>`
+// PREVENTS: discarding one session deleting the whole `<cfg>.change.<user>`
 // file, which destroys every pending edit of every session of that user.
 func TestDisconnectKeepsSameAccountSessions(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -42,7 +42,7 @@ func TestDisconnectKeepsSameAccountSessions(t *testing.T) {
 	require.NotEqual(t, targetSession.ID, siblingSession.ID)
 
 	admin, _ := disconnectEditor(t, store, configPath, "thomas", "ssh")
-	require.NoError(t, admin.DisconnectSession(targetSession.ID))
+	require.NoError(t, admin.DiscardOtherSession(targetSession.ID))
 
 	changeData, err := store.ReadFile(ChangePath(configPath, "alice"))
 	require.NoError(t, err, "the account's change file survives: another of its sessions still edits")
@@ -50,16 +50,16 @@ func TestDisconnectKeepsSameAccountSessions(t *testing.T) {
 	assert.Contains(t, string(changeData), "65001", "the account's other session keeps its change")
 	assert.Empty(t, admin.PendingChanges(targetSession.ID))
 	assert.NotEmpty(t, admin.PendingChanges(siblingSession.ID))
-	assert.NotContains(t, admin.ActiveSessions(), targetSession.ID, "who no longer lists the disconnected session")
+	assert.NotContains(t, admin.ActiveSessions(), targetSession.ID, "show sessions no longer lists the discarded session")
 	assert.Contains(t, admin.ActiveSessions(), siblingSession.ID)
 }
 
 // TestDisconnectRefusesUnknownSession proves an id no session holds is refused
 // with the command that lists the sessions, and changes nothing.
 //
-// VALIDATES: disconnect of an unknown, mistyped or malformed id answers an
-// operator error whose fix is `who`, and leaves every change file as it was.
-// PREVENTS: a mistyped id reading as a disconnect that happened, and a
+// VALIDATES: discard session of an unknown, mistyped or malformed id answers an
+// operator error whose fix is `show sessions`, and leaves every change file as it was.
+// PREVENTS: a mistyped id reading as a discard session that happened, and a
 // mistyped id of a real account deleting that account's change file.
 func TestDisconnectRefusesUnknownSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -77,10 +77,10 @@ func TestDisconnectRefusesUnknownSession(t *testing.T) {
 		"alice@ssh%1999-01-01T00:00:00Z", // alice's account, a session she does not hold
 		"alice",                          // not a session id at all
 	} {
-		err := admin.DisconnectSession(id)
+		err := admin.DiscardOtherSession(id)
 		require.Error(t, err, id)
 		assert.Contains(t, err.Error(), "no editing session "+id+" holds pending changes", id)
-		assert.Contains(t, err.Error(), "fix: who", id)
+		assert.Contains(t, err.Error(), "fix: show sessions", id)
 		after, readErr := store.ReadFile(changePath)
 		require.NoError(t, readErr, "alice's change file is untouched by %s", id)
 		assert.Equal(t, string(before), string(after), id)
@@ -91,9 +91,9 @@ func TestDisconnectRefusesUnknownSession(t *testing.T) {
 // TestDisconnectRefusesOwnSession proves the editor refuses its own session id
 // and keeps its changes, so every surface (SSH, web) gets the refusal.
 //
-// VALIDATES: disconnect of the caller's own session answers an operator error
+// VALIDATES: discard session of the caller's own session answers an operator error
 // naming `discard all`, and the session's change stays pending.
-// PREVENTS: the caller's own change file being deleted by a disconnect.
+// PREVENTS: the caller's own change file being deleted by a discard session.
 func TestDisconnectRefusesOwnSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 	store := newTestTreeStore(t, configPath)
@@ -101,9 +101,9 @@ func TestDisconnectRefusesOwnSession(t *testing.T) {
 	ed, session := disconnectEditor(t, store, configPath, "thomas", "ssh")
 	require.NoError(t, ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.1"))
 
-	err := ed.DisconnectSession(session.ID)
+	err := ed.DiscardOtherSession(session.ID)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot disconnect own session")
+	assert.Contains(t, err.Error(), "cannot discard own session")
 	assert.Contains(t, err.Error(), "fix: discard all")
 	changeData, readErr := store.ReadFile(ChangePath(configPath, "thomas"))
 	require.NoError(t, readErr, "the caller's change file survives")
@@ -111,11 +111,11 @@ func TestDisconnectRefusesOwnSession(t *testing.T) {
 	assert.NotEmpty(t, ed.PendingChanges(session.ID))
 }
 
-// TestDisconnectDropsSavedChanges proves disconnect drops a session's saved
+// TestDisconnectDropsSavedChanges proves discard session drops a session's saved
 // draft ownership too, as that session's own `discard all` does.
 //
 // VALIDATES: a session that ran `save` holds its changes in the draft, and
-// disconnect removes them there, so the draft no longer applies them.
+// discard session removes them there, so the draft no longer applies them.
 // PREVENTS: a disconnected session's saved changes staying in the draft and
 // reaching the next commit.
 func TestDisconnectDropsSavedChanges(t *testing.T) {
@@ -130,7 +130,7 @@ func TestDisconnectDropsSavedChanges(t *testing.T) {
 	require.Contains(t, string(draft), "10.0.0.1")
 
 	admin, _ := disconnectEditor(t, store, configPath, "thomas", "ssh")
-	require.NoError(t, admin.DisconnectSession(targetSession.ID))
+	require.NoError(t, admin.DiscardOtherSession(targetSession.ID))
 
 	draft, err = store.ReadFile(DraftPath(configPath))
 	if err == nil {
@@ -193,10 +193,10 @@ func (g disconnectFaultGuard) Remove(path string) error {
 }
 
 // TestDisconnectReturnsStoreFailure proves a change file the store cannot
-// write fails the disconnect instead of reading as done.
+// write fails the discard session instead of reading as done.
 //
-// VALIDATES: the store's error reaches the caller of DisconnectSession.
-// PREVENTS: a disconnect that changed nothing answering success.
+// VALIDATES: the store's error reaches the caller of DiscardOtherSession.
+// PREVENTS: a discard session that changed nothing answering success.
 func TestDisconnectReturnsStoreFailure(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 	changePath := ChangePath(configPath, "alice")
@@ -207,7 +207,7 @@ func TestDisconnectReturnsStoreFailure(t *testing.T) {
 	admin, _ := disconnectEditor(t, store, configPath, "thomas", "ssh")
 
 	store.armed = true
-	err := admin.DisconnectSession(targetSession.ID)
+	err := admin.DiscardOtherSession(targetSession.ID)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, errDisconnectWriteRefused)
 	store.armed = false

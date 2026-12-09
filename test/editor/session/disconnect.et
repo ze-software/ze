@@ -34,7 +34,7 @@ expect=key:path=file/active/test.conf.change.bob:contains=#bob @ssh
 
 # Bob checks who is editing (Bob has latest draft state)
 session=bob
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=viewport:contains=alice@ssh
 expect=viewport:contains=bob@ssh

@@ -1,10 +1,10 @@
-# Test: disconnect of a session id no session holds is refused
-# VALIDATES: `disconnect <id>` with an id that names a real account but no
-#   session it holds is refused, the refusal names `who`, and that account's
+# Test: discard session of a session id no session holds is refused
+# VALIDATES: `discard session <id>` with an id that names a real account but no
+#   session it holds is refused, the refusal names `show sessions`, and that account's
 #   change file and pending change stay as they were.
-# PREVENTS: a mistyped or stale session id reading as a disconnect that
+# PREVENTS: a mistyped or stale session id reading as a discard that
 #   happened, and the mistyped id deleting the whole `<cfg>.change.<user>`
-#   file of the account it names (docs/guide/config-editor.md, disconnect).
+#   file of the account it names (docs/guide/config-editor.md, discard session).
 # NOTE: a real session id carries its start time, which a test cannot type,
 #   so this test names one alice does not hold; disconnecting a held session
 #   is covered by the Go tests in internal/component/cli/editor_disconnect_test.go.
@@ -32,15 +32,15 @@ expect=key:path=file/active/test.conf.change.alice:contains=65001
 
 # Bob disconnects an alice session id that no session holds
 session=bob:user=bob,origin=ssh
-input=type:text=disconnect alice@ssh%2000-01-01T00:00:00Z
+input=type:text=discard session alice@ssh%2000-01-01T00:00:00Z
 input=enter
 expect=error:contains=no editing session alice@ssh%2000-01-01T00:00:00Z holds pending changes
-expect=error:contains=fix: who
+expect=error:contains=fix: show sessions
 
-# Alice's change file and her session survive the refused disconnect
+# Alice's change file and her session survive the refused discard session
 expect=key:path=file/active/test.conf.change.alice:contains=#alice @ssh
 expect=key:path=file/active/test.conf.change.alice:contains=65001
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=viewport:contains=alice@ssh
 expect=error:none

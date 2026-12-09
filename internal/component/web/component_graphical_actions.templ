@@ -189,7 +189,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 									<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 										<input type="hidden" name="path" value={ v.Path }>
 										<input type="hidden" name="session" value={ session.ID }>
-										<button class="config-btn" name="action" value="disconnect">Disconnect session</button>
+										<button class="config-btn" name="action" value="discard-session">Discard session</button>
 									</form>
 								}
 							</td></tr>

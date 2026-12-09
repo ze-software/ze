@@ -2348,7 +2348,7 @@ func TestEditorSessionChanges(t *testing.T) {
 // TestEditorActiveSessions verifies listing of active sessions.
 //
 // VALIDATES: ActiveSessions returns all unique session IDs.
-// PREVENTS: Missing sessions in "who" output.
+// PREVENTS: Missing sessions in "show sessions" output.
 func TestEditorActiveSessions(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -2375,10 +2375,10 @@ func TestEditorActiveSessions(t *testing.T) {
 	assert.Len(t, sessions, 2, "should have two active sessions")
 }
 
-// TestEditorDisconnectSession verifies disconnecting another session.
+// TestEditorDisconnectSession verifies discarding another session.
 //
-// VALIDATES: DisconnectSession removes the target session's entries and restores committed values.
-// PREVENTS: Disconnected session's changes persisting in draft.
+// VALIDATES: DiscardOtherSession removes the target session's entries and restores committed values.
+// PREVENTS: Discarded session's changes persisting in draft.
 func TestEditorDisconnectSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -2404,13 +2404,13 @@ func TestEditorDisconnectSession(t *testing.T) {
 	require.NoError(t, err)
 
 	// Session 2 disconnects session 1.
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
 	// Alice's change file should be deleted.
 	aliceChangePath := ChangePath(configPath, "alice")
 	_, statErr := store.Stat(aliceChangePath)
-	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after disconnect")
+	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after discard session")
 
 	// Thomas's change file should still exist with his changes.
 	thomasChangePath := ChangePath(configPath, "thomas")
@@ -2886,10 +2886,10 @@ func TestEditorConflictStaleNewValue(t *testing.T) {
 	assert.True(t, found, "should have a stale conflict for new value collision")
 }
 
-// TestEditorDisconnectLastSession verifies that disconnecting the only other session
+// TestEditorDisconnectLastSession verifies that discarding the only other session
 // deletes the draft file when the caller has no pending changes.
 //
-// VALIDATES: DisconnectSession deletes draft when no sessions remain.
+// VALIDATES: DiscardOtherSession deletes draft when no sessions remain.
 // PREVENTS: Orphaned draft files after all sessions are cleaned up.
 func TestEditorDisconnectLastSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -2913,13 +2913,13 @@ func TestEditorDisconnectLastSession(t *testing.T) {
 	session2 := NewEditSession("thomas", "local")
 	ed2.SetSession(session2)
 
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
-	// Alice's change file should be deleted (disconnect removes it).
+	// Alice's change file should be deleted (discard session removes it).
 	aliceChangePath := ChangePath(configPath, "alice")
 	_, err = store.Stat(aliceChangePath)
-	assert.True(t, errors.Is(err, os.ErrNotExist), "alice's change file should be deleted after disconnect")
+	assert.True(t, errors.Is(err, os.ErrNotExist), "alice's change file should be deleted after discard session")
 
 	// In-memory tree should have committed value (alice's change was reverted).
 	bgpTree := ed2.tree.GetContainer("bgp")
@@ -3005,10 +3005,10 @@ func TestEditorCommitNoChanges(t *testing.T) {
 	assert.Empty(t, result.Conflicts)
 }
 
-// TestEditorCommitAfterDisconnect verifies the workflow: disconnect other session, then commit.
+// TestEditorCommitAfterDisconnect verifies the workflow: discard another session, then commit.
 //
-// VALIDATES: Commit succeeds after disconnecting a conflicting session.
-// PREVENTS: Stale draft state blocking commit after disconnect.
+// VALIDATES: Commit succeeds after discarding a conflicting session.
+// PREVENTS: Stale draft state blocking commit after discard session.
 func TestEditorCommitAfterDisconnect(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -3034,13 +3034,13 @@ func TestEditorCommitAfterDisconnect(t *testing.T) {
 	require.NoError(t, err)
 
 	// Session 2 disconnects session 1 (resolving the conflict).
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
 	// Session 2 commits: should succeed (no more conflict).
 	result, err := ed2.CommitSession()
 	require.NoError(t, err)
-	assert.Empty(t, result.Conflicts, "no conflicts after disconnect")
+	assert.Empty(t, result.Conflicts, "no conflicts after discard session")
 	assert.Equal(t, 1, result.Applied)
 
 	// config.conf should have thomas's value.
@@ -3106,12 +3106,12 @@ func TestEditorDiscardAfterOtherCommit(t *testing.T) {
 	assert.Equal(t, "65000", val, "local asn should revert to committed value")
 }
 
-// TestEditorDisconnectNoDraft verifies DisconnectSession refuses an id whose
+// TestEditorDisconnectNoDraft verifies DiscardOtherSession refuses an id whose
 // account has no change file, since no session holds pending changes there.
 //
-// VALIDATES: DisconnectSession refuses a session id that no session holds,
-// naming `who`, when the other user has no change file.
-// PREVENTS: A mistyped or stale session id reading as a disconnect that happened.
+// VALIDATES: DiscardOtherSession refuses a session id that no session holds,
+// naming `show sessions`, when the other user has no change file.
+// PREVENTS: A mistyped or stale session id reading as a discard session that happened.
 func TestEditorDisconnectNoDraft(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -3124,11 +3124,11 @@ func TestEditorDisconnectNoDraft(t *testing.T) {
 	ed.SetSession(session)
 
 	// No change file exists for alice (she made no changes), so no session
-	// holds the id and the disconnect is refused rather than reported done.
-	err = ed.DisconnectSession("alice@ssh:12345")
-	require.Error(t, err, "disconnect of an id no session holds is refused")
+	// holds the id and the discard session is refused rather than reported done.
+	err = ed.DiscardOtherSession("alice@ssh:12345")
+	require.Error(t, err, "discard session of an id no session holds is refused")
 	assert.Contains(t, err.Error(), "no editing session alice@ssh:12345 holds pending changes")
-	assert.Contains(t, err.Error(), "fix: who")
+	assert.Contains(t, err.Error(), "fix: show sessions")
 }
 
 // TestCommitSessionNilSession verifies CommitSession errors when no session is set.
@@ -3166,10 +3166,10 @@ func TestDiscardSessionPathNilSession(t *testing.T) {
 	assert.Contains(t, err.Error(), "no session set")
 }
 
-// TestDisconnectSessionNilSession verifies DisconnectSession errors when no session is set.
+// TestDisconnectSessionNilSession verifies DiscardOtherSession errors when no session is set.
 //
-// VALIDATES: DisconnectSession rejects calls when session is nil.
-// PREVENTS: Panic on nil session dereference during disconnect.
+// VALIDATES: DiscardOtherSession rejects calls when session is nil.
+// PREVENTS: Panic on nil session dereference during discard session.
 func TestDisconnectSessionNilSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -3178,8 +3178,8 @@ func TestDisconnectSessionNilSession(t *testing.T) {
 	defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup
 
 	// No SetSession call -- session is nil.
-	err = ed.DisconnectSession("alice@ssh:12345")
-	require.Error(t, err, "disconnect without session should error")
+	err = ed.DiscardOtherSession("alice@ssh:12345")
+	require.Error(t, err, "discard session without session should error")
 	assert.Contains(t, err.Error(), "no session set")
 }
 
@@ -3323,7 +3323,7 @@ func TestDiscardRestoresOtherSessionValue(t *testing.T) {
 	assert.NotContains(t, changeContent, "10.0.0.2", "thomas's value should not be in alice's change file")
 }
 
-// TestDisconnectRestoresOtherSessionValue verifies that disconnecting a session
+// TestDisconnectRestoresOtherSessionValue verifies that discarding a session
 // restores the remaining session's value when both edited the same leaf.
 //
 // VALIDATES: Disconnect uses remaining metadata to restore correct value (line 875-877).
@@ -3354,13 +3354,13 @@ func TestDisconnectRestoresOtherSessionValue(t *testing.T) {
 
 	// Session 2 disconnects session 1 (alice). Alice's change file is deleted.
 	// Thomas's change file still has his value (10.0.0.2).
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
 	// Alice's change file should be gone.
 	aliceChangePath := ChangePath(configPath, "alice")
 	_, statErr := store.Stat(aliceChangePath)
-	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after disconnect")
+	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after discard session")
 
 	// Thomas's change file should still have his value.
 	thomasChangePath := ChangePath(configPath, "thomas")
@@ -3696,10 +3696,10 @@ func TestWriteThroughRefusesUnreadableCommitted(t *testing.T) {
 	}
 }
 
-// TestDisconnectDeletesNewlyAddedValue verifies that disconnecting a session that
+// TestDisconnectDeletesNewlyAddedValue verifies that discarding a session that
 // added a value not present in committed config causes the value to be deleted.
 //
-// VALIDATES: DisconnectSession delete branch when committedValue="" (line 883-884).
+// VALIDATES: DiscardOtherSession delete branch when committedValue="" (line 883-884).
 // PREVENTS: Orphaned values in draft from disconnected sessions.
 func TestDisconnectDeletesNewlyAddedValue(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -3715,7 +3715,7 @@ func TestDisconnectDeletesNewlyAddedValue(t *testing.T) {
 	err = ed1.SetValue([]string{"bgp", "peer", "peer1"}, "description", "alice-added")
 	require.NoError(t, err)
 
-	// Session 2 (thomas) also makes a change (so draft survives disconnect).
+	// Session 2 (thomas) also makes a change (so draft survives discard session).
 	ed2, err := NewEditorWithStorage(store, configPath)
 	require.NoError(t, err)
 	defer ed2.Close() //nolint:errcheck,gosec // Best effort cleanup
@@ -3726,13 +3726,13 @@ func TestDisconnectDeletesNewlyAddedValue(t *testing.T) {
 	require.NoError(t, err)
 
 	// Session 2 disconnects session 1.
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
 	// Alice's change file should be deleted.
 	aliceChangePath := ChangePath(configPath, "alice")
 	_, statErr := store.Stat(aliceChangePath)
-	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after disconnect")
+	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after discard session")
 
 	// Thomas's change file should still have his value.
 	thomasChangePath := ChangePath(configPath, "thomas")
@@ -3741,7 +3741,7 @@ func TestDisconnectDeletesNewlyAddedValue(t *testing.T) {
 
 	changeContent := string(changeData)
 	// alice's description is gone (her change file deleted).
-	assert.NotContains(t, changeContent, "alice-added", "alice's newly added value should be gone after disconnect")
+	assert.NotContains(t, changeContent, "alice-added", "alice's newly added value should be gone after discard session")
 	// thomas's change should remain.
 	assert.Contains(t, changeContent, "65001", "thomas's value should remain in his change file")
 }
@@ -4313,11 +4313,11 @@ func TestHasPendingSessionChangesNoMeta(t *testing.T) {
 	assert.Empty(t, ed.SessionID(), "no session: should return empty string")
 }
 
-// TestDisconnectSelfRejected verifies that cmdDisconnectSession rejects
-// disconnecting one's own session.
+// TestDisconnectSelfRejected verifies that cmdDiscardOtherSession rejects
+// discarding one's own session.
 //
-// VALIDATES: cmdDisconnectSession (model_commands.go:773-774) self-rejection check.
-// PREVENTS: User accidentally disconnecting themselves instead of discarding.
+// VALIDATES: cmdDiscardOtherSession (model_commands.go:773-774) self-rejection check.
+// PREVENTS: a user discarding their own session through discard session instead of discard all.
 func TestDisconnectSelfRejected(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -4330,14 +4330,14 @@ func TestDisconnectSelfRejected(t *testing.T) {
 	ed.SetSession(session)
 
 	m := &Model{editor: ed}
-	_, cmdErr := m.cmdDisconnectSession([]string{session.ID})
+	_, cmdErr := m.cmdDiscardOtherSession([]string{session.ID})
 	require.Error(t, cmdErr)
-	assert.Contains(t, cmdErr.Error(), "cannot disconnect own session")
+	assert.Contains(t, cmdErr.Error(), "cannot discard own session")
 }
 
-// TestDisconnectNoArgs verifies that cmdDisconnectSession requires arguments.
+// TestDisconnectNoArgs verifies that cmdDiscardOtherSession requires arguments.
 //
-// VALIDATES: cmdDisconnectSession (model_commands.go:769-771) empty args error.
+// VALIDATES: cmdDiscardOtherSession (model_commands.go:769-771) empty args error.
 // PREVENTS: Cryptic error when no session-id is given.
 func TestDisconnectNoArgs(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -4351,9 +4351,9 @@ func TestDisconnectNoArgs(t *testing.T) {
 	ed.SetSession(session)
 
 	m := &Model{editor: ed}
-	_, cmdErr := m.cmdDisconnectSession(nil)
+	_, cmdErr := m.cmdDiscardOtherSession(nil)
 	require.Error(t, cmdErr)
-	assert.Contains(t, cmdErr.Error(), "usage: disconnect")
+	assert.Contains(t, cmdErr.Error(), "usage: discard session")
 }
 
 // TestCmdDiscardSessionPathMessage verifies path-specific discard message includes the path.
@@ -4509,9 +4509,9 @@ func TestCmdShowChangesAllMultiSession(t *testing.T) {
 	assert.True(t, result.refreshConfig, "should include tree view")
 }
 
-// TestCmdWhoEmpty verifies "who" output when no sessions are active.
+// TestCmdWhoEmpty verifies "show sessions" output when no sessions are active.
 //
-// VALIDATES: cmdWho (model_commands.go:743-745) empty sessions check.
+// VALIDATES: cmdShowSessions (model_commands.go:743-745) empty sessions check.
 // PREVENTS: Blank output instead of informative "No active sessions." message.
 func TestCmdWhoEmpty(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -4526,14 +4526,14 @@ func TestCmdWhoEmpty(t *testing.T) {
 	// No changes made, so no session entries in meta.
 
 	m := &Model{editor: ed}
-	result, cmdErr := m.cmdWho()
+	result, cmdErr := m.cmdShowSessions()
 	require.NoError(t, cmdErr)
 	assert.Equal(t, "No active sessions.", result.output)
 }
 
 // TestCmdWhoMarksOwnSession verifies the current session is marked with "*".
 //
-// VALIDATES: cmdWho (model_commands.go:752-753) own-session marker.
+// VALIDATES: cmdShowSessions (model_commands.go:752-753) own-session marker.
 // PREVENTS: User unable to identify their own session in the list.
 func TestCmdWhoMarksOwnSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -4549,7 +4549,7 @@ func TestCmdWhoMarksOwnSession(t *testing.T) {
 	require.NoError(t, err)
 
 	m := &Model{editor: ed}
-	result, cmdErr := m.cmdWho()
+	result, cmdErr := m.cmdShowSessions()
 	require.NoError(t, cmdErr)
 	assert.Contains(t, result.output, "* ", "own session should be marked with *")
 	assert.Contains(t, result.output, "1 pending change", "should show change count")
@@ -4654,10 +4654,10 @@ func TestCommitMetadataPreservesPriorAnnotations(t *testing.T) {
 	assert.Contains(t, configContent, "bob", "new commit should also have its annotation")
 }
 
-// TestDisconnectDeleteEntry verifies that disconnecting a session that deleted
+// TestDisconnectDeleteEntry verifies that discarding a session that deleted
 // a value restores the committed value.
 //
-// VALIDATES: DisconnectSession (editor_draft.go:880-881) committed value restore.
+// VALIDATES: DiscardOtherSession (editor_draft.go:880-881) committed value restore.
 // PREVENTS: Leaf staying deleted after the deleting session is disconnected.
 func TestDisconnectDeleteEntry(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -4684,13 +4684,13 @@ func TestDisconnectDeleteEntry(t *testing.T) {
 	err = ed2.SetValue([]string{"bgp"}, "router-id", "10.0.0.99")
 	require.NoError(t, err)
 
-	err = ed2.DisconnectSession(session1.ID)
+	err = ed2.DiscardOtherSession(session1.ID)
 	require.NoError(t, err)
 
-	// Alice's change file should be deleted (disconnect removed it).
+	// Alice's change file should be deleted (discard session removed it).
 	aliceChangePath := ChangePath(configPath, "alice")
 	_, statErr := store.Stat(aliceChangePath)
-	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after disconnect")
+	assert.True(t, errors.Is(statErr, os.ErrNotExist), "alice's change file should be deleted after discard session")
 
 	// In-memory tree for ed2 should still have local asn (alice's delete was abandoned).
 	bgpTree := ed2.tree.GetContainer("bgp")
@@ -5361,9 +5361,9 @@ func TestEditorFilesystemOverride(t *testing.T) {
 	assert.Equal(t, configPath, ed.OriginalPath())
 }
 
-// TestEditorAdoptSession verifies that AdoptSession rewrites session entries.
+// TestEditorAdoptSession verifies that ResumeSessionChanges rewrites session entries.
 //
-// VALIDATES: AdoptSession moves orphaned entries to the current session.
+// VALIDATES: ResumeSessionChanges moves orphaned entries to the current session.
 // PREVENTS: Orphaned sessions persisting after reconnect.
 func TestEditorAdoptSession(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -5380,7 +5380,7 @@ func TestEditorAdoptSession(t *testing.T) {
 	require.NoError(t, err)
 
 	// In the per-user model, write-through writes to the change file, not the draft.
-	// AdoptSession reads from the draft. SaveDraft must be called first to move
+	// ResumeSessionChanges reads from the draft. SaveDraft must be called first to move
 	// the old session's changes from change file → draft.
 	err = ed1.SaveDraft()
 	require.NoError(t, err)
@@ -5399,7 +5399,7 @@ func TestEditorAdoptSession(t *testing.T) {
 	newSession := NewEditSession("thomas", "ssh")
 	ed2.SetSession(newSession)
 
-	err = ed2.AdoptSession(oldSession.ID)
+	err = ed2.ResumeSessionChanges(oldSession.ID)
 	require.NoError(t, err)
 
 	// Draft should now have new session's origin, not old.
@@ -5435,7 +5435,7 @@ func TestEditorAdoptSessionRenameOp(t *testing.T) {
 
 	newSession := NewEditSession("thomas", "ssh")
 	ed2.SetSession(newSession)
-	err = ed2.AdoptSession(oldSession.ID)
+	err = ed2.ResumeSessionChanges(oldSession.ID)
 	require.NoError(t, err)
 
 	changeData, err := store.ReadFile(ChangePath(configPath, newSession.User))
@@ -5458,7 +5458,7 @@ func TestEditorAdoptSessionRenameOp(t *testing.T) {
 
 // TestEditorAdoptDeclined verifies that declining adoption leaves entries unchanged.
 //
-// VALIDATES: Not calling AdoptSession preserves orphaned entries.
+// VALIDATES: Not calling ResumeSessionChanges preserves orphaned entries.
 // PREVENTS: Orphaned entries accidentally modified without explicit adoption.
 func TestEditorAdoptDeclined(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -6118,7 +6118,7 @@ func TestLoadDraftRevealsOrphanedSessions(t *testing.T) {
 	assert.Equal(t, oldSession.ID, orphansAfter[0])
 
 	// Adopt and verify commit works.
-	err = ed2.AdoptSession(oldSession.ID)
+	err = ed2.ResumeSessionChanges(oldSession.ID)
 	require.NoError(t, err)
 	result, err := ed2.CommitSession()
 	require.NoError(t, err)

@@ -52,6 +52,7 @@ const (
 	configWordChanges   = "changes"
 	configWordConfirmed = "confirmed"
 	configWordRevision  = "revision"
+	configWordSession   = "session"
 	configWordSessions  = "sessions"
 	configWordUser      = "user"
 )
@@ -87,7 +88,6 @@ const (
 	verbDiscard    = "discard"
 	discardAll     = "all"
 	verbHelp       = "help"
-	verbWho        = "who"
 	verbCompare    = "compare"
 	verbSave       = "save"
 	verbHistory    = "history"
@@ -98,7 +98,6 @@ const (
 	verbDeactivate = "deactivate"
 	verbActivate   = "activate"
 	verbErrors     = "errors"
-	verbDisconnect = "disconnect"
 	verbRun        = "run"
 	verbConfigure  = "configure"
 	verbExit       = "exit"
@@ -372,11 +371,11 @@ func HandleCLICommandWithAuthorizerAndAudit(mgr *EditorManager, schema *config.S
 var knownCLIVerbs = map[string]bool{
 	verbEdit: true, verbSet: true, verbDelete: true, verbShow: true,
 	verbTop: true, verbUp: true, verbCommit: true, verbDiscard: true,
-	verbHelp: true, verbWho: true, verbCompare: true, verbSave: true,
+	verbHelp: true, verbCompare: true, verbSave: true,
 	verbHistory: true, verbRollback: true, verbRename: true, verbCopy: true,
 	verbInsert: true, verbDeactivate: true, verbActivate: true,
-	verbErrors: true, verbDisconnect: true,
-	verbLoad: true, verbOption: true,
+	verbErrors: true,
+	verbLoad:   true, verbOption: true,
 }
 
 // dispatchCLICommand routes a parsed CLI command to the appropriate handler.
@@ -444,8 +443,11 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 			htmxRedirect(w, r, buildConfigEditURL(result.path))
 			return
 		case verbDiscard:
-			htmxRedirect(w, r, configEditPath)
-			return
+			// `discard session <id>` answers in the pane, as a display does.
+			if !discardsOtherSession(base) {
+				htmxRedirect(w, r, configEditPath)
+				return
+			}
 		case verbCommit:
 			if result.output == terminalOutputCommitSuccessful {
 				htmxRedirect(w, r, configEditPath)

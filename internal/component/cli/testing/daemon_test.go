@@ -95,9 +95,9 @@ func TestETSessionStartFixesTheID(t *testing.T) {
 	requirePassed(t, runWaitFile(t, "option=session:user=root:origin=local\n"+
 		"session=alice:user=alice,origin=ssh,start=2026-01-01T00:00:00Z\n"+
 		"input=type:text=set bgp router-id 5.6.7.8\ninput=enter\nexpect=error:none\n"+
-		"restart=editor\ninput=type:text=who\ninput=enter\n"+
+		"restart=editor\ninput=type:text=show sessions\ninput=enter\n"+
 		"expect=viewport:contains=* alice@ssh%2026-01-01T00:00:00Z - 1 pending change\n"+
-		"session=initial\ninput=type:text=who\ninput=enter\n"+
+		"session=initial\ninput=type:text=show sessions\ninput=enter\n"+
 		"expect=viewport:contains=  alice@ssh%2026-01-01T00:00:00Z - 1 pending change\n"))
 }
 

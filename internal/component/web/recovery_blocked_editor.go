@@ -93,7 +93,7 @@ func (e recoveryBlockedEditor) Discard() error { return e.reason }
 
 func (e recoveryBlockedEditor) DiscardSessionPath([]string) error { return e.reason }
 
-func (e recoveryBlockedEditor) DisconnectSession(string) error { return e.reason }
+func (e recoveryBlockedEditor) DiscardOtherSession(string) error { return e.reason }
 
 func (e recoveryBlockedEditor) Diff() string { return e.reason.Error() }
 

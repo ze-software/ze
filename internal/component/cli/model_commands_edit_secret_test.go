@@ -154,7 +154,7 @@ func editSessionModel(t *testing.T, store storage.Storage, configPath, username,
 }
 
 // TestPendingChangeSummaryNeverEchoesASecret covers the line `ze config edit`
-// writes when it offers to adopt an orphaned session.
+// writes when it offers to resume an orphaned session.
 //
 // VALIDATES: the summary of a pending set on a ze:sensitive leaf names the path
 // and carries config.SecretDataPlaceholder in place of the value.

@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md — per-session commit, discard, disconnect
+// Design: docs/architecture/config/yang-config-design.md — per-session commit, discard, discard session
 // Overview: editor_draft.go — write-through draft protocol
 // Related: editor_walk.go — schema-aware tree/meta walking used by commit/discard
 
@@ -980,55 +980,56 @@ func (e *Editor) dropChangeFileSession(guard storage.WriteGuard, sessionID, chan
 	return nil
 }
 
-// errDisconnectOwnSession refuses disconnecting the caller's own session:
-// disconnect is for another session's changes, and `discard all` drops your
-// own while the session stays open.
-func errDisconnectOwnSession(sessionID string) error {
+// errDiscardOwnSession refuses `discard session` of the caller's own session:
+// it is for another session's changes, and `discard all` drops your own
+// while the session stays open.
+func errDiscardOwnSession(sessionID string) error {
 	var tb textbuf.Buffer
-	return opererr.New(tb.Str("cannot disconnect own session ").Str(sessionID).String(),
-		"disconnect drops the pending changes of another editing session; your own changes are dropped with discard",
+	return opererr.New(tb.Str("cannot discard own session ").Str(sessionID).String(),
+		"discard session drops the pending changes of another editing session; your own changes are dropped with discard all",
 		cmdDiscard+" "+cmdAll)
 }
 
-// errDisconnectUnknownSession refuses an id that no editing session holds, so
-// a mistyped id never reads as a disconnect that happened.
-func errDisconnectUnknownSession(sessionID string) error {
+// errDiscardUnknownSession refuses an id that no editing session holds, so
+// a mistyped id never reads as a discard that happened.
+func errDiscardUnknownSession(sessionID string) error {
 	var tb textbuf.Buffer
-	return opererr.New(tb.Str("no editing session ").Str(sessionID).Str(" holds pending changes, so there is nothing to disconnect").String(),
-		"disconnect takes a session id exactly as who lists it",
-		cmdWho)
+	return opererr.New(tb.Str("no editing session ").Str(sessionID).Str(" holds pending changes, so there is nothing to discard").String(),
+		"discard session takes a session id exactly as show sessions lists it",
+		showSessionsCommand)
 }
 
-// DisconnectSession drops every pending change the editing session sessionID
-// holds, as that session's own `discard all` would: its leaves and structural
-// operations in its account's change file, and its saved ownership in the
-// draft. Sessions of one account share that change file, so the account's
-// other sessions keep their changes. The caller's own session is refused
-// (discard drops its changes), and so is an id that no session holds. A store
-// failure is returned, never reported as a disconnect.
-func (e *Editor) DisconnectSession(sessionID string) error {
+// DiscardOtherSession answers `discard session <id>`: it drops every pending
+// change the editing session sessionID holds, as that session's own
+// `discard all` would: its leaves and structural operations in its account's
+// change file, and its saved ownership in the draft. It closes no connection.
+// Sessions of one account share that change file, so the account's other
+// sessions keep their changes. The caller's own session is refused (discard
+// all drops its changes), and so is an id that no session holds. A store
+// failure is returned, never reported as a discard.
+func (e *Editor) DiscardOtherSession(sessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet
 	}
 	if sessionID == e.session.ID {
-		return errDisconnectOwnSession(sessionID)
+		return errDiscardOwnSession(sessionID)
 	}
 	// A session id is "user@origin%time" (NewEditSession).
 	user, _, found := strings.Cut(sessionID, "@")
 	if !found {
-		return errDisconnectUnknownSession(sessionID)
+		return errDiscardUnknownSession(sessionID)
 	}
 
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return fmt.Errorf("disconnect lock: %w", err)
+		return fmt.Errorf("discard session lock: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
 	changePath := ChangePath(e.originalPath, user)
 	changeTree, changeMeta, ops, err := e.readChangeFile(guard, changePath)
 	if err != nil {
-		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	held := changeMeta.HasSession(sessionID)
 	if !held {
@@ -1038,16 +1039,16 @@ func (e *Editor) DisconnectSession(sessionID string) error {
 	// that saved keeps its saved changes there. A false answer wrote nothing.
 	saved, err := e.discardSavedSessionPath(guard, sessionID, "")
 	if err != nil {
-		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	if !held {
 		if !saved {
-			return errDisconnectUnknownSession(sessionID)
+			return errDiscardUnknownSession(sessionID)
 		}
 		return e.reloadSessionView(guard)
 	}
 	if err := e.dropChangeFileSession(guard, sessionID, changePath, changeTree, changeMeta, ops); err != nil {
-		return fmt.Errorf("disconnect %s: %w", sessionID, err)
+		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	return e.reloadSessionView(guard)
 }

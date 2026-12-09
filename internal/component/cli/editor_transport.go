@@ -35,10 +35,15 @@ func (e *Editor) ExecuteConfigCommand(request contract.ConfigCommandRequest) (an
 	model.showHints = request.ShowHints
 	var result commandResult
 	switch tokens[0] {
-	case cmdShow, cmdOption, cmdInsert, cmdSave, cmdRollback, cmdDisconnect, cmdUp, cmdEdit, cmdTop, cmdSet, cmdDelete, cmdRename, cmdCopy, cmdDeactivate, cmdActivate:
+	case cmdShow, cmdOption, cmdInsert, cmdSave, cmdRollback, cmdUp, cmdEdit, cmdTop, cmdSet, cmdDelete, cmdRename, cmdCopy, cmdDeactivate, cmdActivate:
 		result, err = model.dispatchCommandWords(words)
-	case cmdWho:
-		result, err = model.cmdWho()
+	case cmdDiscard:
+		// The browser drops its own changes through its own handler, which
+		// records the audit row; only `discard session <id>` comes here.
+		if !discardsOtherSession(tokens[1:]) {
+			return answer, fmt.Errorf("command %q is not an editor display or load command; run help", tokens[0])
+		}
+		result, err = model.dispatchCommandWords(words)
 	case cmdErrors:
 		result, err = model.cmdErrors(tokens[1:])
 	case cmdHistory:

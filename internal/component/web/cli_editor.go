@@ -9,12 +9,30 @@ import (
 	"github.com/ze-software/ze/internal/core/configtext"
 )
 
+// discardsOtherSession reports whether cmd is `discard session <id>`, which
+// drops another editing session's pending changes rather than this user's.
+func discardsOtherSession(cmd cliCommand) bool {
+	if cmd.Verb != verbDiscard {
+		return false
+	}
+	if len(cmd.Args) == 0 {
+		return false
+	}
+	return cmd.Args[0] == configWordSession
+}
+
 // executeTerminalEditorCommand keeps display and supplied-content loading in
 // the CLI owner. Both browser transports render this result.
 func executeTerminalEditorCommand(mgr *EditorManager, username string, path []string, cmd cliCommand) (terminalCommandResult, bool) {
 	answer := terminalCommandResult{path: path, mode: terminalModeConfig}
 	switch cmd.Verb {
-	case verbShow, verbErrors, verbHistory, verbOption, verbLoad, verbCompare, verbInsert, verbWho, verbSave, verbRollback, verbDisconnect, verbUp, verbEdit, verbTop, verbSet, verbDelete, verbRename, verbCopy, verbDeactivate, verbActivate:
+	case verbShow, verbErrors, verbHistory, verbOption, verbLoad, verbCompare, verbInsert, verbSave, verbRollback, verbUp, verbEdit, verbTop, verbSet, verbDelete, verbRename, verbCopy, verbDeactivate, verbActivate:
+	case verbDiscard:
+		// The browser's own discard runs in its own handler, which records
+		// the audit row; dropping another session's changes is the CLI's.
+		if !discardsOtherSession(cmd) {
+			return answer, false
+		}
 	default:
 		return answer, false
 	}

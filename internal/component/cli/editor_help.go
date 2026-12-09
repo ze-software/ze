@@ -54,6 +54,7 @@ var editorCommands = []editorCommand{
 		{"show | format config", "Display as set commands"},
 		{"show | history", "List rollback revisions"},
 		{"show | implied", "Include implied endpoints, wiring and filters"},
+		{"show sessions", "List the editing sessions with pending changes"},
 	}},
 	{name: cmdOption, help: "Display settings (columns, errors)", forms: []editorHelpForm{
 		{"option <col> enable", "Enable display column (author/date/source/changes)"},
@@ -65,10 +66,11 @@ var editorCommands = []editorCommand{
 	{name: cmdCommit, help: "Apply, verify, accept or abort the candidate", forms: commitHelpForms()},
 	{name: cmdSave, help: "Snapshot work-in-progress"},
 	// In an editing session a bare discard is refused (cmdDiscardSession), so
-	// the forms name the two arguments it takes.
-	{name: cmdDiscard, help: "Drop pending changes: all, or those under a path", forms: []editorHelpForm{
+	// the forms name the arguments it takes.
+	{name: cmdDiscard, help: "Drop pending changes: all, those under a path, or another session's", forms: []editorHelpForm{
 		{"discard all", "Drop every pending change"},
 		{"discard <path>", "Drop the pending changes under path"},
+		{"discard session <session-id>", "Drop another session's pending changes, named as show sessions lists it"},
 	}},
 	{name: cmdTop, help: "Return to root context, or run one command there", forms: []editorHelpForm{
 		{"top", "Return to root context"},
@@ -83,11 +85,9 @@ var editorCommands = []editorCommand{
 	{name: cmdRun, help: "Run operational command", forms: []editorHelpForm{
 		{"run <cmd>", "Execute operational command (stays in config mode)"},
 	}},
-	{name: cmdWho, help: "List active editing sessions"},
-	{name: cmdDisconnect, help: "Remove another session"},
-	{name: cmdAdopt, help: "Take over the pending changes of your earlier session", forms: []editorHelpForm{
-		{"adopt all", "Take over every earlier session of your account"},
-		{"adopt <session-id>", "Take over one earlier session, named as who lists it"},
+	{name: cmdResume, help: "Take over the pending changes of your earlier session", forms: []editorHelpForm{
+		{"resume session all", "Take over every earlier session of your account"},
+		{"resume session <session-id>", "Take over one earlier session, named as show sessions lists it"},
 	}},
 	{name: cmdDeactivate, help: "Mark a config block inactive"},
 	{name: cmdActivate, help: "Reactivate an inactive config block"},

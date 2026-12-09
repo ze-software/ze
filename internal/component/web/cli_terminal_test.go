@@ -26,9 +26,9 @@ import (
 func TestTerminalAuthCommandReadsSharedMapping(t *testing.T) {
 	vocabulary := []string{
 		verbClear, verbEdit, verbSet, verbDelete, verbShow, verbTop, verbUp,
-		verbCommit, verbDiscard, verbHelp, verbWho, verbCompare, verbSave,
+		verbCommit, verbDiscard, verbHelp, verbCompare, verbSave,
 		verbHistory, verbRollback, verbRename, verbCopy, verbInsert,
-		verbDeactivate, verbActivate, verbErrors, verbDisconnect, verbRun,
+		verbDeactivate, verbActivate, verbErrors, verbRun,
 		verbConfigure, verbExit, verbQuit, verbLoad, verbOption,
 	}
 	for _, verb := range vocabulary {
@@ -52,7 +52,6 @@ func TestTerminalAuthCommandReadsSharedMapping(t *testing.T) {
 		verbDeactivate: "config delete",
 		verbCommit:     "config commit",
 		verbDiscard:    "config discard",
-		verbDisconnect: "config discard",
 		verbRollback:   "config rollback",
 		verbRename:     "config rename",
 		verbCopy:       "config add",
@@ -63,7 +62,7 @@ func TestTerminalAuthCommandReadsSharedMapping(t *testing.T) {
 	for verb, want := range before {
 		assert.Equal(t, want, terminalAuthCommand(parseCLICommand(verb+" probe")), "verb %q", verb)
 	}
-	for _, verb := range []string{verbEdit, verbUp, verbTop, verbShow, verbWho, verbOption, verbHelp} {
+	for _, verb := range []string{verbEdit, verbUp, verbTop, verbShow, verbOption, verbHelp} {
 		assert.Empty(t, terminalAuthCommand(parseCLICommand(verb)), "navigation verb %q is gated", verb)
 	}
 }

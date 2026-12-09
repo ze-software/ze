@@ -36,7 +36,7 @@ func NewEditSession(user, origin string) *EditSession {
 
 // NewEditSessionAt is NewEditSession for a session that started at start. The
 // identity is the one fact both share: the editor test harness names a start
-// so that a test can type the session id (`disconnect <id>`), and a restarted
+// so that a test can type the session id (`discard session <id>`), and a restarted
 // harness editor keeps the id it had.
 func NewEditSessionAt(user, origin string, start time.Time) *EditSession {
 	safe := sanitizeUser(user)

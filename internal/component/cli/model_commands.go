@@ -3,7 +3,8 @@
 // Detail: model_commands_option.go — display option settings
 // Detail: model_commands_edit.go — config tree mutation commands (set, delete, insert, activate, rename, copy)
 // Detail: model_commands_commit.go — commit, rollback, and discard lifecycle
-// Detail: model_commands_session.go — session visibility commands (who, disconnect, show changes)
+// Detail: model_commands_session.go — session visibility commands (who, discard session, show changes)
+// Detail: model_commands_adopt.go — resume session, taking over an earlier session's changes
 
 package cli
 
@@ -28,11 +29,11 @@ import (
 const emptyConfiguration = "(empty configuration)"
 
 var (
-	errWhoRequiresAnActiveEditingSession        = errors.New("who requires an active editing session")
-	errDisconnectRequiresAnActiveEditingSession = errors.New("disconnect requires an active editing session")
-	errAdoptRequiresAnActiveEditingSession      = errors.New("adopt requires an active editing session")
-	errUsageEditPath                            = errors.New("usage: edit <path>")
-	errTemplateEditingWildcardNotYetSupported   = errors.New("template editing (wildcard *) not yet supported in tree mode")
+	errShowSessionsRequiresAnActiveEditingSession   = errors.New("show sessions requires an active editing session")
+	errDiscardSessionRequiresAnActiveEditingSession = errors.New("discard session requires an active editing session")
+	errResumeRequiresAnActiveEditingSession         = errors.New("resume requires an active editing session")
+	errUsageEditPath                                = errors.New("usage: edit <path>")
+	errTemplateEditingWildcardNotYetSupported       = errors.New("template editing (wildcard *) not yet supported in tree mode")
 )
 
 // dispatchQueue makes the config commands of one CLI session run one at a
@@ -245,6 +246,14 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 		return m.cmdCommitRequest(req)
 
 	case cmdDiscard:
+		// `discard session <id>` drops another session's changes. `session`
+		// is a keyword here as `all` is: no root config node bears the name.
+		if discardsOtherSession(args) {
+			if !m.editor.HasSession() {
+				return commandResult{}, errDiscardSessionRequiresAnActiveEditingSession
+			}
+			return m.cmdDiscardOtherSession(args[1:])
+		}
 		// Session-aware discard: requires path or cmdAll when session is active.
 		if m.editor.HasSession() {
 			return m.cmdDiscardSession(args)
@@ -281,23 +290,11 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 	case cmdSave:
 		return m.cmdSave()
 
-	case cmdWho:
+	case cmdResume:
 		if !m.editor.HasSession() {
-			return commandResult{}, errWhoRequiresAnActiveEditingSession
+			return commandResult{}, errResumeRequiresAnActiveEditingSession
 		}
-		return m.cmdWho()
-
-	case cmdDisconnect:
-		if !m.editor.HasSession() {
-			return commandResult{}, errDisconnectRequiresAnActiveEditingSession
-		}
-		return m.cmdDisconnectSession(args)
-
-	case cmdAdopt:
-		if !m.editor.HasSession() {
-			return commandResult{}, errAdoptRequiresAnActiveEditingSession
-		}
-		return m.cmdAdopt(args)
+		return m.cmdResumeSession(args)
 	case cmdRename:
 		return m.cmdRename(args)
 	case cmdCopy:
@@ -526,7 +523,7 @@ func joinTokensWithQuotes(tokens []string) string {
 }
 
 // filterOutSessionCommands removes session-dependent commands
-// (who, disconnect, adopt) from completions when no editing session is active.
+// (resume) from completions when no editing session is active.
 func filterOutSessionCommands(completions []Completion) []Completion {
 	result := make([]Completion, 0, len(completions))
 	for _, c := range completions {
@@ -539,13 +536,10 @@ func filterOutSessionCommands(completions []Completion) []Completion {
 }
 
 // isSessionCommand reports whether word names a command that needs an
-// editing session: who, disconnect or adopt.
+// editing session: resume. `discard` and `show` are not: only their
+// `session` and `sessions` forms need a session, and those refuse without one.
 func isSessionCommand(word string) bool {
-	switch word {
-	case cmdWho, cmdDisconnect, cmdAdopt:
-		return true
-	}
-	return false
+	return word == cmdResume
 }
 
 // appendNewCompletions appends only completions whose Text is not already present.

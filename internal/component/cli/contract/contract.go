@@ -226,7 +226,7 @@ type Editor interface {
 	WorkingContent() string
 	Discard() error
 	DiscardSessionPath(path []string) error
-	DisconnectSession(sessionID string) error
+	DiscardOtherSession(sessionID string) error
 	// Diff is the line diff between the committed config and the working
 	// config, with every secret leaf masked. It names a secret whose value
 	// moved, and it publishes neither value.

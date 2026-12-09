@@ -1410,10 +1410,10 @@ func TestSetRejectsUnknownPath(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown path")
 }
 
-// TestWhoWithSession verifies "who" command works with active session.
+// TestWhoWithSession verifies "show sessions" works with active session.
 //
-// VALIDATES: who lists active sessions when session is active.
-// PREVENTS: Session guard false-positive blocking who when session exists.
+// VALIDATES: show sessions lists active sessions when session is active.
+// PREVENTS: Session guard false-positive blocking show sessions when session exists.
 func TestWhoWithSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
@@ -1431,8 +1431,8 @@ func TestWhoWithSession(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	result, err := model.dispatchCommand("who")
-	require.NoError(t, err, "who should succeed with active session")
+	result, err := model.dispatchCommand("show sessions")
+	require.NoError(t, err, "show sessions should succeed with active session")
 	// No pending changes, so output says "No active sessions." (no changes tracked yet)
 	assert.NotEmpty(t, result.output)
 }
@@ -1563,13 +1563,12 @@ func TestFormatChangeEntryKinds(t *testing.T) {
 
 // TestFilterOutSessionCommands verifies session-dependent command filtering.
 //
-// VALIDATES: who, disconnect are removed; other commands preserved.
+// VALIDATES: resume is removed; other commands preserved.
 // PREVENTS: Non-session commands accidentally filtered or session commands leaking.
 func TestFilterOutSessionCommands(t *testing.T) {
 	input := []Completion{
 		{Text: cmdSet, Type: "command"},
-		{Text: cmdWho, Type: "command"},
-		{Text: cmdDisconnect, Type: "command"},
+		{Text: cmdResume, Type: "command"},
 		{Text: cmdExit, Type: "command"},
 		{Text: cmdShow, Type: "command"},
 	}
@@ -1582,8 +1581,7 @@ func TestFilterOutSessionCommands(t *testing.T) {
 	assert.Contains(t, texts, cmdSet)
 	assert.Contains(t, texts, cmdExit)
 	assert.Contains(t, texts, cmdShow)
-	assert.NotContains(t, texts, cmdWho)
-	assert.NotContains(t, texts, cmdDisconnect)
+	assert.NotContains(t, texts, cmdResume)
 }
 
 // TestCmdOptionBlameRedirectsToPipe verifies option blame redirects to pipe syntax.
@@ -1656,10 +1654,10 @@ func TestCmdShowFormatConfigWithoutSession(t *testing.T) {
 	assert.Contains(t, result.output, "set ")
 }
 
-// TestCmdWhoRequiresSession verifies who command errors without session.
+// TestCmdWhoRequiresSession verifies show sessions errors without session.
 //
-// VALIDATES: "who" returns error when no editing session is active.
-// PREVENTS: Confusing output when who called outside session context.
+// VALIDATES: "show sessions" returns error when no editing session is active.
+// PREVENTS: Confusing output when show sessions is called outside session context.
 func TestCmdWhoRequiresSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
@@ -1673,14 +1671,14 @@ func TestCmdWhoRequiresSession(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	_, err = model.dispatchCommand("who")
+	_, err = model.dispatchCommand("show sessions")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "requires an active editing session")
 }
 
-// TestCmdDisconnectRequiresSession verifies disconnect errors without session.
+// TestCmdDisconnectRequiresSession verifies discard session errors without session.
 //
-// VALIDATES: "disconnect" returns error when no editing session is active.
+// VALIDATES: "discard session" returns error when no editing session is active.
 // PREVENTS: Disconnect operating on global state without session context.
 func TestCmdDisconnectRequiresSession(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -1695,15 +1693,15 @@ func TestCmdDisconnectRequiresSession(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	_, err = model.dispatchCommand("disconnect some-session")
+	_, err = model.dispatchCommand("discard session some-session")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "requires an active editing session")
 }
 
-// TestCmdDisconnectOwnSession verifies disconnect rejects own session.
+// TestCmdDisconnectOwnSession verifies discard session rejects own session.
 //
-// VALIDATES: Cannot disconnect own session (must use 'discard all' instead).
-// PREVENTS: User accidentally disconnecting themselves.
+// VALIDATES: Cannot discard own session (must use 'discard all' instead).
+// PREVENTS: User accidentally discarding themselves.
 func TestCmdDisconnectOwnSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
@@ -1721,15 +1719,15 @@ func TestCmdDisconnectOwnSession(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	_, err = model.cmdDisconnectSession([]string{session.ID})
+	_, err = model.cmdDiscardOtherSession([]string{session.ID})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot disconnect own session")
+	assert.Contains(t, err.Error(), "cannot discard own session")
 }
 
-// TestCmdDisconnectNoArgs verifies disconnect errors without session ID argument.
+// TestCmdDisconnectNoArgs verifies discard session errors without session ID argument.
 //
-// VALIDATES: "disconnect" without args returns usage error.
-// PREVENTS: Ambiguous disconnect without target.
+// VALIDATES: "discard session" without args returns usage error.
+// PREVENTS: Ambiguous discard session without target.
 func TestCmdDisconnectNoArgs(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
@@ -1747,7 +1745,7 @@ func TestCmdDisconnectNoArgs(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	_, err = model.cmdDisconnectSession(nil)
+	_, err = model.cmdDiscardOtherSession(nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage:")
 }
@@ -1793,9 +1791,9 @@ func TestCmdSaveSessionMode(t *testing.T) {
 	assert.True(t, errors.Is(statErr, os.ErrNotExist), "change file should be deleted after save")
 }
 
-// TestCmdWhoOutputFormat verifies who command output format.
+// TestCmdWhoOutputFormat verifies show sessions output format.
 //
-// VALIDATES: Who output includes current session marker, change counts, pluralization.
+// VALIDATES: show sessions output includes current session marker, change counts, pluralization.
 // PREVENTS: Malformed session listing with wrong markers or grammar.
 func TestCmdWhoOutputFormat(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -1818,7 +1816,7 @@ func TestCmdWhoOutputFormat(t *testing.T) {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	result, err := model.cmdWho()
+	result, err := model.cmdShowSessions()
 	require.NoError(t, err)
 
 	assert.Contains(t, result.output, "Active editing sessions:")

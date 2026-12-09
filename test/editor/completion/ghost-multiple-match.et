@@ -16,14 +16,14 @@ EOF_CONF
 
 option=file:path=test.conf
 option=timeout:value=10s
-# An active editing session is required for "disconnect" (and "who") to appear
-# in completions; without it they are filtered and only "discard" matches "di".
+# An editing session, as an operator's editor has (the session-only command
+# resume is proven to complete in session-command-completes.et).
 option=session:user=thomas:origin=local
 
-# Type "di" which matches "discard" and "disconnect" (common prefix "disc").
-# Ghost text shows "sc" (the common extension beyond "di").
-input=type:text=di
-expect=completion:contains=discard,disconnect
+# Type "c" which matches "commit" and "copy" (common prefix "co").
+# Ghost text shows "o" (the common extension beyond "c").
+input=type:text=c
+expect=completion:contains=commit,copy
 
-# Ghost text extends to common prefix "disc" -> shows "sc" after "di".
-expect=ghost:text=sc
+# Ghost text extends to common prefix "co" -> shows "o" after "c".
+expect=ghost:text=o

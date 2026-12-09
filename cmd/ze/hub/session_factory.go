@@ -179,8 +179,8 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					}
 					// An earlier session of this user that was lost (an SSH
 					// drop) left its pending changes behind: the new session
-					// opens on the offer to adopt them.
-					m.OfferAdoption()
+					// opens on the offer to resume them.
+					m.OfferResume()
 					return m, nil
 				}
 

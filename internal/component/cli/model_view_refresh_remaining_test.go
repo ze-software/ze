@@ -233,9 +233,9 @@ func TestRemainingIncidentalViewsWithoutTop(t *testing.T) {
 		{name: "no own changes", session: true, line: func(*Model) string { return "show | changes" }, status: "No pending changes"},
 		{name: "no session changes", session: true, line: func(*Model) string { return "show | changes all" }, status: "No pending changes"},
 		{name: "other session changes", session: true, prepare: otherSession, line: func(*Model) string { return "show | changes all" }, status: "1 pending change across 1 sessions"},
-		{name: "disconnect other session", session: true, prepare: otherSession, line: func(m *Model) string {
-			return "disconnect " + m.editor.ActiveSessions()[0]
-		}, status: "Disconnected session:", check: func(t *testing.T, m *Model) { assert.Empty(t, m.editor.ActiveSessions()) }},
+		{name: "discard other session", session: true, prepare: otherSession, line: func(m *Model) string {
+			return "discard session " + m.editor.ActiveSessions()[0]
+		}, status: "Discarded the pending changes of session", check: func(t *testing.T, m *Model) { assert.Empty(t, m.editor.ActiveSessions()) }},
 		{name: "confirmed file commit", prepare: changeTimer, line: func(*Model) string { return "commit confirmed 60" }, status: "Committed", check: func(t *testing.T, m *Model) { assert.True(t, m.confirmTimerActive) }},
 		{name: "accept file commit", prepare: confirmed, line: func(*Model) string { return "commit accept" }, status: "accepted", check: func(t *testing.T, m *Model) { assert.False(t, m.confirmTimerActive) }},
 		{name: "abort file commit", prepare: confirmed, line: func(*Model) string { return "commit abort" }, status: "rolled back", check: func(t *testing.T, m *Model) {

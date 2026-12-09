@@ -752,7 +752,7 @@ func graphicalInspectionPanel(v *GraphicalActions, readOnly bool) templ.Componen
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 81, "\"> <button class=\"config-btn\" name=\"action\" value=\"disconnect\">Disconnect session</button></form>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 81, "\"> <button class=\"config-btn\" name=\"action\" value=\"discard-session\">Discard session</button></form>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

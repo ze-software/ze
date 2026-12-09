@@ -37,11 +37,11 @@ func adoptSessionEditor(t *testing.T, store storage.Storage, configPath, user st
 // TestAdoptEarlierSessionTakesUnsavedChanges covers the reconnect after an SSH
 // drop: the lost session typed a change and never ran `save`.
 //
-// VALIDATES: AdoptEarlierSession moves the unsaved change of an earlier session
+// VALIDATES: ResumeEarlierSession moves the unsaved change of an earlier session
 // of the same account and origin to the new session, which then lists it as
 // its own and commits it.
 // PREVENTS: a reconnected operator unable to commit their own earlier work.
-// AdoptSession read only the draft, so with no draft it failed "read draft",
+// ResumeSessionChanges read only the draft, so with no draft it failed "read draft",
 // and with one it left the change file's assignments with the lost session.
 func TestAdoptEarlierSessionTakesUnsavedChanges(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -51,25 +51,25 @@ func TestAdoptEarlierSessionTakesUnsavedChanges(t *testing.T) {
 	require.NoError(t, lost.SetValue([]string{"bgp"}, "router-id", "5.6.7.8"))
 
 	reopened := adoptSessionEditor(t, store, configPath, "thomas", adoptEarlierStart.Add(time.Hour))
-	require.Equal(t, []string{lost.SessionID()}, reopened.AdoptableSessions(),
+	require.Equal(t, []string{lost.SessionID()}, reopened.ResumableSessions(),
 		"the lost session is not offered, so this case proves nothing")
 	require.Empty(t, reopened.PendingChanges(reopened.SessionID()),
 		"the new session already owns a change before adopting")
 
-	require.NoError(t, reopened.AdoptEarlierSession(lost.SessionID()))
+	require.NoError(t, reopened.ResumeEarlierSession(lost.SessionID()))
 
 	mine := reopened.PendingChanges(reopened.SessionID())
 	require.Len(t, mine, 1, "the adopted change is not the new session's")
 	assert.Equal(t, "5.6.7.8", mine[0].Value)
 	assert.Empty(t, reopened.PendingChanges(lost.SessionID()), "the lost session still holds the change")
-	assert.Empty(t, reopened.AdoptableSessions(), "the adopted session is still offered")
+	assert.Empty(t, reopened.ResumableSessions(), "the adopted session is still offered")
 
 	result, err := reopened.CommitSession()
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Applied, "the adopted change was not committed")
 }
 
-// TestAdoptEarlierSessionRefusesOtherSessions covers the ids adopt must refuse.
+// TestAdoptEarlierSessionRefusesOtherSessions covers the ids resume session must refuse.
 //
 // VALIDATES: another account's session, this session's own id and an id no
 // session holds are refused, and the other account keeps its change.
@@ -83,12 +83,12 @@ func TestAdoptEarlierSessionRefusesOtherSessions(t *testing.T) {
 	require.NoError(t, other.SetValue([]string{"bgp"}, "router-id", "5.6.7.8"))
 
 	mine := adoptSessionEditor(t, store, configPath, "thomas", adoptEarlierStart.Add(time.Hour))
-	assert.Empty(t, mine.AdoptableSessions(), "another account's session is offered")
+	assert.Empty(t, mine.ResumableSessions(), "another account's session is offered")
 
 	for _, sessionID := range []string{other.SessionID(), mine.SessionID(), "thomas@ssh%2024-01-01T00:00:00Z"} {
-		err := mine.AdoptEarlierSession(sessionID)
-		require.Error(t, err, "adopt %s", sessionID)
-		assert.Contains(t, err.Error(), "nothing to adopt", "adopt %s", sessionID)
+		err := mine.ResumeEarlierSession(sessionID)
+		require.Error(t, err, "resume session %s", sessionID)
+		assert.Contains(t, err.Error(), "nothing to resume", "resume session %s", sessionID)
 	}
 	assert.Len(t, mine.PendingChanges(other.SessionID()), 1, "the other account lost its change")
 	assert.Empty(t, mine.PendingChanges(mine.SessionID()), "a refused adoption changed this session")
@@ -116,43 +116,43 @@ func adoptModels(t *testing.T) (reopened *Model, lostID string) {
 }
 
 // TestAdoptOfferAndCommandMaskSecrets covers what the operator reads when the
-// session opens and when `adopt all` answers.
+// session opens and when `resume session all` answers.
 //
 // VALIDATES: the offer names the earlier session, its changes and both
-// commands; `adopt all` moves the changes to this session; neither text
+// commands; `resume session all` moves the changes to this session; neither text
 // carries the credential the earlier session typed.
 // PREVENTS: adoption unreachable from the editor, and the offer or the answer
 // printing a credential.
 func TestAdoptOfferAndCommandMaskSecrets(t *testing.T) {
 	model, lostID := adoptModels(t)
 
-	model.OfferAdoption()
+	model.OfferResume()
 	offer := model.ViewportContent()
-	assert.Contains(t, offer, "adopt "+lostID)
-	assert.Contains(t, offer, "disconnect "+lostID)
-	assert.Contains(t, offer, "adopt all")
+	assert.Contains(t, offer, "resume session "+lostID)
+	assert.Contains(t, offer, "discard session "+lostID)
+	assert.Contains(t, offer, "resume session all")
 	assert.Contains(t, offer, "10.9.8.7", "the offer does not show the ordinary change")
 	assert.Contains(t, offer, config.SecretDataPlaceholder, "the offer wrote no placeholder")
 	assert.NotContains(t, offer, typedCLISecretTail, "the offer published the credential")
 
-	result, err := model.dispatchCommand("adopt all")
+	result, err := model.dispatchCommand("resume session all")
 	require.NoError(t, err)
 	assert.Contains(t, result.output, "10.9.8.7")
 	assert.Contains(t, result.output, config.SecretDataPlaceholder)
 	assert.NotContains(t, result.output, typedCLISecretTail, "the answer published the credential")
-	assert.Equal(t, "Adopted 2 pending changes from 1 earlier session", result.statusMessage)
+	assert.Equal(t, "Resumed 2 pending changes from 1 earlier session", result.statusMessage)
 
 	assert.Len(t, model.editor.PendingChanges(model.editor.SessionID()), 2)
-	assert.Empty(t, model.editor.AdoptableSessions())
+	assert.Empty(t, model.editor.ResumableSessions())
 
-	_, err = model.dispatchCommand("adopt all")
-	require.Error(t, err, "a second adopt all found something to adopt")
+	_, err = model.dispatchCommand("resume session all")
+	require.Error(t, err, "a second resume session all found something to resume")
 }
 
 // TestAdoptNeedsTheSetPermission covers a user whose profile refuses `set`.
 //
 // VALIDATES: the editor asks for `config set`, a refused user is offered
-// nothing and `adopt` is refused, and the earlier session keeps its changes.
+// nothing and `resume session` is refused, and the earlier session keeps its changes.
 // PREVENTS: adoption as a way around a profile that forbids changing the
 // candidate.
 func TestAdoptNeedsTheSetPermission(t *testing.T) {
@@ -163,27 +163,27 @@ func TestAdoptNeedsTheSetPermission(t *testing.T) {
 		return false
 	}, "")
 
-	model.OfferAdoption()
+	model.OfferResume()
 	assert.NotContains(t, model.ViewportContent(), lostID, "a refused user was offered the adoption")
 
-	_, err := model.dispatchCommand("adopt " + lostID)
+	_, err := model.dispatchCommand("resume session " + lostID)
 	require.Error(t, err)
 	assert.Contains(t, asked, "config set")
-	assert.Equal(t, []string{lostID}, model.editor.AdoptableSessions(), "a refused adoption moved the changes")
+	assert.Equal(t, []string{lostID}, model.editor.ResumableSessions(), "a refused adoption moved the changes")
 }
 
 // TestAdoptDeclinedLeavesTheSessionListed covers an operator who reads the
 // offer and types something else.
 //
-// VALIDATES: without `adopt` the earlier session keeps its changes and `who`
+// VALIDATES: without `resume session` the earlier session keeps its changes and `show sessions`
 // keeps listing it.
 // PREVENTS: the offer itself taking over or dropping anything.
 func TestAdoptDeclinedLeavesTheSessionListed(t *testing.T) {
 	model, lostID := adoptModels(t)
-	model.OfferAdoption()
+	model.OfferResume()
 
-	who, err := model.dispatchCommand("who")
+	sessions, err := model.dispatchCommand("show sessions")
 	require.NoError(t, err)
-	assert.Contains(t, who.output, lostID+" - 2 pending changes")
+	assert.Contains(t, sessions.output, lostID+" - 2 pending changes")
 	assert.Empty(t, model.editor.PendingChanges(model.editor.SessionID()))
 }

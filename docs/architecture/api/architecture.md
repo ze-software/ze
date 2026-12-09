@@ -980,7 +980,7 @@ and every surface that changes configuration asks with them:
 | `config set` | REST, gRPC, and gNMI (`Set` update/replace); the web editor; `set` and `activate` in the web terminal and the SSH session editor |
 | `config delete` | REST, gRPC, and gNMI (`Set` delete); the web editor; `delete` and `deactivate` in the terminal and the editor |
 | `config commit` | REST, gRPC, and gNMI (`Set`); the web editor; `commit` in the terminal and the editor; the SSH config upload |
-| `config discard` | REST and gRPC discard; the web editor; `discard` and `disconnect` in the terminal and the editor |
+| `config discard` | REST and gRPC discard; the web editor; `discard` and `discard session` in the terminal and the editor |
 | `config add` | The web editor's new entry; `copy` and `insert` in the terminal and the editor |
 | `config rename` | The web editor's rename; `rename` in the terminal and the editor |
 | `config rollback` | `rollback` in the terminal and the editor |

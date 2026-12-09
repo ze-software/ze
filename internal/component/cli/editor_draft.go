@@ -1517,14 +1517,14 @@ func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, 
 	return tree, nil
 }
 
-// AdoptSession rewrites all entries belonging to oldSessionID to the current session.
+// ResumeSessionChanges rewrites all entries belonging to oldSessionID to the current session.
 // Used when a user reconnects and wants to take over an orphaned session's changes.
 // It moves what the old session saved to the draft, and what it left unsaved
 // in this account's change file: its assignments and its structural
 // operations. A session that never ran `save` has no draft, and an SSH drop
 // leaves exactly that, so a missing draft is an empty one here. Which sessions
-// an operator may adopt is AdoptEarlierSession's question (editor_adopt.go).
-func (e *Editor) AdoptSession(oldSessionID string) error {
+// an operator may adopt is ResumeEarlierSession's question (editor_adopt.go).
+func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet
 	}

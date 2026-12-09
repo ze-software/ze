@@ -30,6 +30,14 @@ func (m *Model) cmdShow(args []string) (commandResult, error) {
 		return commandResult{}, fmt.Errorf("command %q requires config mode (no config file loaded)", cmdShow)
 	}
 
+	// `show sessions` lists the editing sessions. `sessions` is a keyword
+	// here as `confirmed` and `saved` are: no config node bears the name.
+	if len(args) > 0 {
+		if args[0] == cmdSessions {
+			return m.cmdShowSessionsRequest(args[1:])
+		}
+	}
+
 	// Reject subcommands that moved to pipe filters or option.
 	if len(args) > 0 {
 		switch args[0] {

@@ -325,9 +325,9 @@ const (
 	cmdRun        = "run"
 	cmdConfigure  = "configure"
 	cmdMatch      = "match"
-	cmdWho        = "who"
-	cmdDisconnect = "disconnect"
-	cmdAdopt      = "adopt"
+	cmdSessions   = "sessions"
+	cmdResume     = "resume"
+	cmdSession    = "session"
 	cmdAll        = "all"
 	cmdBlame      = "blame"
 	cmdImplied    = "implied"
@@ -999,7 +999,7 @@ func (m *Model) updateCompletions() {
 		}
 	}
 
-	// Filter session-dependent commands (who, disconnect, blame, changes) when no session is active.
+	// Filter session-dependent commands (resume) when no session is active.
 	if m.editor != nil && !m.editor.HasSession() {
 		m.completions = filterOutSessionCommands(m.completions)
 	}

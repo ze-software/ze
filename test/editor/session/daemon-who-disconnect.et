@@ -1,11 +1,11 @@
-# Test: who lists every session by id, and disconnect drops one session's changes
-# VALIDATES: `who` lists each session id (user@origin%start) with its pending
-#            change count and marks the caller's own; `disconnect <id>` from
+# Test: show sessions lists every session by id, and discard session drops one session's changes
+# VALIDATES: `show sessions` lists each session id (user@origin%start) with its pending
+#            change count and marks the caller's own; `discard session <id>` from
 #            another user drops only that session's entries, so alice's other
 #            session keeps hers; an unknown id is refused and drops nothing.
-# PREVENTS: disconnect deleting every session of the user (the whole change
+# PREVENTS: discard session deleting every session of the user (the whole change
 #           file), and a typo in the id silently answering success.
-# DEPENDS: the session-scoped disconnect fix; before it, disconnect removes the
+# DEPENDS: the session-scoped discard session fix; before it, it removed the
 #          user's whole change file and accepts any id.
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -38,29 +38,29 @@ input=type:text=set bgp router-id 9.9.9.9
 input=enter
 expect=error:none
 
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=error:none
 expect=viewport:contains=  alice@local%2026-01-01T00:00:01Z - 1 pending change
 expect=viewport:contains=  alice@ssh%2026-01-01T00:00:00Z - 1 pending change
 expect=viewport:contains=* bob@ssh%2026-01-01T00:00:02Z - 1 pending change
 
-input=type:text=disconnect alice@ssh%2026-01-01T00:00:00Z
+input=type:text=discard session alice@ssh%2026-01-01T00:00:00Z
 input=enter
 expect=error:none
-expect=status:contains=Disconnected session: alice@ssh%2026-01-01T00:00:00Z
+expect=status:contains=Discarded the pending changes of session alice@ssh%2026-01-01T00:00:00Z
 expect=key:path=file/active/test.conf.change.alice:not-contains=5.6.7.8
 expect=key:path=file/active/test.conf.change.alice:contains=65011
 expect=key:path=file/active/test.conf.change.bob:contains=9.9.9.9
 expect=key:path=file/active/test.conf:contains=1.2.3.4
 
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=viewport:not-contains=alice@ssh%2026-01-01T00:00:00Z
 expect=viewport:contains=  alice@local%2026-01-01T00:00:01Z - 1 pending change
 
 # An id no session holds is refused and changes nothing.
-input=type:text=disconnect alice@ssh%2026-01-01T09:09:09Z
+input=type:text=discard session alice@ssh%2026-01-01T09:09:09Z
 input=enter
 expect=error:contains=alice@ssh%2026-01-01T09:09:09Z
 expect=key:path=file/active/test.conf.change.alice:contains=65011

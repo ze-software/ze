@@ -24,7 +24,7 @@ import (
 // keeps its own fix, while an untyped failure retains its cause and a browser
 // recovery action instead of becoming an unexplained server error.
 func TestEditorSessionRefusalPreservesOwnerRecovery(t *testing.T) {
-	owner := opererr.New("This draft cannot be opened.", "Its owner must release it first.", "Open /cli and run disconnect alice")
+	owner := opererr.New("This draft cannot be opened.", "Its owner must release it first.", "Open /cli and run discard session alice")
 	assert.Same(t, owner, editorSessionRefusal(fmt.Errorf("editor open: %w", owner)))
 	cause := errors.New("candidate snapshot is unavailable")
 	answer := editorSessionRefusal(cause)

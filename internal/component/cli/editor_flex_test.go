@@ -129,8 +129,8 @@ func TestEditorAdoptContestedFlexDoesNotMultiply(t *testing.T) {
 	oldSession := "alice@ssh"
 	for _, origin := range []string{"reconnected", "again"} {
 		ed.session = NewEditSession("alice", origin)
-		if err := ed.AdoptSession(oldSession); err != nil {
-			t.Fatalf("adopt %s: %v", oldSession, err)
+		if err := ed.ResumeSessionChanges(oldSession); err != nil {
+			t.Fatalf("resume session %s: %v", oldSession, err)
 		}
 		persisted, err := store.ReadFile(DraftPath(path))
 		if err != nil {

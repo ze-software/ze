@@ -11,7 +11,7 @@
 #
 # Until 2026-12-08 this file started a daemon whose plugin dialed the SSH port
 # and read its banner, which proves a listener and no editor. It now opens the
-# editor as bob: `set` works, and `who` marks this session with `*` and names
+# editor as bob: `set` works, and `show sessions` marks this session with `*` and names
 # it `bob@...` with its one pending change.
 option=storage:value=disk
 option=timeout:value=90s
@@ -52,7 +52,7 @@ tmpfs=config-edit-ssh-session.script:terminator=EOF_SCRIPT
 send set bgp router-id 5.6.7.8
 send show | changes
 wait 1 pending change
-send who
+send show sessions
 wait * bob@
 wait 1 pending change
 cli show bgp

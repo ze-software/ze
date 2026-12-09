@@ -1,7 +1,7 @@
 # Test: A session commit publishes only that session's changes
 # VALIDATES: alice and bob change different paths; alice's commit puts her
 #            change in the active configuration and not bob's, bob's change
-#            file still holds his change, and `who` lists bob with one pending
+#            file still holds his change, and `show sessions` lists bob with one pending
 #            change and alice with none.
 # PREVENTS: a commit that carries another session's pending change.
 
@@ -42,7 +42,7 @@ expect=key:path=file/active/test.conf.change.alice:absent
 expect=key:path=file/active/test.conf.change.bob:contains=65009
 
 session=bob
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=error:none
 expect=viewport:contains=* bob@ssh%2026-01-01T00:00:01Z - 1 pending change

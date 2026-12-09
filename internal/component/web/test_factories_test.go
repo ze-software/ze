@@ -150,8 +150,8 @@ func (a *testEditorAdapter) Discard() error { return a.ed.Discard() }
 func (a *testEditorAdapter) DiscardSessionPath(path []string) error {
 	return a.ed.DiscardSessionPath(path)
 }
-func (a *testEditorAdapter) DisconnectSession(sessionID string) error {
-	return a.ed.DisconnectSession(sessionID)
+func (a *testEditorAdapter) DiscardOtherSession(sessionID string) error {
+	return a.ed.DiscardOtherSession(sessionID)
 }
 func (a *testEditorAdapter) Diff() string { return a.ed.Diff() }
 func (a *testEditorAdapter) PendingReview(path []string) (string, error) {

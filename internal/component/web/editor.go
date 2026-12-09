@@ -877,8 +877,8 @@ func (m *EditorManager) Rollback(username, backupPath string) error {
 	return us.editor.Rollback(backupPath)
 }
 
-// DisconnectSession disconnects another editing session.
-func (m *EditorManager) DisconnectSession(username, sessionID string) error {
+// DiscardOtherSession discards another editing session's pending changes.
+func (m *EditorManager) DiscardOtherSession(username, sessionID string) error {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
 		return err
@@ -887,7 +887,7 @@ func (m *EditorManager) DisconnectSession(username, sessionID string) error {
 	us.mu.Lock()
 	defer us.mu.Unlock()
 
-	return us.editor.DisconnectSession(sessionID)
+	return us.editor.DiscardOtherSession(sessionID)
 }
 
 // ActiveSessions returns a summary of active web editing sessions.

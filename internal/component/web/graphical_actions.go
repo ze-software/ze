@@ -110,7 +110,7 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 			} else {
 				result = executeTerminalCommand(r.Context(), schema, mgr.snapshotTree(username), mgr, username, r.RemoteAddr, path, terminalModeConfig, command, line, nil)
 			}
-		case verbWho, verbOption:
+		case verbOption:
 			result = executeTerminalCommand(r.Context(), schema, mgr.snapshotTree(username), mgr, username, r.RemoteAddr, path, terminalModeConfig, command, line, nil)
 		case verbRollback:
 			result.output, err = mgr.rollbackGraphicalRevision(username, r.FormValue(configWordRevision))

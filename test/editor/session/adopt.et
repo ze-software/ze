@@ -1,6 +1,6 @@
 # Test: a later session of the same user adopts an earlier session's pending change
-# VALIDATES: `adopt <id>` refuses another user's session; `adopt all` moves the
-#            earlier session's change to this session, so `who` stops listing
+# VALIDATES: `resume session <id>` refuses another user's session; `resume session all` moves the
+#            earlier session's change to this session, so `show sessions` stops listing
 #            the earlier session, and `commit now` publishes the adopted change
 #            and nothing of the other user's.
 # PREVENTS: adoption unreachable from the editor (Editor.AdoptSession had no
@@ -35,37 +35,37 @@ expect=error:none
 
 # Alice logs in again, an hour later.
 session=alice-back:user=alice,origin=ssh,start=2026-01-01T01:00:00Z
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=error:none
 expect=viewport:contains=  alice@ssh%2026-01-01T00:00:00Z - 1 pending change
 expect=viewport:not-contains=alice@ssh%2026-01-01T01:00:00Z
 
-# Another user's session is not hers to adopt, and stays as it was.
-input=type:text=adopt bob@ssh%2026-01-01T00:00:01Z
+# Another user's session is not hers to resume, and stays as it was.
+input=type:text=resume session bob@ssh%2026-01-01T00:00:01Z
 input=enter
-expect=error:contains=nothing to adopt
+expect=error:contains=nothing to resume
 expect=key:path=file/active/test.conf.change.bob:contains=65011
 
-input=type:text=adopt all
+input=type:text=resume session all
 input=enter
 expect=error:none
-expect=status:contains=Adopted 1 pending change from 1 earlier session
+expect=status:contains=Resumed 1 pending change from 1 earlier session
 expect=viewport:contains=alice@ssh%2026-01-01T00:00:00Z
 expect=viewport:contains=5.6.7.8
 expect=key:path=file/active/test.conf.change.alice:contains=5.6.7.8
 expect=key:path=file/active/test.conf.change.alice:not-contains=alice@ssh%2026-01-01T00
 
-input=type:text=who
+input=type:text=show sessions
 input=enter
 expect=viewport:not-contains=alice@ssh%2026-01-01T00:00:00Z
 expect=viewport:contains=* alice@ssh%2026-01-01T01:00:00Z - 1 pending change
 expect=viewport:contains=  bob@ssh%2026-01-01T00:00:01Z - 1 pending change
 
-# Nothing is left to adopt.
-input=type:text=adopt all
+# Nothing is left to resume.
+input=type:text=resume session all
 input=enter
-expect=error:contains=nothing to adopt
+expect=error:contains=nothing to resume
 
 input=type:text=commit now
 input=enter

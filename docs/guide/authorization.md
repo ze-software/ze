@@ -172,10 +172,10 @@ governs a change on every surface.
 
 | Editor verb | Permission string |
 |-------------|-------------------|
-| `set`, `activate`, `adopt` | `config set` |
+| `set`, `activate`, `resume` | `config set` |
 | `delete`, `deactivate` | `config delete` |
 | `commit` | `config commit` |
-| `discard`, `disconnect` | `config discard` |
+| `discard` (`discard session` included) | `config discard` |
 | `rollback` | `config rollback` |
 | `rename` | `config rename` |
 | `copy`, `insert` | `config add` |
@@ -184,9 +184,9 @@ governs a change on every surface.
 
 `configure` is never authorized: it only switches the CLI into configuration
 mode, and an entry that matches `configure` matches nothing Ze checks.
-Navigation and display (`edit`, `up`, `top`, `show`, `who`, `option`, `help`)
-are not checked, so a read-only user can browse the configuration. `run
-<command>` is authorized as the operational command it runs. `top <command>`
+Navigation and display (`edit`, `up`, `top`, `show` and `show sessions`,
+`option`, `help`) are not checked, so a read-only user can browse the
+configuration. `run <command>` is authorized as the operational command it runs. `top <command>`
 is judged as the command it runs, so `top set ...` needs `config set`.
 
 When the profiles load, Ze logs the warning `authz match entry does not match

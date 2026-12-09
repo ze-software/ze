@@ -45,8 +45,7 @@ func TestEveryMutatingEditorVerbHasAPermission(t *testing.T) {
 		"deactivate": "config delete",
 		"commit":     "config commit",
 		"discard":    "config discard",
-		"disconnect": "config discard",
-		"adopt":      "config set",
+		"resume":     "config set",
 		"rollback":   "config rollback",
 		"rename":     "config rename",
 		"copy":       "config add",
@@ -58,7 +57,7 @@ func TestEveryMutatingEditorVerbHasAPermission(t *testing.T) {
 	// configuration: navigation, display, help, and leaving the editor.
 	unchanging := map[string]bool{
 		"exit": true, "quit": true, "help": true, "?": true, "top": true,
-		"up": true, "edit": true, "show": true, "option": true, "who": true,
+		"up": true, "edit": true, "show": true, "option": true,
 	}
 
 	dispatched := dispatchedEditorVerbs(t)
@@ -199,7 +198,7 @@ func TestEditorGateLeavesNavigationUngated(t *testing.T) {
 		t.Errorf("navigation asked the authorizer about %q", permission)
 		return false
 	}, "")
-	for _, line := range []string{"show", "edit bgp", "up", "top show", "top", "who", "help"} {
+	for _, line := range []string{"show", "edit bgp", "up", "top show", "top", "show sessions", "help"} {
 		_, err := model.dispatchCommand(line)
 		if err != nil {
 			assert.NotErrorIs(t, err, pluginserver.ErrUnauthorized, "line %q", line)
