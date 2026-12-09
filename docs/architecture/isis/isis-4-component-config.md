@@ -28,6 +28,16 @@ writer of the configured backend, `fib-kernel` or `fib-vpp`), and the logger, me
 discovers IS-IS through the registry and never imports it. The only import of the
 component outside itself is the generated composition root.
 
+The logger hook (`ConfigureEngineLogger` in process, `ConfigLogger` when forked)
+makes one logger and hands it to the component and to the transport's
+`SetLogger`. The transport's own default discards, so without the hook a
+circuit whose receive path ended would leave IS-IS with no line in the log.
+One logger, not one per package: each `slogutil.Logger` call registers a new
+level for `isis`, and `request log level isis` would then reach only the
+logger made last.
+<!-- source: internal/plugins/isis/register.go -- registerISIS -->
+<!-- source: internal/plugins/isis/transport_logger_test.go -- TestISISRegistrationLogsTransportWarnings -->
+
 ## Decision: the NET validators live centrally, the completion locally
 
 The `ze:validate` names of the NET and the system ID are declared in the config

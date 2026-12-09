@@ -235,8 +235,16 @@ func registerISIS() {
 		Receives:       isisReceives(),
 		RunEngine:      runISISEngine,
 		Commands:       commandDecls(),
+		// The component and its transport share one logger. The transport's
+		// own default discards, so without this its warnings (a circuit whose
+		// receive path ended among them) never reach the daemon log. One
+		// slogutil.Logger call, not one per package: each call registers a new
+		// level for the subsystem, and `request log level isis` would then
+		// reach only the logger made last.
 		ConfigureEngineLogger: func(loggerName string) {
-			setLogger(slogutil.Logger(loggerName))
+			l := slogutil.Logger(loggerName)
+			setLogger(l)
+			transport.SetLogger(l)
 		},
 		ConfigureMetrics: func(reg metrics.Registry) {
 			setMetricsRegistry(reg)
@@ -248,7 +256,9 @@ func registerISIS() {
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
 		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
+			l := slogutil.PluginLogger(reg.Name, level)
+			setLogger(l)
+			transport.SetLogger(l)
 		}
 		return cli.RunPlugin(cfg, args)
 	}

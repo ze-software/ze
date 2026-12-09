@@ -9,6 +9,15 @@ lifecycle callbacks, transport enrollment and config validation.
   component.** Protocol runtime, YANG, doc anchors and tests stay together, as
   they do for IS-IS and LDP.
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
+- **The plugin, the OSPFv2 transport and the OSPFv3 transport log through one
+  logger.** The registration's logger hook (`ConfigureEngineLogger` in process,
+  `ConfigLogger` when forked) makes it once and hands it to the component and
+  to each transport's `SetLogger`. A transport's own default discards, so a
+  transport left out of the hook loses every warning it logs. A second
+  `slogutil.Logger` call for `ospf` would register a second level, and
+  `request log level ospf` would then reach only the logger made last.
+  <!-- source: internal/plugins/ospf/register.go -- registerOSPF -->
+  <!-- source: internal/plugins/ospf/transport_logger_test.go -- TestOSPFRegistrationLogsTransportWarnings -->
 - **Areas bind per interface, not by `network <prefix> area`.** Ze config names
   the interface that owns OSPF state. Hidden prefix matching is rejected.
   <!-- source: internal/plugins/ospf/config.go -- parseOSPFConfig -->

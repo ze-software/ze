@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/statestore"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
+	ospfv3transport "github.com/ze-software/ze/internal/plugins/ospf/v3/transport"
 	ospfyang "github.com/ze-software/ze/internal/plugins/ospf/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -218,9 +219,17 @@ func registerOSPF() {
 		RunEngine:               runOSPFEngine,
 		Commands:                commandDecls(),
 		InProcessConfigVerifier: verifyOSPFConfigSections,
+		// The component and both transports (OSPFv2 and OSPFv3) share one
+		// logger. Each transport's own default discards, so a transport left
+		// out loses every warning it logs, a receive path that ended among
+		// them. One slogutil.Logger call, not one per package: each call
+		// registers a new level for the subsystem, and `request log level
+		// ospf` would then reach only the logger made last.
 		ConfigureEngineLogger: func(loggerName string) {
-			setLogger(slogutil.Logger(loggerName))
-			transport.SetLogger(slogutil.Logger(loggerName))
+			l := slogutil.Logger(loggerName)
+			setLogger(l)
+			transport.SetLogger(l)
+			ospfv3transport.SetLogger(l)
 		},
 		ConfigureMetrics: func(reg metrics.Registry) {
 			setMetricsRegistry(reg)
@@ -232,8 +241,10 @@ func registerOSPF() {
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
 		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-			transport.SetLogger(slogutil.PluginLogger(reg.Name, level))
+			l := slogutil.PluginLogger(reg.Name, level)
+			setLogger(l)
+			transport.SetLogger(l)
+			ospfv3transport.SetLogger(l)
 		}
 		return cli.RunPlugin(cfg, args)
 	}
