@@ -108,8 +108,11 @@ Corrections to earlier records:
   `LossSequence`). `RegisterSessionDataplane` takes it as an optional third
   argument; only tests call `WatchLifecycle`, and `plugins/pppoe-vpp/register.go`
   passes none.
-- VPP access uses `NewAccess`, not `NewRecoverableAccess`. `SettleAccess` runs
-  only when an access Close failed (caller `RefuseAccess`).
+- VPP access uses `NewAccess`, the only access constructor. A failed access
+  `Close` keeps its first result and the access layer retries nothing;
+  `sessionBackend.Prepare` closes a refused result once and joins its cleanup
+  failure to the refusal. Settling retained VPP owners is the VPP provider's
+  job.
 - PPPoE sends no accounting Stop today: `authradius` subscribes to
   `l2tpevents.SessionDown` only, `subevents.SessionDownPayload` has no cause,
   and `withdrawSubscriber` drops `ppp.EventSessionDown.Cause`.
@@ -127,7 +130,7 @@ Mechanisms extended:
 | Reload's removal half (`quiesceRemovedServers`, `closeInterface`, `detachDrainedServers`, `closeAccessConfiguration`) | Becomes the loss drain |
 | Reload's addition half (`prepareAccessConfiguration`, `prepareAddedServers`, `swapServers`) | Becomes the recovery |
 | `Reconcile` (`pppoe/dataplane/vpp/reconcile.go`) | Called at the head of VPP `Prepare`; its error does not fail Prepare, because `controlMapOwners.refuseOverlap` stays the gate |
-| `AccessRecovery` | Unchanged |
+| First-result access `Close` (`pppoe/dataplane/access.go` `preparedAccess.Close`) | Unchanged: a failed Close keeps its first result, and nothing retries it |
 | `ppp.EventSessionDown.Cause`, `TerminateCauseLostService` (3) | Exist; `subevents.SessionDownPayload` gains a `Cause` field |
 
 Subscription and order:
