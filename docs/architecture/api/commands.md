@@ -2656,57 +2656,23 @@ version
 
 ## API Content Configuration (Ze)
 
-### Attribute Filtering
+### Attribute and Family Selection
 
-`ContentConfig.Attributes` limits which path attributes are parsed for API
-output. It is set by the engine per endpoint (`bus { endpoint <name> { encoding ...; } }`),
-not per peer, so one endpoint uses one rendering across the peers it serves.
+An event carries every path attribute and every address family of its
+message. Nothing lets a process ask for a subset:
 
-Available attribute names:
-| Name | Code | Description |
-|------|------|-------------|
-| `origin` | 1 | ORIGIN |
-| `as-path` | 2 | AS_PATH |
-| `next-hop` | 3 | NEXT_HOP |
-| `med` | 4 | MULTI_EXIT_DISC |
-| `local-pref` | 5 | LOCAL_PREF |
-| `atomic-aggregate` | 6 | ATOMIC_AGGREGATE |
-| `aggregator` | 7 | AGGREGATOR |
-| `community` | 8 | COMMUNITIES |
-| `originator-id` | 9 | ORIGINATOR_ID |
-| `cluster-list` | 10 | CLUSTER_LIST |
-| `extended-community` | 16 | EXTENDED_COMMUNITIES |
-| `large-community` | 32 | LARGE_COMMUNITIES |
-| `all` | - | All attributes (default) |
+- `subscribe` takes event names only
+- a `bus { endpoint <name> { ... } }` entry sets the event `encoding` only
+- the ready message carries `format`, `encoding` and `envelope` only
+
+An event's shape is chosen from those three values alone.
+<!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- rpc subscribe -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus endpoint encoding -->
+<!-- source: pkg/plugin/rpc/types.go -- ReadyInput -->
 <!-- source: internal/component/bgp/types/contentconfig.go -- ContentConfig -->
 
-Benefits of partial parsing:
-- Reduced CPU (only parse what's needed for routing decision)
-- Reduced memory (don't store full parsed attributes)
-- Wire bytes preserved for zero-copy forwarding
-
-### NLRI Family Filtering
-
-`ContentConfig.NLRI` limits which address families are included in API output.
-Like the attribute filter, it is engine-set: no config leaf reaches it.
-
-Available families:
-| Config Syntax | Canonical Name |
-|---------------|----------------|
-| `ipv4/unicast` | ipv4/unicast |
-| `ipv6/unicast` | ipv6/unicast |
-| `ipv4/multicast` | ipv4/multicast |
-| `ipv6/multicast` | ipv6/multicast |
-| `ipv4 mpls` | ipv4 mpls |
-| `ipv6 mpls` | ipv6 mpls |
-| `ipv4/mpls-vpn` | ipv4/mpls-vpn |
-| `ipv6/mpls-vpn` | ipv6/mpls-vpn |
-| `ipv4/flowspec` | ipv4/flowspec |
-| `ipv6/flowspec` | ipv6/flowspec |
-| `l2vpn/evpn` | l2vpn/evpn |
-| `l2vpn/vpls` | l2vpn/vpls |
-
-Special values: `all` (default), `none`
+Selecting a subset of attributes or families needs a selection surface and its
+wiring to be designed first.
 
 ---
 

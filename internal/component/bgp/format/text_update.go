@@ -196,14 +196,14 @@ func appendMessageTyped(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMess
 		}
 	}
 
-	// Fast path: parsed JSON with no attribute or NLRI filter. Bypasses the
-	// filter machinery (map alloc, []Attribute slice, NLRI parsing) and writes
-	// directly from AttrsWire + body NLRI bytes. Falls through to the generic
-	// path for selective filters, text encoding, or non-UPDATE messages.
+	// Fast path: parsed JSON. Bypasses the filter machinery (map alloc,
+	// []Attribute slice, NLRI parsing) and writes directly from AttrsWire +
+	// body NLRI bytes. Falls through to the generic path for text encoding,
+	// the other formats, an UPDATE with no attribute section, or non-UPDATE
+	// messages.
 	if msg.Type == msgtype.TypeUPDATE &&
 		content.Encoding == plugin.EncodingJSON &&
 		content.Format == plugin.FormatParsed &&
-		content.Attributes == nil && content.NLRI == nil &&
 		msg.AttrsWire != nil {
 		encCtx, known := msg.SourceEncodingContext()
 		if !known {
@@ -213,25 +213,13 @@ func appendMessageTyped(buf []byte, peer *plugin.PeerInfo, msg *bgptypes.RawMess
 		return appendParsedUpdateJSONDirect(buf, peer, msg, encCtx, direction, messageType)
 	}
 
-	// Get attribute filter (nil means all)
-	filter := content.Attributes
-	if filter == nil {
-		all := bgpfilter.NewFilterAll()
-		filter = &all
-	}
-
-	// Get NLRI filter (nil means all)
-	nlriFilter := content.NLRI
-	if nlriFilter == nil {
-		all := bgpfilter.NewNLRIFilterAll()
-		nlriFilter = &all
-	}
-
-	// For UPDATE messages, build FilterResult and use unified formatter
+	// For UPDATE messages, build FilterResult and use unified formatter.
+	// Every attribute and every family is rendered: no surface selects a
+	// subset of either.
 	if msg.Type == msgtype.TypeUPDATE {
 		// AttrsWire required for attribute parsing (needs valid context ID)
 		// If nil, we can only extract NLRI from body structure
-		result, err := filter.ApplyToUpdate(msg.AttrsWire, msg.RawBytes, *nlriFilter)
+		result, err := bgpfilter.NewFilterAll().ApplyToUpdate(msg.AttrsWire, msg.RawBytes, bgpfilter.NewNLRIFilterAll())
 		if err != nil {
 			return appendEmptyUpdate(buf, peer, msg, content, direction, messageType)
 		}

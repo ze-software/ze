@@ -1923,11 +1923,16 @@ send bgp !10.0.0.1 cached 12345
 send bgp 10.0.0.2 cached 12345
 ```
 
-### Attribute Filtering (Partial Parse)
+### Attribute and Family Selection
 
-The engine can render an event with a subset of the path attributes parsed,
-which costs less CPU, stores fewer parsed attributes, and leaves the wire bytes
-whole for forwarding. `ContentConfig.Attributes` carries that selection.
+An event carries every path attribute and every address family of its
+message. Nothing lets a process ask for a subset: `subscribe` takes event names
+only, a `bus { endpoint <name> }` entry sets the event encoding only, and the
+ready message carries format, encoding and envelope only. Rendering a subset
+would cost less CPU and leave the wire bytes whole for forwarding, but it needs
+a selection surface and its wiring to be designed first.
+<!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- rpc subscribe -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus endpoint encoding -->
 
 Bus filters on peers select deliveries. Event format, encoding and envelope
 are set once for the receiving process in its ready message. Configure those

@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	bgpfilter "github.com/ze-software/ze/internal/component/bgp/filter"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -27,8 +26,9 @@ import (
 // VALIDATES: Q-E4 wire invariant — consumers (such as the ExaBGP translator)
 // can decode raw AS_PATH bytes accurately from `bgp:update` without needing a
 // hidden `bgp:negotiated` subscription.
-// PREVENTS: a missing or wrong `asn4` stamp on fast-path parsed, filtered
-// parsed, full, raw, hex, or EOR JSON UPDATE events.
+// PREVENTS: a missing or wrong `asn4` stamp on fast-path parsed, generic
+// parsed (an UPDATE with no attribute section, which skips the fast path),
+// full, raw, hex, or EOR JSON UPDATE events.
 func TestUpdateJSONStampsASN4(t *testing.T) {
 	t.Parallel()
 
@@ -45,7 +45,7 @@ func TestUpdateJSONStampsASN4(t *testing.T) {
 		0, 0, nil,
 	)
 
-	allAttrs := bgpfilter.NewFilterAll()
+	withdrawBody := buildTestUpdateBodyWithWithdrawn(netip.MustParsePrefix("203.0.113.0/24"))
 
 	for _, tc := range []struct {
 		name     string
@@ -86,6 +86,21 @@ func TestUpdateJSONStampsASN4(t *testing.T) {
 				RawBytes:   []byte{0, 0, 0, 0},
 				WireUpdate: wireu.NewWireUpdate([]byte{0, 0, 0, 0}, ctxID),
 			}
+			// A withdraw-only UPDATE has no attribute section, so AttrsWire
+			// is nil and the parsed JSON form takes the generic path through
+			// the filter machinery rather than the direct writer.
+			withdrawUpdate := wireu.NewWireUpdate(withdrawBody, ctxID)
+			withdrawAttrs, err := withdrawUpdate.Attrs()
+			require.NoError(t, err)
+			require.Nil(t, withdrawAttrs, "a withdraw-only UPDATE must have no attribute section")
+			withdraw := bgptypes.RawMessage{
+				Type:       msgtype.TypeUPDATE,
+				Direction:  rpc.DirectionReceived,
+				MessageID:  9,
+				RawBytes:   withdrawBody,
+				WireUpdate: withdrawUpdate,
+				AttrsWire:  withdrawAttrs,
+			}
 
 			forms := []struct {
 				name    string
@@ -98,9 +113,9 @@ func TestUpdateJSONStampsASN4(t *testing.T) {
 					content: bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed},
 				},
 				{
-					name:    "parsed-filtered",
-					msg:     msg,
-					content: bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed, Attributes: &allAttrs},
+					name:    "parsed-generic",
+					msg:     withdraw,
+					content: bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed},
 				},
 				{
 					name:    "full",

@@ -4,123 +4,14 @@ package filter
 
 import (
 	"encoding/binary"
-	"fmt"
 	"net/netip"
-	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
-
-// Filter keywords.
-const (
-	filterAll  = "all"
-	filterNone = "none"
-)
-
-// structuralAttributes cannot be filtered (MP_REACH/UNREACH).
-var structuralAttributes = map[attribute.AttributeCode]string{
-	attribute.AttrMPReachNLRI:   "MP_REACH_NLRI",
-	attribute.AttrMPUnreachNLRI: "MP_UNREACH_NLRI",
-}
-
-// attributeNameToCode maps config names to attribute codes.
-var attributeNameToCode = map[string]attribute.AttributeCode{
-	"origin":               attribute.AttrOrigin,
-	"as-path":              attribute.AttrASPath,
-	"next-hop":             attribute.AttrNextHop,
-	"med":                  attribute.AttrMED,
-	"local-pref":           attribute.AttrLocalPref,
-	"atomic-aggregate":     attribute.AttrAtomicAggregate,
-	"aggregator":           attribute.AttrAggregator,
-	"community":            attribute.AttrCommunity, // Singular
-	"communities":          attribute.AttrCommunity, // Plural (both accepted)
-	"originator-id":        attribute.AttrOriginatorID,
-	"cluster-list":         attribute.AttrClusterList,
-	"extended-community":   attribute.AttrExtCommunity,   // Singular
-	"extended-communities": attribute.AttrExtCommunity,   // Plural (both accepted)
-	"large-community":      attribute.AttrLargeCommunity, // Singular
-	"large-communities":    attribute.AttrLargeCommunity, // Plural (both accepted)
-}
-
-// parseAttributeFilter parses an attribute filter from config string.
-// Accepts: "all", "none", or space-separated attribute names.
-// Names: origin, as-path, next-hop, med, local-pref, community/communities, etc.
-// Numeric: attr-N for any attribute code (0-255).
-// Returns error for unknown names or structural attributes (attr-14, attr-15).
-func parseAttributeFilter(s string) (AttributeFilter, error) {
-	s = strings.TrimSpace(s)
-	if s == filterAll || s == "" {
-		return NewFilterAll(), nil
-	}
-	if s == filterNone {
-		return newFilterNone(), nil
-	}
-
-	names := strings.Fields(s)
-	seen := make(map[attribute.AttributeCode]bool, len(names))
-	codes := make([]attribute.AttributeCode, 0, len(names))
-
-	for _, name := range names {
-		name = strings.ToLower(name)
-
-		// Handle numeric attr-N syntax
-		if after, ok := strings.CutPrefix(name, "attr-"); ok {
-			numStr := after
-			num, err := strconv.Atoi(numStr)
-			if err != nil || num < 0 || num > 255 {
-				return AttributeFilter{}, fmt.Errorf("invalid attribute code: %s", name)
-			}
-			code := attribute.AttributeCode(num)
-
-			// Reject structural attributes
-			if structName, ok := structuralAttributes[code]; ok {
-				return AttributeFilter{}, fmt.Errorf("attr-%d (%s) is structural and cannot be filtered", num, structName)
-			}
-
-			if !seen[code] {
-				seen[code] = true
-				codes = append(codes, code)
-			}
-			continue
-		}
-
-		code, ok := attributeNameToCode[name]
-		if !ok {
-			return AttributeFilter{}, fmt.Errorf("unknown attribute %q, valid: %s, or attr-N for numeric",
-				name, validAttributeNames())
-		}
-		if !seen[code] {
-			seen[code] = true
-			codes = append(codes, code)
-		}
-	}
-	return newFilterSelective(codes), nil
-}
-
-// validAttributeNames returns a sorted list of valid attribute names.
-func validAttributeNames() string {
-	unique := make(map[string]bool)
-	for name := range attributeNameToCode {
-		//nolint:goconst // These are config keywords, not constants
-		if name == "community" || name == "extended-community" || name == "large-community" {
-			continue
-		}
-		unique[name] = true
-	}
-	names := make([]string, 0, len(unique))
-	for name := range unique {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return textbuf.Join(names, ", ")
-}
 
 // FilterMode defines how attributes are selected.
 type FilterMode uint8
@@ -174,19 +65,6 @@ type NLRIFilter struct {
 // NewNLRIFilterAll returns a filter that includes all families.
 func NewNLRIFilterAll() NLRIFilter {
 	return NLRIFilter{Mode: FilterModeAll}
-}
-
-// NewNLRIFilterNone returns a filter that excludes all families.
-func NewNLRIFilterNone() NLRIFilter {
-	return NLRIFilter{Mode: FilterModeNone}
-}
-
-// NewNLRIFilterSelective returns a filter for specific families.
-func NewNLRIFilterSelective(families map[family.Family]bool) NLRIFilter {
-	return NLRIFilter{
-		Mode:     FilterModeSelective,
-		Families: families,
-	}
 }
 
 // includesFamily returns true if the given family should be included.

@@ -2,17 +2,15 @@
 
 package types
 
-import (
-	bgpfilter "github.com/ze-software/ze/internal/component/bgp/filter"
-)
-
 // ContentConfig controls HOW messages are formatted (encoding + format).
 // Separated from message type subscriptions (WHAT) per API design.
+//
+// An event carries every path attribute and every address family of its
+// message: no surface selects a subset (docs/architecture/api/architecture.md,
+// "Attribute and Family Selection").
 type ContentConfig struct {
-	Encoding   string                     // "json" | "text" (default: "text")
-	Format     string                     // "parsed" | "raw" | "full" (default: "parsed")
-	Attributes *bgpfilter.AttributeFilter // Which attrs to include (nil = all)
-	NLRI       *bgpfilter.NLRIFilter      // Which address families to include (nil = all)
+	Encoding string // "json" | "text" (default: "text")
+	Format   string // "parsed" | "raw" | "full" (default: "parsed")
 }
 
 // WithDefaults returns a ContentConfig with default values applied.
