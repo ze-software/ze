@@ -23,6 +23,7 @@ Re-download a job log with `gh api repos/ze-software/ze/actions/jobs/<id>/logs`.
 | 5443d9c57f | test/runner: every child of a dropped netns test runs as the test user (helpers got root and were refused by the dropped daemon's store); bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest |
 | a483197c59 | test/plugin: the five tests that needed the guest root declare netns-conntrack or daemon=root; each PASS in the guest |
 | 14612e1cde | test/runner: noctx lint fix in the netns credential tests |
+| 6ecb6f7e10 | items 1 to 3 below: reactor panic containment, initial-sync framing, the three reds, and the ADD-PATH forward path-id fix (ze rewrites received Path IDs to its own outbound ids; outbound id 0 is reserved, so the first forwarded id is 1); the ADD-PATH origin rail decision; the judged addpath-departure .ci updates |
 
 Spent approval rows from those commits were not cleaned (the cleanup needs a
 compiling tree): rerun the `./le commit approval clean kind weakening session dd0fb11c ...`
@@ -33,46 +34,25 @@ lines the commit scripts printed once the tree builds.
 Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
 `tmp/commit-rfc-approved-dd0fb11c.md` (commit session namespace dd0fb11c).
 
-1. **Reactor panic containment** (internal/component/bgp/reactor:
-   session_panic_teardown.go and its test, session_connection.go,
-   peer_initial_sync.go `endSessionAfterSyncPanic`, comments in forward_pool.go and
-   session_write_interrupted.go; docs behavior/peer-lifecycle.md, behavior/fsm.md).
-   Cause: a forward-worker panic's teardown wrote the Cease through the same
-   panicking conn; the second panic escaped the recover and killed the process
-   (CI crash in TestBoundCachedPanicStillJoinsEveryOtherFinalWriter, which also
-   hid every later reactor test). Reviewed twice; targeted tests
-   (`run 'Panic|ClosesBehindStuckWriter|WithoutConnection'`) green.
-2. **Reactor initial-sync framing** (peer_queued_announce.go, peer_queued_withdraw.go
-   and their tests, new; peer.go, peer_initial_sync.go drains, peer_rib_routes.go,
-   reactor_api_batch.go, reactor_api_retired.go, test edits; docs update-building.md,
-   api/architecture.md, api/process-protocol.md, rib-transition.md;
-   standards/rfc/short/rfc8955.md).
-   Cause: a multi-NLRI announce or withdraw command was framed one UPDATE per NLRI
-   when it arrived during the initial sync, one UPDATE after it; ExaBGP-compat
-   functional test api-attributes-path failed on CI. Now a command is queued
-   under one lock hold with one batch number and drained as one run under the
-   direct path's buffers and splitter. Two independent reviews applied.
-   plan/release/fixes/spec-peer-leaves-the-peer-parser-never-reads.md is amended
-   (uncommitted) to record the decision; it still owes a design judge.
-   Owed after green: `./le test exabgp api api-attributes-path`.
-3. **Stale reactor tests** (relay_recovery_test.go, rfc7606_forward_body_test.go,
-   rfc7911_forward_body_test.go, rfc7911_forward_path_id_churn_test.go,
-   rfc9072_optional_params_boundary_test.go, rfc4724_rapid_reconnect_test.go,
-   reactor_api_retired_boundaries_test.go, rfc4271_incoming_listener_test.go):
-   judged and applied. The last full package run still shows three reds:
-   - `TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt`: the judge's
-     condition `withdrawn[0] == announced[1]` picked the wrong index (got 0x11b,
-     want 0x11c). Assert against the `gone` pair's identity directly.
-   - `TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor`
-     (origin_runtime_api_test.go): "done" expected, "error" got. Not diagnosed;
-     check whether item 2 (opQueue and peerOp changes) causes it.
-   - `TestAcceptedDynamicCorrectionStartsWaitingMembers`: race detected
-     (`planDynamicGroupsLocked` against `applyHotSwappableSettingsTracked` and
-     `swapPeerJournaledWithGraphDiff`). Not diagnosed; likely committed code.
-   The whole package also exceeds the 20-minute go test timeout at load ~20
-   (not a hang: parallel tests waiting). Then re-take the discrimination
-   records the commit gate prints (RFC7606-5.1-2, RFC7911-2-2, RFC4724-4-1, and
-   the gr/rib units of item 4), run the reactor lint, and commit items 1 to 3.
+1. **Reactor panic containment**: done, landed in 6ecb6f7e10. A forward-worker
+   panic's teardown no longer writes the Cease through the panicking conn.
+2. **Reactor initial-sync framing**: done, landed in 6ecb6f7e10. A multi-NLRI
+   command arriving during the initial sync is queued under one lock hold and
+   drained as one run. plan/release/fixes/spec-peer-leaves-the-peer-parser-never-reads.md
+   still owes its design judge for the recorded decision.
+   Still owed: `./le test exabgp api api-attributes-path`.
+3. **Stale reactor tests and the three reds**: done, landed in 6ecb6f7e10,
+   together with the ADD-PATH forward path-id fix. Ze rewrites each received
+   Path ID to its own outbound id, outbound id 0 is reserved, and the first
+   forwarded id is 1. The judged addpath-departure .ci updates landed with it.
+   Held back, uncommitted: test/plugin/adj-rib-in-replay-addpath-source.ci
+   (judge-approved new ids 00000002180A0000 and 00000003...) and its fixture
+   comment in internal/test/fixture/plugin_fixture_01_adj_rib.go. They owe three
+   `./le rfc record` re-takes once the functional test can run (it is blocked by
+   the rename, see "Blocked by the CLI command and pipe rename"):
+   RFC7911-2-2 positive, RFC7911-3-1 positive and negative, with the route
+   revert producer internal/component/bgp/reactor/session_write.go::Session.writeUpdateBody.
+   Then commit the .ci and its fixture comment.
 4. **CI lint findings** (138 from verify shard 1): all fixed across ~40 packages.
    Behaviour changes: `ErrNoProcessServing` and `errNoFilterProcess` replace
    nil,nil in plugin/process and plugin/server (judged); `RunManagedClient` takes a
@@ -87,8 +67,11 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
    plugin/{all,doctor,registry,server,process}, vpp,
    core/{configtext,configupload,gptdisk,rib/locrib,shacrypt}, le/cli/grammar,
    le/doc/{wiring,yangcontract}, plugins/{connected,firewall/nft,redistribute},
-   test/fixture, pkg/plugin/{rpc,sdk}, cmd/ze, cmd/ze/hub. Then `./le rfc record`
-   for the stale gr/rib records the commit gate prints, then commit.
+   test/fixture, pkg/plugin/{rpc,sdk}, cmd/ze, cmd/ze/hub.
+   Status on 2026-12-09: the style fixes are done. The lint fixes changed the
+   call sites of 59 RFC-tagged tests, so their 59 proof records are being
+   re-taken with `./le rfc record`. The commit "lint: fix the CI shard 1
+   findings" follows once they are.
 5. **qemu-nightly harness**: landed in 7c4bd89c82, 5443d9c57f, a483197c59 (the
    five root-guest plugin tests, each PASS in the guest, promoted;
    `TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds`
@@ -143,6 +126,34 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
    recording (needs its own judge), re-take the RFC record, commit the
    local-pref piece, then mark the md5 journal row in
    plan/journal/session-never-establishes-with-the-peer.md fixed.
+   Rerun on 2026-12-09, each PASS: as112-redistribute-origin-custom-frr,
+   isis-lan-dis-frr, isis-max-metric-frr (it passed; its exit code 1 came only
+   from `docker rm` cleanup timeouts), frr-software-version,
+   bgp-as-migration-local-as, bgp-md5-auth-frr, bgp-prefix-sid-duplicate-tlv-frr,
+   bgp-prefix-sid-malformed-frr. Earlier, bgp-addpath-frr and addpath-zero-id-frr
+   passed. The md5 journal row can now be marked fixed: bgp-md5-auth-frr passes
+   (2026-12-09 rerun). It is not marked yet.
+   Still owed: bgp-4byte-asn-frr. Blocked by the rename (next section): both
+   SRv6 next-hop scenarios and bgp-local-pref-strip-gobgp.
+
+## Blocked by the CLI command and pipe rename
+
+Another session's command and pipe rename is in progress: the old
+`show bgp peer` command is retired and the `limit peer` pipe operator is
+unknown, while internal/le/interoplab still holds 53 uncommitted files of its
+conversion. Rerun each of these once the rename lands:
+
+- Interop scenarios bgp-paths-limit-frr, bgp-srv6-next-hop-identity-frr,
+  bgp-srv6-next-hop-identity-unchanged-frr and bgp-local-pref-strip-gobgp. Their
+  readiness probe fails with `"show bgp peer" is retired`.
+- Functional tests addpath-departure-rr-addpath-receiver,
+  addpath-departure-rr-addpath-receiver-vpn, addpath-identifier-zero-forwarded
+  and adj-rib-in-replay-addpath-source (its three record re-takes wait on this,
+  item 3).
+- filter-wire-batch (item 5).
+- The LLGR stale-level reactor test (TestLLGRActualDownKeepsWriterOwner). The
+  6ecb6f7e10 body names its cause: another session's uncommitted RIB row change
+  nests stale-level under attributes, and the test still reads the top level.
    A VPN absence wait can only pass once FRR holds an RD table in that family
    (FRR prints bare `{}` for an empty VPN RIB), so a new scenario needing VPN
    absence must first prove a control route there, as prefix-sid-malformed does.
@@ -159,10 +170,28 @@ Test-judge trailers already carried by 106156bd8a (kept for reference):
 
 | Decision | Where | Recommendation |
 |----------|-------|----------------|
-| Decided B (narrowed) on 2026-12-08; recorded in docs/architecture/api/architecture.md Design decisions and in spec-interop-suite-red.md, which owns the work. Implemented in the reactor (origin_intake.go, origin_path_rail.go, reactor_api_batch.go, tests origin_path_rail_test.go), uncommitted: reactor_api_batch.go also carries item 2, so it lands with items 1 to 3. Targeted tests green and shown to discriminate both ways; reactor lint clean | spec-interop-suite-red.md | Owed: the three interop scenarios (bgp-addpath-frr, addpath-zero-id-frr, bgp-paths-limit-frr) |
+| Decided B (narrowed) on 2026-12-08; recorded in docs/architecture/api/architecture.md Design decisions and in spec-interop-suite-red.md, which owns the work. Implemented in the reactor (origin_intake.go, origin_path_rail.go, reactor_api_batch.go, tests origin_path_rail_test.go) and landed in 6ecb6f7e10 | spec-interop-suite-red.md | bgp-addpath-frr and addpath-zero-id-frr pass; bgp-paths-limit-frr is blocked by the rename and owed once it lands |
 | Decided A on 2026-12-08. Thomas was asked "may the nightly QEMU test guest carry Python and ExaBGP?", with A (add Python and ExaBGP's latest stable release to the guest image as test-only contents pinned by checksum; nothing shipped changes), B (skip those tests in the guest), C (rewrite the Python helpers in Go), and typed: "A". The decision row is in docs/architecture/appliance/docker-host.md, "Design decisions" | qemu-nightly needs-linux: bus-dynamic-peer, filter-wire-batch, filter-wire-intents, bgpls-vpn-exabgp-single (the four live needs-linux tests that run python3) | Landed in 40cb68e238, image built, bus-dynamic-peer and bgpls-vpn-exabgp-single PASS in the guest (after 5443d9c57f); filter-wire-batch's guest red was a ze defect, fixed in b0c679782b (item 5). The docker-host image carries a static Python 3.12.16 (python-build-standalone), ExaBGP's package in its site-packages with an `exabgp` command, and GNU `env` in place of busybox's, which has no `-S` (deploy/appliance/docker-host/binaries.json, internal/le/setup/docker/host testtools.go, static.go, pins.go; internal/appliance/dockerhost shippedLinks). Owed: `./le setup docker host build arch amd64`, the unit tests and lint of the two packages, then `./le test qemu docker-lab ... harness command` for one python3 test and bgpls-vpn-exabgp-single. One point for Thomas: the ExaBGP carried is `main` at the commit bgpls-vpn-exabgp-single names as its oracle (2d6190a2f5, the unreleased 6.0 line), not the latest stable release 5.0.15, which is on a branch that diverged from it; under the name `exabgp` any other version would falsify that test's statement. Python is the 3.12 series that test runs ExaBGP on, not the latest stable 3.15 |
 | Decided, not an owner decision: a defect fix. The plugin suite moved to per-test namespaces; its ddos tests declare `option=netns-conntrack` and its root-started ze tests declare `daemon=root` | internal/le/test/qemu `vmSuites`, internal/test/runner | Landed in 7c4bd89c82, 5443d9c57f and a483197c59; nothing waits for Thomas |
 | perf-nightly fails until test/perf/history/ze.ndjson is recorded on the Mac and committed | perf-nightly | Thomas's action |
+| Approve the step-2 design (compile the bus graph over peer classes) after its fifth design judge, then answer Q-1 | plan/post-release/engineering/spec-bus-graph-peer-classes.md | Thomas's action |
+| Note the ExaBGP version the guest image carries (`main` at 2d6190a2f5, not 5.0.15; see the row above) | deploy/appliance/docker-host/binaries.json | Thomas's action |
+| Whether to run `chmod go-w ~/.cache/zt` | this host | Thomas's action |
+
+## Remaining after the lint commit, in order
+
+1. Refresh the local-pref lab recording, with its own test judge.
+2. Re-take the RFC4271-5.1.5-2 record.
+3. Commit the local-pref piece (item 8). Blocked: bgp-local-pref-strip-gobgp
+   needs the rename to land.
+4. Python and ExaBGP in the test guest image (the owed build and guest runs in
+   the docker-host decision row).
+5. The kernel lab drafts (item 7).
+6. The integration suites (item 6): iface with sudo, geodns, kernel-module, and
+   the guest phase for imagestore and cos.
+7. The guest plugin suite (item 5).
+8. Rerun filter-wire-batch, then remove its trace draft
+   test/draft/plugin/filter-wire-batch-trace.ci and tmp/fwb-trace/ (item 5).
 
 ## Not fixed, found on the way
 
