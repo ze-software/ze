@@ -13,7 +13,10 @@ ze config edit myconfig.conf        # Edit specific file
 Stored editing runs inside the owning daemon over an SSH terminal session. When
 no daemon answers, the editor starts an ephemeral daemon and connects to it,
 and stops that daemon when the editor quits. The config's folder must hold a
-store (`ze init` creates one); a running daemon creates it at start.
+store (`ze init` creates one); a running daemon creates it at start. The
+ephemeral daemon serves that folder's store even when the operator's
+environment sets `ze.config.dir` (or `ZE_CONFIG_DIR`) to another folder.
+<!-- source: internal/component/config/cli/cmd_edit.go -- ephemeralDaemonEnv -->
 Once connected, the local process holds no writable store handle. Terminal
 resizing and input travel over the SSH PTY, and the daemon persists drafts and
 command history.

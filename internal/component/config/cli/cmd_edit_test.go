@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/resolve"
 )
 
@@ -629,6 +630,53 @@ func TestEphemeralDaemonArgvCarriesCommandLinePlugins(t *testing.T) {
 			got := ephemeralDaemonArgv(tc.exe, tc.extraArgs, tc.configPath)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("ephemeralDaemonArgv = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestEphemeralDaemonEnvOverridesOperatorSpellings proves the ephemeral
+// daemon reads the store folder and SSH address file the editor chose, whatever
+// spelling of those keys the operator's own environment exports.
+//
+// VALIDATES: ephemeralDaemonEnv leaves one entry per key, read through
+// env.LookupIn exactly as the child daemon reads it: a dotted operator spelling
+// (`ze.config.dir`), an underscore one (`ZE_CONFIG_DIR`) and a lower-case one
+// all lose to the editor's choice, and unrelated entries are kept.
+// PREVENTS: an operator's exported `ze.config.dir` winning over the appended
+// `ZE_CONFIG_DIR`, so `ze config edit` drives a daemon serving another store.
+func TestEphemeralDaemonEnvOverridesOperatorSpellings(t *testing.T) {
+	cases := []struct {
+		name    string
+		environ []string
+	}{
+		{name: "no operator setting", environ: []string{"HOME=/home/op"}},
+		{name: "dotted spelling", environ: []string{"HOME=/home/op", "ze.config.dir=/other", "ze.ssh.ephemeral=/other.addr"}},
+		{name: "underscore spelling", environ: []string{"HOME=/home/op", "ZE_CONFIG_DIR=/other", "ZE_SSH_EPHEMERAL=/other.addr"}},
+		{name: "every spelling", environ: []string{"ze.config.dir=/a", "HOME=/home/op", "ZE_CONFIG_DIR=/b", "ze_config_dir=/c", "ze.ssh.ephemeral=/d"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ephemeralDaemonEnv(tc.environ, "tmp/ephemeral-ssh-1.addr", "/srv/edge")
+			if dir := env.LookupIn(got, "ze.config.dir"); dir != "/srv/edge" {
+				t.Errorf("daemon reads ze.config.dir %q, want %q (environment %v)", dir, "/srv/edge", got)
+			}
+			if addr := env.LookupIn(got, "ze.ssh.ephemeral"); addr != "tmp/ephemeral-ssh-1.addr" {
+				t.Errorf("daemon reads ze.ssh.ephemeral %q, want %q (environment %v)", addr, "tmp/ephemeral-ssh-1.addr", got)
+			}
+			if home := env.LookupIn(got, "HOME"); home != "/home/op" {
+				t.Errorf("unrelated HOME = %q, want it kept (environment %v)", home, got)
+			}
+			var settings int
+			for _, entry := range got {
+				name, _, _ := strings.Cut(entry, "=")
+				if env.Normalize(name) == env.Normalize("ze.config.dir") {
+					settings++
+				}
+			}
+			if settings != 1 {
+				t.Errorf("environment carries %d spellings of ze.config.dir, want 1: %v", settings, got)
 			}
 		})
 	}

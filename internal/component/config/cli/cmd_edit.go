@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
@@ -58,7 +59,7 @@ func startEphemeralDaemon(configPath, host, port string, extraArgs []string) (*o
 	// and writes the actual address here so we can connect.
 	sshAddrFile := filepath.Join("tmp", fmt.Sprintf("ephemeral-ssh-%d.addr", os.Getpid()))
 
-	daemonEnv := append(os.Environ(), "ZE_SSH_EPHEMERAL="+sshAddrFile, "ZE_CONFIG_DIR="+resolve.StoreDir(configPath))
+	daemonEnv := ephemeralDaemonEnv(os.Environ(), sshAddrFile, resolve.StoreDir(configPath))
 
 	var regularConfigPath string
 	if info, err := os.Stat(configPath); err == nil && info.Mode().IsRegular() {
@@ -99,6 +100,18 @@ func startEphemeralDaemon(configPath, host, port string, extraArgs []string) (*o
 	}
 	os.Remove(sshAddrFile) //nolint:errcheck // best-effort cleanup of temp file
 	return nil, "", fmt.Errorf("ephemeral daemon failed to start within %v", ephemeralPollTimeout)
+}
+
+// ephemeralDaemonEnv returns environ with the ephemeral daemon's store folder
+// and SSH address file set to storeDir and sshAddrFile. Every spelling the
+// operator's environment carries for either key is removed first: the daemon
+// reads a dotted spelling (`ze.config.dir`) ahead of `ZE_CONFIG_DIR` whatever
+// their order, so an appended entry alone loses to an exported dotted one, and
+// the editor would then talk to a daemon serving another store, or poll an
+// address file the daemon never writes.
+func ephemeralDaemonEnv(environ []string, sshAddrFile, storeDir string) []string {
+	daemonEnv := env.Without(environ, "ze.ssh.ephemeral", "ze.config.dir")
+	return append(daemonEnv, "ze.ssh.ephemeral="+sshAddrFile, "ze.config.dir="+storeDir)
 }
 
 // ephemeralDaemonArgv builds the argv for the background ze daemon that
