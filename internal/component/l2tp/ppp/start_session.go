@@ -116,6 +116,11 @@ type StartSession struct {
 	// Identifier negotiation). Zero value enables it.
 	DisableIPv6CP bool
 
+	// PrefixDelegation binds this session's DHCPv6-PD server to the IPv6
+	// prefix pool. The zero value delegates nothing: every Solicit is
+	// answered NoPrefixAvail.
+	PrefixDelegation PrefixDelegation `json:"-"`
+
 	// IPTimeout bounds how long the per-session goroutine waits for
 	// Driver.IPResponse after emitting EventIPRequest. Zero means use
 	// the package default (30s). On timeout the session emits
@@ -156,6 +161,21 @@ type StartSession struct {
 	SubscriberMAC   net.HardwareAddr // Subscriber CPE MAC address
 	ServiceName     string           // PPPoE Service-Name from PADR
 	VendorTags      []byte           // Raw vendor-specific tags from PADI/PADR (TR-101 etc.)
+}
+
+// PrefixDelegation is a session's binding to the IPv6 prefix pool. PPP is a
+// leaf and imports no pool, so the transport fills it from the pool's
+// registration, bound to the session's SubscriberID. The DHCPv6 worker calls
+// Allocate on a Solicit and Release on a DHCPv6 Release that names the lease,
+// or at IPv6 service stop when none came first. Both MUST be safe for
+// concurrent use: sessions run on their own goroutines.
+type PrefixDelegation struct {
+	// Allocate returns the subscriber's delegated prefix, or false when the
+	// pool has none to give. Nil means no pool is configured.
+	Allocate func() (netip.Prefix, bool)
+	// Release returns the delegated prefix to its pool. Nil releases
+	// nothing; the pool then reclaims the prefix at session-down.
+	Release func(netip.Prefix)
 }
 
 // closeFiles releases a refused or canceled ownership transfer. The factory

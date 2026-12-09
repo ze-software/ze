@@ -238,10 +238,12 @@ func TestIPv6ServiceReleaseRetainsPrefixOnWithdrawalFailure(t *testing.T) {
 	if err := service.installRoute(prefix); err != nil {
 		t.Fatal(err)
 	}
+	client := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{2, 0, 0, 0, 0, 1}}
+	// The Request that installed the route bound the lease to IA_PD 1 of client.
+	service.binding = &pdBinding{client: &client, iaid: 1}
 	backend.removeRouteErr = io.ErrClosedPipe
 	server := testServerID()
-	client := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{2, 0, 0, 0, 0, 1}}
-	message, err := parseDHCPv6(buildRelease([3]byte{1, 2, 3}, client, server))
+	message, err := parseDHCPv6(buildRelease([3]byte{1, 2, 3}, client, server, 1, prefix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +259,9 @@ func TestIPv6ServiceReleaseRetainsPrefixOnWithdrawalFailure(t *testing.T) {
 	}
 	if service.delegatedPrefix != prefix {
 		t.Fatal("lease lost after failed release")
+	}
+	if !service.binding.holds(&client, 1) {
+		t.Fatal("binding lost after failed release")
 	}
 	if released != 0 {
 		t.Fatal("lease returned to pool while route remained installed")

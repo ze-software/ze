@@ -241,6 +241,11 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 		return
 	}
 
+	// The session's DHCPv6-PD server reaches the prefix pool through this
+	// binding: PPP is a leaf and imports no pool.
+	prefixDelegation := BindPrefixDelegation(PrefixRequest{
+		SubscriberID: subscriberID, TunnelID: ksucc.localTID, SessionID: ksucc.localSID,
+	}, r.logger)
 	start := ppp.StartSession{
 		LCP:                 policy.LCP,
 		TunnelID:            ksucc.localTID,
@@ -260,6 +265,7 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 		ReauthInterval:      policy.ReauthInterval,
 		DisableIPCP:         !policy.EnableIPCP,
 		DisableIPv6CP:       !policy.EnableIPv6CP,
+		PrefixDelegation:    prefixDelegation,
 		IPTimeout:           policy.NCPTimeout,
 		ProxyLCPInitialRecv: ksucc.proxyInitialRecvLCPConfReq,
 		ProxyLCPLastSent:    ksucc.proxyLastSentLCPConfReq,

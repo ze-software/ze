@@ -111,20 +111,20 @@ func TestIPv6ServiceStartUsesPrefixAllocator(t *testing.T) {
 	}
 	transaction := [3]byte{1, 2, 3}
 	advertise := exchange(buildSolicit(transaction, client, 1), DHCPv6Advertise, transaction)
-	if advertise.IAPD == nil || advertise.IAPD.Prefix == nil || advertise.IAPD.Prefix.Prefix != prefix || advertise.IAPD.IAID != 1 {
+	if soleIAPD(t, advertise) == nil || soleIAPD(t, advertise).Prefix == nil || soleIAPD(t, advertise).Prefix.Prefix != prefix || soleIAPD(t, advertise).IAID != 1 {
 		t.Fatalf("Advertise did not carry the allocated prefix and IAID: %+v", advertise)
 	}
 	// A retransmitted Solicit keeps the first lease, not a second
 	// callback result that could replace the cleanup key.
 	again := exchange(buildSolicit(transaction, client, 1), DHCPv6Advertise, transaction)
-	if again.IAPD == nil || again.IAPD.Prefix == nil || again.IAPD.Prefix.Prefix != prefix {
+	if soleIAPD(t, again) == nil || soleIAPD(t, again).Prefix == nil || soleIAPD(t, again).Prefix.Prefix != prefix {
 		t.Fatal("Solicit retransmission lost the original allocated prefix")
 	}
 	transaction = [3]byte{1, 2, 4}
 	request := buildRenew(transaction, client, server, 1)
 	request[0] = DHCPv6Request
 	reply := exchange(request, DHCPv6Reply, transaction)
-	if reply.IAPD == nil || reply.IAPD.Prefix == nil || reply.IAPD.Prefix.Prefix != prefix || reply.IAPD.IAID != 1 {
+	if soleIAPD(t, reply) == nil || soleIAPD(t, reply).Prefix == nil || soleIAPD(t, reply).Prefix.Prefix != prefix || soleIAPD(t, reply).IAID != 1 {
 		t.Fatalf("Reply did not carry the original allocated prefix and IAID: %+v", reply)
 	}
 	routes := backend.RouteAddCalls()

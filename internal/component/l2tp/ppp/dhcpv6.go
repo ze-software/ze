@@ -1,4 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- DHCPv6-PD codec for BNG PPP sessions
+// RFC: standards/rfc/short/rfc9915.md -- RFC 9915 delegating-router server role for IA_PD
 // Related: ra.go -- Router Advertisement sent before DHCPv6
 // Related: session_run.go -- afterLCPOpen starts DHCPv6 goroutine
 
@@ -8,10 +9,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"iter"
 	"net/netip"
 )
 
-// DHCPv6 message types (RFC 3315 Section 5.3).
+// DHCPv6 message types (RFC 9915 Section 7.3).
 const (
 	DHCPv6Solicit   uint8 = 1
 	DHCPv6Advertise uint8 = 2
@@ -23,19 +25,21 @@ const (
 	DHCPv6InfoReq   uint8 = 11
 )
 
-// DHCPv6 option codes (RFC 3315, RFC 3633).
+// DHCPv6 option codes, each defined in the RFC 9915 section beside it, except
+// the DNS servers option, which RFC 3646 defines.
 const (
-	D6OptClientID   uint16 = 1
-	D6OptServerID   uint16 = 2
-	D6OptIAPD       uint16 = 25 // RFC 3633
-	D6OptIAPrefix   uint16 = 26 // RFC 3633
-	D6OptStatusCode uint16 = 13
-	D6OptDNSServers uint16 = 23 // RFC 3646
+	D6OptClientID   uint16 = 1  // RFC 9915 Section 21.2
+	D6OptServerID   uint16 = 2  // RFC 9915 Section 21.3
+	D6OptIAPD       uint16 = 25 // RFC 9915 Section 21.21
+	D6OptIAPrefix   uint16 = 26 // RFC 9915 Section 21.22
+	D6OptStatusCode uint16 = 13 // RFC 9915 Section 21.13
+	D6OptDNSServers uint16 = 23 // RFC 3646 Section 3
 )
 
-// DHCPv6 status codes (RFC 3315 Section 24.4, RFC 3633 Section 11.1).
+// DHCPv6 status codes (RFC 9915 Section 21.13).
 const (
 	D6StatusSuccess       uint16 = 0
+	D6StatusNoBinding     uint16 = 3
 	D6StatusNoPrefixAvail uint16 = 6
 )
 
@@ -55,15 +59,7 @@ type DHCPv6DUID struct {
 	ID            []byte
 }
 
-// DHCPv6IAPD represents an IA_PD option (RFC 3633 Section 9).
-type DHCPv6IAPD struct {
-	IAID   uint32
-	T1     uint32
-	T2     uint32
-	Prefix *DHCPv6IAPrefix
-}
-
-// DHCPv6IAPrefix represents an IA_Prefix option inside IA_PD.
+// DHCPv6IAPrefix is one IA Prefix option (RFC 9915 Section 21.22), decoded.
 type DHCPv6IAPrefix struct {
 	PrefLifetime  uint32
 	ValidLifetime uint32
@@ -71,14 +67,20 @@ type DHCPv6IAPrefix struct {
 	Prefix        netip.Prefix
 }
 
-// dHCPv6Message is a parsed DHCPv6 message.
+// dHCPv6Message is a parsed DHCPv6 message. Its IA_PD options are not
+// decoded: iaPDs walks them in the received buffer, so the message MUST NOT
+// outlive the buffer parseDHCPv6 read it from.
 type dHCPv6Message struct {
 	Type          uint8
 	TransactionID [3]byte
 	ClientID      *DHCPv6DUID
 	ServerID      *DHCPv6DUID
-	IAPD          *DHCPv6IAPD
 	StatusCode    *uint16
+	// options is the message's option area. parseDHCPv6 checked that every
+	// option in it is framed and that every IA_PD holds its fixed fields.
+	options []byte
+	// iaPDEntries is the number of IA_PD options in options.
+	iaPDEntries int
 }
 
 // A DUID is a 2-octet type code followed by its identifier. The identifier
@@ -94,32 +96,52 @@ const (
 	duidOctetsMax   = duidTypeLen + duidIDOctetsMax
 )
 
-var (
-	errDHCPv6TooShort   = errors.New("dhcpv6: message too short")
-	errDHCPv6OptOverrun = errors.New("dhcpv6: option length exceeds packet")
-	errDHCPv6BadDUID    = errors.New("dhcpv6: DUID too short")
-	errDHCPv6DUIDTooBig = errors.New("dhcpv6: DUID exceeds maximum length")
+// The fixed sizes of the options the server reads and writes.
+const (
+	// optionHeaderOctets is option-code and option-len (RFC 9915 Section 21.1).
+	optionHeaderOctets = 4
+	// iaPDFixedOctets is the IAID, T1 and T2 of an IA_PD (RFC 9915 Section 21.21).
+	iaPDFixedOctets = 12
+	// iaPrefixBodyOctets is the preferred and valid lifetimes, the prefix
+	// length and the 16-octet prefix of an IA Prefix (RFC 9915 Section 21.22).
+	iaPrefixBodyOctets = 25
+	// statusCodeFixedOctets is the status-code of a Status Code option
+	// (RFC 9915 Section 21.13), before its status message.
+	statusCodeFixedOctets = 2
 )
 
-// parseDHCPv6 parses a DHCPv6 message from wire bytes.
+var (
+	errDHCPv6TooShort       = errors.New("dhcpv6: message too short")
+	errDHCPv6OptOverrun     = errors.New("dhcpv6: option length exceeds packet")
+	errDHCPv6BadDUID        = errors.New("dhcpv6: DUID too short")
+	errDHCPv6DUIDTooBig     = errors.New("dhcpv6: DUID exceeds maximum length")
+	errDHCPv6IAPDTooShort   = errors.New("dhcpv6: IA_PD too short")
+	errDHCPv6BufferTooSmall = errors.New("dhcpv6: reply exceeds buffer")
+)
+
+// parseDHCPv6 parses a DHCPv6 message from wire bytes. It decodes the
+// identifiers and the status code, and checks every option's framing and
+// every IA_PD's fixed fields without decoding the IA_PDs: a message may carry
+// any number of them, and the server walks them with iaPDs.
 func parseDHCPv6(buf []byte) (*dHCPv6Message, error) {
 	if len(buf) < 4 {
 		return nil, errDHCPv6TooShort
 	}
 
 	msg := &dHCPv6Message{
-		Type: buf[0],
+		Type:    buf[0],
+		options: buf[4:],
 	}
 	copy(msg.TransactionID[:], buf[1:4])
 
 	off := 4
 	for off < len(buf) {
-		if len(buf)-off < 4 {
+		if len(buf)-off < optionHeaderOctets {
 			return nil, errDHCPv6OptOverrun
 		}
 		optCode := binary.BigEndian.Uint16(buf[off:])
 		optLen := int(binary.BigEndian.Uint16(buf[off+2:]))
-		off += 4
+		off += optionHeaderOctets
 		if off+optLen > len(buf) {
 			return nil, errDHCPv6OptOverrun
 		}
@@ -139,13 +161,12 @@ func parseDHCPv6(buf []byte) (*dHCPv6Message, error) {
 			}
 			msg.ServerID = duid
 		case D6OptIAPD:
-			iapd, err := parseIAPD(data)
-			if err != nil {
-				return nil, err
+			if len(data) < iaPDFixedOctets {
+				return nil, errDHCPv6IAPDTooShort
 			}
-			msg.IAPD = iapd
+			msg.iaPDEntries++
 		case D6OptStatusCode:
-			if len(data) >= 2 {
+			if len(data) >= statusCodeFixedOctets {
 				code := binary.BigEndian.Uint16(data)
 				msg.StatusCode = &code
 			}
@@ -153,6 +174,90 @@ func parseDHCPv6(buf []byte) (*dHCPv6Message, error) {
 		off += optLen
 	}
 	return msg, nil
+}
+
+// iaPDs yields every IA_PD option of the message in wire order, each a view
+// into the received buffer.
+func (m *dHCPv6Message) iaPDs() iter.Seq[dhcpv6IAPD] {
+	return func(yield func(dhcpv6IAPD) bool) {
+		for code, body := range dhcpv6Options(m.options) {
+			if code != D6OptIAPD {
+				continue
+			}
+			if !yield(dhcpv6IAPD(body)) {
+				return
+			}
+		}
+	}
+}
+
+// dhcpv6Options yields the code and body of each option in area, in wire
+// order, and stops at the first option whose header or body overruns area.
+//
+// Wire format (RFC 9915 Section 21.1):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-------------------------------+-------------------------------+
+//	|          option-code          |           option-len          |  off 0
+//	+-------------------------------+-------------------------------+
+//	.                 option-data (option-len octets)               .  off 4
+//	+---------------------------------------------------------------+
+func dhcpv6Options(area []byte) iter.Seq2[uint16, []byte] {
+	return func(yield func(uint16, []byte) bool) {
+		off := 0
+		for len(area)-off >= optionHeaderOctets {
+			code := binary.BigEndian.Uint16(area[off:])
+			end := off + optionHeaderOctets + int(binary.BigEndian.Uint16(area[off+2:]))
+			if end > len(area) {
+				return
+			}
+			if !yield(code, area[off+optionHeaderOctets:end]) {
+				return
+			}
+			off = end
+		}
+	}
+}
+
+// dhcpv6IAPD is the body of one received IA_PD option, a view into the
+// message: parseDHCPv6 checked it holds at least its fixed 12 octets.
+//
+// Wire format (RFC 9915 Section 21.21, the option-data of OPTION_IA_PD):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+---------------------------------------------------------------+
+//	|                         IAID (4 octets)                       |  off 0
+//	+---------------------------------------------------------------+
+//	|                              T1                               |  off 4
+//	+---------------------------------------------------------------+
+//	|                              T2                               |  off 8
+//	+---------------------------------------------------------------+
+//	.                       IA_PD-options                           .  off 12
+//	+---------------------------------------------------------------+
+type dhcpv6IAPD []byte
+
+// IAID returns the IA_PD's identity association identifier.
+func (p dhcpv6IAPD) IAID() uint32 { return binary.BigEndian.Uint32(p) }
+
+// Prefixes yields each IA Prefix option the IA_PD carries, in wire order. An
+// IA Prefix shorter than its 25 fixed octets is skipped, and a sub-option that
+// overruns the IA_PD ends the walk.
+func (p dhcpv6IAPD) Prefixes() iter.Seq[DHCPv6IAPrefix] {
+	return func(yield func(DHCPv6IAPrefix) bool) {
+		for code, body := range dhcpv6Options(p[iaPDFixedOctets:]) {
+			if code != D6OptIAPrefix {
+				continue
+			}
+			if len(body) < iaPrefixBodyOctets {
+				continue
+			}
+			if !yield(parseIAPrefix(body)) {
+				return
+			}
+		}
+	}
 }
 
 func parseDUID(data []byte) (*DHCPv6DUID, error) {
@@ -199,74 +304,222 @@ func parseDUID(data []byte) (*DHCPv6DUID, error) {
 	return d, nil
 }
 
-func parseIAPD(data []byte) (*DHCPv6IAPD, error) {
-	if len(data) < 12 {
-		return nil, errors.New("dhcpv6: IA_PD too short")
-	}
-	iapd := &DHCPv6IAPD{
-		IAID: binary.BigEndian.Uint32(data),
-		T1:   binary.BigEndian.Uint32(data[4:]),
-		T2:   binary.BigEndian.Uint32(data[8:]),
-	}
-
-	// Parse sub-options (IA_Prefix).
-	off := 12
-	for off < len(data) {
-		if len(data)-off < 4 {
-			break
-		}
-		subCode := binary.BigEndian.Uint16(data[off:])
-		subLen := int(binary.BigEndian.Uint16(data[off+2:]))
-		off += 4
-		if off+subLen > len(data) {
-			break
-		}
-		if subCode == D6OptIAPrefix && subLen >= 25 {
-			iapd.Prefix = parseIAPrefix(data[off : off+subLen])
-		}
-		off += subLen
-	}
-	return iapd, nil
-}
-
-func parseIAPrefix(data []byte) *DHCPv6IAPrefix {
-	pref := &DHCPv6IAPrefix{
+// parseIAPrefix decodes the 25-octet body of an IA Prefix option (see
+// dhcpv6Reply.iaPrefix for its layout).
+func parseIAPrefix(data []byte) DHCPv6IAPrefix {
+	var addr [16]byte
+	copy(addr[:], data[9:25])
+	return DHCPv6IAPrefix{
 		PrefLifetime:  binary.BigEndian.Uint32(data),
 		ValidLifetime: binary.BigEndian.Uint32(data[4:]),
 		PrefixLen:     data[8],
+		Prefix:        netip.PrefixFrom(netip.AddrFrom16(addr), int(data[8])),
 	}
-	var addr [16]byte
-	copy(addr[:], data[9:25])
-	pref.Prefix = netip.PrefixFrom(netip.AddrFrom16(addr), int(pref.PrefixLen))
-	return pref
 }
 
-// dHCPv6ReplyConfig holds parameters for building a DHCPv6 reply
-// containing an IA_PD with a prefix.
-type dHCPv6ReplyConfig struct {
-	Type          uint8
-	TransactionID [3]byte
-	ServerID      DHCPv6DUID
-	ClientID      *DHCPv6DUID
-	IAID          uint32
-	Prefix        netip.Prefix
-	PrefLifetime  uint32
-	ValidLifetime uint32
-	T1            uint32
-	T2            uint32
+// dhcpv6ReplyOctetsMax bounds an Advertise or Reply this server writes: the
+// IPv6 minimum link MTU of 1280 octets less the IPv6 and UDP headers, so no
+// reply needs fragmenting on any link.
+const dhcpv6ReplyOctetsMax = 1280 - 40 - 8
+
+// dhcpv6Reply writes one Advertise or Reply into a fixed buffer, option by
+// option. A write that does not fit writes nothing and records the error, and
+// every later write is skipped, so bytes returns that error rather than a
+// truncated message. NOT safe for concurrent use.
+type dhcpv6Reply struct {
+	buf []byte
+	off int
+	err error
 }
 
-// errDHCPv6BufferTooSmall reports a reply that will not fit the caller's fixed
-// buffer. The Build* writers index buf directly (buffer-first contract), so an
-// oversized reply would panic mid-encode; the Checked* wrappers return this
-// (wrapped, with the required length) instead so the caller drops the reply
-// rather than transmit a truncated (malformed) DHCPv6 packet.
-var errDHCPv6BufferTooSmall = errors.New("dhcpv6: reply exceeds buffer")
+// room reports whether n more octets fit, and records the error on the first
+// write that does not.
+func (w *dhcpv6Reply) room(n int) bool {
+	if w.err != nil {
+		return false
+	}
+	if n <= len(w.buf)-w.off {
+		return true
+	}
+	w.err = fmt.Errorf("%w: needs at least %d bytes but buffer has %d", errDHCPv6BufferTooSmall, w.off+n, len(w.buf))
+	return false
+}
 
-// iapdReplyLen is the fixed byte count of the IA_PD option (with its single
-// IA_Prefix sub-option) that BuildDHCPv6Reply emits: option header + IAID/T1/T2
-// (16) plus the IA_Prefix sub-option (29).
-const iapdReplyLen = 16 + 29
+// bytes returns the reply written so far, or the error of the first write
+// that did not fit.
+func (w *dhcpv6Reply) bytes() ([]byte, error) {
+	if w.err != nil {
+		return nil, w.err
+	}
+	return w.buf[:w.off], nil
+}
+
+// header writes the message header and the two identifier options every
+// Advertise and Reply of this server carries.
+//
+// RFC 9915 Section 18.3.9: "The server includes its server identifier in a
+// Server Identifier option (see Section 21.3) and copies the Client
+// Identifier option (see Section 21.2) from the Solicit message into the
+// Advertise message."
+// RFC 9915 Section 18.3.4: "The server MUST include in the Reply message a
+// Server Identifier option (see Section 21.3) containing the server's DUID and
+// the Client Identifier option (see Section 21.2) from the Renew message."
+// Sections 18.3.2, 18.3.5 and 18.3.7 say the same of the Request, the Rebind
+// and the Release.
+//
+// Wire format (RFC 9915 Section 8 message header, Section 21.3 Server
+// Identifier, Section 21.2 Client Identifier):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+---------------+-----------------------------------------------+
+//	|   msg-type    |   transaction-id of the client's message      |  off 0
+//	+---------------+---------------+-------------------------------+
+//	|     OPTION_SERVERID (2)       |   option-len (server DUID)    |  off 4
+//	+-------------------------------+-------------------------------+
+//	.                        server DUID                            .
+//	+-------------------------------+-------------------------------+
+//	|     OPTION_CLIENTID (1)       |   option-len (client DUID)    |
+//	+-------------------------------+-------------------------------+
+//	.               client DUID from the client's message           .
+//	+---------------------------------------------------------------+
+func (w *dhcpv6Reply) header(msgType uint8, transactionID [3]byte, server, client *DHCPv6DUID) {
+	if !w.room(4) {
+		return
+	}
+	w.buf[w.off] = msgType
+	copy(w.buf[w.off+1:w.off+4], transactionID[:])
+	w.off += 4
+	w.duidOption(D6OptServerID, server)
+	w.duidOption(D6OptClientID, client)
+}
+
+func (w *dhcpv6Reply) duidOption(optCode uint16, d *DHCPv6DUID) {
+	if !w.room(duidOptionLen(d)) {
+		return
+	}
+	w.off += writeDUIDOption(w.buf[w.off:], optCode, d)
+}
+
+// statusCode writes a Status Code option, at the top level of the message or
+// inside the IA_PD the caller has open.
+//
+// Wire format (RFC 9915 Section 21.13):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-------------------------------+-------------------------------+
+//	|    OPTION_STATUS_CODE (13)    |    option-len (2 + message)   |  off 0
+//	+-------------------------------+-------------------------------+
+//	|          status-code          |  status-message (UTF-8)       .  off 4
+//	+-------------------------------+-------------------------------+
+func (w *dhcpv6Reply) statusCode(code uint16, message string) {
+	n := optionHeaderOctets + statusCodeFixedOctets + len(message)
+	if !w.room(n) {
+		return
+	}
+	b := w.buf[w.off:]
+	binary.BigEndian.PutUint16(b, D6OptStatusCode)
+	binary.BigEndian.PutUint16(b[2:], uint16(statusCodeFixedOctets+len(message)))
+	binary.BigEndian.PutUint16(b[4:], code)
+	copy(b[6:], message)
+	w.off += n
+}
+
+// openIAPD writes the header, IAID, T1 and T2 of an IA_PD option and returns
+// the offset it starts at. The caller writes the IA_PD-options, then MUST call
+// closeIAPD with that offset to fill in the option length.
+//
+// Wire format (RFC 9915 Section 21.21):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-------------------------------+-------------------------------+
+//	|        OPTION_IA_PD (25)      |  option-len (closeIAPD)       |  off 0
+//	+-------------------------------+-------------------------------+
+//	|                         IAID (4 octets)                       |  off 4
+//	+---------------------------------------------------------------+
+//	|                              T1                               |  off 8
+//	+---------------------------------------------------------------+
+//	|                              T2                               |  off 12
+//	+---------------------------------------------------------------+
+//	.                       IA_PD-options                           .  off 16
+//	+---------------------------------------------------------------+
+func (w *dhcpv6Reply) openIAPD(iaid, t1, t2 uint32) int {
+	start := w.off
+	if !w.room(optionHeaderOctets + iaPDFixedOctets) {
+		return start
+	}
+	b := w.buf[w.off:]
+	binary.BigEndian.PutUint16(b, D6OptIAPD)
+	binary.BigEndian.PutUint32(b[4:], iaid)
+	binary.BigEndian.PutUint32(b[8:], t1)
+	binary.BigEndian.PutUint32(b[12:], t2)
+	w.off += optionHeaderOctets + iaPDFixedOctets
+	return start
+}
+
+// closeIAPD fills in the option-len of the IA_PD openIAPD started at start.
+// MUST be called after openIAPD and the IA_PD-options. The reply buffer is
+// smaller than 65535 octets, so the length always fits its field.
+func (w *dhcpv6Reply) closeIAPD(start int) {
+	if w.err != nil {
+		return
+	}
+	binary.BigEndian.PutUint16(w.buf[start+2:], uint16(w.off-start-optionHeaderOctets))
+}
+
+// iaPrefix writes an IA Prefix option inside the IA_PD the caller has open.
+//
+// Wire format (RFC 9915 Section 21.22):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-------------------------------+-------------------------------+
+//	|     OPTION_IAPREFIX (26)      |        option-len (25)        |  off 0
+//	+-------------------------------+-------------------------------+
+//	|                      preferred-lifetime                       |  off 4
+//	+---------------------------------------------------------------+
+//	|                        valid-lifetime                         |  off 8
+//	+---------------+-----------------------------------------------+
+//	| prefix-length |  IPv6-prefix (16 octets) ...                  |  off 12
+//	+---------------+-----------------------------------------------+
+//	.                  ... IPv6-prefix, to off 29                   .  off 13
+//	+---------------------------------------------------------------+
+func (w *dhcpv6Reply) iaPrefix(prefix netip.Prefix, preferred, valid uint32) {
+	if !w.room(optionHeaderOctets + iaPrefixBodyOctets) {
+		return
+	}
+	b := w.buf[w.off:]
+	binary.BigEndian.PutUint16(b, D6OptIAPrefix)
+	binary.BigEndian.PutUint16(b[2:], iaPrefixBodyOctets)
+	binary.BigEndian.PutUint32(b[4:], preferred)
+	binary.BigEndian.PutUint32(b[8:], valid)
+	b[12] = uint8(prefix.Bits())
+	addr := prefix.Addr().As16()
+	copy(b[13:29], addr[:])
+	w.off += optionHeaderOctets + iaPrefixBodyOctets
+}
+
+// statusIAPD writes an IA_PD that carries no prefix, only a Status Code with
+// the given code and status message. Its T1 and T2 are 0: it holds no lease
+// to renew.
+//
+// RFC 9915 Section 18.3.7: "For each IA in the Release message for which the
+// server has no binding information, the server adds an IA option using the
+// IAID from the Release message and includes a Status Code option with the
+// value NoBinding in the IA option.  No other options are included in the IA
+// option."
+// RFC 9915 Section 18.3.9: "If the server will not assign any prefixes to an
+// IA_PD in subsequent Request messages from the client, the server MUST
+// include the IA_PD option (see Section 21.21) in the Advertise message with
+// no prefixes in the IA_PD option and a Status Code option encapsulated in the
+// IA_PD containing status code NoPrefixAvail."
+func (w *dhcpv6Reply) statusIAPD(iaid uint32, code uint16, message string) {
+	start := w.openIAPD(iaid, 0, 0)
+	w.statusCode(code, message)
+	w.closeIAPD(start)
+}
 
 // duidLen reports the bytes writeDUID writes for d, mirroring its type switch.
 func duidLen(d *DHCPv6DUID) int {
@@ -284,141 +537,11 @@ func duidLen(d *DHCPv6DUID) int {
 
 // duidOptionLen reports the bytes writeDUIDOption writes: the 4-byte option
 // header plus the DUID body.
-func duidOptionLen(d *DHCPv6DUID) int { return 4 + duidLen(d) }
-
-// dhcpv6ReplyLen reports the exact byte count BuildDHCPv6Reply writes for cfg.
-func dhcpv6ReplyLen(cfg dHCPv6ReplyConfig) int {
-	n := 4 // message header
-	n += duidOptionLen(&cfg.ServerID)
-	if cfg.ClientID != nil {
-		n += duidOptionLen(cfg.ClientID)
-	}
-	n += iapdReplyLen
-	return n
-}
-
-// dhcpv6StatusReplyLen reports the exact byte count BuildDHCPv6StatusReply writes.
-func dhcpv6StatusReplyLen(cfg dHCPv6StatusReplyConfig) int {
-	n := 4 // message header
-	n += duidOptionLen(&cfg.ServerID)
-	if cfg.ClientID != nil {
-		n += duidOptionLen(cfg.ClientID)
-	}
-	n += 4 + 2 + len(cfg.StatusMessage) // status option header + code + message
-	return n
-}
-
-// checkedBuildDHCPv6Reply is the capacity-checked form of BuildDHCPv6Reply.
-// It writes nothing and returns an error naming the required length when buf is
-// too small, so the caller can drop the reply instead of panicking mid-encode.
-func checkedBuildDHCPv6Reply(buf []byte, cfg dHCPv6ReplyConfig) (int, error) {
-	need := dhcpv6ReplyLen(cfg)
-	if need > len(buf) {
-		return 0, fmt.Errorf("%w: needs %d bytes but buffer has %d", errDHCPv6BufferTooSmall, need, len(buf))
-	}
-	return buildDHCPv6Reply(buf, cfg), nil
-}
-
-// checkedBuildDHCPv6StatusReply is the capacity-checked form of
-// BuildDHCPv6StatusReply (see CheckedBuildDHCPv6Reply).
-func checkedBuildDHCPv6StatusReply(buf []byte, cfg dHCPv6StatusReplyConfig) (int, error) {
-	need := dhcpv6StatusReplyLen(cfg)
-	if need > len(buf) {
-		return 0, fmt.Errorf("%w: needs %d bytes but buffer has %d", errDHCPv6BufferTooSmall, need, len(buf))
-	}
-	return buildDHCPv6StatusReply(buf, cfg), nil
-}
-
-// buildDHCPv6Reply writes a DHCPv6 Advertise or Reply message with an
-// IA_PD containing the delegated prefix.
-// The caller must guarantee buf has capacity (see CheckedBuildDHCPv6Reply).
-func buildDHCPv6Reply(buf []byte, cfg dHCPv6ReplyConfig) int {
-	off := 0
-
-	// Message header.
-	buf[off] = cfg.Type
-	copy(buf[off+1:off+4], cfg.TransactionID[:])
-	off += 4
-
-	// Server ID option.
-	off += writeDUIDOption(buf[off:], D6OptServerID, &cfg.ServerID)
-
-	// Client ID option.
-	if cfg.ClientID != nil {
-		off += writeDUIDOption(buf[off:], D6OptClientID, cfg.ClientID)
-	}
-
-	// IA_PD option with IA_Prefix sub-option.
-	iapdStart := off
-	binary.BigEndian.PutUint16(buf[off:], D6OptIAPD)
-	off += 4 // skip len (fill later)
-	binary.BigEndian.PutUint32(buf[off:], cfg.IAID)
-	off += 4
-	binary.BigEndian.PutUint32(buf[off:], cfg.T1)
-	off += 4
-	binary.BigEndian.PutUint32(buf[off:], cfg.T2)
-	off += 4
-
-	// IA_Prefix sub-option (RFC 3633 Section 10).
-	binary.BigEndian.PutUint16(buf[off:], D6OptIAPrefix)
-	binary.BigEndian.PutUint16(buf[off+2:], 25) // pref(4)+valid(4)+len(1)+prefix(16)
-	off += 4
-	binary.BigEndian.PutUint32(buf[off:], cfg.PrefLifetime)
-	off += 4
-	binary.BigEndian.PutUint32(buf[off:], cfg.ValidLifetime)
-	off += 4
-	buf[off] = uint8(cfg.Prefix.Bits())
-	off++
-	addr := cfg.Prefix.Addr().As16()
-	copy(buf[off:off+16], addr[:])
-	off += 16
-
-	// Fill IA_PD length.
-	iapdLen := off - iapdStart - 4
-	binary.BigEndian.PutUint16(buf[iapdStart+2:], uint16(iapdLen))
-
-	return off
-}
-
-// dHCPv6StatusReplyConfig holds parameters for a status-only reply
-// (e.g., NoPrefixAvail).
-type dHCPv6StatusReplyConfig struct {
-	TransactionID [3]byte
-	ServerID      DHCPv6DUID
-	ClientID      *DHCPv6DUID
-	StatusCode    uint16
-	StatusMessage string
-}
-
-// buildDHCPv6StatusReply writes a DHCPv6 Reply with a Status Code option.
-func buildDHCPv6StatusReply(buf []byte, cfg dHCPv6StatusReplyConfig) int {
-	off := 0
-
-	buf[off] = DHCPv6Reply
-	copy(buf[off+1:off+4], cfg.TransactionID[:])
-	off += 4
-
-	off += writeDUIDOption(buf[off:], D6OptServerID, &cfg.ServerID)
-	if cfg.ClientID != nil {
-		off += writeDUIDOption(buf[off:], D6OptClientID, cfg.ClientID)
-	}
-
-	// Status Code option.
-	msgBytes := []byte(cfg.StatusMessage)
-	binary.BigEndian.PutUint16(buf[off:], D6OptStatusCode)
-	binary.BigEndian.PutUint16(buf[off+2:], uint16(2+len(msgBytes)))
-	off += 4
-	binary.BigEndian.PutUint16(buf[off:], cfg.StatusCode)
-	off += 2
-	copy(buf[off:], msgBytes)
-	off += len(msgBytes)
-
-	return off
-}
+func duidOptionLen(d *DHCPv6DUID) int { return optionHeaderOctets + duidLen(d) }
 
 func writeDUIDOption(buf []byte, optCode uint16, d *DHCPv6DUID) int {
 	binary.BigEndian.PutUint16(buf, optCode)
-	duidStart := 4
+	duidStart := optionHeaderOctets
 	n := writeDUID(buf[duidStart:], d)
 	binary.BigEndian.PutUint16(buf[2:], uint16(n))
 	return duidStart + n

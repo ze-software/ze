@@ -120,15 +120,15 @@ func TestServerNativeIPv6CarrierFollowsOriginalUnit(t *testing.T) {
 	f.peer.sendIPv6(t, serverV6Solicit(marker))
 	deadline = time.Now().Add(serverV6Wait)
 	for {
-		packet := f.peer.receiveIPv6(t, deadline, "a DHCPv6 Reply after the rename")
-		if !serverV6IsDHCPReply(packet, marker) {
+		packet := f.peer.receiveIPv6(t, deadline, "a DHCPv6 Advertise after the rename")
+		if !serverV6IsDHCPAdvertise(packet, marker) {
 			continue
 		}
 		if packet.source != f.localLL {
-			t.Fatalf("DHCPv6 Reply source=%s, want the session's link-local %s", packet.source, f.localLL)
+			t.Fatalf("DHCPv6 Advertise source=%s, want the session's link-local %s", packet.source, f.localLL)
 		}
 		if packet.destination != serverV6PeerLL {
-			t.Fatalf("DHCPv6 Reply destination=%s, want %s", packet.destination, serverV6PeerLL)
+			t.Fatalf("DHCPv6 Advertise destination=%s, want %s", packet.destination, serverV6PeerLL)
 		}
 		break
 	}
@@ -937,9 +937,43 @@ func serverV6IsRA(packet serverV6Observed) bool {
 	return packet.body[0] == 134
 }
 
-// serverV6IsDHCPReply matches the Reply to serverV6Solicit(marker). With no
-// prefix pool the session's server answers RFC 3633 NoPrefixAvail (6).
-func serverV6IsDHCPReply(packet serverV6Observed, marker byte) bool {
+// serverV6IAPDNoPrefixAvail reports whether an IA_PD body names IAID 1 and
+// carries, after its IAID, T1 and T2, no IA Prefix and a Status Code of
+// NoPrefixAvail (6).
+func serverV6IAPDNoPrefixAvail(iapd []byte) bool {
+	if len(iapd) < 12 {
+		return false
+	}
+	if binary.BigEndian.Uint32(iapd[0:4]) != 1 {
+		return false
+	}
+	noPrefixAvail := false
+	// Bounded by the IA_PD length: each option advances by its own length.
+	for options := iapd[12:]; len(options) >= 4; {
+		code := binary.BigEndian.Uint16(options[0:2])
+		size := int(binary.BigEndian.Uint16(options[2:4]))
+		if 4+size > len(options) {
+			return false
+		}
+		if code == ppp.D6OptIAPrefix {
+			return false
+		}
+		if code == ppp.D6OptStatusCode {
+			if size < 2 {
+				return false
+			}
+			noPrefixAvail = binary.BigEndian.Uint16(options[4:6]) == ppp.D6StatusNoPrefixAvail
+		}
+		options = options[4+size:]
+	}
+	return noPrefixAvail
+}
+
+// serverV6IsDHCPAdvertise matches the answer to serverV6Solicit(marker). With no
+// prefix pool the session's server answers the Solicit with an Advertise
+// (RFC 9915 Section 18.3.1) whose IA_PD 1 carries no prefix and a Status
+// Code of NoPrefixAvail (6) inside it (RFC 9915 Section 18.3.9).
+func serverV6IsDHCPAdvertise(packet serverV6Observed, marker byte) bool {
 	if packet.next != 17 {
 		return false
 	}
@@ -953,7 +987,7 @@ func serverV6IsDHCPReply(packet serverV6Observed, marker byte) bool {
 		return false
 	}
 	message := packet.body[8:]
-	if message[0] != ppp.DHCPv6Reply {
+	if message[0] != ppp.DHCPv6Advertise {
 		return false
 	}
 	if !bytes.Equal(message[1:4], []byte{0x5a, 0x65, marker}) {
@@ -967,10 +1001,12 @@ func serverV6IsDHCPReply(packet serverV6Observed, marker byte) bool {
 			return false
 		}
 		if code == ppp.D6OptStatusCode {
-			if size < 2 {
-				return false
-			}
-			return binary.BigEndian.Uint16(options[4:6]) == ppp.D6StatusNoPrefixAvail
+			// RFC 9915 Section 18.3.9 puts NoPrefixAvail inside the IA_PD,
+			// not at the top level of the Advertise.
+			return false
+		}
+		if code == ppp.D6OptIAPD {
+			return serverV6IAPDNoPrefixAvail(options[4 : 4+size])
 		}
 		options = options[4+size:]
 	}
@@ -985,7 +1021,7 @@ func serverV6RS() []byte {
 	return serverV6Packet(serverV6PeerLL, destination, 58, 255, body)
 }
 
-// serverV6Solicit is an RFC 8415 Solicit asking for a delegated prefix.
+// serverV6Solicit is an RFC 9915 Solicit asking for a delegated prefix.
 func serverV6Solicit(marker byte) []byte {
 	destination := netip.MustParseAddr("ff02::1:2")
 	message := []byte{1, 0x5a, 0x65, marker}

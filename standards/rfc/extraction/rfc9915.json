@@ -1013,9 +1013,8 @@
     {
       "id": "16.2:2",
       "quote": "Servers MUST discard any Solicit messages that do not include a Client Identifier option or that do include a Server Identifier option.",
-      "disposition": "excluded",
-      "excluded-kind": "binds-another-role",
-      "reason": "Binds the DHCPv6 server, not the client; ze implements the client role only: internal/plugins/iface/dhcp/ holds the DHCPv6 client and internal/plugins/dhcpserver/ answers DHCPv4 alone, so no ze code acts as the DHCPv6 server."
+      "disposition": "mapped",
+      "mapped-to": "RFC9915-16.2-2"
     },
     {
       "id": "16.3:1",
@@ -1625,9 +1624,8 @@
     {
       "id": "18.3.2:4",
       "quote": "For any IA_PD option (see Section 21.21) in the Request message to which the server cannot assign any delegated prefixes, the server MUST return the IA_PD option in the Reply message with no prefixes in the IA_PD and with a Status Code option containing status code NoPrefixAvail in the IA_PD.",
-      "disposition": "excluded",
-      "excluded-kind": "binds-another-role",
-      "reason": "Binds the DHCPv6 server, not the client; ze implements the client role only: internal/plugins/iface/dhcp/ holds the DHCPv6 client and internal/plugins/dhcpserver/ answers DHCPv4 alone, so no ze code acts as the DHCPv6 server."
+      "disposition": "mapped",
+      "mapped-to": "RFC9915-18.3.2-1"
     },
     {
       "id": "18.3.2:5",
@@ -1778,9 +1776,8 @@
     {
       "id": "18.3.9:7",
       "quote": "If the server will not assign any prefixes to an IA_PD in subsequent Request messages from the client, the server MUST include the IA_PD option (see Section 21.21) in the Advertise message with no prefixes in the IA_PD option and a Status Code option encapsulated in the IA_PD containing status code NoPrefixAvail.",
-      "disposition": "excluded",
-      "excluded-kind": "binds-another-role",
-      "reason": "Binds the DHCPv6 server, not the client; ze implements the client role only: internal/plugins/iface/dhcp/ holds the DHCPv6 client and internal/plugins/dhcpserver/ answers DHCPv4 alone, so no ze code acts as the DHCPv6 server."
+      "disposition": "mapped",
+      "mapped-to": "RFC9915-18.3.9-1"
     },
     {
       "id": "18.3.10:1",

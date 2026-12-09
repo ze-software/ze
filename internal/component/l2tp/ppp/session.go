@@ -264,6 +264,9 @@ type pppSession struct {
 	disableIPCP   bool
 	disableIPv6CP bool
 	ipTimeout     time.Duration
+	// prefixDelegation is StartSession.PrefixDelegation, handed to every
+	// IPv6 service this session starts. Immutable after construction.
+	prefixDelegation PrefixDelegation
 	// Each NCP has the same RFC automaton as LCP and an independent Restart
 	// budget. The session goroutine owns these; run/resetNCP MUST stop them.
 	ipcpRestart   ncpRestart

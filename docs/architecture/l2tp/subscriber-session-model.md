@@ -76,7 +76,8 @@ owner can read a CoA's profile change for a session of either transport.
 
 **Prefix handlers stay L2TP-scoped.** The prefix request and result types carry
 a tunnel-id and session-id tuple that is specific to L2TP. Generalization waits
-until PPPoE needs DHCPv6 prefix delegation.
+until PPPoE needs DHCPv6 prefix delegation: until then a PPPoE session carries
+no prefix binding, and its DHCPv6 server answers every Solicit NoPrefixAvail.
 
 **`DefaultRegistry` is a package-level singleton.** L2TP and PPPoE both write to
 it and the show commands need one query point.
@@ -195,7 +196,15 @@ does not rebuild a metadata key from the Birth or wire labels.
 The subscriber bridge and profile readers preserve the supplied ID when
 loading authorization metadata. Session and LCP teardown clear only that ID.
 Prefix allocation and release also require the caller's original ID; tunnel
-and session numbers remain diagnostic labels on the request.
+and session numbers remain diagnostic labels on the request. The L2TP reactor
+binds the registered prefix handler and releaser to that ID when it hands the
+session to PPP (`BindPrefixDelegation`, `ppp.StartSession.PrefixDelegation`),
+because `ppp` is a leaf that imports no pool. A DHCPv6 Release returns the
+prefix through that binding at once, and the pool's session-down release then
+finds no record under the ID, so nothing is freed twice.
+<!-- source: internal/component/l2tp/handler_registry.go -- BindPrefixDelegation -->
+<!-- source: internal/component/l2tp/reactor_kernel.go -- PrefixDelegation -->
+<!-- source: internal/component/l2tp/ppp/start_session.go -- PrefixDelegation -->
 <!-- source: internal/component/l2tp/subscriber_bridge.go -- onSessionUp, onSessionDown, onSessionIPAssigned -->
 <!-- source: internal/component/l2tp/session.go -- removeSession -->
 <!-- source: internal/component/l2tp/session_timeout.go -- startSessionTimeouts -->

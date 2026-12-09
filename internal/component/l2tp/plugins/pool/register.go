@@ -234,8 +234,10 @@ func (p *poolPlugin) handlePrefix(req l2tp.PrefixRequest) l2tp.PrefixResult {
 
 	prefix, ok := pool.allocate()
 	if !ok {
-		logger().Warn("l2tp-pool: IPv6 prefix pool exhausted",
-			"tunnel", req.TunnelID, "session", req.SessionID)
+		// The caller reports the refusal with its reason under
+		// doctor-l2tp-prefix-not-delegated, once a minute per subscriber
+		// (l2tp.BindPrefixDelegation). A line here would repeat on every
+		// Solicit the subscriber's router sends again.
 		return l2tp.PrefixResult{OK: false, Reason: "IPv6 prefix pool exhausted"}
 	}
 

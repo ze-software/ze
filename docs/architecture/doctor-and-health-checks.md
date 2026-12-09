@@ -1573,6 +1573,20 @@ lists beside the cleanup failures that hold the slots.
 <!-- source: internal/component/l2tp/register_admission_diagnostic.go -- reportSessionLimit, reportTunnelLimit -->
 <!-- source: internal/component/l2tp/session_retirement.go -- reportCleanupHeldSessionSlots, reportCleanupHeldTunnelSlots -->
 
+An L2TP subscriber that the IPv6 prefix pool refuses a delegated prefix raises
+`doctor-l2tp-prefix-not-delegated` from `l2tp`, the subject the subscriber ID,
+the message the pool's reason (no pool configured, the pool exhausted, or a
+RADIUS-assigned prefix that could not be reserved), and `ze show l2tp pool`
+as the fix. The warning line carries the code, the subscriber, the tunnel and
+session IDs and the reason. The subscriber's router sends its Solicit again
+every few seconds, so the session's binding reports its refusals at most once
+a minute, the line and the event alike, and a report after held-back
+refusals counts them.
+<!-- source: internal/component/l2tp/register_prefix_diagnostic.go -- prefixRefusalLimiter.note, prefixRefusalLimiter.report -->
+<!-- source: internal/component/l2tp/handler_registry.go -- BindPrefixDelegation -->
+<!-- test: internal/component/l2tp/prefix_delegation_test.go TestBindPrefixDelegationReportsRefusalOncePerWindow -->
+<!-- test: internal/component/l2tp/prefix_delegation_test.go TestPrefixRefusalReportedAgainAfterWindow -->
+
 A Framed-Route or Framed-IPv6-Route text in an Access-Accept that Ze cannot
 parse is skipped, and the rest of the authorization applies. The skip raises
 `doctor-radius-framed-route-skipped` from `l2tp-auth-radius`, the subject the

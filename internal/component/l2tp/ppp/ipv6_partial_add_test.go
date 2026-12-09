@@ -130,8 +130,8 @@ func TestIPv6ServiceRetainedRouteSurvivesSolicitRetry(t *testing.T) {
 	if allocations != 0 || service.delegatedPrefix != retained {
 		t.Fatalf("retry replaced cleanup owner: allocations=%d prefix=%s", allocations, service.delegatedPrefix)
 	}
-	if reply.IAPD == nil || reply.IAPD.Prefix == nil || reply.IAPD.Prefix.Prefix != retained {
-		t.Fatalf("retry did not advertise retained prefix: %+v", reply.IAPD)
+	if soleIAPD(t, reply) == nil || soleIAPD(t, reply).Prefix == nil || soleIAPD(t, reply).Prefix.Prefix != retained {
+		t.Fatalf("retry did not advertise retained prefix: %+v", soleIAPD(t, reply))
 	}
 	if err := service.Stop(); err != nil {
 		t.Fatal(err)

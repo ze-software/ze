@@ -324,7 +324,7 @@ func ngSolicit(extra ...[]byte) []byte {
 // msg layers in a packet", and cc42de1 (T9325), "validate inner
 // Relay-Message in RELAY-FORW". Ze's PPP DHCPv6 server is on a point-to-point
 // link with no relay agent, parses no relay header, and does not recurse:
-// handleDHCPv6 answers only Solicit, Request, Renew and Release.
+// handleDHCPv6 answers only Solicit, Request, Renew, Rebind and Release.
 func TestNGDHCPv6RelayForwardIgnored(t *testing.T) {
 	const relayForw = 12
 	relayHdr := func(inner []byte) []byte {

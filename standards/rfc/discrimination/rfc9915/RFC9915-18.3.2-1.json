@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC9915-18.3.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitAndRequestAnswerEveryIAPD",
+    "unit-sha": "be4121ee1593573c",
+    "claim-sha": "7d6a7ea01432c945",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ipv6_service.go::offerReply",
+    "producer-sha": "b5114e37b6d95d5a",
+    "break": "line 461: \"w.statusIAPD(pd.IAID(), D6StatusNoPrefixAvail, refusal)\" -\u003e \"if msgType != DHCPv6Reply { w.statusIAPD(pd.IAID(), D6StatusNoPrefixAvail, refusal) }\""
+  },
+  {
+    "rid": "RFC9915-18.3.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitCreatesNoBinding",
+    "unit-sha": "9a366869870591b9",
+    "claim-sha": "bd12ed3c9a129fb7",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ipv6_service.go::offerReply",
+    "producer-sha": "b5114e37b6d95d5a",
+    "break": "line 446: \"pd.IAID() == offer.iaid\" -\u003e \"pd.IAID() == offer.iaid \u0026\u0026 msgType != DHCPv6Reply\""
+  }
+]

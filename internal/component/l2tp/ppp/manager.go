@@ -556,6 +556,7 @@ func (d *Driver) spawnSession(start *StartSession) {
 		configuredAuthMethod: initialAuthMethod(start.AuthMethod, fallback),
 		disableIPCP:          start.DisableIPCP,
 		disableIPv6CP:        start.DisableIPv6CP,
+		prefixDelegation:     start.PrefixDelegation,
 		ipTimeout:            start.IPTimeout,
 		eventsOut:            d.eventsOut,
 		authEventsOut:        d.authEventsOut,

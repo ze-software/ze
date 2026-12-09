@@ -15,7 +15,7 @@ import (
 // PPP DHCPv6 reader runs: parseDHCPv6, then handleDHCPv6. The seeds are the
 // malformed inputs behind accel-ppp-ng's DHCPv6 security fixes.
 //
-// Invariants: no panic; a reply answers only Solicit, Request, Renew or
+// Invariants: no panic; a reply answers only Solicit, Request, Renew, Rebind or
 // Release, carries the request's transaction-id, and is itself a message the
 // parser accepts.
 func FuzzParseDHCPv6(f *testing.F) {
@@ -74,7 +74,7 @@ func FuzzParseDHCPv6(f *testing.F) {
 			return
 		}
 		switch msg.Type {
-		case DHCPv6Solicit, DHCPv6Request, DHCPv6Renew, DHCPv6Release:
+		case DHCPv6Solicit, DHCPv6Request, DHCPv6Renew, DHCPv6Rebind, DHCPv6Release:
 		default:
 			t.Fatalf("message type %d drew a reply", msg.Type)
 		}

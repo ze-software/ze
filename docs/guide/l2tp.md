@@ -1578,6 +1578,36 @@ RADIUS primary followed by the pool's primary.
 
 Session-down events release allocated addresses back to the pool.
 
+An L2TP subscriber receives its delegated IPv6 prefix from the `ipv6-pd` pool
+through DHCPv6-PD on its PPP link. A DHCPv6 Release that names the prefix
+returns it to the pool at once, while the session stays up: the route to the
+prefix leaves the session interface, and the next subscriber that asks can
+receive the prefix. A later Solicit on the same session gets a prefix again.
+The session's teardown does not release the prefix a second time. A Release
+that names another prefix, or an IA the session does not hold, returns
+nothing. When the pool has no prefix to give, Ze answers NoPrefixAvail, and
+`ze show doctor` and the log report the subscriber and the reason under
+`doctor-l2tp-prefix-not-delegated`, at most once a minute for each subscriber.
+Run `ze show l2tp pool` to see the pools, then configure one with
+`set l2tp pool ipv6-pd block <prefix>`, or widen the block of an exhausted
+pool. PPPoE subscribers are not yet bound to the
+prefix pool, and each Solicit from one is answered NoPrefixAvail.
+<!-- source: internal/component/l2tp/handler_registry.go -- BindPrefixDelegation -->
+<!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleRelease, releaseLease -->
+
+A session holds one prefix. A Solicit only offers it; the Request that follows
+binds it to the router's DHCPv6 identity (its DUID) and to one IA, and puts
+the route to it on the session. A DHCPv6 Renew or Rebind of that IA from that
+router gets the prefix back with fresh lifetimes, and the prefix stays on the
+session. Ze binds a prefix only in answer to a Request, so a Renew of any
+other IA, a Renew from another DUID, or a Renew sent before the Request is
+answered NoBinding, and the subscriber's router answers that with a Request.
+A Renew or Rebind that also names a prefix the session does not hold gets that
+prefix back with lifetimes of zero, which tells the router to stop using it.
+Each IA a message names gets its own answer: an IA that cannot have the
+session's prefix is answered NoPrefixAvail inside that IA.
+<!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleRequest, offerIAPD, handleRenew, handleRebind -->
+
 L2TP and PPPoE subscribers keep separate pool ownership even when their
 numeric session identifiers are equal. Their authorization profiles, cleanup
 and displayed usernames follow the same subscriber identity.

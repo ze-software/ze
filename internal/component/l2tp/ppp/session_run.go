@@ -842,9 +842,10 @@ func (s *pppSession) afterLCPOpenIPv6Service() error {
 		LocalInterfaceID: localID,
 		PeerInterfaceID:  peerID,
 		Dataplane:        s.dataplane,
+		ReleasePrefix:    s.prefixDelegation.Release,
 		// RFC 3162 Section 2.5
 		FramedRoutes: framedRoutesOfFamily(s.authenticatedFramedRoutes, AddressFamilyIPv6),
-	}, DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: append([]byte(nil), localID[:]...)}, nil, s.logger)
+	}, DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: append([]byte(nil), localID[:]...)}, s.prefixDelegation.Allocate, s.logger)
 	if svc != nil {
 		s.setOwnerServiceState(true, err)
 	} else {

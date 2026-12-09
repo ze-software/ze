@@ -4,7 +4,10 @@
 package l2tp
 
 import (
+	"log/slog"
+	"net/netip"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
@@ -120,7 +123,7 @@ func GetPrefixHandler() PrefixHandler {
 }
 
 // RegisterPrefixReleaser registers the function that releases an IPv6
-// prefix on session teardown. Called from plugin init().
+// prefix on a DHCPv6 Release or session teardown. Called from plugin init().
 func RegisterPrefixReleaser(r PrefixReleaser) {
 	if r == nil {
 		return
@@ -136,4 +139,35 @@ func GetPrefixReleaser() PrefixReleaser {
 	r := prefixReleaser
 	handlerMu.RUnlock()
 	return r
+}
+
+// BindPrefixDelegation binds one session's DHCPv6-PD server to the registered
+// prefix handler and releaser, keyed by req.SubscriberID: the pool records
+// each allocation under that ID and releases by it, so a DHCPv6 Release
+// returns the prefix at once and the pool's session-down release then finds
+// nothing left to free. With no handler registered it binds nothing, and the
+// session answers every Solicit NoPrefixAvail. A DHCPv6 answer cannot carry
+// the pool's reason for a refusal, so the refusal is logged and raised on the
+// report bus with it, at most once per prefixRefusalWindow for the session.
+// Safe for concurrent use.
+func BindPrefixDelegation(req PrefixRequest, logger *slog.Logger) ppp.PrefixDelegation {
+	handler := GetPrefixHandler()
+	if handler == nil {
+		return ppp.PrefixDelegation{}
+	}
+	refusals := &prefixRefusalLimiter{}
+	delegation := ppp.PrefixDelegation{
+		Allocate: func() (netip.Prefix, bool) {
+			result := handler(req)
+			if !result.OK {
+				refusals.report(logger, req, result.Reason, time.Now())
+				return netip.Prefix{}, false
+			}
+			return result.Prefix, true
+		},
+	}
+	if releaser := GetPrefixReleaser(); releaser != nil {
+		delegation.Release = func(netip.Prefix) { releaser(req.SubscriberID) }
+	}
+	return delegation
 }

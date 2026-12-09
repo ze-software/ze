@@ -67,7 +67,7 @@ func TestDHCPv6CarrierProblemEvents(t *testing.T) {
 				reader.payload = buildSolicit([3]byte{1, 2, 3}, testServerID(), 7)
 				reader.length = len(reader.payload)
 				if operation == "handle" {
-					serverID.ID = make([]byte, 1024)
+					serverID.ID = make([]byte, dhcpv6ReplyOctetsMax)
 				} else {
 					reader.writeErr = errors.New("carrier send failed")
 				}

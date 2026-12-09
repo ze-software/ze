@@ -867,9 +867,44 @@ without changing the admitted NCP policy.
    unique EUI-48/EUI-64 source) and passes the same validator ze applies to
    a received identifier, so ze never proposes a value it would itself refuse.
 
-2. **DHCPv6-PD** (RFC 3633): runs over the established PPP link to delegate
+2. **DHCPv6-PD** (RFC 9915, which obsoletes RFC 3633): runs over the established PPP link to delegate
    an IPv6 prefix (e.g., /48 or /56) to the subscriber. This is a separate
-   protocol from IPv6CP, requiring a DHCPv6 server or relay.
+   protocol from IPv6CP, requiring a DHCPv6 server or relay. Each session's
+   IPv6 service runs that server. PPP imports no pool, so the transport puts
+   a `PrefixDelegation` on `StartSession`: L2TP binds the registered prefix
+   handler and releaser to the session's subscriber ID
+   (`BindPrefixDelegation`), and PPPoE binds none yet, so its Solicits are
+   answered with NoPrefixAvail inside each IA_PD. A session holds one
+   prefix. A Solicit allocates it through the binding and offers it in an
+   Advertise, and creates no RFC 9915 binding: a Renew, Rebind or Release
+   before the Request is answered NoBinding (Sections 18.3.1 and 18.3.2).
+   The Request installs the route and binds the prefix to the client's DUID
+   and the IAID of one IA_PD (Section 4.2), the IA_PD naming the offered
+   prefix or else the first. Every message is answered IA_PD by IA_PD: the
+   parser checks every option's framing and walks the IA_PDs and their IA
+   Prefixes in the received buffer, decoding none into a struct. In a
+   Solicit or Request, every IA_PD that does not get the prefix gets
+   NoPrefixAvail inside it (Sections 18.3.9 and 18.3.2), and so does every
+   IA_PD of another client while the prefix is bound. A Release that names
+   the bound lease in the bound IA withdraws the route and returns the
+   prefix to the pool at once, while the session stays up (Section 18.3.7);
+   a lease the IA does not hold is ignored, and an IA with no binding for
+   that client is answered NoBinding inside an IA_PD. Stop then holds no
+   prefix, so teardown releases nothing twice. A Renew or Rebind of the
+   bound IA_PD gets the prefix back with fresh lifetimes and T1/T2 times,
+   plus each other prefix it names with lifetimes of zero, and the route
+   stays. The server creates no binding on either, so a Renew of any other
+   IA_PD, of this client or another, is answered NoBinding with a status
+   message inside that IA_PD (Section 18.3.4). A Rebind of an unbound IA_PD
+   that names prefixes the session does not hold gets those prefixes back
+   with lifetimes of zero, so the client stops using them, and any other
+   unbound IA_PD gets NoBinding (Section 18.3.5). A Solicit carrying a
+   Server Identifier, a Request, Renew or Release without this server's,
+   and a Rebind that carries one, are discarded (Sections 16.2, 16.4, 16.6,
+   16.9 and 16.7).
+   <!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleSolicit, handleRequest, offerIAPD, offerReply, handleRelease, releaseLease, cleanupPrefix, handleRenew, handleRebind, boundPrefix, namesStalePrefix, pdBinding -->
+   <!-- source: internal/component/l2tp/ppp/dhcpv6.go -- parseDHCPv6, dHCPv6Message.iaPDs, dhcpv6IAPD.Prefixes, dhcpv6Reply, dhcpv6Reply.statusIAPD -->
+   <!-- source: internal/component/l2tp/handler_registry.go -- BindPrefixDelegation -->
 
 Alternatively, Router Advertisements (SLAAC, RFC 4862) can assign a /64
 prefix to the subscriber.

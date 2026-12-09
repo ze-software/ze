@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC9915-16.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitCreatesNoBinding",
+    "unit-sha": "9a366869870591b9",
+    "claim-sha": "711b6cb82a03cd7d",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ipv6_service.go::handleSolicit",
+    "producer-sha": "050c8198b653ac70",
+    "break": "line 295: \"msg.ServerID != nil\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9915-16.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitWithServerIDDiscarded",
+    "unit-sha": "156f0b55f27fe28f",
+    "claim-sha": "ad92967086639e52",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ipv6_service.go::handleSolicit",
+    "producer-sha": "050c8198b653ac70",
+    "break": "line 295: \"msg.ServerID != nil\" -\u003e \"false\""
+  }
+]

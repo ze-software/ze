@@ -1,6 +1,7 @@
 package ppp
 
 import (
+	"bytes"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -76,11 +77,11 @@ func TestHandleDHCPv6SolicitAllocatesPrefix(t *testing.T) {
 	if reply.Type != DHCPv6Advertise {
 		t.Errorf("type = %d, want %d (Advertise)", reply.Type, DHCPv6Advertise)
 	}
-	if reply.IAPD == nil || reply.IAPD.Prefix == nil {
+	if soleIAPD(t, reply) == nil || soleIAPD(t, reply).Prefix == nil {
 		t.Fatal("missing IA_PD/prefix in Advertise")
 	}
-	if reply.IAPD.Prefix.Prefix != prefix {
-		t.Errorf("prefix = %s, want %s", reply.IAPD.Prefix.Prefix, prefix)
+	if soleIAPD(t, reply).Prefix.Prefix != prefix {
+		t.Errorf("prefix = %s, want %s", soleIAPD(t, reply).Prefix.Prefix, prefix)
 	}
 }
 
@@ -103,12 +104,18 @@ func TestHandleDHCPv6SolicitNilAllocator(t *testing.T) {
 		t.Fatal("expected NoPrefixAvail response")
 	}
 
+	// RFC 9915 Sections 18.3.1 and 18.3.9: a Solicit is answered by an
+	// Advertise whose IA_PD carries NoPrefixAvail when no prefix can be
+	// assigned to it.
 	reply, err := parseDHCPv6(resp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply.StatusCode == nil || *reply.StatusCode != D6StatusNoPrefixAvail {
-		t.Error("expected NoPrefixAvail status code")
+	if reply.Type != DHCPv6Advertise || reply.StatusCode != nil {
+		t.Fatalf("answer type %d top-level status %v, want an Advertise with no top-level status", reply.Type, reply.StatusCode)
+	}
+	if want := noPrefixAvailIAPD(1, noPoolStatusMessage); !bytes.HasSuffix(resp, want) {
+		t.Fatalf("answer %x does not end with IA_PD 1 carrying NoPrefixAvail %x", resp, want)
 	}
 }
 
@@ -202,7 +209,7 @@ func TestHandleDHCPv6ReleaseRemovesRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	relBuf := buildRelease([3]byte{0x01, 0x02, 0x05}, clientDUID, srv)
+	relBuf := buildRelease([3]byte{0x01, 0x02, 0x05}, clientDUID, srv, 1, prefix)
 	msg, _ = parseDHCPv6(relBuf)
 	resp, err := svc.handleDHCPv6(msg, srv, nil)
 	if err != nil {
@@ -242,7 +249,7 @@ func TestHandleDHCPv6ReleaseCallsReleasePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	relBuf := buildRelease([3]byte{0x01, 0x02, 0x05}, clientDUID, srv)
+	relBuf := buildRelease([3]byte{0x01, 0x02, 0x05}, clientDUID, srv, 1, prefix)
 	msg, _ = parseDHCPv6(relBuf)
 	if _, err := svc.handleDHCPv6(msg, srv, nil); err != nil {
 		t.Fatal(err)
@@ -273,12 +280,14 @@ func TestHandleDHCPv6PoolExhaustedReturnsNoPrefixAvail(t *testing.T) {
 		t.Fatal("expected NoPrefixAvail response")
 	}
 
+	// RFC 9915 Section 18.3.1 answers a Solicit with an Advertise, and Section
+	// 18.3.9 puts NoPrefixAvail inside the IA_PD no prefix can be assigned to.
 	reply, _ := parseDHCPv6(resp)
-	if reply.Type != DHCPv6Reply {
-		t.Errorf("type = %d, want %d", reply.Type, DHCPv6Reply)
+	if reply.Type != DHCPv6Advertise || reply.StatusCode != nil {
+		t.Fatalf("answer type %d top-level status %v, want an Advertise with no top-level status", reply.Type, reply.StatusCode)
 	}
-	if reply.StatusCode == nil || *reply.StatusCode != D6StatusNoPrefixAvail {
-		t.Error("expected NoPrefixAvail status code")
+	if want := noPrefixAvailIAPD(1, poolExhaustedStatusMessage); !bytes.HasSuffix(resp, want) {
+		t.Fatalf("answer %x does not end with IA_PD 1 carrying NoPrefixAvail %x", resp, want)
 	}
 }
 

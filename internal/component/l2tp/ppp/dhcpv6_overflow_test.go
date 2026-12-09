@@ -1,41 +1,41 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- DHCPv6-PD codec for BNG PPP sessions
 // RFC: standards/rfc/short/rfc3633.md -- DHCPv6 Prefix Delegation (IA_PD / IA_Prefix)
 //
-// VALIDATES: the DHCPv6 reply builders are capacity-checked -- a reply that would
-// overflow the caller's fixed 512-byte buffer is dropped (error, not truncated,
-// no panic) and the checked path is byte-for-byte identical to the raw builder
-// for a fitting reply.
-// PREVENTS: an oversized DHCPv6 reply panicking with a slice-bounds error inside
-// BuildDHCPv6Reply (spec-fixit-fixed-buffer-overflow, AC-2/AC-3).
+// VALIDATES: the DHCPv6 reply writer is capacity-checked -- a reply that would
+// overflow the fixed reply buffer is dropped (error, not truncated, no panic),
+// a reply that fits the buffer exactly is written whole, and the DUID length
+// the writer checks is the length it writes.
+// PREVENTS: an oversized DHCPv6 reply panicking with a slice-bounds error
+// inside the reply encoder (spec-fixit-fixed-buffer-overflow, AC-2/AC-3).
 package ppp
 
 import (
 	"bytes"
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
 )
 
 // TestDHCPv6ReplyOversizedRejected drives the real service entry point
-// (HandleDHCPv6 -> handleSolicit) with a server DUID far larger than the fixed
-// 512-byte reply buffer. Before the bound this panics inside BuildDHCPv6Reply;
-// after it, the service returns an error and no bytes, and the DHCPv6 server
-// loop logs the error and skips the send.
+// (handleDHCPv6 -> handleSolicit) with a server DUID larger than the fixed
+// reply buffer. Without the bound this panics inside the encoder; with it,
+// the service returns an error and no bytes, and the DHCPv6 server loop logs
+// the error and skips the send.
 func TestDHCPv6ReplyOversizedRejected(t *testing.T) {
 	svc := newIPv6Service(iPv6ServiceConfig{})
 
-	// A server DUID whose ID dwarfs the 512-byte reply buffer.
-	hugeServerID := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: make([]byte, 600)}
-	msg := &dHCPv6Message{
-		Type:     DHCPv6Solicit,
-		ClientID: &DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{1, 2, 3, 4, 5, 6}},
-		IAPD:     &DHCPv6IAPD{IAID: 0x11223344},
+	// A server DUID whose ID alone exceeds the reply buffer.
+	hugeServerID := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: make([]byte, dhcpv6ReplyOctetsMax+100)}
+	client := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{1, 2, 3, 4, 5, 6}}
+	msg, err := parseDHCPv6(buildSolicit([3]byte{1, 2, 3}, client, 0x11223344))
+	if err != nil {
+		t.Fatal(err)
 	}
 	alloc := func() (netip.Prefix, bool) { return netip.MustParsePrefix("2001:db8:abcd::/56"), true }
 
 	var (
 		resp     []byte
-		err      error
 		didPanic bool
 	)
 	func() {
@@ -48,10 +48,10 @@ func TestDHCPv6ReplyOversizedRejected(t *testing.T) {
 	}()
 
 	if didPanic {
-		t.Fatal("HandleDHCPv6 panicked on an oversized reply; the bound is missing")
+		t.Fatal("handleDHCPv6 panicked on an oversized reply; the bound is missing")
 	}
-	if err == nil {
-		t.Fatal("oversized reply must return an error, got nil")
+	if !errors.Is(err, errDHCPv6BufferTooSmall) {
+		t.Fatalf("oversized reply must return errDHCPv6BufferTooSmall, got %v", err)
 	}
 	if resp != nil {
 		t.Fatalf("oversized reply must not be returned, got %d bytes", len(resp))
@@ -61,63 +61,50 @@ func TestDHCPv6ReplyOversizedRejected(t *testing.T) {
 	}
 }
 
-// TestDHCPv6ReplyBytesUnchanged proves the checked builders are byte-for-byte
-// identical to the raw builders for fitting replies, and that the length
-// helpers match what the raw builders write (AC-3 + drift guard).
+// writeFixedReply writes one Reply with a lease IA_PD and a NoPrefixAvail
+// IA_PD into buf and returns what the writer answers.
+func writeFixedReply(buf []byte) ([]byte, error) {
+	server := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}}
+	client := DHCPv6DUID{Type: DUIDTypeLLT, HWType: 1, Time: 0x12345678, ID: []byte{1, 2, 3, 4, 5, 6}}
+	w := dhcpv6Reply{buf: buf}
+	w.header(DHCPv6Reply, [3]byte{0x01, 0x02, 0x03}, &server, &client)
+	start := w.openIAPD(0x11223344, 1800, 2880)
+	w.iaPrefix(netip.MustParsePrefix("2001:db8:1234::/56"), 3600, 7200)
+	w.closeIAPD(start)
+	w.statusIAPD(7, D6StatusNoPrefixAvail, poolExhaustedStatusMessage)
+	return w.bytes()
+}
+
+// TestDHCPv6ReplyBytesUnchanged proves the capacity check changes no byte of
+// a reply that fits: a reply that fills its buffer to the last octet is
+// written whole and equal to the same reply written with room to spare, and
+// the same reply is refused, with no bytes, when the buffer is one octet
+// short of it (AC-3 + drift guard).
 func TestDHCPv6ReplyBytesUnchanged(t *testing.T) {
-	replyCfg := dHCPv6ReplyConfig{
-		Type:          DHCPv6Reply,
-		TransactionID: [3]byte{0x01, 0x02, 0x03},
-		ServerID:      DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}},
-		ClientID:      &DHCPv6DUID{Type: DUIDTypeLLT, HWType: 1, Time: 0x12345678, ID: []byte{1, 2, 3, 4, 5, 6}},
-		IAID:          0x11223344,
-		Prefix:        netip.MustParsePrefix("2001:db8:1234::/56"),
-		PrefLifetime:  3600,
-		ValidLifetime: 7200,
-		T1:            1800,
-		T2:            2880,
-	}
-
-	raw := make([]byte, 512)
-	nRaw := buildDHCPv6Reply(raw, replyCfg)
-	chk := make([]byte, 512)
-	nChk, err := checkedBuildDHCPv6Reply(chk, replyCfg)
+	roomy, err := writeFixedReply(make([]byte, dhcpv6ReplyOctetsMax))
 	if err != nil {
-		t.Fatalf("CheckedBuildDHCPv6Reply on a fitting reply errored: %v", err)
+		t.Fatalf("a reply that fits errored: %v", err)
 	}
-	if nRaw != nChk || !bytes.Equal(raw[:nRaw], chk[:nChk]) {
-		t.Fatalf("checked reply bytes differ from raw (raw=%d checked=%d)", nRaw, nChk)
-	}
-	if got := dhcpv6ReplyLen(replyCfg); got != nRaw {
-		t.Fatalf("dhcpv6ReplyLen=%d but BuildDHCPv6Reply wrote %d", got, nRaw)
-	}
-
-	statusCfg := dHCPv6StatusReplyConfig{
-		TransactionID: [3]byte{0x09, 0x08, 0x07},
-		ServerID:      DHCPv6DUID{Type: DUIDTypeEN, EnterpriseNum: 0xdeadbeef, ID: []byte{1, 2, 3}},
-		ClientID:      &DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{4, 5, 6}},
-		StatusCode:    D6StatusNoPrefixAvail,
-		StatusMessage: "pool exhausted",
-	}
-
-	sRaw := make([]byte, 512)
-	snRaw := buildDHCPv6StatusReply(sRaw, statusCfg)
-	sChk := make([]byte, 512)
-	snChk, err := checkedBuildDHCPv6StatusReply(sChk, statusCfg)
+	exact, err := writeFixedReply(make([]byte, len(roomy)))
 	if err != nil {
-		t.Fatalf("CheckedBuildDHCPv6StatusReply on a fitting reply errored: %v", err)
+		t.Fatalf("a reply filling its buffer exactly errored: %v", err)
 	}
-	if snRaw != snChk || !bytes.Equal(sRaw[:snRaw], sChk[:snChk]) {
-		t.Fatalf("checked status bytes differ from raw (raw=%d checked=%d)", snRaw, snChk)
+	if !bytes.Equal(exact, roomy) {
+		t.Fatalf("the exactly-fitting reply %x differs from the roomy one %x", exact, roomy)
 	}
-	if got := dhcpv6StatusReplyLen(statusCfg); got != snRaw {
-		t.Fatalf("dhcpv6StatusReplyLen=%d but BuildDHCPv6StatusReply wrote %d", got, snRaw)
+	short, err := writeFixedReply(make([]byte, len(roomy)-1))
+	if !errors.Is(err, errDHCPv6BufferTooSmall) {
+		t.Fatalf("a reply one octet too long for its buffer = %v, want errDHCPv6BufferTooSmall", err)
+	}
+	if short != nil {
+		t.Fatalf("a refused reply returned %d bytes", len(short))
 	}
 }
 
-// TestDHCPv6LenMatchesBuildAllDUIDTypes pins the length helpers to the raw
-// builders across every DUID type, since duidLen mirrors writeDUID's type
-// switch and a mismatch would let CheckedBuild mis-size the buffer.
+// TestDHCPv6LenMatchesBuildAllDUIDTypes pins duidOptionLen, the length the
+// writer checks before it writes a DUID option, to the octets writeDUIDOption
+// writes, across every DUID type, since duidLen mirrors writeDUID's type
+// switch and a mismatch would let the writer mis-size the buffer.
 func TestDHCPv6LenMatchesBuildAllDUIDTypes(t *testing.T) {
 	duids := map[string]DHCPv6DUID{
 		"LLT":     {Type: DUIDTypeLLT, HWType: 1, Time: 42, ID: []byte{1, 2, 3, 4}},
@@ -127,17 +114,9 @@ func TestDHCPv6LenMatchesBuildAllDUIDTypes(t *testing.T) {
 	}
 	for name, duid := range duids {
 		t.Run(name, func(t *testing.T) {
-			cfg := dHCPv6ReplyConfig{
-				Type:          DHCPv6Reply,
-				TransactionID: [3]byte{1, 2, 3},
-				ServerID:      duid,
-				ClientID:      &duid,
-				IAID:          7,
-				Prefix:        netip.MustParsePrefix("2001:db8::/48"),
-			}
 			buf := make([]byte, 1024)
-			if got, want := dhcpv6ReplyLen(cfg), buildDHCPv6Reply(buf, cfg); got != want {
-				t.Fatalf("dhcpv6ReplyLen=%d but BuildDHCPv6Reply wrote %d", got, want)
+			if got, want := duidOptionLen(&duid), writeDUIDOption(buf, D6OptServerID, &duid); got != want {
+				t.Fatalf("duidOptionLen=%d but writeDUIDOption wrote %d", got, want)
 			}
 		})
 	}

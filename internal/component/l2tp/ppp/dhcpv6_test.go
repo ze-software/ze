@@ -10,6 +10,52 @@ func testServerID() DHCPv6DUID {
 	return DHCPv6DUID{Type: DUIDTypeEN, EnterpriseNum: 12345, ID: []byte{0x01, 0x02}}
 }
 
+// parsedIAPD is one IA_PD of a parsed message, decoded for assertions: its
+// IAID and its IA Prefix, nil when it carries none.
+type parsedIAPD struct {
+	IAID   uint32
+	Prefix *DHCPv6IAPrefix
+}
+
+// soleIAPD decodes the one IA_PD msg carries, nil when it carries none. A
+// message carrying several IA_PDs, or an IA_PD carrying several IA Prefixes,
+// fails the test: the assertions that call it expect one of each at most.
+func soleIAPD(t *testing.T, msg *dHCPv6Message) *parsedIAPD {
+	t.Helper()
+	var found *parsedIAPD
+	for pd := range msg.iaPDs() {
+		if found != nil {
+			t.Fatalf("message carries more than one IA_PD")
+		}
+		found = &parsedIAPD{IAID: pd.IAID()}
+		for prefix := range pd.Prefixes() {
+			if found.Prefix != nil {
+				t.Fatalf("IA_PD %d carries more than one IA Prefix", found.IAID)
+			}
+			found.Prefix = &prefix
+		}
+	}
+	return found
+}
+
+// writeTestLeaseReply writes the Advertise or Reply that answers msg's IA_PD
+// with prefix and Ze's default lifetimes, through the reply writer the server
+// uses.
+func writeTestLeaseReply(t *testing.T, msgType uint8, msg *dHCPv6Message, server DHCPv6DUID, prefix netip.Prefix) []byte {
+	t.Helper()
+	var buf [dhcpv6ReplyOctetsMax]byte
+	w := dhcpv6Reply{buf: buf[:]}
+	w.header(msgType, msg.TransactionID, &server, msg.ClientID)
+	start := w.openIAPD(soleIAPD(t, msg).IAID, 302400, 483840)
+	w.iaPrefix(prefix, 604800, 2592000)
+	w.closeIAPD(start)
+	wire, err := w.bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
 func buildSolicit(txnID [3]byte, clientID DHCPv6DUID, iaid uint32) []byte { //nolint:unparam // test helper keeps param for symmetry with buildRenew/buildRelease
 	var buf [512]byte
 	off := 0
@@ -76,7 +122,10 @@ func buildRenew(txnID [3]byte, clientID, serverID DHCPv6DUID, iaid uint32) []byt
 	return buf[:off]
 }
 
-func buildRelease(txnID [3]byte, clientID, serverID DHCPv6DUID) []byte {
+// buildRelease writes a Release for the IA_PD iaid. RFC 9915 Section 18.2.7:
+// "The leases to be released MUST be included in the IAs." A valid lease adds
+// its IA_Prefix; an invalid one writes the IA with no lease.
+func buildRelease(txnID [3]byte, clientID, serverID DHCPv6DUID, iaid uint32, lease netip.Prefix) []byte {
 	var buf [512]byte
 	off := 0
 
@@ -98,15 +147,30 @@ func buildRelease(txnID [3]byte, clientID, serverID DHCPv6DUID) []byte {
 	copy(buf[off:], srvBytes)
 	off += len(srvBytes)
 
+	iapdLen := 12
+	if lease.IsValid() {
+		iapdLen += 4 + 25 // IA_Prefix header + pref(4) valid(4) len(1) prefix(16)
+	}
 	binary.BigEndian.PutUint16(buf[off:], D6OptIAPD)
-	binary.BigEndian.PutUint16(buf[off+2:], 12)
+	binary.BigEndian.PutUint16(buf[off+2:], uint16(iapdLen))
 	off += 4
-	binary.BigEndian.PutUint32(buf[off:], 1)
-	off += 4
-	binary.BigEndian.PutUint32(buf[off:], 0)
+	binary.BigEndian.PutUint32(buf[off:], iaid)
 	off += 4
 	binary.BigEndian.PutUint32(buf[off:], 0)
 	off += 4
+	binary.BigEndian.PutUint32(buf[off:], 0)
+	off += 4
+	if lease.IsValid() {
+		binary.BigEndian.PutUint16(buf[off:], D6OptIAPrefix)
+		binary.BigEndian.PutUint16(buf[off+2:], 25)
+		off += 4
+		binary.BigEndian.PutUint32(buf[off:], 0) // preferred lifetime
+		binary.BigEndian.PutUint32(buf[off+4:], 0)
+		buf[off+8] = uint8(lease.Bits())
+		address := lease.Addr().As16()
+		copy(buf[off+9:off+25], address[:])
+		off += 25
+	}
 
 	return buf[:off]
 }
@@ -148,11 +212,11 @@ func TestParseDHCPv6Solicit(t *testing.T) {
 	if msg.ClientID == nil {
 		t.Fatal("client ID not parsed")
 	}
-	if msg.IAPD == nil {
+	if soleIAPD(t, msg) == nil {
 		t.Fatal("IA_PD not parsed")
 	}
-	if msg.IAPD.IAID != 1 {
-		t.Errorf("IAID = %d, want 1", msg.IAPD.IAID)
+	if soleIAPD(t, msg).IAID != 1 {
+		t.Errorf("IAID = %d, want 1", soleIAPD(t, msg).IAID)
 	}
 }
 
@@ -168,21 +232,7 @@ func TestDHCPv6SolicitReply(t *testing.T) {
 	}
 
 	prefix := netip.MustParsePrefix("2001:db8:abcd::/48")
-	var buf [512]byte
-	n := buildDHCPv6Reply(buf[:], dHCPv6ReplyConfig{
-		Type:          DHCPv6Advertise,
-		TransactionID: msg.TransactionID,
-		ServerID:      srv,
-		ClientID:      msg.ClientID,
-		IAID:          msg.IAPD.IAID,
-		Prefix:        prefix,
-		PrefLifetime:  604800,
-		ValidLifetime: 2592000,
-		T1:            302400,
-		T2:            483840,
-	})
-
-	reply, err := parseDHCPv6(buf[:n])
+	reply, err := parseDHCPv6(writeTestLeaseReply(t, DHCPv6Advertise, msg, srv, prefix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,17 +245,17 @@ func TestDHCPv6SolicitReply(t *testing.T) {
 	if reply.ServerID == nil {
 		t.Fatal("server ID missing in reply")
 	}
-	if reply.IAPD == nil {
+	if soleIAPD(t, reply) == nil {
 		t.Fatal("IA_PD missing in reply")
 	}
-	if reply.IAPD.IAID != 1 {
-		t.Errorf("reply IAID = %d, want 1", reply.IAPD.IAID)
+	if soleIAPD(t, reply).IAID != 1 {
+		t.Errorf("reply IAID = %d, want 1", soleIAPD(t, reply).IAID)
 	}
-	if reply.IAPD.Prefix == nil {
+	if soleIAPD(t, reply).Prefix == nil {
 		t.Fatal("IA_Prefix missing in reply")
 	}
-	if reply.IAPD.Prefix.Prefix != prefix {
-		t.Errorf("prefix = %s, want %s", reply.IAPD.Prefix.Prefix, prefix)
+	if soleIAPD(t, reply).Prefix.Prefix != prefix {
+		t.Errorf("prefix = %s, want %s", soleIAPD(t, reply).Prefix.Prefix, prefix)
 	}
 }
 
@@ -214,16 +264,16 @@ func TestDHCPv6NoPrefixAvail(t *testing.T) {
 	clientDUID := DHCPv6DUID{Type: DUIDTypeLL, HWType: 1, ID: []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}}
 	txn := [3]byte{0xab, 0xcd, 0xef}
 
-	var buf [512]byte
-	n := buildDHCPv6StatusReply(buf[:], dHCPv6StatusReplyConfig{
-		TransactionID: txn,
-		ServerID:      srv,
-		ClientID:      &clientDUID,
-		StatusCode:    D6StatusNoPrefixAvail,
-		StatusMessage: "pool exhausted",
-	})
+	var buf [dhcpv6ReplyOctetsMax]byte
+	w := dhcpv6Reply{buf: buf[:]}
+	w.header(DHCPv6Reply, txn, &srv, &clientDUID)
+	w.statusCode(D6StatusNoPrefixAvail, "pool exhausted")
+	wire, err := w.bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	reply, err := parseDHCPv6(buf[:n])
+	reply, err := parseDHCPv6(wire)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,32 +303,18 @@ func TestDHCPv6RenewReply(t *testing.T) {
 	}
 
 	prefix := netip.MustParsePrefix("2001:db8:abcd::/48")
-	var buf [512]byte
-	n := buildDHCPv6Reply(buf[:], dHCPv6ReplyConfig{
-		Type:          DHCPv6Reply,
-		TransactionID: msg.TransactionID,
-		ServerID:      srv,
-		ClientID:      msg.ClientID,
-		IAID:          msg.IAPD.IAID,
-		Prefix:        prefix,
-		PrefLifetime:  604800,
-		ValidLifetime: 2592000,
-		T1:            302400,
-		T2:            483840,
-	})
-
-	reply, err := parseDHCPv6(buf[:n])
+	reply, err := parseDHCPv6(writeTestLeaseReply(t, DHCPv6Reply, msg, srv, prefix))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reply.Type != DHCPv6Reply {
 		t.Errorf("type = %d, want %d", reply.Type, DHCPv6Reply)
 	}
-	if reply.IAPD == nil || reply.IAPD.Prefix == nil {
+	if soleIAPD(t, reply) == nil || soleIAPD(t, reply).Prefix == nil {
 		t.Fatal("prefix missing in renew reply")
 	}
-	if reply.IAPD.Prefix.Prefix != prefix {
-		t.Errorf("prefix = %s, want %s", reply.IAPD.Prefix.Prefix, prefix)
+	if soleIAPD(t, reply).Prefix.Prefix != prefix {
+		t.Errorf("prefix = %s, want %s", soleIAPD(t, reply).Prefix.Prefix, prefix)
 	}
 }
 
@@ -287,7 +323,7 @@ func TestDHCPv6ReleaseHandling(t *testing.T) {
 	srv := testServerID()
 	txn := [3]byte{0x44, 0x55, 0x66}
 
-	release := buildRelease(txn, clientDUID, srv)
+	release := buildRelease(txn, clientDUID, srv, 1, netip.Prefix{})
 	msg, err := parseDHCPv6(release)
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +331,7 @@ func TestDHCPv6ReleaseHandling(t *testing.T) {
 	if msg.Type != DHCPv6Release {
 		t.Errorf("type = %d, want %d", msg.Type, DHCPv6Release)
 	}
-	if msg.IAPD == nil {
+	if soleIAPD(t, msg) == nil {
 		t.Fatal("IA_PD missing in release")
 	}
 }
