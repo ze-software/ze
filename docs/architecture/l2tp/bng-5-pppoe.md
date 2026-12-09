@@ -80,10 +80,9 @@ the destination MAC on ingress, while Linux's PPPoE receiver discards frames
 classified for another host. Preparation refuses a mismatch before installing
 the map or starting discovery; it never changes a device MAC. `NewAccess`
 consumes the preparation owner on every outcome. `Backend.Prepare` closes
-partial or canceled results; if their cleanup fails, its error retains the
-original cleanup owner. The caller retains each usable lease until its sessions
-stop and discovery detaches, and retains failed preparation errors until their
-original cleanup is settled.
+partial or canceled results once, and a cleanup failure joins the refusal's
+error: nothing holds the result afterwards, so no later step retries it. The
+caller retains each usable lease until its sessions stop and discovery detaches.
 <!-- source: internal/component/l2tp/pppoe/dataplane/access.go -- Access, AccessInfo, NewAccess -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/registry.go -- sessionBackend.Prepare -->
 
@@ -127,21 +126,19 @@ reopen admission after that terminal receipt wins. The additional terminal work
 uses constant atomic operations, with no native I/O or subsystem lock.
 <!-- source: internal/component/l2tp/pppoe/dataplane/lifecycle.go -- LifecycleWatch, sessionBackend.WatchLifecycle -->
 
-`NewRecoverableAccess` binds settlement to the original preparation owner.
-Its `RecoverableAccessOwner` supplies both live admission and cleanup.
-Failed preparation receipts retain the cleanup-only `AccessRecovery` contract.
-<!-- source: internal/component/l2tp/pppoe/dataplane/access_recovery.go -- AccessRecovery, RecoverableAccessOwner, NewRecoverableAccess -->
-
-`SettleAccess` requires that exact access's first `Close` to have returned;
-it never replays or rewrites the cached close result. Failed constructors and
-provider refusals can instead return an error-owned cleanup receipt through
-`RefuseAccess`. Transparent wrapping preserves it, and `SettleAccessFailure`
-validates the complete bounded error graph before settling every original
-receipt. Neither an embedded access, a replacement owner nor missing
-bookkeeping supplies settlement authority. Native work observes its bounded
-context; mandatory original physical-owner joins still complete before success.
-<!-- source: internal/component/l2tp/pppoe/dataplane/access_recovery.go -- AccessRecovery, RecoverableAccessOwner, NewRecoverableAccess, SettleAccess -->
-<!-- source: internal/component/l2tp/pppoe/dataplane/access_refusal.go -- RefuseAccess, SettleAccessFailure -->
+A failed access `Close` keeps its first result, and the access layer makes no
+second attempt. The subsystem reports the failure on stop or reload as "A
+PPPoE access mapping could not be released", pointing at `ze doctor`. In the
+kernel provider, the backend refuses to finish closing while a PPP writer still
+holds native custody, and that custody is settled through the writer itself.
+A kernel preparation that fails closes its fresh backend before returning,
+when no writer exists yet. Deferred settlement of retained VPP owners belongs
+to the VPP provider, which works but is not supported in the first release; it
+follows the Design decisions below.
+<!-- source: internal/component/l2tp/pppoe/dataplane/access.go -- preparedAccess.Close, closeAccessOwner -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/kernel/prepare.go -- prepareWithCreator -->
+<!-- source: internal/plugins/iface/netlink/native_ppp_linux.go -- nativePPPResources.close, nativePPPWriter.closeOriginal -->
+<!-- source: internal/component/l2tp/pppoe/subsystem_access.go -- accessReleaseError -->
 
 **VPP preparation owns a reciprocal control map before discovery starts.**
 The VPP provider reads the selected backend's actual LCP pair and checks its

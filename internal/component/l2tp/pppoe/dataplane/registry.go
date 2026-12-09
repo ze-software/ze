@@ -178,8 +178,10 @@ func (b *sessionBackend) Prepare(ctx context.Context, name string) (Access, erro
 		err = ctx.Err()
 	}
 	if err != nil {
+		// A refused result is released here, once; its cleanup failure joins the
+		// refusal, because no later step holds the result to retry it.
 		if !nilResource(access) {
-			err = refusePreparedAccess(err, access)
+			err = errors.Join(err, closeAccessOwner(access))
 		}
 		return nil, fmt.Errorf("PPPoE session backend %q: %w", b.name, err)
 	}
