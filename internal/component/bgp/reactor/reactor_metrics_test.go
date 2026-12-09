@@ -675,6 +675,9 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 		// count it could only read zero, which an operator would misread as "no
 		// congestion" rather than "not measured".
 		"ze_bgp_open_in_established_total",
+		"ze_bgp_adj_rib_out_suppressed_total",
+		"ze_bgp_adj_rib_out_withheld_total",
+		"ze_bgp_adj_rib_out_held_for_rib_total",
 	}
 	for _, name := range expectedCounterVecs {
 		reg.mu.Lock()

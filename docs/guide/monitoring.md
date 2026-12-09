@@ -670,6 +670,31 @@ suppression is not configurable and is never logged per route, so this counter i
 the only place an operator sees it.
 <!-- source: internal/component/bgp/reactor/forward_wellknown.go -- wellKnownAllowsEgress -->
 
+#### Adj-RIB-Out Silences
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_bgp_adj_rib_out_suppressed_total` | counter | `peer` | Routes not sent to the peer because it already held them with the same attributes |
+| `ze_bgp_adj_rib_out_withheld_total` | counter | `peer` | Route withdrawals not sent to the peer because the session had advertised nothing for them to name |
+| `ze_bgp_adj_rib_out_held_for_rib_total` | counter | `peer` | Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix |
+
+Each counter names one reason a route produced no UPDATE toward a peer, so a
+peer that received nothing can be told apart from a route that was dropped.
+A suppression is a duplicate: the announcement matches what the peer already
+holds, and resending it would change nothing. A withheld withdrawal arrives
+before the session advertised any route, so there is nothing for it to
+withdraw (RFC 4271 Section 4.3); `send bgp` answers it with a warning naming the
+peer. A withdrawal held for the RIB is a direct withdrawal of a prefix whose
+route on the peer is the RIB's selection, not a direct one, so the withdrawal
+has nothing of its own to take away; the command answers that the RIB's
+selected route holds this prefix on the peer.
+
+The counters are refreshed with the other periodic peer metrics, so a scrape
+can trail the event by one refresh interval. They keep counting across session
+resets and are removed with the peer.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- exportAdjRIBOutCounters, updatePeriodicMetrics -->
+<!-- source: internal/component/bgp/reactor/adj_rib_out.go -- recordSuppressed, recordWithheld, recordHeldForRIB -->
+
 #### AS_SET Withdrawals
 
 | Metric | Type | Labels | Description |

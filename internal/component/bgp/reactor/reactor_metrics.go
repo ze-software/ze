@@ -102,6 +102,17 @@ type reactorMetrics struct {
 	// (wireu.WellKnown.BlockingName).
 	wellKnownSuppressed metrics.CounterVec // labels: community
 
+	// The three outcomes of the final writer's Adj-RIB-Out that put nothing on
+	// the wire for a route, per destination peer: an announcement the peer
+	// already held unchanged (suppressed), a withdrawal toward a session that
+	// had advertised nothing (withheld, RFC 4271 Section 4.3), and a direct
+	// withdrawal of a slot the RIB's selected route holds (held for the RIB).
+	// The writer counts them in adjRIBOut's atomics; updatePeriodicMetrics
+	// publishes them here, so the write path takes no metrics lookup.
+	adjOutSuppressed metrics.CounterVec // labels: peer
+	adjOutWithheld   metrics.CounterVec // labels: peer
+	adjOutHeldForRIB metrics.CounterVec // labels: peer
+
 	// RFC 9774 Section 3 send guard: routes whose transmitted AS_PATH or AS4_PATH held
 	// an AS_SET or AS_CONFED_SET, written to the peer as withdrawals instead
 	// (session_rfc9774.go). The guard is not configurable, so this counter and the
@@ -228,6 +239,13 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 			"Routes withheld from a destination peer by an RFC 1997 well-known community.",
 			[]string{"community"},
 		),
+
+		adjOutSuppressed: reg.CounterVec("ze_bgp_adj_rib_out_suppressed_total",
+			"Routes not sent to a peer because its Adj-RIB-Out already held them with the same attributes.", []string{metricLabelPeer}),
+		adjOutWithheld: reg.CounterVec("ze_bgp_adj_rib_out_withheld_total",
+			"Route withdrawals not sent to a peer because the session had advertised nothing for them to name.", []string{metricLabelPeer}),
+		adjOutHeldForRIB: reg.CounterVec("ze_bgp_adj_rib_out_held_for_rib_total",
+			"Direct route withdrawals held back from a peer because the RIB's selected route holds the prefix.", []string{metricLabelPeer}),
 
 		asSetWithdrawn: reg.Counter(
 			"ze_bgp_as_set_withdrawn_total",
@@ -372,7 +390,9 @@ func (r *Reactor) metricsUpdateLoop() {
 	}
 }
 
-// updatePeriodicMetrics refreshes snapshot-based gauges.
+// updatePeriodicMetrics refreshes snapshot-based gauges, and the per-peer
+// Adj-RIB-Out counters whose counts live in atomics on the write path. NOT
+// safe for concurrent use: metricsUpdateLoop is its one caller in the daemon.
 func (r *Reactor) updatePeriodicMetrics() {
 	m := r.rmetrics
 	if m == nil {
@@ -398,6 +418,7 @@ func (r *Reactor) updatePeriodicMetrics() {
 			m.sessionDuration.With(label).Set(now.Sub(est).Seconds())
 		}
 		m.connectRetryCounter.With(label).Set(float64(peer.ConnectRetryCounter()))
+		m.exportAdjRIBOutCounters(label, &peer.adjOut)
 	}
 	r.mu.RUnlock()
 
@@ -418,6 +439,24 @@ func (r *Reactor) updatePeriodicMetrics() {
 			m.overflowRatio.With(peer).Set(ratio)
 		}
 	}
+}
+
+// exportAdjRIBOutCounters adds to the peer's three Adj-RIB-Out counters what
+// out counted since the previous refresh. The counts only grow for the life of
+// the Peer (adjRIBOut.reset keeps them), so each delta is never negative. NOT
+// safe for concurrent use: the caller is updatePeriodicMetrics, the only writer
+// of out.exported.
+func (m *reactorMetrics) exportAdjRIBOutCounters(label string, out *adjRIBOut) {
+	addCountDelta(m.adjOutSuppressed.With(label), out.suppressedCount(), &out.exported.suppressed)
+	addCountDelta(m.adjOutWithheld.With(label), out.withheldCount(), &out.exported.withheld)
+	addCountDelta(m.adjOutHeldForRIB.With(label), out.HeldForRIBCount(), &out.exported.heldForRIB)
+}
+
+// addCountDelta adds count minus the part already exported to counter, then
+// records count as exported. NOT safe for concurrent use.
+func addCountDelta(counter metrics.Counter, count uint64, exported *uint64) {
+	counter.Add(float64(count - *exported))
+	*exported = count
 }
 
 // setInfo moves the ze_info gauge to the router-id and local AS a reload

@@ -464,6 +464,9 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 		r.rmetrics.peerDialSeconds.Delete(label, "fail")
 		r.rmetrics.peerBackoffSeconds.Delete(label)
 		r.rmetrics.captureDroppedEvents.Delete(label)
+		r.rmetrics.adjOutSuppressed.Delete(label)
+		r.rmetrics.adjOutWithheld.Delete(label)
+		r.rmetrics.adjOutHeldForRIB.Delete(label)
 	}
 
 	// Clean up source stats so disconnected peers don't accumulate in srcStats.

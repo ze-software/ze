@@ -99,7 +99,7 @@ type adjRIBOut struct {
 	// suppressed counts the routes this peer was NOT sent because it already
 	// held them. A suppression and a drop are different outcomes and an operator
 	// must be able to tell them apart (ai/rules/principles.md), so the count is
-	// kept beside the debug line announceBatchToPeers writes.
+	// kept beside the debug line adjOutWrite.noteSuppressed writes.
 	suppressed atomic.Uint64
 	// withheld counts the routes this peer was NOT withdrawn from, because the
 	// session had advertised nothing for a withdrawal to name (RFC 4271
@@ -111,6 +111,21 @@ type adjRIBOut struct {
 	// RIB's selected route held the prefix slot and no direct route did. Kept
 	// separate from withheld so the two outcomes never conflate.
 	heldForRIB atomic.Uint64
+	// exported is how much of each count above the reactor's Prometheus
+	// counters already carry (reactorMetrics.exportAdjRIBOutCounters).
+	exported adjRIBOutExported
+}
+
+// adjRIBOutExported holds the part of each Adj-RIB-Out count already added to
+// its Prometheus counter, so the metrics refresh adds only what arrived since.
+// The counts stay atomics the writer bumps with no metrics lookup, and the
+// refresh turns them into the per-peer counters an operator scrapes. NOT safe
+// for concurrent use: only updatePeriodicMetrics, on the one metricsUpdateLoop
+// goroutine, reads or writes it.
+type adjRIBOutExported struct {
+	suppressed uint64
+	withheld   uint64
+	heldForRIB uint64
 }
 
 // adjOutAuthority separates forwarded paths from fenced maintenance.
@@ -833,21 +848,23 @@ func (a *adjRIBOut) reset() {
 }
 
 // suppressedCount is how many routes this peer was not sent because it already
-// held them. Read by tests and by the operator-facing debug line.
+// held them. Read by tests and by the metrics refresh that publishes
+// ze_bgp_adj_rib_out_suppressed_total. Safe for concurrent use.
 func (a *adjRIBOut) suppressedCount() uint64 {
 	return a.suppressed.Load()
 }
 
 // withheldCount is how many routes this peer was not withdrawn from, because the
-// session had advertised nothing. Read by tests and by the operator-facing
-// warning withdrawBatchFromPeers writes.
+// session had advertised nothing. Read by tests and by the metrics refresh
+// that publishes ze_bgp_adj_rib_out_withheld_total. Safe for concurrent use.
 func (a *adjRIBOut) withheldCount() uint64 {
 	return a.withheld.Load()
 }
 
 // HeldForRIBCount is how many direct withdrawals were held back on this peer
 // because the RIB's selected route held the prefix slot and no direct route did.
-// Kept separate from withheldCount. Safe for concurrent use.
+// Kept separate from withheldCount. Read by tests and by the metrics refresh
+// that publishes ze_bgp_adj_rib_out_held_for_rib_total. Safe for concurrent use.
 func (a *adjRIBOut) HeldForRIBCount() uint64 {
 	return a.heldForRIB.Load()
 }

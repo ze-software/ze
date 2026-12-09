@@ -1491,7 +1491,7 @@ installed slot. Policy exclusion retires prior output and returns
 | What is compared | The final normalized attribute signature plus exact native NLRI evidence where the semantic key loses wire bytes; MP_REACH payload and its length octets do not make an individual route depend on batch size |
 | What empties it | An admitted withdrawal removes its route; a session retirement invalidates the whole table |
 | What is never duplicate-suppressed | An authorized withdrawal, an admitted batch carrying `NLRIBatch.Replay`, and an explicitly requested selected refresh |
-| What an operator sees | A session debug line naming the peer and suppressed path count, plus the existing per-peer suppression counter |
+| What an operator sees | A session debug line naming the peer and suppressed path count, plus the per-peer counter `ze_bgp_adj_rib_out_suppressed_total{peer}` on `/metrics` (`docs/guide/monitoring.md`, "Adj-RIB-Out Silences") |
 
 `Replay` keeps an admitted resend reaching the wire instead of satisfying a
 refresh with duplicate suppression. It is not ownership authority. A replay
@@ -1632,16 +1632,19 @@ A withheld withdrawal writes nothing, so it does not arm the connection either: 
 | Where the state lives | `Session.advertised`, so a new connection starts unset and there is nothing to clear at teardown |
 | What arms it | Any UPDATE carrying NLRI or MP_REACH_NLRI, written at any of the three points a message reaches the socket. A route the RIB forwarded arms it exactly as an API announce does |
 | What does not arm it | An End-of-RIB (RFC 4724 Section 2) and a pure withdrawal: neither makes a destination reachable |
-| What an operator sees | A warning on `subsystem=bgp.routes` naming the peer, the family, the count and the RFC section; a per-peer counter beside the suppressed count; and `route.ErrWithdrawWithheld` on the command's answer, naming every peer it was withheld from |
+| What an operator sees | A warning on `subsystem=bgp.routes` naming the peer, the family, the count and the RFC section; the per-peer counter `ze_bgp_adj_rib_out_withheld_total{peer}` on `/metrics`, beside the suppressed one; and `route.ErrWithdrawWithheld` on the command's answer, naming every peer it was withheld from |
 
 The answer is a WARNING and never a failure. The command did what it asked for, so `send bgp <selector> update text ... mp <family> del <nlri>` still answers `done` with the reason in its warnings. A zero UPDATE count with a bare `done` and no reason is the silent no-op this rail exists to avoid.
 
-A direct withdrawal on an ARMED connection whose slot is currently held by the RIB's selected route (with no standing direct route) is a separate condition: it is counted in `adjRIBOut.heldForRIB` (`HeldForRIBCount()`), logged at Info via `logWithdrawHeldForRIB`, and returned as a wrapped `route.ErrWithdrawHeldForRIB` rather than `route.ErrWithdrawWithheld`.
+A direct withdrawal on an ARMED connection whose slot is currently held by the RIB's selected route (with no standing direct route) is a separate condition: it is counted in `adjRIBOut.heldForRIB` (`HeldForRIBCount()`), published per peer as `ze_bgp_adj_rib_out_held_for_rib_total{peer}` on `/metrics`, logged at Info via `logWithdrawHeldForRIB`, and returned as a wrapped `route.ErrWithdrawHeldForRIB` rather than `route.ErrWithdrawWithheld`.
 
 ExaBGP has the same asymmetry, reached another way: `include_withdraw` starts False for each session and becomes True only when the first update pass exhausts, and its packing layer drops every withdrawn NLRI while it is False. `api-fast` is the recording: the withdrawal its first burst writes never reaches the wire, and the one its second burst writes does.
 <!-- source: internal/component/bgp/reactor/session_write.go -- Session.advertised, noteAdvertised, bodyIsReachable -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawBatchFromPeers, logWithdrawWithheld, logWithdrawHeldForRIB -->
 <!-- source: internal/component/bgp/reactor/adj_rib_out.go -- HeldForRIBCount, recordHeldForRIB -->
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- exportAdjRIBOutCounters -->
+<!-- test: internal/component/bgp/reactor/adj_rib_out_metrics_test.go TestAdjRIBOutSuppressedAndWithheldScraped -->
+<!-- test: internal/component/bgp/reactor/adj_rib_out_metrics_test.go TestAdjRIBOutHeldForRIBScraped -->
 <!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestWithheldAndHeldForRIBAnswersStayDistinct -->
 
 ### What a Withdrawal Carries
