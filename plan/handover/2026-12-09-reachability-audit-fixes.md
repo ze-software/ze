@@ -1,0 +1,103 @@
+# Handover: fix what the 2026-12-09 reachability audit found
+
+Started 2026-12-09. Thomas asked what Ze could learn from how the Zed language
+project is developed. Zed had marked most of its plan done while the features
+were tested libraries that no production path called. He then asked for the same
+measurement on Ze, and approved the fixes and the deletion of the leftovers
+(voice-transcribed: "yes", in answer to "delete the old code paths as well as
+fixing the defects?").
+
+No spec owns this work. It is ordered fix work, done directly (ai/META-DECISIONS.md:
+"A fix or follow-up Thomas has ordered done is done directly"). An item that turns
+out to need a design of its own gets a spec and leaves this file.
+
+## How the audit was run (re-run it to refresh the lists)
+
+The Go `deadcode` tool computes whole-program reachability (RTA) from `main`.
+
+```
+GOBIN=<scratch>/bin GOFLAGS=-mod=mod go install golang.org/x/tools/cmd/deadcode@v0.52.0
+. ./feature-tags; T=ze_core,ze_distro,$(feature_tags feature-gates.txt ",")
+G=$(./le go stdpatch goroot)
+env GOROOT=$G PATH=$G/bin:$PATH deadcode -tags "$T" -filter github.com/ze-software/ze/ ./cmd/ze > A.txt
+go list -tags "$T" -deps ./cmd/ze | grep '^github.com/ze-software/ze/' > deps.txt
+env GOROOT=$G PATH=$G/bin:$PATH deadcode -test -tags "$T" -filter github.com/ze-software/ze/ ./cmd/ze $(cat deps.txt) > B.txt
+```
+
+A.txt minus B.txt is "reached only by tests" (about 1,520 functions). B.txt is
+"reached by nothing" (75 functions plus test-file helpers). The second run takes
+about 5 minutes and 20 GB of memory: one heavy job, scheduled through
+`./le job report`. Known false positive: functions called only inside
+templ-generated component closures (`web/view_config.go`).
+
+Each item below was found by reading the code and grepping for callers. Items
+marked "verified" were checked against the source by the main session. A fix
+re-reads the producer before acting, because code may have moved.
+
+## 1. Product defects (fix, with a test through the real entry point)
+
+| # | Defect | Where | Status |
+|---|--------|-------|--------|
+| 1 | IS-IS and OSPFv3 transport loggers are never set, so every transport warning (including the panic guard's "circuit stopped receiving") is discarded. OSPFv2 and VRRP call `transport.SetLogger` from their register.go | `plugins/isis/register.go`, `plugins/ospf/v3` | verified |
+| 2 | BMP receiver ignores the per-peer A flag (2-byte AS), so AS_PATH from such a router is decoded as 4-byte. The L and O flags are not in the RIB key, so pre-policy, post-policy and Adj-RIB-Out feeds of one peer overwrite each other (RFC 7854 Section 4.2) | `bgp/plugins/bmp` (`header.go`, `processRouteMonitoring`, `bmpCompositeKey`) | A flag verified, L/O read only |
+| 3 | Built-in `admin` and `read-only` authz profiles are promised by `docs/guide/authorization.md` ("Built-in profiles") and do not exist: the leafref refuses an undefined profile name. Existing journal row 2026-09-05 in `plan/journal/unwired-feature.md` says the repair is a choice: install them as defaults or move them to the tests and correct the page | `component/authz`, `config/infra/authz.go` | verified. The choice is Thomas's unless a ruling settles it |
+| 4 | Event attribute and family selection (`ContentConfig.Attributes`, `.NLRI`) documented in `docs/architecture/api/architecture.md` and `api/commands.md` is never set: `parseAttributeFilter` has no caller. Wire it or correct both pages | `bgp/filter`, `bgp/server/events.go` | verified |
+| 5 | L2TP: `ReleasePrefix` is never set, so a DHCPv6 Release does not return a delegated prefix to the pool until the session ends. The pool's registered releaser (`GetPrefixReleaser`) is never read | `l2tp/ppp/ipv6_service.go`, `l2tp/pool` | read only |
+| 6 | Adj-RIB-Out withheld, suppressed and held-for-RIB counters are counted and never exported; `docs/architecture/update-building.md` says an operator sees them | `bgp/reactor/adj_rib_out.go` | read only |
+| 7 | Container doctor codes `doctor-container-kernel-quota-unavailable`, `-unknown`, `-storage-full` describe enforcement that does not exist; nothing emits them | `plugins/container/doctor_store.go` | read only |
+| 8 | `TxCoordinator.SetConfigWriter` is never called, so the `commit-save-failed` report can never fire | `config/transaction/orchestrator.go` | read only |
+| 9 | Plugin SDK `OnDecodeCapability` is documented and never invoked (`sendDecodeCapability` has no caller); decode goes through the text request instead | `plugin/ipc/rpc.go`, `pkg/plugin/sdk` | read only |
+| 10 | Reversible source-grant transaction (`source_receipt_transaction.go`) is unwired; `process-protocol.md` and `memory/lifetime-contracts.md` describe its rollback | `bgp/reactor` | read only |
+| 11 | PKI `ExportPEM`, `CleanupPEM`, `CAPool` documented in `pki-store.md`, unused; IKE uses `GetCA` | `component/pki/store.go` | read only |
+| 12 | PPPoE `RefuseAccess` recovery contract documented in `l2tp/bng-5-pppoe.md`; no provider calls it | `l2tp/pppoe/dataplane` | read only |
+| 13 | Web Workbench BGP peer detail panel (`buildBGPPeerDetailData`) unreachable; the interfaces sibling is wired | `component/web/page_bgp_peers.go` | read only, experimental surface |
+| 14 | RFC-tagged test RFC8247-2.1-2 proves AES-CBC through `encryptAESCBC`, a helper the product never runs. Re-point it at the production CBC path; the change goes to `ze-test-judge` | `ike/crypto` | read only |
+| 15 | `web.RegisterCLIRoutes` wires `/cli` with plain auth instead of `mutationWrap`. Not called, but a trap: delete it | `component/web/handler.go` | read only |
+
+## 2. Superseded leftovers (delete; Thomas approved)
+
+Each is an old path beside the mechanism that replaced it. Delete the old code
+and its tests that prove nothing about the product, keep tests that cover the
+live path, and correct the pages that cite the dead code.
+
+- Old handler and block config pipeline: `config/reader.go`, `plugin/server/hub.go` (`NewHub`, `RouteCommand`).
+- `web/decorator_asn.go` TXT decorator (replaced by the Cymru resolver).
+- `bgp/route/route.go` old update and announce parser.
+- `ike/crypto/cipher.go` GCM and CBC helpers (after item 14).
+- Reactor `sendUpdateWithSplit`, `sendWithdraw`, `sendRawUpdateBody`, read pause pair.
+- IS-IS typed TLV writers in `isis/packet/tlv_core.go`.
+- In-process NLRI JSON writers and NLRI interface methods for VPN, labeled, MUP, MVPN, SR-Policy, FlowSpec, FlowSpec-VPN, RTC, VPLS (the registry hex route serves them).
+- `config.RegisterPluginExtractor`, `MarkInternalPlugin` and their `Section == "bgp"` branches.
+- `exabgp/bridge.NeedsBytes`; `hostname.DecodableCapabilities`.
+- `sshclient.StreamCommand`, `LoadCredentials`, and the orphan package `cmd/ze/internal/ssh/client`.
+- Packages `internal/iter` and `internal/component/config/env`.
+- `bgp/config/variables.go` resolvers (resolved again in `reactor_dynamic.go`); `IPGlobMatch` in `bgp_util.go`.
+- Fleet health in `plugin/server/fleet_report.go` (served by `managed/cmd_reports.go`).
+- YANG `PathToDescription`, `PathToHelp`, `validateCommandTree`, the `ze:edit-shortcut` extension.
+- RS map-keyed departure path; `cli/completer_plugin.go`; cli client `buildRuntimeTree`, `fetchPeerSelectors`.
+- Fully dead helpers listed as class C in the audit (for example `NewNLRIFilterNone`, `HostMetrics.Stop`, `ValidateLabel`): re-run the audit and delete what B.txt still lists, one package at a time.
+
+## 3. Pages that name dead code as the live producer
+
+Correct each with the item it belongs to: `hub-architecture.md`,
+`config/yang-config-design.md`, `api/architecture.md`, `api/commands.md`,
+`pki/pki-store.md`, `edge-cases/extended-message.md`, `update-building.md`,
+`core-design.md`, `ai/doors/bgp-engine.md`, `api/json-format.md`,
+`wire/qualifiers.md`, `ike/ipsec-6-ikev2-crypto.md`, `plugin/plugin-system.md`,
+`exabgp-bridge.md`, `docs/exabgp/exabgp-code-map.md`, `api/process-protocol.md`,
+`fleet-config.md`, `docs/features/fleet-management.md`, `docs/guide/fleet-config.md`,
+`docs/plugin-development/protocol.md`, `docs/guide/authorization.md`.
+
+## 4. The check that keeps it from coming back
+
+Proposed to Thomas with the audit: a check that a new production function is
+reached from `ze`'s main, not only from tests. The whole-program run is too heavy
+for every commit, so it runs scoped to the packages a change touches, or in CI.
+It belongs in `./le` (read `ai/META-DECISIONS-SITUATIONAL.md`, "Developer
+tooling", first). Not yet designed.
+
+## Order
+
+Items 1, 2 and 4 first (verified, operator-visible), then the rest of section 1,
+then section 2 package by package, each with its pages. Test-only helpers kept in
+product files (about 105 files) are not in scope.
