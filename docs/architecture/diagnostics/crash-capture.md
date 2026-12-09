@@ -181,6 +181,21 @@ line carries `crash-record-error` with the reason instead of the `show crashes`
 command, and the report-bus event's `fix` falls back to `ze show log recent
 level err`, so neither output points at a file that does not exist.
 
+**A plugin's guard logs through the plugin's current logger.** The guard is
+built once per process, at package init or on first use, while the plugin
+installs its logger later, from its `ConfigureEngineLogger` hook or, forked,
+from its CLI handler, and installs a new one each time the engine starts it.
+So the guard holds `slogutil.Follow` over the plugin's logger accessor and
+never a logger of its own, and `request log level <subsystem> <level>`
+governs its line as it does every other line of the plugin. Each
+`slogutil.Logger` call registers a fresh level for its subsystem: a guard that
+called it, or kept the logger installed when it was built, sat on a level the
+command no longer reached. The level only gates the log line; the counter, the
+crash record and the report-bus event are written at every level.
+<!-- source: internal/core/slogutil/follow.go -- Follow -->
+<!-- source: internal/plugins/tftpserver/panic_guard.go -- tftpGuard -->
+<!-- source: internal/plugins/isis/panic_guard.go -- newEnginePanicTasks -->
+
 **The boundary goes at the task entry, never in a decode function.** One
 deferred call per session, goroutine or dispatched event costs nothing
 measurable; one per message inside a read loop would. The boundary starts no

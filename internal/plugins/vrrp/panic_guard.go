@@ -5,6 +5,8 @@
 package vrrp
 
 import (
+	"sync"
+
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/plugins/vrrp/transport"
@@ -19,12 +21,39 @@ const taskAdvertisement = "advertisement"
 const advertisementRestart = "the virtual router whose advertisement it was restarts " +
 	"(Shutdown, then Startup into Backup); every other virtual router is untouched"
 
-// advertGuard is the panic boundary of the plugin's advertisement dispatcher.
-// A contained panic is logged, counted in
+// advertPanicTasks is the panic boundary of the plugin's advertisement
+// dispatcher: one taskguard.Guard and its advertisement task. A contained panic
+// is logged, counted in
 // ze_task_panics_total{component="vrrp",task="advertisement"} and
-// crash-recorded. A test may replace it before starting the dispatcher and
-// restore it after: serveAdvertisements reads it each time the task is entered.
-var advertGuard = taskguard.New("vrrp", slogutil.Logger("vrrp"))
+// crash-recorded. The transport's socket readers have their own guard
+// (transport/panic_guard.go) with a distinct task name under the same
+// component.
+type advertPanicTasks struct {
+	guard *taskguard.Guard
+	// advertisement is serveAdvertisements, which decodes one advertisement
+	// and runs its virtual router's FSM: its panic restarts that virtual router
+	// (engine.restartAfterDefect).
+	advertisement taskguard.Task
+}
+
+// advertPanics answers the dispatcher's panic boundary, built on first use. It
+// is one per process, so ConfigureMetrics hands it the registry. A test may
+// replace it before starting the dispatcher and restore it after:
+// serveAdvertisements calls it each time the task is entered.
+var advertPanics = sync.OnceValue(newAdvertPanicTasks)
+
+// newAdvertPanicTasks builds the dispatcher's panic boundary over the plugin's
+// own logger. The guard logs through slogutil.Follow(logger) and never through
+// a logger of its own: each slogutil.Logger("vrrp") call registers a fresh
+// level for the subsystem, so a guard holding the logger of an earlier call,
+// or the discard logger the package starts with, sat on a level
+// `request log level vrrp <level>` never reached. The registration's
+// ConfigureEngineLogger hook runs again each time the engine starts the
+// plugin, and the Follow logger reads the logger it installed last.
+func newAdvertPanicTasks() *advertPanicTasks {
+	guard := taskguard.New("vrrp", slogutil.Follow(logger))
+	return &advertPanicTasks{guard: guard, advertisement: guard.Task(taskAdvertisement, advertisementRestart)}
+}
 
 // rxLoop is the plugin's advertisement dispatcher: one long-lived goroutine for
 // the plugin's lifetime (ai/rules/goroutine-lifecycle.md), not one per packet.
@@ -55,7 +84,7 @@ func serveAdvertisements(stop <-chan struct{}, eng *engine, items <-chan transpo
 	describe := func() taskguard.Context {
 		return taskguard.Context{Unit: current.Key.String() + ", advertisement from " + current.Meta.Src.String()}
 	}
-	defer advertGuard.Task(taskAdvertisement, advertisementRestart).Contain(describe, func(*taskguard.Panic) {
+	defer advertPanics().advertisement.Contain(describe, func(*taskguard.Panic) {
 		eng.restartAfterDefect(current.Key)
 		again = true
 	})

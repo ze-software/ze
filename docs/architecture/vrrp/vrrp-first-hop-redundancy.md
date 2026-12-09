@@ -290,13 +290,20 @@ that silently never happens.
 
 <!-- source: internal/plugins/vrrp/transport/backend_linux.go -- linuxInstance.receive -->
 <!-- source: internal/plugins/vrrp/transport/panic_guard.go -- receiveGuard -->
-<!-- source: internal/plugins/vrrp/panic_guard.go -- rxLoop, serveAdvertisements, restartAfterDefect -->
+<!-- source: internal/plugins/vrrp/panic_guard.go -- rxLoop, serveAdvertisements, restartAfterDefect, newAdvertPanicTasks -->
 
 Advertisements are input a peer controls, and two goroutines handle them. Each
 runs its work as a task under a `taskguard` boundary, so a panic there, which
 is always a Ze defect, is logged at ERROR with the virtual router it hit,
 counted in `ze_task_panics_total{component="vrrp"}`, crash-recorded, and the
 goroutine enters its task again. The process keeps running.
+
+Both guards log through the logger the plugin installs at each start
+(`slogutil.Follow`), never through one of their own, so
+`request log level vrrp <level>` governs their lines as it does every other
+VRRP line. Each `slogutil.Logger("vrrp")` call registers a new level for the
+subsystem, and a guard that kept its own logger sat on a level the command no
+longer reached.
 
 | Task | Goroutine | What the panic costs |
 |------|-----------|----------------------|

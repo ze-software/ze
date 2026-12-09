@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/circuit"
@@ -30,13 +31,20 @@ type enginePanicTasks struct {
 	receive taskguard.Task
 }
 
-// enginePanics answers the engine's panic boundary, built on first use so the
-// guard logs through the logger the plugin installed with setLogger. It is one
-// per plugin, so setMetricsRegistry hands it the registry.
+// enginePanics answers the engine's panic boundary, built on first use. It is
+// one per process, so setMetricsRegistry hands it the registry.
 var enginePanics = sync.OnceValue(newEnginePanicTasks)
 
+// newEnginePanicTasks builds the engine's panic boundary over the plugin's own
+// logger. The guard logs through slogutil.Follow(logger) and never through the
+// logger installed when it was built: each slogutil.Logger("isis") call
+// registers a fresh level for the subsystem, and the registration's
+// ConfigureEngineLogger hook runs again each time the engine starts the plugin
+// in one process, so a guard holding an earlier start's logger sat on a level
+// `request log level isis <level>` never reached. The Follow logger reads the
+// logger installed last.
 func newEnginePanicTasks() *enginePanicTasks {
-	guard := taskguard.New("isis", logger())
+	guard := taskguard.New("isis", slogutil.Follow(logger))
 	return &enginePanicTasks{guard: guard, receive: guard.Task("receive", receiveRestart)}
 }
 

@@ -119,14 +119,15 @@ func malformed(key transport.InstanceKey) transport.RxItem {
 // one dispatcher every virtual router depends on.
 func TestVRRPReadPanicContained(t *testing.T) {
 	restoreCrashDir := crashlog.SetCrashDirForTest(t.TempDir())
-	prior := advertGuard
+	prior := advertPanics
 	var logs bytes.Buffer
-	advertGuard = taskguard.New("vrrp", slog.New(slog.NewJSONHandler(&logs, nil)))
+	guard := taskguard.New("vrrp", slog.New(slog.NewJSONHandler(&logs, nil)))
+	tasks := &advertPanicTasks{guard: guard, advertisement: guard.Task(taskAdvertisement, advertisementRestart)}
+	advertPanics = func() *advertPanicTasks { return tasks }
 	t.Cleanup(func() {
-		advertGuard = prior
+		advertPanics = prior
 		restoreCrashDir()
 	})
-	guard := advertGuard
 
 	rec := &defectRecorder{transitions: map[uint8][]string{}}
 	rec.armed.Store(true)

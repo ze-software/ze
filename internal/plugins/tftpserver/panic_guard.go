@@ -6,6 +6,7 @@ package tftpserver
 import (
 	"net"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/tftp"
@@ -34,7 +35,15 @@ const panicMessage = "internal error"
 // tftpGuard is the panic boundary of the TFTP server. A contained panic is
 // logged, counted in ze_task_panics_total{component="tftp",task=...} and
 // crash-recorded.
-var tftpGuard = taskguard.New("tftp", slogutil.Logger("tftpserver"))
+//
+// The guard logs through slogutil.Follow over the plugin's logger and never
+// through a logger of its own: each slogutil.Logger("tftpserver") call
+// registers a fresh level for the subsystem, so a guard holding the logger of
+// an earlier call sat on a level `request log level tftpserver <level>` never
+// reached. The registration's ConfigureEngineLogger hook installs the plugin's
+// logger each time the engine starts it, and the Follow logger reads the one
+// installed last.
+var tftpGuard = taskguard.New("tftp", slogutil.Follow(loggerPtr.Load))
 
 // requestTask and transferTask are declared once so their counts exist before
 // the first panic.
@@ -65,6 +74,7 @@ func signalPanic(conn *net.UDPConn, target *net.UDPAddr) {
 	}
 	// refuse-by-default: guards tftpGuard -- taskguard already logged ERROR, incremented ze_task_panics_total, and wrote crash record; RFC 1350 ERROR is best-effort
 	if err != nil {
-		loggerPtr.Load().Debug("tftpserver: panic error response failed", "error", err)
+		loggerPtr.Load().Warn("tftpserver: the ERROR packet for a contained panic was not sent, so the client waits for its timeout",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err)
 	}
 }

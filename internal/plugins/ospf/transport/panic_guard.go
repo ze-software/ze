@@ -7,6 +7,7 @@ package transport
 import (
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
@@ -29,13 +30,20 @@ type receivePanicTasks struct {
 	fanIn taskguard.Task
 }
 
-// receivePanics answers the transport's panic boundary. It is built on first
-// use, when the first interface opens, so the guard logs through the logger the
-// plugin installed with SetLogger at startup.
+// receivePanics answers the transport's panic boundary, built on first use,
+// when the first interface opens. It is one per process.
 var receivePanics = sync.OnceValue(newReceivePanicTasks)
 
+// newReceivePanicTasks builds the interfaces' panic boundary over the
+// transport's logger. The guard logs through slogutil.Follow(logger) and never
+// through the logger installed when it was built: each slogutil.Logger("ospf")
+// call registers a fresh level for the subsystem, and the plugin's
+// ConfigureEngineLogger hook installs a new logger with SetLogger each time the
+// engine starts the plugin in one process, so a guard holding an earlier
+// start's logger sat on a level `request log level ospf <level>` never
+// reached. The Follow logger reads the logger installed last.
 func newReceivePanicTasks() *receivePanicTasks {
-	guard := taskguard.New("ospf", logger())
+	guard := taskguard.New("ospf", slogutil.Follow(logger))
 	return &receivePanicTasks{
 		guard: guard,
 		read:  guard.Task("interface-read", interfaceRestart),

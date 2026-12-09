@@ -125,12 +125,12 @@ func TestVRRPReceivePanicContained(t *testing.T) {
 	restoreCrashDir := crashlog.SetCrashDirForTest(t.TempDir())
 	prior := receiveGuard
 	var logs bytes.Buffer
-	receiveGuard = taskguard.New("vrrp", slog.New(slog.NewJSONHandler(&logs, nil)))
+	guard := taskguard.New("vrrp", slog.New(slog.NewJSONHandler(&logs, nil)))
+	receiveGuard = func() *taskguard.Guard { return guard }
 	t.Cleanup(func() {
 		receiveGuard = prior
 		restoreCrashDir()
 	})
-	guard := receiveGuard
 
 	seeded := &atomic.Pointer[transportMetrics]{}
 	seeded.Store(nopTransportMetrics())

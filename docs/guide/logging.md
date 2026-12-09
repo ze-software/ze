@@ -72,6 +72,14 @@ so the runtime command can enable it. A level set at runtime is lost on
 restart.
 <!-- source: internal/plugins/log/cmd/handlers.go -- log show/set RPCs; internal/core/slogutil/slogutil.go -- SetLevel, disabledLevel -->
 
+A plugin's level also governs the ERROR line its panic guard writes when it
+contains a Ze defect, after every start of the plugin: `request log level ospf
+disabled` silences that line too. The crash record, the
+`ze_task_panics_total` count and the `show errors` event are kept whatever the
+level (`docs/architecture/diagnostics/crash-capture.md`, "Recovered panics").
+<!-- source: internal/core/slogutil/follow.go -- Follow -->
+<!-- source: internal/plugins/ospf/panic_guard.go -- newEnginePanicTasks -->
+
 ### Recent Entries (`show log recent`)
 
 `show log recent` reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so `show log recent level err` retains recent faults.

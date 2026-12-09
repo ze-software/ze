@@ -426,7 +426,7 @@ const (
 // the instance closes, answering false, or until a panic ends the pass,
 // answering true.
 func (li *linuxInstance) receive() (again bool) {
-	defer receiveGuard.Task(taskReceive, receiveRestart).Contain(li.describeReceive, func(*taskguard.Panic) {
+	defer receiveGuard().Task(taskReceive, receiveRestart).Contain(li.describeReceive, func(*taskguard.Panic) {
 		again = true
 	})
 

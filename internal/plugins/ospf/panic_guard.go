@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -46,12 +47,20 @@ const (
 	receiveRestart    = "the packet is dropped and its sending neighbor goes Down (KillNbr); its next Hello brings it back, and every other neighbor stays up"
 )
 
-// enginePanics answers the engine's panic boundary, built on first use so the
-// guard logs through the logger the plugin installed with setLogger.
+// enginePanics answers the engine's panic boundary, built on first use. It is
+// one per process.
 var enginePanics = sync.OnceValue(newEnginePanicTasks)
 
+// newEnginePanicTasks builds the engine's panic boundary over the plugin's own
+// logger. The guard logs through slogutil.Follow(logger) and never through the
+// logger installed when it was built: each slogutil.Logger("ospf") call
+// registers a fresh level for the subsystem, and the registration's
+// ConfigureEngineLogger hook runs again each time the engine starts the plugin
+// in one process, so a guard holding an earlier start's logger sat on a level
+// `request log level ospf <level>` never reached. The Follow logger reads the
+// logger installed last.
 func newEnginePanicTasks() *enginePanicTasks {
-	guard := taskguard.New("ospf", logger())
+	guard := taskguard.New("ospf", slogutil.Follow(logger))
 	return &enginePanicTasks{
 		guard:      guard,
 		consumer:   guard.Task("consumer", consumerRestart),

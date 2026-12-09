@@ -35,7 +35,15 @@ const accountingRestart = "this session sends no further Start or Interim-Update
 // authGuard is the panic boundary of the subscriber login and accounting
 // tasks. A contained panic is logged, counted in
 // ze_task_panics_total{component="radius-auth"} and crash-recorded.
-var authGuard = taskguard.New("radius-auth", slogutil.Logger("l2tp.auth.radius"))
+//
+// The guard logs through slogutil.Follow over the plugin's logger and never
+// through a logger of its own: each slogutil.Logger("l2tp.auth.radius") call
+// registers a fresh level for the subsystem, so a guard holding the logger of
+// an earlier call sat on a level `request log level l2tp.auth.radius <level>`
+// never reached. The registration's ConfigureEngineLogger hook installs the
+// plugin's logger each time the engine starts it, and the Follow logger reads
+// the one installed last.
+var authGuard = taskguard.New("radius-auth", slogutil.Follow(logger))
 
 // authRequestTask and accountingTask are declared once so their counts exist
 // before the first panic.

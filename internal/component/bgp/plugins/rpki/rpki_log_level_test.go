@@ -25,7 +25,7 @@ func TestRPKILogLevelSurvivesPanicGuard(t *testing.T) {
 	t.Cleanup(func() { setLogger(previous) })
 
 	setLogger(slogutil.Logger("bgp.rpki"))
-	guardLog := slog.New(pluginLogHandler{})
+	guardLog := slogutil.Follow(logger)
 	_ = newRPKIPanicTasks()
 
 	ctx := context.Background()

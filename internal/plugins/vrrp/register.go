@@ -106,9 +106,14 @@ func registerVRRP() {
 		RunEngine:               runVRRPEngine,
 		Commands:                commandDecls(),
 		InProcessConfigVerifier: verifyVRRPConfigSections,
+		// One slogutil.Logger call shared by the plugin and its transport, not
+		// one per package: each call registers a new level for the subsystem,
+		// and `request log level vrrp` would then reach only the logger made
+		// last.
 		ConfigureEngineLogger: func(loggerName string) {
-			setLogger(slogutil.Logger(loggerName))
-			transport.SetLogger(slogutil.Logger(loggerName))
+			l := slogutil.Logger(loggerName)
+			setLogger(l)
+			transport.SetLogger(l)
 		},
 		ConfigureMetrics: func(reg metrics.Registry) {
 			setMetricsRegistry(reg)
@@ -120,7 +125,7 @@ func registerVRRP() {
 			// ze_task_panics_total{component="vrrp"}: the receive and
 			// advertisement tasks' panic boundaries.
 			transport.SetPanicMetrics(reg)
-			advertGuard.SetMetricsRegistry(reg)
+			advertPanics().guard.SetMetricsRegistry(reg)
 		},
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setEventBus(eb)
@@ -129,8 +134,9 @@ func registerVRRP() {
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
 		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-			transport.SetLogger(slogutil.PluginLogger(reg.Name, level))
+			l := slogutil.PluginLogger(reg.Name, level)
+			setLogger(l)
+			transport.SetLogger(l)
 		}
 		return cli.RunPlugin(cfg, args)
 	}
