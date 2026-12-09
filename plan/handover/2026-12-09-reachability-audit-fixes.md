@@ -118,14 +118,62 @@ Items 1, 2 and 4 first (verified, operator-visible), then the rest of section 1,
 then section 2 package by package, each with its pages. Test-only helpers kept in
 product files (about 105 files) are not in scope.
 
-## Session state at handoff (2026-12-09, first session)
+## Session state at handoff (2026-12-09, second session)
 
-Committed on local main, not pushed: the IS-IS/OSPFv3 transport loggers (item 1);
-panic guards follow the plugin's logger and level (slogutil.Follow, 13 plugins,
-two commits); the container storage-quota doctor codes (item 7); the transaction's
-unreachable config writer (item 8; hub tests not run, blocked below); the
-reachability check spec (rename, then rewrite, status design: needs the design
-judge, then Thomas's approval).
+The status column of the tables in section 1 is superseded by this section.
+
+Committed on local main, not pushed, by the second session (one commit each):
+items 2 (BMP A flag, per-stream keys; an AS4 attribute the reconciliation
+discards now raises the BMP malformed-message code), 4, 5 with 19-21 (plus a new
+doctor code `doctor-l2tp-prefix-not-delegated`, rate limited per subscriber, and
+the six RFC 9915 records), 6 (plus a test that peer removal deletes the series),
+7's remainder (`doctor-container-store-full` now reported by `container-store`),
+9, 10 (its residual defect is row 2026-12-09 of
+`plan/journal/rollback-forgets-partial-apply.md`, owned by
+`spec-single-owner-reload-reconcile`, which has no child for the BGP engine yet),
+11 (no `decision-change` needed: pki-store.md has no Design decisions table),
+12, 13 and 15, 14 (records re-taken on the engine unit), 17 and 18 (plus a new
+event code `doctor-bgp-injected-update-malformed`, the three records, and the
+three RFC 7606 audit verdicts re-judged), and the PPPoE VPP spec wording. Every
+item shared files with the unfinished Stage 4 CLI work
+(`spec-cli-command-rationalization-families`), so most commits took hunks; the
+patches are under `tmp/session/2026-12-09-183535/scratch/hunks/` (delete the
+folder once item 3 lands).
+
+Still uncommitted: item 3 with 16 (built-in authz profiles, RADIUS Filter-Id).
+authz, compiler, tacacs, radius and yang are green. Two `config/infra` tests are
+red only on the refusal wording the change produces, and owe an edit plus a
+ze-test-judge verdict before the commit: `TestValidateAuthzConfig_UndefinedProfileReference`
+(expects `no name "nonexistent" exists` and `name one of "restricted"`; the
+refusal now says `no profile "nonexistent" is configured: name one of "admin read-only restricted"`)
+and `TestValidateAuthzConfigRejectsUndefinedTacacsProfile` (same, `admin read-only`).
+Then: the hub tests (`./le test unit pkg path ./cmd/ze/hub/ run 'PolicyFree|AAA|Authoriz|LocalScope|FleetScope|RFC8907'`),
+the draft functional runs (`./le --name session test bgp parse --draft ...` and
+`plugin --draft ...`, the list is in the partition notes), promote the nine drafts
+with `mv` (paths: `test/draft/{parse,plugin,editor/completion}/` to the same
+place under `test/`), then commit. The commit carries
+`plan/release/fixes/spec-config-yang-one-definer-per-node.md` (its line ~234 row
+was corrected for the new reference) and uses `hunks` for
+`internal/component/authz/authz_test.go` (patch `item3-authz_test.go.patch`).
+Judge rows for its tests are in `tmp/commit-weakening-approved-e3592644.md`.
+
+Known reds met, not this work's: reactor `TestLLGRActualDownKeepsWriterOwner`,
+`TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor`,
+`TestPendingRefusalFixResolvesPeerList`, `TestPolicyFinalRecoveryWithdrawsAfterDeniedSurvivor`,
+`TestRFC2545SelectedRefreshOnFlip`, `TestUnknownTransitivePartialSurvivesOrdinarySessionWire`;
+rpc `TestMuxCancellableRefusesInvalidSettlement` (2 of 10 runs, EOF);
+web `TestGenerateWebCert` (P-384 against P-256). The BMP functional tests were
+not run: the working-tree fixtures speak the Stage 4 syntax.
+
+Hook defects met: the test-deletion hook refused `rm` of
+`internal/component/bgp/reactor/source_receipt_transaction_test.go`, an untracked
+one-line stub (`package reactor`) left after its commit removed the tracked file;
+it is still on disk. The approval tool wrote some judges' rows into this
+session's namespace (`b51545de`) instead of `e3592644`; eight rows were moved
+verbatim. The approval cleanup after a commit fails while the working tree
+does not build (`le --name` rebuild).
+
+## Session state at handoff (2026-12-09, first session, superseded)
 
 Uncommitted, written; every changed or deleted test has an independent
 ze-test-judge approval row in `tmp/commit-weakening-approved-e3592644.md`
@@ -153,9 +201,12 @@ command `doctor` declares daemon path `show doctor` with no YANG node, so the BG
 reactor test harness refuses to start; `TestPluginFixture09WaitsForEstablishedTunnel`
 is red in fixture files another session edits.
 
-Not started: section 2 (re-run the audit's second half once the tree compiles);
-connect `doctor-container-store-full` to the store reserve; the `ppp` package
-logger re-registered on every cleanup warning (`start_session.go`); an interop
+Not started (still true after the second session, except the container code,
+now done): section 2 (re-run the audit's second half once the tree compiles);
+the RFC 9915 extraction walk of the 61 server-role sites; the `ppp` package
+logger re-registered on every cleanup warning (`start_session.go` and
+`network_counters.go` each call `slogutil.Logger("ppp")`, and each call resets
+the subsystem's level; fix: one package-level logger); an interop
 scenario for DHCPv6-PD over L2TP; PPPoE prefix delegation; repoint the
 `spec-fixit-unexport-package-private-symbols.md` citation (the spec gate refuses a
 citation repoint after a relocation for a missing Existing Mechanisms section: a
