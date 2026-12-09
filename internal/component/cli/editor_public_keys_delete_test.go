@@ -10,6 +10,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/confirm"
+	"github.com/ze-software/ze/internal/component/config/storage"
 )
 
 const publicKeyK1 = "system authentication user alice public-keys k1"
@@ -129,35 +132,63 @@ func earlierSession(current *EditSession, ago time.Duration) *EditSession {
 }
 
 // TestCommitAfterDeletingDraftOnlyEntry deletes a public key whose user exists
-// only in the session, then adds another key to that user and commits.
+// only in the session, then adds another key to that user and commits. The key
+// is created by the committing session itself, or by an earlier session of
+// the same account (saved to the draft or not) that a new SSH session
+// resumes, as the appliance does after a reconnect.
 //
 // VALIDATES: the committed config holds k2 and not k1.
 // PREVENTS: commit refusing a delete-entry op whose parent the committed
 // config does not hold.
 func TestCommitAfterDeletingDraftOnlyEntry(t *testing.T) {
-	for _, force := range []bool{false, true} {
-		name := "commit now"
-		if force {
-			name = "commit now force"
+	for _, who := range []string{"same session", "earlier session unsaved", "earlier session saved"} {
+		for _, command := range []string{"commit now", "commit now force"} {
+			t.Run(who+"/"+command, func(t *testing.T) {
+				fixture := newWindowFixture(t)
+				creator := fixture.model(t, "thomas")
+				if who != "same session" {
+					creator.editor.SetSession(earlierSession(creator.editor.session, time.Hour))
+				}
+				_, err := creator.dispatchCommand("set " + publicKeyK1 + " type ssh-ed25519")
+				require.NoError(t, err)
+				if who == "earlier session saved" {
+					require.NoError(t, creator.editor.SaveDraft())
+				}
+				model := creator
+				if who != "same session" {
+					model = resumedSessionModel(t, fixture, "thomas")
+				}
+				_, err = model.dispatchCommand("delete " + publicKeyK1)
+				require.NoError(t, err)
+				_, err = model.dispatchCommand("set system authentication user alice public-keys k2 type ssh-ed25519")
+				require.NoError(t, err)
+				result, err := model.dispatchCommand(command)
+				require.NoError(t, err)
+				require.NotContains(t, result.statusMessage, "blocked", result.output)
+				require.NotContains(t, result.statusMessage, "fail", result.output)
+				active := fixture.active(t)
+				assert.Contains(t, active, "k2")
+				assert.False(t, strings.Contains(active, "k1"), "deleted key was committed: %s", active)
+			})
 		}
-		t.Run(name, func(t *testing.T) {
-			fixture := newWindowFixture(t)
-			model := fixture.model(t, "thomas")
-			_, err := model.dispatchCommand("set " + publicKeyK1 + " type ssh-ed25519")
-			require.NoError(t, err)
-			_, err = model.dispatchCommand("delete " + publicKeyK1)
-			require.NoError(t, err)
-			_, err = model.dispatchCommand("set system authentication user alice public-keys k2 type ssh-ed25519")
-			require.NoError(t, err)
-			result, err := model.dispatchCommand(name)
-			require.NoError(t, err)
-			require.NotContains(t, result.statusMessage, "blocked", result.output)
-			require.NotContains(t, result.statusMessage, "fail", result.output)
-			active := fixture.active(t)
-			assert.Contains(t, active, "k2")
-			assert.False(t, strings.Contains(active, "k1"), "deleted key was committed: %s", active)
-		})
 	}
+}
+
+// resumedSessionModel opens a session for user the way the SSH server does:
+// an isolated editor that resumes the account's pending changes, whose
+// commits reach the fixture's daemon.
+func resumedSessionModel(t *testing.T, fixture *windowFixture, user string) *Model {
+	t.Helper()
+	ed, err := NewIsolatedEditorWithStorage(fixture.store, fixture.configPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { ed.Close() }) //nolint:errcheck,gosec // test cleanup
+	ed.SetReloadNotifier(func() error { return storage.PromoteCandidate(fixture.store, fixture.configPath) })
+	ed.SetConfirmWindow(func() *confirm.Window { return fixture.window })
+	ed.SetSession(NewEditSession(user, "ssh"))
+	require.NoError(t, ed.ResumeSession())
+	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	return &model
 }
 
 // TestSessionDeleteUnderMissingParentRecordsNothing deletes a container, a
