@@ -98,9 +98,23 @@ func writeOwnerRecord(ctx context) *verdict {
 // bash keeps it, so `'NR>2{print'` in a python3 body and `"${n}s/x {\$/y/"`
 // in a sed call name nothing while the groups after it are still expanded
 // (ownerRecordWordNamed).
+//
+// Three more corrections answer "names nothing" only where no reading of a
+// word can name the directory, so a body of code is judged by what it holds
+// and not by how many brace alternatives it has. A word with no `/`, read
+// from starts outside `tmp/`, has no reading with one and is not expanded
+// (ownerRecordSlashless), whatever its braces close on. A word with more
+// alternatives than braceAlternativesMax, all of whose braces close, is walked
+// for all of them at once (ownerRecordUnlistedNamed) where HEAD named the
+// directory for the count alone; a path, a glob or a brace group among them
+// still names it. And a segment path.Match cannot read, which HEAD read as
+// matching any name, does not stand for `tmp` when it ends, before its slash,
+// in a byte no reader turns into `p` (segmentEndsElsewhere): `x = []` before
+// `"a/b"`, or `a\` in `"s/$x/a\/b\/c/"`.
 // The words of a body's expansions and the
-// delimiter are read like any other word. The token readings of one line
-// share a work budget, past which the line names the directory. A line the
+// delimiter are read like any other word. The word walks and the token
+// readings of one line share a work budget, past which the line names the
+// directory. A line the
 // hook cannot read from its tree is read token by token as a script a shell
 // runs (ownerRecordUnparsedNamed), and refused when it names the directory.
 // A line that names it and holds zsh's forced overwrite (`>!`, `>>!`, `>&!`)
@@ -246,8 +260,14 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 // correction to HEAD's reading is a `{` that closes in neither the
 // quote-blind nor the quote-aware reading of a word, with no expansion of the
 // word after it, which is a literal there as it is to bash
-// (ownerRecordWordNamed). The words are read before any body token, and the
-// token readings of the line share one budget (ownerRecordWork).
+// (ownerRecordWordNamed). Three more corrections answer "names nothing" only
+// where no reading can name the directory: a word with no `/` read from starts
+// that stand outside `tmp/` (ownerRecordSlashless), a word with more brace
+// readings than braceAlternativesMax, whose readings are walked instead of
+// listed (ownerRecordUnlistedNamed), and an unreadable segment before a slash
+// that cannot end the name it stands for (segmentEndsElsewhere). The words are
+// read before any body token, and the word walks and the token readings of
+// the line share one budget (ownerRecordWork).
 func ownerRecordNamed(command string, parse commandParse, starts []string, placed, dataLine bool) bool {
 	if ownerRecordWord.MatchString(command) {
 		return true
@@ -260,10 +280,10 @@ func ownerRecordNamed(command string, parse commandParse, starts []string, place
 		return true
 	}
 	exempt := ownerRecordExemptBodies(parse.file, dataLine)
-	if ownerRecordWordsNamed(parse.file, starts, exempt) {
+	if ownerRecordWordsNamed(parse.file, starts, exempt, &work) {
 		return true
 	}
-	if ownerRecordForcedTargetsNamed(parse.file, starts) {
+	if ownerRecordForcedTargetsNamed(parse.file, starts, &work) {
 		return true
 	}
 	return ownerRecordBodiesNamed(parse.file, starts, exempt, &work)
@@ -276,7 +296,7 @@ func ownerRecordNamed(command string, parse commandParse, starts []string, place
 // `!tmp//spec-design/x`, so neither the text pattern nor the word reading
 // sees the directory in it. ownerRecordUnparsedNamed reads a line with no
 // tree the same way. An extended glob `!(a|b)` is read as each alternative.
-func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string) bool {
+func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string, work *ownerRecordWork) bool {
 	named := false
 	syntax.Walk(node, func(node syntax.Node) bool {
 		if named {
@@ -289,7 +309,7 @@ func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string) bool {
 		if !zshForcedOverwrite(redirect) {
 			return true
 		}
-		named = forcedTargetNamed(redirect.Word, starts)
+		named = forcedTargetNamed(redirect.Word, starts, work)
 		return !named
 	})
 	return named
@@ -300,7 +320,7 @@ func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string) bool {
 // first part loses the `!`, and an extended glob `!(a|b)` becomes each of its
 // alternatives in turn, the parts after it kept. zshForcedOverwrite answers
 // true only for those two first parts, so every other word names nothing.
-func forcedTargetNamed(target *syntax.Word, starts []string) bool {
+func forcedTargetNamed(target *syntax.Word, starts []string, work *ownerRecordWork) bool {
 	var leads []string
 	switch first := target.Parts[0].(type) {
 	case *syntax.Lit:
@@ -313,22 +333,23 @@ func forcedTargetNamed(target *syntax.Word, starts []string) bool {
 	for _, lead := range leads {
 		parts := slices.Clone(target.Parts)
 		parts[0] = &syntax.Lit{Value: lead}
-		if ownerRecordWordNamed(&syntax.Word{Parts: parts}, starts) {
+		if ownerRecordWordNamed(&syntax.Word{Parts: parts}, starts, work) {
 			return true
 		}
 	}
 	return false
 }
 
-// ownerRecordWorkMax bounds the work the token readings of one line do: the
-// bytes of each reading, once per start it is resolved from, and the worst
-// case of each brace expansion before it runs. A line that needs more is read
-// as naming the records directory, so a line built to be slow is refused well
-// inside the hook's time limit rather than passed by it.
+// ownerRecordWorkMax bounds the work the token readings and the word walks of
+// one line do: the bytes of each reading, once per start it is resolved from,
+// the worst case of each brace expansion before it runs, and each state a
+// walk steps (braceWalk). A line that needs more is read as naming the records
+// directory, so a line built to be slow is refused well inside the hook's time
+// limit rather than passed by it.
 const ownerRecordWorkMax = 1 << 25
 
-// ownerRecordWork is the work budget of one line's token readings. It is not
-// safe for concurrent use; each line owns its own.
+// ownerRecordWork is the work budget of one line's token readings and word
+// walks. It is not safe for concurrent use; each line owns its own.
 type ownerRecordWork struct {
 	left int
 }
@@ -344,7 +365,7 @@ func (work *ownerRecordWork) spend(octets, times int) bool {
 // under node names the records directory (ownerRecordWordNamed), a
 // here-document body read as one word included, apart from each body exempt
 // holds, whose own words of expansion are still read.
-func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool) bool {
+func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool, work *ownerRecordWork) bool {
 	named := false
 	syntax.Walk(node, func(node syntax.Node) bool {
 		if named {
@@ -357,7 +378,7 @@ func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax
 		if exempt[word] {
 			return true
 		}
-		named = ownerRecordWordNamed(word, starts)
+		named = ownerRecordWordNamed(word, starts, work)
 		return !named
 	})
 	return named
@@ -1009,7 +1030,11 @@ func braceClosesFrom(text string, from int, quoting *shellQuoting) []int {
 // (`{n..n}`, a sequence), as braceAlternatives reads it.
 func braceSpanAlternatives(text string, span braceSpan) []string {
 	if len(span.commas) == 0 {
-		return []string{"*"}
+		alternatives := []string{"*"}
+		for _, written := range braceRangeWrites(text[span.open : span.closing+1]) {
+			alternatives = append(alternatives, string(written))
+		}
+		return alternatives
 	}
 	alternatives := make([]string, 0, len(span.commas)+1)
 	from := span.open + 1
@@ -1075,7 +1100,7 @@ func ownerRecordGuardedGlob(text string, starts []string) bool {
 func guardedSegmentsMatch(segments, names []string) bool {
 	typed := false
 	for index, segment := range segments {
-		if !segmentMatches(segment, names[index]) {
+		if !segmentMatches(segment, names[index], index+1 < len(names)) {
 			return false
 		}
 		if globTyped(segment) {
@@ -1109,31 +1134,53 @@ func hereTokenSeparator(character rune) bool {
 // reading only, or followed by an expansion, which may supply the `}` that
 // closes it in a shell that parses the word again, is a brace the hook
 // cannot place.
-func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
+//
+// A word with no `/`, read from starts that stand outside `tmp/`, names
+// nothing and is not expanded at all (ownerRecordSlashless). A reading with
+// more alternatives than braceAlternativesMax is walked instead of listed
+// (ownerRecordUnlistedNamed), which answers for every alternative at once and
+// reads a brace it cannot place as naming the directory, as before.
+func ownerRecordWordNamed(word *syntax.Word, starts []string, work *ownerRecordWork) bool {
 	value, err := readWordMarking(word, substitutionMark)
 	// refuse-by-default: guards bashOwnerRecord -- a word readWord cannot read is ANSI-C or locale quoting, which bash decodes at run time, the residue bashOwnerRecord names; the line's text is still matched
 	if err != nil {
 		return false
 	}
-	texts := []string{value.text}
-	if value.expands {
-		alternatives, placed := braceAlternatives(value.text, false, true)
-		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a brace word the hook cannot expand (past the bound, or an unclosed brace an expansion follows) is read as naming the directory, so its line is judged whole
+	if !value.expands {
+		return ownerRecordTextNamed(value.text, false, starts)
+	}
+	shellText := wordShellText(word, substitutionMark)
+	if wordHoldsGlobFlag(word) {
+		if ownerRecordFlaggedNamed(globFlagText+strings.ReplaceAll(value.text, substitutionMark, ""), starts) {
+			return true
+		}
+	}
+	standing := ownerRecordStandingOf(starts)
+	if ownerRecordSlashless(standing, value.text, shellText) {
+		return false
+	}
+	texts := []string{}
+	for _, quoted := range []bool{false, true} {
+		reading := value.text
+		if quoted {
+			reading = shellText
+		}
+		alternatives, placed := braceAlternatives(reading, quoted, true)
 		if !placed {
-			return true
+			if ownerRecordUnlistedNamed(reading, quoted, standing, work) {
+				return true
+			}
+			continue
 		}
-		texts = alternatives
-		quoted, quotedPlaced := braceAlternatives(wordShellText(word, substitutionMark), true, true)
-		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side, as above
-		if !quotedPlaced {
-			return true
-		}
-		for _, alternative := range quoted {
-			texts = append(texts, shellQuoteRemoved(alternative))
+		for _, alternative := range alternatives {
+			if quoted {
+				alternative = shellQuoteRemoved(alternative)
+			}
+			texts = append(texts, alternative)
 		}
 	}
 	for _, text := range texts {
-		if ownerRecordTextNamed(strings.ReplaceAll(text, substitutionMark, ""), value.expands, starts) {
+		if ownerRecordTextNamed(text, true, starts) {
 			return true
 		}
 	}
@@ -1141,12 +1188,13 @@ func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
 }
 
 // ownerRecordTextNamed judges one reading of a word: the whole text, and the
-// value after an option's `=`.
+// value after an option's `=`. text may hold substitutionMark where an
+// expansion stands (ownerRecordValueNamed).
 func ownerRecordTextNamed(text string, pattern bool, starts []string) bool {
 	if ownerRecordValueNamed(text, pattern, starts) {
 		return true
 	}
-	if !strings.HasPrefix(text, "-") {
+	if !strings.HasPrefix(strings.TrimLeft(text, substitutionMark), "-") {
 		return false
 	}
 	_, optionValue, isOption := strings.Cut(text, "=")
@@ -1156,8 +1204,9 @@ func ownerRecordTextNamed(text string, pattern bool, starts []string) bool {
 	return ownerRecordValueNamed(optionValue, pattern, starts)
 }
 
-// braceAlternativesMax bounds the readings braceAlternatives answers; a word
-// with more is read as naming the directory rather than expanded further.
+// braceAlternativesMax bounds the readings braceAlternatives answers. A word
+// with more is walked instead of listed (ownerRecordUnlistedNamed), and a
+// token with more is read by its braceReadings.
 const braceAlternativesMax = 64
 
 // substitutionMark stands where an expansion stands in the text of a word
@@ -1208,6 +1257,10 @@ func braceAlternatives(text string, quoted, unclosedLiteral bool) ([]string, boo
 				replacement = "*" + substitutionMark
 			}
 			pending = append(pending, prefix+replacement+suffix)
+			// A character range also writes bytes `*` does not stand for.
+			for _, written := range braceRangeWrites(current[open : closing+1]) {
+				pending = append(pending, prefix+string(written)+suffix)
+			}
 			continue
 		}
 		from := open + 1
@@ -1324,11 +1377,22 @@ func braceGroup(text string, open int, quoted bool) (int, []int) {
 // ownerRecordValueNamed reports whether a word's value names the records
 // directory: it spells it, or, read as a path from one of starts and cleaned,
 // it holds the directory's segments in a row (ownerRecordSegments), in any
-// checkout.
+// checkout. substitutionMark, where an expansion stands in text, is dropped
+// before the text is matched or cleaned, and kept only inside the segments it
+// cannot turn into `.`, `..` or nothing (markedSegments), where it tells
+// segmentMatches that an expansion stands in that segment.
 func ownerRecordValueNamed(text string, pattern bool, starts []string) bool {
-	if ownerRecordWord.MatchString(text) {
+	plain := strings.ReplaceAll(text, substitutionMark, "")
+	if ownerRecordWord.MatchString(plain) {
 		return true
 	}
+	// A literal path, and the text of a body read as data, is no glob.
+	if pattern {
+		if ownerRecordFlaggedNamed(plain, starts) {
+			return true
+		}
+	}
+	text = markedSegments(text)
 	for _, start := range starts {
 		resolved := text
 		if !path.IsAbs(resolved) {
@@ -1341,12 +1405,86 @@ func ownerRecordValueNamed(text string, pattern bool, starts []string) bool {
 	return false
 }
 
+// ownerRecordFlaggedNamed reports whether text, which holds `(#`, may name the
+// records directory. `(#` opens a zsh globbing flag, and under approximate
+// matching (`(#a1)tmx/spec-design`, with extendedglob) a segment matches a
+// name it does not spell, so the hook cannot tell which name a segment of
+// such a text stands for. It answers true, the refusing side, for a text
+// with a `/`, whose segments may be the directory's two names, and for one
+// with no `/` read from a start that stands in `tmp/` or in the directory.
+// A text with no `(#` answers false and is read as any other.
+//
+// Only `(#` before a letter is a flag (globFlagOpening): zsh's flags are
+// letters (`i`, `l`, `I`, `b`, `B`, `m`, `M`, `a<n>`, `s`, `e`, `q`, `u`, `U`,
+// `c<n>`), so `(#.*)` in a regular expression is none.
+func ownerRecordFlaggedNamed(text string, starts []string) bool {
+	if !globFlagSpelled(text) {
+		return false
+	}
+	if strings.Contains(text, "/") {
+		return true
+	}
+	standing := ownerRecordStandingOf(starts)
+	if standing.inside {
+		return true
+	}
+	return standing.below
+}
+
+// globFlagOpening matches the opening of a zsh globbing flag: `(#` and the
+// letter that names the flag.
+var globFlagOpening = regexp.MustCompile(`\(#[A-Za-z]`)
+
+// globFlagSpelled reports whether text opens a zsh globbing flag as zsh reads
+// it: as written, or once its line continuations are joined, alone or with
+// its quotes and backslashes dropped too, so a quoted body's
+// `(#\<newline>a1)` and `(#""a1)` open one.
+func globFlagSpelled(text string) bool {
+	if globFlagOpening.MatchString(text) {
+		return true
+	}
+	joined := withoutLineContinuations(text)
+	if globFlagOpening.MatchString(joined) {
+		return true
+	}
+	return globFlagOpening.MatchString(shellUnquoted(joined))
+}
+
+// globFlagText is the opening of a flag, written in front of a text whose
+// flag the hook read elsewhere, for ownerRecordFlaggedNamed to judge it.
+const globFlagText = "(#a)"
+
+// wordHoldsGlobFlag reports whether a part of word is a zsh globbing flag the
+// bash parser read as an extended glob: `*(#a1)tmx` parses as the extended
+// glob `*(...)` with the pattern `#a1`, which readWordMarking replaces with
+// substitutionMark, so the word's text never holds the `(#`. Any extended
+// glob whose pattern starts with `#` counts, the refusing side.
+func wordHoldsGlobFlag(word *syntax.Word) bool {
+	for _, part := range word.Parts {
+		glob, isGlob := part.(*syntax.ExtGlob)
+		if !isGlob {
+			continue
+		}
+		if glob.Pattern == nil {
+			continue
+		}
+		// zsh reads `*(""#a1)` and a continued `*(\<newline>#a1)` as the flag,
+		// so the prefix is judged after continuations and quotes drop; a
+		// `\#` it also reads as one is the refusing side.
+		if strings.HasPrefix(shellUnquoted(withoutLineContinuations(glob.Pattern.Value)), "#") {
+			return true
+		}
+	}
+	return false
+}
+
 // ownerRecordSegments reports whether the segments of a cleaned path hold
 // those of ownerRecordsDir in a row. A glob's segment holds one when it
 // matches as path.Match or as bash matches it (segmentMatches), so `tmp/*`,
 // `tmp/spec-desig[n]`, `tmp/spec-desig[!x]` and `tmp/spec-desig[[:alpha:]]`
-// reach the directory, and a segment path.Match cannot read is read as
-// matching.
+// reach the directory, and a segment neither can read is read as matching,
+// unless it stands before a slash and cannot end the name beside it
+// (segmentEndsElsewhere).
 func ownerRecordSegments(segments []string, pattern bool) bool {
 	directory := strings.Split(ownerRecordsDir, "/")
 	for at := 0; at+len(directory) <= len(segments); at++ {
@@ -1358,7 +1496,8 @@ func ownerRecordSegments(segments []string, pattern bool) bool {
 }
 
 // segmentsMatch reports whether each segment matches the name beside it:
-// equal, or for a glob, matched (segmentMatches).
+// equal, or for a glob, matched (segmentMatches). Every segment but the last
+// stands before a slash, since the next one follows it in the path.
 func segmentsMatch(segments, names []string, pattern bool) bool {
 	for index, segment := range segments {
 		if !pattern {
@@ -1367,7 +1506,7 @@ func segmentsMatch(segments, names []string, pattern bool) bool {
 			}
 			continue
 		}
-		if !segmentMatches(segment, names[index]) {
+		if !segmentMatches(segment, names[index], index+1 < len(names)) {
 			return false
 		}
 	}

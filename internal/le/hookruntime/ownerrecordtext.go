@@ -56,12 +56,27 @@ func (quoting *shellQuoting) next(character byte) bool {
 }
 
 // shellQuoteRemoved answers text after bash's quote removal, read from outside
-// any quote. A backslash outside quotes drops and keeps the byte after it;
-// inside double quotes it does so only before `$`, a backquote, `"`, a
-// backslash or a newline. A backslash-newline drops whole. Single and double
-// quotes drop, and a quote that never closes runs to the end of text.
+// any quote: the bytes shellQuoteKeeps keeps.
 func shellQuoteRemoved(text string) string {
+	keeps := shellQuoteKeeps(text)
 	var removed strings.Builder
+	for index := range len(text) {
+		if keeps[index] {
+			removed.WriteByte(text[index])
+		}
+	}
+	return removed.String()
+}
+
+// shellQuoteKeeps answers, for each byte of text, whether bash's quote removal
+// keeps it, read from outside any quote. A backslash outside quotes drops and
+// keeps the byte after it; inside double quotes it does so only before `$`, a
+// backquote, `"`, a backslash or a newline. A backslash-newline drops whole.
+// Single and double quotes drop, and a quote that never closes runs to the
+// end of text. braceWalk reads a word's brace alternatives from the same
+// answer, so what it walks is what shellQuoteRemoved makes of each.
+func shellQuoteKeeps(text string) []bool {
+	keeps := make([]bool, len(text))
 	var open byte
 	for index := 0; index < len(text); index++ {
 		character := text[index]
@@ -70,18 +85,18 @@ func shellQuoteRemoved(text string) string {
 				open = 0
 				continue
 			}
-			removed.WriteByte(character)
+			keeps[index] = true
 			continue
 		}
 		if character == '\\' {
 			if shellEscapes(text, index, open) {
 				index++
 				if text[index] != '\n' {
-					removed.WriteByte(text[index])
+					keeps[index] = true
 				}
 				continue
 			}
-			removed.WriteByte(character)
+			keeps[index] = true
 			continue
 		}
 		if character == '"' {
@@ -98,9 +113,9 @@ func shellQuoteRemoved(text string) string {
 				continue
 			}
 		}
-		removed.WriteByte(character)
+		keeps[index] = true
 	}
-	return removed.String()
+	return keeps
 }
 
 // shellEscapes reports whether the backslash at text[index] escapes the byte
@@ -271,19 +286,6 @@ func braceJoinClose(text string, start, end int, open byte) (int, int) {
 	return farthest, scanned
 }
 
-// globSegmentMatches reports whether one segment of a path, read as a bash
-// glob, matches name: path.Match over the segment with bash's bracket syntax
-// translated (goGlob). A pattern path.Match still cannot read is read as
-// matching, so it is judged rather than passed.
-func globSegmentMatches(segment, name string) bool {
-	matched, err := path.Match(goGlob(segment), name)
-	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
-	if err != nil {
-		return true
-	}
-	return matched
-}
-
 // goGlob answers a bash glob as path.Match reads it. A bracket expression is
 // translated (goBracket); a `[` that opens none is a literal to bash and is
 // written escaped, and so is a backslash that ends the pattern.
@@ -428,19 +430,134 @@ func globTyped(segment string) bool {
 }
 
 // segmentMatches reports whether a glob segment matches name, as path.Match
-// reads it (a pattern it cannot read is read as matching, as HEAD read one) or
-// as bash reads it (globSegmentMatches). Either match counts, so the bash
-// reading only adds matches.
-func segmentMatches(segment, name string) bool {
-	matched, err := path.Match(segment, name)
-	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory
-	if err != nil {
-		return true
-	}
+// reads it or as bash reads it: path.Match over the segment with bash's
+// bracket syntax translated (goGlob). Either match counts, so the bash reading
+// only adds matches. substitutionMark is dropped before the segment is read.
+//
+// A segment path.Match cannot read, as written or translated, is read as
+// matching, as HEAD read one, with one correction. followed says the segment
+// stands before a slash, as every segment that stands for a name other than
+// the directory's last does. Such a segment matches nothing when it cannot
+// end name (segmentEndsElsewhere) and no expansion stands in it: an expansion
+// may end the segment with any byte.
+func segmentMatches(segment, name string, followed bool) bool {
+	plain := strings.ReplaceAll(segment, substitutionMark, "")
+	matched, err := path.Match(plain, name)
 	if matched {
 		return true
 	}
-	return globSegmentMatches(segment, name)
+	bashMatched, bashErr := path.Match(goGlob(plain), name)
+	if bashMatched {
+		return true
+	}
+	if err == nil {
+		if bashErr == nil {
+			return false
+		}
+	}
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
+	if !followed {
+		return true
+	}
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: an expansion stands in the segment and may end it with any byte
+	if plain != segment {
+		return true
+	}
+	return !segmentEndsElsewhere(plain, name)
+}
+
+// segmentEscapeMax is the longest escape an interpreter decodes into one
+// byte, counted from its backslash: `\U00000070`, ten bytes.
+const segmentEscapeMax = 10
+
+// segmentEndsElsewhere reports that no reader of segment, a path segment that
+// stands before a slash, can end it with the last byte of name, so segment
+// cannot stand for name whatever else it holds.
+//
+// Why it is sound: the byte before the slash is the last byte of the segment
+// for every reader. Quote removal drops only quotes and backslashes, a glob
+// matches a pattern's last literal byte against the name's last byte, a brace
+// expansion keeps the bytes outside its groups, and a later shell that splits
+// the text at a blank still ends its word at the slash. So when the segment,
+// read past the quotes and backslashes that close it, ends in a byte that
+// cannot end a name (segmentEndInert) and is not name's last byte in either
+// case, it ends where name does not.
+//
+// It answers false, which leaves the segment read as matching, wherever a
+// reader may put another byte last: `$`, `^` or `~` anywhere in the segment
+// (an expansion, a zsh modifier `$x:h`, zsh's `^q` and `x~y`), and a backslash
+// within segmentEscapeMax bytes of the end, which may open an escape an
+// interpreter decodes (`tm\x70`) or a line continuation. A segment of quotes
+// and backslashes alone (the `\` before an escaped slash that opens a path,
+// `s/x/\/usr/`) ends elsewhere too: a reader keeps it as those bytes or drops
+// it whole, and a dropped segment after one that stands for the name before
+// it is still matched as the last name, which this never leaves out.
+func segmentEndsElsewhere(segment, name string) bool {
+	if strings.ContainsAny(segment, "$^~") {
+		return false
+	}
+	// A zsh globbing flag: under `(#a1)` a segment matches a name it does not
+	// end as. ownerRecordFlaggedNamed judges the whole text before this.
+	if strings.Contains(segment, "(#") {
+		return false
+	}
+	core := strings.TrimRight(segment, `\'"`)
+	if core == "" {
+		return true
+	}
+	if strings.IndexByte(core[max(0, len(core)-segmentEscapeMax):], '\\') >= 0 {
+		return false
+	}
+	last := core[len(core)-1]
+	if segmentEndsName(last, name) {
+		return false
+	}
+	return segmentEndInert(last)
+}
+
+// segmentEndsName reports whether character is the last byte of name, in
+// either case: zsh matches without case under `(#i)`, and so does a file
+// system that folds case.
+func segmentEndsName(character byte, name string) bool {
+	return strings.EqualFold(string(character), name[len(name)-1:])
+}
+
+// segmentEndInert reports the bytes that cannot be the end of a name however
+// a path segment is read: an ASCII letter or digit, `_`, `.` and `:`, which
+// every reader keeps as themselves; a space, a tab and a newline, which a
+// shell either keeps or splits the word at; and `(`, `=` and `,`, which a
+// shell keeps or starts a group, a value or an alternative after, never
+// before the slash that follows.
+func segmentEndInert(character byte) bool {
+	if character >= 'a' && character <= 'z' {
+		return true
+	}
+	if character >= 'A' && character <= 'Z' {
+		return true
+	}
+	if character >= '0' && character <= '9' {
+		return true
+	}
+	return strings.IndexByte("_.:(=, \t\n", character) >= 0
+}
+
+// markedSegments answers text with substitutionMark dropped from each
+// slash-separated segment that is empty, `.` or `..` without it. path.Clean
+// then reads the answer as it reads text with every mark dropped, and every
+// other segment keeps the marks that say an expansion stands in it
+// (segmentMatches).
+func markedSegments(text string) string {
+	if !strings.Contains(text, substitutionMark) {
+		return text
+	}
+	segments := strings.Split(text, "/")
+	for index, segment := range segments {
+		plain := strings.ReplaceAll(segment, substitutionMark, "")
+		if oneOf(plain, "", ".", "..") {
+			segments[index] = plain
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 // ownerRecordUnparsedNamed reports whether a line the hook holds no tree for
@@ -470,6 +587,19 @@ func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecord
 	tokens = append(tokens, targets...)
 	for _, token := range tokens {
 		if ownerRecordTokenNamed(token, starts, false, work) {
+			return true
+		}
+	}
+	// The tokens split at `(`, so a globbing flag is read from the line: under
+	// one, the token after it may stand for a name it does not spell. Any `(#`
+	// counts here, not only one before a letter (globFlagOpening): the line
+	// is read as typed, so a backslash-newline or a quote between the `#` and
+	// the flag's letter (`(#\<newline>a3)`), which zsh drops, still opens one.
+	if !strings.Contains(command, "(#") {
+		return false
+	}
+	for _, token := range tokens {
+		if ownerRecordFlaggedNamed(globFlagText+token, starts) {
 			return true
 		}
 	}

@@ -142,6 +142,9 @@ tripwire.
 |------------|------|-----------------|
 | `gate-fires-outside-its-population.md` | 2026-11-20 | design approval demands Thomas again for a change that only writes in his own answer |
 | `bash-guard-misses-a-command-shape.md` | 2026-11-30 | `bashOwnerRecord`, `writeOwnerRecord` miss a write into `tmp/spec-design/` through an ancestor or a link |
+| `bash-guard-misses-a-command-shape.md` | 2026-12-09 | `bashOwnerRecord` misses a path in a body whose token starts at an operator or a quote, or holds a quoted blank |
+| `bash-guard-misses-a-command-shape.md` | 2026-12-09 | `readWordMarking`, `markedSegments` read a segment made only of an extended glob as empty, so `@(tmp)/spec-design/x` reads as an absolute path |
+| `bash-guard-misses-a-command-shape.md` | 2026-12-09 | `braceAlternatives`, `braceWalk` read a comma-less group as `*`, so zsh's `braceccl` set `tmp{.-0}spec-design` writes a `/` unseen |
 
 ## Checklist
 

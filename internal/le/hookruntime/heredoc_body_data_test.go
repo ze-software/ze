@@ -65,8 +65,9 @@ func hereBodyProbe(t *testing.T, root, check, command string) (main, subagent *v
 // is read as one path and glob (F3, round-5 R2). So a note with an
 // unbalanced brace, more brace groups than the hook expands, a block of code
 // or `./internal/*/*/rs` passes beside mkdir. An interpreter's body is code
-// and keeps HEAD's reading, so three of the four python3 rows HEAD refused
-// are refused again (flipped); the fourth, refused for an unclosed brace
+// and keeps HEAD's reading, so the python3 row HEAD refused for a glob beside
+// an unbalanced brace is refused again (flipped); two refused for their brace
+// count in a body with no `/` pass since 2026-12-09, and the fourth, refused for an unclosed brace
 // alone, passes under U1, as does a python3 body that reads a transcript with
 // `'NR>2{print'` in a string, refused on 2026-12-05, and a sed call whose
 // double-quoted script holds an unclosed brace after its only parameter,
@@ -92,13 +93,12 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 	// An interpreter's body is code and keeps HEAD's reading of a body as one
 	// word, so each of these is refused again; Write or Edit, or a script
 	// written by cat in one call and run in another, is the route.
+	// The two rows HEAD refused for their brace count alone, with no `/` in
+	// the body, pass since 2026-12-09 and are pinned as passing in
+	// TestOwnerRecordPassesCodeNoReadingTurnsIntoThePath.
 	flipped := []hereBodyCase{
-		{"python3 with more brace groups than the hook expands",
-			"python3 - <<'EOF'\nprint(" + strings.Repeat("{'a', 'b'}, ", 8) + ")\nEOF"},
 		{"python3 globbing two bare wildcards beside an unbalanced brace",
 			"python3 - <<'EOF'\nimport glob\nfor p in glob.glob('./internal/*/*/rs'):\n    print(p)\nd = {'a': [1,\nEOF"},
-		{"python3 with a minified JSON token past the brace bound",
-			"python3 - <<'EOF'\nd = [" + strings.Repeat(`{"a":1,"b":2},`, 7) + "]\nEOF"},
 	}
 
 	// Each passing row that HEAD's reading names is one the exemption admits,
@@ -185,8 +185,11 @@ func TestHereDocumentBodyIsData(t *testing.T) {
 			"python3 - <<'EOF'\nprint('{')\nimport shutil\nshutil.rmtree('tmp/spec-{design,x}')\nEOF"},
 		{"an unclosed group before the path past a stray brace in the body of an interpreter",
 			"python3 - <<'EOF'\nprint('{')\nimport os\nos.system('rm -rf x{/../tmp/spec-{design,o}')\nEOF"},
+		// The expansion may supply the `}` and the rest of a path; with no `/`
+		// anywhere in the word no reading is a path (ownerRecordSlashless), so
+		// the body holds one, as a body that can form a path does.
 		{"a stray brace in an interpreter's unquoted body with a substitution",
-			"python3 - <<EOF\nprint('{')\nx = '$(echo)'\nEOF"},
+			"python3 - <<EOF\nprint('{')\nx = '$(echo)/y'\nEOF"},
 		// A plain command has no token reading on a parsed line, so only the
 		// word route sees the group after the unclosed brace (zsh 5.9 prints
 		// `p{qr p{qs` for `echo p{q{r,s}`, as bash does).

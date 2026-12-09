@@ -463,11 +463,12 @@ read as naming it.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- ownerRecordNamed, ownerRecordExemptBodies, ownerRecordDataLine, ownerRecordBodyNamed, ownerRecordGuardedGlob -->
 Every word of the line is read as above, and so is every here-document body,
 read as one word with its quoting removed and every brace expanded, a quoted
-one included, since a later shell may parse the text again. An oversized
-brace group names the directory, and so does an unbalanced one, except a `{`
+one included, since a later shell may parse the text again. An unbalanced
+brace group names the directory, except a `{`
 that closes in neither the quote-blind nor the quote-aware reading of a word,
 with no expansion of the word after it, which is the literal bash keeps
-(below). That
+(below). A word with more brace alternatives than the hook lists (64) is
+judged by what they hold, not by their number (below). That
 reading is the base, and
 every other reading only adds a refusal to it: each body is also read token
 by token as globs, each token read as written, with its quotes removed, and
@@ -495,15 +496,37 @@ builds runs whatever its expansion holds (`$(echo sh /tmp/s)cat` runs
 
 <!-- source: internal/le/hookruntime/ownerrecordtext.go -- shellQuoting, braceJoinedEnd, goGlob, globTyped, ownerRecordUnparsedNamed -->
 An interpreter's body (python, perl, ruby, node) is code and is never exempt,
-so a `python3` body with more brace groups than the hook expands, or a `*/*`
-glob, is refused beside the path it names. A `{` that closes in neither the
+so a `python3` body with a `*/*` glob is refused beside the path it names.
+
+<!-- source: internal/le/hookruntime/ownerrecordbrace.go -- ownerRecordSlashless, ownerRecordUnlistedNamed, braceWalk -->
+<!-- source: internal/le/hookruntime/ownerrecordtext.go -- segmentMatches, segmentEndsElsewhere -->
+Code is judged by what it holds. Three answers say "names nothing" only where
+no reading a shell makes of a word can name the directory. What a program
+builds from the text at run time (a string joined from parts, a decoded
+escape, a percent-decoded path) is not a reading, and stays the run-time path
+the hook does not see:
+
+| A word or body | Why no reading names the directory |
+|----------------|------------------------------------|
+| It holds no `/` and no character range that covers `/`, and the line starts outside `tmp/` (`ownerRecordSlashless`) | Brace expansion and quote removal only drop bytes the word typed or write a `*` for a group, except a character range: `{c..d}` writes every byte between its ends, so zsh prints `x/y` for `x{...0}y`. Such a range is read as `*`, `/` and `.` wherever braces are read (`braceRangeWrites`), and a word that holds one is expanded like any other. Without one no reading holds a `/`, and a single relative segment names the directory only from `tmp/`. The word is not expanded, so the number of its brace groups and a `{` that never closes do not matter: `uname "func X() {$HOME"` and a `python3` body of Go code with no `/` pass |
+| It holds more brace alternatives than the hook lists, and every `{` closes (`ownerRecordUnlistedNamed`) | The hook walks the word once for all alternatives together: it follows the spelling of `tmp/spec-design`, and calls the word named once a segment that may stand for `spec-design` follows one that may stand for `tmp`. A segment may stand for a name when each of its bytes is a letter of the name, `*` or `?`, or when it holds a `[` or a backslash. So a Go test function with a doc comment and a `"/"` string passes, and `tmp/spec-{design,x}`, `./t?p/spec-desig?` or `./tmp/x y/../spec-design/` beside any number of groups is still refused. A `{` that does not close, a word nested deeper than 64 groups and a line past its work budget name the directory |
+| A segment `path.Match` cannot read stands before a slash and ends in a byte that cannot end `tmp` (`segmentEndsElsewhere`) | The byte before the slash is the segment's last byte for every reader, so a segment that ends, past its closing quotes and backslashes, in a letter or digit other than `p` or `P`, `_`, `.`, `:`, `(`, `=`, `,` or a blank is not `tmp`. An unreadable segment used to match any name, so `x = []` before `"a/b"` and `a\` in `"s/$x/a\/b\/c/"` named the directory. The segment is still read as matching when it holds `$`, `^` or `~`, an expansion, or a backslash within ten bytes of its end, and an unreadable segment in the place of `spec-design` always is. A word or token read as a glob that holds `(#` before a letter, zsh's globbing flag, names the directory whenever it holds a `/` (`ownerRecordFlaggedNamed`), and so does a word in which the bash parser read the flag as an extended glob (`*(#a2)tmx`): under `(#a1)` a segment matches a name it does not spell. A character range's ends are characters, so `{-..é}` covers `/` as `{...0}` does |
+
+A body of code is still refused when it holds an unreadable segment that may
+end in `p` before another unreadable one (`len(x)/2` between two `[]` in an
+interpreter's body: the segment ends in `)`), or more alternatives than the
+hook lists beside a `{` that never closes and a `/`. Write such a file with
+the Write or Edit tool.
+
+A `{` that closes in neither the
 quote-blind nor the quote-aware reading of a word, a quoted body included,
 and that no expansion of the word follows, is the literal bash keeps, so a
 `python3` body holding `'NR>2{print'`, or a `sed` script
 `"${ln}s/x {\$/y/"`, names nothing for it, and the groups after it are
 still expanded (`braceGroupOpening`). A `{` one reading closes is still a
 group the hook cannot place: in `bash -c 'rm -rf tmp/spec-{design,"{"}'{,}`
-the quoted inner `{` lets the later shell close the first group. An unclosed `{` an expansion follows, in an unquoted body or any word, still
+the quoted inner `{` lets the later shell close the first group. An unclosed `{` an expansion follows, in an unquoted body or any word that
+holds a `/`, still
 names the directory, since the expansion may supply the `}` a later shell
 closes it with (`bash -c "rm -rf tmp/spec-{design,x$X"`), and a comma-less
 brace group holding an expansion keeps its `substitutionMark` when replaced by
