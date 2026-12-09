@@ -105,9 +105,12 @@ Judge approvals are recorded in `tmp/commit-weakening-approved-dd0fb11c.md` and
 6. **evidence-nightly integration**: landed in 7c4bd89c82. On 2026-12-09
    geodns passes, kernel-module passes after 1e632b5ae9, and imagestore and cos
    pass in the guest (run through the docker-lab harness with the patched Go
-   copied into tmp/qemu/_guest-go, since removed). Still owed:
+   copied into tmp/qemu/_guest-go, since removed). Thomas ran
    `sudo -E env "PATH=$PATH" ./le test integration iface` on this Ze kernel host
-   (ten PPPoE tests must run, not skip), which needs Thomas's sudo.
+   on 2026-12-09: all four iface packages pass as root (the PPPoE tests' only
+   skip is a kernel without Ze's PPP support, which this host's 7.3.0-ze has).
+   That run's argv still showed `-tags integration` alone, so the le it used
+   predates 1a136fc89e; nothing else is owed.
 7. **kernel-labs fixes**: done, landed in e62dc05d73. Each promoted draft passes
    in the guest.
 8. **Interop scenarios**: landed in 106156bd8a except the local-pref piece.
@@ -189,9 +192,8 @@ The lint commit landed in 64cfbe2ee4. Status on 2026-12-09:
    the guest.
 5. The kernel lab drafts (item 7): done in e62dc05d73.
 6. The integration suites (item 6): geodns passes, kernel-module passes after
-   1e632b5ae9, and imagestore and cos pass in the guest. Still owed:
-   `sudo -E env "PATH=$PATH" ./le test integration iface`, which needs
-   Thomas's sudo.
+   1e632b5ae9, imagestore and cos pass in the guest, and iface passes as root
+   (Thomas's run, 2026-12-09). Done.
 7. The guest plugin suite (item 5): done. bus-list-reload,
    static-rollback-keeps-committed and ze-stripped-optional-provider pass in
    the guest; ipsec-added-live passes after 34f2e8e1c8.
