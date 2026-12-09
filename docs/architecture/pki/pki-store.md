@@ -14,7 +14,8 @@ use locally issued certificates.
 A TLS listener that serves one of these certificates with its full chain is
 [`tls-listeners.md`](tls-listeners.md).
 
-<!-- source: internal/component/pki/store.go -- Load, Validate, GetCA, GetCertificate, CertCN, CAPool, IntermediatePool, ExportPEM, CleanupPEM -->
+<!-- source: internal/component/pki/store.go -- Load, Validate, Snapshot, GetCA, GetCertificate, CertCN, CAEntriesFor -->
+<!-- source: internal/component/pki/tls.go -- ServerTLSMaterial, chainPEM -->
 <!-- source: internal/component/pki/ca.go -- RootStore, Root, LoadOrGenerateRootFor, Root.IssueLeaf, Root.IssueLeafFor, Root.CertificatePEM, loadedRoot -->
 <!-- source: internal/component/pki/local_ca_config.go -- ParseLocalCASource, LocalCASource -->
 <!-- source: internal/component/pki/local_ca_source.go -- LocalCASource.Inspect, LocalCAInspection.Activate -->
@@ -137,9 +138,15 @@ The apply path alone calls `Load`, so a rejected candidate cannot replace the
 certificates used by current sessions.
 <!-- source: internal/component/pki/config_json.go -- ParseJSON -->
 
-**PEM export goes to a temporary directory.** A consumer that expects PEM file
-paths rather than inline data gets them from `ExportPEM`, and `CleanupPEM`
-removes them.
+**Consumers read the configured store in memory, and the store writes no
+file.** A consumer resolves the entry it names: `GetCertificate` for a device
+certificate, `GetCA` for a CA. Where it needs a trust pool, it builds one from
+the CA it named, never from every loaded CA, because a store that holds
+several CAs for different purposes would otherwise make each one trusted by
+every consumer. A TLS listener takes its certificate chain and key as PEM
+bytes from `ServerTLSMaterial`. No consumer runs an external daemon that reads
+certificate files, so the store exports none: a key written to a file would
+outlive the config that held it.
 
 **PKI is its own component, not part of ipsec.** It is shared infrastructure.
 Web TLS, SSH host certificates and managed-device authentication are all
@@ -245,8 +252,10 @@ rotate.
 
 ## Consequences worth knowing
 
-- The IKE engine calls `Load` after the config parse, then uses `CAPool` and
-  `GetCertificate` for X.509 authentication.
+- The IKE engine calls `Load` after the config parse. For X.509
+  authentication it reads its own certificate with `GetCertificate`, the CA its
+  peer config names with `GetCA`, and the revocation lists for a verified peer
+  chain with `CAEntriesFor`.
 - The YANG module registers through a schema `init()` and a blank import. No
   wiring code is needed in the program entry point.
 - The show commands are RPC handlers inside the pki package, not in the shared

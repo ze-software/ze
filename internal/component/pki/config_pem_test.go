@@ -257,10 +257,14 @@ func TestExportedRootPastesIntoAPKICABlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the issued leaf: %v", err)
 	}
+	// A consumer names its CA and trusts that entry alone, the way the managed
+	// client builds its RootCAs from the `ca` it names (managed/tls.go).
+	anchors := x509.NewCertPool()
+	anchors.AddCert(entry.Certificate)
 	if _, err := leaf.Verify(x509.VerifyOptions{
-		Roots:     CAPool(),
+		Roots:     anchors,
 		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}); err != nil {
-		t.Fatalf("a leaf the exported root issued does not validate against the configured pool: %v", err)
+		t.Fatalf("a leaf the exported root issued does not validate against the configured anchor: %v", err)
 	}
 }
