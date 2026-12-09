@@ -47,7 +47,6 @@ import (
 	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	"github.com/ze-software/ze/internal/le/population"
-	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
 	testintegration "github.com/ze-software/ze/internal/le/test/integration"
 	teststressrepro "github.com/ze-software/ze/internal/le/test/stressrepro"
@@ -1324,29 +1323,19 @@ func (a *allTestsRun) hasPackage(pkg string) bool {
 }
 
 // IntegrationTag is the build tag of a test that needs a real kernel, which is
-// what this guest exists to supply. A file carrying it compiles in the guest's
-// integration pass and nowhere else, and a caller placing one such test in the
-// guest names this constant rather than spelling the tag.
-const IntegrationTag = "integration"
+// what this guest exists to supply. It is testintegration.IntegrationTag, the
+// one declaration, named here for the callers placing such a test in the guest.
+const IntegrationTag = testintegration.IntegrationTag
 
-// integrationBase is the personality the integration pass compiles, before the
-// gates featuretags adds to it.
-const integrationBase = "ze_core " + IntegrationTag
-
-// integrationTags answers the build tags the integration pass compiles with.
-//
-// `-tags integration` ADDS the integration files to a package. It does not
-// replace the package's ordinary unit tests, which also compile and run.
-//
-// Without ze_core and the feature set, feature-gated surfaces silently vanish.
-// featuretags derives the set from feature-gates.txt, so a missing manifest is
-// an error, not a smaller tag set.
+// integrationTags answers the build tags the integration pass compiles with:
+// testintegration.IntegrationTags, the derivation the host kernel suites use
+// too, so a package a suite shares with the guest links one feature set in
+// both places.
 func (a *allTestsRun) integrationTags() (string, error) {
-	tags, err := repofeaturetags.DaemonBuildTags(a.Workspace, integrationBase)
+	tags, err := testintegration.IntegrationTags(a.Workspace)
 	if err != nil {
 		var tb textbuf.Buffer
-		return "", errors.New(tb.Str("qemu: the feature manifest could not be read, and without it every").
-			Str(" feature-gated surface vanishes from the integration build: ").Err(err).String())
+		return "", errors.New(tb.Str("qemu: ").Err(err).String())
 	}
 	return tags, nil
 }

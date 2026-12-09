@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
@@ -91,8 +92,15 @@ func signalContext() (context.Context, context.CancelFunc) {
 
 func commandRunner(tc gotoolchain.Toolchain, action Action) func() (any, int) {
 	return func() (any, int) {
-		return gaterun.Run(action.Verb, action.Argv(), tc.Root,
-			tc.Environment(gotoolchain.EnvOptions{Test: true, CGO: action.needsCgo()}))
+		argv, cgo, err := action.command(tc.Root)
+		if err != nil {
+			leaction.ReportError(opererr.Wrap(err, "le test integration "+action.Verb+" cannot build its go test command",
+				"its build tags come from the checkout's feature manifest",
+				"restore feature-gates.txt at the checkout root, then run ./le test integration "+action.Verb))
+			return nil, 1
+		}
+		return gaterun.Run(action.Verb, argv, tc.Root,
+			tc.Environment(gotoolchain.EnvOptions{Test: true, CGO: cgo}))
 	}
 }
 

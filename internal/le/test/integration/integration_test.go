@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
+	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
 // TestTheBareAreaRefusesToRunEverything verifies this area's refusal.
@@ -38,6 +39,7 @@ func TestTheBareAreaRefusesToRunEverything(t *testing.T) {
 // one implementation: either a native callback or an external toolchain command.
 func TestEveryActionDeclaresOneRunnerAndAReason(t *testing.T) {
 	env.ResetCache()
+	root := checkoutRoot(t)
 	for _, gate := range Table() {
 		hasNative := gate.Native != nil
 		if gate.NativeArgs != nil {
@@ -48,7 +50,11 @@ func TestEveryActionDeclaresOneRunnerAndAReason(t *testing.T) {
 		}
 		hasCommand := gate.Argv != nil
 		if hasCommand {
-			hasCommand = len(gate.Argv()) > 0
+			argv, err := gate.Argv(root)
+			if err != nil {
+				t.Errorf("action %s: %v", gate.Verb, err)
+			}
+			hasCommand = len(argv) > 0
 		}
 		if hasNative == hasCommand {
 			t.Errorf("action %s must declare exactly one runner", gate.Verb)
@@ -62,23 +68,39 @@ func TestEveryActionDeclaresOneRunnerAndAReason(t *testing.T) {
 	}
 }
 
+// checkoutRoot answers the checkout these tests run in, whose feature manifest
+// the kernel rows read for their tags.
+func checkoutRoot(t *testing.T) string {
+	t.Helper()
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("lepath.Root: %v", err)
+	}
+	return root
+}
+
 // TestCgoIsDerivedFromTheExternalCommand verifies that only external race
 // commands request cgo from the shared command runner.
 func TestCgoIsDerivedFromTheExternalCommand(t *testing.T) {
 	env.ResetCache()
+	root := checkoutRoot(t)
 	raced := 0
 	for _, gate := range Table() {
 		if gate.Native != nil || gate.NativeArgs != nil {
-			if gate.needsCgo() {
-				t.Errorf("native action %s requested command-runner cgo", gate.Verb)
+			if _, cgo, err := gate.command(root); err == nil || cgo {
+				t.Errorf("native action %s answered a command-runner command (cgo=%v, err=%v)", gate.Verb, cgo, err)
 			}
 			continue
 		}
-		want := slices.Contains(gate.Argv(), "-race")
-		if gate.needsCgo() != want {
-			t.Errorf("action %s: needsCgo()=%v while its argv %v", gate.Verb, gate.needsCgo(), gate.Argv())
+		argv, cgo, err := gate.command(root)
+		if err != nil {
+			t.Errorf("action %s: %v", gate.Verb, err)
+			continue
 		}
-		if gate.needsCgo() {
+		if want := slices.Contains(argv, "-race"); cgo != want {
+			t.Errorf("action %s: cgo=%v while its argv %v", gate.Verb, cgo, argv)
+		}
+		if cgo {
 			raced++
 		}
 	}
@@ -122,7 +144,7 @@ func TestNativeActionsUseNativeCallbacks(t *testing.T) {
 			t.Errorf("%s has no native callback", name)
 		}
 		if action.Argv != nil {
-			t.Errorf("%s still publishes an external command: %v", name, action.Argv())
+			t.Errorf("%s still publishes an external command", name)
 		}
 	}
 }

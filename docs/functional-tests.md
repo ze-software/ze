@@ -5254,6 +5254,17 @@ excluded from all normal test targets.
 ./le test integration geodns
 ```
 
+Each row runs one race-instrumented `go test` of its packages under the tags
+`IntegrationTags` derives: `ze_core`, `integration`, then every `ze_` gate
+`feature-gates.txt` declares. The packages' `//go:build integration` files join
+their ordinary unit tests, and both link the feature set `./le test unit`
+builds them under, so a feature-gated backend the tests reach (the `kernel`
+interface backend, for one) registers. The QEMU guest's integration pass takes
+its tags from the same function. A checkout whose manifest cannot be read makes
+the row refuse rather than build with every gate compiled out.
+<!-- source: internal/le/test/integration/gates.go -- IntegrationTags, KernelSuite.argv -->
+<!-- test: internal/le/test/integration/kernel_suite_test.go -- TestEveryKernelRowRunsItsDeclaredSuite, TestKernelRowsRefuseWithoutTheFeatureManifest -->
+
 `kernel-module` proves the vendor-kernel module loader runs the host's own
 `modprobe` to load `act_police`. It needs root on a distribution kernel and
 skips on Ze's runtime kernel, and when `act_police` is already loaded, so the

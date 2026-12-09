@@ -156,6 +156,12 @@ the same cap for it: `integrationTimeout` asks `testintegration.IntegrationTimeo
 which answers the largest cap among the suites sharing a package with the
 pattern. Every other package takes `integrationTimeoutDefault`, 120 s.
 
+The suite and the guest share their build tags the same way:
+`integrationTags` asks `testintegration.IntegrationTags`, which answers
+`ze_core integration` followed by every `ze_` gate `feature-gates.txt` declares,
+and the host row builds its packages under that same answer. A package the two
+share therefore links one feature set on the host and in the guest.
+
 The pass therefore runs one `go test` per distinct cap, in ascending order, and
 reports each as its own phase, named with its cap (`integration tests (-tags
 integration, -timeout 600s)`). `plannedPhases` states them all from the
@@ -165,8 +171,8 @@ single 120 s cap, which killed its binary with no verdict, and its PPPoE client
 end-to-end tests, which skip on a kernel without Ze's original-resource PPP
 support, reach their verdict only here. A cap whose every package is an absent
 optional one reports a skipped phase that says so.
-<!-- source: internal/le/test/integration/gates.go -- KernelSuite, kernelAction, IntegrationTimeout -->
-<!-- source: internal/le/test/qemu/alltests.go -- integrationTimeout, integrationCaps, integrationArgs, allTestsRun.integrationPhases -->
+<!-- source: internal/le/test/integration/gates.go -- KernelSuite, kernelAction, IntegrationTimeout, IntegrationTags -->
+<!-- source: internal/le/test/qemu/alltests.go -- integrationTimeout, integrationCaps, integrationArgs, allTestsRun.integrationPhases, allTestsRun.integrationTags -->
 <!-- test: internal/le/test/qemu/integration_coverage_test.go -- TestIfaceIntegrationRunsInTheGuest, TestEachIntegrationPackageRunsUnderItsOwnCap -->
 <!-- test: internal/le/test/integration/kernel_suite_test.go -- TestEveryKernelRowRunsItsDeclaredSuite, TestIntegrationTimeoutAnswersTheSuiteCap -->
 

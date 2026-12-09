@@ -33,6 +33,7 @@ package testintegration
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
+	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 )
 
 // Area is the word this command is typed as.
@@ -62,7 +64,9 @@ type Action struct {
 	Summary string
 	Why     string
 	Native  func(context.Context, string) (any, int)
-	Argv    func() []string
+	// Argv answers the external command for the checkout at root. A kernel
+	// suite reads root's feature manifest for its tags, so it can refuse.
+	Argv func(root string) ([]string, error)
 	// NativeArgs is a native callback for a verb with a keyword grammar,
 	// Parameters. It counts as Native for "exactly one runner".
 	NativeArgs func(context.Context, string, leaction.Arguments) (any, int)
@@ -76,13 +80,18 @@ type Action struct {
 	NoSlot string
 }
 
-// needsCgo reports whether this action's external command needs CGO_ENABLED=1.
-// Native callbacks own their process environment and never request it here.
-func (g Action) needsCgo() bool {
+// command answers this action's external command for the checkout at root, and
+// whether it needs CGO_ENABLED=1, which a -race command does. Native callbacks
+// own their process environment and have no command, so asking one is refused.
+func (g Action) command(root string) (argv []string, cgo bool, err error) {
 	if g.Argv == nil {
-		return false
+		return nil, false, errors.New(g.Verb + ": this action runs a native callback and has no external command")
 	}
-	return slices.Contains(g.Argv(), "-race")
+	argv, err = g.Argv(root)
+	if err != nil {
+		return nil, false, err
+	}
+	return argv, slices.Contains(argv, "-race"), nil
 }
 
 var (
@@ -123,24 +132,56 @@ var (
 	})
 )
 
+// IntegrationTag is the build tag of a test that needs a real kernel. A file
+// carrying it compiles in a kernel suite here and in the QEMU guest's
+// integration pass, and nowhere else.
+const IntegrationTag = "integration"
+
+// IntegrationBase is the personality a kernel-facing test build compiles,
+// before the gates IntegrationTags adds to it.
+const IntegrationBase = "ze_core " + IntegrationTag
+
+// IntegrationTags answers the -tags value every kernel-facing test build
+// compiles with, on a host (KernelSuite) and in the QEMU guest alike:
+// IntegrationBase, then every gate feature-gates.txt under root declares.
+//
+// `-tags integration` ADDS the integration files to a package; its ordinary
+// unit tests compile and run beside them. Without ze_core and the gates, every
+// feature-gated plugin and backend is compiled out and never registers, so a
+// test that reaches one fails for a reason that is not its own. A missing or
+// empty manifest is therefore an error, never a smaller tag set.
+func IntegrationTags(root string) (string, error) {
+	tags, err := repofeaturetags.DaemonBuildTags(root, IntegrationBase)
+	if err != nil {
+		var tb textbuf.Buffer
+		return "", errors.New(tb.Str("the feature manifest could not be read, and without it every").
+			Str(" feature-gated surface vanishes from the integration build: ").Err(err).String())
+	}
+	return tags, nil
+}
+
 // KernelSuite is one kernel-facing integration suite: the packages one
-// `go test -tags integration` runs, and the cap each package's test binary runs
-// under. Its Table row is the one declaration of that cap: the row runs the
-// suite on a host, and the QEMU guest's integration phase takes the same cap
-// for every package it shares with the suite (IntegrationTimeout).
+// `go test` under IntegrationTags runs, and the cap each package's test binary
+// runs under. Its Table row is the one declaration of that cap: the row runs
+// the suite on a host, and the QEMU guest's integration phase takes the same
+// cap for every package it shares with the suite (IntegrationTimeout).
 type KernelSuite struct {
 	Timeout  time.Duration
 	Packages []string
 }
 
-// argv answers the suite's command, argument for argument.
-//
-// These packages use only `-tags integration`.
-// Their `//go:build integration` guards select them, and daemon feature tags do not affect netlink calls.
-func (s KernelSuite) argv() []string {
+// argv answers the suite's command for the checkout at root, argument for
+// argument. Its tags are IntegrationTags: the packages' `//go:build
+// integration` files join their unit tests, and both link the same feature set
+// `./le test unit` builds them under.
+func (s KernelSuite) argv(root string) ([]string, error) {
+	tags, err := IntegrationTags(root)
+	if err != nil {
+		return nil, err
+	}
 	argv := make([]string, 0, 8+len(s.Packages))
-	argv = append(argv, goTool, "test", "-tags", "integration", "-count=1", "-race", "-timeout", GoTestTimeout(s.Timeout))
-	return append(argv, s.Packages...)
+	argv = append(argv, goTool, "test", "-tags", tags, "-count=1", "-race", "-timeout", GoTestTimeout(s.Timeout))
+	return append(argv, s.Packages...), nil
 }
 
 // GoTestTimeout answers the `go test -timeout` value of limit, in whole seconds.
@@ -199,9 +240,10 @@ func patternDir(pattern string) (dir string, tree bool) {
 	return strings.CutSuffix(strings.TrimPrefix(pattern, "./"), "/...")
 }
 
-// fixed answers a command that reads nothing from the environment.
-func fixed(argv ...string) func() []string {
-	return func() []string { return slices.Clone(argv) }
+// fixed answers a command that reads nothing from the environment or the
+// checkout.
+func fixed(argv ...string) func(string) ([]string, error) {
+	return func(string) ([]string, error) { return slices.Clone(argv), nil }
 }
 
 // doesRun is the vocabulary verb every suite name of this area performs.
