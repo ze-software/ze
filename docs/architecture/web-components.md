@@ -387,8 +387,8 @@ by its stable storage key; lookup of its current history position and execution
 hold the same user-session lock. User baselines use exact metadata owners,
 without deriving a username from a session identifier. Editing-session rows
 carry exact shared session IDs and pending-change counts. Viewing sessions is
-read-only; disconnecting another session requires edit permission and the shared
-editor refuses disconnecting one's own session. Display preferences are derived
+read-only; discarding another session requires edit permission and the shared
+editor refuses discarding one's own session. Display preferences are derived
 from the CLI option catalog and stay with the user's editor.
 
 <!-- source: internal/component/web/graphical_inspection.go -- graphicalInspectionWords, compareGraphicalRevision -->

@@ -1410,11 +1410,11 @@ func TestSetRejectsUnknownPath(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown path")
 }
 
-// TestWhoWithSession verifies "show sessions" works with active session.
+// TestShowSessionsWithSession verifies "show sessions" works with active session.
 //
 // VALIDATES: show sessions lists active sessions when session is active.
 // PREVENTS: Session guard false-positive blocking show sessions when session exists.
-func TestWhoWithSession(t *testing.T) {
+func TestShowSessionsWithSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 
@@ -1654,11 +1654,11 @@ func TestCmdShowFormatConfigWithoutSession(t *testing.T) {
 	assert.Contains(t, result.output, "set ")
 }
 
-// TestCmdWhoRequiresSession verifies show sessions errors without session.
+// TestCmdShowSessionsRequiresSession verifies show sessions errors without session.
 //
 // VALIDATES: "show sessions" returns error when no editing session is active.
 // PREVENTS: Confusing output when show sessions is called outside session context.
-func TestCmdWhoRequiresSession(t *testing.T) {
+func TestCmdShowSessionsRequiresSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)
@@ -1676,11 +1676,11 @@ func TestCmdWhoRequiresSession(t *testing.T) {
 	assert.Contains(t, err.Error(), "requires an active editing session")
 }
 
-// TestCmdDisconnectRequiresSession verifies discard session errors without session.
+// TestCmdDiscardSessionRequiresSession verifies discard session errors without session.
 //
 // VALIDATES: "discard session" returns error when no editing session is active.
-// PREVENTS: Disconnect operating on global state without session context.
-func TestCmdDisconnectRequiresSession(t *testing.T) {
+// PREVENTS: Discard session operating on global state without session context.
+func TestCmdDiscardSessionRequiresSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)
@@ -1698,11 +1698,11 @@ func TestCmdDisconnectRequiresSession(t *testing.T) {
 	assert.Contains(t, err.Error(), "requires an active editing session")
 }
 
-// TestCmdDisconnectOwnSession verifies discard session rejects own session.
+// TestCmdDiscardSessionOwnSession verifies discard session rejects own session.
 //
 // VALIDATES: Cannot discard own session (must use 'discard all' instead).
 // PREVENTS: User accidentally discarding themselves.
-func TestCmdDisconnectOwnSession(t *testing.T) {
+func TestCmdDiscardSessionOwnSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)
@@ -1724,11 +1724,11 @@ func TestCmdDisconnectOwnSession(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot discard own session")
 }
 
-// TestCmdDisconnectNoArgs verifies discard session errors without session ID argument.
+// TestCmdDiscardSessionNoArgs verifies discard session errors without session ID argument.
 //
 // VALIDATES: "discard session" without args returns usage error.
 // PREVENTS: Ambiguous discard session without target.
-func TestCmdDisconnectNoArgs(t *testing.T) {
+func TestCmdDiscardSessionNoArgs(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)
@@ -1791,11 +1791,11 @@ func TestCmdSaveSessionMode(t *testing.T) {
 	assert.True(t, errors.Is(statErr, os.ErrNotExist), "change file should be deleted after save")
 }
 
-// TestCmdWhoOutputFormat verifies show sessions output format.
+// TestCmdShowSessionsOutputFormat verifies show sessions output format.
 //
 // VALIDATES: show sessions output includes current session marker, change counts, pluralization.
 // PREVENTS: Malformed session listing with wrong markers or grammar.
-func TestCmdWhoOutputFormat(t *testing.T) {
+func TestCmdShowSessionsOutputFormat(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 	err := os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600)

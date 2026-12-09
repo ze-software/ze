@@ -163,9 +163,9 @@ the editor does not infer live reload versus offline promotion from a store.
   `exit/quit/help/?/run` (`model_commands.go`); session-only commands (`resume`, and the
   `discard session` form of `discard`) need `editor.HasSession()`; so does `show sessions`.
 - **Resuming is by identity, not liveness.** A session whose connection dropped leaves its
-  pending changes under its own id. `Model.OfferResume` (`model_commands_adopt.go`), called
+  pending changes under its own id. `Model.OfferResume` (`model_commands_resume.go`), called
   by the SSH factory and the attached console after `SetStartMode`, lists the other sessions
-  of the same `user@origin` (`Editor.ResumableSessions`, `editor_adopt.go`) in the opening
+  of the same `user@origin` (`Editor.ResumableSessions`, `editor_resume_earlier.go`) in the opening
   viewport; `resume session <id>` / `resume session all` (`config set`) rewrites them to this session through
   `Editor.ResumeSessionChanges` (`editor_draft.go`). No registry of open sessions exists: the web
   editor instead resumes on open (`ResumeSession`), having one session per user.

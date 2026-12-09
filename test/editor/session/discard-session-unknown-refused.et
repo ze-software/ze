@@ -6,8 +6,8 @@
 #   happened, and the mistyped id deleting the whole `<cfg>.change.<user>`
 #   file of the account it names (docs/guide/config-editor.md, discard session).
 # NOTE: a real session id carries its start time, which a test cannot type,
-#   so this test names one alice does not hold; disconnecting a held session
-#   is covered by the Go tests in internal/component/cli/editor_disconnect_test.go.
+#   so this test names one alice does not hold; discarding a held session
+#   is covered by the Go tests in internal/component/cli/editor_discard_session_test.go.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -30,7 +30,7 @@ input=enter
 expect=status:contains=set
 expect=key:path=file/active/test.conf.change.alice:contains=65001
 
-# Bob disconnects an alice session id that no session holds
+# Bob discards an alice session id that no session holds
 session=bob:user=bob,origin=ssh
 input=type:text=discard session alice@ssh%2000-01-01T00:00:00Z
 input=enter

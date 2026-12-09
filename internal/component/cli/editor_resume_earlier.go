@@ -1,7 +1,7 @@
-// Design: docs/architecture/config/yang-config-design.md -- adopting the pending changes of an earlier session
+// Design: docs/architecture/config/yang-config-design.md -- resuming the pending changes of an earlier session
 // Related: editor_draft.go -- ResumeSessionChanges, the rewrite of one session's records
 // Related: editor_session.go -- OrphanedSessions, the account and origin match
-// Related: model_commands_adopt.go -- cmdResumeSession, the operator command
+// Related: model_commands_resume.go -- cmdResumeSession, the operator command
 
 package cli
 
@@ -15,7 +15,7 @@ import (
 // errResumeNotEarlierSession refuses an id that is not an earlier session of
 // this account over the same access with pending changes: another account's
 // session, this session itself, or an id no session holds. A mistyped id
-// therefore never reads as an adoption that happened.
+// therefore never reads as a resume that happened.
 func errResumeNotEarlierSession(sessionID, userAtOrigin string) error {
 	var problem, why textbuf.Buffer
 	problem.Str("no earlier session ").Str(sessionID).Str(" of ").Str(userAtOrigin).
@@ -37,6 +37,18 @@ func errResumeNoEarlierSession(userAtOrigin string) error {
 		showSessionsCommand)
 }
 
+// errResumeLockFailed reports a resume that could not lock the configuration,
+// so it moved nothing: the changes stay pending under sessionID. cause is the
+// storage error, kept as evidence.
+func errResumeLockFailed(sessionID string, cause error) error {
+	var problem textbuf.Buffer
+	problem.Str("the pending changes of session ").Str(sessionID).
+		Str(" could not be resumed, because the configuration could not be locked")
+	return opererr.Wrap(cause, problem.String(),
+		"nothing moved: the changes stay pending under that session, and resume session takes them over once storage answers",
+		"run show doctor")
+}
+
 // ResumableSessions answers the ids of the other sessions of this account and
 // origin that hold pending changes, oldest first. They are what a session that
 // was lost (an SSH drop) leaves behind, and what `resume session` takes over.
@@ -55,7 +67,7 @@ func (e *Editor) ResumableSessions() []string {
 // ResumeEarlierSession moves every pending change of sessionID to this session,
 // so that this session's `show | changes` and `commit now` include it. It
 // refuses an id ResumableSessions does not answer. A store failure is
-// returned, never reported as an adoption.
+// returned, never reported as a resume.
 func (e *Editor) ResumeEarlierSession(sessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet

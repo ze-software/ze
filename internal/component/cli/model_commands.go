@@ -4,7 +4,7 @@
 // Detail: model_commands_edit.go — config tree mutation commands (set, delete, insert, activate, rename, copy)
 // Detail: model_commands_commit.go — commit, rollback, and discard lifecycle
 // Detail: model_commands_session.go — session visibility commands (who, discard session, show changes)
-// Detail: model_commands_adopt.go — resume session, taking over an earlier session's changes
+// Detail: model_commands_resume.go — resume session, taking over an earlier session's changes
 
 package cli
 

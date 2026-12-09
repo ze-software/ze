@@ -4,9 +4,8 @@
 #            show | changes lists its own change only, and show | changes all
 #            counts both
 # PREVENTS: One session's edits landing in, or replacing, another session's change file
-# NOTE: adoption of an orphaned session is not tested here. No editor command
-#       reaches Editor.AdoptSession, so an .et cannot drive it. This file was
-#       session/adopt.et, which claimed adoption in its name only.
+# NOTE: resuming an earlier session's pending changes is not tested here:
+#       session/resume-session.et drives `resume session`.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {

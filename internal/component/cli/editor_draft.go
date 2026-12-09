@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — write-through draft protocol
 // Overview: editor.go — config editor (calls write-through from SetValue/DeleteValue)
 // Detail: editor_walk.go — schema-aware tree/meta walking
-// Detail: editor_commit.go — commit/discard/disconnect protocol
+// Detail: editor_commit.go — commit, discard and discard session protocol
 // Related: editor_session.go — session identity for concurrent editing
 
 package cli
@@ -1523,7 +1523,7 @@ func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, 
 // in this account's change file: its assignments and its structural
 // operations. A session that never ran `save` has no draft, and an SSH drop
 // leaves exactly that, so a missing draft is an empty one here. Which sessions
-// an operator may adopt is ResumeEarlierSession's question (editor_adopt.go).
+// an operator may resume is ResumeEarlierSession's question (editor_resume_earlier.go).
 func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	if e.session == nil {
 		return errNoSessionSet
@@ -1531,7 +1531,7 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return fmt.Errorf("adopt lock: %w", err)
+		return errResumeLockFailed(oldSessionID, err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
@@ -1551,7 +1551,7 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	oldOps := filterStructuralOps(changeOps, oldSessionID)
 	unsavedEntries := changeMeta.SessionEntriesOrdered(e.schema, oldSessionID, changeTree)
 	if len(oldEntries) == 0 && len(oldOps) == 0 && len(unsavedEntries) == 0 {
-		return nil // Nothing to adopt.
+		return nil // Nothing to resume.
 	}
 
 	// The unsaved assignments move whole, in their recorded order. Only the
@@ -1620,9 +1620,9 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 		_ = guard.Remove(changePath)
 	}
 
-	// Update in-memory state. Adopted unsaved assignments live in the change
+	// Update in-memory state. Resumed unsaved assignments live in the change
 	// file, so the working tree is rebuilt from the draft and that file, as
-	// after a disconnect. The same holds when no saved entry moved: the draft
+	// after `discard session`. The same holds when no saved entry moved: the draft
 	// read above may be the empty stand-in of a missing one, which is no
 	// working tree. Saved ownership alone is the draft just written.
 	if len(unsavedEntries) > 0 {

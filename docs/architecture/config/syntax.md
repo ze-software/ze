@@ -451,7 +451,7 @@ with the same author, source and session-start time retain that sequence too.
 Different identities describe competing assignments of the whole leaf, not
 simultaneous occurrences: the tree holds the last assignment and metadata keeps
 each owner's value. A metadata printer writes that contested set once, so
-reloading or adopting a session cannot multiply its records.
+reloading or resuming a session cannot multiply its records.
 
 Every printer quotes and escapes each occurrence as one value when needed.
 An empty value, a hash, a quote, an embedded newline or a multi-word value

@@ -18,7 +18,7 @@ import (
 // change records disappear, and answers whether the draft held any under
 // prefix: false means it wrote nothing. The caller MUST hold the configuration
 // guard. Whole and path discard select that one session, preserving the other
-// owners of the same account; a disconnect names another session.
+// owners of the same account; `discard session` names another session.
 // All loops are bounded by the parsed draft's saved entries.
 func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, prefix string) (bool, error) {
 	path := DraftPath(e.originalPath)

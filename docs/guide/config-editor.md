@@ -266,8 +266,8 @@ same way, and so is `resume` without `session`. The command needs the
 `config set` permission, because it puts changes into your candidate as
 typing them does.
 [Session mode](#editing-modes) describes when the editor offers it.
-<!-- source: internal/component/cli/editor_adopt.go -- ResumableSessions, ResumeEarlierSession, errResumeNotEarlierSession, errResumeNoEarlierSession -->
-<!-- source: internal/component/cli/model_commands_adopt.go -- cmdResumeSession -->
+<!-- source: internal/component/cli/editor_resume_earlier.go -- ResumableSessions, ResumeEarlierSession, errResumeNotEarlierSession, errResumeNoEarlierSession -->
+<!-- source: internal/component/cli/model_commands_resume.go -- cmdResumeSession -->
 <!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
 
 In an editing session a bare `discard` is refused and names both forms above.
@@ -877,8 +877,8 @@ session of your account over the same access, and you decide. Resuming the
 changes of a session that is still open moves them to the resuming session,
 and the other session no longer commits them. A user whose profile does not
 allow `config set` is not offered to resume them.
-<!-- source: internal/component/cli/model_commands_adopt.go -- OfferResume, cmdResumeSession -->
-<!-- source: internal/component/cli/editor_adopt.go -- ResumableSessions -->
+<!-- source: internal/component/cli/model_commands_resume.go -- OfferResume, cmdResumeSession -->
+<!-- source: internal/component/cli/editor_resume_earlier.go -- ResumableSessions -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: internal/component/cli/client/main.go -- newAttachedModel -->
 

@@ -245,9 +245,9 @@ func TestGraphicalInspectionUserCompareKeepsExactMetadataOwner(t *testing.T) {
 	assert.Contains(t, mgr.ContentAtPath(username, []string{"bgp"}), "192.0.2.61")
 }
 
-// TestGraphicalInspectionDisconnectsExactOtherSession verifies discard session: the posted
+// TestGraphicalInspectionDiscardsExactOtherSession verifies discard session: the posted
 // identifier removes only the selected other session's pending changes.
-func TestGraphicalInspectionDisconnectsExactOtherSession(t *testing.T) {
+func TestGraphicalInspectionDiscardsExactOtherSession(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "192.0.2.71"))
 	require.NoError(t, mgr.SetValue("other-account", []string{"bgp", "group", "other"}, "description", "other-pending"))

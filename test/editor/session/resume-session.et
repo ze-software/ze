@@ -1,9 +1,9 @@
-# Test: a later session of the same user adopts an earlier session's pending change
+# Test: a later session of the same user resumes an earlier session's pending change
 # VALIDATES: `resume session <id>` refuses another user's session; `resume session all` moves the
 #            earlier session's change to this session, so `show sessions` stops listing
-#            the earlier session, and `commit now` publishes the adopted change
+#            the earlier session, and `commit now` publishes the resumed change
 #            and nothing of the other user's.
-# PREVENTS: adoption unreachable from the editor (Editor.AdoptSession had no
+# PREVENTS: resume unreachable from the editor (the editor's resume method had no
 #           caller), and one user taking over another user's pending work.
 # DEPENDS: fixed session ids (start=), so the earlier session can be named.
 

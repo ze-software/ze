@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — schema-aware tree/meta walking
 // Overview: editor_draft.go — write-through draft protocol (uses walking for navigation)
-// Related: editor_commit.go — commit/discard/disconnect (uses walking for value lookup)
+// Related: editor_commit.go — commit, discard and discard session (uses walking for value lookup)
 
 package cli
 

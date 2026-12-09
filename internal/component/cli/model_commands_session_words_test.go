@@ -15,7 +15,7 @@ import (
 // nothing: the earlier session keeps its changes.
 // PREVENTS: a retired spelling surviving as an alias beside its replacement.
 func TestRetiredSessionVerbsAreUnknown(t *testing.T) {
-	model, lostID := adoptModels(t)
+	model, lostID := resumeModels(t)
 	for _, line := range []string{"who", "adopt all", "adopt " + lostID, "disconnect " + lostID} {
 		_, err := model.dispatchCommand(line)
 		require.Error(t, err, "line %q", line)
@@ -30,7 +30,7 @@ func TestRetiredSessionVerbsAreUnknown(t *testing.T) {
 // a word after it is refused with its usage and the fix `show sessions`.
 // PREVENTS: `sessions` read as a config path, and extra words ignored.
 func TestShowSessionsListsAndTakesNoPath(t *testing.T) {
-	model, lostID := adoptModels(t)
+	model, lostID := resumeModels(t)
 	result, err := model.dispatchCommand("show sessions")
 	require.NoError(t, err)
 	assert.Contains(t, result.output, lostID+" - 2 pending changes")
@@ -50,7 +50,7 @@ func TestShowSessionsListsAndTakesNoPath(t *testing.T) {
 // PREVENTS: `session` read as a config path after `discard`, and a bare
 // `discard session` reaching any session.
 func TestDiscardSessionDropsOneOtherSession(t *testing.T) {
-	model, lostID := adoptModels(t)
+	model, lostID := resumeModels(t)
 
 	_, err := model.dispatchCommand("discard session")
 	require.Error(t, err)
@@ -75,7 +75,7 @@ func TestDiscardSessionDropsOneOtherSession(t *testing.T) {
 // PREVENTS: a verb-last spelling (`resume <id>`) accepted beside the
 // verb-first one.
 func TestResumeNeedsTheSessionKeyword(t *testing.T) {
-	model, lostID := adoptModels(t)
+	model, lostID := resumeModels(t)
 	for _, line := range []string{"resume", "resume all", "resume " + lostID, "resume session"} {
 		_, err := model.dispatchCommand(line)
 		require.Error(t, err, "line %q", line)

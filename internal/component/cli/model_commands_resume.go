@@ -1,6 +1,6 @@
-// Design: docs/architecture/config/yang-config-design.md -- adopting the pending changes of an earlier session
+// Design: docs/architecture/config/yang-config-design.md -- resuming the pending changes of an earlier session
 // Overview: model_commands.go -- command dispatch
-// Related: editor_adopt.go -- ResumableSessions, ResumeEarlierSession
+// Related: editor_resume_earlier.go -- ResumableSessions, ResumeEarlierSession
 // Related: model_commands_session.go -- show sessions and discard session, the sibling session commands
 
 package cli

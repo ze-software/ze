@@ -158,7 +158,7 @@ func editSessionModel(t *testing.T, store storage.Storage, configPath, username,
 //
 // VALIDATES: the summary of a pending set on a ze:sensitive leaf names the path
 // and carries config.SecretDataPlaceholder in place of the value.
-// PREVENTS: the adoption prompt printing every credential the previous session
+// PREVENTS: the resume prompt printing every credential the previous session
 // typed, one line per change. config.PendingChange.Summary wrote `set <path>
 // <value>` with the raw value.
 //

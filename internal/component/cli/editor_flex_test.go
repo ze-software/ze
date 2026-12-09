@@ -102,9 +102,9 @@ func TestEditorSetFlexKeepsInactiveComments(t *testing.T) {
 	}
 }
 
-// TestEditorAdoptContestedFlexDoesNotMultiply proves a real draft rewrite keeps
-// one assignment per competing owner while moving the adopted session twice.
-func TestEditorAdoptContestedFlexDoesNotMultiply(t *testing.T) {
+// TestEditorResumeContestedFlexDoesNotMultiply proves a real draft rewrite keeps
+// one assignment per competing owner while moving the resumed session twice.
+func TestEditorResumeContestedFlexDoesNotMultiply(t *testing.T) {
 	schema := config.NewSchema()
 	schema.Define("action", config.Flex())
 	dir := t.TempDir()
@@ -134,14 +134,14 @@ func TestEditorAdoptContestedFlexDoesNotMultiply(t *testing.T) {
 		}
 		persisted, err := store.ReadFile(DraftPath(path))
 		if err != nil {
-			t.Fatalf("read adopted draft: %v", err)
+			t.Fatalf("read resumed draft: %v", err)
 		}
 		if got := strings.Count(string(persisted), "set action "); got != 2 {
-			t.Errorf("adoption wrote %d assignments, want two: %q", got, persisted)
+			t.Errorf("resume wrote %d assignments, want two: %q", got, persisted)
 		}
 		_, meta, err := config.NewSetParser(schema).ParseWithMeta(string(persisted))
 		if err != nil {
-			t.Fatalf("parse adopted draft: %v", err)
+			t.Fatalf("parse resumed draft: %v", err)
 		}
 		for _, owner := range []struct {
 			session string
