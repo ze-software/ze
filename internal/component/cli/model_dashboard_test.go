@@ -814,3 +814,68 @@ func TestDashboardRatesUseMeasuredElapsedTime(t *testing.T) {
 		t.Errorf("rate over a measured 4s gap: got %q, want %q", got, "2.5/s")
 	}
 }
+
+// TestDashboardParsePeerDetailAndRenderExtended verifies parsePeerDetail reads
+// the Stage 3 `peers[]` array and renderDashboardDetail displays `timers` and
+// `peer` fields from `show bgp | limit peer <addr> | extensive`.
+//
+// VALIDATES: Stage 3 AC-1/AC-2/AC-K1 TUI dashboard detail decoding and rendering.
+// PREVENTS: peer name or timer fields silently disappearing after renaming
+// `name` -> `peer` and `timer` -> `timers` on `show bgp`.
+func TestDashboardParsePeerDetailAndRenderExtended(t *testing.T) {
+	raw := `{
+		"peers": [
+			{"address": "10.0.0.9", "peer": "other-peer"},
+			{
+				"address": "10.0.0.10",
+				"peer": "edge-10",
+				"group": "transit",
+				"router-id": "192.0.2.10",
+				"local-as": 65000,
+				"timers": {
+					"receive-hold-time": 90,
+					"send-hold-time": 120,
+					"connect-retry": 30
+				},
+				"connect": true,
+				"accept": false,
+				"local-ip": "192.0.2.1"
+			}
+		]
+	}`
+
+	got := parsePeerDetail(raw, "10.0.0.10")
+	if got == nil {
+		t.Fatal("parsePeerDetail returned nil for matching peer row")
+	}
+	if got["peer"] != "edge-10" {
+		t.Fatalf("peer = %v, want edge-10", got["peer"])
+	}
+	if parsePeerDetail(raw, "10.0.0.99") != nil {
+		t.Fatal("parsePeerDetail returned non-nil for non-matching address")
+	}
+	if parsePeerDetail("{not-json", "10.0.0.10") != nil {
+		t.Fatal("parsePeerDetail returned non-nil for malformed JSON")
+	}
+
+	ds := &dashboardState{
+		detailAddr: "10.0.0.10",
+		detailData: got,
+		snapshot: &dashboardSnapshot{
+			Peers: []dashboardPeer{{Address: "10.0.0.10", RemoteAS: asn.Of(65010), State: "established"}},
+		},
+	}
+	rendered := renderDashboardDetail(ds)
+	for _, want := range []string{
+		"Recv Hold Time", "90s",
+		"Send Hold Time", "120s",
+		"Connect Retry", "30s",
+		"Name", "edge-10",
+		"Group", "transit",
+		"Local IP", "192.0.2.1",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("renderDashboardDetail missing %q in:\n%s", want, rendered)
+		}
+	}
+}

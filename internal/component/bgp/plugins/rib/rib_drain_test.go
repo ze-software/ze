@@ -180,6 +180,7 @@ func TestRIBDrainReplayCommand(t *testing.T) {
 	assert.Contains(t, err.Error(), cmdDrainReplay)
 	assert.Contains(t, err.Error(), "generation 0 epoch 1")
 	assert.Contains(t, err.Error(), "generation 0 epoch 2")
+	assert.Contains(t, err.Error(), "ze show bgp rib | status")
 	assert.Empty(t, recorded, "refused older epoch must dispatch no commands")
 
 	// Higher generation (generation 1 epoch 0) beats (generation 0 epoch 2).

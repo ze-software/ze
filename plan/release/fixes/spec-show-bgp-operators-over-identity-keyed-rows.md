@@ -69,7 +69,7 @@ each carrying its identity as a field, never a map keyed by identity
 (`plan/records/ruling-cli-structured-tree-and-pipes.md`;
 `docs/architecture/cli/output-and-pipes.md`, "How to structure a command
 payload so pipes work"). That restructuring is
-`plan/post-release/features/spec-show-bgp-structured-tree.md`, filed
+`spec-show-bgp-structured-tree`, filed
 post-release by the commit that recorded the ruling (`dc66a691f1`). Its Task
 names this spec as the one that "decorates the shipped keyed maps for the
 release and adds the row-key declaration", and says of itself that it
@@ -111,7 +111,7 @@ duplicate it and does not pre-empt it:
   → Constraint: "Declare metadata once": the key name is declared in the same declaration as `answer-shape`, `column-orders` and `address-fields`, never inferred
   → Constraint: `| resolve` and `| origin` are the shipped "IP enrichment" operators; no operator is added, renamed or retired, and `| display` stays the projection operator until `spec-cli-pipe-column-modifiers` renames it `| select`
   → Constraint: the human renderers may transpose or stack a table that overflows; an AC on `| table` names the field, never its orientation
-- [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` and `plan/post-release/features/spec-show-bgp-structured-tree.md` - the 2026-12-07 rulings and the spec that applies them to `show bgp*`
+- [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` and `spec-show-bgp-structured-tree` - the 2026-12-07 rulings and the spec that applies them to `show bgp*`
   → Decision: this spec is the release fix of the shipped shapes; the restructuring stays in the post-release spec, which already cites this one (D-0)
 - [ ] `pkg/plugin/rpc/declaration.go` - `DecodeDeclaration`
   → Constraint: the Stage 1 decoder refuses a member it does not know (`DisallowUnknownFields`), so `identity-key` exists in `rpc.CommandDecl` before any plugin sends it; in-tree plugins and the engine are built together, and pre-release no older plugin is owed compatibility

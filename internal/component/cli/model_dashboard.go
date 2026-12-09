@@ -494,7 +494,7 @@ func (m *Model) fetchPeerDetail(addr string) {
 		return
 	}
 	var tb textbuf.Buffer
-	data, err := m.commandExecutor(tb.Str("show bgp peer | limit peer ").Str(addr).Str(" | extensive").String())
+	data, err := m.commandExecutor(tb.Str("show bgp | limit peer ").Str(addr).Str(" | extensive").String())
 	if data.TransportComplete != nil {
 		defer data.TransportComplete()
 	}
@@ -506,15 +506,20 @@ func (m *Model) fetchPeerDetail(addr string) {
 }
 
 // parsePeerDetail extracts the detail map for a specific peer from the RPC response.
-// Response format: {"peers": {"<ip>": {...}}}.
+// Response format: {"peers": [{"address": "<ip>", ...}]}.
 func parsePeerDetail(data, addr string) map[string]any {
 	var raw struct {
-		Peers map[string]map[string]any `json:"peers"`
+		Peers []map[string]any `json:"peers"`
 	}
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
 		return nil
 	}
-	return raw.Peers[addr]
+	for _, row := range raw.Peers {
+		if rowAddr, ok := row["address"].(string); ok && rowAddr == addr {
+			return row
+		}
+	}
+	return nil
 }
 
 // renderDashboard renders the full dashboard screen.

@@ -113,7 +113,7 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 			return nil, opererr.New(
 				problem.String(),
 				"A newer drain replay snapshot has already been taken, so an older reordered request cannot run.",
-				"ze show bgp rib status",
+				fixShowRIBStatus,
 			)
 		}
 	}
@@ -135,7 +135,7 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 		target, captured := r.replayDestinationLocked(peer, address)
 		if !captured {
 			logger().Warn("bgp drain replay skipped a destination whose captured session names another peer",
-				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			return true
 		}
 		groups := r.collectGroupedRibOutRoutesForDrainLocked(peer, req.cut)

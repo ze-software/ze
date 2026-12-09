@@ -37,7 +37,7 @@ func TestBrowserViewDashboard(t *testing.T) {
 			}))
 			m.SetCommandExecutor(func(line string) (CommandOutput, error) {
 				details <- line
-				return CommandOutput{Text: `{"peers":{"10.0.0.10":{"description":"selected-peer"}}}`}, nil
+				return CommandOutput{Text: `{"peers":[{"address":"10.0.0.10","peer":"selected-peer","timers":{"receive-hold-time":90,"send-hold-time":90,"connect-retry":30}}]}`}, nil
 			})
 			return nil
 		}, actions, frames)
@@ -63,15 +63,20 @@ func TestBrowserViewDashboard(t *testing.T) {
 	actions <- BrowserViewAction{ID: "detail"}
 	select {
 	case line := <-details:
-		if line != "show bgp peer | limit peer 10.0.0.10 | extensive" {
+		if line != "show bgp | limit peer 10.0.0.10 | extensive" {
 			t.Fatalf("detail target %q", line)
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	detail := browserWaitFrame(t, frames, func(f BrowserViewFrame) bool { return browserHasControl(f, "back") })
+	detail := browserWaitFrame(t, frames, func(f BrowserViewFrame) bool {
+		return browserHasControl(f, "back") && strings.Contains(f.Text, "selected-peer")
+	})
 	if !strings.Contains(detail.Text, "10.0.0.10") {
 		t.Fatal("missing detail address")
+	}
+	if !strings.Contains(detail.Text, "Recv Hold Time") || !strings.Contains(detail.Text, "90s") {
+		t.Fatalf("missing rendered timers in detail view: %q", detail.Text)
 	}
 	actions <- BrowserViewAction{ID: "back"}
 	browserWaitFrame(t, frames, func(f BrowserViewFrame) bool { return f.Sequence > reversed.Sequence && browserHasControl(f, "next") })
@@ -327,7 +332,7 @@ func TestBrowserViewFramesAreDetachedAndBounded(t *testing.T) {
 	}
 	b.model.activeDashboard().detailAddr = "192.0.2.1"
 	b.model.activeDashboard().snapshot = &dashboardSnapshot{Peers: []dashboardPeer{{Address: "192.0.2.1"}}}
-	b.model.activeDashboard().detailData = map[string]any{"name": strings.Repeat("x", BrowserViewFrameBytesMax+1)}
+	b.model.activeDashboard().detailData = map[string]any{"peer": strings.Repeat("x", BrowserViewFrameBytesMax+1)}
 	b.publish(false)
 	if b.err == nil {
 		t.Fatal("oversized frame accepted")
@@ -380,7 +385,7 @@ func TestBrowserViewDetailFailureIsVisible(t *testing.T) {
 	model.width, model.height = 120, 40
 	model.activeView = &dashboardView{st: &dashboardState{snapshot: &dashboardSnapshot{Peers: []dashboardPeer{{Address: "192.0.2.9"}}}, selectedAddr: "192.0.2.9"}}
 	model.SetCommandExecutor(func(line string) (CommandOutput, error) {
-		if line != "show bgp peer | limit peer 192.0.2.9 | extensive" {
+		if line != "show bgp | limit peer 192.0.2.9 | extensive" {
 			t.Errorf("detail target %q", line)
 		}
 		return CommandOutput{}, errors.New("detail authorization refused")

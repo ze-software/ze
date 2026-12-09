@@ -758,10 +758,189 @@ All 35 live `show bgp*` commands consolidate into 13 structured-tree commands (1
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-show-bgp-structured-tree.md` only
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Stage 1 `PipeDecl.Keys` and `identity-key` enforcement (`2cb19200b4`):** Added `Keys []string` (`json:"keys,omitempty"`) to `pkg/plugin/rpc.PipeDecl`, added `leaf argument` and `leaf-list keys` (`length "1..64"`, `max-elements 16`) to `internal/core/ipc/yang/ze-plugin-engine.yang`, wired `validatePipeKeys` / `isValidPipeKey` and `registerPluginPipes` + `s.OnStop` cleanup in `internal/component/plugin/server/startup.go`, updated `internal/le/plugin/declarations/plugindeclarations.go` (`exprString` using `go/printer` so composite literal slices like `[]string{"peer", "prefix"}` are compared verbatim), and verified that `rpc.CommandDecl` and `ze-plugin-engine.yang` carry no `identity-key` leaf and strict Stage 1 decoding refuses it (`TestStage1RefusesRemovedIdentityKey`).
+- **Unified `show bgp` tree (`cmd/peer`, `bgp/yang`):** Consolidated `show bgp`, `show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp health`, and `show bgp family` onto `show bgp` returning `peers[]` rows (with `address` and `peer`) beside `peers-not-established`, with declared pipes `| limit peer`, `| limit family`, `| status`, `| summary`, `| peers`, `| extensive`, `| capabilities`, `| statistics`, `| history` (Choice C-2(a) flat transitions array), `| session-facts`, `| get`, `| depth`, and `| recursive`. Enforced per-peer `cli:show bgp` bus authorization in `authorizeLiveOverviewPeers` / `handleBgpPeerSessionFacts`, preserved `grouping overview-family-input` in `ze-bgp-api.yang`, and added actionable `opererr` refusals for all five retired paths (`refuseRetiredOrUnknownBgpPath`).
+- **Unified `show bgp rib` & `bgp-adj-rib-in` forwarding (`cmd/rib`, `rib`, `adj_rib_in`):** Moved all 11 RIB filters onto `| limit <key> <value>` (dropping duplicate `aspath`), attached `routeDetail` provenance fields lazily under `| limit exact`/`covering` + `| recursive` / `| depth 2`, converted `route-counts`, `route-counts-by-owner`, `gr-state`, `adj-rib-in` routes, and `adj-rib-in | status` `peers` into row arrays, declared `address`, `peer`, `best-peer`, and `next-hop` as address fields on `show bgp rib`, moved `bgp-adj-rib-in` behind hidden plumbing (`request bgp adj-rib-in query-routes`, `query-pre-policy`, `query-status`) forwarded by `cmd/rib` `forwardRibRoutes` via `(*Dispatcher).ForwardToPlugin`, declared mandatory `family` and `address` YANG leaves on `show bgp rib rpf` in `ze-rib-cmd.yang`, and updated `cmd/peer/summary.go` `fetchRIBSummary`/`parseRIBSummary` to `show bgp rib | status` row-array decoding.
+- **Unified BGP sub-subjects (`rpki`, `rs`, `filter_irr`, `healthcheck`, `bgp/cli`):** Collapsed 6 RPKI commands into lazy `show bgp rpki` (`rpki_command.go`), replaced `show bgp rs peers`/`status` with bare `show bgp rs` (`server_handlers.go`), folded `show bgp irr prefix` into `show bgp irr | get prefixes | limit peer <sel>` / `| prefixes` (Choice C-1(a), `cmd_irr.go`, `command.go`), wrapped `show bgp healthcheck` in `{"probes": [...]}` with `ShapeTab`/`Columns`/`| limit name`/`| status`/`| summary` (`healthcheck.go`), and registered `ShapeDoc` + empty `AddressFields` on `show bgp decode`/`encode` (`bgp/cli/register.go`).
+- **Migrated callers, adapters, fixtures, tests, and docs (`2cb19200b4` + Commit A):** Migrated `api/rest`, `lg`, `cli/client`, `cli/model_dashboard.go` (Commit A), `plugins/completion`, `exabgp/bridge`, `bgp/plugins/bmp`, `filter_irr/readmit_engine.go`, `flowspec-firewall`, `chaos/inprocess`, `mcp`, `web/fleetui`, BGP doctor fix strings (including `rib_drain.go` in Commit A), `help`, `skills`, `cmd/ze`, `le/cli/dispatch`, `le/interoplab/bgp`, `le/site/terminaldemo`, 111 compiled fixtures, migrated `.ci`/`.wb` suites, 5 new stress-proven `.ci` tests, 72 documentation pages (including the 3 approved departed design decisions), `docs/guide/command-catalogue.md`, and 44 refreshed RFC audit and discrimination records.
+
+### Bugs Found/Fixed
+- `internal/le/plugin/declarations/plugindeclarations.go` (`exprString`): `go/types.ExprString` elided composite literal slices (`[]string{"peer"}` -> `[]string{...}`), masking `PipeDecl.Keys` mismatches between `registry.Registration` and `sdk.Registration`. Replaced with `go/printer.Fprint`; covered by `internal/le/plugin/declarations/pipe_keys_test.go`.
+- `internal/component/cli/model_dashboard.go` (`fetchPeerDetail`, `parsePeerDetail`) & `internal/component/cli/view_browser_test.go`: Stage 3 edits migrating dashboard peer-detail dispatch (`show bgp peer` -> `show bgp`) and `peers[]` list decoding were omitted from `2cb19200b4` during shared-checkout commit filtering; caught in Closure Review Run 1 and included in Commit A.
+- `internal/component/bgp/plugins/rib/rib_drain.go:116,138` (`drainReplayWalk`): Retired `"ze show bgp rib status"` fix strings survived in the older-epoch `opererr` refusal and skipped-destination `Warn` log; caught in Closure Review Run 1, updated to `"ze show bgp rib | status"`, and pinned by regression assertion in `internal/component/bgp/plugins/rib/rib_drain_test.go` (`TestRIBDrainReplayCommand`).
+
+### Documentation Updates
+- Updated 72 documentation pages in `2cb19200b4`, including all three approved departed design decisions in `docs/architecture/api/commands.md` (lines 16, 22, and Facts line 35) and `docs/architecture/cli/command-namespacing.md` (line 321), plus `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/plugin-development/commands.md`, `docs/plugin-development/protocol.md`, `docs/guide/command-reference.md`, `docs/guide/cli.md`, `docs/guide/bgp.md`, `docs/guide/rpki.md`, `docs/guide/route-server.md`, `docs/guide/plugins.md`, `docs/guide/monitoring.md`, `docs/guide/graceful-restart.md`, `docs/guide/troubleshooting.md`, and regenerated `docs/guide/command-catalogue.md`.
+- `./bin/le-stage3/le doc check all`: PASSED (0 documentation drift, 572 YANG commands validated, 3186 digest anchors resolved).
+- Added operator news fragment `website/changes/fragments/show-bgp-structured-tree.md` and cleared live spec path citations in `plan/post-release/features/spec-cli-command-rationalization-families.md`, `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md`, and `plan/release/fixes/spec-yang-command-arguments-by-leaf-name.md`.
+
+### Deviations from Plan
+- Per Known Limitation line 717, `plan/release/fixes/spec-show-bgp-operators-over-identity-keyed-rows.md` had not landed before Stage 3 implemented, so Phase 6 served as a verification phase confirming zero `identity-key` members exist on `rpc.CommandDecl` or `ze-plugin-engine.yang` and that strict Stage 1 decoding refuses `identity-key` (`TestStage1RefusesRemovedIdentityKey`, `internal/core/ipc/yang/pipe_keys_schema_test.go`).
+- TDD names `TestConvertedCommandsCarryNoIdentityKey` and `TestRESTAndLGAndExaBGPMigratedDispatch` were realized across per-package test suites (`adj_rib_in/rib_shape_test.go`, `adj_rib_in/adj_rib_in_stage3_test.go`, `core/ipc/yang/pipe_keys_schema_test.go`, `plugin/server/pipe_keys_stage1_test.go`, `api/rest/server_test.go`, `lg/*_test.go`, `exabgp/bridge/bridge_status_test.go`, `exabgp/bridge/bridge_show_neighbor_test.go`, and `cli/view_browser_test.go`) rather than two cross-package monolithic test functions, preserving package boundaries.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `internal/component/cli/model_dashboard.go` and `view_browser_test.go` were excluded from `2cb19200b4` when filtering sibling dirty files under `internal/component/cli/` | Both files held clean Stage 3 edits (`show bgp \| limit peer` and `peers[]` list decoding) with zero sibling hunks | Closure Run 1 diff audit against `2cb19200b4` | Included both files in Commit A and added scoped `internal/component/cli` test rerun to Owed commands |
+| approach | Two `"ze show bgp rib status"` fix strings in `internal/component/bgp/plugins/rib/rib_drain.go:116,138` were missed by the initial caller sweep | `drainReplayWalk` returned and logged the retired command string | Closure Run 1 whole-repo `git grep` of live non-test Go files | Fixed both lines to `"ze show bgp rib \| status"`, added regression assertion in `rib_drain_test.go`, flagged for independent Run 2 review |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Consolidate 35 `show bgp*` commands to 13 live structured-tree commands (Choice C-1(a), C-2(a), C-3(a)) with zero legacy aliases | Done | `internal/component/bgp/plugins/cmd/peer/`, `cmd/rib/`, `rib/`, `adj_rib_in/`, `rpki/`, `rs/`, `filter_irr/`, `healthcheck/`, `bgp/cli/` | Verified by `./bin/le-stage3/le doc check all` (572 YANG commands) and retired-path refusal tests |
+| Convert all four identity-keyed maps (`peers`, `adj-rib-in`, `rib status`, `adj-rib-in status`) to row arrays holding identity fields | Done | `cmd/peer/summary.go:964`, `rib/rib_status_counts.go:73`, `adj_rib_in/rib_commands.go:103-106`, `adj_rib_in/pre_policy_view.go` | Zero identity-keyed maps remain in `show bgp*` |
+| Delete / verify absence of `identity-key` mechanism across `rpc`, YANG, Stage 1, and `command` | Done | `pkg/plugin/rpc/types.go`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/plugin/server/pipe_keys_stage1_test.go:237` | Verified per Known Limitation line 717; strict Stage 1 decoder refuses `identity-key` |
+| Extend `rpc.PipeDecl`, `ze-plugin-engine.yang`, and Stage 1 validation with `Keys` | Done | `pkg/plugin/rpc/types.go:611`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/plugin/server/startup.go:2090-2152` | Bounds `<= 16` keys, `1..64` lowercase ASCII, `Argument == "text"` only |
+| Preserve `family` and `address` YANG leaves on `show bgp rib rpf` and `grouping overview-family-input` in `ze-bgp-api.yang` | Done | `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang:43-57`, `internal/component/bgp/yang/ze-bgp-api.yang` | Mandatory `ze:keyword-only` leaves declared; `ze-bgp-reset-cmd.yang` unaffected |
+| Migrate all internal callers, adapters, doctor fix strings, fixtures, `.ci` tests, interop helpers, and docs while preserving REST/LG/ExaBGP wire contracts | Done | `2cb19200b4` + `model_dashboard.go` + `rib_drain.go` (Commit A) | Zero live retired `show bgp*` command strings remain in production code or active tests |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-K1 | Done | `cmd/peer/structured_tree_stage3_test.go` (`TestShowBGPOverviewStructuredTreeWiring`), `test/ui/show-bgp-structured-tree.ci` | `peers` is a JSON array carrying `address` and `peer` |
+| AC-K2 | Done | `cmd/rib/rib_stage3_test.go` (`TestShowBGPRIBAdjRIBInForwardingWiring`), `adj_rib_in/rib_shape_test.go`, `test/plugin/adj-rib-in-structured-tree.ci` | Flat `routes[]` with `address`, `peer`, nested `attributes`; `status` emits `peers[]` |
+| AC-K3 | Done | `rib/rib_stage3_test.go` (`TestShowBGPRIBStatusRowsAndResolveWiring`), `test/plugin/rib-structured-tree.ci` | `route-counts[]`, `route-counts-by-owner[]`, `gr-state[]` are arrays decorated by `\| resolve` |
+| AC-K4 | Done | `adj_rib_in/rib_shape_test.go`, `git grep identity-key` | Zero `identity-key` declarations in any `registry.Registration` or `sdk.Registration` |
+| AC-K5 | Done | `plugin/server/pipe_keys_stage1_test.go` (`TestStage1RefusesRemovedIdentityKey`), `core/ipc/yang/pipe_keys_schema_test.go` | Strict Stage 1 decoder refuses `identity-key`; YANG `list command` carries no `identity-key` |
+| AC-1 | Done | `cmd/peer/structured_tree_stage3_test.go` (`TestShowBGPOverviewStructuredTreeWiring`), `test/ui/show-bgp-structured-tree.ci` | Bare `show bgp`, `\| status`, `\| summary`, `\| peers` verified |
+| AC-2 | Done | `cmd/peer/structured_tree_stage3_test.go` (`TestShowBGPPeerLimitAndViewsWiring`, `TestShowBGPOverviewBusAuthorization`), `test/ui/show-bgp-structured-tree.ci` | `\| limit peer`, `\| limit family`, lazy `capabilities`/`statistics`/`history`/`session-facts`, and `cli:show bgp` bus auth verified |
+| AC-3 | Done | `cmd/peer/structured_tree_stage3_test.go` (`TestShowBGPRetiredPathsRefuseWithFixes`), `test/ui/show-bgp-structured-tree.ci` | All 5 retired `show bgp` subcommands return `opererr` naming exact Stage 3 fixes |
+| AC-4 | Done | `rpki/rpki_stage3_test.go` (`TestShowBGPRPKILazyTreeWiring`), `test/plugin/rpki-structured-tree.ci` | Bare `show bgp rpki` omits VRP/ASPA arrays; `\| roas`/`\| aspas` materialize and filter lazily; 5 retired subcommands refuse |
+| AC-5 | Done | `cmd/rib/rib_stage3_test.go` (`TestShowBGPRIBUnifiedLimitAndBestWiring`), `test/plugin/rib-structured-tree.ci` | All 11 `\| limit` keys, `\| best \| reason`, `address`/`peer`/`best-peer`/`next-hop` address fields, and retired-path/filter refusals verified |
+| AC-6 | Done | `rib/rib_stage3_test.go` (`TestShowBGPRIBRecursiveProvenance`), `test/plugin/rib-structured-tree.ci` | `\| limit exact`/`covering` + `\| recursive` / `\| depth 2` attaches all 7 provenance fields |
+| AC-7 | Done | `cmd/rib/rib_stage3_test.go` (`TestShowBGPRIBAdjRIBInForwardingWiring`), `test/plugin/adj-rib-in-structured-tree.ci` | `cmd/rib` forwards to `request bgp adj-rib-in query-*`; retired `show bgp adj-rib-in*` paths refuse with Stage 3 fixes |
+| AC-8 | Done | `cmd/rib/rib_stage3_test.go` (`TestShowBGPRIBRPFYANGLeaves`), `test/plugin/rib-structured-tree.ci` | Mandatory `family` and `address` leaves declared in `ze-rib-cmd.yang`; positional form refused |
+| AC-9 | Done | `healthcheck/healthcheck_stage3_test.go` (`TestShowBGPSubSubjectsStructuredWiring`), `rs/rs_stage3_test.go`, `filter_irr/irr_stage3_test.go`, `test/plugin/bgp-subsubjects-structured-tree.ci` | `show bgp rs` and `show bgp irr` (`\| prefixes \| limit peer`, Choice C-1(a)) verified |
+| AC-10 | Done | `healthcheck/healthcheck_stage3_test.go` (`TestShowBGPSubSubjectsStructuredWiring`), `bgp/cli/cli_stage3_test.go` (`TestShowBGPCommandPayloadContracts`), `test/plugin/bgp-subsubjects-structured-tree.ci` | `show bgp healthcheck` `{"probes": [...]}` + `ShapeTab` + `\| limit name`; `decode`/`encode` `ShapeDoc` |
+| AC-11 | Done | `plugin/server/pipe_keys_stage1_test.go` (`TestPluginPipeDeclKeysValidation`), `core/ipc/yang/pipe_keys_schema_test.go`, `le/plugin/declarations/pipe_keys_test.go` | `PipeDecl.Keys` valid registration, bounds/charset/duplicate/arg-kind refusals, and declaration parity verified |
+| AC-12 | Done | `api/rest/server_test.go`, `lg/*_test.go`, `exabgp/bridge/*_test.go`, `cli/view_browser_test.go`, `rib/rib_drain_test.go`, `./bin/le-stage3/le doc check all` | All callers migrated; external REST/LG/ExaBGP wire JSON preserved; `model_dashboard.go` and `rib_drain.go` fixed in Commit A |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestShowBGPOverviewStructuredTreeWiring` | Done | `internal/component/bgp/plugins/cmd/peer/structured_tree_stage3_test.go:164` | AC-1, AC-K1 |
+| `TestShowBGPPeerLimitAndViewsWiring` | Done | `internal/component/bgp/plugins/cmd/peer/structured_tree_stage3_test.go:227` | AC-2, Choices C-2(a) & C-3(a) |
+| `TestShowBGPOverviewBusAuthorization` | Done | `internal/component/bgp/plugins/cmd/peer/structured_tree_stage3_test.go:421` | AC-2, R-4 |
+| `TestShowBGPRetiredPathsRefuseWithFixes` | Done | `internal/component/bgp/plugins/cmd/peer/structured_tree_stage3_test.go:530` | AC-3 |
+| `TestShowBGPRIBUnifiedLimitAndBestWiring` | Done | `internal/component/bgp/plugins/cmd/rib/rib_stage3_test.go:42` | AC-5 |
+| `TestShowBGPRIBRecursiveProvenance` | Done | `internal/component/bgp/plugins/rib/rib_stage3_test.go:36` | AC-6, R-8 |
+| `TestShowBGPRIBAdjRIBInForwardingWiring` | Done | `internal/component/bgp/plugins/cmd/rib/rib_stage3_test.go:144` | AC-7, AC-K2 |
+| `TestShowBGPRIBStatusRowsAndResolveWiring` | Done | `internal/component/bgp/plugins/rib/rib_stage3_test.go:184` | AC-8, AC-K3 |
+| `TestShowBGPRIBRPFYANGLeaves` | Done | `internal/component/bgp/plugins/cmd/rib/rib_stage3_test.go:228` | AC-8 |
+| `TestShowBGPRPKILazyTreeWiring` | Done | `internal/component/bgp/plugins/rpki/rpki_stage3_test.go:144` | AC-4, AC-11 |
+| `TestShowBGPSubSubjectsStructuredWiring` | Done | `internal/component/bgp/plugins/healthcheck/healthcheck_stage3_test.go:54` | AC-9, AC-10 (plus `rs/rs_stage3_test.go`, `filter_irr/irr_stage3_test.go`) |
+| `TestPluginPipeDeclKeysValidation` | Done | `internal/component/plugin/server/pipe_keys_stage1_test.go:26` | AC-11, R-9 |
+| `TestShowBGPCommandPayloadContracts` | Done | `internal/component/bgp/cli/cli_stage3_test.go:21` | AC-1..AC-10 |
+| `TestConvertedCommandsCarryNoIdentityKey` | Changed | `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go`, `internal/core/ipc/yang/pipe_keys_schema_test.go` | Covered per-package (see Deviations) |
+| `TestStage1RefusesRemovedIdentityKey` | Done | `internal/component/plugin/server/pipe_keys_stage1_test.go:237` | AC-K5 |
+| `TestRESTAndLGAndExaBGPMigratedDispatch` | Changed | `api/rest/server_test.go`, `lg/*_test.go`, `exabgp/bridge/*_test.go`, `cli/view_browser_test.go` | Covered per-package (see Deviations) |
+| 5 new functional `.ci` tests | Done | `test/ui/show-bgp-structured-tree.ci`, `test/plugin/{rpki,rib,adj-rib-in,bgp-subsubjects}-structured-tree.ci` | All 5 exist and validate User Stories 1..5 |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 40 declared directories under `## Subsystems changed` | Done | Landed in `2cb19200b4` (682 files) + `model_dashboard.go`, `model_dashboard_render.go`, `model_dashboard_test.go`, `view_browser_test.go`, `rib_drain.go`, `rib_drain_test.go` in Commit A |
+| `website/changes/fragments/show-bgp-structured-tree.md` | Done | Written at closure |
+| Sibling spec citation cleanups (`spec-cli-command-rationalization-families.md`, `spec-show-bgp-operators-over-identity-keyed-rows.md`, `spec-yang-command-arguments-by-leaf-name.md`) | Done | Rewritten to bare stem `spec-show-bgp-structured-tree` in Commit A |
+
+### Audit Summary
+- **Total items:** 39 (6 Task requirements, 17 ACs, 16 TDD unit/functional entries)
+- **Done:** 37
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (`TestConvertedCommandsCarryNoIdentityKey` and `TestRESTAndLGAndExaBGPMigratedDispatch` split into owning-package unit tests; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Rationalize 35 `show bgp*` commands onto 13 structured-tree commands with zero legacy aliases and actionable refusals | Functional `.ci` + YANG contract | `test/ui/show-bgp-structured-tree.ci`, `test/plugin/rpki-structured-tree.ci`, `test/plugin/rib-structured-tree.ci`, `test/plugin/adj-rib-in-structured-tree.ci`, `test/plugin/bgp-subsubjects-structured-tree.ci`; `./bin/le-stage3/le doc check all` (572 YANG commands validated, 0 drift) |
+| Eliminate all four identity-keyed maps (`peers`, `adj-rib-in`, `rib status`, `adj-rib-in status`) and ensure no `identity-key` surface exists | Functional `.ci` + unit + grep | `test/ui/show-bgp-structured-tree.ci` (`reject="peers":{`), `test/plugin/rib-structured-tree.ci` (`reject="route-counts":{`, `"gr-state":{`), `test/plugin/adj-rib-in-structured-tree.ci` (`reject="adj-rib-in":{`, `"peers":{`), `TestStage1RefusesRemovedIdentityKey`, `git grep identity-key` (0 live declarations) |
+| Eliminate undeclared positional arguments (`rpki roa`, `rpki aspa`, `healthcheck`, `rib rpf`) via `PipeDecl.Keys` and YANG leaves | Functional `.ci` + unit | `TestPluginPipeDeclKeysValidation` (`plugin/server/pipe_keys_stage1_test.go`), `TestShowBGPRIBRPFYANGLeaves` (`cmd/rib/rib_stage3_test.go`), `test/plugin/rpki-structured-tree.ci`, `test/plugin/rib-structured-tree.ci`, `test/plugin/bgp-subsubjects-structured-tree.ci` |
+| Keep bare `show bgp` and `show bgp rpki` lazy while preserving `routeDetail` provenance and per-peer `cli:show bgp` bus authorization | Functional `.ci` + unit | `test/plugin/rpki-structured-tree.ci` (seq=5 rejects `"roas":[` and `"aspas":[`), `test/plugin/rib-structured-tree.ci` (seq=8 asserts all 7 provenance fields), `TestShowBGPOverviewBusAuthorization` (`cmd/peer/structured_tree_stage3_test.go:421`) |
+| Migrate all internal callers/adapters/fixtures/docs with unchanged REST, Looking Glass, and ExaBGP external wire contracts | Unit + migrated `.ci`/`.wb` + doc checks | `2cb19200b4` migrated REST/LG/ExaBGP/CLI/BMP/flowspec/chaos/interoplab/111 fixtures/72 docs + Commit A fixes `model_dashboard.go` and `rib_drain.go`; `./bin/le-stage3/le doc check all` PASSED |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope Stage 3 items are implemented. Non-BGP `show` families remain Stage 4 work and `show bgp irr check` keyword-form handler parsing remains in its release spec. | `plan/post-release/features/spec-cli-command-rationalization-families.md`; `plan/release/fixes/spec-yang-command-arguments-by-leaf-name.md` |
+
 ## Review Gate
 
-### Run 1
-| Reviewer | Verdict | Findings |
-|----------|---------|----------|
-| `/ze-review` | - | - |
-| `/ze-review-spec` | - | - |
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-bgp-structured-tree-26e5fe50-ed3b-479b-b688-37baa1bcf4da.md` |
+| `./le spec review check` | `review_gate: OK (573 code files, clean, hashes match tmp/review/show-bgp-structured-tree-26e5fe50-ed3b-479b-b688-37baa1bcf4da.md)` |
+| Rounds | `3` (`ze-work-run1,ze-read-run2,ze-read-run3`) |
+| Reviewer lenses used | Run 1: wiring, spec completeness (`/ze-review-spec`), design-documents lens, security & allocation review, removed-behavior audit, Go style pass (`./bin/le-stage3/le go style check`), automated pre-checks (`./bin/le-stage3/le repo check`, `./bin/le-stage3/le test weakened check base 2cb19200b4~1`, `./bin/le-stage3/le doc check all`). Run 2 (`ze-read`): independent code review of Commit A Go changes (`model_dashboard.go`, `model_dashboard_render.go`, `view_browser_test.go`, `rib_drain.go`, `rib_drain_test.go`) catching schema-field drift and missing assertions. Run 3 (`ze-read`): independent verification after Run 2 fixes (`VERDICT: CLEAN`, 0 BLOCKER, 0 ISSUE, 0 NOTE) with targeted unit tests (`TestDashboard|TestBrowserView`, `TestRIBDrainReplayCommand`) and `go style check` (all 6 files OK). |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | `(*Model).fetchPeerDetail` and `parsePeerDetail` in `2cb19200b4` still dispatched retired `show bgp peer \| limit peer <addr> \| extensive` and decoded map-keyed `peers` because the working-tree Stage 3 edits were omitted from `2cb19200b4` | `internal/component/cli/model_dashboard.go` (`fetchPeerDetail`, `parsePeerDetail`), `internal/component/cli/view_browser_test.go` (`TestBrowserViewDashboard`, `TestBrowserViewDetailFailureIsVisible`) | Included already-authored working-tree Stage 3 edits in Commit A (`show bgp \| limit peer <addr> \| extensive`, `[]map[string]any` decoding) |
+| 2 | ISSUE | `(*RIBManager).drainReplayWalk` still emitted retired `"ze show bgp rib status"` fix strings in its older-epoch `opererr` refusal and skipped-destination `Warn` log | `internal/component/bgp/plugins/rib/rib_drain.go` (`drainReplayWalk`) | Updated both sites to reuse `fixShowRIBStatus` (`"ze show bgp rib \| status"`) and added regression assertion in `internal/component/bgp/plugins/rib/rib_drain_test.go` (`TestRIBDrainReplayCommand`) |
+| 3 | BLOCKER | `renderDashboardDetail` still read pre-Stage-3 keys `d["timer"]` and `d["name"]` instead of `d["timers"]` and `d["peer"]`, and `TestBrowserViewFramesAreDetachedAndBounded` still seeded `"name"` in mock detail payloads | `internal/component/cli/model_dashboard_render.go` (`renderDashboardDetail`), `internal/component/cli/view_browser_test.go` (`TestBrowserViewFramesAreDetachedAndBounded`) | Updated `renderDashboardDetail` to read `d["timers"]` and `d["peer"]`, and updated `view_browser_test.go` detail payloads to `"peer"` and `"timers"` |
+| 4 | ISSUE | Missing direct unit test coverage proving `parsePeerDetail` array lookup and `renderDashboardDetail` extended timer/peer rendering | `internal/component/cli/model_dashboard_test.go` (`TestDashboardParsePeerDetailAndRenderExtended`), `internal/component/cli/view_browser_test.go` (`TestBrowserViewDashboard`) | Added `TestDashboardParsePeerDetailAndRenderExtended` and extended `TestBrowserViewDashboard` to assert rendered timers and peer name |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/ui/show-bgp-structured-tree.ci` | Yes | `-rw-r--r-- 1 thomas thomas 7405 Dec 8 20:27 test/ui/show-bgp-structured-tree.ci` |
+| `test/plugin/rpki-structured-tree.ci` | Yes | `-rw-r--r-- 1 thomas thomas 6522 Dec 8 20:42 test/plugin/rpki-structured-tree.ci` |
+| `test/plugin/rib-structured-tree.ci` | Yes | `-rw-r--r-- 1 thomas thomas 8134 Dec 8 20:27 test/plugin/rib-structured-tree.ci` |
+| `test/plugin/adj-rib-in-structured-tree.ci` | Yes | `-rw-r--r-- 1 thomas thomas 7993 Dec 8 20:42 test/plugin/adj-rib-in-structured-tree.ci` |
+| `test/plugin/bgp-subsubjects-structured-tree.ci` | Yes | `-rw-r--r-- 1 thomas thomas 8890 Dec 8 20:44 test/plugin/bgp-subsubjects-structured-tree.ci` |
+| `website/changes/fragments/show-bgp-structured-tree.md` | Yes | Created at closure with valid front matter (`spec: show-bgp-structured-tree`, `topic: BGP`) and six required headings |
+| Stage 3 Go unit test files (`structured_tree_stage3_test.go`, `rib_stage3_test.go`, `rpki_stage3_test.go`, `rs_stage3_test.go`, `irr_stage3_test.go`, `healthcheck_stage3_test.go`, `cli_stage3_test.go`, `pipe_keys_stage1_test.go`, `pipe_keys_schema_test.go`, `pipe_keys_test.go`) | Yes | Committed at `2cb19200b4` (682 total files, 567 code files) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-K1..AC-K3 | All four identity-keyed maps converted to row arrays | `internal/component/bgp/plugins/cmd/peer/summary.go` (`peerRows`), `internal/component/bgp/plugins/rib/rib_status_counts.go` (`encodeAddressRows`, `encodeOwnerRows`), `internal/component/bgp/plugins/adj_rib_in/rib_commands.go` (`buildStatus`), `test/ui/show-bgp-structured-tree.ci`, `test/plugin/rib-structured-tree.ci`, `test/plugin/adj-rib-in-structured-tree.ci` |
+| AC-K4..AC-K5 | Zero `identity-key` declarations; strict Stage 1 refuses `identity-key` | `git grep identity-key -- internal/ pkg/ cmd/` returns only refusal/absence tests and payload-contract prose; `internal/component/plugin/server/pipe_keys_stage1_test.go` (`TestStage1RefusesRemovedIdentityKey`) |
+| AC-1..AC-3 | Unified `show bgp` tree, views, bus auth, and 5 retired-path refusals | `internal/component/bgp/plugins/cmd/peer/peer.go` (`Register`), `internal/component/bgp/plugins/cmd/peer/summary.go` (`handleOverview`, `refuseRetiredPeerPath`), `internal/component/bgp/plugins/cmd/peer/session_facts.go` (`handleSessionFacts`), `internal/component/bgp/plugins/cmd/peer/structured_tree_stage3_test.go` (`TestShowBgpUnifiedTree`, `TestShowBgpRetiredPathsRefused`) |
+| AC-4 | Lazy `show bgp rpki`, server-side `\| limit prefix`/`asn`, 5 retired-path refusals | `internal/component/bgp/plugins/rpki/rpki_command.go` (`HandleCommand`), `internal/component/bgp/plugins/rpki/rpki_stage3_test.go` (`TestShowBgpRPKIStructuredTree`), `test/plugin/rpki-structured-tree.ci` |
+| AC-5..AC-8 | Unified `show bgp rib`, 11 `\| limit` keys, lazy provenance, `adj-rib-in` forwarding, `rpf` YANG leaves | `internal/component/bgp/plugins/cmd/rib/rib.go` (`forwardRibRoutes`, `forwardRibRPF`), `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang` (`container rpf`), `internal/component/bgp/plugins/rib/rib_commands.go` (`handleShow`, `rpfLookup`), `internal/component/bgp/plugins/rib/rib_pipeline_detail.go`, `internal/component/bgp/plugins/cmd/rib/rib_stage3_test.go`, `internal/component/bgp/plugins/rib/rib_stage3_test.go` |
+| AC-9..AC-10 | `show bgp rs`, `show bgp irr` (`\| prefixes`), `show bgp healthcheck` `{"probes": [...]}` + `ShapeTab`, `decode`/`encode` `ShapeDoc` | `internal/component/bgp/plugins/rs/server_handlers.go` (`handleCommand`), `internal/component/bgp/plugins/filter_irr/cmd_irr.go` (`Register`), `internal/component/bgp/plugins/healthcheck/healthcheck.go` (`handleShow`), `internal/component/bgp/cli/register.go` (`init`), `internal/component/bgp/plugins/healthcheck/healthcheck_stage3_test.go`, `internal/component/bgp/cli/cli_stage3_test.go` |
+| AC-11 | `PipeDecl.Keys` in `rpc`, YANG, Stage 1 validation, and declaration parity | `pkg/plugin/rpc/types.go` (`PipeDecl.Keys`), `internal/component/plugin/server/startup.go` (`validatePipeKeys`, `registerPluginPipes`), `internal/le/plugin/declarations/plugindeclarations.go` (`exprString`), `internal/component/plugin/server/pipe_keys_stage1_test.go` |
+| AC-12 | All internal callers, adapters, doctor fix strings, and doc/YANG contracts aligned | `internal/component/api/rest/server.go` (`handlePeers`, `handlePeerDetail`), `internal/component/lg/handler_api.go`, `internal/exabgp/bridge/bridge_status.go`, `internal/component/cli/model_dashboard.go` (`fetchPeerDetail`, `parsePeerDetail`), `internal/component/cli/model_dashboard_render.go` (`renderDashboardDetail`), `internal/component/cli/model_dashboard_test.go` (`TestDashboardParsePeerDetailAndRenderExtended`), `internal/component/bgp/plugins/rib/rib_drain.go` (`drainReplayWalk`), `./bin/le-stage3/le doc check all` PASSED; Run 3 CLEAN (`573 code files`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show bgp` (`\| json`, `\| status`, `\| summary`, `\| peers`, `\| limit peer`/`family`, `\| capabilities`, `\| statistics`, `\| history`, retired refusals) | `test/ui/show-bgp-structured-tree.ci` | Yes (read lines 1-204; drives live daemon over SSH and asserts all Stage 3 views and 5 retired-path exit=1 refusals) |
+| `show bgp rpki` (bare lazy summary, `\| status`, `\| summary`, `\| cache`, `\| roas \| limit prefix`, `\| aspas \| limit asn`, retired refusals) | `test/plugin/rpki-structured-tree.ci` | Yes (read lines 1-171; drives live daemon with `le mock rtr` and asserts lazy bare output + keyed limits + 5 retired refusals) |
+| `show bgp rib` (`\| best \| limit family \| reason`, `\| limit exact \| recursive` provenance, `\| status` arrays, `rpf` leaves, retired refusals) | `test/plugin/rib-structured-tree.ci` | Yes (read lines 1-212; drives two live eBGP peers and asserts provenance, row arrays, keyword RPF, and retired refusals) |
+| `show bgp rib \| adj-rib-in`, `\| adj-rib-in \| status`, `\| pre-policy \| limit peer`, retired `show bgp adj-rib-in*` refusals | `test/plugin/adj-rib-in-structured-tree.ci` | Yes (read lines 1-209; drives `cmd/rib` forwarding to `bgp-adj-rib-in` hidden plumbing with 2 peers and pre-policy capture) |
+| `show bgp rs`, `show bgp irr` (`\| prefixes \| limit peer`), `show bgp healthcheck` (`{"probes":[...]}`, `\| limit name`) | `test/plugin/bgp-subsubjects-structured-tree.ci` | Yes (read lines 1-269; drives live RS, IRR with `le mock irr`, and healthcheck probes over SSH) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Stage 1 (`CheckCommandPayloadContract`) and Stage 2 (`PipeDepth`, `PipeGetPaths`, `\| status`, `\| summary`, `\| select`, `\| hide`, `\| get`, `\| where`, `\| sort`, `\| depth`, `\| recursive`) were landed on `main` and consumed directly in `2cb19200b4` |
+| A-2 | confirmed | Checked `git grep identity-key`: `spec-show-bgp-operators-over-identity-keyed-rows.md` had not landed prior to Stage 3; per Known Limitation line 717, Phase 6 verified zero `identity-key` members exist and strict Stage 1 refuses it (`TestStage1RefusesRemovedIdentityKey`) |
+| A-3 | confirmed | `git grep identity-key -- internal/ pkg/ cmd/` confirms zero non-BGP commands declare or use `identity-key` |
+| A-4 | confirmed | `grouping overview-family-input` preserved in `internal/component/bgp/yang/ze-bgp-api.yang`; `./bin/le-stage3/le doc check all` validated all 572 YANG commands cleanly including `ze-bgp-reset-cmd.yang` |
+| A-5 | confirmed | `cmd/rib/rib.go:260-286` (`forwardRibRoutes`, `forwardToAdjRIBIn`) dispatches to `bgp-adj-rib-in`'s `Hidden: true` `request bgp adj-rib-in query-*` commands; `cmd/peer/summary.go:522-539` (`refuseRetiredAdjRIBInPath`) refuses typed `show bgp adj-rib-in*` with exact Stage 3 fixes; verified in `test/plugin/adj-rib-in-structured-tree.ci` |
+| A-6 | confirmed | `api/rest/server.go`, `lg/handler_api.go`, `lg/handler_rfc8522.go`, `exabgp/bridge/bridge_status.go`, and `bridge_show_neighbor.go` migrated to `show bgp` / `show bgp rib` list payloads with unchanged external wire JSON |
+| A-7 | confirmed | Thomas approved the design, all three departures, and Choices C-1(a), C-2(a), C-3(a) on 2026-12-08 (recorded in `Decision-changed:` trailers of `2cb19200b4` and `## Design presentation -> Choices for Thomas`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature list / Config syntax / Wire format / RFC / Test infra / Comparison / Route metadata / Metrics (Checklist #1, #2, #7, #9, #10, #11, #13, #14: No) | `git diff-tree --name-only -r 2cb19200b4` touches zero `features/*.md`, zero `*-conf.yang` syntax changes (only `ze:related` workbench hints in `ze-bgp-conf.yang`), zero wire-protocol codecs, zero `standards/rfc/short/` rows, zero `docs/comparison.md` changes, zero route metadata/metric keys | Yes |
+| CLI reference & command catalogue (Checklist #3, #15: Yes) | `docs/guide/command-reference.md` and `docs/guide/command-catalogue.md` updated in `2cb19200b4`; `./bin/le-stage3/le doc check all` reports 0 drift and 572 YANG commands validated | Yes |
+| Departed design decisions & API/CLI architecture (Checklist #4, #12: Yes) | `docs/architecture/api/commands.md:16,22,35` and `docs/architecture/cli/command-namespacing.md:321` updated verbatim in `2cb19200b4` with `Decision-changed:` trailers; `docs/architecture/cli/output-and-pipes.md` and `docs/architecture/plugin/rib-storage-design.md` updated | Yes |
+| Plugin SDK / process protocol (Checklist #8: Yes) | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/commands.md`, `docs/plugin-development/protocol.md`, and `ai/rules/plugins.md` updated for `PipeDecl.Keys` and absence of `identity-key` in `2cb19200b4` | Yes |
+| User guides & anchored pages (Checklist #5, #6, #16, #17: Yes) | 72 docs updated in `2cb19200b4`; `./bin/le-stage3/le doc check all` PASSED (0 drift, 3186 digest anchors resolved) | Yes |

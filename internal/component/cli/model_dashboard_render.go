@@ -372,14 +372,14 @@ func renderDashboardDetail(ds *dashboardState) string {
 		if las, ok := asn.TextFromJSON(d["local-as"]); ok {
 			rows = append(rows, struct{ label, value string }{"Local ASN", las})
 		}
-		if timer, ok := d["timer"].(map[string]any); ok {
-			if rht, ok := timer["receive-hold-time"].(float64); ok {
+		if timers, ok := d["timers"].(map[string]any); ok {
+			if rht, ok := timers["receive-hold-time"].(float64); ok {
 				rows = append(rows, struct{ label, value string }{"Recv Hold Time", textbuf.IntStr(int64(rht), "s")})
 			}
-			if sht, ok := timer["send-hold-time"].(float64); ok {
+			if sht, ok := timers["send-hold-time"].(float64); ok {
 				rows = append(rows, struct{ label, value string }{"Send Hold Time", textbuf.IntStr(int64(sht), "s")})
 			}
-			if cr, ok := timer["connect-retry"].(float64); ok {
+			if cr, ok := timers["connect-retry"].(float64); ok {
 				rows = append(rows, struct{ label, value string }{"Connect Retry", textbuf.IntStr(int64(cr), "s")})
 			}
 		}
@@ -392,7 +392,7 @@ func renderDashboardDetail(ds *dashboardState) string {
 		if lip, ok := d["local-ip"].(string); ok {
 			rows = append(rows, struct{ label, value string }{"Local IP", lip})
 		}
-		if name, ok := d["name"].(string); ok {
+		if name, ok := d["peer"].(string); ok {
 			rows = append(rows, struct{ label, value string }{"Name", name})
 		}
 		if group, ok := d["group"].(string); ok {
