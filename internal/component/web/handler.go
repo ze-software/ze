@@ -254,13 +254,3 @@ func RegisterRoutes(mux *http.ServeMux, auth, assets http.Handler) {
 		auth.ServeHTTP(w, r)
 	})
 }
-
-// RegisterCLIRoutes registers CLI bar endpoint handlers on the given ServeMux.
-// All routes require authentication (callers use GetUsernameFromRequest).
-// The auth middleware must wrap these handlers before registration.
-func RegisterCLIRoutes(mux *http.ServeMux, authWrap func(http.HandlerFunc) http.Handler, cliCmd, cliComplete, cliTerminal, cliMode http.HandlerFunc) {
-	mux.Handle("/cli", authWrap(cliCmd))
-	mux.Handle("/cli/complete", authWrap(cliComplete))
-	mux.Handle("/cli/terminal", authWrap(cliTerminal))
-	mux.Handle("/cli/mode", authWrap(cliMode))
-}

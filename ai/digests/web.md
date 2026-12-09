@@ -40,8 +40,9 @@ unmarshal it back into a `map[string]any` for template rendering.
    (`cmd/ze/hub/service_web.go`) builds every handler closure and registers
    routes directly via `srv.HandleFunc`/`srv.Handle`
    (`cmd/ze/hub/service_web.go`). `internal/component/web/handler.go`'s
-   `RegisterRoutes`/`RegisterCLIRoutes` look like the wiring layer but are only
-   exercised by `handler_test.go` (see gotchas). `LGServer.registerRoutes`
+   `RegisterRoutes` looks like the wiring layer but is only exercised by
+   `handler_test.go` (see gotchas). The `/cli` routes are wired there too,
+   the POST ones under `mutationWrap`. `LGServer.registerRoutes`
    (`internal/component/lg/server.go`) does the LG equivalent inside
    `NewLGServer` (`internal/component/lg/server.go`). Both are hand-rolled multi-listener
    `*http.Server` wrappers: `WebServer.ListenAndServe`
@@ -233,9 +234,9 @@ unmarshal it back into a `map[string]any` for template rendering.
 | `internal/component/lg/embed.go` | `//go:embed` of `assets`. The markup is compiled into Go by templ, so nothing else is embedded |
 
 ## Invariants & gotchas
-- **`RegisterRoutes`/`RegisterCLIRoutes` are not production wiring.**
-  `internal/component/web/handler.go` look authoritative but
-  `handler_test.go` is their only caller; `startWebServer` wires every route
+- **`RegisterRoutes` is not production wiring.**
+  `internal/component/web/handler.go` looks authoritative but
+  `handler_test.go` is its only caller; `startWebServer` wires every route
   by hand in `cmd/ze/hub/service_web.go`. Adding a route to `RegisterRoutes`
   does not make it live.
 - **Three unrelated OOB/response shapes.** Navigation (`oob_response`, step 6):

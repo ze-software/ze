@@ -189,7 +189,6 @@ component_tool_metrics.templ
 component_tool_overlay.templ     -- toolOverlay: related-tool result, error or prompt
 component_system_panels.templ    -- systemResources, hostHardware
 component_iface_detail.templ     -- ifaceDetailConfig, ifaceDetailCounters, ifaceDetailMissing
-component_peer_detail.templ      -- peerDetailStatus, peerDetailActions
 component_page_shells.templ      -- pollPanel, portalFrame, notificationPre, featureDisabled
 component_cli_terminal.templ     -- cliPage, terminalContent, cliResponse, cliShowResponse,
                                     configViewBody, configChildList, configKeyList,
@@ -533,6 +532,9 @@ Adding a new type:
 | `SidebarEntry` | One key in a list section | `SidebarSection.Entries`, which no component reads |
 | `ChildEntry` | One navigation link | detail template (legacy) |
 | `ErrorData` | One error item | oob_error template |
+| `WorkbenchRowAction` | One action of a workbench table row: a link (`URL`), a post (`HxPost`), or a related tool (`Tool`) whose button posts `tool_id` and `context_path` to `/tools/related/run` and opens the answer in `#tool-overlays` | workbenchTable |
+
+<!-- source: internal/component/web/workbench_table.go -- WorkbenchRowAction -->
 
 ## Starting the Web Server
 

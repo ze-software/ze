@@ -663,6 +663,7 @@ var webTemplGoldenSpec = golden.Spec{
 			{Name: "rows", Data: workbenchTable(webWorkbenchTable("rows"))},
 			{Name: "empty", Data: workbenchTable(webWorkbenchTable("empty"))},
 			{Name: "add-actions", Data: workbenchTable(webWorkbenchTable("add-actions"))},
+			{Name: "tool-actions", Data: workbenchTable(webWorkbenchTable("tool-actions"))},
 		},
 	}},
 	"component_workbench_topbar.templ": {{
@@ -709,17 +710,6 @@ var webTemplGoldenSpec = golden.Spec{
 		}},
 		{Name: "ifaceDetailUnread", Fixture: "component/iface_detail_unread", Variants: []golden.Variant{
 			{Data: ifaceDetailUnread("interface eth0: its live state could not be read")},
-		}},
-	},
-	"component_peer_detail.templ": {
-		{Name: "peerDetailStatus", Fixture: "component/peer_detail_status", Variants: []golden.Variant{
-			{Data: peerDetailStatus(webDetailKVRows())},
-		}},
-		{Name: "peerDetailActions", Fixture: "component/peer_detail_actions", Variants: []golden.Variant{
-			{Name: "buttons", Data: peerDetailActions(peerActionsData{
-				Name: "london", ContextPath: "bgp/group/transit/peer/london", HasRemoteIP: true,
-			})},
-			{Name: "no-remote-ip", Data: peerDetailActions(peerActionsData{Name: "london"})},
 		}},
 	},
 	"component_cli_terminal.templ": {
@@ -1347,6 +1337,18 @@ func webWorkbenchTable(shape string) WorkbenchTableData {
 				Key: "paris", URL: "/show/bgp/peer/paris/",
 				Flags: "DOWN", FlagClass: "red",
 				Cells: []string{"paris", "idle", "-"},
+			},
+		}
+	case "tool-actions":
+		data.Rows = []WorkbenchTableRow{
+			{
+				Key: "london", URL: "/show/bgp/group/transit/peer/london/",
+				Flags: "E", FlagClass: "green",
+				Cells: []string{"london", "established", "3h 12m"},
+				Actions: []WorkbenchRowAction{
+					{Label: "Detail", Tool: &RelatedToolButton{ToolID: "peer-detail", ContextPath: "bgp/group/transit/peer/london"}, Class: "inspect"},
+					{Label: "Teardown", Tool: &RelatedToolButton{ToolID: "peer-teardown", ContextPath: "bgp/group/transit/peer/london"}, Class: "danger"},
+				},
 			},
 		}
 	case "add-actions":

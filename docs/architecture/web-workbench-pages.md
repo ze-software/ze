@@ -66,7 +66,7 @@ default page, rather than one flat switch in the workbench handler.
 
 ## BGP
 
-<!-- source: internal/component/web/page_bgp_peers.go -- collectPeers, table, detail, actions -->
+<!-- source: internal/component/web/page_bgp_peers.go -- collectPeers, table, row tools, peerContextPath -->
 <!-- source: internal/component/web/page_bgp_groups.go -- collectGroups -->
 <!-- source: internal/component/web/page_bgp_families.go -- cross-peer family aggregation -->
 <!-- source: internal/component/web/page_bgp_policy.go -- collectPolicies, policyFilterListNames -->
@@ -79,7 +79,15 @@ default page, rather than one flat switch in the workbench handler.
   dynamic peers, must be added to this function explicitly.
 - Row actions post `tool_id` and `context_path` to `/tools/related/run`. The
   server resolves the command from the YANG `ze:related` annotation, so the
-  browser never builds a command string.
+  browser never builds a command string. A peer with a remote address gets
+  two such tools: Detail runs `peer-detail` (`show bgp | limit peer <ip> |
+  extensive`) and Teardown runs `peer-teardown`, whose annotation makes the
+  server ask for confirmation before it runs. The answer opens in the tool
+  overlays, as a Finder list row's tools do.
+- A peer has no detail panel of its own, unlike an interface
+  (`/show/iface/detail/<name>`): `/show/bgp/peer/<name>/` is the peer's YANG
+  view, where Edit leads, so the Detail tool is how the table shows a peer's
+  live state.
 - The filters page (`/show/policy/`) reads the top-level `policy` root, where
   filters live beside policy routing's `policy route`. It lists only the lists
   the merged schema marks `ze:filter` (`policyFilterListNames`), so a filter
@@ -92,8 +100,8 @@ default page, rather than one flat switch in the workbench handler.
   Idle and a red A for Connect, Active, OpenSent and OpenConfirm. With no
   live row, an enabled peer shows a green C for Configured. A disabled peer
   shows a grey D.
-- `buildPeerActionsHTML` sends the canonical escaped schema-token path in
-  `context_path`; templ escapes its JSON attribute. Named links in peer, group,
+- The peer row tools send the canonical escaped schema-token path in
+  `context_path` (`peerContextPath`); templ escapes its JSON attribute. Named links in peer, group,
   policy, user, sysctl and firewall tables use that same path transport, while
   firewall table and chain query filters use query escaping. Punctuation in a
   key never becomes an additional path segment or query parameter.

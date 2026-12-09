@@ -2,8 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -226,9 +230,22 @@ func TestBGPPeersRowActions(t *testing.T) {
 	require.Len(t, row.Actions, 3)
 	assert.Equal(t, "Edit", row.Actions[0].Label)
 	assert.Equal(t, "Detail", row.Actions[1].Label)
+	require.NotNil(t, row.Actions[1].Tool, "Detail runs a related tool")
+	assert.Equal(t, "peer-detail", row.Actions[1].Tool.ToolID)
+	assert.Equal(t, "bgp/peer/peer-a", row.Actions[1].Tool.ContextPath)
 	assert.Equal(t, "Teardown", row.Actions[2].Label)
 	assert.Equal(t, "danger", row.Actions[2].Class)
-	assert.NotEmpty(t, row.Actions[2].Confirm)
+	require.NotNil(t, row.Actions[2].Tool, "Teardown runs a related tool")
+	assert.Equal(t, "peer-teardown", row.Actions[2].Tool.ToolID)
+	assert.Equal(t, "bgp/peer/peer-a", row.Actions[2].Tool.ContextPath)
+
+	// Teardown is confirmed by the server, from the confirm its YANG
+	// annotation declares, before the tool runs (HandleRelatedToolRun).
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	teardown, err := lookupRelatedTool(schema, []string{"bgp", "peer", "peer-a"}, "peer-teardown")
+	require.NoError(t, err)
+	assert.NotEmpty(t, teardown.Confirm, "teardown must ask before it drops a session")
 }
 
 func TestBGPPeersExtractFields(t *testing.T) {
@@ -495,79 +512,59 @@ func TestPolicyFiltersSkipNonFilterLists(t *testing.T) {
 	assert.Contains(t, policyFilterListNames(schema), "statement", "the ze:filter lists stay listed")
 }
 
-func assertPolicyAddAction(t *testing.T, actions []WorkbenchTableAddAction, url string) {
+func assertPolicyAddAction(t *testing.T, actions []WorkbenchTableAddAction, addURL string) {
 	t.Helper()
 	for _, action := range actions {
-		if action.URL == url {
+		if action.URL == addURL {
 			assert.NotEmpty(t, action.Label)
 			return
 		}
 	}
-	assert.Failf(t, "missing policy add action", "url %s in %#v", url, actions)
+	assert.Failf(t, "missing policy add action", "url %s in %#v", addURL, actions)
 }
 
-// --- Peer detail tests ---
+// --- Peer detail through the row tool ---
 
-func TestBGPPeerDetailTabs(t *testing.T) {
-	pe := peerEntry{
-		Name:     "peer-a",
-		RemoteIP: "192.168.1.1",
-		RemoteAS: "65001",
-		LocalAS:  "65000",
-		Families: "ipv4/unicast",
-	}
+// peerDetailButton matches the peer table's Detail row button and captures
+// its hx-vals payload.
+var peerDetailButton = regexp.MustCompile(`<button class="wb-action wb-action--inspect" data-tool-id="peer-detail" hx-post="/tools/related/run" hx-target="#tool-overlays" hx-swap="beforeend" hx-vals="([^"]*)"`)
 
-	detail := buildBGPPeerDetailData(&Renderer{}, pe)
-	assert.Equal(t, "peer-a", detail.Title)
-	assert.Equal(t, "/show/bgp/peer/", detail.CloseURL)
+// TestWorkbench_BGPPeerDetailButtonRunsPeerDetail follows an operator's click
+// on a grouped peer's Detail button: the peer table served by the workbench
+// handler, then the related-tool runner the button posts to.
+//
+// VALIDATES: the Detail row button names the peer-detail tool and the peer's
+// escaped config path, opens its answer in the tool overlays, and the runner
+// resolves it to the peer's extensive show command.
+// PREVENTS: a Detail button that posts no tool_id or context_path, which the
+// runner refuses with "missing tool_id", so no operator ever saw a peer's detail.
+func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
+	renderer, err := NewRenderer()
+	require.NoError(t, err)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	tree := buildTestBGPTree()
 
-	require.Len(t, detail.Tabs, 3)
-	assert.Equal(t, "Config", detail.Tabs[0].Label)
-	assert.True(t, detail.Tabs[0].Active)
-	assert.Equal(t, "Status", detail.Tabs[1].Label)
-	assert.Equal(t, "Actions", detail.Tabs[2].Label)
-}
+	page := httptest.NewRecorder()
+	workbench := HandleWorkbench(renderer, schema, tree, nil, true)
+	workbench.ServeHTTP(page, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/bgp/group/transit/peer/", http.NoBody))
+	require.Equal(t, http.StatusOK, page.Code)
 
-func TestBGPPeerDetailConfigContent(t *testing.T) {
-	pe := peerEntry{
-		Name:     "peer-a",
-		RemoteIP: "192.168.1.1",
-		RemoteAS: "65001",
-		LocalAS:  "65000",
-		Families: "ipv4/unicast",
-	}
+	match := peerDetailButton.FindStringSubmatch(page.Body.String())
+	require.Len(t, match, 2, "the peer table must carry a Detail button that runs peer-detail:\n%s", page.Body.String())
+	var vals map[string]string
+	require.NoError(t, json.Unmarshal([]byte(html.UnescapeString(match[1])), &vals))
+	assert.Equal(t, map[string]string{"tool_id": "peer-detail", "context_path": "bgp/group/transit/peer/transit-peer"}, vals)
 
-	detail := buildBGPPeerDetailData(&Renderer{}, pe)
-	configContent := string(detail.Tabs[0].Content)
-	assert.Contains(t, configContent, "peer-a")
-	assert.Contains(t, configContent, "192.168.1.1")
-	assert.Contains(t, configContent, "65001")
-	assert.Contains(t, configContent, "65000")
-	assert.Contains(t, configContent, "ipv4/unicast")
-}
+	disp := &fakeDispatcher{response: "peer transit-peer detail"}
+	run := HandleRelatedToolRun(renderer, schema, tree, nil, disp.dispatch())
+	form := url.Values{"tool_id": {vals["tool_id"]}, "context_path": {vals["context_path"]}}
+	answer := httptest.NewRecorder()
+	run.ServeHTTP(answer, toolsRequest(t, "/tools/related/run", form, "alice"))
 
-func TestBGPPeerDetailStatusPlaceholder(t *testing.T) {
-	pe := peerEntry{Name: "peer-a", RemoteIP: "192.168.1.1"}
-	detail := buildBGPPeerDetailData(&Renderer{}, pe)
-	statusContent := string(detail.Tabs[1].Content)
-	assert.Contains(t, statusContent, peerStateConfigured)
-	assert.Contains(t, statusContent, "--") // placeholder values
-}
-
-func TestBGPPeerDetailActionsTab(t *testing.T) {
-	pe := peerEntry{Name: "peer-a", RemoteIP: "192.168.1.1"}
-	detail := buildBGPPeerDetailData(&Renderer{}, pe)
-	actionsContent := string(detail.Tabs[2].Content)
-	assert.Contains(t, actionsContent, "Flush")
-	assert.Contains(t, actionsContent, "Teardown")
-	assert.Contains(t, actionsContent, "peer-flush")
-	assert.Contains(t, actionsContent, "peer-teardown")
-}
-
-func TestBGPPeerDetailGroupedCloseURL(t *testing.T) {
-	pe := peerEntry{Name: "peer-a", Group: "transit"}
-	detail := buildBGPPeerDetailData(&Renderer{}, pe)
-	assert.Equal(t, "/show/bgp/group/transit/peer/", detail.CloseURL)
+	require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
+	assert.Equal(t, "show bgp | limit peer 10.0.0.1 | extensive", disp.command)
+	assert.Contains(t, answer.Body.String(), "Peer Detail", "the overlay is titled with the tool's label")
 }
 
 // --- Workbench integration tests ---

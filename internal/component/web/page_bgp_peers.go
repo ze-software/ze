@@ -1,6 +1,6 @@
 // Design: docs/architecture/web-workbench-pages.md -- BGP Peers table page
 // Related: workbench_table.go -- Reusable table component
-// Related: workbench_detail.go -- Reusable detail panel component
+// Related: handler_tools.go -- Related-tool runner the row Detail and Teardown buttons post to
 // Related: page_interfaces.go -- Sibling page (pattern reference)
 
 package web
@@ -214,20 +214,22 @@ func buildBGPPeersTableData(peers []peerEntry, filterGroup string, live map[stri
 
 		// Row-level operational tools (dispatch through /tools/related/run).
 		// The tool_id and context_path are sent; the server resolves the
-		// actual command from the YANG ze:related annotations.
+		// actual command from the YANG ze:related annotations, and asks for
+		// the confirmation a tool's annotation declares (peer-teardown's)
+		// before it runs it. A peer with no remote address reaches no
+		// session, so it gets neither tool.
 		if pe.RemoteIP != "" {
-			var tb textbuf.Buffer
+			contextPath := peerContextPath(pe)
 			actions = append(actions,
 				WorkbenchRowAction{
-					Label:  labelDetail,
-					HxPost: "/tools/related/run",
-					Class:  "inspect",
+					Label: labelDetail,
+					Tool:  &RelatedToolButton{ToolID: "peer-detail", ContextPath: contextPath},
+					Class: "inspect",
 				},
 				WorkbenchRowAction{
-					Label:   "Teardown",
-					HxPost:  "/tools/related/run",
-					Class:   wbToolDanger,
-					Confirm: tb.Reset().Str("Tear down BGP session with ").Str(pe.Name).Str(" (").Str(pe.RemoteIP).Str(")?").String(),
+					Label: "Teardown",
+					Tool:  &RelatedToolButton{ToolID: "peer-teardown", ContextPath: contextPath},
+					Class: wbToolDanger,
 				},
 			)
 		}
@@ -273,97 +275,15 @@ func handleBGPPeersPage(renderer *Renderer, r *http.Request, viewTree *config.Tr
 	return renderer.renderComponent("workbench_table", workbenchTable(tableData))
 }
 
-// buildBGPPeerDetailData constructs a WorkbenchDetailData for a single peer.
-func buildBGPPeerDetailData(renderer *Renderer, pe peerEntry) WorkbenchDetailData {
-	configHTML := buildPeerConfigHTML(renderer, pe)
-	statusHTML := buildPeerStatusHTML(renderer, pe)
-	actionsHTML := buildPeerActionsHTML(renderer, pe)
-
-	tabs := []WorkbenchDetailTab{
-		{Key: tabConfig, Label: "Config", Content: configHTML, Active: true},
-		{Key: tabStatus, Label: labelStatus, Content: statusHTML},
-		{Key: "actions", Label: "Actions", Content: actionsHTML},
-	}
-
-	closeURL := bgpPeerPathPrefix
+// peerContextPath addresses the peer in the config tree, in the escaped
+// schema-token form /tools/related/run decodes: bgp/peer/<name>, or
+// bgp/group/<group>/peer/<name> for a grouped peer.
+func peerContextPath(pe peerEntry) string {
 	if pe.Group != "" {
-		var tb textbuf.Buffer
-		closeURL = tb.Str(showPathPrefix).Str(encodeConfigPath([]string{segBGP, bgpGroupSegment, pe.Group, bgpPeerSegment})).Byte('/').String()
+		return encodeConfigPath([]string{segBGP, bgpGroupSegment, pe.Group, bgpPeerSegment, pe.Name})
 	}
 
-	return WorkbenchDetailData{
-		Title:    pe.Name,
-		Tabs:     tabs,
-		CloseURL: closeURL,
-	}
-}
-
-// peerActionsData is what peerDetailActions renders. ContextPath addresses the
-// peer in the config tree and both buttons carry it to the tool runner. A peer
-// with no remote address reaches no session, so HasRemoteIP withholds them.
-type peerActionsData struct {
-	Name        string
-	ContextPath string
-	HasRemoteIP bool
-}
-
-// peerToolVals is the hx-vals payload naming the tool a button runs and the
-// peer it runs against.
-func peerToolVals(toolID, contextPath string) string {
-	var tb textbuf.Buffer
-
-	return tb.Str(`{"tool_id":`).Quoted(toolID).Str(`,"context_path":`).Quoted(contextPath).Byte('}').String()
-}
-
-// peerTeardownConfirm is the question teardown asks before it drops a session.
-func peerTeardownConfirm(name string) string {
-	var tb textbuf.Buffer
-
-	return tb.Str("Tear down BGP session with ").Str(name).Byte('?').String()
-}
-
-func buildPeerConfigHTML(renderer *Renderer, pe peerEntry) template.HTML {
-	rows := []detailKV{
-		{Key: labelName, Value: pe.Name},
-		{Key: "Remote IP", Value: valueOrDash(pe.RemoteIP)},
-		{Key: "Remote AS", Value: valueOrDash(pe.RemoteAS)},
-		{Key: "Local AS", Value: valueOrDash(pe.LocalAS)},
-		{Key: "Group", Value: valueOrDash(pe.Group)},
-		{Key: labelFamilies, Value: valueOrDash(pe.Families)},
-	}
-
-	return renderer.renderComponent("peer_detail_config", detailKVSection(rows))
-}
-
-func buildPeerStatusHTML(renderer *Renderer, pe peerEntry) template.HTML {
-	state := peerStateConfigured
-	if pe.Disabled {
-		state = peerStateDisabled
-	}
-
-	rows := []detailKV{
-		{Key: "State", Value: state},
-		{Key: labelUptime, Value: "--"},
-		{Key: "Prefixes Received", Value: "--"},
-		{Key: "Messages In", Value: "--"},
-		{Key: "Messages Out", Value: "--"},
-		{Key: "Last Error", Value: "--"},
-	}
-
-	return renderer.renderComponent("peer_detail_status", peerDetailStatus(rows))
-}
-
-func buildPeerActionsHTML(renderer *Renderer, pe peerEntry) template.HTML {
-	contextPath := encodeConfigPath([]string{segBGP, bgpPeerSegment, pe.Name})
-	if pe.Group != "" {
-		contextPath = encodeConfigPath([]string{segBGP, bgpGroupSegment, pe.Group, bgpPeerSegment, pe.Name})
-	}
-
-	return renderer.renderComponent("peer_detail_actions", peerDetailActions(peerActionsData{
-		Name:        pe.Name,
-		ContextPath: contextPath,
-		HasRemoteIP: pe.RemoteIP != "",
-	}))
+	return encodeConfigPath([]string{segBGP, bgpPeerSegment, pe.Name})
 }
 
 // valueOrDash returns v if non-empty, "-" otherwise.

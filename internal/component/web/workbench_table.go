@@ -58,10 +58,14 @@ type WorkbenchTableRow struct {
 }
 
 // WorkbenchRowAction describes a single action button or link on a row.
+// A non-nil Tool makes the action a related-tool button: it posts the tool id
+// and context path to /tools/related/run and the answer opens in the tool
+// overlays, the way a Finder list row's tools do. URL and HxPost are then unused.
 type WorkbenchRowAction struct {
 	Label   string
 	URL     string
 	HxPost  string
+	Tool    *RelatedToolButton
 	Class   string // "danger" for destructive actions
 	Confirm string
 }

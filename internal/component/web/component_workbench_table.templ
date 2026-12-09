@@ -59,7 +59,16 @@ templ workbenchTable(v WorkbenchTableData) {
 									}
 								} else {
 									for _, a := range row.Actions {
-										if a.HxPost != "" {
+										if a.Tool != nil {
+											<button
+												class={ wbActionClass(a.Class) }
+												data-tool-id={ a.Tool.ToolID }
+												hx-post="/tools/related/run"
+												hx-target="#tool-overlays"
+												hx-swap="beforeend"
+												hx-vals={ relatedToolHxVals(*a.Tool) }
+											>{ a.Label }</button>
+										} else if a.HxPost != "" {
 											<button
 												hx-post={ a.HxPost }
 												class={ wbActionClass(a.Class) }

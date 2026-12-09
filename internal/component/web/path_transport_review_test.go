@@ -105,14 +105,24 @@ func TestWorkbenchPeerPathsKeepKeyTokens(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, path, parsed.Path)
 	entry.RemoteIP = "192.0.2.1"
-	actions := string(buildPeerActionsHTML(renderer, entry))
-	assert.Contains(t, actions, encodeConfigPath(path))
 	table := buildBGPPeersTableData([]peerEntry{entry}, group, nil)
 	parsed, err = ParseURL(httptest.NewRequestWithContext(t.Context(), http.MethodGet, table.AddURL, http.NoBody))
 	require.NoError(t, err)
 	assert.Equal(t, path[:4], parsed.Path)
-	detail := buildBGPPeerDetailData(renderer, entry)
-	assert.Equal(t, table.AddURL, detail.CloseURL)
+	require.Len(t, table.Rows, 1)
+	tools := 0
+	for _, action := range table.Rows[0].Actions {
+		if action.Tool == nil {
+			continue
+		}
+		tools++
+		toolPath, decodeErr := decodeConfigPath(action.Tool.ContextPath)
+		require.NoError(t, decodeErr, action.Label)
+		assert.Equal(t, path, toolPath, action.Label)
+	}
+	assert.Equal(t, 2, tools, "Detail and Teardown each carry the peer's context path")
+	rendered := string(renderer.renderComponent("workbench_table", workbenchTable(table)))
+	assert.Contains(t, rendered, encodeConfigPath(path))
 }
 
 // TestWorkbenchNamedLinksKeepKeyTokens covers the remaining named config-link
