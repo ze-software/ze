@@ -535,59 +535,6 @@ func TestSDKCapabilities(t *testing.T) {
 	}
 }
 
-// TestSDKDecodeCapability verifies decode-capability dispatch in the event loop.
-//
-// VALIDATES: Engine can request capability decoding and receive JSON result.
-// PREVENTS: decode-capability rejected as unknown method during runtime.
-func TestSDKDecodeCapability(t *testing.T) {
-	t.Parallel()
-
-	p, engine := newTestPair(t)
-
-	p.OnDecodeCapability(func(code uint8, hex string) (any, error) {
-		return map[string]string{"hostname": "router1"}, nil
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- p.Run(ctx, &Registration{})
-	}()
-
-	completeStartup(t, ctx, engine)
-
-	// Send decode-capability request
-	decCapInput := struct {
-		Code uint8  `json:"code"`
-		Hex  string `json:"hex"`
-	}{Code: 73, Hex: "07686f73746e616d65"}
-
-	raw, err := engine.mux.CallRPC(ctx, "ze-plugin-callback:decode-capability", decCapInput)
-	require.NoError(t, err)
-
-	// CallRPC returns the result payload directly
-	var result struct {
-		JSON json.RawMessage `json:"json"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &result))
-	assert.JSONEq(t, `{"hostname":"router1"}`, string(result.JSON))
-
-	// Shutdown
-	byeInput := struct {
-		Reason string `json:"reason"`
-	}{Reason: "done"}
-	require.NoError(t, callAndExpectOK(ctx, engine.mux, "ze-plugin-callback:bye", byeInput))
-
-	select {
-	case err := <-errCh:
-		require.NoError(t, err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("plugin did not exit")
-	}
-}
-
 // TestSDKExecuteCommand verifies execute-command dispatch in the event loop.
 //
 // VALIDATES: Engine can request command execution and receive status + data.

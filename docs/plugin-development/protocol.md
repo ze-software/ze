@@ -752,7 +752,6 @@ each wire method to its registered handler.
 | `ze-plugin-callback:execute-command` | `OnExecuteCommand` | `ExecuteCommandInput` | a record answer | Run a command |
 | `ze-plugin-callback:encode-nlri` | `OnEncodeNLRI` | `EncodeNLRIInput` | `EncodeNLRIOutput` | Encode NLRI |
 | `ze-plugin-callback:decode-nlri` | `OnDecodeNLRI` | `DecodeNLRIInput` | `DecodeNLRIOutput` | Decode NLRI |
-| `ze-plugin-callback:decode-capability` | `OnDecodeCapability` | `DecodeCapabilityInput` | `{"json":...}` | Decode a capability |
 | `ze-plugin-callback:config-verify` | `OnConfigVerify` | `ConfigVerifyInput` | `ConfigVerifyOutput` | Verify candidate config |
 | `ze-plugin-callback:config-apply` | `OnConfigApply` | `ConfigApplyInput` | `ConfigApplyOutput` | Apply a config diff |
 | `ze-plugin-callback:config-rollback` | `OnConfigRollback` | `{"transaction-id":"..."}` | None | Roll back a config transaction. Reaches the handler only while an apply this plugin accepted is neither committed nor rolled back |
@@ -779,6 +778,14 @@ each wire method to its registered handler.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigComplete, operation callback registration -->
 <!-- source: pkg/plugin/rpc/types.go -- ConfigCompleteInput, ConfigCompleteOutput -->
 <!-- source: pkg/plugin/sdk/sdk_origin_admission_lookup.go -- OnOriginAdmissionLookup -->
+
+No runtime callback decodes a BGP capability. A plugin decodes capabilities
+only for `ze bgp decode --plugin`, which runs it with `--decode` and writes
+`decode capability <code> <hex>` lines to its stdin; it answers each with
+`decoded json <json>` or `decoded unknown` on stdout. A plugin ze does not
+carry is named by its path. The request and answer formats are in
+`docs/architecture/api/process-protocol.md`, "Capability Decode API".
+<!-- source: internal/component/bgp/cli/decode_plugin.go -- capabilityDecodeRequest, invokePluginPath, parseDecodedJSON -->
 
 An `OnConfigComplete` handler automatically declares `config-completion` in
 Stage 1. Its context carries the absolute `deadline-ms` work bound. Complete

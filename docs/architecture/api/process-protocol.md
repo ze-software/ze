@@ -2469,7 +2469,6 @@ site.
 | `validate-open` | `ValidateOpenInput` | `ValidateOpenOutput` | Validate an OPEN message |
 | `encode-nlri` | `EncodeNLRIInput` | `{"hex":"..."}` | Encode NLRI |
 | `decode-nlri` | `DecodeNLRIInput` | `{"json":<raw JSON>}` | Decode NLRI |
-| `decode-capability` | `DecodeCapabilityInput` | `{"json":<raw JSON>}` | Decode a capability |
 | `bye` | `ByeInput` | `ok` or error | Acknowledged cleanup; an error leaves the plugin running |
 | `drain` | `DrainInput` | `DrainOutput` or error | Stop drain before whole-daemon shutdown ("The stop drain") |
 | `filter-update` | `FilterUpdateBatchInput` | `FilterUpdateBatchOutput` | Route filter request: a batch of routes, one verdict each |
@@ -6415,7 +6414,14 @@ SHUTDOWN
 
 Plugins can provide capability decoding for `ze bgp decode --plugin <name>`.
 
-This is a **standalone mode** separate from the 5-stage startup protocol.
+This is a **standalone mode** separate from the 5-stage startup protocol, and
+it is the only way a plugin decodes a capability. The runtime callbacks carry
+no capability decode, because no daemon path asks a plugin to decode one. A
+plugin ze does not carry is named by its path
+(`ze bgp decode --plugin /path/to/program --open <hex>`): ze runs the program
+with any arguments written after the path, adds `--decode`, and writes the
+request lines below to its stdin.
+<!-- source: internal/component/bgp/cli/decode_plugin.go -- capabilityDecodeRequest, parsePluginName, invokePluginPath, runPluginSubprocess -->
 
 ### Usage
 
@@ -6503,7 +6509,7 @@ Plugin reads decode requests from stdin, writes responses to stdout, exits on EO
 | `internal/component/bgp/cli/decode_plugin.go` | Invokes plugin decode API |
 | `internal/component/bgp/cli/cmd_plugin.go` | `ze plugin <name> --decode` entrypoint |
 | `internal/component/bgp/plugins/hostname/hostname.go` | `RunDecodeMode()` - hostname capability |
-| `internal/component/bgp/plugins/nlri/flowspec/plugin.go` | `RunFlowSpecDecode()` - FlowSpec NLRI |
+| `internal/component/bgp/plugins/nlri/flowspec/plugin_protocol.go` | `RunFlowSpecDecode()` - FlowSpec NLRI |
 
 ---
 

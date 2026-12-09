@@ -43,9 +43,6 @@ type EncodeNLRIHandler func(family string, args []string) (string, error)
 // withdraw selects MP_UNREACH withdrawal semantics rather than announcement semantics.
 type DecodeNLRIHandler func(family string, hex string, addPath, withdraw bool) (any, error)
 
-// DecodeCapabilityHandler handles capability decoding requests. Returns a Go value (JSON-marshaled by the SDK).
-type DecodeCapabilityHandler func(code uint8, hex string) (any, error)
-
 // ExecuteCommandHandler handles command execution requests.
 // Returns status, data (JSON-marshaled by the SDK), and error.
 //
@@ -328,31 +325,6 @@ func (p *Plugin) OnDecodeNLRI(fn DecodeNLRIHandler) {
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return nil, fmt.Errorf("marshal decode-nlri result: %w", err)
-		}
-		return json.Marshal(struct {
-			JSON json.RawMessage `json:"json"`
-		}{JSON: raw})
-	}
-}
-
-// OnDecodeCapability sets the handler for capability decoding requests.
-// The handler receives the capability code and hex-encoded bytes, and returns
-// a Go data structure. The SDK marshals it once into the response.
-func (p *Plugin) OnDecodeCapability(fn DecodeCapabilityHandler) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.callbacks[callbackDecodeCapability] = func(params json.RawMessage) (json.RawMessage, error) {
-		var input rpc.DecodeCapabilityInput
-		if err := json.Unmarshal(params, &input); err != nil {
-			return nil, fmt.Errorf("unmarshal decode-capability: %w", err)
-		}
-		data, err := fn(input.Code, input.Hex)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := json.Marshal(data)
-		if err != nil {
-			return nil, fmt.Errorf("marshal decode-capability result: %w", err)
 		}
 		return json.Marshal(struct {
 			JSON json.RawMessage `json:"json"`

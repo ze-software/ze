@@ -257,7 +257,6 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `OnExecuteCommand` | `ExecuteCommandHandler` | Runtime: command execution |
 | `OnEncodeNLRI` | `EncodeNLRIHandler` | Runtime: NLRI encoding request |
 | `OnDecodeNLRI` | `DecodeNLRIHandler` | Runtime: NLRI decoding request |
-| `OnDecodeCapability` | `DecodeCapabilityHandler` | Runtime: capability decoding request |
 | `OnConfigVerify` | `ConfigVerifyHandler` | Reload: validate candidate config |
 | `OnConfigApply` | `ConfigApplyHandler` | Reload: apply config diff. A plugin with `WantsConfig` registers it or calls `DeclareAppliesNothing(reason)`; with neither, every reload that reaches it is refused |
 | `OnValidateOpen` | `ValidateOpenHandler` | Runtime: validate OPEN messages |

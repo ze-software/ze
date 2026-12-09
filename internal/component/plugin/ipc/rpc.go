@@ -383,22 +383,6 @@ func (pc *PluginConn) SendDecodeNLRI(ctx context.Context, family, hex string, ad
 	return string(decoded.JSON), nil
 }
 
-// sendDecodeCapability requests capability decoding from the plugin. Returns JSON result.
-func (pc *PluginConn) sendDecodeCapability(ctx context.Context, code uint8, hex string) (string, error) {
-	input := &rpc.DecodeCapabilityInput{Code: code, Hex: hex}
-	result, err := pc.CallRPC(ctx, "ze-plugin-callback:decode-capability", input)
-	if err != nil {
-		return "", err
-	}
-	var decoded struct {
-		JSON string `json:"json"`
-	}
-	if err := json.Unmarshal(result, &decoded); err != nil {
-		return "", fmt.Errorf("unmarshal decode-capability result: %w", err)
-	}
-	return decoded.JSON, nil
-}
-
 // methodExecuteCommand is the engine-to-plugin RPC that runs one command the
 // plugin registered. Spelled once because two readings of its answer send it.
 const methodExecuteCommand = "ze-plugin-callback:execute-command"

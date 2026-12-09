@@ -13,7 +13,7 @@
 //     update-route, dispatch-command, emit-event, subscribe/unsubscribe-events,
 //     decode/encode-nlri, decode-mp-reach, decode-mp-unreach, decode-update
 //   - Engine-initiated: configure, share-registry, deliver-event,
-//     decode/encode-nlri, decode-capability, execute-command, bye
+//     decode/encode-nlri, execute-command, bye
 package rpc
 
 import (
@@ -1214,12 +1214,6 @@ type DecodeUpdateInput struct {
 // JSON contains the ze-bgp format UPDATE, same structure as deliver-event.
 type DecodeUpdateOutput struct {
 	JSON string `json:"json"`
-}
-
-// DecodeCapabilityInput is the input for ze-plugin-callback:decode-capability.
-type DecodeCapabilityInput struct {
-	Code uint8  `json:"code"`
-	Hex  string `json:"hex"`
 }
 
 // ExecuteCommandInput is the input for ze-plugin-callback:execute-command.

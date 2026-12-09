@@ -1087,40 +1087,6 @@ both or the family works in one direction only.";
         }
     }
 
-    rpc decode-capability {
-        ze:method "ze-plugin-callback:decode-capability";
-        description "The engine passes the numeric capability code and the option bytes as hex,
-so a plugin decodes a code the engine itself does not know. The answer is
-marshaled once into the json field, the shape decode-nlri also uses.";
-        ze:help "Engine requests capability decoding from the plugin.";
-        input {
-            leaf code {
-                type uint8;
-                mandatory true;
-                description
-                    "The value is the capability code from the OPEN message, in the range 0 to
-                     255 of RFC 5492.";
-                ze:help "BGP capability code";
-            }
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The text is the capability value alone, as hex with no separator. The code
-                     and length bytes are already removed.";
-                ze:help "Hex-encoded capability bytes";
-            }
-        }
-        output {
-            leaf json {
-                type string;
-                description
-                    "The value is the plugin's decoded capability as one JSON document.";
-                ze:help "JSON-encoded decoded capability";
-            }
-        }
-    }
-
     // Runtime: Command execution.
 
     rpc execute-command {

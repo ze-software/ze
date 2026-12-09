@@ -18,7 +18,6 @@ Registry exists as an indirection layer. Direct imports create coupling and impo
 | `OnConfigure` | Receive config sections | GR, Hostname |
 | `OnDecodeNLRI` | Decode NLRI hex for family | EVPN, VPN, BGP-LS, FlowSpec |
 | `OnEncodeNLRI` | Encode NLRI from args | FlowSpec |
-| `OnDecodeCapability` | Decode capability hex | Hostname |
 | `OnExecuteCommand` | Handle API commands | RIB, RR |
 | `OnShareRegistry` | Receive registry info | (general) |
 | `OnBye` | Shutdown notification | (general) |

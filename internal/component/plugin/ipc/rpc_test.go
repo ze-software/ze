@@ -622,44 +622,6 @@ func TestEngineCallRPCIDVerification(t *testing.T) {
 	assert.Contains(t, err.Error(), "id mismatch")
 }
 
-// TestEngineDecodeCapability verifies decode-capability RPC from engine to plugin.
-//
-// VALIDATES: Engine sends decode-capability, plugin returns decoded JSON.
-// PREVENTS: decode-capability not being available on engine side.
-func TestEngineDecodeCapability(t *testing.T) {
-	t.Parallel()
-
-	engineConn, pluginConn := newTestPluginConn(t)
-
-	done := make(chan struct {
-		json string
-		err  error
-	}, 1)
-	go func() {
-		j, err := engineConn.sendDecodeCapability(context.Background(), 73, "07686f73746e616d65")
-		done <- struct {
-			json string
-			err  error
-		}{j, err}
-	}()
-
-	req, err := pluginConn.ReadRequest(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, "ze-plugin-callback:decode-capability", req.Method)
-
-	var input rpc.DecodeCapabilityInput
-	require.NoError(t, json.Unmarshal(req.Params, &input))
-	assert.Equal(t, uint8(73), input.Code)
-	assert.Equal(t, "07686f73746e616d65", input.Hex)
-
-	result := map[string]string{"json": `{"hostname":"router1"}`}
-	require.NoError(t, pluginConn.SendResult(context.Background(), req.ID, result))
-
-	r := <-done
-	require.NoError(t, r.err)
-	assert.Equal(t, `{"hostname":"router1"}`, r.json)
-}
-
 // TestEngineExecuteCommand verifies execute-command RPC from engine to plugin.
 //
 // It runs over a multiplexed connection, which is how production wires every
