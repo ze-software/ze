@@ -1,4 +1,4 @@
-# Test: saved work survives a dropped SSH connection, and once adopted `discard all` removes it for good
+# Test: saved work survives a dropped SSH connection, and once resumed `discard all` removes it for good
 # QUESTION: admin edits, runs `save` and loses the connection. Is a new
 #           session of admin offered the change while holding none of its own,
 #           does `resume session all` then `discard all` there drop it, is nothing
@@ -13,7 +13,7 @@
 #            drops every change of the session, "including after it was saved
 #            to the draft"; nothing reaches the daemon before a commit
 # PREVENTS: a dropped connection losing saved work, a discard that leaves the
-#           adopted draft behind, and a save, a resume or a discard that
+#           resumed draft behind, and a save, a resume or a discard that
 #           reloads the daemon
 #
 # The second session's `show | changes` answers "No pending changes" before the

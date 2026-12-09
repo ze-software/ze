@@ -1,0 +1,70 @@
+# Test: ze config edit's ephemeral daemon commits into the config's own store
+# QUESTION: with no daemon running and the operator's environment exporting
+#           ze.config.dir for another folder, does the daemon `ze config edit`
+#           starts commit into the store of the config's own folder?
+# WHY NOT A UNIT TEST: the daemon is a second process `ze config edit` forks
+#           with its own environment; only its commit shows which store it
+#           serves. The unit test TestEphemeralDaemonEnvOverridesOperatorSpellings
+#           checks the environment it is given, not the store it then writes.
+# VALIDATES: docs/guide/config-editor.md, "Usage": the ephemeral daemon serves
+#            the config folder's store even when ze.config.dir names another
+#            (ephemeralDaemonEnv in internal/component/config/cli/cmd_edit.go).
+# PREVENTS: the editor's commit landing in the store ze.config.dir names, so
+#           the operator's config stays unchanged after a reported commit.
+#
+# The config is a stored name with no file beside it, so the ephemeral daemon
+# gets no config path and finds its store from ze.config.dir alone. The driver
+# runs every editor with ze.config.dir exported for its own client folder
+# (client-db-admin), the dotted spelling that outranks ZE_CONFIG_DIR. Before
+# ephemeralDaemonEnv removed it, the daemon served that folder, which holds no
+# such config, and the commit never reached the store read back below.
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ze.config.dir:value=.
+
+tmpfs=seed.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=le test fixture storage/empty-tree:exit=0
+cmd=foreground:seq=2:exec=ze config import --name ze.conf seed.conf:exit=0
+
+tmpfs=config-edit-no-daemon-own-store.script:terminator=EOF_SCRIPT
+cli show bgp
+has 1.2.3.4
+send set bgp router-id 5.6.7.8
+send commit now
+wait Session committed: 1 change(s) applied
+has 5.6.7.8
+EOF_SCRIPT
+
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT2 ze.conf config-edit-no-daemon-own-store.script no-daemon:timeout=80s
+expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed on the editor's own daemon, which stopped with it
+cmd=foreground:seq=4:exec=ze config cat ze.conf:exit=0
+expect=stdout:contains=router-id 5.6.7.8

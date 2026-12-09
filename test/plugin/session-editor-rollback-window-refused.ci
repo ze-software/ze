@@ -52,6 +52,7 @@ wait rollback refused while your confirmed commit is pending
 wait commit abort
 hold 3 has 5.6.7.8
 send commit abort
+wait rolled back to previous configuration
 has 1.2.3.4
 lacks 5.6.7.8
 kill
