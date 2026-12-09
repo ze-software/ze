@@ -27,8 +27,18 @@ import (
 // declaration query: the words after it are `le test fixture`'s arguments.
 const declarationQueryMarker = "--fixture-declaration-query"
 
-// declarationQueryTest is the test the child process runs, by its whole name.
+// declarationQueryTest is the test the child process names, by its whole name.
+// TestMain answers the child as the fixture before any test runs.
 const declarationQueryTest = "^TestEndpointFixturesAnswerDeclarationQuery$"
+
+// TestMain starts this test binary as one fixture when the declaration query
+// shim launched it, and runs the tests otherwise.
+func TestMain(m *testing.M) {
+	if marker := slices.Index(os.Args, declarationQueryMarker); marker >= 0 {
+		os.Exit(Run(os.Args[marker+1:]))
+	}
+	os.Exit(m.Run())
+}
 
 // declarationQueryPort is the lease start the corpus run strings are expanded
 // with (runner.ExpandPorts). A fixture under a query binds nothing, so any port
@@ -66,9 +76,6 @@ type endpointRun struct {
 // its declaration. A registered fixture no config runs as an endpoint is only
 // ever an exec= step, and validate never queries it.
 func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
-	if marker := slices.Index(os.Args, declarationQueryMarker); marker >= 0 {
-		os.Exit(Run(os.Args[marker+1:]))
-	}
 	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {

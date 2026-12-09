@@ -280,10 +280,18 @@ func ldpNeighborNamespace(args []string) (string, error) {
 
 // runLDPNeighborScenario opens the neighbor, runs scenario as the observer
 // plugin, and closes the neighbor only after the observer stopped, so a
-// session the scenario leaves operational ends with the daemon.
+// session the scenario leaves operational ends with the daemon. A declaration
+// query is answered with the observer's registration before the neighbor's
+// namespace is entered, so the query opens no socket and needs no namespace.
 func runLDPNeighborScenario(ctx context.Context, args []string, scenario func(context.Context, *sdk.Plugin, *ldpNeighbor, *ldpSessionEventLog) error) error {
 	namespace, err := ldpNeighborNamespace(args)
 	if err != nil {
+		return err
+	}
+	reg := &sdk.Registration{
+		Receives: nsReceiveDecls("ldp", []string{ldpSessionEventNameUp, ldpSessionEventNameDown}, nil),
+	}
+	if declared, err := answerQuery(mergeObserverSends(reg)); declared {
 		return err
 	}
 	neighbor, err := openLDPNeighbor(ctx, namespace)
@@ -291,9 +299,6 @@ func runLDPNeighborScenario(ctx context.Context, args []string, scenario func(co
 		return err
 	}
 	events := &ldpSessionEventLog{}
-	reg := &sdk.Registration{
-		Receives: nsReceiveDecls("ldp", []string{ldpSessionEventNameUp, ldpSessionEventNameDown}, nil),
-	}
 	runErr := observeConfigured(ctx, ldpObserverName, reg, events.setup,
 		func(ctx context.Context, plugin *sdk.Plugin) error {
 			return scenario(ctx, plugin, neighbor, events)

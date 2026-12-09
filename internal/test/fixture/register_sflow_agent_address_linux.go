@@ -76,6 +76,8 @@ func sflowAgentAddressDaemon(ctx context.Context, _ []string) (result error) {
 
 // sflowAgentAddressReceiver verifies the kernel stimulus and then observes the
 // daemon's UDP output. It never prints a warning or invokes the warning producer.
+// A declaration query is answered before the proof interfaces are read, so the
+// query needs no veth pair and binds no socket.
 func sflowAgentAddressReceiver(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return errors.New("sFlow agent-address receiver needs collector port and expected agent address")
@@ -86,6 +88,10 @@ func sflowAgentAddressReceiver(ctx context.Context, args []string) error {
 	}
 	if !agent.Is4() {
 		return errors.New("sFlow agent-address proof expects an IPv4 agent")
+	}
+	registration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
 	}
 	for _, endpoint := range []struct {
 		name    string
@@ -132,7 +138,7 @@ func sflowAgentAddressReceiver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer sock.Close() //nolint:errcheck // fixture teardown
-	return Observe(ctx, "sflow-warning-receiver", &sdk.Registration{}, func(ctx context.Context, _ *sdk.Plugin) error {
+	return Observe(ctx, "sflow-warning-receiver", registration, func(ctx context.Context, _ *sdk.Plugin) error {
 		deadline := time.Now().Add(8 * time.Second)
 		if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
 			deadline = limit
