@@ -189,7 +189,7 @@ func ccmScriptedLab(swanLog, zeEncryption string) *fakeCheckerLab {
 	fake.answer(zePeer, []string{"ip", "-s", "xfrm", "state"}, espDump(10, 500), espDump(20, 600))
 	fake.answer(swanPeer, []string{"ip", "-s", "xfrm", "state"}, espDump(10, 500), espDump(20, 600))
 	fake.answer(zePeer, []string{"ping", "-c", "4", "-W", "2", swanIP}, losslessPing(4))
-	fake.answer(zePeer, interoplab.ZeCLICommand("show vpn ipsec sa | json"),
+	fake.answer(zePeer, interoplab.ZeCLICommand("show vpn ipsec | json"),
 		`[{"peer-name":"swan","encryption":"`+zeEncryption+`"}]`)
 	return fake
 }
@@ -1139,7 +1139,7 @@ func TestEveryStrongSwanPeerMountsTheSharedLabDropIn(t *testing.T) {
 }
 
 // TestIKESAAnswerDecodesJSONAndRefusesTheTable holds the checkers to the STRUCTURED
-// answer of `show vpn ipsec sa`. It drives decodeIKESAs with both answers the lab really
+// answer of `show vpn ipsec`. It drives decodeIKESAs with both answers the lab really
 // produced on 2026-09-06: the `| json` list, and the text table the assertions read until
 // that day.
 //
@@ -1511,7 +1511,7 @@ func negotiatedScriptedLab(swanLog, zeESPEncryption string) *fakeCheckerLab {
 	fake.answer(zePeer, []string{"ip", "-s", "xfrm", "state"}, espDump(10, 500), espDump(20, 600))
 	fake.answer(swanPeer, []string{"ip", "-s", "xfrm", "state"}, espDump(10, 500), espDump(20, 600))
 	fake.answer(zePeer, []string{"ping", "-c", "4", "-W", "2", swanIP}, losslessPing(4))
-	fake.answer(zePeer, interoplab.ZeCLICommand("show vpn ipsec sa | json"),
+	fake.answer(zePeer, interoplab.ZeCLICommand("show vpn ipsec | json"),
 		`[{"peer-name":"swan","encryption":"aes-gcm","child-sa":{"esp-encryption":"`+zeESPEncryption+`"}}]`)
 	return fake
 }
@@ -1549,7 +1549,7 @@ func TestNegotiatedTransformCheckerRequiresBothViews(t *testing.T) {
 
 // VALIDATES: ze naming the FIRST configured proposal while charon selected the second
 // fails, which is the defect AC-15 of spec-path-mtu-diagnostic removes.
-// PREVENTS: a one-sided proof passing while `show vpn ipsec sa` reports the
+// PREVENTS: a one-sided proof passing while `show vpn ipsec` reports the
 // configured transform rather than the negotiated one.
 func TestNegotiatedTransformCheckerRejectsConfiguredTransform(t *testing.T) {
 	fake := negotiatedScriptedLab(swanSecondESPProposal+"NO_EXT_SEQ\n", "aes256gcm")

@@ -19,8 +19,6 @@ var showCaptureKeywords = []string{"interface", "raw"}
 // argument and keyword. Removing a conflicting branch removes its debt.
 var legacyPositionKeywords = map[legacyPosition][]string{
 	{"request config artifact", "artifact"}: {"bytes", "repair", "system", "text", "upload"},
-	{cmdShowCapture, itemCount}:             showCaptureKeywords,
-	{cmdShowCapture, itemPeer}:              showCaptureKeywords,
 	{cmdShowCapture, "tunnel-id"}:           showCaptureKeywords,
 	{"show config artifact", "artifact"}:    {"check", "list", "transfer"},
 	{cmdShowRoute, itemLimit}:               {"lookup"},

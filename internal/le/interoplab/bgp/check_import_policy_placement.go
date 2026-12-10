@@ -80,7 +80,7 @@ func checkImportPolicyPlacement(ctx context.Context, check *interoplab.CheckCont
 	if session.PID < 1 {
 		return fmt.Errorf("daemon returned no process identity: %s", answer)
 	}
-	answer, err = query("system subsystem list")
+	answer, err = query("show system subsystem list")
 	if err != nil {
 		return err
 	}

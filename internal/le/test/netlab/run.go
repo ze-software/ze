@@ -63,7 +63,7 @@ func runLiveHere(args leaction.Arguments) (any, int) {
 		}
 		err := interoplab.DockerKernel(filepath.Join(directory, "ze"))(ctx, interoplab.NewDocker())
 		if err == nil {
-			err = newChecker("").RunLive(ctx, directory)
+			err = newChecker("").runLive(ctx, directory)
 		}
 		if err != nil {
 			leaction.ReportError(opererr.Wrap(err, "netlab host runtime could not finish the proof in "+directory,

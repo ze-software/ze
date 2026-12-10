@@ -23,7 +23,7 @@ const (
 )
 
 // ospfExtAdvertiser is the part of one decoded Extended Prefix or Extended Link
-// Opaque LSA in Ze's `show ospf database opaque-area` the checker judges: the
+// Opaque LSA in Ze's `show ospf database | limit type opaque-area` the checker judges: the
 // router that originated it.
 type ospfExtAdvertiser struct {
 	Router netip.Addr `json:"advertising-router"`
@@ -101,7 +101,7 @@ func checkOSPFExtPrefixLink(ctx context.Context, check *interoplab.CheckContext)
 // `ospf_opaque_lsa_originate_schedule`), so at the instant FRR shows Full its
 // Extended Prefix and Extended Link LSAs may not exist yet.
 func waitOSPFExtFromFRR(ctx context.Context, lab interoplab.CheckerLab, frrRouter, zeRouter netip.Addr) error {
-	command := zeCommand("show ospf database opaque-area")
+	command := zeCommand("show ospf database | limit type opaque-area")
 	var last string
 	var verdict error
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -120,27 +120,25 @@ func waitOSPFExtFromFRR(ctx context.Context, lab interoplab.CheckerLab, frrRoute
 	return nil
 }
 
-// ospfExtPrefixLinkVerdict judges Ze's `show ospf database opaque-area` answer. Each
+// ospfExtPrefixLinkVerdict judges Ze's `show ospf database | limit type opaque-area` answer. Each
 // decoded row carries the router that advertised it, so the LSA type is bound to its
 // originator: Ze's own Extended LSAs cannot stand for FRR's, and an FRR opaque LSA of
 // another type, listed in the generic LSDB rows, cannot stand for either Extended
 // type. Ze's own rows are required too, so Ze still originates both types.
 func ospfExtPrefixLinkVerdict(output string, frrRouter, zeRouter netip.Addr) error {
-	var views []struct {
+	var view struct {
 		ExtendedPrefix []ospfExtAdvertiser `json:"extended-prefix"`
 		ExtendedLink   []ospfExtAdvertiser `json:"extended-link"`
 	}
-	if err := json.Unmarshal([]byte(output), &views); err != nil {
+	if err := json.Unmarshal([]byte(output), &view); err != nil {
 		return fmt.Errorf("decode Ze's opaque-area database: %w", err)
 	}
 	var prefixFrom, linkFrom []netip.Addr
-	for _, view := range views {
-		for _, lsa := range view.ExtendedPrefix {
-			prefixFrom = append(prefixFrom, lsa.Router)
-		}
-		for _, lsa := range view.ExtendedLink {
-			linkFrom = append(linkFrom, lsa.Router)
-		}
+	for _, lsa := range view.ExtendedPrefix {
+		prefixFrom = append(prefixFrom, lsa.Router)
+	}
+	for _, lsa := range view.ExtendedLink {
+		linkFrom = append(linkFrom, lsa.Router)
 	}
 	for _, want := range []struct {
 		kind   string

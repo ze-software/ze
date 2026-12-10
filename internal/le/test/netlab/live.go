@@ -93,9 +93,9 @@ type liveNode struct {
 	} `yaml:"routing"`
 }
 
-// RunLive starts the packaged topology, proves live state and traffic, and
+// runLive starts the packaged topology, proves live state and traffic, and
 // tears it down even when netlab stopped after creating only some nodes.
-func (c *Checker) RunLive(ctx context.Context, directory string) (err error) {
+func (c *Checker) runLive(ctx context.Context, directory string) (err error) {
 	owned, err := acquireLiveDirectory(directory)
 	if err != nil {
 		return err
@@ -247,7 +247,7 @@ func nodeProofs(node liveNode) []liveProof {
 		{bgpModule, "show bgp", "established", "bgp.json", bgp},
 		{"ospf", "show ospf neighbor", "full", "ospf-neighbor.json", ospf},
 		{"isis", "show isis neighbor", "up", "isis-neighbor.json", isis},
-		{"bfd", "show bfd sessions", "up", "bfd.json", bfd},
+		{"bfd", "show bfd", "up", "bfd.json", bfd},
 	}
 }
 

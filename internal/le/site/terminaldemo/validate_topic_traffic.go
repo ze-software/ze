@@ -29,7 +29,7 @@ type networkTrafficBytes struct {
 
 func readNetworkTraffic() (networkTrafficBytes, error) {
 	var counts networkTrafficBytes
-	snapshot, err := networkJSON[networkTrafficSnapshot]("show traffic usage name traffic0")
+	snapshot, err := networkJSON[networkTrafficSnapshot]("show traffic usage | limit name traffic0")
 	if err != nil {
 		return counts, err
 	}

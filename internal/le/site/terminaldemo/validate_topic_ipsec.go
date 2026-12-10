@@ -77,7 +77,7 @@ func requireTopicIPsecAbsent() error {
 	if tree.GetContainer("vpn") != nil {
 		return fmt.Errorf("IPsec is configured before the topic commit")
 	}
-	answer, err := showcaseCLI("show vpn ipsec sa | json | no-more")
+	answer, err := showcaseCLI("show vpn ipsec | json | no-more")
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ type topicIPsecPeer struct {
 }
 
 func readTopicIPsecPeer() (topicIPsecPeer, error) {
-	answer, err := showcaseCLI("show vpn ipsec peer | limit name responder | json | no-more")
+	answer, err := showcaseCLI("show vpn ipsec | limit peer responder | json | no-more")
 	if err != nil {
 		return topicIPsecPeer{}, err
 	}
@@ -171,7 +171,7 @@ func requireTopicIPsecState(stage string) error {
 		if peer.Child != nil {
 			return fmt.Errorf("mismatched ESP still has a Child SA")
 		}
-		answer, err := showcaseCLI("show log recent level warn | json | no-more")
+		answer, err := showcaseCLI("show log recent | limit level warn | json | no-more")
 		if err != nil {
 			return err
 		}

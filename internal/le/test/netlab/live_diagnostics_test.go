@@ -71,7 +71,7 @@ func TestFailedLiveStartRetainsNodeDiagnosticsBeforeCleanup(t *testing.T) {
 		t.Fatalf("unexpected command: %v", command.Argv)
 		return CommandResult{Code: 1}
 	}
-	err := fixture.checker.RunLive(context.Background(), fixture.root)
+	err := fixture.checker.runLive(context.Background(), fixture.root)
 	if err == nil || !strings.Contains(err.Error(), "container is not running") {
 		t.Fatalf("startup failure was lost: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestFailedLiveDiagnosticsStillTearsDown(t *testing.T) {
 		t.Fatalf("unexpected command: %v", command.Argv)
 		return CommandResult{Code: 1}
 	}
-	err := fixture.checker.RunLive(context.Background(), fixture.root)
+	err := fixture.checker.runLive(context.Background(), fixture.root)
 	if err == nil {
 		t.Fatal("failed node reported success")
 	}

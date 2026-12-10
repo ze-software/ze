@@ -5,8 +5,8 @@
 // boot.go boots one appliance image in QEMU and asks it two questions.
 //
 // The questions go over SSH to the appliance's own CLI. The ANSWERS are JSON
-// because a machine can assert on that format. `show host kernel | json`
-// carries the baked kernel command line. `show host memory | json` carries the
+// because a machine can assert on that format. `show host | kernel | json`
+// carries the baked kernel command line. `show host | memory | json` carries the
 // pages that the kernel actually reserved. The first proves that the request
 // reached the boot arguments. Only the second proves that the kernel did it.
 //
@@ -35,8 +35,8 @@ import (
 
 // The two CLI commands the proof asks the booted appliance.
 const (
-	KernelQuery = "show host kernel | json"
-	MemoryQuery = "show host memory | json"
+	KernelQuery = "show host | kernel | json"
+	MemoryQuery = "show host | memory | json"
 )
 
 // The two JSON keys the answers are read out of.
@@ -434,7 +434,7 @@ func hasToken(cmdline, want string) bool {
 	return false
 }
 
-// cmdlineOf reads the kernel command line out of `show host kernel | json`.
+// cmdlineOf reads the kernel command line out of `show host | kernel | json`.
 //
 // A document that does not parse is an error. In that case, the appliance
 // answered something other than the query's JSON. The reader must know which
@@ -449,7 +449,7 @@ func cmdlineOf(document string) (string, error) {
 	return value, nil
 }
 
-// pagesTotalOf reads the reserved page count out of `show host memory | json`.
+// pagesTotalOf reads the reserved page count out of `show host | memory | json`.
 //
 // If the document does not carry the key or its value is not a number,
 // pagesTotalOf answers zero and no error. Zero is the honest reading of "the

@@ -123,7 +123,7 @@ func observeTopicBFD(stage string) error {
 		if err := requireLiveTopicAbsent(demoBFDFailover); err != nil {
 			return err
 		}
-		answer, err := showcaseCLI("show bfd sessions | json | no-more")
+		answer, err := showcaseCLI("show bfd | json | no-more")
 		if err != nil && strings.Contains(answer+err.Error(), "bfd: plugin not loaded") {
 			return nil
 		}
@@ -135,7 +135,7 @@ func observeTopicBFD(stage string) error {
 		}
 		return nil
 	}
-	sessions, err := networkJSON[[]networkBFDSession]("show bfd sessions")
+	sessions, err := networkJSON[[]networkBFDSession]("show bfd")
 	if err != nil {
 		return err
 	}
@@ -173,7 +173,7 @@ func observeTopicBFD(stage string) error {
 	}
 	// The check reads Ze's own session list, so the message says so and
 	// carries what Ze answered: an empty list means BGP never asked for one.
-	return fmt.Errorf("no BFD session in Ze for the FRR peer %s at %s; show bfd sessions answered %+v", showcaseFRRPeerAddress, stage, sessions)
+	return fmt.Errorf("no BFD session in Ze for the FRR peer %s at %s; show bfd answered %+v", showcaseFRRPeerAddress, stage, sessions)
 }
 
 func awaitTopicBFD(stage string) error {

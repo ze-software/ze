@@ -23,16 +23,14 @@ type networkOSPFDatabase struct {
 	} `json:"areas"`
 }
 
-func networkHasFRRRouterLSA(databases []networkOSPFDatabase) bool {
-	for _, database := range databases {
-		for _, area := range database.Areas {
-			if area.Area == nil || *area.Area != [4]byte{} {
-				continue
-			}
-			for _, lsa := range area.LSAs {
-				if lsa.Type == "router" && lsa.AdvertisingRouter == showcaseFRRRouterID {
-					return true
-				}
+func networkHasFRRRouterLSA(database networkOSPFDatabase) bool {
+	for _, area := range database.Areas {
+		if area.Area == nil || *area.Area != [4]byte{} {
+			continue
+		}
+		for _, lsa := range area.LSAs {
+			if lsa.Type == "router" && lsa.AdvertisingRouter == showcaseFRRRouterID {
+				return true
 			}
 		}
 	}
@@ -98,7 +96,7 @@ func observeTopicOSPF(stage string) error {
 		Name  string `json:"name"`
 		Hello uint32 `json:"hello-interval"`
 		Dead  uint32 `json:"dead-interval"`
-	}]("show ospf interface detail")
+	}]("show ospf interface | recursive")
 	if err != nil {
 		return err
 	}
@@ -122,11 +120,11 @@ func observeTopicOSPF(stage string) error {
 		}
 		return fmt.Errorf("OSPF mismatch: timers=%t Full=%t loopback-route=%t hello-interval drops=%g", timers, full, route, drops)
 	}
-	databases, err := networkJSON[[]networkOSPFDatabase]("show ospf database router")
+	database, err := networkJSON[networkOSPFDatabase]("show ospf database | limit type router")
 	if err != nil {
 		return err
 	}
-	routerLSA := networkHasFRRRouterLSA(databases)
+	routerLSA := networkHasFRRRouterLSA(database)
 	if full && route && timers && routerLSA {
 		return nil
 	}

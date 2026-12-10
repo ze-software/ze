@@ -21,7 +21,7 @@ const (
 	vtiIPv6Interface = "vti0"
 	// vtiIPv6IfID is vti0's if_id as iproute2 prints it ("if_id %#x", ip/ipxfrm.c).
 	vtiIPv6IfID = "0x7"
-	// vtiIPv6IfIDValue is the same if_id as `show vpn ipsec sa | json` answers it.
+	// vtiIPv6IfIDValue is the same if_id as `show vpn ipsec | json` answers it.
 	vtiIPv6IfIDValue = 7
 	// vtiIPv6ZeInner is the address ze.conf puts on vti0.
 	vtiIPv6ZeInner = "fd00:db8:1::1"
@@ -435,7 +435,7 @@ func blockHasFlag(block *xfrmBlock, flag string) bool {
 	return false
 }
 
-// requireChildIfID refuses unless one Child SA of `show vpn ipsec sa | json` reports
+// requireChildIfID refuses unless one Child SA of `show vpn ipsec | json` reports
 // ifID. A JSON number decodes as float64.
 func requireChildIfID(records []map[string]any, ifID float64) error {
 	for _, record := range records {
@@ -451,5 +451,5 @@ func requireChildIfID(records []map[string]any, ifID float64) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("show vpn ipsec sa reports no child sa with if-id %v", ifID)
+	return fmt.Errorf("show vpn ipsec reports no child sa with if-id %v", ifID)
 }

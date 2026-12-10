@@ -32,7 +32,7 @@ const (
 // failed: " (ppp 2.5.5 chap.c chap_handle_status).
 const lacLocalRefusal = "no users configured"
 
-// lacRelaySession is the part of a LAC session `show l2tp sessions` answers
+// lacRelaySession is the part of a LAC session `show l2tp session` answers
 // that a realm call adds (spec-home-cpe-14 AC-12). A Service-Name relay or a
 // local session carries none of these keys, so each is a pointer: absent
 // reads nil, never a zero that passes.
@@ -104,11 +104,13 @@ func checkRealmRelayXL2TPD(ctx context.Context, check *interoplab.CheckContext) 
 
 // checkLACRealmSession reads the LAC's sessions over REST and judges them.
 func checkLACRealmSession(ctx context.Context, check *interoplab.CheckContext) error {
-	var sessions []lacRelaySession
-	if err := restExecute(ctx, check, nodeLAC, "show l2tp sessions", &sessions); err != nil {
+	var envelope struct {
+		Sessions []lacRelaySession `json:"sessions"`
+	}
+	if err := restExecute(ctx, check, nodeLAC, "show l2tp session", &envelope); err != nil {
 		return err
 	}
-	return lacRealmSessionVerdict(sessions)
+	return lacRealmSessionVerdict(envelope.Sessions)
 }
 
 // lacRealmSessionVerdict accepts only one LAC session, the realm call for

@@ -64,7 +64,7 @@ func TestTheImageHostNameIsReadFromTheGokrazyConfig(t *testing.T) {
 	}
 }
 
-// VALIDATES: the kernel host name is host.hostname of `show host all | json`,
+// VALIDATES: the kernel host name is host.hostname of `show host | json`,
 // and a document that is not JSON, or carries no name, is an error.
 // PREVENTS: a CLI error text or an inventory with no host section being read
 // as an empty name, which an unset step could mistake for a kernel answer.

@@ -7,19 +7,20 @@ import (
 )
 
 // TestOSPFExtPrefixLinkVerdict drives the Extended Prefix/Link checker's verdict on
-// answers shaped like Ze's `show ospf database opaque-area` (the generic LSDB rows,
-// then the decoded section ext_render.go appends). Each refused case is one wrong
+// answers shaped like Ze's `show ospf database | limit type opaque-area`
+// (ospfDatabaseEnvelope: areas, as-external, extended-prefix, and extended-link
+// keys on one JSON object). Each refused case is one wrong
 // reading the earlier substring check accepted: Ze's own Extended LSAs alone, FRR
 // holding only one of the two types, or an FRR opaque LSA of another type in the
 // generic rows. The accepted case holds both types from both routers.
 func TestOSPFExtPrefixLinkVerdict(t *testing.T) {
 	ze := netip.MustParseAddr("172.30.0.2")
 	frr := netip.MustParseAddr("172.30.0.3")
-	generic := `{"areas":[{"area":"0.0.0.0","lsas":[` +
+	baseFields := `"areas":[{"area":"0.0.0.0","lsas":[` +
 		`{"type":"opaque-area","link-state-id":"4.0.0.0","advertising-router":"172.30.0.3"},` +
-		`{"type":"opaque-area","link-state-id":"7.0.0.1","advertising-router":"172.30.0.2"}]}],"as-external":[]}`
+		`{"type":"opaque-area","link-state-id":"7.0.0.1","advertising-router":"172.30.0.2"}]}],"as-external":[]`
 	decoded := func(prefix, link string) string {
-		return "[" + generic + `,{"extended-prefix":[` + prefix + `],"extended-link":[` + link + `]}]`
+		return `{` + baseFields + `,"extended-prefix":[` + prefix + `],"extended-link":[` + link + `]}`
 	}
 	row := func(router string) string {
 		return `{"advertising-router":"` + router + `","scope":"area","opaque-id":1}`
@@ -33,7 +34,7 @@ func TestOSPFExtPrefixLinkVerdict(t *testing.T) {
 		{"FRR Extended Prefix without FRR Extended Link", decoded(row("172.30.0.2")+","+row("172.30.0.3"), row("172.30.0.2")), "Extended Link LSA advertised by 172.30.0.3"},
 		{"FRR Extended Link without FRR Extended Prefix", decoded(row("172.30.0.2"), row("172.30.0.2")+","+row("172.30.0.3")), "Extended Prefix LSA advertised by 172.30.0.3"},
 		{"FRR's rows without Ze's own", decoded(row("172.30.0.3"), row("172.30.0.3")), "Extended Prefix LSA advertised by 172.30.0.2"},
-		{"no decoded section, FRR only in the generic rows", "[" + generic + "]", "Extended Prefix LSA advertised by 172.30.0.3"},
+		{"no decoded section, FRR only in the generic rows", `{` + baseFields + `}`, "Extended Prefix LSA advertised by 172.30.0.3"},
 		{"not JSON", "extended-prefix extended-link 172.30.0.3", "decode Ze's opaque-area database"},
 	}
 	for _, tc := range cases {

@@ -200,17 +200,20 @@ func checkDiscovery(ctx context.Context, check *interoplab.CheckContext) error {
 // session, the kernel PPPoE session on the access device, and no PPP device
 // with an address, because a relaying LAC terminates nothing.
 func checkLACRelays(ctx context.Context, check *interoplab.CheckContext) error {
-	var tunnels []struct {
-		Peer         string `json:"peer"`
-		SessionCount int    `json:"session-count"`
+	var envelope struct {
+		Tunnels []struct {
+			Peer         string `json:"peer"`
+			SessionCount int    `json:"session-count"`
+		} `json:"tunnels"`
 	}
-	if err := restExecute(ctx, check, nodeLAC, "show l2tp tunnels", &tunnels); err != nil {
+	if err := restExecute(ctx, check, nodeLAC, "show l2tp tunnel", &envelope); err != nil {
 		return err
 	}
+	tunnels := envelope.Tunnels
 	if len(tunnels) != 1 {
 		return fmt.Errorf("ze-lac holds %d L2TP tunnels, want 1 to ze-lns", len(tunnels))
 	}
-	// `show l2tp tunnels` reports the peer as the address and UDP port the
+	// `show l2tp tunnel` reports the peer as the address and UDP port the
 	// tunnel's control channel reaches (l2tp TunnelSnapshot.PeerAddr, a
 	// netip.AddrPort), so the LNS is its core address on the L2TP port.
 	want := netip.AddrPortFrom(netip.MustParseAddr(lnsCoreAddress), l2tpPort)
@@ -279,7 +282,7 @@ func waitLogin(ctx context.Context, check *interoplab.CheckContext, user string)
 	return verdict
 }
 
-// l2tpSession is one session of `show l2tp sessions` and `show l2tp session
+// l2tpSession is one session of `show l2tp session` and `show l2tp session
 // | limit id <id>`: mru and auth-method are null before LCP opens.
 type l2tpSession struct {
 	LocalSID int     `json:"local-sid"`
@@ -292,10 +295,13 @@ type l2tpSession struct {
 // lnsSessionOf answers the LNS's one session, and refuses one that does not
 // name user or does not hold address.
 func lnsSessionOf(ctx context.Context, check *interoplab.CheckContext, user string, address netip.Addr) (l2tpSession, error) {
-	var sessions []l2tpSession
-	if err := restExecute(ctx, check, nodeLNS, "show l2tp sessions", &sessions); err != nil {
+	var envelope struct {
+		Sessions []l2tpSession `json:"sessions"`
+	}
+	if err := restExecute(ctx, check, nodeLNS, "show l2tp session", &envelope); err != nil {
 		return l2tpSession{}, err
 	}
+	sessions := envelope.Sessions
 	if len(sessions) != 1 {
 		return l2tpSession{}, fmt.Errorf("ze-lns holds %d L2TP sessions, want 1", len(sessions))
 	}

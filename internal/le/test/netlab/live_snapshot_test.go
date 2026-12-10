@@ -21,7 +21,7 @@ func TestLiveProofRefusesPickleOnlyDeployment(t *testing.T) {
 		commands++
 		return CommandResult{Code: 1}
 	}
-	err := fixture.checker.RunLive(context.Background(), fixture.root)
+	err := fixture.checker.runLive(context.Background(), fixture.root)
 	if err == nil {
 		t.Fatal("existing pickle-only deployment accepted")
 	}
@@ -110,7 +110,7 @@ func TestLiveStartExportsYAMLSnapshotBeforeFailureCleanup(t *testing.T) {
 				t.Fatalf("unexpected command: %v", command.Argv)
 				return CommandResult{Code: 1}
 			}
-			err := fixture.checker.RunLive(context.Background(), fixture.root)
+			err := fixture.checker.runLive(context.Background(), fixture.root)
 			if err == nil {
 				t.Fatal("injected startup failure was accepted")
 			}

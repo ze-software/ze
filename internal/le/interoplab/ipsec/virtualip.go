@@ -40,7 +40,7 @@ const (
 
 	vipWaitTimeout = 90 * time.Second
 
-	// zeStateEstablished is the state `show vpn ipsec sa` names an established IKE SA by.
+	// zeStateEstablished is the state `show vpn ipsec` names an established IKE SA by.
 	zeStateEstablished = "established"
 )
 
@@ -83,7 +83,7 @@ func requireLeaseInPool(lease netip.Addr, pool string) error {
 	return nil
 }
 
-// zeLease is what `show vpn ipsec sa` reports for one pool-bound peer.
+// zeLease is what `show vpn ipsec` reports for one pool-bound peer.
 type zeLease struct {
 	virtualIP string
 	tsLocal   string
@@ -106,31 +106,31 @@ func zeLeaseOf(records []map[string]any, peer string) (zeLease, error) {
 		found = append(found, record)
 	}
 	if len(found) != 1 {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa reports %d established IKE SAs for peer %s, want 1", len(found), peer)
+		return zeLease{}, fmt.Errorf("show vpn ipsec reports %d established IKE SAs for peer %s, want 1", len(found), peer)
 	}
 	record := found[0]
 	list, ok := record["virtual-ip"].([]any)
 	if !ok {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s carries no virtual-ip list: %v", peer, record["virtual-ip"])
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s carries no virtual-ip list: %v", peer, record["virtual-ip"])
 	}
 	if len(list) != 1 {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s virtual-ip holds %d addresses %v, want exactly the one lease", peer, len(list), list)
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s virtual-ip holds %d addresses %v, want exactly the one lease", peer, len(list), list)
 	}
 	address, ok := list[0].(string)
 	if !ok {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s virtual-ip holds %v, not an address string", peer, list[0])
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s virtual-ip holds %v, not an address string", peer, list[0])
 	}
 	child, ok := record["child-sa"].(map[string]any)
 	if !ok {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s reports no child-sa", peer)
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s reports no child-sa", peer)
 	}
 	local, ok := child["ts-local"].(string)
 	if !ok {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s child-sa carries no ts-local string", peer)
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s child-sa carries no ts-local string", peer)
 	}
 	remote, ok := child["ts-remote"].(string)
 	if !ok {
-		return zeLease{}, fmt.Errorf("show vpn ipsec sa peer %s child-sa carries no ts-remote string", peer)
+		return zeLease{}, fmt.Errorf("show vpn ipsec | limit peer %s child-sa carries no ts-remote string", peer)
 	}
 	return zeLease{virtualIP: address, tsLocal: local, tsRemote: remote}, nil
 }
@@ -217,7 +217,7 @@ func (l *scenarioLab) swanLease(ctx context.Context, ike string) (netip.Addr, er
 	return lease, nil
 }
 
-// requireZeLeases reads `show vpn ipsec sa | json` once and requires each named peer to hold
+// requireZeLeases reads `show vpn ipsec | json` once and requires each named peer to hold
 // the lease strongSwan holds for it, in the same order.
 func (l *scenarioLab) requireZeLeases(ctx context.Context, peers []string, leases []netip.Addr) error {
 	records, answer, err := l.zeIKESAs(ctx)

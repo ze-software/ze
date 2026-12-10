@@ -33,20 +33,20 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		file string
 		body string
 	}{
-		"ze cli -c show bgp | json compact":                  {"bgp.json", `{"peers":[{"address":"10.0.0.2","state":"connecting"}]}`},
-		"ze cli -c show ospf interface | json compact":       {"ospf-interface.json", `[{"interface":"eth1","state":"point-to-point"}]`},
-		"ze cli -c show ospf neighbor | json compact":        {"ospf-neighbor.json", `[{"router-id":"10.0.0.2","state":"full"}]`},
-		"ze cli -c show ospf database router | json compact": {"ospf-database-router.json", `[{"advertising-router":"10.0.0.2","links":["10.0.0.2/32"]}]`},
-		"ze cli -c show ospf route | json compact":           {"ospf-route.json", `[{"prefix":"10.0.0.2/32","next-hop":"10.1.0.2"}]`},
-		"ze cli -c show isis interface | json compact":       {"isis-interface.json", `[{"interface":"eth1","level":"level-2"}]`},
-		"ze cli -c show isis neighbor | json compact":        {"isis-neighbor.json", `[{"system-id":"0000.0000.0002","state":"up"}]`},
-		"ze cli -c show isis database detail | json compact": {"isis-database-detail.json", `[{"lsp-id":"0000.0000.0002.00-00","prefixes":["10.0.0.2/32"]}]`},
-		"ze cli -c show isis route | json compact":           {"isis-route.json", `[{"prefix":"10.0.0.2/32","metric":10}]`},
-		"ze cli -c show bfd sessions | json compact":         {"bfd.json", `[{"address":"10.1.0.2","state":"up"}]`},
-		"ze cli -c show rib | json compact":                  {"rib.json", `[{"prefix":"10.0.0.2/32","protocol":"ospf"}]`},
-		"ze cli -c show plugin list | json compact":          {"plugins.json", `[{"name":"ospf","state":"running"}]`},
-		"ip -j address show":                                 {"addresses.json", `[{"ifname":"lo","addr_info":[{"local":"10.0.0.1","prefixlen":32}]}]`},
-		"ip -j route show table main":                        {"routes.json", `[{"dst":"10.0.0.2/32","gateway":"10.1.0.2","dev":"eth1"}]`},
+		"ze cli -c show bgp | json compact":                               {"bgp.json", `{"peers":[{"address":"10.0.0.2","state":"connecting"}]}`},
+		"ze cli -c show ospf interface | json compact":                    {"ospf-interface.json", `[{"interface":"eth1","state":"point-to-point"}]`},
+		"ze cli -c show ospf neighbor | json compact":                     {"ospf-neighbor.json", `[{"router-id":"10.0.0.2","state":"full"}]`},
+		"ze cli -c show ospf database | limit type router | json compact": {"ospf-database-router.json", `{"areas":[{"lsas":[{"advertising-router":"10.0.0.2","links":["10.0.0.2/32"]}]}],"as-external":[]}`},
+		"ze cli -c show ospf route | json compact":                        {"ospf-route.json", `[{"prefix":"10.0.0.2/32","next-hop":"10.1.0.2"}]`},
+		"ze cli -c show isis interface | json compact":                    {"isis-interface.json", `[{"interface":"eth1","level":"level-2"}]`},
+		"ze cli -c show isis neighbor | json compact":                     {"isis-neighbor.json", `[{"system-id":"0000.0000.0002","state":"up"}]`},
+		"ze cli -c show isis database | recursive | json compact":         {"isis-database-detail.json", `[{"lsp-id":"0000.0000.0002.00-00","prefixes":["10.0.0.2/32"]}]`},
+		"ze cli -c show isis route | json compact":                        {"isis-route.json", `[{"prefix":"10.0.0.2/32","metric":10}]`},
+		"ze cli -c show bfd | json compact":                               {"bfd.json", `[{"address":"10.1.0.2","state":"up"}]`},
+		"ze cli -c show rib | json compact":                               {"rib.json", `[{"prefix":"10.0.0.2/32","protocol":"ospf"}]`},
+		"ze cli -c show plugin list | json compact":                       {"plugins.json", `[{"name":"ospf","state":"running"}]`},
+		"ip -j address show":                                              {"addresses.json", `[{"ifname":"lo","addr_info":[{"local":"10.0.0.1","prefixlen":32}]}]`},
+		"ip -j route show table main":                                     {"routes.json", `[{"dst":"10.0.0.2/32","gateway":"10.1.0.2","dev":"eth1"}]`},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -122,7 +122,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 						"ze cli -c show bgp | json compact",
 						"ze cli -c show ospf neighbor | json compact",
 						"ze cli -c show isis neighbor | json compact",
-						"ze cli -c show bfd sessions | json compact",
+						"ze cli -c show bfd | json compact",
 					} {
 						if !captured[node+" "+essential] {
 							t.Errorf("detail capture began before essential state from %s: %s", node, essential)
@@ -136,7 +136,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		t.Fatalf("unexpected command: %v", command.Argv)
 		return CommandResult{Code: 1}
 	}
-	err := fixture.checker.RunLive(ctx, fixture.root)
+	err := fixture.checker.runLive(ctx, fixture.root)
 	if err == nil {
 		t.Fatal("failed adjacency proof reported success")
 	}

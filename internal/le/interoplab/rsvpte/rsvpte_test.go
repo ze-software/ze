@@ -300,23 +300,29 @@ func TestIsPop(t *testing.T) {
 }
 
 // TestEgressRouterLSALinked proves the PLR check reads the egress's router-LSA
-// out of the reply Ze's `show ospf database router` produces, built here from
-// the producer's own snapshot types so a renamed JSON key fails the test. A
+// out of the reply Ze's `show ospf database | limit type router` produces, built
+// here from the producer's own snapshot types so a renamed JSON key fails the test. A
 // router-LSA carrying the stub alone (36 octets) is the state the lab cut the
 // link in; one more link (48 octets) is what attributes the egress's eth0
 // address, and another router's long LSA does not count.
 func TestEgressRouterLSALinked(t *testing.T) {
-	reply := func(lsas ...ospflsdb.LSASnapshot) any {
+	reply := func(lsas ...ospflsdb.LSASnapshot) *ospfRouterDatabase {
 		t.Helper()
-		encoded, err := json.Marshal([]any{ospflsdb.Snapshot{Areas: []ospflsdb.AreaSnapshot{{LSAs: lsas}}}})
+		encoded, err := json.Marshal(ospflsdb.Snapshot{
+			Areas:      []ospflsdb.AreaSnapshot{{LSAs: lsas}},
+			ASExternal: []ospflsdb.LSASnapshot{},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var decoded any
+		var decoded ospfRouterDatabase
 		if err := json.Unmarshal(encoded, &decoded); err != nil {
 			t.Fatal(err)
 		}
-		return decoded
+		if decoded.Areas == nil {
+			t.Fatal("decoded ospfRouterDatabase missing areas key")
+		}
+		return &decoded
 	}
 	plr := ospflsdb.LSASnapshot{Type: "router", AdvertisingRouter: "10.0.0.3", Length: 60}
 	stubOnly := ospflsdb.LSASnapshot{Type: "router", AdvertisingRouter: addressProtectedMP, Length: 36}

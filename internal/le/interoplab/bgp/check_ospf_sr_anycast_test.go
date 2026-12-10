@@ -58,37 +58,42 @@ func ospfSRAnycastCheckerBranches(t *testing.T) {
 		}
 	})
 
-	const originatorFirst = `[{"area-opaque":[]},{"extended-prefix":[
+	const originatorFirst = `{"areas":[],"as-external":[],"extended-prefix":[
 		{"advertising-router":"192.0.2.2","opaque-id":1,"prefixes":[{"prefix":"192.0.2.2/32","sub-tlvs":[{"type":2}]}]},
 		{"advertising-router":"192.0.2.1","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]},
-		{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}]`
+		{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}`
 	t.Run("originator before next hop", func(t *testing.T) {
 		if err := ospfSRAnycastOriginatorVerdict(originatorFirst); err != nil {
 			t.Fatalf("the condition the scenario tests was refused: %v", err)
 		}
 	})
 	t.Run("next hop is the originator", func(t *testing.T) {
-		const nextHopFirst = `[{"extended-prefix":[
+		const nextHopFirst = `{"areas":[],"as-external":[],"extended-prefix":[
 			{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]},
-			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}]`
+			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}`
 		if err := ospfSRAnycastOriginatorVerdict(nextHopFirst); err == nil {
 			t.Fatal("a lab whose next hop is the Originator, which passes either way, was accepted")
 		}
 	})
 	t.Run("prefix without a Prefix-SID", func(t *testing.T) {
-		const noSID = `[{"extended-prefix":[
+		const noSID = `{"areas":[],"as-external":[],"extended-prefix":[
 			{"advertising-router":"192.0.2.1","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]},
-			{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32"}]}]}]`
+			{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32"}]}]}`
 		if err := ospfSRAnycastOriginatorVerdict(noSID); err == nil {
 			t.Fatal("a next hop that advertised the prefix with no Prefix-SID was counted as advertising the SID")
 		}
 	})
 	t.Run("one router twice", func(t *testing.T) {
-		const twice = `[{"extended-prefix":[
+		const twice = `{"areas":[],"as-external":[],"extended-prefix":[
 			{"advertising-router":"192.0.2.1","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]},
-			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}]`
+			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}`
 		if err := ospfSRAnycastOriginatorVerdict(twice); err == nil {
 			t.Fatal("one router advertising the SID twice, which RFC 8665 Section 5 ignores, was accepted")
+		}
+	})
+	t.Run("bare array", func(t *testing.T) {
+		if err := ospfSRAnycastOriginatorVerdict("[]"); err == nil {
+			t.Fatal("a bare JSON array was accepted in place of the database object envelope")
 		}
 	})
 	t.Run("undecodable answer", func(t *testing.T) {
@@ -104,9 +109,9 @@ func ospfSRAnycastCheckerBranches(t *testing.T) {
 		swap         = "16100 as to 17100 via inet 172.30.0.3 dev eth0\n"
 		settle       = 40 * time.Millisecond
 		interval     = 2 * time.Millisecond
-		nextHopFirst = `[{"extended-prefix":[
+		nextHopFirst = `{"areas":[],"as-external":[],"extended-prefix":[
 			{"advertising-router":"192.0.2.3","opaque-id":1,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]},
-			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}]`
+			{"advertising-router":"192.0.2.1","opaque-id":2,"prefixes":[{"prefix":"10.255.255.100/32","sub-tlvs":[{"type":2}]}]}]}`
 	)
 	hold := func(t *testing.T, lab *ospfSRAnycastHoldLab) error {
 		t.Helper()

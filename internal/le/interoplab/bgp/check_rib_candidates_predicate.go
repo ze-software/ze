@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// ribCandidatePath is one path of Ze's `show rib candidates prefix <p>` answer:
+// ribCandidatePath is one path of Ze's `show rib candidates | limit prefix <p>` answer:
 // the fields the import-policy checkers judge, under the kebab-case keys
 // candidatePath (internal/component/sysrib) writes.
 type ribCandidatePath struct {
@@ -47,7 +47,7 @@ type ribCandidateWant struct {
 }
 
 // ribCandidatesVerdict decides whether output, Ze's JSON answer to
-// `show rib candidates prefix <prefix>`, holds exactly one entry for prefix
+// `show rib candidates | limit prefix <prefix>`, holds exactly one entry for prefix
 // whose paths are exactly wants, one path for each want, in any order.
 func ribCandidatesVerdict(output string, prefix netip.Prefix, wants []ribCandidateWant) error {
 	var entries []ribCandidateEntry

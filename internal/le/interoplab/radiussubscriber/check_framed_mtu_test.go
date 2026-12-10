@@ -36,7 +36,7 @@ func (l *framedMTULab) Query(_ context.Context, peer string, args []string, _ []
 	case peer == peerZe && command == "ip -j link show type ppp":
 		l.measured = true
 		return l.links, nil
-	case peer == peerZe && strings.Contains(command, "show l2tp sessions"):
+	case peer == peerZe && strings.Contains(command, "show l2tp session") && !strings.Contains(command, "| limit id"):
 		return l.sessions, nil
 	}
 	return "", fmt.Errorf("unexpected query to %s: %s", peer, command)
@@ -59,11 +59,11 @@ func framedMTULinks(mtu int) string {
 }
 
 func framedMTUSessions(mru, mtu string) string {
-	return `{"status":"done","data":[{"local-sid":7,"username":"alice","mru":` + mru + `,"mtu":` + mtu + `}]}`
+	return `{"status":"done","data":{"sessions":[{"local-sid":7,"username":"alice","mru":` + mru + `,"mtu":` + mtu + `}]}}`
 }
 
 // VALIDATES: the registered checker passes only when ze's kernel pppN and
-// `show l2tp sessions` both carry the Framed-MTU 1400 beside the LCP mru 1500.
+// `show l2tp session` both carry the Framed-MTU 1400 beside the LCP mru 1500.
 // PREVENTS: a checker that passes with the Framed-MTU ignored (1500 on both),
 // with only one of the two observations right, or with the 1400 explained by
 // LCP rather than RADIUS (mru 1400).

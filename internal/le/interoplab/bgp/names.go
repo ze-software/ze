@@ -268,7 +268,7 @@ const (
 	zeSignalCommand    = "signal"
 	zeShowBGPRIB       = "show bgp rib"
 	zeShowBGPRIBStatus = "show bgp rib | status"
-	zeShowBMPPeers     = "show bmp peers"
+	zeShowBMPPeers     = "show bmp | peers"
 )
 
 // interop-bgp subcommands. A peer built from the Ze image runs one as its
@@ -314,7 +314,7 @@ const (
 // this spelling is present only while ze is Master.
 const vrrpOwnerVirtualInterfaceAddress = vrrpOwnerAddress + "/32"
 
-// vrrpOwnerDiscardField is the packet-errors key `show vrrp statistics` counts
+// vrrpOwnerDiscardField is the packet-errors key `show vrrp | statistics` counts
 // a VRRPv2 advertisement under when the address owner discards it
 // (packet.ReasonOwner).
 const vrrpOwnerDiscardField = "owner"
@@ -618,12 +618,12 @@ const (
 	// peerStateEstablishedJSON is how `show bgp | json` spells the
 	// Established lifecycle state (peerStateNameEstablished, reactor/peer.go).
 	peerStateEstablishedJSON = `"` + fieldPeerState + `": "` + peerStateEstablished + `"`
-	// bfdStateUpJSON and bfdRefcountTwoJSON read `show bfd sessions`: the
+	// bfdStateUpJSON and bfdRefcountTwoJSON read `show bfd`: the
 	// session state, and the two clients sharing one session (RFC 5882
 	// Section 4.4). zeShowBFDSessions is the command that prints both.
 	bfdStateUpJSON                      = `"state": "up"`
 	bfdRefcountTwoJSON                  = `"refcount": 2`
-	zeShowBFDSessions                   = "show bfd sessions"
+	zeShowBFDSessions                   = "show bfd"
 	speakerOracleNoUnrecognizedEVPNType = "no-unrecognized-evpn-type"
 	// speakerOracleNoRepeatedLargeCommunity is the RFC 8092 Section 3 oracle:
 	// no LARGE_COMMUNITY value is transmitted twice in one UPDATE.

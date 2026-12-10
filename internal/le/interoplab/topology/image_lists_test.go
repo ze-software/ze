@@ -45,7 +45,8 @@ func shapes(builds []interoplab.ImageBuild) []buildShape {
 // METHOD: every suite package is linked, so every registration ran; each
 // owner's SuiteImages under a fixed checkout is compared with the literal
 // list each suite's builder held before the change, plus the images added
-// since (ze-ipsec-dns, ze-topology-webftp, ze-topology-wireguard), in
+// since (ze-ipsec-dns, ze-topology-webftp, ze-topology-wireguard, and the
+// l2tp scale pair ze-l2tp-scale and ze-l2tp-kl2tpd from register_scale.go), in
 // registration order: a package's init functions run in file-name order.
 func TestSuiteImageListsUnchanged(t *testing.T) {
 	root := "/checkout"
@@ -78,6 +79,8 @@ func TestSuiteImageListsUnchanged(t *testing.T) {
 			{"ze-l2tp-radius", join("internal", "le", "interoplab", "l2tp", "radiusmock", "Dockerfile"), root, true, false},
 			{"ze-l2tp-avp-relay", join("internal", "le", "interoplab", "l2tp", "avprelay", "Dockerfile"), root, true, false},
 			{"ze-l2tp-knot", filepath.Join(interop, "Dockerfile.knot"), interop, true, false},
+			{"ze-l2tp-scale", filepath.Join(l2tp, "Dockerfile.ze-scale"), root, true, false},
+			{"ze-l2tp-kl2tpd", filepath.Join(l2tp, "Dockerfile.kl2tpd"), l2tp, true, false},
 		}},
 		{"interop-radius", []buildShape{
 			{"ze-radius-interop", join("test", "interop-radius", "Dockerfile.ze"), root, true, false},

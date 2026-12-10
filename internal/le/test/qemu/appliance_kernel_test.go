@@ -93,7 +93,7 @@ func TestColdRuntimeKernelRefusesBeforeTheApplianceBuild(t *testing.T) {
 // spawn, and returns the lookup's refusal unchanged.
 //
 // VALIDATES: Installer.buildImage, Installer.prepareISOImage (the ISO, OTA,
-// Ventoy and config-push proofs), Hugepages.buildImage, CrashCapture.buildImage
+// Ventoy and config-push proofs), Hugepages.buildImage, crashCapture.buildImage
 // and buildSeededImage (MPLS boot and hostname) refuse before any command runs.
 // PREVENTS: one image proof left building a missing kernel inside its deadline.
 //
@@ -121,7 +121,7 @@ func TestEveryApplianceImageProofRefusesAColdKernelFirst(t *testing.T) {
 			return err
 		}},
 		{"crash capture", func(t *testing.T, host string) error {
-			_, err := newCrashCapture(t.TempDir(), CrashLab(0)).buildImage(host, t.TempDir())
+			_, err := newCrashCapture(t.TempDir(), crashLab(0)).buildImage(host, t.TempDir())
 			return err
 		}},
 		{"mpls boot and hostname", func(t *testing.T, host string) error {

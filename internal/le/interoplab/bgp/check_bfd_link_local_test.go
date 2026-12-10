@@ -11,7 +11,7 @@ import (
 
 // VALIDATES: the bfd-link-local checkers' three decisions, each in both
 // polarities: which links ze's sessions to the peer run on, which ze session
-// a link's check reads, and whether the discriminators crossed. Method: feed hand-written `show bfd sessions` answers and
+// a link's check reads, and whether the discriminators crossed. Method: feed hand-written `show bfd` answers and
 // discriminator pairs, and require the accept or the named refusal.
 // PREVENTS: a checker that passes on a session to the right address on the
 // wrong link, on a session not yet Up, or on one direction of traffic alone.

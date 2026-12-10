@@ -12,8 +12,8 @@
 //
 // The proof sends both questions through the Ze CLI. The appliance's SSH server
 // IS that CLI, not a Unix shell. Thus, `cat /proc/cmdline` returns "error:
-// unknown command". `show host kernel` proves that the baked command line has
-// the derived kernel arguments. `show host memory` proves that the kernel
+// unknown command". `show host | kernel` proves that the baked command line has
+// the derived kernel arguments. `show host | memory` proves that the kernel
 // honored the reservation.
 //
 // The memory check can fail on a machine with insufficient contiguous memory.

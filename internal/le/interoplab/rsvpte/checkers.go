@@ -736,6 +736,17 @@ type ospfNeighbor struct {
 // 4 octets of flags and link count, then 12 octets for each link without TOS).
 const routerLSAWithLinkOctets = 48
 
+// ospfRouterDatabase is the part of Ze's `show ospf database | limit type router`
+// JSON envelope (ospfDatabaseEnvelope) read by the PLR merge-point check.
+type ospfRouterDatabase struct {
+	Areas []struct {
+		LSAs []struct {
+			AdvertisingRouter string `json:"advertising-router"`
+			Length            uint16 `json:"length"`
+		} `json:"lsas"`
+	} `json:"areas"`
+}
+
 // waitMergePointAttributed waits until the Ze PLR's database holds a router-LSA
 // from the freeRouter egress with its point-to-point link, whose Link Data is
 // the eth0 address 172.29.81.14 (RFC 2328 Section A.4.2). A Full adjacency is
@@ -745,7 +756,7 @@ const routerLSAWithLinkOctets = 48
 // merge point's RESV from that address. Cutting the link before then measures
 // the lab's timing, not Ze.
 func waitMergePointAttributed(ctx context.Context, lab interoplab.CheckerLab, timeout time.Duration) error {
-	command := []string{"ze", "cli", "-c", "show ospf database router", "--user", "interop", "--format", "json"}
+	command := []string{"ze", "cli", "-c", "show ospf database | limit type router", "--user", "interop", "--format", "json"}
 	environment := []interoplab.EnvironmentVariable{{Name: "ZE_SSH_PASSWORD", Value: "testpass"}}
 	last := ""
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: timeout, Interval: time.Second, Description: "Ze PLR holds the freeRouter egress's router-LSA with its point-to-point link"},
@@ -755,34 +766,31 @@ func waitMergePointAttributed(ctx context.Context, lab interoplab.CheckerLab, ti
 				return false, err
 			}
 			last = answer
-			var database any
+			var database ospfRouterDatabase
 			if err := json.Unmarshal([]byte(answer), &database); err != nil {
-				return false, fmt.Errorf("decode `show ospf database router` reply %q: %w", answer, err)
+				return false, fmt.Errorf("decode `show ospf database | limit type router` reply %q: %w", answer, err)
 			}
-			return egressRouterLSALinked(database), nil
+			if database.Areas == nil {
+				return false, fmt.Errorf("decode `show ospf database | limit type router` reply %q: missing areas key", answer)
+			}
+			return egressRouterLSALinked(&database), nil
 		},
 		func(linked bool) bool { return linked })
 	if err != nil {
-		return fmt.Errorf("%w; last `show ospf database router` answer: %s", err, last)
+		return fmt.Errorf("%w; last `show ospf database | limit type router` answer: %s", err, last)
 	}
 	return nil
 }
 
-// egressRouterLSALinked walks the decoded `show ospf database router` reply for
-// the egress's router-LSA and reports whether it carries a link beside its stub.
-// The walk descends only Ze's own CLI reply, a structure a few levels deep.
-func egressRouterLSALinked(node any) bool {
-	switch value := node.(type) {
-	case []any:
-		return slices.ContainsFunc(value, egressRouterLSALinked)
-	case map[string]any:
-		if value["advertising-router"] == addressProtectedMP {
-			if length, ok := value["length"].(float64); ok && length >= routerLSAWithLinkOctets {
-				return true
-			}
-		}
-		for _, item := range value {
-			if egressRouterLSALinked(item) {
+// egressRouterLSALinked inspects the decoded `show ospf database | limit type router`
+// envelope for the egress's router-LSA and reports whether it carries a link beside its stub.
+func egressRouterLSALinked(database *ospfRouterDatabase) bool {
+	if database == nil {
+		return false
+	}
+	for _, area := range database.Areas {
+		for _, lsa := range area.LSAs {
+			if lsa.AdvertisingRouter == addressProtectedMP && lsa.Length >= routerLSAWithLinkOctets {
 				return true
 			}
 		}

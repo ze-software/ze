@@ -2,7 +2,7 @@
 // Related: install_build.go -- Installer.buildImage, an image build this guards
 // Related: install_iso.go -- Installer.prepareISOImageInputs, an image build this guards
 // Related: hugepages.go -- Hugepages.buildImage, an image build this guards
-// Related: crashcapture.go -- CrashCapture.buildImage, an image build this guards
+// Related: crashcapture.go -- crashCapture.buildImage, an image build this guards
 // Related: mplsboot.go -- buildSeededImage, the MPLS boot and hostname image build this guards
 package testqemu
 

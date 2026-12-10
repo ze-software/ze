@@ -14,7 +14,7 @@
 // name must change to cpe-lab2 without a reboot. The second image leaves
 // `system host` unset, and the kernel host name must stay the image's own.
 //
-// The kernel host name is read through `show host all | json`, whose
+// The kernel host name is read through `show host | json`, whose
 // host.hostname is os.Hostname in the daemon: the kernel's node name, which
 // `uname -n` prints. The appliance's SSH server is the Ze daemon, and gokrazy
 // ships no shell, so the Ze CLI is the reader.
@@ -44,7 +44,7 @@ import (
 
 // HostnameQuery is the question the hostname proof asks. Its host.hostname is
 // the daemon's os.Hostname, the kernel node name.
-const HostnameQuery = "show host all | json"
+const HostnameQuery = "show host | json"
 
 // HostnameReportPrefix opens every line the hostname proof prints.
 const HostnameReportPrefix = "APPLIANCE-HOSTNAME-QEMU: "
@@ -233,7 +233,7 @@ func imageHostName(tree string) (string, error) {
 	return parsed.Hostname, nil
 }
 
-// hostnameOf reads the kernel host name out of `show host all | json`. A
+// hostnameOf reads the kernel host name out of `show host | json`. A
 // document that does not parse is an error, because the appliance answered
 // something other than the query's JSON. A document with no host.hostname is
 // an error too: an empty name is never the answer.

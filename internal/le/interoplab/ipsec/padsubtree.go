@@ -182,7 +182,7 @@ func (l *scenarioLab) loadOutsideIdentity(ctx context.Context) error {
 	return nil
 }
 
-// requireZeIKENotEstablished refuses when `show vpn ipsec sa` lists an established IKE
+// requireZeIKENotEstablished refuses when `show vpn ipsec` lists an established IKE
 // SA for the configured peer.
 func (l *scenarioLab) requireZeIKENotEstablished(ctx context.Context, peer string) error {
 	records, answer, err := l.zeIKESAs(ctx)

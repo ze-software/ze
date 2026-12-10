@@ -73,8 +73,8 @@ func (c *Checker) keepLiveDiagnostics(ctx context.Context, directory, startupOut
 		{"isis-interface.json", "show isis interface"},
 		{"ospf-route.json", "show ospf route"},
 		{"isis-route.json", "show isis route"},
-		{"ospf-database-router.json", "show ospf database router"},
-		{"isis-database-detail.json", "show isis database detail"},
+		{"ospf-database-router.json", "show ospf database | limit type router"},
+		{"isis-database-detail.json", "show isis database | recursive"},
 	} {
 		captures = append(captures, liveCapture{detail.file, []string{"ze", "cli", "-c", detail.command + " | json compact"}})
 	}

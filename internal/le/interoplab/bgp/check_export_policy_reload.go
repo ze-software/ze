@@ -45,7 +45,7 @@ const (
 // prefixes at the startup export policy (MED 100, community 65001:1, AS_PATH
 // 65001). Assertion 4 snapshots FRR's neighbor state (connectionsEstablished,
 // connectionsDropped, opensRecv, bgpTimerUpMsec, updatesRecv). Assertion 5
-// commits ze-reload.conf via SIGHUP and waits for `show system reload status`
+// commits ze-reload.conf via SIGHUP and waits for `show system reload | status`
 // to report generation+1 / applied. Assertions 6 and 7 poll FRR until
 // 10.85.1.0/24 carries the updated MED 200 and community 65001:2 and
 // 10.85.2.0/24 is absent from `show bgp ipv4 unicast json` beside the surviving

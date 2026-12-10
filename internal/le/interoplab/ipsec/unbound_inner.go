@@ -83,7 +83,7 @@ func zeChildOf(records []map[string]any, peer string) (map[string]any, bool, err
 		found = append(found, record)
 	}
 	if len(found) != 1 {
-		return nil, false, fmt.Errorf("show vpn ipsec sa reports %d established IKE SAs for peer %s, want 1", len(found), peer)
+		return nil, false, fmt.Errorf("show vpn ipsec reports %d established IKE SAs for peer %s, want 1", len(found), peer)
 	}
 	child, ok := found[0]["child-sa"].(map[string]any)
 	return child, ok, nil

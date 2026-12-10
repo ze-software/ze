@@ -168,17 +168,19 @@ func waitVirtualLink(ctx context.Context, lab interoplab.CheckerLab, remote stri
 }
 
 func readVirtualLink(ctx context.Context, lab interoplab.CheckerLab, remote string, v6 bool) (virtualLinkObservation, error) {
-	neighborCommand := "show ospf neighbor detail"
+	neighborCommand := "show ospf neighbor | recursive"
 	if v6 {
 		// The virtual link is the IPv6-unicast instance's; another address family's row
 		// for the same router would be a second backbone neighbor below.
-		neighborCommand = "show ospf ipv6 neighbor detail address-family ipv6-unicast"
+		neighborCommand = "show ospf ipv6 neighbor | limit address-family ipv6-unicast | recursive"
 	}
 	command := zeCommand(neighborCommand)
 	answer, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return virtualLinkObservation{}, fmt.Errorf("query %s: %w", neighborCommand, err)
 	}
+	// zeCommand passes --format json, so applyJSON unwraps the single-key
+	// {"neighbors": [...]} envelope into a JSON array.
 	var neighbors []virtualLinkNeighbor
 	if err := json.Unmarshal([]byte(answer), &neighbors); err != nil {
 		return virtualLinkObservation{}, fmt.Errorf("decode %s reply %q: %w", neighborCommand, answer, err)

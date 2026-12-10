@@ -45,6 +45,13 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	_ "github.com/ze-software/ze/internal/plugins/help"
 
+	// clicatalog links the command owners plugin/all leaves out (the
+	// ze_bgp-tagged internal/component/bgp/cli among them, whose init()
+	// declares the shape of `show bgp decode` and `show bgp encode`). Without
+	// it the gate's population depended on the binary: le linked them and the
+	// package's own test binary did not, so the test drew M1 rows le never saw.
+	_ "github.com/ze-software/ze/internal/le/cli/catalog"
+
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/cache/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/commit/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/monitor/yang"
@@ -150,19 +157,13 @@ func leNamespaces(roots []string) map[string]bool {
 // fails the gate.
 //
 // Note CheckSiblings tests only the LEFT hyphen segment, so which side the
-// shared word falls on decides whether a name is flagged at all: `summary` /
-// `asbr-summary` and `external` / `nssa-external` are the same "two distinct
-// LSA types share a word" situation as `router` / `router-information` and are
-// silently fine. That positional asymmetry is why this valve exists.
+// shared word falls on decides whether a name is flagged at all: `x` /
+// `x-y` is flagged while `y` / `x-y` is silently fine. That positional
+// asymmetry is why this valve exists. An entry whose left segment is no longer
+// a sibling draws no finding and is dead: delete it. `show ospf database
+// router-information` needs none, because `router` is a `| limit type` value
+// of `show ospf database`, not a sibling node.
 var treeNamespaceExempt = map[string]bool{
-	// RFC 7770 names one object, the Router Information (RI) LSA -- OSPFv2 opaque
-	// type 4, OSPFv3 function code 12. The `router` sibling is the Router-LSA
-	// (Type 1), a different LSA type that shares the word by accident and owns
-	// nothing under it; `show ospf database router information` would file an
-	// Opaque LSA under Type 1. The CLI rule's R9 test 2 lists
-	// `router-information` by name as a keep-the-hyphen LSA name.
-	"show ospf database router-information":      true,
-	"show ospf ipv6 database router-information": true,
 	// `clear bgp rib out` accepts a positional peer selector `<selector> [<family>]`,
 	// so nesting `excluding-owner` under `out` would collide with literal peer
 	// selectors; `out-excluding-owner` is deliberately a distinct sibling.

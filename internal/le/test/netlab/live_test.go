@@ -49,7 +49,7 @@ func TestPartialLiveStartAlwaysTearsDown(t *testing.T) {
 		}
 		return CommandResult{Err: errors.New("cleanup failed"), Code: 1}
 	}
-	err := fixture.checker.RunLive(context.Background(), fixture.root)
+	err := fixture.checker.runLive(context.Background(), fixture.root)
 	if err == nil {
 		t.Fatal("partial startup reported success")
 	}

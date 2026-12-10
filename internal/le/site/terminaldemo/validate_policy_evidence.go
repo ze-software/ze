@@ -35,7 +35,7 @@ type rpkiOutage struct {
 }
 
 func rpkiLogEntries() ([]policyLogEntry, error) {
-	document, err := showcaseCLI("show log recent component bgp.rpki count 100 | json | no-more")
+	document, err := showcaseCLI("show log recent | limit component bgp.rpki | first 100 | json | no-more")
 	if err != nil {
 		return nil, err
 	}

@@ -86,12 +86,12 @@ var ospfSelfLSAFlushOperations = []operation{
 	// Step 3. Ze restarts from ze.conf and originates the default at 0x80000001.
 	{kind: opStop, peer: "ze", timeout: 30 * time.Second},
 	{kind: opStart, peer: "ze"},
-	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeInitialSequence}, timeout: 90 * time.Second},
+	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database | limit type external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeInitialSequence}, timeout: 90 * time.Second},
 	{kind: opRequireContains, peer: peerFRR, command: ospfSelfFlushFRRDefaultLSA, contains: []string{ospfSelfFlushZeAdvertises, ospfSelfFlushMetricBoot}},
 	// Step 4. Ze withdraws the default; its own copy stays at MaxAge, 0x80000002.
 	{kind: opExec, peer: "ze", command: []string{"sh", "-c", "cp " + zeMountedStepReloadConfig(ospfSelfFlushWithdrawConfig) + " " + zeRunningConfig}},
 	{kind: opSignal, peer: "ze", argument: signalHUP},
-	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeWithdrawnSequence, ospfSelfFlushMaxAge}, timeout: 30 * time.Second},
+	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database | limit type external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeWithdrawnSequence, ospfSelfFlushMaxAge}, timeout: 30 * time.Second},
 	// Step 5. FRR returns and hands Ze its newer instance in the exchange.
 	{kind: opExec, peer: peerFRR, command: []string{"ip", ipObjectLink, ipActionSet, containerInterface, linkUp}},
 	{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, timeout: 90 * time.Second},

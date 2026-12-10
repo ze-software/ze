@@ -38,7 +38,7 @@ type ospfInterASLink struct {
 }
 
 func checkOSPFInterASDatabase(ctx context.Context, check *interoplab.CheckContext) error {
-	command := zeCommand("show ospf database opaque-as")
+	command := zeCommand("show ospf database | limit type opaque-as")
 	output, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return err
@@ -63,73 +63,69 @@ func checkOSPFInterASDatabase(ctx context.Context, check *interoplab.CheckContex
 // Match one decoded link to its live Type-11, opaque-type-6 header. Fields from
 // unrelated rows must not collectively certify the configured advertisement.
 func ospfInterASSourceVerdict(output string, local netip.Addr) (ospfInterASHeader, error) {
-	var views []struct {
+	var view struct {
 		Headers []ospfInterASHeader `json:"as-opaque"`
 		Links   []ospfInterASLink   `json:"te"`
 	}
-	if err := json.Unmarshal([]byte(output), &views); err != nil {
+	if err := json.Unmarshal([]byte(output), &view); err != nil {
 		return ospfInterASHeader{}, err
 	}
 	remoteV4 := netip.MustParseAddr("203.0.113.9")
 	remoteV6 := netip.MustParseAddr("2001:db8::9")
-	for _, view := range views {
-		for _, header := range view.Headers {
-			if header.Type != "opaque-as" {
+	for _, header := range view.Headers {
+		if header.Type != "opaque-as" {
+			continue
+		}
+		if header.Router != local {
+			continue
+		}
+		if !header.ID.Is4() {
+			continue
+		}
+		id := header.ID.As4()
+		if id[0] != 6 {
+			continue
+		}
+		if header.Age == nil {
+			continue
+		}
+		if *header.Age >= 3600 {
+			continue
+		}
+		if header.Checksum == nil {
+			continue
+		}
+		if header.Length <= 20 {
+			continue
+		}
+		instance := binary.BigEndian.Uint32(id[:]) & 0x00ffffff
+		for _, link := range view.Links {
+			if link.Router != local {
 				continue
 			}
-			if header.Router != local {
+			if link.Scope != "as" {
 				continue
 			}
-			if !header.ID.Is4() {
+			if link.Instance != instance {
 				continue
 			}
-			id := header.ID.As4()
-			if id[0] != 6 {
+			if link.RemoteAS != 65001 {
 				continue
 			}
-			if header.Age == nil {
+			if link.RemoteV4 != remoteV4 {
 				continue
 			}
-			if *header.Age >= 3600 {
+			if link.RemoteV6 != remoteV6 {
 				continue
 			}
-			if header.Checksum == nil {
-				continue
+			// RFC 5392 Section 3.2.1: "The Link ID sub-TLV [OSPF-TE]
+			// MUST NOT be used in the Link TLV of an Inter-AS-TE-v2
+			// LSA, and the Neighbor ID sub-TLV [OSPF-V3-TE] MUST NOT
+			// be used in the Link TLV of an Inter-AS-TE-v3 LSA."
+			if len(link.LinkID) != 0 {
+				return ospfInterASHeader{}, errors.New("inter-AS Link TLV contains a Link ID")
 			}
-			if header.Length <= 20 {
-				continue
-			}
-			instance := binary.BigEndian.Uint32(id[:]) & 0x00ffffff
-			for _, decoded := range views {
-				for _, link := range decoded.Links {
-					if link.Router != local {
-						continue
-					}
-					if link.Scope != "as" {
-						continue
-					}
-					if link.Instance != instance {
-						continue
-					}
-					if link.RemoteAS != 65001 {
-						continue
-					}
-					if link.RemoteV4 != remoteV4 {
-						continue
-					}
-					if link.RemoteV6 != remoteV6 {
-						continue
-					}
-					// RFC 5392 Section 3.2.1: "The Link ID sub-TLV [OSPF-TE]
-					// MUST NOT be used in the Link TLV of an Inter-AS-TE-v2
-					// LSA, and the Neighbor ID sub-TLV [OSPF-V3-TE] MUST NOT
-					// be used in the Link TLV of an Inter-AS-TE-v3 LSA."
-					if len(link.LinkID) != 0 {
-						return ospfInterASHeader{}, errors.New("inter-AS Link TLV contains a Link ID")
-					}
-					return header, nil
-				}
-			}
+			return header, nil
 		}
 	}
 	return ospfInterASHeader{}, errors.New("no live Type-11 opaque-type-6 link with the configured remote AS and both ASBR IDs")

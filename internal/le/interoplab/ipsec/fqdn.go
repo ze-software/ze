@@ -205,19 +205,19 @@ func (l *scenarioLab) requireUnresolvedRetries(ctx context.Context) error {
 }
 
 // requireNoNATVerdict refuses unless every IKE SA Ze reports carries nat-detected false.
-// An absent field is not false: `show vpn ipsec sa` declares it on every record.
+// An absent field is not false: `show vpn ipsec` declares it on every record.
 func (l *scenarioLab) requireNoNATVerdict(ctx context.Context) error {
 	records, answer, err := l.zeIKESAs(ctx)
 	if err != nil {
 		return err
 	}
 	if len(records) == 0 {
-		return fmt.Errorf("show vpn ipsec sa reports no IKE SA; answer: %s", answer)
+		return fmt.Errorf("show vpn ipsec reports no IKE SA; answer: %s", answer)
 	}
 	for _, record := range records {
 		detected, ok := record["nat-detected"].(bool)
 		if !ok {
-			return fmt.Errorf("show vpn ipsec sa carries no boolean nat-detected; answer: %s", answer)
+			return fmt.Errorf("show vpn ipsec carries no boolean nat-detected; answer: %s", answer)
 		}
 		if detected {
 			return fmt.Errorf("ze recorded a NAT on a path that has none; answer: %s", answer)

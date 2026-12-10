@@ -52,7 +52,7 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 		lab.answers[importPolicyProofKey(peer, command)] = answer
 	}
 	put("ze", zeCommand("plugin session ping"), `{"pid":4242}`)
-	put("ze", zeCommand("system subsystem list"), `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Running","command-count":4}]}`)
+	put("ze", zeCommand("show system subsystem list"), `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Running","command-count":4}]}`)
 	put("ze", []string{"le", "test", "fixture", "plugin/sysrib-process-placement", "4242", "rib", placement}, "OK: actual process placement")
 	if protocol == "isis" {
 		for _, peer := range []string{peerFRR, peerFRRSink} {
@@ -62,8 +62,8 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 		put("ze", zeCommand("show rib"), isisImportControlPrefix)
 		put("ze", zeCommand("show isis route"), isisImportHiddenPrefix+"\n"+isisImportControlPrefix)
 		put("ze", []string{"ip", "-4", ipObjectRoute, ipActionShow}, isisImportControlPrefix+" via 10.101.0.3")
-		put("ze", zeCommand("show rib candidates prefix "+isisImportHiddenPrefix), `[{"prefix":"10.77.1.0/24","paths":[{"source":"isis","hidden":true,"hidden-by":"source","chain":"isis import"}]}]`)
-		put("ze", zeCommand("show rib candidates prefix "+isisImportControlPrefix), `[{"prefix":"10.77.2.0/24","paths":[{"source":"isis","selected":true}]}]`)
+		put("ze", zeCommand("show rib candidates | limit prefix "+isisImportHiddenPrefix), `[{"prefix":"10.77.1.0/24","paths":[{"source":"isis","hidden":true,"hidden-by":"source","chain":"isis import"}]}]`)
+		put("ze", zeCommand("show rib candidates | limit prefix "+isisImportControlPrefix), `[{"prefix":"10.77.2.0/24","paths":[{"source":"isis","selected":true}]}]`)
 		for _, prefix := range []string{isisImportHiddenPrefix, isisImportControlPrefix} {
 			answer := `{"PREFIX":[{"protocol":"isis","selected":true,"nexthops":[{"ip":"10.102.0.2"}]}]}`
 			put(peerFRRSink, []string{cmdVtysh, "-c", "show ip route " + prefix + " json"}, strings.ReplaceAll(answer, "PREFIX", prefix))
@@ -72,9 +72,9 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 	}
 	put(peerBIRD, []string{cmdBirdc, "show ospf neighbors ospf0"}, ospfStateFull)
 	put(peerBIRD, []string{cmdBirdc, "show status"}, "BIRD 3.4.0 ready.")
-	put("ze", zeCommand("show rib candidates prefix "+ospfImportTaggedPrefix), `[{"prefix":"10.88.1.0/24","paths":[{"source":"ospf","distance":200},{"source":"static","distance":150,"selected":true}]}]`)
-	put("ze", zeCommand("show rib candidates prefix "+ospfImportUntaggedPrefix), `[{"prefix":"10.88.2.0/24","paths":[{"source":"ospf","distance":110,"selected":true},{"source":"static","distance":150}]}]`)
-	put("ze", zeCommand("show rib candidates prefix "+ospfImportCentralPrefix), `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"hidden":true,"hidden-by":"central","chain":"rib import"}]}]`)
+	put("ze", zeCommand("show rib candidates | limit prefix "+ospfImportTaggedPrefix), `[{"prefix":"10.88.1.0/24","paths":[{"source":"ospf","distance":200},{"source":"static","distance":150,"selected":true}]}]`)
+	put("ze", zeCommand("show rib candidates | limit prefix "+ospfImportUntaggedPrefix), `[{"prefix":"10.88.2.0/24","paths":[{"source":"ospf","distance":110,"selected":true},{"source":"static","distance":150}]}]`)
+	put("ze", zeCommand("show rib candidates | limit prefix "+ospfImportCentralPrefix), `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"hidden":true,"hidden-by":"central","chain":"rib import"}]}]`)
 	put("ze", zeCommand("show ospf route"), ospfImportCentralPrefix+"\n"+ospfImportUntaggedPrefix)
 	put("ze", zeCommand("show rib"), ospfImportUntaggedPrefix)
 	put("ze", []string{"ip", "-4", ipObjectRoute, ipActionShow}, ospfImportUntaggedPrefix+" via 172.30.0.4")
@@ -121,10 +121,10 @@ func TestImportPolicyPlacementRefusesUnprovedOwner(t *testing.T) {
 	for _, tc := range []struct{ name, command, answer, reason string }{
 		{"missing PID", "plugin session ping", `{"pid":0}`, "no process identity"},
 		{"bad PID reply", "plugin session ping", `invalid`, "decode daemon identity"},
-		{"missing owner", "system subsystem list", `{"subsystems":[]}`, "owner is absent"},
-		{"stopped owner", "system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":false}]}`, "not running"},
-		{"early owner", "system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Config"}]}`, "finish startup"},
-		{"no commands", "system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Running","command-count":0}]}`, "no commands"},
+		{"missing owner", "show system subsystem list", `{"subsystems":[]}`, "owner is absent"},
+		{"stopped owner", "show system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":false}]}`, "not running"},
+		{"early owner", "show system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Config"}]}`, "finish startup"},
+		{"no commands", "show system subsystem list", `{"subsystems":[{"name":"sysrib-policy-owner","running":true,"stage":"Running","command-count":0}]}`, "no commands"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lab := newImportPolicyProofLab("ospf", "forked")
@@ -144,8 +144,8 @@ func TestImportPolicyPlacementRefusesUnprovedOwner(t *testing.T) {
 
 func TestOSPFImportCentralRequiresGateAndHealthyControl(t *testing.T) {
 	for _, tc := range []struct{ name, command, answer, reason string }{
-		{"central path visible", "show rib candidates prefix 10.88.3.0/24", `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"selected":true}]}]`, "central OSPF hidden candidate"},
-		{"wrong chain", "show rib candidates prefix 10.88.3.0/24", `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"hidden":true,"hidden-by":"source","chain":"ospf import"}]}]`, "central OSPF hidden candidate"},
+		{"central path visible", "show rib candidates | limit prefix 10.88.3.0/24", `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"selected":true}]}]`, "central OSPF hidden candidate"},
+		{"wrong chain", "show rib candidates | limit prefix 10.88.3.0/24", `[{"prefix":"10.88.3.0/24","paths":[{"source":"ospf","distance":110,"hidden":true,"hidden-by":"source","chain":"ospf import"}]}]`, "central OSPF hidden candidate"},
 		{"missing SPF subject", "show ospf route", ospfImportUntaggedPrefix, "central OSPF assertion 1"},
 		{"hidden subject forwarded", "show rib", ospfImportCentralPrefix + "\n" + ospfImportUntaggedPrefix, "central OSPF assertion 2"},
 	} {

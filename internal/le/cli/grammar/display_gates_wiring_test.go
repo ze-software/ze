@@ -15,7 +15,8 @@ import (
 // VALIDATES: spec-cli-catalog-and-pipe-gates AC-5, AC-6, AC-7 -- cligrammar.Check
 // runs Gates 1-3 (M1/M2 display metadata, P1/P2 display path purity, N1/N2 pipe
 // naming and alias parity) over non-zero populations on the real checkout with
-// zero open findings and reasoned debt ledgers, and each pure gate function and
+// zero open findings and empty debt ledgers (spec-cli-command-rationalization-families
+// AC-6), and each pure gate function and
 // debt partition catches unlisted violations while reporting fixed entries as
 // `FIXED, delete this entry` without failing.
 // PREVENTS: Gates 1-3 staying unwired, silently passing over zero-count
@@ -62,17 +63,12 @@ func TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead(t *testing.T) {
 		{"displayPathDebt", result.DisplayPathDebt},
 		{"pipeNamingDebt", result.PipeNamingDebt},
 	} {
-		if len(ledger.entries) == 0 {
-			t.Errorf("%s reported 0 entries; expected seeded checkout debt", ledger.name)
-			continue
-		}
+		// spec-cli-command-rationalization-families AC-6 burned every
+		// ledger to zero: an entry here is debt someone listed instead of
+		// fixing, or a resolved entry nobody deleted.
 		for _, entry := range ledger.entries {
-			if strings.TrimSpace(entry.Reason) == "" {
-				t.Errorf("%s entry %q states no reason", ledger.name, entry.Entry)
-			}
-			if !strings.Contains(page, entry.Entry) {
-				t.Errorf("%s entry %q is tracked but never printed", ledger.name, entry.Entry)
-			}
+			t.Errorf("%s still tracks %q (present %d); fix the command's registration and delete the entry",
+				ledger.name, entry.Entry, entry.Present)
 		}
 	}
 
@@ -140,6 +136,24 @@ func TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead(t *testing.T) {
 	}).Text()
 	if !strings.Contains(resolvedReport, "FIXED, delete this entry") {
 		t.Errorf("resolved debt report missing `FIXED, delete this entry`:\n%s", resolvedReport)
+	}
+	// Every tracked entry is printed under a pointer to its ledger. The reason
+	// is printed beside an entry that needs action (the resolved one here);
+	// renderDisplayDebt leaves it off a still-present entry on purpose, so a
+	// long ledger does not bury the rows a reader has to act on.
+	for _, entry := range debt {
+		if strings.TrimSpace(entry.Reason) == "" {
+			t.Errorf("synthetic entry %q states no reason", entry.Entry)
+		}
+		if !strings.Contains(resolvedReport, entry.Entry) {
+			t.Errorf("synthetic entry %q is tracked but never printed:\n%s", entry.Entry, resolvedReport)
+		}
+	}
+	if !strings.Contains(resolvedReport, "The reason each entry is still here is in pipeNamingDebt") {
+		t.Errorf("tracked debt section does not point at its ledger:\n%s", resolvedReport)
+	}
+	if !strings.Contains(resolvedReport, "resolved in concurrent session") {
+		t.Errorf("resolved debt entry's reason is not printed beside it:\n%s", resolvedReport)
 	}
 	if !strings.Contains(resolvedReport, "cli-grammar: OK") {
 		t.Errorf("resolved debt report should remain OK without open findings:\n%s", resolvedReport)

@@ -171,7 +171,7 @@ func TestZeEstablishedInitiatorSA(t *testing.T) {
 	for _, refused := range []string{
 		`[{"peer-name":"swan","state":"established","is-initiator":false,"initiator-spi":"3333333333333333"}]`,
 		strings.TrimSuffix(established, "]") + "," + strings.TrimPrefix(established, "["),
-		"show vpn ipsec sa: no daemon",
+		"show vpn ipsec: no daemon",
 	} {
 		if _, err := zeEstablishedInitiatorSA(refused); err == nil {
 			t.Errorf("answer %q was read", refused)

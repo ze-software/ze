@@ -106,7 +106,6 @@ var fileAllowlist = map[string]string{
 	"internal/plugins/skills/agent_hook.go":                   "local agent-skill setup edits external Claude/Codex settings owned by the operator; the daemon route returns a placement plan without writing",
 	"internal/plugins/local/versions.go":                      "atomically renames an installed <zeHome>/<release> binary-version directory to a hidden dot-prefixed name before deleting it in ze uninstall version; manages release artifacts, not daemon runtime state",
 	"internal/plugins/provision/staging.go":                   "netboot kernel/initrd/iPXE artifacts for PXE clients",
-	"internal/component/pki/store.go":                         "PEM cert/key export for an external IKE daemon",
 	"internal/component/support/support.go":                   "support bundle archive artifact",
 	"internal/component/bgp/reactor/capture_replay.go":        "per-peer BGP protocol event capture: a JSONL diagnostic stream the operator hands to a developer, replayed by `le test replay` (internal/test/cli/cmd_replay.go). The daemon never reads it back, so it is not runtime state; statestore.Put takes a whole value and cannot carry a bounded, rotating, wire-rate stream",
 	"internal/component/vpp/vpp.go":                           "startup.conf consumed by the external VPP process",

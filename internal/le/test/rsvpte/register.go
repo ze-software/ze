@@ -23,7 +23,7 @@ var suite = cli.CIRunnerConfig{
 	Name:            suiteName,
 	TestSubdir:      "rsvpte",
 	Description:     "RSVP-TE",
-	Detail:          "Run RSVP-TE functional tests (.ci files in test/rsvpte/).\nCovers single-daemon boot: config parse -> YANG -> engine startup -> show rsvp-te session/interface/tunnel/fast-reroute (incl. RFC 4090 fast-reroute config + bypass).",
+	Detail:          "Run RSVP-TE functional tests (.ci files in test/rsvpte/).\nCovers single-daemon boot: config parse -> YANG -> engine startup -> show rsvp-te lsp/interface/tunnel/fast-reroute (incl. RFC 4090 fast-reroute config + bypass).",
 	DefaultParallel: 0,
 }
 

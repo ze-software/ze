@@ -161,7 +161,7 @@ func (l *scenarioLab) mobikeMove(ctx context.Context, peer, old, moved, fixed st
 }
 
 func (l *scenarioLab) mobikeEstablished(ctx context.Context, local, remote string, initiator bool) (mobikeIdentity, error) {
-	answer, err := l.zeCLI(ctx, "show vpn ipsec sa | json")
+	answer, err := l.zeCLI(ctx, "show vpn ipsec | json")
 	if err != nil {
 		return mobikeIdentity{}, err
 	}

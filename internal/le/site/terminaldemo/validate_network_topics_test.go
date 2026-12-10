@@ -84,7 +84,7 @@ func TestNetworkBGPDepartureUsesHistoryStates(t *testing.T) {
 // PREVENTS: rejecting the LSDB producer's four-octet area, or accepting a
 // Router-LSA from another area/router as the requested FRR adjacency evidence.
 func TestNetworkOSPFRouterLSAUsesArrayArea(t *testing.T) {
-	const backbone = `[{"areas":[{"area":[0,0,0,0],"lsas":[{"type":"router","advertising-router":"172.29.0.2"}]}]}]`
+	const backbone = `{"areas":[{"area":[0,0,0,0],"lsas":[{"type":"router","advertising-router":"172.29.0.2"}]}],"as-external":[]}`
 	for _, tc := range []struct {
 		name   string
 		answer string
@@ -97,12 +97,13 @@ func TestNetworkOSPFRouterLSAUsesArrayArea(t *testing.T) {
 		{"missing area", strings.Replace(backbone, `"area":[0,0,0,0],`, "", 1), false},
 		{"null area", strings.Replace(backbone, "[0,0,0,0]", "null", 1), false},
 		{"string instead of producer array", strings.Replace(backbone, "[0,0,0,0]", `"0.0.0.0"`, 1), false},
-		{"empty database", `[]`, false},
+		{"empty database", `{}`, false},
+		{"bare array", `[]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var databases []networkOSPFDatabase
-			err := json.Unmarshal([]byte(tc.answer), &databases)
-			accepted := err == nil && networkHasFRRRouterLSA(databases)
+			var database networkOSPFDatabase
+			err := json.Unmarshal([]byte(tc.answer), &database)
+			accepted := err == nil && networkHasFRRRouterLSA(database)
 			if accepted != tc.wantOK {
 				t.Fatalf("accepted=%t, want %t; decode error=%v", accepted, tc.wantOK, err)
 			}

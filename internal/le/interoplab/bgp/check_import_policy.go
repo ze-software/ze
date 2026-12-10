@@ -55,7 +55,7 @@ func checkISISImportPolicy(ctx context.Context, check *interoplab.CheckContext) 
 		{kind: opWaitContains, peer: peerFRRSink, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib"), contains: []string{isisImportControlPrefix}, timeout: importPolicyWait},
 		// `show isis route` is the SPF result, in CIDR text, which the import chain
-		// runs after and never filters. `show isis database detail` prints TLV
+		// runs after and never filters. `show isis database | recursive` prints TLV
 		// values as hex, so a prefix can never be found in it.
 		{kind: opRequireContains, peer: "ze", command: zeCommand("show isis route"), contains: []string{isisImportHiddenPrefix, isisImportControlPrefix}},
 		{kind: opRequireAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
@@ -110,11 +110,11 @@ func checkOSPFImportPolicy(ctx context.Context, check *interoplab.CheckContext) 
 	return nil
 }
 
-// waitRIBCandidates waits until Ze's `show rib candidates prefix <prefix>`
+// waitRIBCandidates waits until Ze's `show rib candidates | limit prefix <prefix>`
 // holds exactly wants (ribCandidatesVerdict), and reports the last verdict
 // and reply when it never does.
 func waitRIBCandidates(ctx context.Context, lab interoplab.CheckerLab, prefix netip.Prefix, wants []ribCandidateWant) error {
-	command := zeCommand("show rib candidates prefix " + prefix.String())
+	command := zeCommand("show rib candidates | limit prefix " + prefix.String())
 	var last string
 	var verdict error
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{

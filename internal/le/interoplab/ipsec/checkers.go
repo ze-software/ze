@@ -77,7 +77,7 @@ var scenarioCheckers = map[string]scenarioCheck{
 	"invalid-ke-retry":                       {run: checkInvalidKERetry},
 	"ipsec-auth-corrupt-response-strongswan": {run: checkInitiatorSurvivesUnprotectedAuthResponse},
 	"ipsec-bgp-redistribute-frr":             {run: checkIPsecBGPRedistributeFRR},
-	// Ze rekeys its IKE SA with strongSwan, and `show vpn ipsec sa` keeps the
+	// Ze rekeys its IKE SA with strongSwan, and `show vpn ipsec` keeps the
 	// SA's established-at and uptime and advances its created-at (rekeyuptime.go).
 	"ipsec-rekey-uptime-strongswan":                   {run: checkIPsecRekeyUptimeStrongSwan},
 	"mobike-initiator":                                {run: checkMOBIKEInitiator},
@@ -233,7 +233,7 @@ func checkPSKSiteToSite(ctx context.Context, lab *scenarioLab) error {
 // zeCCM16Transform is what ze answers for the transform of RFC 5282 Section 7.2 whose
 // Transform ID is "16 for AES CCM with a 16-octet ICV". The string is produced by
 // crypto.EncryptionID.String (internal/component/ike/crypto/transform.go) and reported
-// by `show vpn ipsec sa` as the SA's encryption field.
+// by `show vpn ipsec` as the SA's encryption field.
 const zeCCM16Transform = "aes-ccm-16"
 
 // swanCCM16Proposal is charon's own record of the IKE proposal it selected, written by
@@ -303,7 +303,7 @@ func checkIKEAESCCM16(ctx context.Context, lab *scenarioLab) error {
 // Substructures, so it is a fact about the octets ze sent.
 const swanNullESPProposal = "selected proposal: ESP:NULL/HMAC_SHA2_256_128/"
 
-// zeNullESPEncryption is what `show vpn ipsec sa` reports as the Child SA's
+// zeNullESPEncryption is what `show vpn ipsec` reports as the Child SA's
 // esp-encryption field for the null cipher (ipsec.EncryptionAlgo.String).
 const zeNullESPEncryption = "null"
 
@@ -340,7 +340,7 @@ func checkESPIntegrityOnlyNull(ctx context.Context, lab *scenarioLab) error {
 
 // zeSecondESPProposal is what ze answers for the second configured ESP proposal of
 // the scenario, in the configuration vocabulary that ipsec.EncryptionAlgo.String
-// renders and `show vpn ipsec sa` reports as the Child SA's esp-encryption field.
+// renders and `show vpn ipsec` reports as the Child SA's esp-encryption field.
 const zeSecondESPProposal = "aes128gcm"
 
 // swanSecondESPProposal is charon's own record of the ESP proposal it selected out of
@@ -348,7 +348,7 @@ const zeSecondESPProposal = "aes128gcm"
 // that tells it from the IKE proposal logged in the same words.
 const swanSecondESPProposal = "selected proposal: ESP:AES_GCM_16_128/"
 
-// checkMTUNegotiatedTransform proves that `show vpn ipsec sa` reports the ESP transform
+// checkMTUNegotiatedTransform proves that `show vpn ipsec` reports the ESP transform
 // the peer ACCEPTED rather than the first one configured (AC-15 of
 // spec-path-mtu-diagnostic). ze initiates with two ESP proposals and charon is
 // configured to accept only the second, so charon's log names the second and ze's
@@ -2082,7 +2082,7 @@ const (
 //
 //  1. Ze recorded a NAT on the path AND recorded which side each translation is on. A
 //     scenario that asserted reachability alone would pass with both side fields false.
-//  2. `show vpn ipsec sa` reports the SUBSTITUTED selectors: Ze's own address and the
+//  2. `show vpn ipsec` reports the SUBSTITUTED selectors: Ze's own address and the
 //     address it dials, rather than the pair strongSwan answered with.
 //  3. ESP bytes advance on all four simplex SAs while a ping across the translated path
 //     completes without loss. Transport mode puts one IP header on the wire and the NAT
@@ -2573,7 +2573,7 @@ func checkDataplaneMonitoring(ctx context.Context, lab *scenarioLab) error {
 		if err != nil {
 			return false, err
 		}
-		answer, err := lab.zeCLI(probe, "show vpn ipsec status | json")
+		answer, err := lab.zeCLI(probe, "show vpn ipsec | status | json")
 		if err != nil {
 			return false, err
 		}
@@ -2735,7 +2735,7 @@ func checkMTUTunnelSizingStrongSwan(ctx context.Context, lab *scenarioLab) error
 // is INSTALLED on. strongSwan sits behind the NAT box, so the ESP rides to the address
 // the box presents and not to the address strongSwan's own stack holds. The
 // measurement's target and the tunnel row's remote MUST both equal the remote-address
-// `show vpn ipsec sa` reports for the Child SA, and that address MUST be the
+// `show vpn ipsec` reports for the Child SA, and that address MUST be the
 // translated one (A-3, AC-17 of spec-path-mtu-diagnostic).
 func checkMTUNATInstalledEndpoint(ctx context.Context, lab *scenarioLab) error {
 	if err := establish(ctx, lab); err != nil {

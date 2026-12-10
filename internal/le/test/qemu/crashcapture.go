@@ -82,11 +82,11 @@ const gokrazyUser = "gokrazy"
 // gokrazyHTTPPort is the guest port gokrazy's update server listens on.
 const gokrazyHTTPPort = 80
 
-// CrashLab names which crash-capture proof a run performs.
-type CrashLab uint8
+// crashLab names which crash-capture proof a run performs.
+type crashLab uint8
 
 const (
-	crashLabUnspecified CrashLab = iota
+	crashLabUnspecified crashLab = iota
 	// CrashLabPanicHarvest panics the kernel and expects the next boot to
 	// harvest the record.
 	CrashLabPanicHarvest
@@ -96,7 +96,7 @@ const (
 )
 
 // String names the proof for a person.
-func (l CrashLab) String() string {
+func (l crashLab) String() string {
 	switch l {
 	case CrashLabPanicHarvest:
 		return "panic-harvest"
@@ -152,23 +152,23 @@ func (r CrashCaptureReport) Text() string {
 	return tb.String()
 }
 
-// CrashCapture is one run of a crash-capture proof.
+// crashCapture is one run of a crash-capture proof.
 //
 // It holds a hugepage proof for that proof's settings and machinery, as the
 // MPLS boot proof does. The image, the reboot and the questions are its own.
-type CrashCapture struct {
+type crashCapture struct {
 	run *Hugepages
-	lab CrashLab
+	lab crashLab
 }
 
 // newCrashCapture answers the run the command performs over tree.
-func newCrashCapture(tree string, lab CrashLab) *CrashCapture {
-	return &CrashCapture{run: newHugepages(tree), lab: lab}
+func newCrashCapture(tree string, lab crashLab) *crashCapture {
+	return &crashCapture{run: newHugepages(tree), lab: lab}
 }
 
 // Run performs the proof and answers what happened. A missing prerequisite is
 // a SKIP, and a step the run cannot perform is an error.
-func (c *CrashCapture) Run() (CrashCaptureReport, error) {
+func (c *crashCapture) Run() (CrashCaptureReport, error) {
 	report := CrashCaptureReport{Lab: c.lab.String(), Arch: c.run.Arch, Accelerator: accelerator()}
 
 	if c.run.Arch != ArchAMD64 {
@@ -208,7 +208,7 @@ func (c *CrashCapture) Run() (CrashCaptureReport, error) {
 
 // workDir answers a fresh directory for one run's files, under the checkout's
 // scratch tree for the reason the hugepage proof's workDir gives.
-func (c *CrashCapture) workDir() (string, error) {
+func (c *crashCapture) workDir() (string, error) {
 	parent := filepath.Join(c.run.Tree, "tmp", "appliance-crash-capture-qemu")
 	if err := os.MkdirAll(parent, 0o750); err != nil {
 		return "", err
@@ -218,7 +218,7 @@ func (c *CrashCapture) workDir() (string, error) {
 
 // buildImage initializes an appliance, writes its crash reservation and seed,
 // and builds the image.
-func (c *CrashCapture) buildImage(host, work string) (string, error) {
+func (c *crashCapture) buildImage(host, work string) (string, error) {
 	// The `ze appliance build` below would build a missing runtime kernel.
 	if err := requireCachedRuntimeKernel(c.run.Tree, c.run.Arch); err != nil {
 		return "", err
@@ -268,7 +268,7 @@ type crashPorts struct {
 }
 
 // pickCrashPorts answers three free host ports.
-func (c *CrashCapture) pickCrashPorts() (crashPorts, error) {
+func (c *crashCapture) pickCrashPorts() (crashPorts, error) {
 	var ports crashPorts
 	var err error
 	if ports.ssh, err = reserveForwardPort(); err != nil {
@@ -283,7 +283,7 @@ func (c *CrashCapture) pickCrashPorts() (crashPorts, error) {
 
 // bootAndAssert boots the image, performs the lab's reboot, and answers the
 // verdict. The VM is stopped on every path out of this function.
-func (c *CrashCapture) bootAndAssert(report CrashCaptureReport, image string) (CrashCaptureReport, error) {
+func (c *crashCapture) bootAndAssert(report CrashCaptureReport, image string) (CrashCaptureReport, error) {
 	plan, err := c.run.plan()
 	if err != nil {
 		return report, err
@@ -321,7 +321,7 @@ func (c *CrashCapture) bootAndAssert(report CrashCaptureReport, image string) (C
 // hardware accelerator that is a failure. Only software emulation can skip, and
 // only before the first boot answered, because an appliance that answered once
 // has shown the machine is fast enough.
-func (c *CrashCapture) failed(report CrashCaptureReport, consolePath, failure string) CrashCaptureReport {
+func (c *crashCapture) failed(report CrashCaptureReport, consolePath, failure string) CrashCaptureReport {
 	if report.Readiness == nil && !Hardware(report.Accelerator) {
 		var tb textbuf.Buffer
 		report.Verdict = VerdictSkip
@@ -337,7 +337,7 @@ func (c *CrashCapture) failed(report CrashCaptureReport, consolePath, failure st
 
 // exercise runs the lab against a booted VM and answers the report and, when
 // the proof did not hold, the reason.
-func (c *CrashCapture) exercise(report CrashCaptureReport, ports crashPorts) (CrashCaptureReport, string) {
+func (c *crashCapture) exercise(report CrashCaptureReport, ports crashPorts) (CrashCaptureReport, string) {
 	listing, failure := c.askArmed(ports.ssh)
 	if failure != "" {
 		return report, failure
@@ -371,7 +371,7 @@ func (c *CrashCapture) exercise(report CrashCaptureReport, ports crashPorts) (Cr
 }
 
 // reboot performs the lab's reboot and answers why it could not.
-func (c *CrashCapture) reboot(ports crashPorts) string {
+func (c *crashCapture) reboot(ports crashPorts) string {
 	switch c.lab {
 	case CrashLabPanicHarvest:
 		c.run.note("injecting an NMI through the QEMU monitor...")
@@ -386,7 +386,7 @@ func (c *CrashCapture) reboot(ports crashPorts) string {
 }
 
 // judge answers the verdict over the second boot's listing.
-func (c *CrashCapture) judge(report CrashCaptureReport, listing crashListing, port int) (CrashCaptureReport, string) {
+func (c *crashCapture) judge(report CrashCaptureReport, listing crashListing, port int) (CrashCaptureReport, string) {
 	artifacts := listing.kernelArtifacts()
 	switch c.lab {
 	case CrashLabOTAUnaffected:
@@ -400,7 +400,7 @@ func (c *CrashCapture) judge(report CrashCaptureReport, listing crashListing, po
 			return report, "the boot after the panic harvested no kernel artifact into " + crashDirectory
 		}
 		report.Artifact = artifacts[0]
-		text, failure := c.askText(port, "show crashes name "+artifacts[0])
+		text, failure := c.askText(port, "show crashes | limit name "+artifacts[0])
 		if failure != "" {
 			return report, failure
 		}
@@ -449,7 +449,7 @@ func (l crashListing) kernelArtifacts() []string {
 // A refused connection means the appliance is still booting, and an answer
 // that is not armed yet may be a daemon still starting. Both are retried. An
 // armed answer in the wrong directory is final: the harvest lands there.
-func (c *CrashCapture) askArmed(port int) (crashListing, string) {
+func (c *crashCapture) askArmed(port int) (crashListing, string) {
 	end := time.Now().Add(c.run.Deadline)
 	var lastError string
 	for {
@@ -470,7 +470,7 @@ func (c *CrashCapture) askArmed(port int) (crashListing, string) {
 
 // readListing asks CrashesQuery once. It answers the listing, the reason it is
 // not yet acceptable, and whether that reason is final.
-func (c *CrashCapture) readListing(port int) (crashListing, string, bool) {
+func (c *crashCapture) readListing(port int) (crashListing, string, bool) {
 	var listing crashListing
 	out, stderr, err := c.run.ssh(context.Background(), port, CrashesQuery)
 	if err != nil {
@@ -503,7 +503,7 @@ func (c *CrashCapture) readListing(port int) (crashListing, string, bool) {
 
 // bootTime asks the kernel's boot time until it answers one different from
 // previous, and answers it. A zero previous accepts the first answer.
-func (c *CrashCapture) bootTime(port int, previous int64) (int64, string) {
+func (c *crashCapture) bootTime(port int, previous int64) (int64, string) {
 	end := time.Now().Add(c.run.Deadline)
 	lastError := "no answer yet"
 	for {
@@ -533,7 +533,7 @@ func (c *CrashCapture) bootTime(port int, previous int64) (int64, string) {
 }
 
 // askText asks one question until it answers, and answers the text.
-func (c *CrashCapture) askText(port int, query string) (string, string) {
+func (c *crashCapture) askText(port int, query string) (string, string) {
 	out, lastError := c.run.ask(context.Background(), port, query)
 	if out == "" {
 		return "", "`" + query + "` never answered: " + lastError
@@ -543,7 +543,7 @@ func (c *CrashCapture) askText(port int, query string) (string, string) {
 
 // qemuArgs answers the hugepage proof's VM arguments plus a monitor this run
 // can inject an NMI through and a forward to gokrazy's update server.
-func (c *CrashCapture) qemuArgs(image string, ports crashPorts, plan HugepagesReport) []string {
+func (c *crashCapture) qemuArgs(image string, ports crashPorts, plan HugepagesReport) []string {
 	argv := c.run.qemuArgs(image, ports.ssh, plan)
 	for i := range argv {
 		if argv[i] != "-nic" {
@@ -717,7 +717,7 @@ func findKey(document any, key string, depth int) any {
 	return nil
 }
 
-// bootTimeOf answers the boot-time-unix field of `show host kernel | json`.
+// bootTimeOf answers the boot-time-unix field of `show host | kernel | json`.
 func bootTimeOf(out string) (int64, bool) {
 	var document any
 	if err := json.Unmarshal([]byte(out), &document); err != nil {

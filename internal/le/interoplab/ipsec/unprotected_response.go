@@ -273,7 +273,7 @@ func (l *scenarioLab) authInjectEvidence(ctx context.Context, label string) stri
 		answer, err := l.exec(ctx, probe.peer, probe.argv...)
 		writeAuthEvidence(&evidence, probe.peer, strings.Join(probe.argv, " "), answer, err)
 	}
-	const zeSAs = "show vpn ipsec sa | json"
+	const zeSAs = "show vpn ipsec | json"
 	answer, err := l.zeCLI(ctx, zeSAs)
 	writeAuthEvidence(&evidence, zePeer, zeSAs, answer, err)
 	return evidence.String()
@@ -385,7 +385,7 @@ func (l *scenarioLab) waitZeInitiatorSPI(ctx context.Context, want string) error
 		Timeout: zeAuthGiveUpOffset(), Interval: time.Second,
 		Description: "Ze establishing its IKE SA once the IKE_AUTH hold lifted",
 	}, func(probe context.Context) (zeEstablishedSA, error) {
-		answer, err := l.zeCLI(probe, "show vpn ipsec sa | json")
+		answer, err := l.zeCLI(probe, "show vpn ipsec | json")
 		if err != nil {
 			return zeEstablishedSA{}, err
 		}
@@ -414,7 +414,7 @@ type zeEstablishedSA struct {
 func zeEstablishedInitiatorSA(answer string) (zeEstablishedSA, error) {
 	var records []mobikeZeRecord
 	if err := json.Unmarshal([]byte(strings.TrimSpace(answer)), &records); err != nil {
-		return zeEstablishedSA{}, fmt.Errorf("show vpn ipsec sa | json is not a list of IKE SAs: %w; answer: %s", err, answer)
+		return zeEstablishedSA{}, fmt.Errorf("show vpn ipsec | json is not a list of IKE SAs: %w; answer: %s", err, answer)
 	}
 	var reading zeEstablishedSA
 	for i := range records {

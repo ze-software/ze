@@ -654,7 +654,7 @@ func (l *scenarioLab) zeCLI(ctx context.Context, command string) (string, error)
 	return l.query(ctx, zePeer, interoplab.ZeCLICommand(command)...)
 }
 
-// assertZeSelectors refuses unless ONE Child SA of `show vpn ipsec sa` carries both
+// assertZeSelectors refuses unless ONE Child SA of `show vpn ipsec` carries both
 // selectors. The pair is asserted on one Child SA rather than anywhere in the answer,
 // because a local half from one SA and a remote half from another describe a tunnel
 // that does not exist.
@@ -675,11 +675,11 @@ func (l *scenarioLab) assertZeSelectors(ctx context.Context, local, remote strin
 			return nil
 		}
 	}
-	return fmt.Errorf("show vpn ipsec sa reports no child sa with ts-local %s and ts-remote %s; answer: %s",
+	return fmt.Errorf("show vpn ipsec reports no child sa with ts-local %s and ts-remote %s; answer: %s",
 		local, remote, answer)
 }
 
-// waitZeSelectors waits until ONE Child SA of `show vpn ipsec sa` carries both
+// waitZeSelectors waits until ONE Child SA of `show vpn ipsec` carries both
 // selectors, under the same rule as assertZeSelectors.
 //
 // A checker that saw strongSwan install its Child SA, or saw ze list the IKE SA
@@ -705,7 +705,7 @@ func (l *scenarioLab) waitZeSelectors(ctx context.Context, local, remote string)
 }
 
 // zeIKEEncryption returns the encryption transform ze negotiated for its IKE SA with
-// one peer, read out of the structured answer of `show vpn ipsec sa`.
+// one peer, read out of the structured answer of `show vpn ipsec`.
 func (l *scenarioLab) zeIKEEncryption(ctx context.Context, peer string) (string, error) {
 	records, answer, err := l.zeIKESAs(ctx)
 	if err != nil {
@@ -719,7 +719,7 @@ func (l *scenarioLab) zeIKEEncryption(ctx context.Context, peer string) (string,
 }
 
 // ikeEncryptionOf reads one peer's negotiated IKE encryption transform out of the
-// records `show vpn ipsec sa | json` answered. The value is what
+// records `show vpn ipsec | json` answered. The value is what
 // crypto.EncryptionID.String renders for the Transform ID the peers agreed on, so it
 // names the wire identity rather than the config keyword that asked for it.
 //
@@ -750,13 +750,13 @@ func ikeEncryptionOf(records []map[string]any, peer string) (string, error) {
 		found = encryption
 	}
 	if found == "" {
-		return "", fmt.Errorf("show vpn ipsec sa reports no IKE SA for %s", peer)
+		return "", fmt.Errorf("show vpn ipsec reports no IKE SA for %s", peer)
 	}
 	return found, nil
 }
 
 // zeChildESPEncryption returns the ESP encryption transform ze reports for the Child
-// SA of one peer, read out of the structured answer of `show vpn ipsec sa`.
+// SA of one peer, read out of the structured answer of `show vpn ipsec`.
 func (l *scenarioLab) zeChildESPEncryption(ctx context.Context, peer string) (string, error) {
 	records, answer, err := l.zeIKESAs(ctx)
 	if err != nil {
@@ -770,7 +770,7 @@ func (l *scenarioLab) zeChildESPEncryption(ctx context.Context, peer string) (st
 }
 
 // childESPEncryptionOf reads one peer's Child SA esp-encryption out of the records
-// `show vpn ipsec sa | json` answered. The value is what ipsec.EncryptionAlgo.String
+// `show vpn ipsec | json` answered. The value is what ipsec.EncryptionAlgo.String
 // renders for the proposal the peer accepted (engine.PeerInfo.ESPEncryption).
 //
 // It is a pure predicate with the same refusals as ikeEncryptionOf: no record for the
@@ -802,12 +802,12 @@ func childESPEncryptionOf(records []map[string]any, peer string) (string, error)
 		found = encryption
 	}
 	if found == "" {
-		return "", fmt.Errorf("show vpn ipsec sa reports no IKE SA for %s", peer)
+		return "", fmt.Errorf("show vpn ipsec reports no IKE SA for %s", peer)
 	}
 	return found, nil
 }
 
-// zeIKESAs returns the IKE SAs `show vpn ipsec sa` reports, and the answer they were
+// zeIKESAs returns the IKE SAs `show vpn ipsec` reports, and the answer they were
 // decoded from.
 //
 // It reads the command's STRUCTURED answer, which is the only shape a checker can
@@ -823,7 +823,7 @@ func childESPEncryptionOf(records []map[string]any, peer string) (string, error)
 // not decode is an error naming the answer, never an empty list: a checker that read
 // zero SAs out of an unparsed answer would pass every "no SA reports X" assertion.
 func (l *scenarioLab) zeIKESAs(ctx context.Context) ([]map[string]any, string, error) {
-	answer, err := l.zeCLI(ctx, "show vpn ipsec sa | json")
+	answer, err := l.zeCLI(ctx, "show vpn ipsec | json")
 	if err != nil {
 		return nil, answer, err
 	}
@@ -831,14 +831,14 @@ func (l *scenarioLab) zeIKESAs(ctx context.Context) ([]map[string]any, string, e
 	return records, answer, err
 }
 
-// decodeIKESAs decodes the answer of `show vpn ipsec sa | json` into its SA records.
+// decodeIKESAs decodes the answer of `show vpn ipsec | json` into its SA records.
 //
 // It is separate from the query so a test can drive it with an answer the lab really
 // produced, including the TEXT rendering the checkers read until 2026-09-06.
 func decodeIKESAs(answer string) ([]map[string]any, error) {
 	var records []map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(answer)), &records); err != nil {
-		return nil, fmt.Errorf("show vpn ipsec sa | json is not a list of IKE SAs: %w; answer: %s", err, answer)
+		return nil, fmt.Errorf("show vpn ipsec | json is not a list of IKE SAs: %w; answer: %s", err, answer)
 	}
 	return records, nil
 }
@@ -1077,7 +1077,7 @@ var (
 // natESPDirections follows one round trip across the translated path.
 var natESPDirections = []espDirection{zeEncryptsNAT, swanDecryptsNAT, swanEncryptsNAT, zeDecryptsNAT}
 
-// natVerdictFields are the three NAT facts `show vpn ipsec sa` reports, and every one of
+// natVerdictFields are the three NAT facts `show vpn ipsec` reports, and every one of
 // them is asserted on ONE IKE SA.
 var natVerdictFields = []string{"nat-detected", "behind-nat", "peer-behind-nat"}
 
@@ -1101,14 +1101,14 @@ func (l *scenarioLab) assertNATVerdict(ctx context.Context) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("show vpn ipsec sa reports no IKE SA with %s all true; answer: %s",
+	return fmt.Errorf("show vpn ipsec reports no IKE SA with %s all true; answer: %s",
 		strings.Join(natVerdictFields, ", "), answer)
 }
 
 // saFlagsTrue reports whether one IKE SA record carries every named field as the boolean
 // true.
 //
-// A field the answer does not carry is NOT true. `show vpn ipsec sa` declares all three
+// A field the answer does not carry is NOT true. `show vpn ipsec` declares all three
 // NAT fields on every record (saToMap, internal/component/ike/cmd/show_ipsec.go), so an
 // absent one is a changed contract rather than a false verdict, and the caller's error
 // carries the whole answer for the reader to see which it was.
@@ -1403,7 +1403,7 @@ func readbackLifetimes(output string) (map[readbackSAKey]espLifetime, error) {
 }
 
 func (l *scenarioLab) readbackCounters(ctx context.Context) (zeChildCounters, map[readbackSAKey]espLifetime, error) {
-	answer, err := l.zeCLI(ctx, "show vpn ipsec sa | json")
+	answer, err := l.zeCLI(ctx, "show vpn ipsec | json")
 	if err != nil {
 		return zeChildCounters{}, nil, err
 	}
@@ -1738,7 +1738,7 @@ func (l *scenarioLab) zeShowMTU(ctx context.Context) (map[string]any, string, er
 }
 
 // zeChildRemoteAddress reads one peer's Child SA remote-address out of
-// `show vpn ipsec sa | json`: the endpoint the SA is installed on. No record, no
+// `show vpn ipsec | json`: the endpoint the SA is installed on. No record, no
 // child-sa, and a remote-address that is not a string are each an error rather than
 // "", because an empty address compares unequal to every target.
 func (l *scenarioLab) zeChildRemoteAddress(ctx context.Context, peer string) (string, error) {
@@ -1760,7 +1760,7 @@ func (l *scenarioLab) zeChildRemoteAddress(ctx context.Context, peer string) (st
 		}
 		return remote, nil
 	}
-	return "", fmt.Errorf("show vpn ipsec sa reports no IKE SA for %s; answer: %s", peer, answer)
+	return "", fmt.Errorf("show vpn ipsec reports no IKE SA for %s; answer: %s", peer, answer)
 }
 
 // rowsOf reads a list of objects out of one key of the `show mtu` document.
@@ -2174,7 +2174,7 @@ func requireCharonParsedProbes(logs string) error {
 	return nil
 }
 
-// requireZeIKEEstablished refuses unless `show vpn ipsec sa` lists an established
+// requireZeIKEEstablished refuses unless `show vpn ipsec` lists an established
 // IKE SA for the configured peer.
 func (l *scenarioLab) requireZeIKEEstablished(ctx context.Context) error {
 	records, answer, err := l.zeIKESAs(ctx)

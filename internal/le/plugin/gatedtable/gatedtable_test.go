@@ -125,7 +125,7 @@ func TestNewGateWithoutRegenerationIsStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := pluginimports.LoadGateIndex(root)
+	current, err := pluginimports.LoadGateIndexForTest(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestNewGateWithoutRegenerationIsStale(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(scratch, "feature-gates.txt"), []byte(widened.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gates, err := pluginimports.LoadGateIndex(scratch)
+	gates, err := pluginimports.LoadGateIndexForTest(scratch)
 	if err != nil {
 		t.Fatal(err)
 	}

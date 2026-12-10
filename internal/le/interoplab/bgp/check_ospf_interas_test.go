@@ -10,12 +10,14 @@ import (
 	"testing"
 )
 
-// Literal schemas follow Ze's databaseOpaqueWithTEDecode and FRR 10.3.1's
-// show_lsa_detail. These test the oracle, not daemon interoperability.
-const ospfInterASSourceJSON = `[
- {"as-opaque":[{"type":"opaque-as","link-state-id":"6.0.0.7","advertising-router":"172.30.73.2","age":12,"checksum":4660,"length":80}]},
- {"te":[{"advertising-router":"172.30.73.2","scope":"as","instance":7,"link-type":"point-to-point","remote-as":65001,"remote-asbr-ipv4":"203.0.113.9","remote-asbr-ipv6":"2001:db8::9"}]}
-]`
+// Literal schemas follow Ze's ospfDatabaseEnvelope (`show ospf database | limit type opaque-as`)
+// and FRR 10.3.1's show_lsa_detail. These test the oracle, not daemon interoperability.
+const ospfInterASSourceJSON = `{
+ "areas":[],
+ "as-external":[],
+ "as-opaque":[{"type":"opaque-as","link-state-id":"6.0.0.7","advertising-router":"172.30.73.2","age":12,"checksum":4660,"length":80}],
+ "te":[{"advertising-router":"172.30.73.2","scope":"as","instance":7,"link-type":"point-to-point","remote-as":65001,"remote-asbr-ipv4":"203.0.113.9","remote-asbr-ipv6":"2001:db8::9"}]
+}`
 
 const ospfInterASFloodedJSON = `{"routerId":"172.30.73.3","asExternalOpaqueLsa":[{"linkStateId":"6.0.0.7","advertisingRouter":"172.30.73.2","lsaAge":13,"checksum":"1234","length":80}]}`
 
@@ -51,7 +53,7 @@ func TestOSPFInterASSourceOracle(t *testing.T) {
 			}
 		})
 	}
-	for _, input := range []string{`null`, `[]`, `[{"note":"inter-as"}]`, `{`, `[{"as-opaque":[]},{"te":[]}]`} {
+	for _, input := range []string{`null`, `[]`, `{}`, `{"note":"inter-as"}`, `{`, `{"as-opaque":[],"te":[]}`} {
 		if _, err := ospfInterASSourceVerdict(input, local); err == nil {
 			t.Fatalf("accepted absent or malformed source: %s", input)
 		}

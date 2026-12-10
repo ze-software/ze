@@ -356,7 +356,7 @@ func validateHealthReports() error {
 	var warnings, peers string
 	for range 100 {
 		var warningsErr, peersErr error
-		warnings, warningsErr = cli(env, "show warnings source bgp | no-more | yaml")
+		warnings, warningsErr = cli(env, "show warnings | limit source bgp | no-more | yaml")
 		peers, peersErr = cli(env, "show bgp | no-more | json")
 		if hung := hungCommand(warningsErr, peersErr); hung != nil {
 			return hung

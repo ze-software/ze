@@ -10,6 +10,7 @@ package cligrammar
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -520,6 +521,61 @@ func TestARenderingFlagOnAnUnregisteredCommandIsAFinding(t *testing.T) {
 	}
 	if pipeHits != 1 {
 		t.Errorf("F3 drew %d rows, want the one on the unregistered ze command:\n%s", pipeHits, result.Text())
+	}
+}
+
+// VALIDATES: a client command string carrying a flag on a path registered
+// through command.MustRegisterLocalData is set aside as served locally,
+// whether the registration spells the path as a literal, as a constant of its
+// own file, or as a constant of a sibling file; with no registration the same
+// string draws its F2 row.
+// PREVENTS: the false F2 rows `show yang tree --commands` drew once the
+// registration named its path through a constant: the scan read only literals,
+// lost the registration, and reported a flag the daemon never sees.
+func TestAFlagOnALocallyServedPathDrawsNoF2Row(t *testing.T) {
+	const sent = "package fixture\n\nconst send = \"show yang tree --commands\"\n"
+	for _, tc := range []struct {
+		name       string
+		files      map[string]string
+		servedWant int
+	}{
+		{name: "unregistered", files: map[string]string{}, servedWant: 0},
+		{name: "literal", servedWant: 1, files: map[string]string{
+			"internal/fixture/tool.go": "package fixture\n\nfunc register() {\n" +
+				"\tcommand.MustRegisterLocalData(\"show yang tree\", nil, meta, nil)\n}\n",
+		}},
+		{name: "file constant", servedWant: 1, files: map[string]string{
+			"internal/fixture/tool.go": "package fixture\n\nconst treePath = \"show yang tree\"\n\n" +
+				"func register() {\n\tcommand.MustRegisterLocalData(treePath, nil, meta, nil)\n}\n",
+		}},
+		{name: "sibling constant", servedWant: 1, files: map[string]string{
+			"internal/fixture/paths.go": "package fixture\n\nconst treePath = \"show yang tree\"\n",
+			"internal/fixture/tool.go": "package fixture\n\nfunc register() {\n" +
+				"\tcommand.MustRegisterLocalData(treePath, nil, meta, nil)\n}\n",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := cleanFixture(t)
+			files["internal/fixture/client.go"] = sent
+			maps.Copy(files, tc.files)
+			result, err := Check(writeTree(t, files), Floor{}, leProbeRoots())
+			if err != nil {
+				t.Fatalf("the gate failed over the fixture: %v", err)
+			}
+			f2Rows := 0
+			for _, hit := range result.FlagFindings {
+				if hit.Rule == grammar.RuleFlagToTheDaemon {
+					f2Rows++
+				}
+			}
+			if f2Rows != 1-tc.servedWant {
+				t.Errorf("F2 drew %d rows, want %d:\n%s", f2Rows, 1-tc.servedWant, result.Text())
+			}
+			if result.ClientLiteralsServedLocally != tc.servedWant {
+				t.Errorf("%d command strings were set aside as served locally, want %d",
+					result.ClientLiteralsServedLocally, tc.servedWant)
+			}
+		})
 	}
 }
 

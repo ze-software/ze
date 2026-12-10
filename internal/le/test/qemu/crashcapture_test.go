@@ -42,7 +42,7 @@ func TestCrashFindKeyIsBounded(t *testing.T) {
 	}
 }
 
-// VALIDATES: the boot time is read from `show host kernel | json`, and an
+// VALIDATES: the boot time is read from `show host | kernel | json`, and an
 // answer without one is refused rather than read as zero.
 // PREVENTS: a missing field reading as a boot time that never changes.
 func TestCrashBootTimeOf(t *testing.T) {
@@ -62,7 +62,7 @@ func TestCrashBootTimeOf(t *testing.T) {
 // a monitor on its own port.
 // PREVENTS: an OTA proof whose POST reaches nothing, or an NMI with no monitor.
 func TestCrashQEMUArgsAddMonitorAndForward(t *testing.T) {
-	lab := &CrashCapture{run: &Hugepages{Arch: ArchAMD64}, lab: CrashLabOTAUnaffected}
+	lab := &crashCapture{run: &Hugepages{Arch: ArchAMD64}, lab: CrashLabOTAUnaffected}
 	argv := lab.qemuArgs("image.img", crashPorts{ssh: 2201, monitor: 2202, http: 2203}, HugepagesReport{Accelerator: "kvm", MemoryMiB: 1024})
 	joined := strings.Join(argv, " ")
 	for _, want := range []string{"hostfwd=tcp:127.0.0.1:2201-:22,hostfwd=tcp:127.0.0.1:2203-:80", "-monitor tcp:127.0.0.1:2202,server=on,wait=off"} {

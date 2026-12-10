@@ -101,7 +101,7 @@ func ospfBGPLSFailureDiagnostics(ctx context.Context, lab interoplab.CheckerLab)
 		answer, err := lab.Query(ctx, peer, command, queryEnvironment(peer, command))
 		fmt.Fprintf(&output, "\n--- %s: %s ---\n%s\nquery error: %v\n", peer, strings.Join(command, " "), answer, err)
 	}
-	for _, command := range []string{"show ospf neighbor detail", "show ospf interface detail"} {
+	for _, command := range []string{"show ospf neighbor | recursive", "show ospf interface | recursive"} {
 		query("ze", zeCommand(command))
 	}
 	command := zeCommand("show metrics values")

@@ -40,12 +40,12 @@ const (
 	vrrpOwnerOnPeer   = vrrpOwnerAddress + "/" + vrrpPrefixLength
 	vrrpOwnerHold     = 8 * time.Second
 	vrrpOwnerDiscards = 3
-	// vrrpOwnerDiscardReason is the packet-errors key `show vrrp statistics`
+	// vrrpOwnerDiscardReason is the packet-errors key `show vrrp | statistics`
 	// counts an owner discard under (packet.ReasonOwner).
 	vrrpOwnerDiscardReason = "owner"
 )
 
-// The CLI account the scenario reads `show vrrp statistics` through. The
+// The CLI account the scenario reads `show vrrp | statistics` through. The
 // password is a fixture; its bcrypt hash is computed at run time, so the
 // config and the login cannot disagree.
 const (
@@ -171,7 +171,7 @@ func (l *vrrpLab) runOwnerKeepsTheAddress(ctx context.Context) error {
 		return err
 	}
 	if discards < vrrpOwnerDiscards {
-		return fmt.Errorf("show vrrp statistics counts %d owner discard(s), want at least %d", discards, vrrpOwnerDiscards)
+		return fmt.Errorf("show vrrp | statistics counts %d owner discard(s), want at least %d", discards, vrrpOwnerDiscards)
 	}
 	l.details = append(l.details, tb.Str("  owner: ze kept ").Str(vrrpOwnerOnVMAC).
 		Str(" on its virtual-MAC interface for ").Str(vrrpOwnerHold.String()).
@@ -208,27 +208,30 @@ func (l *vrrpLab) ownerDiscards(ctx context.Context) (uint64, error) {
 		Byte(' ').Str(l.binary).Str(" init >/dev/null").String()
 	query := tb.Reset().Str("[ -d ").Str(store).Str(" ] || ").Str(seed).Str("; ZE_CONFIG_DIR=").Str(store).
 		Str(" ZE_SSH_PASSWORD=").Str(vrrpCLIPassword).Byte(' ').Str(l.binary).
-		Str(" cli -c 'show vrrp statistics' --user ").Str(vrrpCLIUser).Str(" --format json").String()
+		Str(" cli -c 'show vrrp | statistics' --user ").Str(vrrpCLIUser).Str(" --format json").String()
 	result, err := guestRun(ctx, l.names.zeNS, []string{"sh", "-c", query}, os.Environ())
 	if err != nil {
 		return 0, err
 	}
 	if result.Code != 0 {
-		return 0, fmt.Errorf("show vrrp statistics exited %d: %s%s", result.Code, result.Stdout, result.Stderr)
+		return 0, fmt.Errorf("show vrrp | statistics exited %d: %s%s", result.Code, result.Stdout, result.Stderr)
 	}
-	// cmd_show.go answers {"vrrp-statistics": [statisticsView]}, and the CLI
-	// prints the list under that single key, measured on the runtime kernel.
-	var views []struct {
+	// cmd_show.go answers {"statistics": [statisticsView]}, and `| statistics`
+	// attaches pipe metadata so `--format json` keeps the envelope object.
+	type statView struct {
 		VRID         int               `json:"vrid"`
 		PacketErrors map[string]uint64 `json:"packet-errors"`
 	}
-	if err := json.Unmarshal([]byte(result.Stdout), &views); err != nil {
-		return 0, fmt.Errorf("show vrrp statistics is not the expected JSON list (%w): %s", err, result.Stdout)
+	var envelope struct {
+		Statistics []statView `json:"statistics"`
 	}
-	for _, view := range views {
+	if err := json.Unmarshal([]byte(result.Stdout), &envelope); err != nil {
+		return 0, fmt.Errorf("show vrrp | statistics is not the expected JSON envelope (%w): %s", err, result.Stdout)
+	}
+	for _, view := range envelope.Statistics {
 		if view.VRID == vrrpOwnerVRID {
 			return view.PacketErrors[vrrpOwnerDiscardReason], nil
 		}
 	}
-	return 0, fmt.Errorf("show vrrp statistics names no VRID %d: %s", vrrpOwnerVRID, result.Stdout)
+	return 0, fmt.Errorf("show vrrp | statistics names no VRID %d: %s", vrrpOwnerVRID, result.Stdout)
 }

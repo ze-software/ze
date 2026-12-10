@@ -24,7 +24,7 @@ const (
 	bfdLinkLocalTwoLinksScenario = "bfd-link-local-two-links-frr"
 )
 
-// zeBFDSession is the part of one `show bfd sessions` entry this checker
+// zeBFDSession is the part of one `show bfd` entry this checker
 // reads (api.SessionState). The discriminators are pointers so a field ze did
 // not print is told apart from a zero it did.
 type zeBFDSession struct {
@@ -159,7 +159,7 @@ func checkBFDLinkLocalOn(ctx context.Context, check *interoplab.CheckContext, sc
 }
 
 // zeLinkLocalLinks answers the sorted, distinct interfaces of ze's BFD
-// sessions to peer in a `show bfd sessions` answer, whatever their state.
+// sessions to peer in a `show bfd` answer, whatever their state.
 func zeLinkLocalLinks(output string, peer netip.Addr) ([]string, error) {
 	var sessions []zeBFDSession
 	if err := json.Unmarshal([]byte(output), &sessions); err != nil {
@@ -184,7 +184,7 @@ func zeLinkLocalLinks(output string, peer netip.Addr) ([]string, error) {
 }
 
 // zeLinkLocalSession finds ze's Up session to peer on iface in a
-// `show bfd sessions` answer, and names what it found instead when there is
+// `show bfd` answer, and names what it found instead when there is
 // none.
 func zeLinkLocalSession(output string, peer netip.Addr, iface string) (zeBFDSession, error) {
 	var sessions []zeBFDSession

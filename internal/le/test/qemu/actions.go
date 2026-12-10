@@ -73,7 +73,7 @@ const saveKeyword = "save"
 
 var actions = leaction.New(area,
 	leaction.Action{Verb: "vpp-hugepages", Does: doesRun, Summary: "test boot-time hugepage reservation in QEMU", Why: "boot-time hugepage reservation, end to end: build an appliance carrying" +
-		" image.hugepages, boot it, then assert `show host kernel` and `show host" +
+		" image.hugepages, boot it, then assert `show host | kernel` and `show host |" +
 		" memory` over the Ze CLI. Self-skips when qemu, sshpass, e2fsprogs or go" +
 		" are absent; on Linux it needs membership of the kvm group" +
 		" (`./le setup check` reports it as kvm-access)",
@@ -84,7 +84,7 @@ var actions = leaction.New(area,
 		" Self-skips like vpp-hugepages",
 		Answer: runMPLSBootHere},
 	leaction.Action{Verb: "appliance-hostname", Does: doesRun, Summary: "test the appliance host name follows system host", Why: "the appliance's kernel host name follows `system host`, end to end: build an appliance whose" +
-		" seed adds `set system host cpe-lab`, boot it, assert `show host all` reports cpe-lab, upload the same" +
+		" seed adds `set system host cpe-lab`, boot it, assert `show host` reports cpe-lab, upload the same" +
 		" configuration with cpe-lab2 through the web UI and assert the name changes without a reboot, then boot an" +
 		" appliance with `system host` unset and assert it keeps the image's own name. Self-skips like vpp-hugepages",
 		Answer: runHostnameHere},
@@ -151,7 +151,7 @@ var actions = leaction.New(area,
 		Verb:    "appliance-storage",
 		Does:    doesRun,
 		Summary: "test an appliance grows its persistent storage",
-		Why:     "copy an appliance image to a larger disk and boot it, read the storage smaller than its disk from ze doctor and show host storage, grow it with request system storage grow, then verify the sizes, the stored configuration and the state after a reboot",
+		Why:     "copy an appliance image to a larger disk and boot it, read the storage smaller than its disk from ze doctor and show host | storage, grow it with request system storage grow, then verify the sizes, the stored configuration and the state after a reboot",
 		Answer:  runApplianceStorageHere,
 	},
 	leaction.Action{
@@ -380,7 +380,7 @@ func runCrashOTAUnaffectedHere() (any, int) { return runCrashCaptureHere(CrashLa
 
 // runCrashCaptureHere runs one crash-capture proof over the checkout this
 // command was run in.
-func runCrashCaptureHere(lab CrashLab) (any, int) {
+func runCrashCaptureHere(lab crashLab) (any, int) {
 	root, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(err)

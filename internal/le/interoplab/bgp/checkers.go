@@ -1048,7 +1048,7 @@ var scenarioOperations = map[string][]operation{
 	// RFC 9069 Section 6.1.1: "Each emulated peer instance MUST send a Peer Up
 	// with the OPEN message indicating the address family capabilities. A BMP
 	// receiver MUST process these capabilities to know which peer belongs to
-	// which address family." `show bmp peers` is where ze reports that reading,
+	// which address family." `show bmp | peers` is where ze reports that reading,
 	// so the family, the AS and the BGP ID together prove the OPEN was parsed:
 	// a receiver that walked the OPEN bytes as Information TLVs records none of
 	// the three.
@@ -1254,7 +1254,7 @@ var scenarioOperations = map[string][]operation{
 		// runs, so the one row it answers is the Ze under test (router-id 172.30.0.2 in
 		// ze.conf), Full. Read from the IPv6-unicast engine alone, as every OSPFv3 view
 		// was before, the answer is empty and this step stays red.
-		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 neighbor address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"router-id": "172.30.0.2"`, zeOSPFNeighborFull}, timeout: 90 * time.Second},
+		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 neighbor | limit address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"router-id": "172.30.0.2"`, zeOSPFNeighborFull}, timeout: 90 * time.Second},
 		{kind: opWaitContains, peer: peerZePeer, command: []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, "10.99.0.0/24"}, contains: []string{"10.99.0.0/24", "via " + zeLabAddress, "proto 250"}, timeout: 120 * time.Second},
 		// The peer's own view of the route it installed: routeSnapshot reads the routes the
 		// IPv4-unicast engine's last SPF run selected, the same set that run handed the
@@ -1262,7 +1262,7 @@ var scenarioOperations = map[string][]operation{
 		// holds above is a row here. A route view that read the IPv6-unicast engine alone would
 		// answer only that engine's routes, none of them 10.99.0.0/24 or tagged ipv4-unicast,
 		// so this step would stay red.
-		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 route address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"prefix": "10.99.0.0/24"`}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 route | limit address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"prefix": "10.99.0.0/24"`}, timeout: 60 * time.Second},
 	},
 	"ospf-multiarea-frr": {
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, timeout: 90 * time.Second},
@@ -1401,7 +1401,7 @@ var scenarioOperations = map[string][]operation{
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-o", "-f", ipFamilyInet, ipObjectAddr}, contains: []string{vrrpOwnerVirtualInterfaceAddress}, timeout: 40 * time.Second},
 		{kind: opWaitContains, peer: peerKeepalived, command: []string{"ip", "-o", "-f", ipFamilyInet, ipObjectAddr}, contains: []string{vrrpOwnerAddress}, timeout: 20 * time.Second},
 		{kind: opDelayRequireContains, peer: "ze", command: []string{"ip", "-o", "-f", ipFamilyInet, ipObjectAddr}, contains: []string{vrrpOwnerVirtualInterfaceAddress}, delay: 8 * time.Second},
-		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show vrrp statistics"), minimum: map[string]int{vrrpOwnerDiscardField: 3}},
+		{kind: opRequireJSONFields, peer: "ze", command: zeCommand("show vrrp | statistics"), minimum: map[string]int{vrrpOwnerDiscardField: 3}},
 	},
 }
 

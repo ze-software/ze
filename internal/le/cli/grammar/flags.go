@@ -200,17 +200,28 @@ func registryCall(call *ast.CallExpr, specSets map[string][]string, constants *p
 	if !ok {
 		return
 	}
-	path, ok := stringArg(call, 0)
-	if !ok {
-		return
-	}
 	// A data command registers in package command, whose handler type takes
-	// the validated arguments only that package builds.
+	// the validated arguments only that package builds. Its path is read
+	// through the package's string constants too: goconst asks for a constant
+	// once a path repeats, and a path this scan could not read would drop the
+	// command from the locally served set, so F2 would report every flag a
+	// caller sends it as reaching the daemon, which never sees the string.
 	if pkg.Name == "command" {
 		switch selector.Sel.Name {
 		case "RegisterLocalData", "MustRegisterLocalData":
+			if len(call.Args) == 0 {
+				return
+			}
+			path, resolved := stringOrConstant(call.Args[0], constants)
+			if !resolved {
+				return
+			}
 			surface.LocalData = append(surface.LocalData, path)
 		}
+		return
+	}
+	path, ok := stringArg(call, 0)
+	if !ok {
 		return
 	}
 	if pkg.Name != "registry" && pkg.Name != "cmdregistry" {
@@ -443,7 +454,7 @@ func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, c
 			return true
 		}
 		position, known := index[receiver.Name]
-		name, resolved := parserFlagName(call.Args[at], constants)
+		name, resolved := stringOrConstant(call.Args[at], constants)
 		switch {
 		case !known && resolved:
 			surface.UnattributedFlags++
@@ -459,10 +470,11 @@ func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, c
 	surface.FlagSets = append(surface.FlagSets, sets...)
 }
 
-// parserFlagName respects a local binding before consulting constants from
-// sibling files. Variables and nonliteral constants remain unresolved rather
+// stringOrConstant answers a string literal, or the string constant an
+// identifier names: a flag name or a registered command path. It respects a
+// local binding before consulting constants from sibling files. Variables and nonliteral constants remain unresolved rather
 // than borrowing an outer constant with the same name.
-func parserFlagName(expression ast.Expr, constants *packageConstants) (string, bool) {
+func stringOrConstant(expression ast.Expr, constants *packageConstants) (string, bool) {
 	if name, ok := literalString(expression); ok {
 		return name, true
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 // checkStaticLinkChain proves the core links and several Ze nodes: every Ze
-// node answers `show interface brief` by its own name and lists each link
+// node answers `show interface | summary` by its own name and lists each link
 // device the declaration gives it; A pings C's address on the far link,
 // which only B's forwarding can carry; and outside, on eth0 alone, received
 // link a-b's frames only with the link's 802.1Q tag (linkABSeparate).
@@ -69,7 +69,7 @@ func linkABSeparate(ctx context.Context, check *interoplab.CheckContext) error {
 }
 
 // waitInterfaceBrief waits until the Ze node name answers `show interface
-// brief` with every link device the declaration gives it.
+// | summary` with every link device the declaration gives it.
 func waitInterfaceBrief(ctx context.Context, check *interoplab.CheckContext, name string) error {
 	devices := make([]string, 0, len(check.Memberships[name]))
 	for _, membership := range check.Memberships[name] {
@@ -80,14 +80,14 @@ func waitInterfaceBrief(ctx context.Context, check *interoplab.CheckContext, nam
 	}
 	answer, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: 60 * time.Second, Interval: time.Second,
-		Description: name + " show interface brief listing its link devices",
+		Description: name + " show interface | summary listing its link devices",
 	}, func(probe context.Context) (string, error) {
-		return check.Lab.Query(probe, name, interoplab.ZeCLICommand("show interface brief"), nil)
+		return check.Lab.Query(probe, name, interoplab.ZeCLICommand("show interface | summary"), nil)
 	}, func(answer string) bool {
 		return answerListsDevices(answer, devices)
 	})
 	if err != nil {
-		return fmt.Errorf("%s never listed %v in show interface brief (last answer %q): %w", name, devices, answer, err)
+		return fmt.Errorf("%s never listed %v in show interface | summary (last answer %q): %w", name, devices, answer, err)
 	}
 	return nil
 }

@@ -39,14 +39,14 @@ func ospfRedistributeDefaultDiagnostics(ctx context.Context, lab interoplab.Chec
 		query(peerFRR, []string{cmdVtysh, "-c", command})
 	}
 	for _, command := range []string{
-		"show log recent component bgp.redistribute count 100",
-		"show log recent component redistribute.orchestrator count 100",
+		"show log recent | limit component bgp.redistribute | first 100",
+		"show log recent | limit component redistribute.orchestrator | first 100",
 		"show bgp | limit peer " + frrHop + " | extensive",
 		"show bgp | limit peer " + frrHop + " | statistics",
 		"show bgp rib | limit peer " + frrHop + " | advertised",
 		"show bgp rib | status",
 		"show ospf route",
-		"show rib candidates prefix " + ospfRedistributeDefaultPrefix,
+		"show rib candidates | limit prefix " + ospfRedistributeDefaultPrefix,
 		"show log levels",
 		"show metrics values",
 	} {

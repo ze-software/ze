@@ -35,11 +35,11 @@ func TestOSPFRedistributeDiagnosticsAfterCancellation(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
-		"show log recent component bgp.redistribute count 100",
-		"show log recent component redistribute.orchestrator count 100",
+		"show log recent | limit component bgp.redistribute | first 100",
+		"show log recent | limit component redistribute.orchestrator | first 100",
 		"show bgp rib | limit peer 172.30.44.3 | advertised",
 		"show ospf route",
-		"show rib candidates prefix " + ospfRedistributeDefaultPrefix,
+		"show rib candidates | limit prefix " + ospfRedistributeDefaultPrefix,
 	} {
 		query := "ze " + strings.Join(zeCommand(command), " ")
 		if !slices.Contains(lab.queries, query) {

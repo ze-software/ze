@@ -17,7 +17,7 @@ import (
 var scanRoots = []string{"cmd", "internal", "pkg"}
 
 func buildModel(root string, plugins []repoinventory.Plugin) (model, error) {
-	gates, err := pluginimports.LoadGateIndex(root)
+	gates, err := pluginimports.LoadGateIndexForTest(root)
 	if err != nil {
 		return model{}, err
 	}

@@ -69,7 +69,7 @@ func TestApplianceStepFailureNamesExitStatus(t *testing.T) {
 			return err
 		}, 0, 6, "ze appliance build failed (exit status 6)"},
 		{"crash capture init", func(host, work string) error {
-			_, err := newCrashCapture(t.TempDir(), CrashLab(0)).buildImage(host, work)
+			_, err := newCrashCapture(t.TempDir(), crashLab(0)).buildImage(host, work)
 			return err
 		}, 7, 0, "ze appliance init failed (exit status 7)"},
 	}

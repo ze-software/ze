@@ -48,7 +48,7 @@ const (
 	// current LSDB, so the hold is bounded by time, not by state.
 	ospfSRAnycastSettle = 3 * ospfspf.DefaultSPFMaxHold
 	// ospfSRAnycastDatabase is the Ze command assertion 2 reads, and the hold re-reads.
-	ospfSRAnycastDatabase = "show ospf database opaque-area"
+	ospfSRAnycastDatabase = "show ospf database | limit type opaque-area"
 )
 
 var (
@@ -60,7 +60,7 @@ var (
 )
 
 // ospfSRAnycastPrefixLSA is the part of one decoded Extended Prefix Opaque LSA in
-// `show ospf database opaque-area` the checker judges.
+// `show ospf database | limit type opaque-area` the checker judges.
 type ospfSRAnycastPrefixLSA struct {
 	Router   netip.Addr `json:"advertising-router"`
 	OpaqueID uint32     `json:"opaque-id"`
@@ -255,7 +255,7 @@ func ospfSRAnycastFullWith(output string, router netip.Addr) bool {
 	return false
 }
 
-// ospfSRAnycastOriginatorVerdict judges Ze's `show ospf database opaque-area` answer.
+// ospfSRAnycastOriginatorVerdict judges Ze's `show ospf database | limit type opaque-area` answer.
 // Its extended-prefix rows come from the same LSDB walk, in the same order, as the
 // table the SR installer builds (lsdb.OpaqueLSAsByType, then srPrefixSIDTable.add), and
 // the first router to carry the SID becomes the binding's Originator
@@ -264,20 +264,18 @@ func ospfSRAnycastFullWith(output string, router netip.Addr) bool {
 // it, so it is listed in Also. Each router MUST appear once: a router carrying the SID
 // twice has every copy ignored (RFC 8665 Section 5), which is a different condition.
 func ospfSRAnycastOriginatorVerdict(output string) error {
-	var views []struct {
+	var view struct {
 		ExtendedPrefix []ospfSRAnycastPrefixLSA `json:"extended-prefix"`
 	}
-	if err := json.Unmarshal([]byte(output), &views); err != nil {
+	if err := json.Unmarshal([]byte(output), &view); err != nil {
 		return fmt.Errorf("decode Ze's opaque-area database: %w", err)
 	}
 	var advertisers []netip.Addr
-	for _, view := range views {
-		for _, lsa := range view.ExtendedPrefix {
-			if !ospfSRAnycastCarriesSID(&lsa) {
-				continue
-			}
-			advertisers = append(advertisers, lsa.Router)
+	for _, lsa := range view.ExtendedPrefix {
+		if !ospfSRAnycastCarriesSID(&lsa) {
+			continue
 		}
+		advertisers = append(advertisers, lsa.Router)
 	}
 	if len(advertisers) != 2 {
 		return fmt.Errorf("want the Prefix-SID for %s from exactly two routers, Ze holds it from %v", ospfSRAnycastPrefix, advertisers)

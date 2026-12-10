@@ -22,7 +22,7 @@ func TestLiveProofAcceptsCanonicalProtocolJSON(t *testing.T) {
 		{"bgp", "show bgp", `{"peers":[{"address":"10.0.0.2","state":"established"}]}`},
 		{"ospf", "show ospf neighbor", `[{"interface":"eth1","router-id":"10.0.0.2","state":"full"}]`},
 		{"isis", "show isis neighbor", `[{"interface":"eth1","system-id":"0000.0000.0002","state":"up"}]`},
-		{"bfd", "show bfd sessions", `[{"peer":"10.1.0.2","state":"up"}]`},
+		{"bfd", "show bfd", `[{"peer":"10.1.0.2","state":"up"}]`},
 	} {
 		t.Run(test.module, func(t *testing.T) {
 			fixture := newCheckerFixture(t, fixtureConfig)
@@ -58,7 +58,7 @@ func TestLiveProofRefusesExistingDeployment(t *testing.T) {
 		commands++
 		return CommandResult{Code: 1}
 	}
-	if err := fixture.checker.RunLive(context.Background(), fixture.root); err == nil {
+	if err := fixture.checker.runLive(context.Background(), fixture.root); err == nil {
 		t.Fatal("existing deployment accepted")
 	}
 	if commands != 0 {
@@ -85,13 +85,13 @@ func TestLiveDirectoryLeaseExcludesConcurrentInvocation(t *testing.T) {
 		return CommandResult{}
 	}
 	done := make(chan error, 1)
-	go func() { done <- fixture.checker.RunLive(context.Background(), fixture.root) }()
+	go func() { done <- fixture.checker.runLive(context.Background(), fixture.root) }()
 	<-entered
 	contender := newChecker(fixture.root)
 	contender.Env = fixture.checker.Env
 	var commands int
 	contender.Execute = func(Command) CommandResult { commands++; return CommandResult{Code: 1} }
-	err := contender.RunLive(context.Background(), fixture.root)
+	err := contender.runLive(context.Background(), fixture.root)
 	close(release)
 	ownerErr := <-done
 	if ownerErr == nil {
@@ -104,7 +104,7 @@ func TestLiveDirectoryLeaseExcludesConcurrentInvocation(t *testing.T) {
 		t.Fatalf("refused contender ran %d commands", commands)
 	}
 	commands = 0
-	err = contender.RunLive(context.Background(), fixture.root)
+	err = contender.runLive(context.Background(), fixture.root)
 	if err == nil {
 		t.Fatal("failed fresh startup reported success")
 	}
@@ -181,7 +181,7 @@ func TestFreshLiveProofCanSucceedAgainAfterTeardown(t *testing.T) {
 				return CommandResult{Stdout: `{"peers":[{"state":"established"}]}`}
 			case "show ospf neighbor | json compact":
 				return CommandResult{Stdout: `[{"state":"full"}]`}
-			case "show isis neighbor | json compact", "show bfd sessions | json compact":
+			case "show isis neighbor | json compact", "show bfd | json compact":
 				return CommandResult{Stdout: `[{"state":"up"}]`}
 			}
 		}
@@ -190,7 +190,7 @@ func TestFreshLiveProofCanSucceedAgainAfterTeardown(t *testing.T) {
 	}
 	for range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := fixture.checker.RunLive(ctx, fixture.root)
+		err := fixture.checker.runLive(ctx, fixture.root)
 		cancel()
 		if err != nil {
 			t.Fatal(err)

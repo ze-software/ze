@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
-// ikeSATimes is what `show vpn ipsec sa` reports about when Ze's IKE SA with
+// ikeSATimes is what `show vpn ipsec` reports about when Ze's IKE SA with
 // strongSwan began: the SA's SPI, its creation, its authentication and its
 // uptime, with the instant the checker read them.
 type ikeSATimes struct {
@@ -68,7 +68,7 @@ func checkIPsecRekeyUptimeStrongSwan(ctx context.Context, lab *scenarioLab) erro
 		return current.initiatorSPI != before.initiatorSPI
 	})
 	if err != nil {
-		return fmt.Errorf("show vpn ipsec sa still reports the old IKE SA %s after strongSwan rekeyed it: %w",
+		return fmt.Errorf("show vpn ipsec still reports the old IKE SA %s after strongSwan rekeyed it: %w",
 			before.initiatorSPI, err)
 	}
 	if err := requireRekeyTimes(before, after); err != nil {
@@ -97,7 +97,7 @@ func requireRekeyTimes(before, after ikeSATimes) error {
 	return nil
 }
 
-// zeSwanIKESATimes reads the one IKE SA `show vpn ipsec sa` reports for strongSwan.
+// zeSwanIKESATimes reads the one IKE SA `show vpn ipsec` reports for strongSwan.
 // No record, two records, or a record missing a field is an error naming the
 // answer, never a zero time: a zero established-at on both sides would compare
 // equal and pass.
@@ -113,7 +113,7 @@ func zeSwanIKESATimes(ctx context.Context, lab *scenarioLab) (ikeSATimes, error)
 			continue
 		}
 		if found != nil {
-			return ikeSATimes{}, fmt.Errorf("show vpn ipsec sa reports two IKE SAs for %s: %s", swanConfigPeer, answer)
+			return ikeSATimes{}, fmt.Errorf("show vpn ipsec reports two IKE SAs for %s: %s", swanConfigPeer, answer)
 		}
 		times, err := decodeIKESATimes(record)
 		if err != nil {
@@ -123,12 +123,12 @@ func zeSwanIKESATimes(ctx context.Context, lab *scenarioLab) (ikeSATimes, error)
 		found = &times
 	}
 	if found == nil {
-		return ikeSATimes{}, fmt.Errorf("show vpn ipsec sa reports no IKE SA for %s: %s", swanConfigPeer, answer)
+		return ikeSATimes{}, fmt.Errorf("show vpn ipsec reports no IKE SA for %s: %s", swanConfigPeer, answer)
 	}
 	return *found, nil
 }
 
-// decodeIKESATimes reads the four fields of one `show vpn ipsec sa` record.
+// decodeIKESATimes reads the four fields of one `show vpn ipsec` record.
 func decodeIKESATimes(record map[string]any) (ikeSATimes, error) {
 	spi, ok := record["initiator-spi"].(string)
 	if !ok {
@@ -152,7 +152,7 @@ func decodeIKESATimes(record map[string]any) (ikeSATimes, error) {
 	return ikeSATimes{initiatorSPI: spi, createdAt: created, establishedAt: established, uptimeSeconds: uptime}, nil
 }
 
-// recordTime parses one RFC 3339 field of a `show vpn ipsec sa` record, refusing
+// recordTime parses one RFC 3339 field of a `show vpn ipsec` record, refusing
 // the zero time, which the command renders for a timestamp never set.
 func recordTime(record map[string]any, field string) (time.Time, error) {
 	text, ok := record[field].(string)

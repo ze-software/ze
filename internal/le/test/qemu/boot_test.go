@@ -292,12 +292,12 @@ func TestTheConsoleTailIsBoundedAndNeverSilentlyEmpty(t *testing.T) {
 // first, so Ze's server (six attempts) ends the session with "Too many
 // authentication failures" before sshpass types the password.
 func TestTheApplianceSSHOffersOnlyThePassword(t *testing.T) {
-	argv := sshpassArgv("secret", 2223, "show host memory | json")
+	argv := sshpassArgv("secret", 2223, "show host | memory | json")
 
 	if len(argv) < 4 || argv[0] != "-p" || argv[1] != "secret" || argv[2] != "ssh" {
 		t.Fatalf("sshpass does not get the password before ssh: %q", argv)
 	}
-	if got := argv[len(argv)-2:]; got[0] != SSHUser+"@"+forwardHost || got[1] != "show host memory | json" {
+	if got := argv[len(argv)-2:]; got[0] != SSHUser+"@"+forwardHost || got[1] != "show host | memory | json" {
 		t.Errorf("the target and query are not last: %q", got)
 	}
 

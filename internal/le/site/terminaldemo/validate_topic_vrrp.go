@@ -107,11 +107,13 @@ func observeTopicVRRPTracking(stage string) error {
 	default:
 		return fmt.Errorf("unknown VRRP stage %q", stage)
 	}
-	answer, err := networkJSON[[]networkVRRPInstance]("show vrrp interface | limit name zeptrk0")
+	answer, err := networkJSON[struct {
+		Instances []networkVRRPInstance `json:"instances"`
+	}]("show vrrp | limit name zeptrk0")
 	if err != nil {
 		return err
 	}
-	for _, instance := range answer {
+	for _, instance := range answer.Instances {
 		if instance.Interface != showcaseVRRPLink || instance.Group != "uplink" || instance.VRID != 12 {
 			continue
 		}
@@ -196,17 +198,19 @@ func checkTopicVRRPTracking() error {
 			return err
 		}
 	}
-	statistics, err := networkJSON[[]struct {
-		Interface string `json:"interface"`
-		Group     string `json:"group"`
-		Sent      uint64 `json:"advertisements-sent"`
-		Received  uint64 `json:"advertisements-received"`
-		GARPs     uint64 `json:"gratuitous-arps-sent"`
-	}]("show vrrp statistics")
+	statistics, err := networkJSON[struct {
+		Statistics []struct {
+			Interface string `json:"interface"`
+			Group     string `json:"group"`
+			Sent      uint64 `json:"advertisements-sent"`
+			Received  uint64 `json:"advertisements-received"`
+			GARPs     uint64 `json:"gratuitous-arps-sent"`
+		} `json:"statistics"`
+	}]("show vrrp | statistics")
 	if err != nil {
 		return err
 	}
-	for _, instance := range statistics {
+	for _, instance := range statistics.Statistics {
 		if instance.Interface == showcaseVRRPLink && instance.Group == "uplink" && instance.Sent > 0 && instance.Received > 0 && instance.GARPs > 0 {
 			return requireShowcasePID(pid)
 		}

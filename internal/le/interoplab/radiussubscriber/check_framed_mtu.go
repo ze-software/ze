@@ -39,7 +39,7 @@ func configureFramedMTUServerPeer(source interoplab.ScenarioSource, server *inte
 
 // checkFramedMTU proves on ze's side that an Access-Accept's Framed-MTU sets
 // the IP MTU of the subscriber's pppN: the kernel reports MTU 1400 on ze's one
-// PPP interface, and `show l2tp sessions` reports mtu 1400 beside mru 1500.
+// PPP interface, and `show l2tp session` reports mtu 1400 beside mru 1500.
 // The mru clause is what makes the 1400 discriminate: LCP agreed 1500, so
 // with the Framed-MTU ignored both the kernel and mtu read 1500.
 //
@@ -120,7 +120,7 @@ func judgeKernelMTU(output string, want int) error {
 	return nil
 }
 
-// l2tpSession is the part of one `show l2tp sessions` entry this checker
+// l2tpSession is the part of one `show l2tp session` entry this checker
 // judges: mru is null before LCP opens, and mtu until the network lifetime
 // is up.
 type l2tpSession struct {
@@ -138,7 +138,7 @@ func (s *scenarioLab) waitSessionMTU(ctx context.Context, wantMTU, wantMRU int) 
 		return len(sessions) == 1 && sessions[0].MTU != nil
 	})
 	if err != nil {
-		return fmt.Errorf("show l2tp sessions never reported one session with an mtu: %w", err)
+		return fmt.Errorf("show l2tp session never reported one session with an mtu: %w", err)
 	}
 	return judgeSession(sessions[0], wantMTU, wantMRU)
 }
@@ -164,23 +164,23 @@ func judgeSession(session l2tpSession, wantMTU, wantMRU int) error {
 	return nil
 }
 
-// showSessions runs `show l2tp sessions` through ze's REST surface and decodes
+// showSessions runs `show l2tp session` through ze's REST surface and decodes
 // its data.
 func (s *scenarioLab) showSessions(ctx context.Context) ([]l2tpSession, error) {
 	answer, err := s.lab.Query(ctx, peerZe, []string{
 		"wget", "-qO-",
 		"--header=Authorization: Bearer secret",
 		"--header=Content-Type: application/json",
-		"--post-data={\"command\":\"show l2tp sessions\"}",
+		"--post-data={\"command\":\"show l2tp session\"}",
 		restExecuteURL,
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("show l2tp sessions: %w", err)
+		return nil, fmt.Errorf("show l2tp session: %w", err)
 	}
 	return parseSessions(answer)
 }
 
-// parseSessions decodes the REST answer to `show l2tp sessions`. A refused
+// parseSessions decodes the REST answer to `show l2tp session`. A refused
 // command or an undecodable answer is an error, never an empty list.
 func parseSessions(answer string) ([]l2tpSession, error) {
 	var response struct {
@@ -189,14 +189,19 @@ func parseSessions(answer string) ([]l2tpSession, error) {
 		Data   json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(answer), &response); err != nil {
-		return nil, fmt.Errorf("decode ze's answer to show l2tp sessions: %w: %s", err, answer)
+		return nil, fmt.Errorf("decode ze's answer to show l2tp session: %w: %s", err, answer)
 	}
 	if response.Status != "done" {
-		return nil, fmt.Errorf("ze refused show l2tp sessions (status %q): %s", response.Status, response.Error)
+		return nil, fmt.Errorf("ze refused show l2tp session (status %q): %s", response.Status, response.Error)
 	}
-	var sessions []l2tpSession
-	if err := json.Unmarshal(response.Data, &sessions); err != nil {
+	var envelope struct {
+		Sessions []l2tpSession `json:"sessions"`
+	}
+	if err := json.Unmarshal(response.Data, &envelope); err != nil {
 		return nil, fmt.Errorf("decode ze's sessions: %w: %s", err, response.Data)
 	}
-	return sessions, nil
+	if envelope.Sessions == nil {
+		return nil, fmt.Errorf("decode ze's sessions: missing sessions array: %s", response.Data)
+	}
+	return envelope.Sessions, nil
 }

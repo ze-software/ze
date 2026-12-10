@@ -613,11 +613,11 @@ var commandRegistrars = map[string][]string{
 		"MustRegisterLocal",
 		"MustRegisterLocalData",
 		"MustRegisterLocalMeta",
-		"MustRegisterOfflineFallback",
+		"MustRegisterOfflineDataFallback",
 		"RegisterLocal",
 		"RegisterLocalData",
 		"RegisterLocalMeta",
-		"RegisterOfflineFallback",
+		"RegisterOfflineDataFallback",
 	},
 	"internal/component/command/registry": {
 		"MustRegisterRootHandler",
@@ -1120,16 +1120,16 @@ func requirementOfImport(tags map[string]string, importPath, tag string) []strin
 }
 
 // GateIndex is the manifest read once, answering which build tags link a
-// package into the composition root. Only LoadGateIndex builds one: the zero
+// package into the composition root. Only LoadGateIndexForTest builds one: the zero
 // value holds no manifest and would answer every package as ungated, so a
-// caller MUST obtain it from LoadGateIndex. Safe for concurrent use, because
+// caller MUST obtain it from LoadGateIndexForTest. Safe for concurrent use, because
 // nothing writes it after construction.
 type GateIndex struct {
 	tags map[string]string
 }
 
-// LoadGateIndex reads feature-gates.txt under root into a GateIndex.
-func LoadGateIndex(root string) (GateIndex, error) {
+// LoadGateIndexForTest reads feature-gates.txt under root into a GateIndex.
+func LoadGateIndexForTest(root string) (GateIndex, error) {
 	tags, err := loadFeatureTags(root)
 	if err != nil {
 		return GateIndex{}, err

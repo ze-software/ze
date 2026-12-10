@@ -23,7 +23,7 @@ var suite = cli.CIRunnerConfig{
 	Name:            suiteName,
 	TestSubdir:      "bfd",
 	Description:     "BFD",
-	Detail:          "Run BFD functional tests (.ci files in test/bfd/).\nCovers the RFC 5880 / 5881 / 5883 surfaces an operator reaches on a running daemon: the negotiated detection time and transmit interval a configured session publishes through `show bfd session`, and the profile and session inventory behind it.",
+	Detail:          "Run BFD functional tests (.ci files in test/bfd/).\nCovers the RFC 5880 / 5881 / 5883 surfaces an operator reaches on a running daemon: the negotiated detection time and transmit interval a configured session publishes through `show bfd`, and the profile and session inventory behind it.",
 	DefaultParallel: 0,
 }
 

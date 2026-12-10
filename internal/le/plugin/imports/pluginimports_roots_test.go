@@ -250,6 +250,16 @@ var notACommandRegistrar = map[string]string{
 	"RegisterPluginPipeFilters": "records pipe operations on command paths the plugin already declared",
 	"RegisterArgDefSource":      "installs the source the argument judgment reads, for every command",
 	"RegisterCallerPathDirs":    "installs caller-file confinement callbacks without declaring a command",
+	"RegisterTableColumnValues": "records the child value a table cell of a command another registrar declared renders",
+	"RegisterTableColumnLabels": "records the column headings of a command another registrar declared",
+	"RegisterExamples":          "records the example invocations of a command another registrar declared",
+	"RegisterPluginExamples":    "records the example invocations of a plugin's commands, declared elsewhere",
+	// RegisterDeclaredCommandSource installs the YANG lookup LookupLocalData
+	// consults so a local-data prefix does not shadow a declared child, and
+	// RegisterStdoutWidthFunc installs the terminal width local-data rendering
+	// reads. Neither declares a command path.
+	"RegisterDeclaredCommandSource": "installs the declared-command lookup LookupLocalData consults, for every command",
+	"RegisterStdoutWidthFunc":       "installs the stdout width callback local-data rendering reads, without declaring a command",
 	// The text renderers select a renderer by the answer's envelope key or exact
 	// set of keys. Dispatch never reads the renderer registries.
 	"RegisterTextRenderer":             "records the text rendering of an answer keyed by its envelope key, not a command path",
