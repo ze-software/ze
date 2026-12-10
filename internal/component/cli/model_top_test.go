@@ -266,7 +266,7 @@ func observeTop(m Model, ran *string) topObserved {
 	o := topObserved{
 		mode: m.mode, quitting: m.quitting, confirmQuit: m.confirmQuit,
 		confirmExit: m.confirmExitConfig, confirmStop: m.confirmStop, restart: m.confirmRestart,
-		status: m.statusMessage, viewport: m.viewportContent, ran: *ran, position: m.contextPath,
+		status: m.StatusMessage(), viewport: m.viewportContent, ran: *ran, position: m.contextPath,
 	}
 	if m.err != nil {
 		o.err = m.err.Error()

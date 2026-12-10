@@ -230,6 +230,11 @@ type Model struct {
 	// Quit confirmation state
 	confirmQuit       bool // True if waiting for y/n/Esc to confirm quit
 	confirmExitConfig bool // True when confirmQuit was triggered by "exit" in config mode (switch to operational, not quit)
+	// question is the lifecycle question (quit, leave config, stop, restart)
+	// waiting for its answer, set by askQuestion and cleared by endQuestion.
+	// It is held apart from statusMessage and err so that nothing landing
+	// while it waits can hide it (feedbackLine).
+	question string
 
 	// Commit confirmed state (VyOS-style commit with auto-revert)
 	confirmTimerActive bool        // True if waiting for confirm/abort
@@ -433,6 +438,14 @@ type (
 		// turnDone ends the command's dispatch turn; handleCommandResult
 		// MUST call it once the result is applied. Nil for a command that
 		// holds no turn (an operational command).
+		turnDone func()
+	}
+	// exitTurnMsg delivers an exit the operator asked for while commands
+	// were in flight, once its dispatch turn came: every command entered
+	// before it has answered (requestExit). Update decides the exit while it
+	// still holds the turn, then calls turnDone, exactly once.
+	exitTurnMsg struct {
+		request  exitRequest
 		turnDone func()
 	}
 	contextChangedMsg struct{}
@@ -648,6 +661,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case commandResultMsg:
 		return m.handleCommandResult(msg)
 
+	case exitTurnMsg:
+		// The turn is held while the exit is decided: every command before
+		// it has answered and every command after it waits, so reading the
+		// editor's pending changes here races no command goroutine.
+		defer msg.turnDone()
+		return m.decideExit(msg.request)
+
 	case successMsg:
 		m.err = nil
 		return m, nil
@@ -781,7 +801,9 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		m.setViewportText("")
 	}
 
-	// Status message (temporary notification)
+	// Status message (temporary notification). A lifecycle question that
+	// waits for its answer stays drawn over it (feedbackLine), as it does
+	// over the error above; the key that cancels the question uncovers both.
 	m.statusMessage = r.statusMessage
 
 	// Other state
@@ -1085,14 +1107,15 @@ func (m Model) Dirty() bool {
 
 // hasPendingChanges returns true if the editor has pending changes,
 // using session-aware detection when a session is active.
-// While a dispatched command owns the editor on another goroutine, this
-// returns true without touching the editor so exit/quit prompts safely wait.
+//
+// It reads the editor, so it MUST be called only where no dispatched command
+// owns the editor on another goroutine: in Update with the dispatch queue
+// idle, or in Update while the caller holds the dispatch turn (decideExit
+// behind exitTurnMsg). An exit asked for while a command is in flight waits
+// for its turn (requestExit) rather than reading an answer here.
 func (m Model) hasPendingChanges() bool {
 	if !m.hasEditor() {
 		return false
-	}
-	if m.dispatch.busy() {
-		return true
 	}
 	if m.editor.HasSession() {
 		return m.editor.hasPendingSessionChanges()
@@ -1156,8 +1179,13 @@ func (m *Model) autoSaveOnQuit() {
 	}
 }
 
-// StatusMessage returns the current status message.
+// StatusMessage returns the status the feedback row draws: the lifecycle
+// question while one waits for its answer, the current status message
+// otherwise.
 func (m Model) StatusMessage() string {
+	if m.question != "" {
+		return m.question
+	}
 	return m.statusMessage
 }
 

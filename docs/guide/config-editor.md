@@ -690,7 +690,17 @@ every `set` before the `commit` reads the draft. Nothing is dropped and no
 command is refused for arriving while another is in flight. A command starts
 only once the answer of the one before it is on screen, so answers appear in
 the same order: `commit abort` typed straight after `commit confirmed` always
-ends with the abort's answer. While a command is in flight, the two-second
+ends with the abort's answer. Leaving takes its turn the same way: `exit`,
+`quit`, Ctrl-D and Escape on an empty prompt, typed or pasted behind a command
+still in flight, are never refused for it. Once that command's answer is on
+screen the editor does what it does with nothing in flight: it leaves, or
+asks first when changes are pending (Escape always asks). The question, like
+the one `stop` and `restart` ask, then holds the message line above the prompt
+until you answer it, so the next key answers a question you can see. A command
+typed after the exit still runs in its turn and its output still fills the
+screen, but its status line or its error lands beneath the question: the key
+that cancels the question (any key but `y`, and on a question to quit any key
+but `y` and Escape) dismisses it and shows that line. While a command is in flight, the two-second
 check for changes by other sessions waits: it neither re-reads the draft under
 the running command nor looks at a confirmed-commit window, so a session's own
 accept or abort is never reported as another session's. When the session ends with
@@ -698,6 +708,8 @@ commands still queued, because the SSH client went away or the operator left,
 those commands are dropped unrun: a command that no operator will ever see the
 answer of does not change the draft.
 <!-- source: internal/component/cli/model_commands.go -- dispatchQueue -->
+<!-- source: internal/component/cli/model_keys.go -- requestExit, decideExit, askQuestion, endQuestion -->
+<!-- source: internal/component/cli/model_render.go -- feedbackLine -->
 <!-- source: internal/component/cli/model.go -- handleDraftPoll -->
 
 ## Other Config Subcommands

@@ -476,7 +476,8 @@ func (m *Model) setViewportText(content string) {
 // lines (an operator error: problem, why, fix) is shown whole in the
 // viewport, as the conflicts refusal is, because the feedback row holds one
 // line and a longer error pushed the prompt off the frame; the row then shows
-// its first line (feedbackLine). A nil err clears the row.
+// its first line (feedbackLine), unless a lifecycle question waiting for its
+// answer holds the row. A nil err clears the row.
 func (m *Model) setError(err error) {
 	if err != nil {
 		if text := err.Error(); strings.Contains(text, "\n") {
@@ -812,8 +813,10 @@ func (m Model) modeRule() string {
 
 // messageLines returns the two lines for the message area above the prompt.
 //
-// Line 1 (top): command feedback — the welcome banner, a command result, or the
-// error. An error owns this row, so nothing on line 2 can hide one.
+// Line 1 (top): command feedback — a lifecycle question waiting for its
+// answer, else the welcome banner, a command result, or the error. A question
+// outranks an error here (feedbackLine), and nothing on line 2 can hide
+// either.
 // Line 2 (bottom): help, in this order — the ? hint, the selected candidate's
 // summary while the menu is open, the validation hint, the idle banner.
 func (m Model) messageLines() (string, string) {
@@ -826,8 +829,19 @@ func (m Model) messageLines() (string, string) {
 	return line1, line2
 }
 
-// feedbackLine returns the top message line: command results and status.
+// feedbackLine returns the top message line: a lifecycle question waiting for
+// its answer, else command results and status.
+//
+// The question is drawn first, before any error: its confirm flag takes the
+// next key whatever is on screen (handleKeyMsg), so a row that showed an
+// error or a later status instead would have that key answer a question the
+// operator cannot see. What lands while it waits stays in err and
+// statusMessage and is drawn once a key cancels the question.
 func (m Model) feedbackLine() string {
+	if m.question != "" {
+		var tb textbuf.Buffer
+		return warnStyle.Render(tb.Str("► ").Str(m.question).String())
+	}
 	err := m.err
 	if err == nil {
 		if m.history != nil {
@@ -850,12 +864,8 @@ func (m Model) feedbackLine() string {
 			return welcomeStyle.Render(m.statusMessage)
 		}
 		style := successStyle
-		switch {
-		case strings.HasPrefix(m.statusMessage, "commit blocked"):
+		if strings.HasPrefix(m.statusMessage, "commit blocked") {
 			style = errorStyle
-		case strings.HasPrefix(m.statusMessage, "Quit?"),
-			strings.HasPrefix(m.statusMessage, "Pending changes"):
-			style = warnStyle
 		}
 		var tb textbuf.Buffer
 		return style.Render(tb.Str("► ").Str(m.statusMessage).String())

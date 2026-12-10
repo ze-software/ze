@@ -91,8 +91,7 @@ func TestCtrlCClearsLineAndNeverQuits(t *testing.T) {
 
 	t.Run("cancels quit confirmation instead of force quitting", func(t *testing.T) {
 		m := newShellKeyEditorModel(t)
-		m.confirmQuit = true
-		m.statusMessage = "Quit? (Esc/y to confirm, any other key to cancel)"
+		m.askQuestion(questionQuit, "Quit? (Esc/y to confirm, any other key to cancel)")
 
 		next, cmd := pressKey(t, &m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 

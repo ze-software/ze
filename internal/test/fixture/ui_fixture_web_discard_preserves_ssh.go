@@ -24,7 +24,12 @@ const (
 	webDiscardSaveCommand  = "save"
 	webDiscardSavedNotice  = "Changes saved to draft"
 	webDiscardSSHPending   = "3 pending changes"
-	webDiscardBrowserHost  = "browser-discarded"
+	// webDiscardAllPending is the answer of `show | changes all` alone
+	// (cmdShowChangesAll). The adoption offer a reopened editor opens on
+	// also counts "3 pending changes", so waiting for that shorter text could
+	// be satisfied before the command answered.
+	webDiscardAllPending  = "3 pending changes across 1 sessions"
+	webDiscardBrowserHost = "browser-discarded"
 )
 
 func init() {
@@ -119,7 +124,7 @@ func webDiscardPreservesSSH(ctx context.Context, args []string) error {
 	defer cancel()
 	if err := sessionEditorRun(reopen, env, args[1], []sessionEditorStep{
 		{verb: sessionEditorSend, text: "show | changes all"},
-		{verb: sessionEditorWait, text: webDiscardSSHPending},
+		{verb: sessionEditorWait, text: webDiscardAllPending},
 		{verb: sessionEditorSend, text: "show bgp | match router-id"},
 		{verb: sessionEditorWait, text: "router-id 10.0.0.88"},
 		{verb: sessionEditorSend, text: "show bgp | match ssh-copy"},

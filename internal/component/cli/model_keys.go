@@ -65,15 +65,12 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				alias = cmdRestart
 			}
 			if canonical, recognized := contract.LifecycleCommand(alias); recognized {
-				m.confirmStop = false
-				m.confirmRestart = false
-				m.statusMessage = ""
+				m.endQuestion()
 				m.lastCommand = canonical
 				return m, m.executeOperationalCommand(canonical)
 			}
 			if m.confirmQuit && m.confirmExitConfig {
-				m.confirmQuit = false
-				m.confirmExitConfig = false
+				m.endQuestion()
 				m.textInput.SetValue("")
 				m.SetMode(ModeOperational)
 				m.updateCompletions()
@@ -85,12 +82,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 		}
-		// Any other key cancels
-		m.confirmQuit = false
-		m.confirmExitConfig = false
-		m.confirmStop = false
-		m.confirmRestart = false
-		m.statusMessage = ""
+		// Any other key cancels, and uncovers what landed while it waited.
+		m.endQuestion()
 		return m, nil
 	}
 
@@ -227,14 +220,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.clearInputLine()
 			return m, nil
 		}
-		if m.hasEditor() && m.hasPendingChanges() {
-			m.confirmQuit = true
-			m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force quit."
-			return m, nil
-		}
-		m.confirmQuit = true
-		m.statusMessage = "Quit? (Esc/y to confirm, any other key to cancel)"
-		return m, nil
+		return m.requestExit(exitRequestEscape)
 
 	case key.Code == tea.KeyTab && key.Mod.Contains(tea.ModShift):
 		return m.handleShiftTab()
@@ -301,34 +287,150 @@ func (m *Model) clearInputLine() {
 	m.updateCompletions()
 }
 
+// exitRequest names the exit the operator asked for. It is fixed when the
+// operator asks, so an exit that waits behind commands in flight is carried
+// out as it was typed.
+type exitRequest uint8
+
+const (
+	exitRequestUnspecified exitRequest = iota
+	// exitRequestLeaveConfig is `exit` or Ctrl-D in config mode: return to
+	// operational mode, asking first when changes are pending.
+	exitRequestLeaveConfig
+	// exitRequestQuit is `quit`, or `exit` or Ctrl-D in operational mode:
+	// end the session, asking first when changes are pending.
+	exitRequestQuit
+	// exitRequestEscape is Escape on an empty prompt over the config view:
+	// always ask before ending the session.
+	exitRequestEscape
+)
+
 // exitSession exits configuration mode to operational mode when exitConfigOnly
 // is true in config mode, or terminates the session otherwise, prompting if
-// changes are pending.
+// changes are pending. The exit waits for the commands in flight before it
+// (requestExit).
 func (m Model) exitSession(exitConfigOnly bool) (tea.Model, tea.Cmd) {
-	if exitConfigOnly && m.mode == ModeConfig {
+	m.textInput.SetValue("")
+	if exitConfigOnly {
+		if m.mode == ModeConfig {
+			return m.requestExit(exitRequestLeaveConfig)
+		}
+	}
+	return m.requestExit(exitRequestQuit)
+}
+
+// requestExit carries out an exit once every command entered before it has
+// answered. An exit is a command of the session like any other
+// (dispatchQueue): typed or pasted behind `show ...`, it is never refused for
+// arriving while that command is in flight, and it is decided against the
+// editor only once that answer is on screen. The question it may ask then
+// holds the feedback row until it is answered (askQuestion), even over the
+// answers of commands typed after the exit, so the key that answers it
+// answers a question the operator can see. With nothing in flight it is
+// decided at once.
+func (m Model) requestExit(request exitRequest) (tea.Model, tea.Cmd) {
+	if m.dispatch.busy() {
+		wait, done := m.dispatch.reserve()
+		return m, func() tea.Msg {
+			if !m.dispatch.await(wait) {
+				done()
+				return nil
+			}
+			return exitTurnMsg{request: request, turnDone: done}
+		}
+	}
+	return m.decideExit(request)
+}
+
+// decideExit carries out an exit request against the editor's pending
+// changes. It reads the editor, so it MUST run in Update with no command in
+// flight, or while holding the request's own dispatch turn (exitTurnMsg).
+func (m Model) decideExit(request exitRequest) (tea.Model, tea.Cmd) {
+	switch request {
+	case exitRequestLeaveConfig:
 		if m.hasPendingChanges() {
-			m.textInput.SetValue("")
-			m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force exit."
-			m.confirmQuit = true
-			m.confirmExitConfig = true
+			m.askQuestion(questionLeaveConfig, "Pending changes. Use 'commit now', 'discard all', or type y to force exit.")
 			return m, nil
 		}
-		m.textInput.SetValue("")
 		m.SetMode(ModeOperational)
 		m.updateCompletions()
 		return m, nil
-	}
-	if m.hasPendingChanges() {
-		m.textInput.SetValue("")
-		m.statusMessage = "Pending changes. Use 'commit now', 'discard all', or type y to force quit."
-		m.confirmQuit = true
+	case exitRequestQuit:
+		if m.hasPendingChanges() {
+			m.askQuestion(questionQuit, "Pending changes. Use 'commit now', 'discard all', or type y to force quit.")
+			return m, nil
+		}
+		if m.monitorSession != nil {
+			m.stopMonitorSession()
+		}
+		m.quitting = true
+		return m, tea.Quit
+	case exitRequestEscape:
+		if m.hasPendingChanges() {
+			m.askQuestion(questionQuit, "Pending changes. Use 'commit now', 'discard all', or type y to force quit.")
+			return m, nil
+		}
+		m.askQuestion(questionQuit, "Quit? (Esc/y to confirm, any other key to cancel)")
 		return m, nil
+	case exitRequestUnspecified:
+		// No caller asks for it: exitSession and the Escape arm name a request.
 	}
-	if m.monitorSession != nil {
-		m.stopMonitorSession()
+	panic("BUG: decideExit: unspecified exit request")
+}
+
+// lifecycleQuestion names a question askQuestion puts up, and so the confirm
+// flag the lifecycle arm of handleKeyMsg reads to answer it.
+type lifecycleQuestion uint8
+
+const (
+	questionUnspecified lifecycleQuestion = iota
+	// questionQuit sets confirmQuit: y or Esc ends the session.
+	questionQuit
+	// questionLeaveConfig sets confirmQuit and confirmExitConfig: y returns to
+	// operational mode, Esc cancels.
+	questionLeaveConfig
+	// questionStop sets confirmStop: y stops the daemon.
+	questionStop
+	// questionRestart sets confirmRestart: y restarts the daemon.
+	questionRestart
+)
+
+// askQuestion puts a lifecycle question on the feedback row and sets the
+// confirm flag that answers it, after clearing every other: one question
+// waits at a time, and the key that answers it answers the question drawn (a
+// `stop` asked while a `quit` waits for its turn is replaced by the quit's
+// question once that turn comes, and no key answers both). The lifecycle arm of handleKeyMsg MUST end it with
+// endQuestion. The question replaces the status on the row and is drawn
+// before any error (feedbackLine): a command answer, a draft poll or a
+// commit-confirmed countdown that lands while it waits writes the status or
+// the error beneath it, and a key that cancels the question uncovers them.
+func (m *Model) askQuestion(kind lifecycleQuestion, question string) {
+	m.endQuestion()
+	switch kind {
+	case questionQuit:
+		m.confirmQuit = true
+	case questionLeaveConfig:
+		m.confirmQuit = true
+		m.confirmExitConfig = true
+	case questionStop:
+		m.confirmStop = true
+	case questionRestart:
+		m.confirmRestart = true
+	case questionUnspecified:
+		panic("BUG: askQuestion: unspecified question")
 	}
-	m.quitting = true
-	return m, tea.Quit
+	m.statusMessage = ""
+	m.question = question
+}
+
+// endQuestion clears the lifecycle question and every confirm flag. It MUST
+// be called by each arm that answers a question askQuestion put up.
+func (m *Model) endQuestion() {
+	m.question = ""
+	m.confirmQuit = false
+	m.confirmExitConfig = false
+	m.confirmStop = false
+	m.confirmRestart = false
 }
 
 // handleTab handles Tab key press.
@@ -618,7 +720,8 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		line, _ = LineBehindTop(input)
 	}
 
-	// Handle exit/quit directly (not via async command dispatch).
+	// Handle exit/quit here, not through dispatchCommand. While commands are
+	// in flight the exit takes its turn behind them (requestExit).
 	// In config mode, "exit" returns to operational mode (like NOS convention).
 	// In operational mode, "exit" and "quit" terminate the CLI.
 	if line == cmdExit || line == cmdQuit {
@@ -634,8 +737,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.textInput.SetValue("")
-		m.statusMessage = "This will shut down the daemon. Continue? [y/N]"
-		m.confirmStop = true
+		m.askQuestion(questionStop, "This will shut down the daemon. Continue? [y/N]")
 		return m, nil
 	}
 	if line == cmdRestart {
@@ -645,8 +747,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.textInput.SetValue("")
-		m.statusMessage = "This will restart the daemon. Continue? [y/N]"
-		m.confirmRestart = true
+		m.askQuestion(questionRestart, "This will restart the daemon. Continue? [y/N]")
 		return m, nil
 	}
 

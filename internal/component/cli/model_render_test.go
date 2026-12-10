@@ -570,17 +570,16 @@ func TestFeedbackLineWelcome(t *testing.T) {
 	assert.NotContains(t, result, "►", "welcome should not have indicator prefix")
 }
 
-// TestFeedbackLineQuit verifies "Quit?" message uses warnStyle.
+// TestFeedbackLineQuit verifies the "Quit?" question uses warnStyle.
 //
-// VALIDATES: Status messages starting with "Quit?" render in warn (orange) style.
+// VALIDATES: A lifecycle question ("Quit?") renders in warn (orange) style.
 // PREVENTS: Quit confirmation rendered as success, misleading the user.
 func TestFeedbackLineQuit(t *testing.T) {
 	lipgloss.Writer.Profile = colorprofile.TrueColor
 	t.Cleanup(func() { lipgloss.Writer.Profile = colorprofile.Ascii })
 
-	m := Model{
-		statusMessage: "Quit? Press Esc again to exit",
-	}
+	m := Model{}
+	m.askQuestion(questionQuit, "Quit? Press Esc again to exit")
 
 	result := m.feedbackLine()
 

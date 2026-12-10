@@ -31,7 +31,7 @@ func mustModel(t *testing.T, model tea.Model) Model {
 // VALIDATES: Update-side editor reads and paste-mode apply are fenced by
 // dispatchQueue while commit now runs concurrently under -race.
 // PREVENTS: Data races between Model.Update (updateCompletions, completionTree,
-// searchConfig, hasPendingChanges, showConfigContent, finishPasteMode) and
+// searchConfig, the Escape exit request, showConfigContent, finishPasteMode) and
 // dispatched commit goroutines mutating Editor.tree, Editor.meta, and
 // Editor.workingContent.
 func TestModelUpdateFencesEditorDuringDispatchedCommit(t *testing.T) {
@@ -99,12 +99,15 @@ func TestModelUpdateFencesEditorDuringDispatchedCommit(t *testing.T) {
 		m = mustModel(t, nm)
 		nm, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEscape}))
 		m = mustModel(t, nm)
-		// Empty Enter invokes showConfigContent; second Esc checks hasPendingChanges.
+		// Empty Enter invokes showConfigContent; second Esc asks to quit,
+		// which queues its pending-change check behind the commit
+		// (requestExit) rather than reading the editor here.
 		nm, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
 		m = mustModel(t, nm)
 		nm, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEscape}))
 		m = mustModel(t, nm)
-		// Cancel quit confirmation if entered.
+		// Cancel a quit confirmation if one is up; behind the commit there
+		// is none, and the key is typed into the prompt.
 		nm, _ = m.Update(tea.KeyPressMsg(tea.Key{Text: "n"}))
 		m = mustModel(t, nm)
 	}
