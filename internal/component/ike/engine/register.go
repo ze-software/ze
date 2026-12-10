@@ -186,8 +186,8 @@ func ActivePeers() map[string]*PeerSession {
 	return out
 }
 
-// PeerInfoMap returns a snapshot of peer info for all active sessions.
-func PeerInfoMap() map[string]PeerInfo {
+// peerInfoMap returns a snapshot of peer info for all active sessions.
+func peerInfoMap() map[string]PeerInfo {
 	peersMu.RLock()
 	defer peersMu.RUnlock()
 	if activePeersMap == nil {
@@ -762,7 +762,7 @@ func closeSDK(p *sdk.Plugin) {
 const (
 	fixShowIPsecDataplaneSA     = "ze show vpn ipsec dataplane sa"
 	fixShowIPsecDataplanePolicy = "ze show vpn ipsec dataplane policy"
-	fixShowIPsecSA              = "ze show vpn ipsec sa"
+	fixShowIPsecSA              = "ze show vpn ipsec"
 	keepaliveRaiseWindow        = time.Minute
 	maxTrackedKeepaliveRuns     = 256
 )

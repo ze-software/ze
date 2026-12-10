@@ -3,9 +3,9 @@
 //
 // thanks.go answers `ze thanks` with one row per third-party work this binary
 // carries, and `ze thanks licence` with the licence document, narrowed to one
-// work by the `name` pipe operation. Both read internal/core/credits through
-// creditsSource, so a unit test answers from a fixture instead of the
-// generated data.
+// work by the `| limit name <work>` pipe operation (multi-word names quoted).
+// Both read internal/core/credits through creditsSource, so a unit test answers
+// from a fixture instead of the generated data.
 
 package thanks
 
@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/credits"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The JSON keys of one row, which are also the declared columns, in the order
@@ -33,8 +34,9 @@ const (
 // keyWorks is the payload key the list carries its rows under.
 const keyWorks = "works"
 
-// operationName is the pipe operation that selects one work by its exact name.
-const operationName = "name"
+// operationLimit is the keyed pipe operation (`| limit name <work>`) that
+// selects one work by its exact name.
+const operationLimit = "limit"
 
 // commandList is the daemon form of `ze thanks`, which every refusal about a
 // work's name offers as the way to see the names. register.go spells it again
@@ -119,11 +121,9 @@ func listHandler(source creditsSource) command.LocalDataHandler {
 }
 
 // licenceHandler answers `ze thanks licence` and `show thanks licence` from
-// source: the whole licence document, or one work's under `| name <work>`.
+// source: the whole licence document, or one work's under `| limit name <work>`.
 func licenceHandler(source creditsSource) command.LocalDataHandler {
 	return func(args command.ValidatedArgs) command.LocalAnswer {
-		// The declared `name` operation is the only one the command declares,
-		// so every operation in the list is a `name`.
 		operations := args.PipeOperations()
 		if len(operations) == 0 {
 			document, err := source.LicenceDocument()
@@ -134,26 +134,50 @@ func licenceHandler(source creditsSource) command.LocalDataHandler {
 			return withUnrecorded(command.LocalAnswer{Payload: command.Blob(document)}, unrecorded)
 		}
 		if len(operations) > 1 {
-			first := strings.Join(operations[0].Args, " ")
+			var fix textbuf.Buffer
+			fix.Str(commandLicence).Str(" | ").Str(operationLimit).Byte(' ').Str(keyName)
+			if len(operations[0].Args) >= 2 && operations[0].Args[1] != "" {
+				fix.Byte(' ')
+				command.WriteInvocationValue(&fix, operations[0].Args[1])
+			} else {
+				fix.Str(" <work>")
+			}
 			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-				"the name operation is given more than once",
+				"the limit operation is given more than once",
 				"the licence document narrows to one work at a time",
-				commandLicence+" | "+operationName+" "+first)))
+				fix.String())))
 		}
-		if len(operations[0].Args) == 0 {
+		op := operations[0]
+		if !strings.EqualFold(op.Name, operationLimit) {
 			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-				"the name operation names no work",
+				"unknown pipe operation "+op.Name,
+				"narrow the licence document with | limit name <work>",
+				commandLicence+" | "+operationLimit+" "+keyName+" <work>")))
+		}
+		if len(op.Args) != 2 {
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				"the limit operation requires name and one work value",
+				"quote a work name containing spaces so it passes as one value",
+				commandLicence+` | `+operationLimit+` `+keyName+` "Go standard library and runtime"`)))
+		}
+		if !strings.EqualFold(op.Args[0], keyName) {
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				"limit does not accept key "+op.Args[0],
+				"only key name is supported on "+commandLicence,
+				commandLicence+" | "+operationLimit+" "+keyName+" <work>")))
+		}
+		name := op.Args[1]
+		if name == "" {
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				"the limit name operation names no work",
 				"it selects one work by its exact name, as the list prints it",
 				commandList)))
 		}
-		// The argument words are joined with one space, because a work that
-		// is not a Go module has a name of several words.
-		name := strings.Join(operations[0].Args, " ")
 		document, err := source.LicenceOf(name)
 		if errors.Is(err, credits.ErrUnknownWork) {
 			return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
 				"no work named "+name+" is carried by this binary",
-				"the name operation selects one work by its exact name, as the list prints it",
+				"the limit name operation selects one work by its exact name, as the list prints it",
 				commandList)))
 		}
 		if errors.Is(err, credits.ErrNotRecorded) {

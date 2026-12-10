@@ -44,9 +44,9 @@ func handleFirmwareCheck(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	}
 	st := ext.UpdateStatus
 	data := map[string]any{
-		"backend":          string(backend.Name()),
-		"running-version":  st.RunningVersion,
-		"update-available": st.UpdateAvailable,
+		fieldBackend:         string(backend.Name()),
+		fieldRunningVersion:  st.RunningVersion,
+		fieldUpdateAvailable: st.UpdateAvailable,
 	}
 	if st.RemoteVersion != "" {
 		data["remote-version"] = st.RemoteVersion

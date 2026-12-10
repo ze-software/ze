@@ -80,7 +80,7 @@ type DataplaneSnapshot struct {
 // the observation, even if the replacement reuses the previous SPI.
 func ObserveDataplane() (DataplaneSnapshot, error) {
 	generation, idle := dataplaneGeneration()
-	observation := DataplaneSnapshot{Peers: PeerInfoMap()}
+	observation := DataplaneSnapshot{Peers: peerInfoMap()}
 	if !idle {
 		return observation, errDataplaneChanging
 	}

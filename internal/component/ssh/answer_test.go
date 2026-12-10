@@ -372,7 +372,7 @@ func TestPlainSSHExecEmitsNoAnswerFrame(t *testing.T) {
 		srv := answerServer(t, func(string) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"kernel":"6.12.0"}`)), nil
 		})
-		stdout, stderr, err := runRawSSHExecEnv(t, srv, "show host kernel | json", nil)
+		stdout, stderr, err := runRawSSHExecEnv(t, srv, "show host | json", nil)
 		require.NoError(t, err)
 		assert.Empty(t, stderr, "plain SSH exec must write zero bytes to stderr on success")
 

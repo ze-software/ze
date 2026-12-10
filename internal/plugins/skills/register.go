@@ -12,6 +12,22 @@ import (
 // modeOffline is the help tag of a command a shell answers with no daemon.
 const modeOffline = "offline"
 
+// The four command paths. Each is a plain local command, answered by
+// `ze <command>` at a shell, where the caller's own home is in reach, and a
+// builtin RPC on the same YANG node, which answers `ze cli` and every daemon
+// surface without reading or writing a file, as `show ping` is built
+// (docs/architecture/api/commands.md, "Local commands already served by the
+// daemon under the same path"). They are declared here, beside their
+// registrations, because the command-contract gate reads a registered path
+// from the registration file alone: a literal, or a constant that file
+// declares (internal/le/doc/yangcontract, registeredPath).
+const (
+	pathCreateAgentSkill = "create agent skill"
+	pathShowAgentSkill   = "show agent skill"
+	pathDeleteAgentSkill = "delete agent skill"
+	pathShowAgentContext = "show agent context"
+)
+
 func init() {
 	// Both commands answer DATA, so their answers reach the pipe layer; the
 	// drawings give the text route what the commands always printed.
@@ -27,16 +43,29 @@ func init() {
 	}, render)
 	command.MustRegisterLocalData("show skill", showSkill, registry.Meta{
 		ShortHelp: "Fetch one bundled agent skill narrowed with | limit name <name>.",
-		Description: "The skill is printed in its short form, or in full with examples and patterns. " +
-			"Select the skill with | limit name <name>; show skills lists the names.",
+		Description: "The skill is printed in its short form, or expanded with examples and patterns under " +
+			"| recursive. Select the skill with | limit name <name>; show skills lists the names.",
 		Mode: modeOffline,
 	}, render)
-	command.RegisterPipeFilters([]string{cmdShowSkill}, command.PipeFilter{
-		Name:        pipeOpLimit,
-		Description: "Select one bundled agent skill by name",
-		Argument:    command.ArgText,
-		Keys:        []string{leafName},
-	})
+	command.RegisterShape([]string{cmdShowSkills}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowSkills}, command.ColumnOrder{"name", "description"})
+	command.RegisterAddressFields([]string{cmdShowSkills})
+	command.RegisterShape([]string{cmdShowSkill}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowSkill}, command.ColumnOrder{"name", "description", "content"})
+	command.RegisterAddressFields([]string{cmdShowSkill})
+	command.RegisterPipeFilters([]string{cmdShowSkill},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Select one bundled agent skill by name",
+			Argument:    command.ArgText,
+			Keys:        []string{leafName},
+		},
+		command.PipeFilter{
+			Name:        pipeOpRecursive,
+			Description: "Return expanded skill content with examples and patterns",
+			Argument:    command.ArgNone,
+		},
+	)
 
 	// The agent setup commands are plain local commands, not local-data ones:
 	// a person sets their agent up at a shell, where the handler reaches their
@@ -50,6 +79,17 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: wireDeleteAgentSkill, Handler: handleDeleteAgentSkill},
 		pluginserver.RPCRegistration{WireMethod: wireShowAgentContext, Handler: handleShowAgentContext},
 	)
+	command.RegisterShape([]string{pathShowAgentSkill}, command.ShapeDoc)
+	command.RegisterColumns([]string{pathShowAgentSkill},
+		command.ColumnOrder{"note", "rows"},
+		command.ColumnOrder{"agent", "item", "harness", "state", "path", "note", "content"},
+	)
+	command.RegisterAddressFields([]string{pathShowAgentSkill})
+	command.RegisterShape([]string{pathShowAgentContext}, command.ShapeDoc)
+	command.RegisterColumns([]string{pathShowAgentContext}, command.ColumnOrder{
+		"version", "daemon", "config-directory", "skill", "guide-command",
+	})
+	command.RegisterAddressFields([]string{pathShowAgentContext})
 	command.MustRegisterLocalMeta(pathCreateAgentSkill, createAgentSkillLocal, registry.Meta{
 		ShortHelp: "Install the ze skill for the operator's agent harnesses.",
 		Description: "Writes a stub skill named ze, which sends the agent to the guide this binary " +

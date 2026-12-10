@@ -9,17 +9,26 @@ import (
 
 func init() {
 	pluginserver.RegisterRPCs(RPCs()...)
+	// show log levels answers {levels: {subsystem: level}, count}; show log
+	// recent answers {entries: [...], count}, one row per buffered entry.
+	command.RegisterShape([]string{"show log levels"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show log levels"}, command.ColumnOrder{"levels", fieldCount})
+	command.RegisterShape([]string{cmdShowLogRecent}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowLogRecent}, command.ColumnOrder{
+		fieldTimestamp, fieldLevel, fieldComponent, fieldMessage, fieldOperationID, fieldAttributes,
+	})
 	command.RegisterPipeFilters(
-		[]string{"show log recent"},
+		[]string{cmdShowLogRecent},
 		command.PipeFilter{
-			Name:        pipeOpPlugin,
-			Description: "Inspect recent logs from a running plugin process by endpoint name instead of the daemon",
+			Name:        pipeOpLimit,
+			Description: "Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID",
 			Argument:    command.ArgText,
+			Keys:        logRecentLimitKeyNames,
 		},
 		command.PipeFilter{
-			Name:        pipeOpOperation,
-			Description: "Filter entries by operation correlation ID",
-			Argument:    command.ArgText,
+			Name:        pipeOpFirst,
+			Description: "Limit returned log entries to the newest N",
+			Argument:    command.ArgCount,
 		},
 	)
 }

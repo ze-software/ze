@@ -3,6 +3,7 @@ module ze-thanks-cmd {
     prefix thankscmd;
     import ze-extensions { prefix ze; }
     description "show thanks list and show thanks licence, the daemon forms of ze thanks and ze thanks licence, owned by the thanks plugin, which registers their handlers. thanks is an offline root, not a verb, so no command path starts with it. See the plugin self-containment rule.";
+    revision 2026-12-09 { description "Move show thanks licence work selection from | name <work> onto keyed | limit name <work>."; }
     revision 2026-11-20 { description "Initial: declare show thanks list and show thanks licence, so the daemon serves the third-party credits and their licence texts on every surface."; }
 
     container show {
@@ -29,7 +30,7 @@ the reason Ze uses it.";
                 ze:command "ze-thanks:show-licence";
                 description "Prints one document: for each distinct licence text, the works it covers with
 their copyright lines and source location, then the text as the works ship it.
-The name pipe operation narrows it to one work.";
+The limit name pipe operation narrows it to one work (quote names containing spaces).";
                 ze:help "Print the licence texts of the third-party works this binary carries.";
             }
         }

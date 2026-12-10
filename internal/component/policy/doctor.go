@@ -204,7 +204,7 @@ func hidesNextHopDiagnostic(h hiddenIGPPath, nextHop netip.Addr, route netip.Pre
 		Str(", so routers downstream send its traffic here and it is blackholed or loops")
 	var help textbuf.Buffer
 	help.Str("let the ").Str(h.chain).Str(" chain accept ").Str(h.prefix.String()).
-		Str(", or stop originating it in the IGP; `show rib candidates prefix ").
+		Str(", or stop originating it in the IGP; `show rib candidates | limit prefix ").
 		Str(h.prefix.String()).Str("` shows the hidden path")
 	return diagnostic.Diagnostic{
 		Code:     codeDoctorPolicyIGPImportHidesNextHop,

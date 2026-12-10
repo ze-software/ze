@@ -264,7 +264,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 }
 
 // TestStandaloneModeZeroFleetSampleCalls proves that a standalone daemon
-// answering ordinary local commands (including show fleet status) performs zero
+// answering ordinary local commands (including show fleet) performs zero
 // fleet metric sampling calls and leaves FleetSampleMetrics completely unchanged.
 //
 // VALIDATES: AC-9 standalone mode zero calls to fleet sampling.
@@ -277,7 +277,7 @@ func TestStandaloneModeZeroFleetSampleCalls(t *testing.T) {
 	standaloneServer := registryDispatcher(t)
 	resp, err := standaloneServer.Dispatcher().Dispatch(
 		&pluginserver.CommandContext{Server: standaloneServer},
-		"show fleet status",
+		"show fleet",
 	)
 	require.NoError(t, err)
 	require.NotNil(t, resp)

@@ -216,7 +216,7 @@ func collectDoctorChecksWithTimeouts(source doctorCheckSource, callerName string
 				Code:     "doctor-plugin-excessive-diagnostics",
 				Severity: diagnostic.SeverityWarning,
 				Message:  "plugin " + entry.plugin + " check " + entry.check.Name + " returned too many diagnostics, truncated",
-				Fix:      "ze show log recent component " + pluginserver.LogSubsystem,
+				Fix:      "ze show log recent | limit component " + pluginserver.LogSubsystem,
 			})
 		}
 		for _, d := range entry.output.Diagnostics[:count] {

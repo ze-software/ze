@@ -25,10 +25,54 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const (
+	cmdShowVPNIPsecDataplaneSA     = "show vpn ipsec dataplane sa"
+	cmdShowVPNIPsecDataplanePolicy = "show vpn ipsec dataplane policy"
+	cmdShowVPNIPsecDataplaneDrift  = "show vpn ipsec dataplane drift"
+
+	limitKeySPI             = "spi"
+	fixShowDataplaneSALimit = "show vpn ipsec dataplane sa | limit spi <spi>"
+)
+
 func init() {
+	command.RegisterShape([]string{cmdShowVPNIPsecDataplaneSA}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowVPNIPsecDataplaneSA}, command.ColumnOrder{
+		"spi", fieldDirection, "src", "dst", "proto", jsonKeyMode, jsonKeyIfID, "reqid",
+		fieldEncryption, "encryption-keybits", "integrity", "integrity-keybits",
+		"replay-window", "bytes", "packets", "bytes-hard", "packets-hard",
+		jsonKeyOptionsKnown, jsonKeyDFBit, jsonKeyDSCPMap, jsonKeyICMPErrorCheck,
+		"added-at", "used-at",
+	})
+	command.RegisterAddressFields([]string{cmdShowVPNIPsecDataplaneSA}, "src", "dst")
+	command.RegisterPipeFilters([]string{cmdShowVPNIPsecDataplaneSA}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow installed SAs to one decimal SPI (1..4294967295)",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeySPI},
+	})
+
+	command.RegisterShape([]string{cmdShowVPNIPsecDataplanePolicy}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowVPNIPsecDataplanePolicy}, command.ColumnOrder{
+		fieldDirection, "action", "src", "dst", "src-port", "dst-port", "upper-proto",
+		"priority", "spd", "role", jsonKeyMode, jsonKeyIfID, "if-index", "reqid",
+		"tunnel-src", "tunnel-dst", "owner", "owner-known",
+		"icmp-error-return", "icmp-error-yield", "icmp-error-payload",
+		"displaced-final-entry", "displaced-final-action",
+	})
+	command.RegisterAddressFields([]string{cmdShowVPNIPsecDataplanePolicy},
+		"src", "dst", "tunnel-src", "tunnel-dst",
+	)
+
+	command.RegisterShape([]string{cmdShowVPNIPsecDataplaneDrift}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowVPNIPsecDataplaneDrift}, command.ColumnOrder{
+		"peer", fieldDirection, "spi", jsonKeyIfID,
+	})
+	command.RegisterAddressFields([]string{cmdShowVPNIPsecDataplaneDrift})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-dataplane-sa",
@@ -89,9 +133,15 @@ func activeDataplane() (dataplane.Dataplane, *plugin.Response) {
 	return dp, nil
 }
 
-func handleShowVPNIPsecDataplaneSA(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	spi, errResp := dataplaneSPISelector(ctx, args)
+func handleShowVPNIPsecDataplaneSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec dataplane sa: unexpected positional argument",
+			"filter installed SAs by SPI through the limit pipe operation",
+			fixShowDataplaneSALimit,
+		)), nil
+	}
+	spi, errResp := dataplaneSPISelector(validated.PipeOperations())
 	if errResp != nil {
 		return errResp, nil
 	}
@@ -127,23 +177,25 @@ func handleShowVPNIPsecDataplaneSA(ctx *pluginserver.CommandContext, validated c
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"sas": rows}}, nil
 }
 
-// dataplaneSPISelector reads the optional `spi <spi>` selector.
+// dataplaneSPISelector reads the optional `| limit spi <spi>` pipe filter.
 //
 // RFC 4303 Section 2.1: "The SPI value of zero (0) is reserved for local,
 // implementation-specific use and MUST NOT be sent on the wire." A zero
 // selector is therefore never a real SA, and accepting it as "every SPI" would
 // make a typo look like a successful full dump. It is refused.
-func dataplaneSPISelector(ctx *pluginserver.CommandContext, args []string) (uint32, *plugin.Response) {
-	raw := ""
-	if ctx != nil {
-		raw = ctx.Selector("spi")
-	}
-	if raw == "" && len(args) >= 2 && args[0] == "spi" {
-		raw = args[1]
-	}
-	if raw == "" {
+func dataplaneSPISelector(ops []command.PipeOperation) (uint32, *plugin.Response) {
+	values := command.PipeKeyValues(ops, pipeOpLimit, limitKeySPI)
+	if len(values) == 0 {
 		return 0, nil
 	}
+	if len(values) > 1 {
+		return 0, plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec dataplane sa: multiple limit spi filters are not supported",
+			"select one decimal SPI at a time",
+			fixShowDataplaneSALimit,
+		))
+	}
+	raw := values[0]
 
 	spi, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil {
@@ -154,7 +206,7 @@ func dataplaneSPISelector(ctx *pluginserver.CommandContext, args []string) (uint
 	if spi == 0 {
 		return 0, &plugin.Response{
 			Status: plugin.StatusError,
-			Error:  "spi 0 is reserved by RFC 4303 Section 2.1 and never names an installed SA; omit the selector to dump every SA",
+			Error:  "spi 0 is reserved by RFC 4303 Section 2.1 (valid range 1..4294967295) and never names an installed SA; omit | limit spi to dump every SA",
 		}
 	}
 	return uint32(spi), nil
@@ -166,6 +218,12 @@ const (
 	jsonKeyIfID = "if-id"
 	// jsonKeyMode is the encapsulation mode key every SA and policy row shares.
 	jsonKeyMode = "mode"
+	// fieldDirection and fieldEncryption are row keys the SA, policy and
+	// Child SA shapes share with their column orders.
+	fieldDirection  = "direction"
+	fieldEncryption = "encryption"
+	// fieldInitiatorSPI is the IKE SA key show_ipsec.go and monitor_ipsec.go share.
+	fieldInitiatorSPI = "initiator-spi"
 )
 
 // The per-SA option keys. Each is present on every SA row, and null with
@@ -222,9 +280,9 @@ func saInfoRow(sa *dataplane.SAInfo) map[string]any {
 		jsonKeyIfID:          sa.IfID,
 		"proto":              ipsecProtoName(sa.Proto),
 		jsonKeyMode:          ipsecModeName(sa.Mode),
-		"direction":          policyDirName(sa.Dir),
+		fieldDirection:       policyDirName(sa.Dir),
 		"reqid":              sa.ReqID,
-		"encryption":         sa.Encryption,
+		fieldEncryption:      sa.Encryption,
 		"encryption-keybits": sa.EncryptionKeyBits,
 		"integrity":          sa.Integrity,
 		"integrity-keybits":  sa.IntegrityKeyBits,
@@ -311,15 +369,15 @@ func displacedFinalActionName(p *dataplane.PolicyInfo) string {
 // policyInfoRow renders the columns every policy row carries.
 func policyInfoRow(p *dataplane.PolicyInfo) map[string]any {
 	return map[string]any{
-		"src":         prefixString(p.Src),
-		"dst":         prefixString(p.Dst),
-		"src-port":    portString(p.SrcPort),
-		"dst-port":    portString(p.DstPort),
-		"direction":   policyDirName(p.Dir),
-		"upper-proto": p.UpperProto,
-		"priority":    p.Priority,
-		jsonKeyIfID:   p.IfID,
-		"if-index":    p.IfIndex,
+		"src":          prefixString(p.Src),
+		"dst":          prefixString(p.Dst),
+		"src-port":     portString(p.SrcPort),
+		"dst-port":     portString(p.DstPort),
+		fieldDirection: policyDirName(p.Dir),
+		"upper-proto":  p.UpperProto,
+		"priority":     p.Priority,
+		jsonKeyIfID:    p.IfID,
+		"if-index":     p.IfIndex,
 		// RFC 4301 Section 4.4.1: the SPD selection function. Ze holds one SPD per
 		// if_id, so each row names the SPD it sits in ("node", the bound XFRM
 		// interface, or "if-id <n>") and the job Ze installed it for. A row Ze did

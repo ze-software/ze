@@ -66,7 +66,8 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"show vpn ipsec peer | limit ", []string{"name"}},
+		{"show vpn ipsec | limit ", []string{"peer"}},
+		{"show vpn ipsec dataplane sa | limit ", []string{"spi"}},
 		{"clear vpn ipsec sa peer ", []string{"name", "east", "north", "west"}},
 		{"clear vpn ipsec sa peer name ", []string{"east", "north", "west"}},
 		{"clear vpn ipsec sa peer no", []string{"north"}},
@@ -81,11 +82,11 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 	}
 }
 
-// TestShowIPsecPeerBothSpellings proves `show vpn ipsec peer` answers all peers
-// bare and narrows to one peer with `| limit name <name>`, while refusing
-// retired positional `show vpn ipsec peer name east` spellings.
+// TestShowIPsecPeerBothSpellings proves `show vpn ipsec` answers all SAs bare
+// and narrows to one peer with `| limit peer <name>`, while refusing retired
+// subcommand spellings (`show vpn ipsec peer name east`).
 //
-// VALIDATES: `show vpn ipsec peer` (bare) and `show vpn ipsec peer | limit name east`
+// VALIDATES: `show vpn ipsec` (bare) and `show vpn ipsec | limit peer east`
 // both answer for east, and retired positional words are refused.
 // PREVENTS: retired positional selectors continuing to dispatch or bypassing `| limit`.
 func TestShowIPsecPeerBothSpellings(t *testing.T) {
@@ -98,18 +99,18 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 
 	d := ipsecDispatcher(t)
 
-	bareResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer")
+	bareResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec")
 	require.NoError(t, err)
 	require.NotNil(t, bareResp)
 	require.Equal(t, plugin.StatusDone, bareResp.Status, bareResp.Error)
 	bareData, ok := bareResp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := bareData["peers"].([]map[string]any)
+	sas, ok := bareData["sas"].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, peers, 1)
-	require.Equal(t, "east", peers[0]["peer-name"])
+	require.Len(t, sas, 1)
+	require.Equal(t, "east", sas[0]["peer-name"])
 
-	narrowResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer | limit name east")
+	narrowResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec | limit peer east")
 	require.NoError(t, err)
 	require.NotNil(t, narrowResp)
 	require.Equal(t, plugin.StatusDone, narrowResp.Status, narrowResp.Error)
@@ -128,5 +129,5 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "| limit name")
+	require.Contains(t, resp.Error, "| limit peer")
 }

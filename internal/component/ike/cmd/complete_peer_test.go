@@ -51,45 +51,55 @@ func useActivePeers(t *testing.T, names ...string) {
 	t.Cleanup(func() { engine.SetActivePeersForTest(nil) })
 }
 
-// TestCompletePeersWithSA proves `show vpn ipsec peer` publishes `limit` with
-// registered key `name` (completing `name` after `| limit `) and answers only
+// TestCompletePeersWithSA proves `show vpn ipsec` publishes `limit` with
+// registered key `peer` (completing `peer` after `| limit `) and answers only
 // peers holding an IKE SA when narrowed.
 //
-// VALIDATES: `show vpn ipsec peer` registers `limit` with key `name` and answers
+// VALIDATES: `show vpn ipsec` registers `limit` with key `peer` and answers
 // active-SA peers while rejecting a configured peer with no SA.
-// PREVENTS: `show vpn ipsec peer` losing its pipe-key declaration or inventing
+// PREVENTS: `show vpn ipsec` losing its pipe-key declaration or inventing
 // entries for peers that hold no IKE SA.
 func TestCompletePeersWithSA(t *testing.T) {
 	useActiveTable(t, "west", "east", "west")
 	useActivePeers(t, "east", "north", "west")
 
-	filters := command.PipeFiltersForCommand(cmdShowVPNIPsecPeer)
-	require.Len(t, filters, 1)
-	assert.Equal(t, pipeOpLimit, filters[0].Name)
-	assert.Equal(t, []string{peerNameLeaf}, filters[0].Keys)
+	filters := command.PipeFiltersForCommand(cmdShowVPNIPsec)
+	require.Len(t, filters, 3)
+	var limitFilter *command.PipeFilter
+	for i := range filters {
+		if filters[i].Name == pipeOpLimit {
+			limitFilter = &filters[i]
+			break
+		}
+	}
+	require.NotNil(t, limitFilter)
+	assert.Equal(t, pipeOpLimit, limitFilter.Name)
+	assert.Equal(t, []string{limitKeyPeer}, limitFilter.Keys)
 
-	eastResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "east"}},
+	eastResp, err := handleShowVPNIPsec(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "east"}},
 	}))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, eastResp.Status)
 
-	northResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "north"}},
+	northResp, err := handleShowVPNIPsec(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "north"}},
 	}))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, northResp.Status)
 	assert.Contains(t, northResp.Error, "peer not found")
 }
 
-// TestCompletePeersWithSANoEngine proves bare `show vpn ipsec peer` refuses
+// TestCompletePeersWithSANoEngine proves `show vpn ipsec | limit peer` refuses
 // cleanly when the IKE engine holds no SA table.
 //
 // VALIDATES: a stopped engine returns an actionable error rather than panicking.
-// PREVENTS: a nil table dereference on `show vpn ipsec peer`.
+// PREVENTS: a nil table dereference on `show vpn ipsec | limit peer`.
 func TestCompletePeersWithSANoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args())
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "east"}},
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "ipsec engine not running")

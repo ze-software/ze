@@ -1,5 +1,5 @@
 // Design: docs/architecture/fleet-config.md -- what a managed client's store says about its hub: the flag, the active hash and the baseline
-// Related: cmd_fleet.go -- show fleet status, which reports all three
+// Related: cmd_fleet.go -- show fleet | status, which reports all three
 // Related: doctor.go -- checkHubClientDeclared and checkManagedDiverged, which read the flag through ManagedFlag
 // Related: client.go -- fetchAndProcess, which holds on what BaselineAccess reads
 

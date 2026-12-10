@@ -62,10 +62,16 @@ type historySession struct {
 	exit    int
 }
 
-func (s *historySession) Context() charmssh.Context    { return s.ctx }
-func (s *historySession) User() string                 { return s.ctx.User() }
-func (s *historySession) RemoteAddr() net.Addr         { return s.ctx.RemoteAddr() }
-func (*historySession) Environ() []string              { return nil }
+func (s *historySession) Context() charmssh.Context { return s.ctx }
+func (s *historySession) User() string              { return s.ctx.User() }
+func (s *historySession) RemoteAddr() net.Addr      { return s.ctx.RemoteAddr() }
+func (*historySession) Environ() []string           { return nil }
+
+// Pty answers that the exec session holds no pseudo-terminal, as an SSH exec
+// request without pty-req does; execRenderWidth reads it.
+func (*historySession) Pty() (charmssh.Pty, <-chan charmssh.Window, bool) {
+	return charmssh.Pty{}, nil, false
+}
 func (s *historySession) Command() []string            { return s.command }
 func (s *historySession) RawCommand() string           { return strings.Join(s.command, " ") }
 func (*historySession) Stderr() io.ReadWriter          { return historyDiscard{} }

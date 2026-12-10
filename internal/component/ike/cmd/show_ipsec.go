@@ -11,11 +11,10 @@
 package cmd
 
 import (
-	"maps"
 	"net"
 	"net/netip"
-	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -27,41 +26,110 @@ import (
 )
 
 const (
-	cmdShowVPNIPsecPeer = "show vpn ipsec peer"
-	pipeOpLimit         = "limit"
-	fixShowVPNIPsecPeer = "show vpn ipsec peer | limit name <name>"
-	jsonKeyPeerName     = "peer-name"
-	jsonKeyPeers        = "peers"
+	cmdShowVPNIPsec  = "show vpn ipsec"
+	wireShowVPNIPsec = "ze-ike:show-vpn-ipsec"
+
+	pipeOpLimit   = "limit"
+	pipeOpStatus  = "status"
+	pipeOpSummary = "summary"
+
+	limitKeyPeer = "peer"
+
+	fixShowVPNIPsecLimit  = "show vpn ipsec | limit peer <name>"
+	fixShowVPNIPsecStatus = "show vpn ipsec | status"
+
+	jsonKeyPeerName = "peer-name"
+	jsonKeySAs      = "sas"
+	jsonKeyIKESAs   = "ike-sas"
 )
 
 func init() {
-	command.RegisterPipeFilters([]string{cmdShowVPNIPsecPeer}, command.PipeFilter{
-		Name:        pipeOpLimit,
-		Description: "Narrow IPsec peer display by peer name",
-		Argument:    command.ArgText,
-		Keys:        []string{peerNameLeaf},
+	// Confine `show vpn ipsec` shape, columns, address-fields, and pipes so
+	// child dataplane commands (`show vpn ipsec dataplane *`) never inherit them.
+	command.RegisterChildBoundary(cmdShowVPNIPsec, nil)
+
+	command.RegisterShape([]string{cmdShowVPNIPsec}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowVPNIPsec}, command.ColumnOrder{
+		jsonKeyPeerName, "state", "is-initiator",
+		fieldInitiatorSPI, "responder-spi",
+		fieldEncryption, "integrity", "dh-group",
+		"uptime-seconds", "rekey-count",
+		"nat-detected", "behind-nat", "peer-behind-nat",
+		"original-tsi", "original-tsr",
+		"peer-window-size", "virtual-ip",
+		"created-at", "established-at",
 	})
+	command.RegisterAddressFields([]string{cmdShowVPNIPsec},
+		"virtual-ip", "original-tsi", "original-tsr",
+	)
+	command.RegisterPipeFilters([]string{cmdShowVPNIPsec},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow IPsec display to one peer by name",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyPeer},
+		},
+		command.PipeFilter{
+			Name:        pipeOpStatus,
+			Description: "Show IKE engine operational health and SA counts",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpSummary,
+			Description: "Show compact IPsec peer and SA totals",
+			Argument:    command.ArgNone,
+		},
+	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
-			WireMethod: "ze-ike:show-vpn-ipsec-sa",
-			Handler:    handleShowVPNIPsecSA,
-		},
-		pluginserver.RPCRegistration{
-			WireMethod: "ze-ike:show-vpn-ipsec-status",
-			Handler:    handleShowVPNIPsecStatus,
-		},
-		pluginserver.RPCRegistration{
-			WireMethod: "ze-ike:show-vpn-ipsec-peer",
-			Handler:    handleShowVPNIPsecPeer,
+			WireMethod: wireShowVPNIPsec,
+			Handler:    handleShowVPNIPsec,
 		},
 	)
 }
 
-func handleShowVPNIPsecSA(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPNIPsec(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if tokens := validated.Tokens(); len(tokens) > 0 {
+		return refuseShowIPsecExtraArgs(tokens), nil
+	}
+
+	ops := validated.PipeOperations()
+	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
+	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
+	if hasStatus && hasSummary {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec: conflicting view pipe operations",
+			"choose either | status or | summary, not both",
+			fixShowVPNIPsecStatus,
+		)), nil
+	}
+
+	peerFilters := command.PipeKeyValues(ops, pipeOpLimit, limitKeyPeer)
+	if len(peerFilters) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec: multiple limit peer filters are not supported",
+			"show vpn ipsec narrows to one peer name at a time",
+			fixShowVPNIPsecLimit,
+		)), nil
+	}
+
+	if len(peerFilters) == 1 {
+		return showVPNIPsecPeerDetail(peerFilters[0]), nil
+	}
+	if hasStatus {
+		return showVPNIPsecStatus(), nil
+	}
+	if hasSummary {
+		return showVPNIPsecSummary(), nil
+	}
+	return showVPNIPsecAllSAs(), nil
+}
+
+func showVPNIPsecAllSAs() *plugin.Response {
 	table := engine.ActiveTable()
 	if table == nil {
-		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeyPeers: []map[string]any{}}}, nil
+		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeySAs: []map[string]any{}}}
 	}
 
 	allSAs := table.All()
@@ -71,14 +139,13 @@ func handleShowVPNIPsecSA(_ *pluginserver.CommandContext, _ command.ValidatedArg
 	now := time.Now()
 	rows := make([]map[string]any, 0, len(allSAs))
 	for _, sa := range allSAs {
-		row := saToMap(sa, now, peerInfos, kernel)
-		rows = append(rows, row)
+		rows = append(rows, saToMap(sa, now, peerInfos, kernel))
 	}
 
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeyPeers: rows}}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeySAs: rows}}
 }
 
-func handleShowVPNIPsecStatus(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func showVPNIPsecStatus() *plugin.Response {
 	table := engine.ActiveTable()
 	peers := engine.ActivePeers()
 
@@ -108,70 +175,77 @@ func handleShowVPNIPsecStatus(_ *pluginserver.CommandContext, _ command.Validate
 			"active-ike-sas":   activeSAs,
 			"established-sas":  establishedSAs,
 		},
-	}, nil
+	}
 }
 
-func handleShowVPNIPsecPeer(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return showPeerExtraWords(), nil
+func showVPNIPsecSummary() *plugin.Response {
+	table := engine.ActiveTable()
+	peers := engine.ActivePeers()
+
+	running := table != nil
+	configuredPeers := 0
+	activeSAs := 0
+	establishedSAs := 0
+	childSAs := 0
+
+	if peers != nil {
+		configuredPeers = len(peers)
 	}
-	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, peerNameLeaf)
-	if len(names) > 1 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec peer: multiple limit name filters are not supported",
-			"show vpn ipsec peer narrows to one peer name at a time",
-			fixShowVPNIPsecPeer,
-		)), nil
+	if table != nil {
+		allSAs := table.All()
+		activeSAs = len(allSAs)
+		for _, sa := range allSAs {
+			if sa.State == engine.StateEstablished {
+				establishedSAs++
+			}
+		}
+		peerInfos, _ := readSADCounters()
+		for i := range peerInfos {
+			if peerInfos[i].HasChild {
+				childSAs++
+			}
+		}
 	}
 
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			"engine-running":   running,
+			"configured-peers": configuredPeers,
+			"active-ike-sas":   activeSAs,
+			"established-sas":  establishedSAs,
+			"child-sas":        childSAs,
+		},
+	}
+}
+
+func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 	table := engine.ActiveTable()
 	if table == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"ipsec engine not running",
 			"the IKE engine has not published an active SA table",
-			"show vpn ipsec status",
-		)), nil
+			fixShowVPNIPsecStatus,
+		))
 	}
-
-	allSAs := table.All()
-	peerInfos, kernel := readSADCounters()
-	now := time.Now()
-
-	if len(names) == 0 {
-		byPeer := make(map[string][]map[string]any)
-		for _, sa := range allSAs {
-			byPeer[sa.PeerName] = append(byPeer[sa.PeerName], saToMap(sa, now, peerInfos, kernel))
-		}
-		peers := make([]map[string]any, 0, len(byPeer))
-		for _, name := range slices.Sorted(maps.Keys(byPeer)) {
-			peers = append(peers, map[string]any{
-				jsonKeyPeerName: name,
-				"ike-sas":       byPeer[name],
-			})
-		}
-		return &plugin.Response{
-			Status: plugin.StatusDone,
-			Data: plugin.Map{
-				jsonKeyPeers: peers,
-			},
-		}, nil
-	}
-
-	peerName := names[0]
 	if peerName == "" {
 		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec peer: empty peer name",
+			"show vpn ipsec: empty peer name",
 			"provide a non-empty IPsec peer name",
-			fixShowVPNIPsecPeer,
-		)), nil
+			fixShowVPNIPsecLimit,
+		))
 	}
 	if len(peerName) > 255 {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"peer name must be 1-255 characters",
 			"configured IPsec peer names are at most 255 bytes",
-			fixShowVPNIPsecPeer,
-		)), nil
+			fixShowVPNIPsecLimit,
+		))
 	}
+
+	allSAs := table.All()
+	peerInfos, kernel := readSADCounters()
+	now := time.Now()
 
 	var matched []map[string]any
 	for _, sa := range allSAs {
@@ -179,31 +253,52 @@ func handleShowVPNIPsecPeer(_ *pluginserver.CommandContext, validated command.Va
 			matched = append(matched, saToMap(sa, now, peerInfos, kernel))
 		}
 	}
-
 	if len(matched) == 0 {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"peer not found: "+peerName,
 			"no active IKE SA exists for that peer",
-			cmdShowVPNIPsecPeer,
-		)), nil
+			cmdShowVPNIPsec,
+		))
 	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			jsonKeyPeerName: peerName,
-			"ike-sas":       matched,
+			jsonKeyIKESAs:   matched,
 		},
-	}, nil
+	}
 }
 
-// showPeerExtraWords is the refusal for any positional argument on
-// `show vpn ipsec peer`: narrowing flows through `| limit name <name>`.
-func showPeerExtraWords() *plugin.Response {
-	return plugin.OperatorErrorResponse(opererr.New(
-		"show vpn ipsec peer: unexpected positional argument",
-		"narrow IPsec peers through the limit pipe operation",
-		fixShowVPNIPsecPeer))
+// refuseShowIPsecExtraArgs rejects stray positional tokens on `show vpn ipsec`
+// with actionable pipe guidance for retired subcommands (`sa`, `status`, `peer`).
+func refuseShowIPsecExtraArgs(tokens []string) *plugin.Response {
+	switch strings.ToLower(tokens[0]) {
+	case "sa":
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec sa is retired",
+			"list IKE and Child Security Associations directly with show vpn ipsec",
+			cmdShowVPNIPsec,
+		))
+	case pipeOpStatus:
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec status is retired",
+			"inspect IKE engine health through | status",
+			fixShowVPNIPsecStatus,
+		))
+	case limitKeyPeer:
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec peer is retired",
+			"narrow IPsec SAs to one peer through | limit peer",
+			fixShowVPNIPsecLimit,
+		))
+	default:
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show vpn ipsec: unexpected positional argument",
+			"show vpn ipsec accepts no positional arguments; select a peer or view with pipes",
+			fixShowVPNIPsecLimit,
+		))
+	}
 }
 
 // sadCounters is the kernel SAD, indexed by full identity, for one observation.
@@ -253,18 +348,18 @@ func saToMap(sa *engine.SA, now time.Time, peerInfos map[string]engine.PeerInfo,
 	}
 
 	m := map[string]any{
-		jsonKeyPeerName:  sa.PeerName,
-		"state":          sa.State.String(),
-		"initiator-spi":  engine.SPIHex(sa.InitiatorSPI),
-		"responder-spi":  engine.SPIHex(sa.ResponderSPI),
-		"is-initiator":   sa.IsInitiator,
-		"encryption":     sa.Proposal.Encryption.ID.String(),
-		"integrity":      sa.Proposal.Integrity.ID.String(),
-		"dh-group":       sa.Proposal.DHGroup.ID.String(),
-		"created-at":     sa.CreatedAt.UTC().Format(time.RFC3339),
-		"established-at": sa.EstablishedAt.UTC().Format(time.RFC3339),
-		"uptime-seconds": uptimeSeconds,
-		"nat-detected":   sa.NATDetected,
+		jsonKeyPeerName:   sa.PeerName,
+		"state":           sa.State.String(),
+		fieldInitiatorSPI: engine.SPIHex(sa.InitiatorSPI),
+		"responder-spi":   engine.SPIHex(sa.ResponderSPI),
+		"is-initiator":    sa.IsInitiator,
+		fieldEncryption:   sa.Proposal.Encryption.ID.String(),
+		"integrity":       sa.Proposal.Integrity.ID.String(),
+		"dh-group":        sa.Proposal.DHGroup.ID.String(),
+		"created-at":      sa.CreatedAt.UTC().Format(time.RFC3339),
+		"established-at":  sa.EstablishedAt.UTC().Format(time.RFC3339),
+		"uptime-seconds":  uptimeSeconds,
+		"nat-detected":    sa.NATDetected,
 		// RFC 7296 Section 2.23.1 writes the transport-mode selector substitution in terms
 		// of WHICH side is translated, not merely whether a NAT is present, so an operator
 		// diagnosing a transport-mode tunnel needs the same two facts nat-detected hides.

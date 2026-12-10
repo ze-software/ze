@@ -189,7 +189,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"When the ruleset could not be read, or the monitor that follows its changes was " +
 			"closed, restart ze. When only following its changes failed, no restart is needed: " +
 			"Ze follows them again by itself, trying at most 30 seconds apart, and while the " +
-			"finding stays, ze show log recent level warn component ike.dataplane names why it " +
+			"finding stays, ze show log recent | limit level warn | limit component ike.dataplane names why it " +
 			"keeps failing.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-esp-form-firewall"},
 	},

@@ -402,7 +402,7 @@ func TestDivergedDoctorReportsWhatItCannotCompare(t *testing.T) {
 // TestDoctorReportsChainUnreadableAndDrift proves both client hash-chain
 // doctor checks: managed-chain (post-config, doctor-managed-chain-unreadable
 // with fix `ze show data check`) and managed-client-chain-drift (runtime,
-// doctor-managed-chain-drift with fix `ze show fleet status`).
+// doctor-managed-chain-drift with fix `ze show fleet`).
 //
 // VALIDATES: spec-fleet-10 AC-11 and AC-12 (doctor diagnostics for unreadable
 // chain key and active client chain drift).

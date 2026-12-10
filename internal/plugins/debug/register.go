@@ -61,9 +61,21 @@ func init() {
 			"default and the running daemon both stop. A named profile is not touched.",
 	}, command.RenderLocalAnswer)
 	command.MustRegisterLocalData("show debug profile", runShowProfile, registry.Meta{
-		ShortHelp: "Show stored debug profiles, one by name, or one filtered to a module subtree.",
-		Description: "With no argument it lists the profile names. `name <name>` prints that profile as a " +
-			"table of module, level, flags and scopes. Adding `module <prefix>` keeps the rows under " +
-			"one subsystem subtree. Any other trailing word is refused rather than ignored.",
+		ShortHelp: "Show stored debug profiles, one by name (| limit name <name>), or filtered by module subtree.",
+		Description: "With no pipe it lists the profile names. `| limit name <name>` prints that profile as a " +
+			"table of module, level, flags and scopes. Adding `| limit module <prefix>` keeps the rows under " +
+			"one subsystem subtree. Any positional word is refused rather than ignored.",
 	}, command.RenderLocalAnswer)
+	command.RegisterShape([]string{cmdShowDebugProfile}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowDebugProfile},
+		command.ColumnOrder{"module", "level", "flags", "scopes"},
+		command.ColumnOrder{keyDebugProfiles},
+	)
+	command.RegisterAddressFields([]string{cmdShowDebugProfile})
+	command.RegisterPipeFilters([]string{cmdShowDebugProfile}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Select one stored debug profile by name or filter modules by subtree prefix",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName, limitKeyModule},
+	})
 }

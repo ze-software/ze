@@ -16,13 +16,15 @@ import (
 )
 
 // Keys in the plugin.Map payload the show handlers return, and in the report
-// bus detail maps. They spell the CertSummary json tags below, because both
+// bus detail maps. They spell the certSummary json tags below, because both
 // render the same certificate fields to one operator.
 const (
-	fieldName     = "name"
-	fieldNotAfter = "not-after"
-	fieldPEM      = "pem"
-	fieldType     = "type"
+	fieldName         = "name"
+	fieldNotAfter     = "not-after"
+	fieldPEM          = "pem"
+	fieldType         = "type"
+	fieldSubject      = "subject"
+	fieldKeyAlgorithm = "key-algorithm"
 )
 
 // CACertEntry holds a parsed CA certificate and the revocation lists it issued.
@@ -73,8 +75,8 @@ type CertificateEntry struct {
 	RawOCSPResponse  []byte
 }
 
-// CertSummary is the JSON-serializable summary for show pki certificates.
-type CertSummary struct {
+// certSummary is the JSON-serializable summary for show pki certificates.
+type certSummary struct {
 	Name      string `json:"name"`
 	Type      string `json:"type"`
 	SubjectCN string `json:"subject-cn"`
@@ -90,8 +92,8 @@ type PKIConfig struct {
 	Certificates map[string]*CertificateEntry
 }
 
-func certSummary(name, typ string, cert *x509.Certificate, valid bool) CertSummary {
-	return CertSummary{
+func newCertSummary(name, typ string, cert *x509.Certificate, valid bool) certSummary {
+	return certSummary{
 		Name:      name,
 		Type:      typ,
 		SubjectCN: cert.Subject.CommonName,

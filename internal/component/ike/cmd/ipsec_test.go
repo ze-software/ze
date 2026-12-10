@@ -80,7 +80,7 @@ func TestClearIPsecSA_PeerNotFound(t *testing.T) {
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Contains(t, resp.Error, "peer not found: nonexistent")
-		assert.Contains(t, resp.Error, "show vpn ipsec sa")
+		assert.Contains(t, resp.Error, "show vpn ipsec lists the peers")
 	}
 }
 

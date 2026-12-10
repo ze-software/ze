@@ -293,7 +293,7 @@ func TestRecordActiveChainAnchor(t *testing.T) {
 	assert.Equal(t, fleet.VersionHash(cfgBytes), recorded.Version)
 	assert.Equal(t, fleet.FoldFull(cfgBytes), recorded.Chain)
 
-	got, present, err := ReadChainState(store)
+	got, present, err := NewChainAccess(store).Read()
 	require.NoError(t, err)
 	require.True(t, present)
 	assert.Equal(t, recorded, got)

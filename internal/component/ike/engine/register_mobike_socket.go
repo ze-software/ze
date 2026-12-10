@@ -54,6 +54,6 @@ func reportMobikeSocketNotShared(log *slog.Logger, failure *opererr.Error, raise
 		Message: failure.Problem() + " " + failure.Why(), Fix: failure.Fix()}); err != nil {
 		log.Warn("ike: could not record a MOBIKE peer restart on the report bus; the error log keeps it",
 			"code", codeDoctorIPsecMOBIKESocketNotShared, "peer", peer, "error", err,
-			"fix", "ze show log recent level error")
+			"fix", "ze show log recent | limit level error")
 	}
 }

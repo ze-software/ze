@@ -17,7 +17,7 @@ ze show diagnostic [--json] <diagnostic-code>
 ze config fix --plan <file>
 ze help ai --json
 ze show skills [--json]
-ze cli -c "show skill [full] | limit name <name>"
+ze cli -c "show skill | limit name <name> [| recursive]"
 ```
 
 ## Diagnostic Loop
@@ -32,7 +32,7 @@ ze cli -c "show skill [full] | limit name <name>"
 
 1. Run `ze cli -c "show system triage | json"` (or MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`) to capture build provenance, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, and `runtime` in one call.
 2. Inspect `doctor`, `errors`, `crashes`, and `recent-logs` first (including `doctor-internal-defect` from recovered panics and `doctor-dataplane-drift` from dataplane divergence).
-3. Drill down only into the sections triage flags: `show crashes name <file>`, `show log recent level err`, `show event recent`, `show system goroutines mode blocked`, `show system profile type heap | summary`, `show system trace`, `show system reload status`, `show system reload history`, `show system watchdog`, `show system drift`, `show system bad-packets`, `show firewall trace`, `show bgp rib | best | reason`, `show plugin list`, or scope runtime queries to one plugin with `| plugin <name>` and correlate incidents with `| operation <id>`.
+3. Drill down only into the sections triage flags: `show crashes | limit name <file>`, `show log recent | limit level err`, `show event recent`, `show system goroutines | limit mode blocked`, `show system profile type heap | summary`, `show system trace`, `show system reload | status`, `show system reload | history`, `show system watchdog`, `show system drift`, `show system bad-packets`, `show firewall trace`, `show bgp rib | best | reason`, `show plugin list`, or scope runtime queries to one plugin with `| limit plugin <name>` and correlate incidents with `| limit operation <id>`.
 4. Load `ze cli -c 'show skill | limit name ze-diagnostics'` for the full symptom-to-command routing table, MCP pipe rules, live `request support archive` modules, and bug report checklist.
 
 ## Skills

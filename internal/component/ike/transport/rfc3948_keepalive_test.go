@@ -231,8 +231,8 @@ func TestKeepaliveSendFailureWarnsOncePerCondition(t *testing.T) {
 	if code, ok := recordAttrString(&warns[0], "code"); !ok || code != CodeDoctorIPsecNATKeepaliveFailed {
 		t.Errorf("warn code = %q (present=%v), want %q", code, ok, CodeDoctorIPsecNATKeepaliveFailed)
 	}
-	if fix, ok := recordAttrString(&warns[0], "fix"); !ok || fix != "ze show vpn ipsec sa" {
-		t.Errorf("warn fix = %q (present=%v), want %q", fix, ok, "ze show vpn ipsec sa")
+	if fix, ok := recordAttrString(&warns[0], "fix"); !ok || fix != "ze show vpn ipsec" {
+		t.Errorf("warn fix = %q (present=%v), want %q", fix, ok, "ze show vpn ipsec")
 	}
 	if rep, ok := recordAttrString(&warns[0], "report"); !ok || rep != "queued" {
 		t.Errorf("warn report = %q (present=%v), want %q", rep, ok, "queued")

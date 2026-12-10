@@ -205,11 +205,11 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 	if !ok {
 		t.Fatalf("show pki certificates payload = %T, want plugin.Map", listResp.Data)
 	}
-	summaries, ok := listData["certificates"].([]CertSummary)
+	summaries, ok := listData["certificates"].([]certSummary)
 	if !ok {
-		t.Fatalf("certificates field = %T, want []CertSummary", listData["certificates"])
+		t.Fatalf("certificates field = %T, want []certSummary", listData["certificates"])
 	}
-	byName := make(map[string]CertSummary, len(summaries))
+	byName := make(map[string]certSummary, len(summaries))
 	for _, s := range summaries {
 		byName[s.Name] = s
 	}

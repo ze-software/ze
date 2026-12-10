@@ -98,18 +98,11 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 	}, cols[0])
 
 	filters := command.PipeFiltersForCommand(fleetAuditPath)
-	require.Len(t, filters, 4)
-	filterArgs := make(map[string]command.PipeArgKind, len(filters))
-	for _, f := range filters {
-		filterArgs[f.Name] = f.Argument
-		assert.NotEmpty(t, f.Description, f.Name)
-	}
-	assert.Equal(t, map[string]command.PipeArgKind{
-		pipeOpDevice: command.ArgText,
-		pipeOpType:   command.ArgText,
-		pipeOpSince:  command.ArgText,
-		pipeOpUntil:  command.ArgText,
-	}, filterArgs)
+	require.Len(t, filters, 1)
+	assert.Equal(t, pipeOpLimit, filters[0].Name)
+	assert.Equal(t, command.ArgText, filters[0].Argument)
+	assert.NotEmpty(t, filters[0].Description)
+	assert.Equal(t, []string{pipeOpDevice, pipeOpSince, pipeOpType, pipeOpUntil}, filters[0].Keys)
 
 	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
@@ -118,10 +111,12 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 		line string
 		want []string
 	}{
-		{fleetAuditPath + " | dev", []string{"device"}},
-		{fleetAuditPath + " | typ", []string{"type"}},
-		{fleetAuditPath + " | sin", []string{"since"}},
-		{fleetAuditPath + " | unt", []string{"until"}},
+		{fleetAuditPath + " | lim", []string{"limit"}},
+		{fleetAuditPath + " | limit ", []string{"device", "since", "type", "until"}},
+		{fleetAuditPath + " | dev", nil},
+		{fleetAuditPath + " | typ", nil},
+		{fleetAuditPath + " | sin", nil},
+		{fleetAuditPath + " | unt", nil},
 	} {
 		var got []string
 		for _, s := range completer.Complete(tc.line) {
@@ -165,15 +160,16 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 		line string
 		want string
 	}{
-		{fleetAuditPath + " | device edge-01 | device core-01", "conflicting fleet audit device filters"},
-		{fleetAuditPath + " | type config.fetch | type config.ack", "conflicting fleet audit type filters"},
-		{fleetAuditPath + " | type notdotted", "invalid fleet audit event type notdotted"},
-		{fleetAuditPath + " | type Bad.Case", "invalid fleet audit event type Bad.Case"},
-		{fleetAuditPath + " | since not-a-timestamp", "invalid since timestamp not-a-timestamp"},
-		{fleetAuditPath + " | until 2026-99-99", "invalid until timestamp 2026-99-99"},
-		{fleetAuditPath + " | since 2026-11-28T00:00:00Z | since 2026-11-28T01:00:00Z", "cannot specify since more than once"},
-		{fleetAuditPath + " | until 2026-11-28T02:00:00Z | until 2026-11-28T03:00:00Z", "cannot specify until more than once"},
-		{fleetAuditPath + " | since 2026-11-28T05:00:00Z | until 2026-11-28T04:00:00Z", "reversed fleet audit time range"},
+		{fleetAuditPath + " | limit device edge-01 | limit device core-01", "conflicting fleet audit device filters"},
+		{fleetAuditPath + " | limit type config.fetch | limit type config.ack", "conflicting fleet audit type filters"},
+		{fleetAuditPath + " | limit type notdotted", "invalid fleet audit event type notdotted"},
+		{fleetAuditPath + " | limit type Bad.Case", "invalid fleet audit event type Bad.Case"},
+		{fleetAuditPath + " | limit since not-a-timestamp", "invalid since timestamp not-a-timestamp"},
+		{fleetAuditPath + " | limit until 2026-99-99", "invalid until timestamp 2026-99-99"},
+		{fleetAuditPath + " | limit since 2026-11-28T00:00:00Z | limit since 2026-11-28T01:00:00Z", "cannot specify since more than once"},
+		{fleetAuditPath + " | limit until 2026-11-28T02:00:00Z | limit until 2026-11-28T03:00:00Z", "cannot specify until more than once"},
+		{fleetAuditPath + " | limit since 2026-11-28T05:00:00Z | limit until 2026-11-28T04:00:00Z", "reversed fleet audit time range"},
+		{fleetAuditPath + " | device edge-01", "unknown pipe"},
 	}
 	for _, tc := range refusals {
 		resp, err := dispatchWithContext(t, server, ctx, tc.line)
@@ -197,24 +193,29 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 			want: "unknown fleet audit pipe operation bogus",
 		},
 		{
+			name: "unknown limit key",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"bogus", "x"}}},
+			want: "unknown limit key bogus",
+		},
+		{
 			name: "missing device arg",
-			ops:  []command.PipeOperation{{Name: pipeOpDevice}},
-			want: "pipe filter device requires one argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpDevice}}},
+			want: "pipe filter limit requires <key> <value>",
 		},
 		{
 			name: "empty type arg",
-			ops:  []command.PipeOperation{{Name: pipeOpType, Args: []string{"   "}}},
-			want: "pipe filter type requires a non-empty argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpType, "   "}}},
+			want: "pipe filter limit requires a non-empty key and value",
 		},
 		{
 			name: "empty since arg",
-			ops:  []command.PipeOperation{{Name: pipeOpSince, Args: []string{""}}},
-			want: "pipe filter since requires a non-empty argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpSince, ""}}},
+			want: "pipe filter limit requires a non-empty key and value",
 		},
 		{
 			name: "empty until arg",
-			ops:  []command.PipeOperation{{Name: pipeOpUntil, Args: []string{" "}}},
-			want: "pipe filter until requires a non-empty argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpUntil, " "}}},
+			want: "pipe filter limit requires a non-empty key and value",
 		},
 	}
 	for _, tc := range directCases {
@@ -243,13 +244,17 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	server := registryDispatcher(t)
 	ctx := &pluginserver.CommandContext{Server: server}
 
-	// Empty audit log answers a non-nil [] slice and count 0.
+	type fleetAuditEnvelope struct {
+		Entries []fleetAuditRow `json:"entries"`
+	}
+
+	// Empty audit log answers an envelope with a non-nil [] entries slice.
 	emptyResp, err := dispatchWithContext(t, server, ctx, fleetAuditPath)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, emptyResp.Status)
 	emptyRaw, err := plugin.ResponseJSON(emptyResp, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "[]", strings.TrimSpace(emptyRaw))
+	assert.Equal(t, `{"entries":[]}`, strings.TrimSpace(emptyRaw))
 
 	// Connect edge-01 at t0, fetch + ack at t0+10s, connect core-01 at t0+20s.
 	mcEdge := connectReportCommandClient(t, addr, testAuditDeviceEdge)
@@ -267,7 +272,7 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	require.NoError(t, srv.Audit().Flush(t.Context()))
 
 	// AC-7: newest first (strictly descending Seq).
-	allRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath)
+	allRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath).Entries
 	require.Len(t, allRows, 4)
 	for i := 1; i < len(allRows); i++ {
 		assert.Greater(t, allRows[i-1].Seq, allRows[i].Seq, "audit rows must be newest first")
@@ -280,37 +285,37 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, allRows[3].Type)
 	assert.Equal(t, testAuditDeviceEdge, allRows[3].Device)
 
-	// AC-8: | device edge-01 (and repeated identical filter is idempotent).
-	edgeRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | device "+testAuditDeviceEdge)
+	// AC-8: | limit device edge-01 (and repeated identical filter is idempotent).
+	edgeRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit device "+testAuditDeviceEdge).Entries
 	require.Len(t, edgeRows, 3)
 	for _, row := range edgeRows {
 		assert.Equal(t, testAuditDeviceEdge, row.Device)
 	}
-	edgeRepeat := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | device "+testAuditDeviceEdge+" | device "+testAuditDeviceEdge)
+	edgeRepeat := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit device "+testAuditDeviceEdge+" | limit device "+testAuditDeviceEdge).Entries
 	assert.Equal(t, edgeRows, edgeRepeat)
 
-	// AC-9: | type config.fetch.
-	fetchRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | type "+pluginserver.FleetAuditConfigFetch)
+	// AC-9: | limit type config.fetch.
+	fetchRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit type "+pluginserver.FleetAuditConfigFetch).Entries
 	require.Len(t, fetchRows, 1)
 	assert.Equal(t, pluginserver.FleetAuditConfigFetch, fetchRows[0].Type)
 	assert.Equal(t, testAuditDeviceEdge, fetchRows[0].Device)
 	assert.Equal(t, fetched.Version, fetchRows[0].Version)
 
-	// AC-10: inclusive | since and | until boundaries (including timezone offset).
-	sinceRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | since "+tFetch.Format(time.RFC3339))
+	// AC-10: inclusive | limit since and | limit until boundaries (including timezone offset).
+	sinceRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit since "+tFetch.Format(time.RFC3339)).Entries
 	require.Len(t, sinceRows, 3, "inclusive since must include entries at exact tFetch and later")
 	assert.Equal(t, testAuditDeviceCore, sinceRows[0].Device)
 	assert.Equal(t, pluginserver.FleetAuditConfigAck, sinceRows[1].Type)
 	assert.Equal(t, pluginserver.FleetAuditConfigFetch, sinceRows[2].Type)
 
-	untilRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | until "+base.Format(time.RFC3339))
+	untilRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit until "+base.Format(time.RFC3339)).Entries
 	require.Len(t, untilRows, 1, "inclusive until must include entry at exact base")
 	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, untilRows[0].Type)
 	assert.Equal(t, testAuditDeviceEdge, untilRows[0].Device)
 
 	// Equal since and until with +02:00 offset selects the exact tCore instant.
 	tCoreOffset := tCore.In(time.FixedZone("UTC+2", 2*3600)).Format(time.RFC3339)
-	exactRows := decodePipeData[[]fleetAuditRow](t, server, ctx, fleetAuditPath+" | since "+tCoreOffset+" | until "+tCoreOffset)
+	exactRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit since "+tCoreOffset+" | limit until "+tCoreOffset).Entries
 	require.Len(t, exactRows, 1)
 	assert.Equal(t, testAuditDeviceCore, exactRows[0].Device)
 
@@ -372,29 +377,33 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAuditScopeTestStore()})
 	edgeCtx := &pluginserver.CommandContext{Server: server, Username: "edge-op"}
 
+	type fleetAuditEnvelope struct {
+		Entries []fleetAuditRow `json:"entries"`
+	}
+
 	// Restricted caller sees only edge-01 rows (no core-01, no hub-wide rows).
-	scopedRows := decodePipeData[[]fleetAuditRow](t, server, edgeCtx, fleetAuditPath)
+	scopedRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath).Entries
 	require.Len(t, scopedRows, 1)
 	assert.Equal(t, testAuditDeviceEdge, scopedRows[0].Device)
 	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, scopedRows[0].Type)
 
 	// Probing a denied device returns the exact same empty [] as an absent device.
-	deniedRows := decodePipeData[[]fleetAuditRow](t, server, edgeCtx, fleetAuditPath+" | device "+testAuditDeviceCore)
-	absentRows := decodePipeData[[]fleetAuditRow](t, server, edgeCtx, fleetAuditPath+" | device nonexistent")
+	deniedRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit device "+testAuditDeviceCore).Entries
+	absentRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit device nonexistent").Entries
 	assert.NotNil(t, deniedRows)
 	assert.Empty(t, deniedRows)
 	assert.Equal(t, absentRows, deniedRows)
 
 	// Filtering by type still respects per-device scope.
-	connectRows := decodePipeData[[]fleetAuditRow](t, server, edgeCtx, fleetAuditPath+" | type "+pluginserver.FleetAuditDeviceConnect)
+	connectRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit type "+pluginserver.FleetAuditDeviceConnect).Entries
 	require.Len(t, connectRows, 1)
 	assert.Equal(t, testAuditDeviceEdge, connectRows[0].Device)
 
-	// Nil CommandContext fails closed with an empty slice.
+	// Nil CommandContext fails closed with an empty entries envelope.
 	nilResp, err := handleFleetAudit(nil, command.ValidatedArgs{})
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, nilResp.Status)
 	nilRaw, err := plugin.ResponseJSON(nilResp, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "[]", strings.TrimSpace(nilRaw))
+	assert.Equal(t, `{"entries":[]}`, strings.TrimSpace(nilRaw))
 }

@@ -198,7 +198,7 @@ func ESPFormFixRestart() string {
 // finds the peers whose Child SAs drew one inbound SPI. It shows no local address, so a
 // message that names it says clearing either of those peers ends the collision. The
 // dataplane's shared-SPI warnings and the doctor check both name it.
-const ESPFormFixListSAs = "ze show vpn ipsec sa"
+const ESPFormFixListSAs = "ze show vpn ipsec"
 
 // ESPFormFixClearPeer, followed by a peer's name, tears down that peer's IKE SA and its
 // Child SA and negotiates them again, so the new Child SA draws a new random inbound SPI.
@@ -209,7 +209,7 @@ const ESPFormFixClearPeer = "ze clear vpn ipsec sa peer "
 
 // ESPFormFixLog lists the dual-form receiver's own warnings, which name the cause the
 // doctor check reports.
-const ESPFormFixLog = "ze show log recent level warn component ike.dataplane"
+const ESPFormFixLog = "ze show log recent | limit level warn | limit component ike.dataplane"
 
 // espFormFirewallReadingNames is the one declaration of each reading's rendered name.
 var espFormFirewallReadingNames = [...]string{

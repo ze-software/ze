@@ -65,7 +65,7 @@ func resumptionFor(peerName string, auth ipsec.AuthConfig) *eap.Resumption {
 //
 // It is the operator's only view of whether resumption is working: no CLI
 // command reports DidResume, and an SA that resumed looks exactly like one that
-// did not (`show vpn ipsec sa` carries no EAP field). The counters answer over
+// did not (`show vpn ipsec` carries no EAP field). The counters answer over
 // time and the log line answers for one authentication.
 //
 // A peer running another EAP method is skipped rather than logged with

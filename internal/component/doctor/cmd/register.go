@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -16,5 +17,10 @@ func init() {
 			WireMethod: "ze-doctor:show-doctor",
 			Handler:    HandleDoctor,
 		},
+	)
+	command.RegisterShape([]string{"show doctor"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show doctor"},
+		command.ColumnOrder{"ready", "schema-version", "diagnostics"},
+		command.ColumnOrder{"severity", "code", "message", "fix"},
 	)
 }

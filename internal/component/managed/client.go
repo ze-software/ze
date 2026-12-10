@@ -127,7 +127,7 @@ type ClientConfig struct {
 	// the hub answered, what that answer said of the hub's copy of a hold and
 	// of a revert (HubAnswer). OnChainState is told whenever the runtime SHA-1
 	// hash chain status changes. The daemon's owner of this client reports
-	// these in `show fleet status` and runtime doctor checks. The client calls
+	// these in `show fleet | status` and runtime doctor checks. The client calls
 	// them from its own goroutine and MUST NOT be blocked by them. nil reports
 	// nothing.
 	OnConnection     func(connected bool)
@@ -278,7 +278,7 @@ type Endpoint struct {
 // DeclaredEndpoint reads the hub connection the config in data declares: its
 // first hub-level client block, as written. It answers ErrNoHubClient for a
 // config with no such block. The daemon's start path lays its troubleshooting
-// overrides on top (cmd/ze hubClientEndpoint); `show fleet status` reports the
+// overrides on top (cmd/ze hubClientEndpoint); `show fleet | status` reports the
 // block itself.
 func DeclaredEndpoint(data []byte) (Endpoint, error) {
 	// The hub client block is under `plugin`, which the first pass reads on

@@ -248,10 +248,10 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.Equal(t, "no-reports", edge3.Status)
 	assert.Empty(t, edge3.Figures)
 
-	// 2. Command-specific rank + generic first 2 + generic json composition.
+	// 2. Command-specific limit rank + generic first 2 + generic json composition.
 	top2 := decodePipeData[[]pluginserver.HistoryLatestRow](
 		t, server, ctx,
-		fleetSampleLatestPath+" | rank cpu-used | first 2 | json",
+		fleetSampleLatestPath+" | limit rank cpu-used | first 2 | json",
 	)
 	require.Len(t, top2, 2)
 	assert.Equal(t, "core-01", top2[0].Device)
@@ -262,7 +262,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	// 3. Label intersection + reduce on latest.
 	westReduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
 		t, server, ctx,
-		fleetSampleLatestPath+" | label region=west | reduce",
+		fleetSampleLatestPath+" | limit label region=west | reduce",
 	)
 	reducedByFig := make(map[string]pluginserver.HistoryLatestReducedRow, len(westReduced))
 	for _, row := range westReduced {
@@ -286,14 +286,14 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.Equal(t, 1, subsRow.Contributors)
 	assert.Equal(t, 2, subsRow.Missing, "edge-01 absent and edge-03 no-reports")
 
-	// figure memory-used | reduce and reduce | figure memory-used both preserve paired ratio.
+	// limit figure memory-used | reduce and reduce | limit figure memory-used both preserve paired ratio.
 	memBefore := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
 		t, server, ctx,
-		fleetSampleLatestPath+" | label region=west | figure memory-used | reduce",
+		fleetSampleLatestPath+" | limit label region=west | limit figure memory-used | reduce",
 	)
 	memAfter := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
 		t, server, ctx,
-		fleetSampleLatestPath+" | label region=west | reduce | figure memory-used",
+		fleetSampleLatestPath+" | limit label region=west | reduce | limit figure memory-used",
 	)
 	require.Len(t, memBefore, 1)
 	require.Equal(t, memBefore, memAfter)
@@ -303,7 +303,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	// Repeated label filters intersect.
 	westEdge := decodePipeData[[]pluginserver.HistoryLatestRow](
 		t, server, ctx,
-		fleetSampleLatestPath+" | label region=west | label role=edge",
+		fleetSampleLatestPath+" | limit label region=west | limit label role=edge",
 	)
 	require.Len(t, westEdge, 2)
 	assert.Equal(t, "edge-01", westEdge[0].Device)
@@ -312,7 +312,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	// Generic count composes on latest.
 	countDoc := decodePipeData[map[string]any](
 		t, server, ctx,
-		fleetSampleLatestPath+" | label region=west | count",
+		fleetSampleLatestPath+" | limit label region=west | count",
 	)
 	assert.Equal(t, float64(3), countDoc["count"])
 
@@ -325,7 +325,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 
 	edge1Series := decodePipeData[[]pluginserver.HistorySeriesRow](
 		t, server, ctx,
-		fleetSampleSeriesPath+" | device edge-01 | figure cpu-used | from "+fromStr+" | until "+untilStr,
+		fleetSampleSeriesPath+" | limit device edge-01 | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
 	)
 	require.Len(t, edge1Series, 4)
 	assert.False(t, edge1Series[0].Gap)
@@ -340,7 +340,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 
 	westSeriesPoints := decodePipeData[[]pluginserver.HistorySeriesRow](
 		t, server, ctx,
-		fleetSampleSeriesPath+" | label region=west | figure cpu-used | from "+fromStr+" | until "+untilStr+" | reduce | points 2",
+		fleetSampleSeriesPath+" | limit label region=west | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr+" | reduce | points 2",
 	)
 	require.Len(t, westSeriesPoints, 2)
 	assert.False(t, westSeriesPoints[0].Gap)
@@ -389,25 +389,27 @@ func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 		line string
 		want string
 	}{
-		{fleetSampleLatestPath + " | reduce | device edge-01", "cannot filter by device after reduce"},
-		{fleetSampleLatestPath + " | reduce | label region=west", "cannot filter by label after reduce"},
-		{fleetSampleLatestPath + " | reduce | rank cpu-used", "cannot rank after reduce"},
+		{fleetSampleLatestPath + " | reduce | limit device edge-01", "cannot filter by device after reduce"},
+		{fleetSampleLatestPath + " | reduce | limit label region=west", "cannot filter by label after reduce"},
+		{fleetSampleLatestPath + " | reduce | limit rank cpu-used", "cannot rank after reduce"},
 		{fleetSampleLatestPath + " | reduce | reduce", "cannot apply reduce more than once"},
-		{fleetSampleLatestPath + " | figure bogus-metric", "unknown fleet sample figure bogus-metric"},
-		{fleetSampleLatestPath + " | rank bogus-metric", "unknown fleet sample figure bogus-metric"},
-		{fleetSampleLatestPath + " | label missing-equals", "key=value"},
-		{fleetSampleSeriesPath + " | reduce | device edge-01", "cannot filter by device after reduce"},
-		{fleetSampleSeriesPath + " | reduce | label region=west", "cannot filter by label after reduce"},
-		{fleetSampleSeriesPath + " | figure bogus-metric", "unknown fleet sample figure bogus-metric"},
-		{fleetSampleSeriesPath + " | label =west", "key=value"},
-		{fleetSampleSeriesPath + " | from 2026-11-25T00:00:00Z | until 2026-11-24T00:00:00Z", "empty or reversed time range"},
-		{fleetSampleSeriesPath + " | from 2026-11-24T00:00:00Z | until 2026-11-24T00:00:00Z", "empty or reversed time range"},
-		{fleetSampleSeriesPath + " | from not-a-time", "invalid from timestamp"},
-		{fleetSampleSeriesPath + " | from 2026-11-24T02:00:00+02:00", "must be in UTC"},
+		{fleetSampleLatestPath + " | limit figure bogus-metric", "unknown fleet sample figure bogus-metric"},
+		{fleetSampleLatestPath + " | limit rank bogus-metric", "unknown fleet sample figure bogus-metric"},
+		{fleetSampleLatestPath + " | limit label missing-equals", "key=value"},
+		{fleetSampleLatestPath + " | rank cpu-used", "unknown pipe"},
+		{fleetSampleSeriesPath + " | reduce | limit device edge-01", "cannot filter by device after reduce"},
+		{fleetSampleSeriesPath + " | reduce | limit label region=west", "cannot filter by label after reduce"},
+		{fleetSampleSeriesPath + " | limit figure bogus-metric", "unknown fleet sample figure bogus-metric"},
+		{fleetSampleSeriesPath + " | limit label =west", "key=value"},
+		{fleetSampleSeriesPath + " | limit from 2026-11-25T00:00:00Z | limit until 2026-11-24T00:00:00Z", "empty or reversed time range"},
+		{fleetSampleSeriesPath + " | limit from 2026-11-24T00:00:00Z | limit until 2026-11-24T00:00:00Z", "empty or reversed time range"},
+		{fleetSampleSeriesPath + " | limit from not-a-time", "invalid from timestamp"},
+		{fleetSampleSeriesPath + " | limit from 2026-11-24T02:00:00+02:00", "must be in UTC"},
 		{fleetSampleSeriesPath + " | points 2113", "invalid points count 2113"},
 		{fleetSampleSeriesPath + " | points 0", "positive number"},
 		{fleetSampleSeriesPath + " | points 10 | reduce", "cannot apply reduce after points"},
-		{fleetSampleSeriesPath + " | points 10 | from 2026-11-24T00:00:00Z", "cannot set from after points"},
+		{fleetSampleSeriesPath + " | points 10 | limit from 2026-11-24T00:00:00Z", "cannot set from after points"},
+		{fleetSampleSeriesPath + " | from 2026-11-24T00:00:00Z", "unknown pipe"},
 	}
 	for _, tc := range refusals {
 		resp, err := dispatchWithContext(t, server, ctx, tc.line)
@@ -428,10 +430,14 @@ func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 		line string
 		want []string
 	}{
-		{fleetSampleLatestPath + " | ran", []string{"rank"}},
+		{fleetSampleLatestPath + " | lim", []string{"limit"}},
+		{fleetSampleLatestPath + " | limit ", []string{"device", "figure", "label", "rank"}},
+		{fleetSampleLatestPath + " | ran", nil},
 		{fleetSampleLatestPath + " | red", []string{"reduce"}},
+		{fleetSampleSeriesPath + " | lim", []string{"limit"}},
+		{fleetSampleSeriesPath + " | limit ", []string{"device", "figure", "from", "label", "until"}},
 		{fleetSampleSeriesPath + " | poi", []string{"points"}},
-		{fleetSampleSeriesPath + " | unt", []string{"until"}},
+		{fleetSampleSeriesPath + " | unt", nil},
 	} {
 		var got []string
 		for _, s := range completer.Complete(tc.line) {
@@ -489,20 +495,20 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	assert.Equal(t, "edge-01", latest[0].Device)
 	assert.Equal(t, "edge-02", latest[1].Device)
 
-	deniedLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | device core-01")
-	absentLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | device nonexistent")
+	deniedLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit device core-01")
+	absentLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit device nonexistent")
 	assert.Empty(t, deniedLatest)
 	assert.Equal(t, absentLatest, deniedLatest)
 
 	// Reduce averages only edge-01 (40) and edge-02 (20) -> 30, never core-01 (98).
-	reduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](t, server, westCtx, fleetSampleLatestPath+" | figure cpu-used | reduce")
+	reduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](t, server, westCtx, fleetSampleLatestPath+" | limit figure cpu-used | reduce")
 	require.Len(t, reduced, 1)
 	require.NotNil(t, reduced[0].Value)
 	assert.InDelta(t, 30.0, *reduced[0].Value, 1e-9)
 	assert.Equal(t, 2, reduced[0].Contributors)
 
 	// Rank omits core-01 even though core-01 has highest CPU.
-	ranked := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | rank cpu-used")
+	ranked := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit rank cpu-used")
 	require.Len(t, ranked, 2)
 	assert.Equal(t, "edge-01", ranked[0].Device)
 	assert.Equal(t, "edge-02", ranked[1].Device)
@@ -512,11 +518,11 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	untilStr := base.Add(2 * time.Minute).Format(time.RFC3339)
 	deniedSeries := decodePipeData[[]pluginserver.HistorySeriesRow](
 		t, server, westCtx,
-		fleetSampleSeriesPath+" | device core-01 | figure cpu-used | from "+fromStr+" | until "+untilStr,
+		fleetSampleSeriesPath+" | limit device core-01 | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
 	)
 	absentSeries := decodePipeData[[]pluginserver.HistorySeriesRow](
 		t, server, westCtx,
-		fleetSampleSeriesPath+" | device nonexistent | figure cpu-used | from "+fromStr+" | until "+untilStr,
+		fleetSampleSeriesPath+" | limit device nonexistent | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
 	)
 	assert.Empty(t, deniedSeries)
 	assert.Equal(t, absentSeries, deniedSeries)

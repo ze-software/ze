@@ -50,18 +50,6 @@ import (
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
-// The four commands as they are registered: the paths they are registered and
-// answered under. Adopt and revert are action commands that keep the client's
-// selector keyword before the action (`... divergence name <client> adopt`),
-// so a refusal names the action as typed (divergenceCommandOf). The display
-// show narrows via `| limit name <client>` (divergenceShowCommand).
-const (
-	pathDivergenceList   = "show fleet divergence list"
-	pathDivergenceShow   = "show fleet divergence"
-	pathDivergenceAdopt  = "update fleet divergence name adopt"
-	pathDivergenceRevert = "request fleet divergence name revert"
-)
-
 // DivergenceTarget is what the adopt and revert commands act on in a daemon
 // that serves managed clients: the store the daemon owns and its managed
 // server. A daemon that serves no managed client installs none. Every field

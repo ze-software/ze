@@ -3,6 +3,7 @@ module ze-debug-cmd {
     prefix debugcmd;
     import ze-extensions { prefix ze; }
     description "Debug state: the live state the daemon reports, and the stored profile in debug.zefs that the set, delete and clear debug commands edit and show debug profile reads. Owned by the debug plugin, which registers every handler. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-09 { description "Move show debug profile name and module selection from path leaves onto | limit name <name> and | limit module <prefix>."; }
     revision 2026-10-08 { description "Declare the debug profile commands the debug plugin already served: set debug, delete debug, clear debug and show debug profile."; }
     revision 2026-06-13 { description "Initial: show debug returns live slogutil levels, flags, and scopes."; }
 
@@ -21,22 +22,11 @@ this reflects actual runtime state.";
             container profile {
                 config false;
                 ze:command "ze-debug:show-profile";
-                description "Reads debug.zefs and asks no daemon. With no argument it lists the
-profile names. name <name> prints that profile as a table of module, level, flags and
-scopes, and module <prefix> then keeps the rows under one subsystem subtree. Any other
-trailing word is refused rather than ignored.";
-                ze:help "Show stored debug profiles, one by name, or one filtered to a module subtree.";
-                leaf name {
-                    type string;
-                    description "The stored profile to print. Absent, the command lists the profile names.";
-                    ze:help "Profile name.";
-                }
-                leaf module {
-                    type string;
-                    description "A subsystem prefix. Only the rows at or under that subtree are printed,
-and the keyword is read only after name.";
-                    ze:help "Subsystem subtree to keep.";
-                }
+                description "Reads debug.zefs and asks no daemon. With no pipe it lists the
+profile names. | limit name <name> prints that profile as a table of module, level, flags and
+scopes, and | limit module <prefix> then keeps the rows under one subsystem subtree. Any
+positional word is refused rather than ignored.";
+                ze:help "Show stored debug profiles, one by name (| limit name <name>), or filtered by module subtree.";
             }
         }
     }

@@ -49,8 +49,8 @@ type debugChangeAnswer struct {
 	Change debugChange `json:"debug-change"`
 }
 
-// debugModulesAnswer is the answer of `show debug profile name <name>`: one row
-// per module the profile enables.
+// debugModulesAnswer is the answer of `show debug profile | limit name <name>`:
+// one row per module the profile enables.
 type debugModulesAnswer struct {
 	Modules []showEntry `json:"debug-modules"`
 }

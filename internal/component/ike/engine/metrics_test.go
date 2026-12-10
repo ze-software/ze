@@ -267,7 +267,7 @@ func TestDataplaneGaugesAbsentWhenKernelUnreadable(t *testing.T) {
 	}
 }
 
-// VALIDATES: a peer that leaves PeerInfoMap loses its drift series.
+// VALIDATES: a peer that leaves peerInfoMap loses its drift series.
 // PREVENTS: a scrape reporting a value for a peer that no longer exists, which an
 // alert rule reads as a live drifting tunnel.
 func TestDataplaneGaugesDeleteAPeerThatWentAway(t *testing.T) {
@@ -285,7 +285,7 @@ func TestDataplaneGaugesDeleteAPeerThatWentAway(t *testing.T) {
 	m.Update()
 
 	if _, ok := reg.values["ze_ipsec_dataplane_drift{peer-a}"]; ok {
-		t.Error("ze_ipsec_dataplane_drift{peer-a} survived the peer leaving PeerInfoMap")
+		t.Error("ze_ipsec_dataplane_drift{peer-a} survived the peer leaving peerInfoMap")
 	}
 }
 

@@ -2,6 +2,7 @@ package managed
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,7 +84,7 @@ func fleetStatusOn(t *testing.T, answer func(command.LocalDataHandler, command.V
 	return status
 }
 
-// TestFleetStatusStoreOnly proves that `show fleet status` with no daemon
+// TestFleetStatusStoreOnly proves that `show fleet` with no daemon
 // answers the store facts: it runs the handler on the local route with an ask
 // that fails, over stores in each state the answer tells apart.
 //
@@ -288,7 +289,7 @@ func TestDecodeDaemonFleetStatusRefusesAnotherDocument(t *testing.T) {
 	for name, output := range map[string]string{
 		"another document":    `{"status":"ok"}`,
 		"a store-only status": `{"managed":true,"daemon-answered":false,"client":"no-daemon"}`,
-		"not JSON":            "show fleet status: unknown command",
+		"not JSON":            "show fleet: unknown command",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := decodeDaemonFleetStatus(output)
@@ -698,7 +699,7 @@ func TestFleetCommandTakesNoArgument(t *testing.T) {
 	assert.Equal(t, pathFleetDisable, refusal.Fix())
 }
 
-// TestFleetStatusHeldFields proves the two fields `show fleet status` takes
+// TestFleetStatusHeldFields proves the two fields `show fleet` takes
 // from the hub's last fetch answer: held-by-hub and revert-offered, read by
 // the client from the answer and worded by the report, on the daemon route
 // and with no daemon, and carried through the JSON the local route decodes.
@@ -756,13 +757,13 @@ func TestFleetStatusHeldFields(t *testing.T) {
 	})
 }
 
-// TestShowFleetStatusReportsChainFields proves `show fleet status` reports
+// TestShowFleetStatusReportsChainFields proves `show fleet` reports
 // chain-hash, chain-state, and last-resync accurately both when the daemon is
 // running (from ClientState) and when stopped (from meta/managed/chain-state),
 // and refuses with fix `ze show data check` when the chain key is corrupt.
 //
-// VALIDATES: spec-fleet-10 AC-12 (`show fleet status` chain fields running and stopped).
-// PREVENTS: missing chain observability in show fleet status or silent zeroing
+// VALIDATES: spec-fleet-10 AC-12 (`show fleet` chain fields running and stopped).
+// PREVENTS: missing chain observability in show fleet or silent zeroing
 // of a corrupt chain-state key.
 func TestShowFleetStatusReportsChainFields(t *testing.T) {
 	noDaemon := func() (fleetStatus, error) { return fleetStatus{}, errNoDaemon }
@@ -865,5 +866,91 @@ func TestShowFleetStatusReportsChainFields(t *testing.T) {
 		assert.Equal(t, chainHash, status.ChainHash)
 		assert.Equal(t, ChainStateInSync, status.ChainState)
 		assert.Equal(t, LastResyncDiff, status.LastResync)
+	})
+}
+
+// TestShowFleetPipesAndRetiredStatus proves bare `show fleet` supports `| status`
+// and `| summary`, refuses retired positional `show fleet status` pointing to
+// `show fleet | status`, keeps its pipes behind a child boundary so sibling
+// subcommands do not inherit them, and does not shadow declared daemon-only
+// child commands in LookupLocalData.
+//
+// VALIDATES: CLI rationalization Phase 5A (AC-6, AC-8): retiring `show fleet status`
+// onto `show fleet` with `| status` and `| summary`.
+// PREVENTS: retired `show fleet status` silently succeeding, `| summary` leaking
+// onto `show fleet devices`, or local-data lookup shadowing daemon subcommands.
+func TestShowFleetPipesAndRetiredStatus(t *testing.T) {
+	noDaemon := func() (fleetStatus, error) { return fleetStatus{}, errNoDaemon }
+	fleetStatusStore(t,
+		map[string]string{zefs.KeyInstanceManaged.Pattern: "true\n"},
+		map[string]string{fleetStatusConfigName: fleetStatusConfig})
+
+	t.Run("pipe status returns full status document", func(t *testing.T) {
+		validated, err := command.ValidateArgs(nil, nil, nil)
+		require.NoError(t, err)
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: "status"}})
+		got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
+			return answerFleetStatusWith(args, noDaemon)
+		}, validated)
+		require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
+		status, ok := got.Payload.(fleetStatus)
+		require.True(t, ok, "payload is %T, want fleetStatus", got.Payload)
+		assert.True(t, status.Managed)
+		assert.Equal(t, "edge-01", status.HubName)
+	})
+
+	t.Run("pipe summary projects compact summary document", func(t *testing.T) {
+		validated, err := command.ValidateArgs(nil, nil, nil)
+		require.NoError(t, err)
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: "summary"}})
+		got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
+			return answerFleetStatusWith(args, noDaemon)
+		}, validated)
+		require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
+		summary, ok := got.Payload.(fleetSummary)
+		require.True(t, ok, "payload is %T, want fleetSummary", got.Payload)
+		assert.True(t, summary.Managed)
+		assert.True(t, summary.Frozen)
+		assert.Equal(t, runtimeNoDaemon, summary.Client)
+		assert.Equal(t, ChainStateNoDaemon, summary.ChainState)
+	})
+
+	t.Run("retired positional status is refused with replacement fix", func(t *testing.T) {
+		validated, err := command.ValidateArgs([]string{"status"}, nil, nil)
+		require.NoError(t, err)
+		got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
+			return answerFleetStatusWith(args, noDaemon)
+		}, validated)
+		assert.NotEqual(t, 0, got.Code)
+		assert.Nil(t, got.Payload)
+		assert.Contains(t, got.Diagnostic, "show fleet | status")
+	})
+
+	t.Run("child boundary keeps show fleet pipes off subcommands", func(t *testing.T) {
+		fleetPipes := command.PipeFiltersForCommand(showFleetCommand)
+		var names []string
+		for _, f := range fleetPipes {
+			names = append(names, f.Name)
+		}
+		assert.Contains(t, names, "status")
+		assert.Contains(t, names, "summary")
+
+		devicePipes := command.PipeFiltersForCommand(fleetDevicesPath)
+		for _, f := range devicePipes {
+			assert.NotEqual(t, "status", f.Name)
+			assert.NotEqual(t, "summary", f.Name)
+		}
+	})
+
+	t.Run("local data lookup does not shadow daemon child commands", func(t *testing.T) {
+		local, rest := command.LookupLocalData(strings.Fields(showFleetCommand))
+		assert.NotNil(t, local)
+		assert.Empty(t, rest)
+
+		for _, child := range []string{fleetDevicesPath, fleetAlarmPath, fleetAuditPath, fleetSampleLatestPath, fleetSampleSeriesPath} {
+			handler, trailing := command.LookupLocalData(strings.Fields(child))
+			assert.Nil(t, handler, "local data for show fleet must not shadow %s", child)
+			assert.Empty(t, trailing)
+		}
 	})
 }

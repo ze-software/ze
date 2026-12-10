@@ -38,7 +38,7 @@ const (
 	childInstallFixReload = "ze signal reload"
 	// childInstallFixLog lists the engine's own warnings, for a cause no configuration
 	// produces (errChildEncapPort, errChildKeying), whose lines are what a report carries.
-	childInstallFixLog = "ze show log recent level warn component ike"
+	childInstallFixLog = "ze show log recent | limit level warn | limit component ike"
 )
 
 // childRefusal is one Child SA this node refused after the peer accepted it: the error
@@ -74,7 +74,7 @@ func answerChildInstall(s *ikeEngineState) []rpc.DoctorCheckDiagnostic {
 // configuration removed is gone from peers, and so is its refusal.
 //
 // RFC 7296 Section 2.21.2: "This failure does not automatically cause the IKE SA to be
-// deleted." The IKE SA stays up and protects no traffic, so nothing in show vpn ipsec sa
+// deleted." The IKE SA stays up and protects no traffic, so nothing in show vpn ipsec
 // reads as a failure; this finding is where the operator learns why the peer carries none.
 func childInstallFindings(peers map[string]*PeerSession) []rpc.DoctorCheckDiagnostic {
 	type peerRefusal struct {

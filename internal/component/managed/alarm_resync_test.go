@@ -269,12 +269,12 @@ func TestResyncFailedAlarmOpensAndClears(t *testing.T) {
 	assert.Contains(t, occ.Detail, "code="+pluginserver.CodeDoctorManagedChainDrift)
 	assert.Contains(t, occ.Detail, "fix="+resyncAlarmFixCommand)
 
-	// Pipe filters | kind config-resync-failed and | severity warning both select it.
-	kindPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind "+AlarmKindConfigResyncFailed)
+	// Pipe filters | limit kind config-resync-failed and | limit severity warning both select it.
+	kindPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind "+AlarmKindConfigResyncFailed)
 	require.Equal(t, 1, kindPage.Total)
 	assert.Equal(t, occ.ID, kindPage.Alarms[0].ID)
 
-	warnPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | severity warning")
+	warnPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit severity warning")
 	require.Equal(t, 1, warnPage.Total)
 	assert.Equal(t, occ.ID, warnPage.Alarms[0].ID)
 
@@ -340,7 +340,7 @@ func TestResyncFailedAlarmOpensAndClears(t *testing.T) {
 	clk.Advance(5 * time.Second)
 	_ = callResyncFetch(t, mc, fleet.ConfigFetchRequest{Version: v1, ChainHash: c1, Resync: fleet.ResyncModeFull})
 	callResyncAck(t, mc, fleet.ConfigAck{Version: v2, OK: false, Error: "commit failed A", RejectKind: fleet.RejectKindCommit, ChainHash: c1})
-	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind "+AlarmKindConfigResyncFailed).Total)
+	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind "+AlarmKindConfigResyncFailed).Total)
 	callResyncAck(t, mc, fleet.ConfigAck{Version: v2, OK: true, ChainHash: c2Full})
 	assert.Zero(t, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath).Total, "config-ack ok:true must clear config-resync-failed")
 
@@ -348,7 +348,7 @@ func TestResyncFailedAlarmOpensAndClears(t *testing.T) {
 	clk.Advance(5 * time.Second)
 	_ = callResyncFetch(t, mc, fleet.ConfigFetchRequest{Version: v1, ChainHash: c1, Resync: fleet.ResyncModeFull})
 	callResyncAck(t, mc, fleet.ConfigAck{Version: v2, OK: false, Error: "resync failed B", RejectKind: fleet.RejectKindResync, ChainHash: c1})
-	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind "+AlarmKindConfigResyncFailed).Total)
+	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind "+AlarmKindConfigResyncFailed).Total)
 	pingReply := callResyncPing(t, mc, c2Full)
 	assert.Equal(t, c2Full, pingReply.ChainHash)
 	assert.Zero(t, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath).Total, "matching ping must clear config-resync-failed")
@@ -357,7 +357,7 @@ func TestResyncFailedAlarmOpensAndClears(t *testing.T) {
 	clk.Advance(5 * time.Second)
 	_ = callResyncFetch(t, mc, fleet.ConfigFetchRequest{Version: v1, ChainHash: c1, Resync: fleet.ResyncModeFull})
 	callResyncAck(t, mc, fleet.ConfigAck{Version: v2, OK: false, Error: "commit failed C", RejectKind: fleet.RejectKindCommit, ChainHash: c1})
-	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind "+AlarmKindConfigResyncFailed).Total)
+	require.Equal(t, 1, decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind "+AlarmKindConfigResyncFailed).Total)
 	curResp := callResyncFetch(t, mc, fleet.ConfigFetchRequest{Version: v2, ChainHash: c2Full})
 	assert.Equal(t, fetchStatusCurrent, curResp.Status)
 	assert.False(t, curResp.Reanchor)
@@ -508,15 +508,15 @@ func TestResyncFailedAlarmHiddenBehindOffline(t *testing.T) {
 	assert.Equal(t, origResync.Since, hiddenResync.Since)
 	assert.Equal(t, offlineOcc.ID, hiddenResync.HiddenBehind)
 
-	// | hidden true selects ONLY config-resync-failed; | hidden false selects ONLY device-offline.
-	hiddenOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | hidden true")
+	// | limit hidden true selects ONLY config-resync-failed; | limit hidden false selects ONLY device-offline.
+	hiddenOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit hidden true")
 	require.Equal(t, 1, hiddenOnly.Total)
 	require.Len(t, hiddenOnly.Alarms, 1)
 	assert.Equal(t, AlarmKindConfigResyncFailed, hiddenOnly.Alarms[0].Kind)
 	assert.Equal(t, origResync.ID, hiddenOnly.Alarms[0].ID)
 	assert.Equal(t, offlineOcc.ID, hiddenOnly.Alarms[0].HiddenBehind)
 
-	visibleOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | hidden false")
+	visibleOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit hidden false")
 	require.Equal(t, 1, visibleOnly.Total)
 	require.Len(t, visibleOnly.Alarms, 1)
 	assert.Equal(t, pluginserver.AlarmKindDeviceOffline, visibleOnly.Alarms[0].Kind)

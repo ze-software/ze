@@ -90,10 +90,10 @@ func TestShowFleetDevicesLabelFilter(t *testing.T) {
 		pipe string
 		want []string
 	}{
-		{" | label site=lon", []string{"edge-01", "edge-03"}},
-		{" | label site=lon | label role=core", []string{"edge-01"}},
-		{" | label site=par", []string{"edge-02"}},
-		{" | label site=none", []string{}},
+		{" | limit label site=lon", []string{"edge-01", "edge-03"}},
+		{" | limit label site=lon | limit label role=core", []string{"edge-01"}},
+		{" | limit label site=par", []string{"edge-02"}},
+		{" | limit label site=none", []string{}},
 	} {
 		var answer struct {
 			Data []fleetDeviceRow `json:"data"`
@@ -116,7 +116,7 @@ func TestShowFleetDevicesLabelFilter(t *testing.T) {
 		require.True(t, slices.Equal(tc.want, names), "%s returned %v, want %v", tc.pipe, names, tc.want)
 	}
 	for _, bad := range []string{"site", "=lon", "site="} {
-		resp := dispatchRegistry(t, server, fleetDevicesPath+" | label "+bad)
+		resp := dispatchRegistry(t, server, fleetDevicesPath+" | limit label "+bad)
 		require.Equal(t, plugin.StatusError, resp.Status)
 		require.Contains(t, resp.Error, "key=value")
 	}
@@ -238,7 +238,8 @@ func TestShowFleetDeviceCompletion(t *testing.T) {
 		line string
 		want []string
 	}{
-		{fleetDevicesPath + " | lab", []string{"label"}},
+		{fleetDevicesPath + " | lim", []string{"limit"}},
+		{fleetDevicesPath + " | limit ", []string{"label"}},
 		{fleetDevicesPath + " | select hub-", []string{"hub-version"}},
 		{fleetDevicePath + " | lim", []string{"limit"}},
 		{fleetDevicePath + " | limit ", []string{"name"}},

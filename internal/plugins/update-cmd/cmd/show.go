@@ -15,9 +15,9 @@ func handleShowSystemUpdate(_ *pluginserver.CommandContext, _ command.ValidatedA
 	st := ext.UpdateStatus
 
 	data := map[string]any{
-		"backend":          string(ext.Backend),
-		"running-version":  st.RunningVersion,
-		"update-available": st.UpdateAvailable,
+		fieldBackend:         string(ext.Backend),
+		fieldRunningVersion:  st.RunningVersion,
+		fieldUpdateAvailable: st.UpdateAvailable,
 	}
 	if ext.Message != "" {
 		data["message"] = ext.Message

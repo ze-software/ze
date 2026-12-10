@@ -458,7 +458,7 @@ type SA struct {
 	heldTSi, heldTSr *wire.PayloadTS
 	// virtualIP is the lease set this IKE SA holds (assignVirtualIP), nil when it holds
 	// none. Released once by forgetKeys, moved to a rekeyed successor by moveVirtualIP,
-	// both on the owner goroutine, while `show vpn ipsec sa` ((*SA).VirtualIPs) reads it
+	// both on the owner goroutine, while `show vpn ipsec` ((*SA).VirtualIPs) reads it
 	// from another goroutine. It is guarded by virtualIPMu (cp.go) and read only through
 	// leaseGrant. The guard is a package mutex rather than a field, for the reason
 	// hardExpiry above gives: a sync.Mutex or an atomic.Pointer carries noCopy, and the

@@ -49,6 +49,6 @@ func raiseForwardDefaultRefusal(log *slog.Logger, failure *opererr.Error, raiser
 		Message: message, Fix: failure.Fix()}); err != nil {
 		logForwardDefaultRefusal(log, opererr.Wrap(err, "Ze could not record its IPsec forwarding-default failure on the report bus",
 			"The daemon connection may already be closed during shutdown. The forwarding-default failure remains in the error log; the command below lists it.",
-			"ze show log recent level error"))
+			"ze show log recent | limit level error"))
 	}
 }

@@ -81,7 +81,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "This node is a managed client (meta/instance/managed is true) and the configuration it runs differs from the last one its hub gave it: " +
 			"the hash of the active configuration is not the baseline in meta/managed/base-version. " +
 			"The difference can come from a local change or from a recovery that replaced the configuration. " +
-			"`show fleet status` shows both hashes.",
+			"`show fleet` shows both hashes.",
 		Examples:     []string{exampleShowDoctor, chainDriftFix, "ze show diagnostic doctor-managed-diverged"},
 		RelatedCodes: []string{codeDoctorHubClientMissing},
 	},

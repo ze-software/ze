@@ -50,7 +50,7 @@ func TestSSHHandlerPanicContained(t *testing.T) {
 	require.ErrorAs(t, err, &exit, "the panicking session must end with an exit status")
 	require.Equal(t, 1, exit.ExitStatus())
 	require.Contains(t, stderr, "error: an internal Ze defect ended this SSH session")
-	require.Contains(t, stderr, "ze show crashes name ")
+	require.Contains(t, stderr, "ze show crashes | limit name ")
 
 	_, err = runPanicTest(t, client, "ok")
 	require.NoError(t, err, "a later session on the same connection must be answered")

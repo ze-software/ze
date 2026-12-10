@@ -1,10 +1,10 @@
-// Design: docs/architecture/api/commands.md -- show fleet status, a local-data command the daemon serves under the same path
+// Design: docs/architecture/api/commands.md -- show fleet, a local-data command the daemon serves under the same path
 // Design: docs/architecture/fleet-config.md -- request fleet disable and enable: leaving and rejoining the fleet
 // Related: baseline.go -- the managed flag, the active hash and the baseline this answer reports
 // Related: register.go -- registers the commands, the status shape and its column order
 // Related: client.go -- DeclaredEndpoint, the hub block these commands read, and the callbacks that report a connection and a hold
 
-// `show fleet status` says where a device stands with its hub. Most of the
+// `show fleet` says where a device stands with its hub. Most of the
 // answer is in the store, which any `ze` process reads: the managed flag, the
 // hub the configuration declares, the baseline and the hash of the active
 // configuration. The rest lives only in a running daemon: whether its hub
@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -43,9 +44,6 @@ import (
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
 )
-
-// showFleetStatusCommand is the line the local route sends a running daemon.
-const showFleetStatusCommand = "show fleet status"
 
 // pathFleetDisable and pathFleetEnable are the two commands as an operator
 // types them: what a refusal names first, and the line the local route sends
@@ -320,7 +318,7 @@ func reportOf(state ClientState) clientReport {
 	return report
 }
 
-// fleetStatus is the `show fleet status` answer, one document. The first
+// fleetStatus is the `show fleet` answer, one document. The first
 // group is read from the store and the active configuration on every route.
 // The last six say what a running daemon knows.
 type fleetStatus struct {
@@ -380,7 +378,36 @@ var errNotFleetStatus = errors.New("the daemon's answer is not a fleet status a 
 // hands a stub.
 type daemonAsk func() (fleetStatus, error)
 
-// answerFleetStatus is the `show fleet status` handler on both routes.
+// fleetSummary is the compact `show fleet | summary` answer, one document.
+type fleetSummary struct {
+	Managed        bool   `json:"managed"`
+	Frozen         bool   `json:"frozen"`
+	HubDeclared    bool   `json:"hub-declared"`
+	HubName        string `json:"hub-name"`
+	Diverged       bool   `json:"diverged"`
+	DaemonAnswered bool   `json:"daemon-answered"`
+	Client         string `json:"client"`
+	Connection     string `json:"connection"`
+	Holding        string `json:"holding"`
+	ChainState     string `json:"chain-state"`
+}
+
+func summarizeFleetStatus(status fleetStatus) fleetSummary {
+	return fleetSummary{
+		Managed:        status.Managed,
+		Frozen:         status.Frozen,
+		HubDeclared:    status.HubDeclared,
+		HubName:        status.HubName,
+		Diverged:       status.Diverged,
+		DaemonAnswered: status.DaemonAnswered,
+		Client:         status.Client,
+		Connection:     status.Connection,
+		Holding:        status.Holding,
+		ChainState:     status.ChainState,
+	}
+}
+
+// answerFleetStatus is the `show fleet` handler on both routes.
 func answerFleetStatus(validated command.ValidatedArgs) command.LocalAnswer {
 	return answerFleetStatusWith(validated, askDaemonOverSSH)
 }
@@ -391,17 +418,55 @@ func answerFleetStatus(validated command.ValidatedArgs) command.LocalAnswer {
 // owner of its hub client: the daemon is the one being asked, so it asks
 // nobody.
 func answerFleetStatusWith(validated command.ValidatedArgs, ask daemonAsk) command.LocalAnswer {
-	if !validated.Route().CallerLocal() {
-		return storeFleetStatus(true, daemonClientReport(fleetTarget.Load()))
+	if tokens := validated.Tokens(); len(tokens) > 0 {
+		if strings.EqualFold(tokens[0], pipeOpStatus) {
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				"show fleet status has been retired",
+				"local fleet status is served on show fleet and show fleet | status",
+				showFleetCommand+" | "+pipeOpStatus,
+			)))
+		}
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			showFleetCommand+": unexpected argument "+strings.Join(tokens, " "),
+			"show fleet takes no positional arguments",
+			showFleetCommand,
+		)))
 	}
-	status, err := ask()
-	if err != nil {
-		// Going on is correct, so the error is not returned: a stopped daemon
-		// is an ordinary state of a device, the store still answers, and the
-		// answer says that no daemon did (daemon-answered, no-daemon).
-		return storeFleetStatus(false, noDaemonReport)
+	wantSummary := false
+	for _, op := range validated.PipeOperations() {
+		switch {
+		case strings.EqualFold(op.Name, pipeOpStatus):
+		case strings.EqualFold(op.Name, pipeOpSummary):
+			wantSummary = true
+		default:
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				showFleetCommand+": unknown pipe operation "+op.Name,
+				"show fleet supports only | status and | summary",
+				showFleetCommand+" | "+pipeOpStatus,
+			)))
+		}
 	}
-	return command.LocalAnswer{Payload: status}
+
+	var answer command.LocalAnswer
+	if validated.Route().CallerLocal() {
+		status, err := ask()
+		if err != nil {
+			// Going on is correct, so the error is not returned: a stopped daemon
+			// is an ordinary state of a device, the store still answers, and the
+			// answer says that no daemon did (daemon-answered, no-daemon).
+			answer = storeFleetStatus(false, noDaemonReport)
+		} else {
+			answer = command.LocalAnswer{Payload: status}
+		}
+	} else {
+		answer = storeFleetStatus(true, daemonClientReport(fleetTarget.Load()))
+	}
+	if wantSummary {
+		if status, ok := answer.Payload.(fleetStatus); ok {
+			answer.Payload = summarizeFleetStatus(status)
+		}
+	}
+	return answer
 }
 
 // storeFleetStatus answers from the store of this host, with report in the
@@ -411,7 +476,7 @@ func storeFleetStatus(daemonAnswered bool, report clientReport) command.LocalAns
 	store, err := storage.OpenReadOnly(folder, folder)
 	if err != nil {
 		refusal := opererr.Wrap(err,
-			"show fleet status: the store was not read",
+			showFleetCommand+": the store was not read",
 			"the store of this host could not be opened, so whether the device follows a hub is unknown",
 			"ze doctor")
 		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
@@ -499,7 +564,7 @@ func readFleetStatus(store, frozenOn storage.Storage) (fleetStatus, error) {
 	if err != nil {
 		return fleetStatus{}, err
 	}
-	chainState, chainPresent, err := ReadChainState(store)
+	chainState, chainPresent, err := NewChainAccess(store).Read()
 	if err != nil {
 		return fleetStatus{}, opererr.Wrap(err,
 			"the configuration hash chain ("+zefs.KeyManagedChainState.Pattern+") could not be read from the store",
@@ -550,14 +615,14 @@ func askDaemonOverSSH() (fleetStatus, error) {
 	if err != nil {
 		return fleetStatus{}, err
 	}
-	output, err := sshclient.ExecCommandRaw(reached.Credentials, showFleetStatusCommand)
+	output, err := sshclient.ExecCommandRaw(reached.Credentials, showFleetCommand)
 	if err != nil {
 		return fleetStatus{}, err
 	}
 	return decodeDaemonFleetStatus(output)
 }
 
-// decodeDaemonFleetStatus reads a daemon's `show fleet status` JSON. An answer
+// decodeDaemonFleetStatus reads a daemon's `show fleet` JSON. An answer
 // that is not a document a daemon marked as its own is no answer: drawing it
 // would show an unmanaged device with a running daemon that no daemon reported.
 func decodeDaemonFleetStatus(output string) (fleetStatus, error) {
@@ -955,11 +1020,13 @@ func changeFleetThroughDaemon(path, folder string, busy error, ask daemonroute.A
 		refusal := opererr.New(
 			path+": the daemon's answer does not say what it did",
 			"whether this device left or rejoined the fleet is not known",
-			"ze show fleet status")
+			fixShowFleet)
 		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
 	}
 	return command.LocalAnswer{Payload: changed}
 }
+
+const fixShowFleet = "ze " + showFleetCommand
 
 // fleetDaemonRefusal is the local command's final refusal boundary. A native
 // operator error keeps its cause and parts. Only a direct daemon refusal is
@@ -978,10 +1045,10 @@ func fleetDaemonRefusal(path string, err error) *opererr.Error {
 		return opererr.Wrap(errors.Join(err, decodeErr),
 			"ze "+path+": the daemon's refusal is incomplete",
 			"whether this device left or rejoined the fleet is not known; check its status before trying again",
-			"ze show fleet status")
+			fixShowFleet)
 	}
 	return opererr.Wrap(err,
 		"ze "+path+": the daemon did not confirm the change",
 		"whether this device left or rejoined the fleet is not known; check its status before trying again",
-		"ze show fleet status")
+		fixShowFleet)
 }

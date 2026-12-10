@@ -8,7 +8,11 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowGNMI = "show gnmi"
+
 func init() {
+	command.RegisterShape([]string{cmdShowGNMI}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowGNMI})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-gnmi:show-gnmi",

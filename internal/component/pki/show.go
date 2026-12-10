@@ -25,10 +25,12 @@ const (
 	pipeOpLimit  = "limit"
 	limitKeyName = "name"
 
+	cmdPKICertificates           = "show pki certificates"
 	cmdPKICertificate            = "show pki certificate"
 	cmdPKICertificatePEM         = "show pki certificate pem"
 	cmdPKICertificateBundlePEM   = "show pki certificate bundle pem"
 	cmdPKICertificateFingerprint = "show pki certificate fingerprint"
+	cmdPKILocalCAPEM             = "show pki local-ca pem"
 
 	fixPKICertificate            = "show pki certificate | limit name <name>"
 	fixPKICertificatePEM         = "show pki certificate pem | limit name <name>"
@@ -38,6 +40,38 @@ const (
 
 func init() {
 	registerHealth()
+
+	command.RegisterChildBoundary(cmdPKICertificate, nil)
+
+	command.RegisterShape([]string{cmdPKICertificates}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdPKICertificates},
+		command.ColumnOrder{fieldName, fieldType, "subject-cn", "issuer-cn", fieldNotAfter, fieldKeyAlgorithm, "valid"},
+	)
+	command.RegisterAddressFields([]string{cmdPKICertificates})
+
+	command.RegisterShape([]string{cmdPKICertificate}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdPKICertificate},
+		command.ColumnOrder{fieldName, fieldType, fieldSubject, "issuer", "not-before", fieldNotAfter, fieldKeyAlgorithm, "key-size", "serial", "has-private-key", "chain-valid", "sans", "key-usage", "chain-error"},
+	)
+	command.RegisterAddressFields([]string{cmdPKICertificate})
+
+	command.RegisterShape([]string{cmdPKICertificatePEM, cmdPKICertificateBundlePEM}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdPKICertificatePEM, cmdPKICertificateBundlePEM},
+		command.ColumnOrder{fieldPEM},
+	)
+	command.RegisterAddressFields([]string{cmdPKICertificatePEM, cmdPKICertificateBundlePEM})
+
+	command.RegisterShape([]string{cmdPKICertificateFingerprint}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdPKICertificateFingerprint},
+		command.ColumnOrder{fieldName, "algorithm", "fingerprint"},
+	)
+	command.RegisterAddressFields([]string{cmdPKICertificateFingerprint})
+
+	command.RegisterShape([]string{cmdPKILocalCAPEM}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdPKILocalCAPEM},
+		command.ColumnOrder{fieldSubject, fieldNotAfter, fieldPEM},
+	)
+	command.RegisterAddressFields([]string{cmdPKILocalCAPEM})
 
 	command.RegisterPipeFilters(
 		[]string{
@@ -120,7 +154,7 @@ func handleShowPKILocalCAPEM(_ *pluginserver.CommandContext, validated command.V
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			fieldPEM:      string(root.CertificatePEM()),
-			"subject":     cert.Subject.String(),
+			fieldSubject:  cert.Subject.String(),
 			fieldNotAfter: cert.NotAfter.UTC().Format(time.RFC3339),
 		},
 	}, nil
@@ -130,13 +164,13 @@ func handleShowPKICertificates(_ *pluginserver.CommandContext, _ command.Validat
 	now := time.Now()
 	s := get()
 
-	rows := make([]CertSummary, 0, len(s.caCerts)+len(s.certificates))
+	rows := make([]certSummary, 0, len(s.caCerts)+len(s.certificates))
 
 	for _, ca := range s.caCerts {
-		rows = append(rows, certSummary(ca.Name, "ca", ca.Certificate, now.Before(ca.Certificate.NotAfter)))
+		rows = append(rows, newCertSummary(ca.Name, "ca", ca.Certificate, now.Before(ca.Certificate.NotAfter)))
 	}
 	for _, entry := range s.certificates {
-		rows = append(rows, certSummary(entry.Name, "device", entry.Certificate, now.Before(entry.Certificate.NotAfter)))
+		rows = append(rows, newCertSummary(entry.Name, "device", entry.Certificate, now.Before(entry.Certificate.NotAfter)))
 	}
 
 	sort.Slice(rows, func(i, j int) bool {
@@ -496,12 +530,12 @@ func certDetailMap(name, typ string, cert *x509.Certificate, hasKey bool, now ti
 	m := map[string]any{
 		fieldName:         name,
 		fieldType:         typ,
-		"subject":         cert.Subject.String(),
+		fieldSubject:      cert.Subject.String(),
 		"issuer":          cert.Issuer.String(),
 		"serial":          cert.SerialNumber.String(),
 		"not-before":      cert.NotBefore.UTC().Format(time.RFC3339),
 		fieldNotAfter:     cert.NotAfter.UTC().Format(time.RFC3339),
-		"key-algorithm":   keyAlgorithmName(cert),
+		fieldKeyAlgorithm: keyAlgorithmName(cert),
 		"key-size":        keySize(cert),
 		"sans":            sans,
 		"key-usage":       keyUsageStrings(cert.KeyUsage),

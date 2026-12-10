@@ -25,7 +25,7 @@ const doctorPlatformEnv = "ze.test.doctor.platform"
 
 // fixShowPlatform is the fix a platform finding names: the command that shows
 // the runtime platform doctor detected, so the operator can see what it found.
-const fixShowPlatform = "ze show host platform"
+const fixShowPlatform = "ze show host | platform"
 
 var _ = env.MustRegister(env.EnvEntry{
 	Key:         doctorPlatformEnv,

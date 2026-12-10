@@ -13,14 +13,14 @@ import (
 
 // inventorySnapshot is the engine's answer to ipsecinventory.Tunnels: one Tunnel per
 // active peer session, sorted by peer name, built from the same PeerInfo snapshot
-// show vpn ipsec sa reads (PeerInfoMap takes peersMu, and Info takes each session's
+// show vpn ipsec reads (peerInfoMap takes peersMu, and Info takes each session's
 // mu). A reader outside this component therefore sees exactly what the operator sees,
 // including the NEGOTIATED transform rather than the configured one.
 //
 // It is registered from init() (register.go), so a build that links the engine
 // answers the query and a build that does not answers ipsecinventory.ErrNotRegistered.
 func inventorySnapshot() []ipsecinventory.Tunnel {
-	infos := PeerInfoMap()
+	infos := peerInfoMap()
 	out := make([]ipsecinventory.Tunnel, 0, len(infos))
 	for name := range infos {
 		info := infos[name]

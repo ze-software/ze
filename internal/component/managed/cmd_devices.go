@@ -126,18 +126,27 @@ func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.Vali
 		}
 		rows = append(rows, rowForDevice(&devices[i]))
 	}
-	// The only command-owned operation is label. Successive filters narrow
-	// the same sorted rows, so their order is preserved and an empty answer is [].
+	// The only command-owned operation is `limit label <k=v>`. Successive
+	// filters narrow the same sorted rows, so their order is preserved and an
+	// empty answer is [].
+	const limitLabelFix = "show fleet devices | limit label site=lon"
 	for _, op := range validated.PipeOperations() {
-		if op.Name != "label" {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
 			return plugin.OperatorErrorResponse(opererr.New("unknown fleet device pipe operation "+op.Name,
-				"the device list supports label selection", "show fleet devices | label site=lon")), nil
+				"the device list supports | limit label <key=value> selection", limitLabelFix)), nil
 		}
-		pair := strings.Join(op.Args, " ")
-		key, value, valid := splitFleetLabel(pair)
+		if len(op.Args) != 2 {
+			return plugin.OperatorErrorResponse(opererr.New("show fleet devices limit accepts only label <key=value>",
+				"each managed device label has a key and a value", limitLabelFix)), nil
+		}
+		if !strings.EqualFold(op.Args[0], pipeOpLabel) {
+			return plugin.OperatorErrorResponse(opererr.New("show fleet devices limit accepts only label <key=value>",
+				"each managed device label has a key and a value", limitLabelFix)), nil
+		}
+		key, value, valid := splitFleetLabel(op.Args[1])
 		if !valid {
 			return plugin.OperatorErrorResponse(opererr.New("the fleet label filter requires a key=value pair",
-				"each managed device label has a key and a value", "show fleet devices | label site=lon")), nil
+				"each managed device label has a key and a value", limitLabelFix)), nil
 		}
 		matched := rows[:0]
 		for i := range rows {

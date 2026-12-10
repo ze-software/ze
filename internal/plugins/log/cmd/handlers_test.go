@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestHandleLogRecentErrors(t *testing.T) {
 		{"count zero", []string{"count", "0"}},
 		{"unknown option", []string{"bogus"}},
 	} {
-		resp, err := handleLogRecent(nil, commandtest.Args(tc.args...))
+		resp, err := handleLogRecent(nil, logRecentArgs(tc.args...))
 		if err != nil {
 			t.Errorf("%s: unexpected transport error %v", tc.name, err)
 			continue
@@ -66,7 +67,7 @@ func TestHandleLogRecentErrors(t *testing.T) {
 }
 
 func TestHandleLogRecentHappyPath(t *testing.T) {
-	resp, err := handleLogRecent(nil, commandtest.Args("count", "5"))
+	resp, err := handleLogRecent(nil, logRecentArgs("count", "5"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestLogSetDisabledSilencesSubsystem(t *testing.T) {
 func recentMessages(t *testing.T, args []string) []string {
 	t.Helper()
 	recent := registeredHandler(t, "ze-log:bgp-log-recent")
-	resp, err := recent(nil, commandtest.Args(args...))
+	resp, err := recent(nil, logRecentArgs(args...))
 	if err != nil {
 		t.Fatalf("log-recent %v transport error: %v", args, err)
 	}
@@ -200,7 +201,7 @@ func recentMessages(t *testing.T, args []string) []string {
 }
 
 // TestLogRecentLevelFilterMatchesTypedWord writes one record at info and one
-// at error, then drives `show log recent level <word>` through the registered
+// at error, then drives `show log recent | limit level <word>` through the registered
 // log-recent handler with the words the enumeration offers. Each filter
 // answers the entry written at that level and no other, the level field of
 // the answer carries the spelling `show log levels` reports, and a word that
@@ -221,26 +222,26 @@ func TestLogRecentLevelFilterMatchesTypedWord(t *testing.T) {
 
 	got := recentMessages(t, []string{"level", "info"})
 	if len(got) != 1 || got[0] != "recent filter probe at info" {
-		t.Fatalf("show log recent level info answered %q, want the one info entry", got)
+		t.Fatalf("show log recent | limit level info answered %q, want the one info entry", got)
 	}
 
 	got = recentMessages(t, []string{"level", "err"})
 	if len(got) != 1 || got[0] != "recent filter failure at error" {
-		t.Fatalf("show log recent level err answered %q, want the one error entry", got)
+		t.Fatalf("show log recent | limit level err answered %q, want the one error entry", got)
 	}
 
 	got = recentMessages(t, []string{"level", "warn", "component", subsystem})
 	if len(got) != 0 {
-		t.Fatalf("show log recent level warn answered %q, want no entry", got)
+		t.Fatalf("show log recent | limit level warn answered %q, want no entry", got)
 	}
 
 	recent := registeredHandler(t, "ze-log:bgp-log-recent")
-	resp, err := recent(nil, commandtest.Args("level", "verbose"))
+	resp, err := recent(nil, logRecentArgs("level", "verbose"))
 	if err != nil {
 		t.Fatalf("log-recent transport error: %v", err)
 	}
 	if resp.Status != plugin.StatusError {
-		t.Fatalf("show log recent level verbose: status %v, want StatusError for a word that names no level", resp.Status)
+		t.Fatalf("show log recent | limit level verbose: status %v, want StatusError for a word that names no level", resp.Status)
 	}
 }
 
@@ -256,7 +257,7 @@ func TestLogRecentStructuredDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	recent := registeredHandler(t, "ze-log:bgp-log-recent")
-	response, err := recent(nil, commandtest.Args("component", t.Name(), "level", "warn", "count", "1"))
+	response, err := recent(nil, logRecentArgs("component", t.Name(), "level", "warn", "count", "1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +355,7 @@ func TestLogRecentOwnsGroupedAttributes(t *testing.T) {
 	// Repeat after mutating the first query's decoded data: it must not own
 	// any part of the retained ring entry.
 	for range 2 {
-		response, err := recent(nil, commandtest.Args("component", t.Name(), "count", "3"))
+		response, err := recent(nil, logRecentArgs("component", t.Name(), "count", "3"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -434,7 +435,7 @@ func TestShowLogRecentPluginPipeRegistered(t *testing.T) {
 	filters := command.PipeFiltersForCommand("show log recent")
 	found := false
 	for _, f := range filters {
-		if f.Name == pipeOpPlugin && f.Argument == command.ArgText {
+		if f.Name == pipeOpLimit && f.Argument == command.ArgText && slices.Contains(f.Keys, limitKeyPlugin) {
 			found = true
 			break
 		}
@@ -452,35 +453,35 @@ func TestShowLogRecentPluginPipeRefusals(t *testing.T) {
 	liveCtx := &pluginserver.CommandContext{Server: srv}
 
 	t.Run("duplicate-plugin", func(t *testing.T) {
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"a"}},
-			{Name: pipeOpPlugin, Args: []string{"b"}},
+		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "a"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "b"}},
 		})
 		resp, err := handleLogRecent(liveCtx, args)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "duplicate | plugin") {
+		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "duplicate | limit plugin") {
 			t.Fatalf("got status=%v err=%q, want duplicate refusal", resp.Status, resp.Error)
 		}
 	})
 
 	t.Run("blank-plugin", func(t *testing.T) {
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"  "}},
+		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "  "}},
 		})
 		resp, err := handleLogRecent(liveCtx, args)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "| plugin requires a plugin name") {
+		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "| limit plugin requires a plugin name") {
 			t.Fatalf("got status=%v err=%q, want blank name refusal", resp.Status, resp.Error)
 		}
 	})
 
 	t.Run("nil-server", func(t *testing.T) {
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 		})
 		resp, err := handleLogRecent(nil, args)
 		if err != nil {
@@ -492,8 +493,8 @@ func TestShowLogRecentPluginPipeRefusals(t *testing.T) {
 	})
 
 	t.Run("unknown-plugin", func(t *testing.T) {
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"missing-plugin"}},
+		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "missing-plugin"}},
 		})
 		resp, err := handleLogRecent(liveCtx, args)
 		if err != nil {
@@ -537,8 +538,8 @@ func TestShowLogRecentPluginPipeSuccessAndFallback(t *testing.T) {
 			}, nil
 		}
 
-		args := commandtest.Args("level", "err", "component", "ddos", "count", "500").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+		args := withLogPipes(logRecentArgs("level", "err", "component", "ddos", "count", "500"), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 		})
 		resp, err := handleLogRecent(cmdCtx, args)
 		if err != nil {
@@ -590,8 +591,8 @@ func TestShowLogRecentPluginPipeSuccessAndFallback(t *testing.T) {
 			}, nil
 		}
 
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"ext-helper"}},
+		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "ext-helper"}},
 		})
 		resp, err := handleLogRecent(cmdCtx, args)
 		if err != nil {
@@ -622,10 +623,10 @@ func TestShowLogRecentOperationPipeRegistered(t *testing.T) {
 	foundPlugin := false
 	foundOp := false
 	for _, f := range filters {
-		if f.Name == pipeOpPlugin && f.Argument == command.ArgText {
+		if f.Name == pipeOpLimit && f.Argument == command.ArgText && slices.Contains(f.Keys, limitKeyPlugin) {
 			foundPlugin = true
 		}
-		if f.Name == pipeOpOperation && f.Argument == command.ArgText {
+		if f.Name == pipeOpLimit && f.Argument == command.ArgText && slices.Contains(f.Keys, limitKeyOperation) {
 			foundOp = true
 		}
 	}
@@ -648,8 +649,8 @@ func TestShowLogRecentOperationPipeLocalAndPlugin(t *testing.T) {
 		logger.ErrorContext(opid.With(context.Background(), otherOp), "unmatched error log")
 		logger.WarnContext(opid.With(context.Background(), targetOp), "matched warn log")
 
-		args := commandtest.Args("component", subsystem).WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpOperation, Args: []string{targetOp}},
+		args := withLogPipes(logRecentArgs("component", subsystem), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyOperation, targetOp}},
 		})
 		resp, err := handleLogRecent(nil, args)
 		if err != nil {
@@ -720,9 +721,9 @@ func TestShowLogRecentOperationPipeLocalAndPlugin(t *testing.T) {
 			}, nil
 		}
 
-		args := commandtest.Args("count", "1").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
-			{Name: pipeOpOperation, Args: []string{"op-77"}},
+		args := withLogPipes(logRecentArgs("count", "1"), []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-77"}},
 		})
 		resp, err := handleLogRecent(cmdCtx, args)
 		if err != nil {
@@ -756,35 +757,35 @@ func TestShowLogRecentOperationPipeLocalAndPlugin(t *testing.T) {
 			{
 				name: "duplicate",
 				ops: []command.PipeOperation{
-					{Name: pipeOpOperation, Args: []string{"op-1"}},
-					{Name: pipeOpOperation, Args: []string{"op-2"}},
+					{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-1"}},
+					{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-2"}},
 				},
-				wantSub: "duplicate | operation",
+				wantSub: "duplicate | limit operation",
 			},
 			{
 				name: "blank",
 				ops: []command.PipeOperation{
-					{Name: pipeOpOperation, Args: []string{"   "}},
+					{Name: pipeOpLimit, Args: []string{limitKeyOperation, "   "}},
 				},
-				wantSub: "| operation requires an operation ID",
+				wantSub: "| limit operation requires an operation ID",
 			},
 			{
 				name: "missing-arg",
 				ops: []command.PipeOperation{
-					{Name: pipeOpOperation},
+					{Name: pipeOpLimit, Args: []string{limitKeyOperation}},
 				},
-				wantSub: "| operation requires an operation ID",
+				wantSub: "| limit operation requires an operation ID",
 			},
 			{
 				name: "extra-args",
 				ops: []command.PipeOperation{
-					{Name: pipeOpOperation, Args: []string{"op-1", "op-2"}},
+					{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-1", "op-2"}},
 				},
-				wantSub: "| operation takes exactly one operation ID",
+				wantSub: "| limit operation takes exactly one operation ID",
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				args := commandtest.Args().WithPipeOperations(tc.ops)
+				args := withLogPipes(logRecentArgs(), tc.ops)
 				resp, err := handleLogRecent(nil, args)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -795,4 +796,41 @@ func TestShowLogRecentOperationPipeLocalAndPlugin(t *testing.T) {
 			})
 		}
 	})
+}
+
+// logRecentArgs builds the arguments of `show log recent` from the filter
+// words the retired path leaves spelled: `level <lvl>` and `component <name>`
+// become `| limit level <lvl>` and `| limit component <name>`, `count <n>`
+// becomes `| first <n>`, and any other word stays a typed argument, which the
+// handler refuses. A filter word with no value yields the malformed operation
+// an API caller could send, so the refusal cases still reach the handler.
+func logRecentArgs(words ...string) command.ValidatedArgs {
+	var tokens []string
+	var ops []command.PipeOperation
+	for i := 0; i < len(words); i++ {
+		switch words[i] {
+		case fieldLevel, fieldComponent:
+			op := command.PipeOperation{Name: pipeOpLimit, Args: []string{words[i]}}
+			if i+1 < len(words) {
+				i++
+				op.Args = append(op.Args, words[i])
+			}
+			ops = append(ops, op)
+		case fieldCount:
+			op := command.PipeOperation{Name: pipeOpFirst}
+			if i+1 < len(words) {
+				i++
+				op.Args = []string{words[i]}
+			}
+			ops = append(ops, op)
+		default:
+			tokens = append(tokens, words[i])
+		}
+	}
+	return commandtest.Args(tokens...).WithPipeOperations(ops)
+}
+
+// withLogPipes appends ops after the pipe operations args already carries.
+func withLogPipes(args command.ValidatedArgs, ops []command.PipeOperation) command.ValidatedArgs {
+	return args.WithPipeOperations(append(args.PipeOperations(), ops...))
 }

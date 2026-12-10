@@ -1,4 +1,4 @@
-// Design: docs/architecture/fleet-config.md -- what `show fleet status` says of the freeze, and what a rejoin answers when its client did not start.
+// Design: docs/architecture/fleet-config.md -- what `show fleet` says of the freeze, and what a rejoin answers when its client did not start.
 // Related: cmd_fleet.go -- readFleetStatus, frozenHandle, reportOf, clientStartRefusal.
 
 package managed
@@ -56,7 +56,7 @@ func TestFleetStatusFrozenFollowsTheHandle(t *testing.T) {
 // asks the freeze on the handle the daemon published, with its binding: the
 // daemon here started from a file, which a fresh handle cannot know.
 //
-// VALIDATES: `show fleet status` answered by a daemon started from a file on a
+// VALIDATES: `show fleet` answered by a daemon started from a file on a
 // managed store reports managed true and frozen false.
 // PREVENTS: frozenHandle reading the binding from the handle the status opened.
 func TestFleetStatusDaemonRouteAsksTheDaemonsHandle(t *testing.T) {

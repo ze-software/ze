@@ -30,9 +30,13 @@ import (
 var _ = env.MustRegister(env.EnvEntry{Key: "ze.debug.store", Type: "string", Description: "Override debug profile store path (default: <config-dir>/debug.zefs)"})
 
 const (
-	defaultDebugStore = "debug.zefs"
-	defaultProfile    = "default"
-	resultDisabled    = "disabled"
+	defaultDebugStore   = "debug.zefs"
+	defaultProfile      = "default"
+	resultDisabled      = "disabled"
+	cmdShowDebugProfile = "show debug profile"
+	pipeOpLimit         = "limit"
+	limitKeyName        = "name"
+	limitKeyModule      = "module"
 )
 
 var debugStoreOverride string
@@ -287,31 +291,65 @@ func runSetTimeout(validated command.ValidatedArgs) command.LocalAnswer {
 }
 
 // runShowProfile handles `show debug profile` (list) and
-// `show debug profile name <name>` (inspect one). This is the stored view; the
-// live runtime view is the separate daemon `show debug` command.
+// `show debug profile | limit name <name> [| limit module <prefix>]`
+// (inspect one). This is the stored view; the live runtime view is the
+// separate daemon `show debug` command.
 func runShowProfile(validated command.ValidatedArgs) command.LocalAnswer {
-	args := validated.Tokens()
-	if len(args) == 0 {
+	if args := validated.Tokens(); len(args) > 0 {
+		var tb textbuf.Buffer
+		tb.Str("error: unexpected argument ").Quoted(textbuf.Join(args, " ")).
+			Str(": show debug profile selects a profile via pipe, not positional arguments; use: show debug profile | limit name <name>")
+		return refused(tb.String())
+	}
+
+	var name, subtree string
+	for _, op := range validated.PipeOperations() {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			var tb textbuf.Buffer
+			tb.Str("error: unknown pipe operation ").Str(op.Name).
+				Str("; use: show debug profile | limit name <name>")
+			return refused(tb.String())
+		}
+		if len(op.Args) != 2 {
+			return refused("error: pipe filter limit requires <key> <value>; use: show debug profile | limit name <name>")
+		}
+		key := strings.ToLower(op.Args[0])
+		val := strings.TrimSpace(op.Args[1])
+		if val == "" {
+			return refused("error: pipe filter limit requires a non-empty value; use: show debug profile | limit name <name>")
+		}
+		switch key {
+		case limitKeyName:
+			if name != "" && name != val {
+				var tb textbuf.Buffer
+				tb.Str("error: conflicting profile names ").Quoted(name).Str(" and ").Quoted(val).
+					Str("; use: show debug profile | limit name ").Str(val)
+				return refused(tb.String())
+			}
+			name = val
+		case limitKeyModule:
+			if subtree != "" && subtree != val {
+				var tb textbuf.Buffer
+				tb.Str("error: conflicting module filters ").Quoted(subtree).Str(" and ").Quoted(val).
+					Str("; use: show debug profile | limit name <name> | limit module ").Str(val)
+				return refused(tb.String())
+			}
+			subtree = val
+		default:
+			var tb textbuf.Buffer
+			tb.Str("error: unknown limit key ").Quoted(op.Args[0]).
+				Str(" (valid keys: name, module); use: show debug profile | limit name <name>")
+			return refused(tb.String())
+		}
+	}
+
+	if name == "" {
+		if subtree != "" {
+			return refused("error: limit module requires a profile name; use: show debug profile | limit name default | limit module <prefix>")
+		}
 		return profileList()
 	}
-	if args[0] == "name" {
-		if len(args) < 2 {
-			return refused("usage: show debug profile name <name> [module <module>]")
-		}
-		// Optional `module <prefix>` filters the table to one subsystem subtree,
-		// preserving the historical `debug show <module>` view. Reject any other
-		// trailing tokens rather than silently ignoring them.
-		subtree := ""
-		if rest := args[2:]; len(rest) > 0 {
-			if rest[0] != "module" || len(rest) != 2 {
-				return refused("usage: show debug profile name <name> [module <module>]")
-			}
-			subtree = rest[1]
-		}
-		return showSaved(args[1], subtree)
-	}
-	var tb textbuf.Buffer
-	return refused(tb.Str("unknown option: ").Str(args[0]).String())
+	return showSaved(name, subtree)
 }
 
 func showSaved(name, subtree string) command.LocalAnswer {

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
@@ -59,20 +60,26 @@ func (s *Server) containStreamPanic(srv any, ss grpc.ServerStream, info *grpc.St
 	return handler(srv, ss)
 }
 
-// endRPCAfterPanic counts the RPC's error and answers the client in plain words:
-// what ended, that the rest of the server runs on, and what to do next.
+// endRPCAfterPanic counts the RPC's error and answers the client with an
+// operator error: what ended, that the rest of the server runs on, and the
+// command on the router that prints the crash record to attach to a bug report.
 func (s *Server) endRPCAfterPanic(fullMethod string, p *taskguard.Panic) error {
 	method := rpcName(fullMethod)
 	s.recordError(method, codes.Internal)
 
-	next := "retry the request; if it fails again, run 'ze show crashes' on the router " +
-		"and attach the newest record to a bug report"
+	why := "the gNMI server and every other call keep running; retry the request, and if it " +
+		"fails again, run this command on the router and attach the newest crash record to a bug report"
+	fix := "ze show crashes"
 	if p.Report != "" {
-		next = "retry the request; if it fails again, run 'ze show crashes name " + p.Report +
-			"' on the router and attach it to a bug report"
+		why = "the gNMI server and every other call keep running; retry the request, and if it " +
+			"fails again, run this command on the router and attach its crash record to a bug report"
+		fix = "ze show crashes | limit name " + p.Report
 	}
-	return status.Error(codes.Internal, "an internal Ze defect ended this "+method+
-		" call; the gNMI server and every other call keep running: "+next)
+	return status.Error(codes.Internal, opererr.New(
+		"an internal Ze defect ended this "+method+" call",
+		why,
+		fix,
+	).Error())
 }
 
 // rpcContext names the client and the RPC for the guard's log line and crash

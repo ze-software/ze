@@ -100,7 +100,7 @@ func TestDoctorIGPImportHidesNextHop(t *testing.T) {
 			t.Errorf("message %q does not name %s", d.Message, want)
 		}
 	}
-	if !strings.Contains(d.Help, "show rib candidates prefix 10.1.0.0/24") {
+	if !strings.Contains(d.Help, "show rib candidates | limit prefix 10.1.0.0/24") {
 		t.Errorf("help %q does not give the command that shows the hidden path", d.Help)
 	}
 

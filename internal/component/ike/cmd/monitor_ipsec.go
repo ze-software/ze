@@ -15,8 +15,18 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdMonitorVPNIPsec = "monitor vpn ipsec"
+
 func init() {
-	pluginserver.RegisterStreamingHandler("monitor vpn ipsec", pluginserver.OneShotStreamingOnly, streamIPsecMonitor)
+	command.RegisterShape([]string{cmdMonitorVPNIPsec}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdMonitorVPNIPsec}, command.ColumnOrder{
+		"timestamp", "type", "peer-name",
+		fieldInitiatorSPI, "responder-spi", "remote-address", "auth-method",
+		"inbound-spi", "outbound-spi", "if-id",
+	})
+	command.RegisterAddressFields([]string{cmdMonitorVPNIPsec}, "remote-address")
+
+	pluginserver.RegisterStreamingHandler(cmdMonitorVPNIPsec, pluginserver.OneShotStreamingOnly, streamIPsecMonitor)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-ike:monitor-vpn-ipsec",

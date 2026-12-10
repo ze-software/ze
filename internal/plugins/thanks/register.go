@@ -43,7 +43,7 @@ func init() {
 	command.MustRegisterLocalData("thanks licence", licenceHandler(source), registry.Meta{
 		ShortHelp: "Print the licence texts of the third-party works this binary carries.",
 		Description: "The document holds each licence text as its work ships it, after the works it covers " +
-			"and their copyright lines. The name pipe operation narrows it to one work.",
+			"and their copyright lines. The limit name pipe operation narrows it to one work; quote names with spaces.",
 		Mode:       modeOffline,
 		DaemonPath: "show thanks licence",
 	}, command.RenderLocalAnswer)
@@ -59,12 +59,13 @@ func init() {
 	// declaration the document at `thanks licence` would inherit the list's
 	// columns from `thanks`. The daemon paths are siblings and need none.
 	command.RegisterColumns([]string{pathLicence})
-	// One work is a selector, and a selector is a pipe operation after the path
-	// (docs/architecture/api/commands.md, "Design decisions"): the engine hands
-	// it to licenceHandler in the declared list on every route.
+	// One work is a selector, and a selector is a keyed pipe operation after the
+	// path (docs/architecture/api/commands.md, "Design decisions"): the engine
+	// hands it to licenceHandler in the declared list on every route.
 	command.RegisterPipeFilters([]string{pathLicence, commandLicence}, command.PipeFilter{
-		Name:        operationName,
-		Description: "Print the licence of the one work with this exact name.",
+		Name:        operationLimit,
+		Description: "Print the licence of the one work with this exact name (quote names with spaces).",
 		Argument:    command.ArgText,
+		Keys:        []string{keyName},
 	})
 }

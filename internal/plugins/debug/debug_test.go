@@ -168,9 +168,12 @@ func TestDebugShowProfileByName(t *testing.T) {
 
 	runSetModule(commandtest.Args("test.debug.show"))
 
-	code := runShowProfile(commandtest.Args("name", "default")).Code
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "default"}},
+	})
+	code := runShowProfile(args).Code
 	if code != 0 {
-		t.Fatalf("show debug profile name default returned %d, want 0", code)
+		t.Fatalf("show debug profile | limit name default returned %d, want 0", code)
 	}
 }
 
@@ -184,11 +187,15 @@ func TestDebugShowProfileModuleFilter(t *testing.T) {
 
 	runSetModule(commandtest.Args("test.debug.filt.a"))
 
-	// `show debug profile name default module <prefix>` filters the subtree
-	// (preserves the historical `debug show <module>` view).
-	code := runShowProfile(commandtest.Args("name", "default", "module", "test.debug.filt")).Code
+	// `show debug profile | limit name default | limit module <prefix>` filters
+	// the subtree (preserving the historical `debug show <module>` view).
+	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "default"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyModule, "test.debug.filt"}},
+	})
+	code := runShowProfile(args).Code
 	if code != 0 {
-		t.Fatalf("show debug profile name default module <prefix> returned %d, want 0", code)
+		t.Fatalf("show debug profile | limit name default | limit module <prefix> returned %d, want 0", code)
 	}
 }
 
@@ -197,17 +204,36 @@ func TestDebugShowProfileMalformedArgsRejected(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	// Trailing tokens that are not exactly `module <prefix>` are rejected,
-	// not silently ignored.
-	cases := [][]string{
-		{"name", "default", "module"},                 // module keyword, no value
-		{"name", "default", "junk"},                   // unknown trailing token
-		{"name", "default", "xxx", "bgp"},             // wrong keyword
-		{"name", "default", "module", "bgp", "extra"}, // extra token after filter
+	// Retired positional arguments are rejected rather than accepted or ignored.
+	positionalCases := [][]string{
+		{"name", "default"},
+		{"name", "default", "module", "bgp"},
+		{"name", "default", "module"},
+		{"name", "default", "junk"},
+		{"junk"},
 	}
-	for _, args := range cases {
-		if code := runShowProfile(commandtest.Args(args...)).Code; code != 1 {
-			t.Errorf("runShowProfile(%v) = %d, want 1", args, code)
+	for _, args := range positionalCases {
+		answer := runShowProfile(commandtest.Args(args...))
+		if answer.Code != 1 {
+			t.Errorf("runShowProfile(%v) = %d, want 1", args, answer.Code)
+		}
+		if !strings.Contains(answer.Diagnostic, "| limit name") {
+			t.Errorf("runShowProfile(%v) diagnostic = %q, want guidance to | limit name", args, answer.Diagnostic)
+		}
+	}
+
+	// Malformed or conflicting pipe operations are also rejected.
+	pipeCases := [][]command.PipeOperation{
+		{{Name: pipeOpLimit, Args: []string{limitKeyModule, "bgp"}}},
+		{{Name: pipeOpLimit, Args: []string{"bogus", "default"}}},
+		{{Name: pipeOpLimit, Args: []string{limitKeyName}}},
+		{{Name: pipeOpLimit, Args: []string{limitKeyName, "default"}}, {Name: pipeOpLimit, Args: []string{limitKeyName, "other"}}},
+		{{Name: "other", Args: []string{"x"}}},
+	}
+	for _, ops := range pipeCases {
+		answer := runShowProfile(commandtest.Args().WithPipeOperations(ops))
+		if answer.Code != 1 {
+			t.Errorf("runShowProfile(ops=%v) = %d, want 1", ops, answer.Code)
 		}
 	}
 }
@@ -649,7 +675,11 @@ func TestDebugAnswersAreDataAndDrawAsBefore(t *testing.T) {
 			"set debug profile name", "debug profile \"p1\" saved\n"},
 		{"list", func() command.LocalAnswer { return runShowProfile(commandtest.Args()) },
 			"show debug profile", "default\np1\n"},
-		{"table", func() command.LocalAnswer { return runShowProfile(commandtest.Args("name", "default")) },
+		{"table", func() command.LocalAnswer {
+			return runShowProfile(commandtest.Args().WithPipeOperations([]command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{limitKeyName, "default"}},
+			}))
+		},
 			"show debug profile",
 			"MODULE           LEVEL  FLAGS  SCOPES\n------           -----  -----  ------\ntest.debug.draw  debug  f      \n"},
 		{"restore", func() command.LocalAnswer { return runRestoreProfile(commandtest.Args("p1")) },

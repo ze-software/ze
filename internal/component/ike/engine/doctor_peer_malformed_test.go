@@ -88,8 +88,8 @@ func TestDoctorReportsPeerSendingMalformedMessages(t *testing.T) {
 			t.Fatalf("message %q does not say %q", d.Message, want)
 		}
 	}
-	if d.Fix != "show vpn ipsec sa" {
-		t.Fatalf("fix %q, want show vpn ipsec sa", d.Fix)
+	if d.Fix != "show vpn ipsec" {
+		t.Fatalf("fix %q, want show vpn ipsec", d.Fix)
 	}
 }
 

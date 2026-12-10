@@ -175,7 +175,7 @@ func TestShowDataplaneSARendersFields(t *testing.T) {
 	row := rows[0]
 
 	// AC-1 names each of these. The keys are kebab-case to match the existing
-	// `show vpn ipsec sa` style.
+	// `show vpn ipsec` style.
 	require.Equal(t, uint32(0xc0ffee), row["spi"])
 	require.Equal(t, "10.0.0.1", row["src"])
 	require.Equal(t, "10.0.0.2", row["dst"])
@@ -289,13 +289,20 @@ func TestShowDataplaneSASelectsOneSPI(t *testing.T) {
 		{SPI: 100}, {SPI: 200}, {SPI: 300},
 	}})
 
-	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", "200"))
+	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySPI, "200"}},
+	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
 	rows := rowsOf(t, resp, "sas")
 	require.Len(t, rows, 1)
 	require.Equal(t, uint32(200), rows[0]["spi"])
+
+	posResp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", "200"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, posResp.Status)
+	require.Contains(t, posResp.Error, "| limit spi")
 }
 
 // TestShowDataplaneSARejectsSPIZero pins RFC 4303 Section 2.1: SPI 0 is reserved
@@ -304,7 +311,9 @@ func TestShowDataplaneSASelectsOneSPI(t *testing.T) {
 func TestShowDataplaneSARejectsSPIZero(t *testing.T) {
 	useDataplane(t, &fakeDataplane{sas: []dataplane.SAInfo{{SPI: 100}}})
 
-	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", "0"))
+	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySPI, "0"}},
+	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "RFC 4303")
@@ -315,7 +324,9 @@ func TestShowDataplaneSARejectsSPIAboveRange(t *testing.T) {
 	useDataplane(t, &fakeDataplane{})
 
 	for _, raw := range []string{"4294967296", "-1", "not-a-number"} {
-		resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", raw))
+		resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeySPI, raw}},
+		}))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status, "spi %q must be refused", raw)
 	}
@@ -324,7 +335,9 @@ func TestShowDataplaneSARejectsSPIAboveRange(t *testing.T) {
 func TestShowDataplaneSAAcceptsMaxSPI(t *testing.T) {
 	useDataplane(t, &fakeDataplane{sas: []dataplane.SAInfo{{SPI: ^uint32(0)}}})
 
-	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", "4294967295"))
+	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySPI, "4294967295"}},
+	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	rows := rowsOf(t, resp, "sas")
@@ -775,7 +788,7 @@ func TestDriftNamesEveryDriftingPeer(t *testing.T) {
 		"one summary line, then one clause per finding")
 }
 
-// TestSAToMapCarriesCounters is AC-8: the `show vpn ipsec sa` child object
+// TestSAToMapCarriesCounters is AC-8: the `show vpn ipsec` child-sa object
 // reports the byte and packet counters its YANG description has advertised since
 // 2026-06-03, sourced from the kernel SAD.
 func TestSAToMapCarriesCounters(t *testing.T) {
@@ -952,9 +965,9 @@ func TestShowIPsecSameSPIKeepsCountersAndDriftSeparate(t *testing.T) {
 		{SPI: 200, Dst: other, Proto: dataplane.ProtoESP, IfID: 7, BytesCurrent: 8192, PacketsCurrent: 24},
 	}}
 	useDataplane(t, fake)
-	resp, err := handleShowVPNIPsecSA(nil, commandtest.Args())
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
-	child, ok := rowsOf(t, resp, "peers")[0]["child-sa"].(map[string]any)
+	child, ok := rowsOf(t, resp, "sas")[0]["child-sa"].(map[string]any)
 	require.True(t, ok, "no child-sa object")
 	require.Equal(t, uint64(4096), child["bytes-out"])
 	require.Equal(t, uint64(12), child["packets-out"])
@@ -962,9 +975,9 @@ func TestShowIPsecSameSPIKeepsCountersAndDriftSeparate(t *testing.T) {
 	require.Equal(t, true, child["counters-known"])
 
 	fake.sas = append(fake.sas[:1], fake.sas[2])
-	resp, err = handleShowVPNIPsecSA(nil, commandtest.Args())
+	resp, err = handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
-	child, ok = rowsOf(t, resp, "peers")[0]["child-sa"].(map[string]any)
+	child, ok = rowsOf(t, resp, "sas")[0]["child-sa"].(map[string]any)
 	require.True(t, ok, "no child-sa object")
 	require.Nil(t, child["bytes-out"])
 	require.Nil(t, child["packets-out"])

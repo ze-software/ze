@@ -371,7 +371,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"code is its only record, and the next cycle starts a new handshake. " +
 			"The exchange the peer meant is lost, so a rekey, a " +
 			"liveness check, an address update or the second authentication exchange can " +
-			"fail. Run show vpn ipsec sa to see the SA, " +
+			"fail. Run show vpn ipsec to see the SA, " +
 			"collect the peer's IKE log for the same time, and report the defect to the peer's " +
 			"vendor.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-peer-malformed-message"},
@@ -451,7 +451,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"CERT payload (RFC 7296 Section 3.6). Until the certificate can be fetched, IKE_AUTH for " +
 			"that peer cannot verify the peer's certificate chain and handshake retries stay blocked. " +
 			"Verify that the peer's certificate URL is reachable from this router and permitted by " +
-			"`vpn ipsec certificate-url-allow`, then inspect `ze show vpn ipsec sa`.",
+			"`vpn ipsec certificate-url-allow`, then inspect `ze show vpn ipsec`.",
 		Examples:     []string{exampleDoctorJSON, fixShowIPsecSA, "ze show diagnostic doctor-ipsec-cert-url-fetch-failed"},
 		RelatedCodes: []string{codeDoctorIPsecCertURL, codeDoctorIPsecCertURLDenied},
 	},
@@ -471,7 +471,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "Ze could not encrypt or encode an IKEv2 Delete, INFORMATIONAL response, or error " +
 			"notification for a configured peer's SA. Because the message was not sent, the peer may " +
 			"keep a stale SA until DPD liveness timeout or miss an error notification. Inspect the " +
-			"peer's SA state with `ze show vpn ipsec sa` and check recent IKE warnings.",
+			"peer's SA state with `ze show vpn ipsec` and check recent IKE warnings.",
 		Examples: []string{exampleDoctorJSON, fixShowIPsecSA, "ze show diagnostic doctor-ipsec-message-build-failed"},
 	},
 	{
@@ -480,7 +480,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The IKE engine could not transmit an IKEv2 datagram or DF-clear path probe on the " +
 			"peer's UDP transport socket. While sends fail, DPD liveness checks, rekeys, Deletes, and " +
 			"path MTU probes cannot reach the peer and the tunnel may time out or stall. Inspect tunnel " +
-			"status with `ze show vpn ipsec sa` and verify the route and local interface to the peer.",
+			"status with `ze show vpn ipsec` and verify the route and local interface to the peer.",
 		Examples: []string{exampleDoctorJSON, fixShowIPsecSA, "ze show diagnostic doctor-ipsec-send-failed"},
 	},
 	{
@@ -489,7 +489,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The IKE engine could not emit a Child SA lifecycle event (child-up, child-down, or " +
 			"child-rekey) on the plugin event bus. Downstream subscribers watching IPsec Child SA state " +
 			"changes missed that transition, though the dataplane SA itself follows its own install " +
-			"outcome. Inspect tunnel status with `ze show vpn ipsec sa` and check bus health with " +
+			"outcome. Inspect tunnel status with `ze show vpn ipsec` and check bus health with " +
 			"`ze show doctor`.",
 		Examples: []string{exampleDoctorJSON, fixShowIPsecSA, "ze show diagnostic doctor-ipsec-event-emit-failed"},
 	},
@@ -509,7 +509,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "An established IPsec Child SA reached its configured hard lifetime (time, bytes, " +
 			"or packets) before a replacement SA completed rekeying. Per RFC 7296 Section 2.8, the " +
 			"engine tore down the expired Child SA and restarted negotiation with the peer. Check " +
-			"tunnel status with `ze show vpn ipsec sa` and verify peer reachability and lifetime " +
+			"tunnel status with `ze show vpn ipsec` and verify peer reachability and lifetime " +
 			"margins.",
 		Examples: []string{exampleDoctorJSON, fixShowIPsecSA, "ze show diagnostic doctor-ipsec-child-hard-lifetime-expired"},
 	},

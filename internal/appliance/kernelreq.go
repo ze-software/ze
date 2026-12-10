@@ -37,7 +37,7 @@ var universalKernelRequirements = []string{
 // every ESP packet. The image ships two ze binaries and gokrazy randomd and
 // heartbeat, so there is no iproute2 and no busybox to diagnose that with: the
 // build is the only place to catch it. CONFIG_XFRM_STATISTICS sources the SAD byte
-// counters `show vpn ipsec sa` reports.
+// counters `show vpn ipsec` reports.
 //
 // The rest of the VPN set follows the same reasoning. CONFIG_XFRM_USER is the
 // netlink socket interface every SA install goes through, CONFIG_XFRM_INTERFACE the

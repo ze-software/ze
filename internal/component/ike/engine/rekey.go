@@ -1401,7 +1401,7 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 // stampRekeyed sets the two timestamps of an IKE SA that replaces oldSA by a
 // CREATE_CHILD_SA rekey, at rekeyedAt. Both rekey directions, applyIKERekeyResponse
 // and respondIKERekey, MUST stamp through it, so the two roles cannot disagree about
-// what `show vpn ipsec sa` reports for the same rekey.
+// what `show vpn ipsec` reports for the same rekey.
 //
 // RFC 7296 Section 2.18 makes the result "the new IKE SA", with new SPIs and new
 // keys, so CreatedAt is the time of the rekey. RFC 7296 Section 2.8.3: "Rekeying

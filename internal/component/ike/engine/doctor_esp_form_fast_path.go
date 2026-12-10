@@ -114,7 +114,7 @@ const (
 	espFormFastPathFixLog = dataplane.ESPFormFixLog
 	// espFormFastPathFixEngineLog lists the engine's own warnings, among them the one
 	// runEngine logs when the dataplane fails to load.
-	espFormFastPathFixEngineLog = "ze show log recent level warn component ike"
+	espFormFastPathFixEngineLog = "ze show log recent | limit level warn | limit component ike"
 	// espFormTUNFixLog lists the dual-form receiver's warnings, for a TUN probe error
 	// that carries no fix of its own.
 	espFormTUNFixLog = espFormFastPathFixLog
@@ -576,7 +576,7 @@ func espFormSharedSPI(shared *dataplane.ESPFormSharedSPI) rpc.DoctorCheckDiagnos
 // The SPI and the address are compared inside the ps.mu critical section, because a
 // MOBIKE move (migrateMobikePair) rewrites a Child SA's LocalAddr under ps.mu: a
 // pointer copied out under the lock and read after it races that write. The locks are
-// taken in the order PeerInfoMap takes them: peersMu, then the session's own.
+// taken in the order peerInfoMap takes them: peersMu, then the session's own.
 func espFormSharedSPIPeer(spi uint32, local netip.Addr) (string, bool) {
 	want := local.Unmap()
 	peersMu.RLock()

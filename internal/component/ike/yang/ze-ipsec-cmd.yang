@@ -5,6 +5,7 @@ module ze-ipsec-cmd {
     // Removing the IPsec surface removes these command nodes together with the
     // handlers. See ai/rules/plugin-self-containment.md.
     description "The show, monitor, and clear vpn ipsec command tree, owned by the ike component.";
+    revision 2026-12-09 { description "Consolidate show vpn ipsec sa, status, and peer onto bare show vpn ipsec with | status, | summary, and | limit peer <name>; move show vpn ipsec dataplane sa spi onto | limit spi <spi>."; }
     revision 2026-10-17 { description "clear vpn ipsec sa alone is refused: clear vpn ipsec sa all terminates every SA, and clear vpn ipsec sa peer <name> one peer's."; }
     revision 2026-08-03 { description "Added show vpn ipsec dataplane sa/policy/drift: the kernel read-back surface."; }
     revision 2026-06-03 { description "Relocated show + monitor + clear vpn ipsec out of central schemas (plugin self-containment)."; }
@@ -21,27 +22,12 @@ module ze-ipsec-cmd {
 
             container ipsec {
                 config false;
-                description "The three views are different layers of one tunnel. The peer is the IKE
-                             session. The tunnel is the negotiated pair, and the SA is what the
-                             kernel installed.";
-                ze:help "IPsec SAs, tunnels, and peer connections.";
-
-                container sa {
-                    config false;
-                    ze:command "ze-ike:show-vpn-ipsec-sa";
-                    description "Lists every SA with peer, negotiated algorithms,
-byte counts, rekey timers, and uptime. Includes SPIs, NAT detection, and child
-SA traffic selectors. It is the main IPsec status command.";
-                    ze:help "Show all IKE and Child Security Associations.";
-                }
-
-                container status {
-                    config false;
-                    ze:command "ze-ike:show-vpn-ipsec-status";
-                    description "Reports whether the IKE engine is running, how many
-peers are configured, and how many IKE SAs are Established.";
-                    ze:help "Quick IPsec health check.";
-                }
+                ze:command "ze-ike:show-vpn-ipsec";
+                description "Lists every active IKE and Child Security Association with peer, negotiated
+algorithms, byte counts, rekey timers, SPIs, NAT detection, traffic selectors,
+and uptime. Narrow to one peer with '| limit peer <name>', or inspect engine
+health and compact totals with '| status' or '| summary'.";
+                ze:help "Show IPsec IKE and Child Security Associations.";
 
                 container dataplane {
                     config false;
@@ -55,21 +41,10 @@ kernel expiry, an external flush, or a stranded policy becomes visible.";
                         ze:command "ze-ike:show-vpn-ipsec-dataplane-sa";
                         description "Lists each installed ESP SA with its SPI,
 addresses, mode, algorithms, replay window, byte and packet counters, and
-timestamps. Give 'spi <spi>' to show all matching SAs. Without a selector the command
+timestamps. Narrow to one decimal SPI with '| limit spi <spi>' (RFC 4303
+Section 2.1 reserves SPI 0, so 0 is refused). Without a selector the command
 dumps every SA, which on a device with many tunnels is one row per SA.";
                         ze:help "Show the Security Association Database the kernel holds.";
-                        // RFC 4303 Section 2.1 reserves SPI 0 and the range 1 to
-                        // 255, so 0 is not a valid selector and the command
-                        // refuses it.
-                        leaf spi {
-                            type uint32 {
-                                range "1..4294967295";
-                            }
-                            description "The value is decimal. Ze keeps only the SAs whose SPI equals it, and
-the inbound SA and the outbound SA of one tunnel carry different SPIs, so one value
-names one direction. The value 0 is refused.";
-                            ze:help "Show all SAs with this SPI.";
-                        }
                     }
 
                     container policy {
@@ -97,16 +72,6 @@ when it finds drift, so a script CAN test it. A rekey window holds two SPIs and
 is not drift.";
                         ze:help "Compare what the IKE engine believes against what the kernel holds.";
                     }
-                }
-
-                container peer {
-                    config false;
-                    ze:command "ze-ike:show-vpn-ipsec-peer";
-                    description "This is the IKE layer, so it reports the negotiation and the
-authentication rather than the traffic selectors the kernel enforces. Without a pipe
-filter, lists every active IPsec peer with its IKE SAs and child SAs. Narrow to one
-peer with 'show vpn ipsec peer | limit name <name>'.";
-                    ze:help "Show IPsec peer detail.";
                 }
             }
         }

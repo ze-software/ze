@@ -38,8 +38,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "Ze could not transmit a periodic RFC 3948 NAT-T keepalive packet to an IPsec peer. " +
 			"While keepalives fail to leave the socket, intermediate NAT mappings can expire and stop " +
 			"inbound IKE and ESP traffic until the peer renegotiates. Inspect the tunnel and local " +
-			"uplink with `ze show vpn ipsec sa` and verify the NAT-T socket and route to the peer.",
-		Examples: []string{"ze doctor --json", "ze show vpn ipsec sa", "ze show diagnostic doctor-ipsec-nat-keepalive-failed"},
+			"uplink with `ze show vpn ipsec` and verify the NAT-T socket and route to the peer.",
+		Examples: []string{"ze doctor --json", "ze show vpn ipsec", "ze show diagnostic doctor-ipsec-nat-keepalive-failed"},
 	},
 }
 

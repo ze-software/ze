@@ -72,7 +72,7 @@ func checkIPsecPeerMalformedMessage(_ registry.DoctorCheckContext) []rpc.DoctorC
 			Code:     codeDoctorIPsecPeerMalformedMessage,
 			Severity: severityWarning,
 			Message:  tb.String(),
-			Fix:      "show vpn ipsec sa",
+			Fix:      "show vpn ipsec",
 		})
 	}
 	return out

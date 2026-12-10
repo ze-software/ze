@@ -16,7 +16,7 @@ ze show diagnostic [--json] <diagnostic-code>
 ze config fix --plan <file>
 ze help ai --json
 ze show skills
-ze cli -c "show skill [full] | limit name <name>"
+ze cli -c "show skill | limit name <name> [| recursive]"
 ```
 
 Start live runtime bug triage with `show system triage` (over CLI, MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`), then load `ze cli -c 'show skill | limit name ze-diagnostics'` for the full runtime debugging playbook (crashes, hangs, reload history, plugin introspection, dataplane drift, firewall/BGP trace, bad packets, and live support bundles).

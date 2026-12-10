@@ -21,7 +21,7 @@ import (
 // boot record versioned, and reads the hash through each reader.
 //
 // VALIDATES: A-2. The managed client (BaselineAccess), the doctor check
-// (checkManagedDiverged), `show fleet status` (readFleetStatus) and the
+// (checkManagedDiverged), `show fleet` (readFleetStatus) and the
 // baseline writer (RecordActiveAsBaseline) all answer the hash of the bytes
 // the store's active-version read answers (storage.ReadActiveConfig).
 // PREVENTS: a client that holds on one hash while the doctor and the status
@@ -57,7 +57,7 @@ func TestActiveHashOneHelper(t *testing.T) {
 
 	status, err := readFleetStatus(store, store)
 	require.NoError(t, err)
-	assert.Equal(t, want, status.ActiveHash, "show fleet status")
+	assert.Equal(t, want, status.ActiveHash, "show fleet")
 
 	// The baseline is still the earlier configuration's, so the doctor check
 	// reports, and its text names the active hash it compared.
@@ -75,7 +75,7 @@ func TestActiveHashOneHelper(t *testing.T) {
 // names, not the plain mirror of the configuration: the mirror is rewritten
 // raw after the version was pointed, so the two differ.
 //
-// VALIDATES: the client's baseline access, ActiveVersion, `show fleet status`
+// VALIDATES: the client's baseline access, ActiveVersion, `show fleet`
 // and the doctor check all answer the pointed version's hash.
 // PREVENTS: a helper that reads the mirror again (store.ReadFile), which
 // answers another hash after a raw write of the mirror key.
@@ -109,7 +109,7 @@ func TestActiveHashReadsThePointedVersion(t *testing.T) {
 
 	status, err := readFleetStatus(store, store)
 	require.NoError(t, err)
-	assert.Equal(t, want, status.ActiveHash, "show fleet status")
+	assert.Equal(t, want, status.ActiveHash, "show fleet")
 
 	diags := checkManagedDiverged(diagnostic.DoctorCheckContext{Store: store})
 	require.Len(t, diags, 1)

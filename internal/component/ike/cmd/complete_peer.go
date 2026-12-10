@@ -1,6 +1,6 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- Tab completion of the peer name
 // Related: ipsec.go -- clear vpn ipsec sa peer, served by completeConfiguredPeers
-// Related: show_ipsec.go -- show vpn ipsec peer, which narrows via `| limit name <name>`
+// Related: show_ipsec.go -- show vpn ipsec, which narrows via `| limit peer <name>`
 
 package cmd
 
@@ -12,8 +12,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-// peerNameLeaf is the YANG leaf that carries the peer name on clear vpn ipsec sa peer
-// and the registered limit key on show vpn ipsec peer.
+// peerNameLeaf is the YANG leaf that carries the peer name on clear vpn ipsec sa peer.
 const peerNameLeaf = "name"
 
 // completeConfiguredPeers offers the peers `clear vpn ipsec sa peer` can act

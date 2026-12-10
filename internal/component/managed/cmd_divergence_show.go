@@ -8,7 +8,7 @@
 // (pluginserver.ReadHeldRecord). Every fact they answer is in the hub's store
 // except one: whether a server block declares the client, which the running
 // managed server knows (DivergenceTarget.ServesClient). So the local route
-// asks a running daemon first and draws its answer, as `show fleet status`
+// asks a running daemon first and draws its answer, as `show fleet | status`
 // does, and with no daemon answers from the store, reading the server blocks
 // of the hub's stored configuration: the clients a start would serve.
 //

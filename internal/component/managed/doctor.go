@@ -408,7 +408,7 @@ func diagnoseManagedDiverged(active, baseline ConfigVersion, client string, over
 		Message: "the configuration this managed client runs (version " + active.Hash() + ") differs from the last one its hub sent (version " +
 			baseline.Hash() + "), so it holds: it applies nothing the hub sends",
 		Help: "the hold ends when the hub holds the same configuration as this device, or when the hub's operator discards this device's change; " +
-			"show fleet status reports both hashes and the version of the copy the hub keeps (held-by-hub)",
+			"show fleet reports both hashes and the version of the copy the hub keeps (held-by-hub)",
 		Fix: fix,
 	}}
 }
@@ -592,7 +592,7 @@ func checkManagedChain(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	if !managed {
 		return nil
 	}
-	_, _, err = ReadChainState(ctx.Store)
+	_, _, err = NewChainAccess(ctx.Store).Read()
 	if err == nil {
 		return nil
 	}

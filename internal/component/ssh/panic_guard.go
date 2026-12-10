@@ -75,7 +75,7 @@ func endSessionAfterPanic(sess ssh.Session, p *taskguard.Panic) {
 	}
 	next := "run 'ze show crashes' and attach the newest record to a bug report"
 	if p.Report != "" {
-		next = "run 'ze show crashes name " + p.Report + "' and attach it to a bug report"
+		next = "run 'ze show crashes | limit name " + p.Report + "' and attach it to a bug report"
 	}
 	message := newline + "error: an internal Ze defect ended this SSH session; the daemon and " +
 		"every other session keep running. Reconnect to continue, and " + next + "." + newline

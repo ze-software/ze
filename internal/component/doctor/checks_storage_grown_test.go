@@ -122,7 +122,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 		if got.Message != message {
 			t.Errorf("message = %q, want %q", got.Message, message)
 		}
-		if got.Fix != "show host storage" {
+		if got.Fix != "show host | storage" {
 			t.Errorf("fix = %q, want the command that reads the sizes", got.Fix)
 		}
 	})

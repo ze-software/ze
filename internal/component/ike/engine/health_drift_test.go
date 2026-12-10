@@ -164,7 +164,7 @@ func TestDriftingPeersFromSAsComparesOneDirection(t *testing.T) {
 			for i := range tt.sas {
 				tt.sas[i].Proto = dataplane.ProtoESP
 			}
-			got := driftingPeersFrom(DataplaneSnapshot{Peers: PeerInfoMap(), SAs: tt.sas})
+			got := driftingPeersFrom(DataplaneSnapshot{Peers: peerInfoMap(), SAs: tt.sas})
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("driftingPeersFrom = %v, want %v", got, tt.want)
 			}

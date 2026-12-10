@@ -186,7 +186,7 @@ func checkDiskSpaceBlocks(configDir string, total, available uint64) []diagnosti
 // grows the storage, and the one that reads its sizes.
 const (
 	fixStorageGrow = "request system storage grow"
-	fixStorageShow = "show host storage"
+	fixStorageShow = "show host | storage"
 )
 
 // readPersistentStorage is the seam the storage tests replace. The read is the

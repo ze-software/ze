@@ -29,33 +29,11 @@ to change a level at runtime without restarting.";
                 config false;
                 ze:command "ze-log:bgp-log-recent";
                 ze:rpc "ze-bgp-cmd-log-api:log-recent";
-                description "Filters (all optional): level <lvl>, component <name>, count <N>. Newest
-entries first. Useful when you cannot access the log file directly.";
+                description "Returns newest log entries first from the in-memory ring. Narrow with
+'| limit level <lvl>', '| limit component <name>', '| limit plugin <name>',
+'| limit operation <id>', and '| first <N>'. Useful when you cannot access
+the log file directly.";
                 ze:help "Show recent log entries from the in-memory ring.";
-                leaf level {
-                    type enumeration {
-                        enum disabled { ze:help "Matches no entry, because a buffered entry always carries a real level."; }
-                        enum debug { ze:help "Keep the entries written at the debug level."; }
-                        enum info { ze:help "Keep the entries written at the info level."; }
-                        enum warn { ze:help "Keep the entries written at the warn level."; }
-                        enum err { ze:help "Keep the entries written at the error level."; }
-                    }
-                    description "Keeps the entries whose level equals this value, and no other level. Without it
-every level is shown.";
-                    ze:help "Filter by log level";
-                }
-                leaf component {
-                    type string;
-                    description "Keeps the entries whose component name equals this value exactly. Without it every
-component is shown.";
-                    ze:help "Filter by component name";
-                }
-                leaf count {
-                    type uint32;
-                    description "Stops the answer after this many entries, newest first. It MUST be 1 or more, and
-without it every buffered entry is shown.";
-                    ze:help "Maximum number of entries";
-                }
             }
         }
     }

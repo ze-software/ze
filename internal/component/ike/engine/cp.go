@@ -209,7 +209,7 @@ func assignVirtualIP(sa *SA, vip *virtualIPState) error {
 }
 
 // virtualIPMu guards (*SA).virtualIP of every SA. The owner goroutine writes it
-// (assignVirtualIP, releaseVirtualIP, moveVirtualIP) while `show vpn ipsec sa` reads it
+// (assignVirtualIP, releaseVirtualIP, moveVirtualIP) while `show vpn ipsec` reads it
 // ((*SA).VirtualIPs), and a field mutex would make the SA uncopyable (sa.go). One package
 // lock is enough: the field changes once per IKE SA lifetime, never per packet.
 var virtualIPMu sync.Mutex
@@ -493,7 +493,7 @@ func supportedAttributes() []byte {
 }
 
 // VirtualIPs returns the inner addresses this IKE SA leased to its peer, for
-// `show vpn ipsec sa` (virtual-ip). Nil when it holds none. Safe for concurrent use with
+// `show vpn ipsec` (virtual-ip). Nil when it holds none. Safe for concurrent use with
 // the owner goroutine's release and move: it reads the grant once (leaseGrant).
 func (sa *SA) VirtualIPs() []netip.Addr {
 	grant := sa.leaseGrant()
@@ -509,7 +509,7 @@ func (sa *SA) VirtualIPs() []netip.Addr {
 
 // LeaseVirtualIPForTest binds sa to pool and grants it a lease of each family the pool
 // serves, through assignVirtualIP and a registry holding only that pool, so a test outside
-// this package (`show vpn ipsec sa`) reads a leased SA. The daemon never calls it.
+// this package (`show vpn ipsec`) reads a leased SA. The daemon never calls it.
 func LeaseVirtualIPForTest(sa *SA, pool ipsec.VirtualIPPool) error {
 	vip := newVirtualIPState()
 	vip.reload(&ipsec.RemoteAccessConfig{Pools: map[string]ipsec.VirtualIPPool{pool.Name: pool}}, slogutil.DiscardLogger())

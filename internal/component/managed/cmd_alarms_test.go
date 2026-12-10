@@ -118,23 +118,24 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 	}, histCols[1])
 
 	openFilters := command.PipeFiltersForCommand(fleetAlarmPath)
-	require.Len(t, openFilters, 6)
+	require.Len(t, openFilters, 2)
 	openFilterArgs := make(map[string]command.PipeArgKind, len(openFilters))
+	var openLimitKeys []string
 	for _, f := range openFilters {
 		openFilterArgs[f.Name] = f.Argument
 		assert.NotEmpty(t, f.Description, f.Name)
+		if f.Name == pipeOpLimit {
+			openLimitKeys = f.Keys
+		}
 	}
 	assert.Equal(t, map[string]command.PipeArgKind{
-		pipeOpSeverity: command.ArgText,
-		pipeOpKind:     command.ArgText,
-		pipeOpDevice:   command.ArgText,
-		pipeOpHidden:   command.ArgText,
-		pipeOpCursor:   command.ArgText,
-		pipeOpFirst:    command.ArgCount,
+		pipeOpLimit: command.ArgText,
+		pipeOpFirst: command.ArgCount,
 	}, openFilterArgs)
+	assert.Equal(t, []string{pipeOpCursor, pipeOpDevice, pipeOpHidden, pipeOpKind, pipeOpSeverity}, openLimitKeys)
 
 	histFilters := command.PipeFiltersForCommand(fleetAlarmHistoryPath)
-	require.Len(t, histFilters, 3)
+	require.Len(t, histFilters, 2)
 	histFilterArgs := make(map[string]command.PipeArgKind, len(histFilters))
 	var histLimitKeys []string
 	for _, f := range histFilters {
@@ -145,11 +146,10 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		}
 	}
 	assert.Equal(t, map[string]command.PipeArgKind{
-		pipeOpLimit:  command.ArgText,
-		pipeOpCursor: command.ArgText,
-		pipeOpFirst:  command.ArgCount,
+		pipeOpLimit: command.ArgText,
+		pipeOpFirst: command.ArgCount,
 	}, histFilterArgs)
-	assert.Equal(t, []string{fleetDeviceNameLeaf}, histLimitKeys)
+	assert.Equal(t, []string{fleetDeviceNameLeaf, pipeOpCursor}, histLimitKeys)
 
 	// Verify Tab completion exposes each command's declared pipe filters
 	// without leaking parent filters onto the history command.
@@ -160,17 +160,18 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 		line string
 		want []string
 	}{
-		{fleetAlarmPath + " | sev", []string{"severity"}},
-		{fleetAlarmPath + " | kin", []string{"kind"}},
-		{fleetAlarmPath + " | dev", []string{"device"}},
-		{fleetAlarmPath + " | hid", []string{"hidden", "hide"}},
-		{fleetAlarmPath + " | cur", []string{"cursor"}},
+		{fleetAlarmPath + " | lim", []string{"limit"}},
+		{fleetAlarmPath + " | limit ", []string{"cursor", "device", "hidden", "kind", "severity"}},
 		{fleetAlarmPath + " | fir", []string{"first"}},
-		{fleetAlarmPath + " | lim", nil},
+		{fleetAlarmPath + " | sev", nil},
+		{fleetAlarmPath + " | kin", nil},
+		{fleetAlarmPath + " | dev", nil},
+		{fleetAlarmPath + " | cur", nil},
+		{fleetAlarmPath + " | hid", []string{"hide"}},
 		{fleetAlarmHistoryPath + " | lim", []string{"limit"}},
-		{fleetAlarmHistoryPath + " | limit ", []string{"name"}},
-		{fleetAlarmHistoryPath + " | cur", []string{"cursor"}},
+		{fleetAlarmHistoryPath + " | limit ", []string{"name", "cursor"}},
 		{fleetAlarmHistoryPath + " | fir", []string{"first"}},
+		{fleetAlarmHistoryPath + " | cur", nil},
 		{fleetAlarmHistoryPath + " | sev", nil},
 		{fleetAlarmHistoryPath + " | hid", []string{"hide"}},
 	} {
@@ -221,17 +222,18 @@ func TestShowFleetAlarmPipeValidationRefusals(t *testing.T) {
 		line string
 		want string
 	}{
-		{fleetAlarmPath + " | severity bogus", "unknown alarm severity bogus"},
-		{fleetAlarmPath + " | severity critical | severity warning", "conflicting alarm severity filters"},
-		{fleetAlarmPath + " | kind not-a-kind", "unknown alarm kind not-a-kind"},
-		{fleetAlarmPath + " | kind device-offline | kind component-down", "conflicting alarm kind filters"},
-		{fleetAlarmPath + " | device edge-01 | device edge-02", "conflicting alarm device filters"},
+		{fleetAlarmPath + " | limit severity bogus", "unknown alarm severity bogus"},
+		{fleetAlarmPath + " | limit severity critical | limit severity warning", "conflicting alarm severity filters"},
+		{fleetAlarmPath + " | limit kind not-a-kind", "unknown alarm kind not-a-kind"},
+		{fleetAlarmPath + " | limit kind device-offline | limit kind component-down", "conflicting alarm kind filters"},
+		{fleetAlarmPath + " | limit device edge-01 | limit device edge-02", "conflicting alarm device filters"},
 		{fleetAlarmPath + " | first 0", "positive number"},
 		{fleetAlarmPath + " | first 1025", "invalid alarm page size 1025"},
 		{fleetAlarmPath + " | first 10 | first 20", "cannot specify first more than once"},
-		{fleetAlarmPath + " | limit 10", "unknown pipe"},
-		{fleetAlarmPath + " | cursor aaa | cursor bbb", "cannot specify cursor more than once"},
-		{fleetAlarmPath + " | cursor not-valid-base64!!!", "invalid alarm continuation cursor"},
+		{fleetAlarmPath + " | limit 10", "does not accept key"},
+		{fleetAlarmPath + " | severity critical", "unknown pipe"},
+		{fleetAlarmPath + " | limit cursor aaa | limit cursor bbb", "cannot specify cursor more than once"},
+		{fleetAlarmPath + " | limit cursor not-valid-base64!!!", "invalid alarm continuation cursor"},
 	}
 	for _, tc := range refusals {
 		resp, err := dispatchWithContext(t, server, ctx, tc.line)
@@ -268,13 +270,13 @@ func TestShowFleetAlarmPipeValidationRefusals(t *testing.T) {
 		},
 		{
 			name: "empty cursor",
-			ops:  []command.PipeOperation{{Name: pipeOpCursor, Args: []string{"   "}}},
-			want: "pipe filter cursor requires a non-empty argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpCursor, "   "}}},
+			want: "pipe filter limit requires a non-empty key and value",
 		},
 		{
 			name: "missing cursor arg",
-			ops:  []command.PipeOperation{{Name: pipeOpCursor}},
-			want: "pipe filter cursor requires one argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpCursor}}},
+			want: "pipe filter limit requires <key> <value>",
 		},
 	}
 	for _, tc := range directCases {
@@ -343,19 +345,19 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	assert.NotEmpty(t, fullPage.SnapshotID)
 
 	// Command-owned filters: severity, kind, device.
-	critPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | severity critical")
+	critPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit severity critical")
 	require.Equal(t, 2, critPage.Total)
 	require.Len(t, critPage.Alarms, 2)
 	for _, a := range critPage.Alarms {
 		assert.Equal(t, pluginserver.AlarmSeverityCritical, a.Severity)
 	}
 
-	degradedPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind component-degraded")
+	degradedPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-degraded")
 	require.Equal(t, 1, degradedPage.Total)
 	require.Len(t, degradedPage.Alarms, 1)
 	assert.Equal(t, "ntp", degradedPage.Alarms[0].Subject)
 
-	edge1Page := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | device edge-01")
+	edge1Page := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit device edge-01")
 	require.Equal(t, 2, edge1Page.Total)
 	require.Len(t, edge1Page.Alarms, 2)
 	for _, a := range edge1Page.Alarms {
@@ -370,7 +372,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	require.NotEmpty(t, page1.Cursor)
 
 	page2 := decodePipeData[pluginserver.AlarmListPage](
-		t, server, ctx, fleetAlarmPath+" | first 2 | cursor "+page1.Cursor,
+		t, server, ctx, fleetAlarmPath+" | first 2 | limit cursor "+page1.Cursor,
 	)
 	require.Equal(t, 3, page2.Total)
 	require.Len(t, page2.Alarms, 1)
@@ -549,7 +551,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	require.NotEmpty(t, hPage1.Cursor)
 
 	hPage2 := decodePipeData[pluginserver.AlarmHistoryPage](
-		t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1 | cursor "+hPage1.Cursor,
+		t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1 | limit cursor "+hPage1.Cursor,
 	)
 	require.Equal(t, 2, hPage2.Total)
 	require.Len(t, hPage2.Events, 1)
@@ -568,8 +570,8 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 		{fleetAlarmHistoryPath + " | limit name edge-01 | first 0", "positive number"},
 		{fleetAlarmHistoryPath + " | limit name edge-01 | first 513", "invalid alarm page size 513"},
 		{fleetAlarmHistoryPath + " | limit name edge-01 | first 10 | first 20", "cannot specify first more than once"},
-		{fleetAlarmHistoryPath + " | limit name edge-01 | cursor aaa | cursor bbb", "cannot specify cursor more than once"},
-		{fleetAlarmHistoryPath + " | limit name edge-01 | cursor bad!!!", "invalid alarm continuation cursor"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | limit cursor aaa | limit cursor bbb", "cannot specify cursor more than once"},
+		{fleetAlarmHistoryPath + " | limit name edge-01 | limit cursor bad!!!", "invalid alarm continuation cursor"},
 	} {
 		resp, err := dispatchWithContext(t, server, adminCtx, tc.line)
 		if err != nil {
@@ -649,8 +651,8 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	assert.Equal(t, 0, westOpen.Counts.Critical)
 	assert.Equal(t, 1, westOpen.Counts.Warning)
 
-	deniedOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | device core-01")
-	absentOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | device nonexistent")
+	deniedOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | limit device core-01")
+	absentOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | limit device nonexistent")
 	assert.Equal(t, 0, deniedOpen.Total)
 	assert.Empty(t, deniedOpen.Alarms)
 	assert.Equal(t, absentOpen.Total, deniedOpen.Total)
@@ -715,8 +717,8 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 // annotations.
 func TestAlarmShowHiddenFilter(t *testing.T) {
 	const (
-		hiddenTrueLine  = fleetAlarmPath + " | hidden true"
-		hiddenFalseLine = fleetAlarmPath + " | hidden false"
+		hiddenTrueLine  = fleetAlarmPath + " | limit hidden true"
+		hiddenFalseLine = fleetAlarmPath + " | limit hidden false"
 	)
 
 	base := time.Now().UTC().Truncate(time.Second)
@@ -800,12 +802,12 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, offlineOcc.ID, hiddenOnly.Alarms[0].HiddenBehind)
 
 	// Repeated identical hidden filter is idempotent.
-	hiddenRepeat := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenTrueLine+" | hidden true")
+	hiddenRepeat := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenTrueLine+" | limit hidden true")
 	assert.Equal(t, 1, hiddenRepeat.Total)
 	require.Len(t, hiddenRepeat.Alarms, 1)
 	assert.Equal(t, compDownID, hiddenRepeat.Alarms[0].ID)
 
-	// 4. | hidden false returns only device-offline with empty HiddenBehind.
+	// 4. | limit hidden false returns only device-offline with empty HiddenBehind.
 	shownOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenFalseLine)
 	require.Equal(t, 1, shownOnly.Total)
 	require.Len(t, shownOnly.Alarms, 1)
@@ -816,8 +818,8 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, offlineOcc.ID, shownOnly.Alarms[0].ID)
 	assert.Empty(t, shownOnly.Alarms[0].HiddenBehind)
 
-	// 5. | kind component-down still returns component-down with HiddenBehind == offline.ID.
-	byKind := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | kind component-down")
+	// 5. | limit kind component-down still returns component-down with HiddenBehind == offline.ID.
+	byKind := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-down")
 	require.Equal(t, 1, byKind.Total)
 	require.Len(t, byKind.Alarms, 1)
 	assert.Equal(t, compDownID, byKind.Alarms[0].ID)
@@ -826,17 +828,17 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, 0, byKind.Counts.Visible)
 
 	// 6. Missing, invalid, and conflicting hidden arguments return actionable refusals.
-	missingResp, missingErr := dispatchWithContext(t, server, ctx, fleetAlarmPath+" | hidden")
+	missingResp, missingErr := dispatchWithContext(t, server, ctx, fleetAlarmPath+" | limit hidden")
 	if missingErr != nil {
-		assert.Contains(t, missingErr.Error(), "pipe filter hidden requires an argument")
+		assert.Contains(t, missingErr.Error(), "requires a value after key hidden")
 	} else {
 		require.NotNil(t, missingResp)
 		require.Equal(t, plugin.StatusError, missingResp.Status)
-		assert.Contains(t, missingResp.Error, "pipe filter hidden requires an argument")
+		assert.Contains(t, missingResp.Error, "requires a value after key hidden")
 	}
 
 	for _, badVal := range []string{"yes", "1", "TRUE", "invalid"} {
-		line := fleetAlarmPath + " | hidden " + badVal
+		line := fleetAlarmPath + " | limit hidden " + badVal
 		resp, dispatchErr := dispatchWithContext(t, server, ctx, line)
 		require.NoError(t, dispatchErr, line)
 		require.NotNil(t, resp, line)
@@ -847,7 +849,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		assert.Contains(t, resp.Error, hiddenTrueLine, line)
 	}
 
-	conflictResp, conflictErr := dispatchWithContext(t, server, ctx, hiddenTrueLine+" | hidden false")
+	conflictResp, conflictErr := dispatchWithContext(t, server, ctx, hiddenTrueLine+" | limit hidden false")
 	require.NoError(t, conflictErr)
 	require.NotNil(t, conflictResp)
 	require.Equal(t, plugin.StatusError, conflictResp.Status)
@@ -861,18 +863,18 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	}{
 		{
 			name: "missing hidden arg",
-			ops:  []command.PipeOperation{{Name: pipeOpHidden}},
-			want: "pipe filter hidden requires one argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpHidden}}},
+			want: "pipe filter limit requires <key> <value>",
 		},
 		{
 			name: "empty hidden arg",
-			ops:  []command.PipeOperation{{Name: pipeOpHidden, Args: []string{"   "}}},
-			want: "pipe filter hidden requires a non-empty argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpHidden, "   "}}},
+			want: "pipe filter limit requires a non-empty key and value",
 		},
 		{
 			name: "extra hidden args",
-			ops:  []command.PipeOperation{{Name: pipeOpHidden, Args: []string{alarmHiddenTrue, alarmHiddenFalse}}},
-			want: "pipe filter hidden requires one argument",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{pipeOpHidden, alarmHiddenTrue, alarmHiddenFalse}}},
+			want: "pipe filter limit requires <key> <value>",
 		},
 	} {
 		var args command.ValidatedArgs
@@ -885,7 +887,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		assert.Contains(t, resp.Error, hiddenTrueLine, tc.name)
 	}
 
-	// 7. Cursor continuation with a changed | hidden filter is refused cleanly,
+	// 7. Cursor continuation with a changed | limit hidden filter is refused cleanly,
 	// while continuing with the same (unfiltered) query succeeds.
 	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1")
 	require.Equal(t, 2, page1.Total)
@@ -894,8 +896,8 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	require.NotEmpty(t, page1.Cursor)
 
 	for _, changedLine := range []string{
-		fleetAlarmPath + " | first 1 | hidden true | cursor " + page1.Cursor,
-		fleetAlarmPath + " | first 1 | hidden false | cursor " + page1.Cursor,
+		fleetAlarmPath + " | first 1 | limit hidden true | limit cursor " + page1.Cursor,
+		fleetAlarmPath + " | first 1 | limit hidden false | limit cursor " + page1.Cursor,
 	} {
 		changedResp, changedErr := dispatchWithContext(t, server, ctx, changedLine)
 		require.NoError(t, changedErr, changedLine)
@@ -904,7 +906,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		assert.Contains(t, changedResp.Error, "alarm query filters changed between continuation pages", changedLine)
 	}
 
-	page2 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1 | cursor "+page1.Cursor)
+	page2 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1 | limit cursor "+page1.Cursor)
 	require.Equal(t, 2, page2.Total)
 	require.Len(t, page2.Alarms, 1)
 	assert.False(t, page2.HasMore)

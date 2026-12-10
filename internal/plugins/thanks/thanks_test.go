@@ -40,12 +40,12 @@ func (f fixtureCredits) LicenceOf(name string) ([]byte, error) {
 	return text, nil
 }
 
-// withName answers args carrying the declared operations named, one `name`
-// each, as the partition hands them to the handler.
-func withName(names ...[]string) command.ValidatedArgs {
-	operations := make([]command.PipeOperation, 0, len(names))
-	for _, words := range names {
-		operations = append(operations, command.PipeOperation{Name: operationName, Args: words})
+// withLimitName answers args carrying the declared `limit` operations named,
+// each with the provided argument slice, as the partition hands them to the handler.
+func withLimitName(args ...[]string) command.ValidatedArgs {
+	operations := make([]command.PipeOperation, 0, len(args))
+	for _, words := range args {
+		operations = append(operations, command.PipeOperation{Name: operationLimit, Args: words})
 	}
 	return command.ValidatedArgs{}.WithPipeOperations(operations)
 }
@@ -101,10 +101,12 @@ func TestThanksListColumns(t *testing.T) {
 	}
 }
 
-// TestLicenceNameSelectsOneWork: `| name <work>` answers that work's text and
-// nothing else; with no operation the whole document is answered; an unknown
-// name is refused, naming `show thanks list` as the fix. Method: a fixture
-// record of two texts and a document, asked through the handler each way.
+// TestLicenceNameSelectsOneWork: `| limit name <work>` answers that work's
+// text and nothing else (with multi-word names passed as one quoted argument);
+// with no operation the whole document is answered; an unknown name is refused,
+// naming `show thanks list` as the fix; duplicate limits and unquoted
+// multi-word values are refused. Method: a fixture record of two texts and a
+// document, asked through the handler each way plus partition validation.
 func TestLicenceNameSelectsOneWork(t *testing.T) {
 	var asked string
 	source := fixtureCredits{
@@ -117,17 +119,25 @@ func TestLicenceNameSelectsOneWork(t *testing.T) {
 	}
 	handler := licenceHandler(source)
 
-	one := handler(withName([]string{"github.com/miekg/dns"}))
+	one := handler(withLimitName([]string{keyName, "github.com/miekg/dns"}))
 	if blob, isBlob := one.Payload.(command.Blob); one.Code != 0 || !isBlob || string(blob) != "BSD TEXT" {
-		t.Fatalf("| name github.com/miekg/dns = %#v, want the one work's text", one)
+		t.Fatalf("| limit name github.com/miekg/dns = %#v, want the one work's text", one)
 	}
 	if asked != "github.com/miekg/dns" {
 		t.Fatalf("LicenceOf was asked %q", asked)
 	}
 
-	several := handler(withName([]string{"Go", "standard", "library", "and", "runtime"}))
+	several := handler(withLimitName([]string{keyName, "Go standard library and runtime"}))
 	if blob, isBlob := several.Payload.(command.Blob); several.Code != 0 || !isBlob || string(blob) != "GO TEXT" {
-		t.Fatalf("| name of several words = %#v, want the work whose name is those words", several)
+		t.Fatalf("| limit name \"Go standard library and runtime\" = %#v, want the work whose name is those words", several)
+	}
+
+	unquoted := handler(withLimitName([]string{keyName, "Go", "standard", "library", "and", "runtime"}))
+	if unquoted.Code == 0 || unquoted.Payload != nil {
+		t.Fatalf("unquoted multi-word value was accepted by handler: %#v", unquoted)
+	}
+	if !strings.Contains(unquoted.Diagnostic, "quote") {
+		t.Fatalf("unquoted multi-word refusal = %q, want quoting guidance", unquoted.Diagnostic)
 	}
 
 	whole := handler(command.ValidatedArgs{})
@@ -135,7 +145,7 @@ func TestLicenceNameSelectsOneWork(t *testing.T) {
 		t.Fatalf("no operation = %#v, want the whole document", whole)
 	}
 
-	unknown := handler(withName([]string{"example.com/not-carried"}))
+	unknown := handler(withLimitName([]string{keyName, "example.com/not-carried"}))
 	if unknown.Code == 0 || unknown.Payload != nil {
 		t.Fatalf("an unknown name was answered: %#v", unknown)
 	}
@@ -144,9 +154,85 @@ func TestLicenceNameSelectsOneWork(t *testing.T) {
 		t.Fatalf("unknown-name refusal = %q, want the name and %q as its last line", unknown.Diagnostic, commandList)
 	}
 
-	twice := handler(withName([]string{"github.com/miekg/dns"}, []string{"Go"}))
+	twice := handler(withLimitName([]string{keyName, "github.com/miekg/dns"}, []string{keyName, "Go"}))
 	if twice.Code == 0 || twice.Payload != nil {
-		t.Fatalf("two name operations were answered: %#v", twice)
+		t.Fatalf("two limit operations were answered: %#v", twice)
+	}
+
+	// Prove the live pipe partition refuses unquoted multi-word values on both
+	// local and daemon paths and accepts the quoted spelling.
+	for _, cmdPath := range []string{pathLicence, commandLicence} {
+		_, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmdPath+" | limit name Go standard library and runtime", "")
+		if errMsg == "" {
+			t.Fatalf("%s accepted unquoted multi-word | limit name", cmdPath)
+		}
+		if !strings.Contains(errMsg, "quote") {
+			t.Fatalf("%s unquoted multi-word error = %q, want quoting guidance", cmdPath, errMsg)
+		}
+		_, _, errMsg = command.ProcessPipesDefaultFormatChecked(cmdPath+` | limit name "Go standard library and runtime"`, "")
+		if errMsg != "" {
+			t.Fatalf("%s refused quoted multi-word | limit name: %s", cmdPath, errMsg)
+		}
+	}
+}
+
+// TestLicenceLimitRefusesAnUnknownKey: VALIDATES `| limit <key> <work>` with a
+// key other than `name` is refused, the message names the key it refused, and
+// its last line is the `| limit name <work>` fix. PREVENTS: an unknown key read
+// as a work name and answered, or refused with no fix. Method: the handler is
+// asked with key `version` and must not reach LicenceOf.
+func TestLicenceLimitRefusesAnUnknownKey(t *testing.T) {
+	var asked string
+	source := fixtureCredits{
+		document: []byte("WHOLE DOCUMENT"),
+		texts:    map[string][]byte{"github.com/miekg/dns": []byte("BSD TEXT")},
+		asked:    &asked,
+	}
+	answer := licenceHandler(source)(withLimitName([]string{"version", "github.com/miekg/dns"}))
+	if answer.Code == 0 || answer.Payload != nil {
+		t.Fatalf("an unknown limit key was answered: %#v", answer)
+	}
+	if asked != "" {
+		t.Fatalf("an unknown limit key reached LicenceOf with %q", asked)
+	}
+	if !strings.Contains(answer.Diagnostic, "limit does not accept key version") {
+		t.Fatalf("unknown-key refusal = %q, want it to name the refused key", answer.Diagnostic)
+	}
+	fix := commandLicence + " | " + operationLimit + " " + keyName + " <work>"
+	if !strings.HasSuffix(strings.TrimSuffix(answer.Diagnostic, "\n"), fix) {
+		t.Fatalf("unknown-key refusal = %q, want %q as its last line", answer.Diagnostic, fix)
+	}
+}
+
+// TestLicenceRefusesAnUnknownPipeOperation: VALIDATES a pipe operation other
+// than `limit` reaching the licence handler is refused, the message names the
+// operation, and its last line is the `| limit name <work>` fix. PREVENTS: the
+// retired `| name <work>` operation, or any other, selecting a work or being
+// refused with no fix. Method: the handler is asked with operation `name` and
+// must not reach LicenceOf.
+func TestLicenceRefusesAnUnknownPipeOperation(t *testing.T) {
+	var asked string
+	source := fixtureCredits{
+		document: []byte("WHOLE DOCUMENT"),
+		texts:    map[string][]byte{"github.com/miekg/dns": []byte("BSD TEXT")},
+		asked:    &asked,
+	}
+	args := command.ValidatedArgs{}.WithPipeOperations([]command.PipeOperation{
+		{Name: keyName, Args: []string{"github.com/miekg/dns"}},
+	})
+	answer := licenceHandler(source)(args)
+	if answer.Code == 0 || answer.Payload != nil {
+		t.Fatalf("an unknown pipe operation was answered: %#v", answer)
+	}
+	if asked != "" {
+		t.Fatalf("an unknown pipe operation reached LicenceOf with %q", asked)
+	}
+	if !strings.Contains(answer.Diagnostic, "unknown pipe operation "+keyName) {
+		t.Fatalf("unknown-operation refusal = %q, want it to name the operation", answer.Diagnostic)
+	}
+	fix := commandLicence + " | " + operationLimit + " " + keyName + " <work>"
+	if !strings.HasSuffix(strings.TrimSuffix(answer.Diagnostic, "\n"), fix) {
+		t.Fatalf("unknown-operation refusal = %q, want %q as its last line", answer.Diagnostic, fix)
 	}
 }
 
@@ -231,7 +317,7 @@ func TestThanksRefusesWithoutCredits(t *testing.T) {
 	for name, answer := range map[string]command.LocalAnswer{
 		"list":     listHandler(source)(command.ValidatedArgs{}),
 		"document": licenceHandler(source)(command.ValidatedArgs{}),
-		"one work": licenceHandler(source)(withName([]string{"github.com/miekg/dns"})),
+		"one work": licenceHandler(source)(withLimitName([]string{keyName, "github.com/miekg/dns"})),
 	} {
 		if answer.Code == 0 || answer.Payload != nil {
 			t.Errorf("%s answered without credits: %#v", name, answer)

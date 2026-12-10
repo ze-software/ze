@@ -23,9 +23,56 @@ const (
 	fieldComponent   = "component"
 	fieldEntries     = "entries"
 	fieldOperationID = "operation-id"
-	pipeOpPlugin     = "plugin"
-	pipeOpOperation  = "operation"
+	fieldTimestamp   = "timestamp"
+	fieldMessage     = "message"
+	fieldAttributes  = "attributes"
+
+	// cmdShowLogRecent is the command path the recent-log display metadata declares.
+	cmdShowLogRecent = "show log recent"
 )
+
+// The command-owned pipe operations of `show log recent`, and the keys its
+// `| limit` accepts beside fieldLevel and fieldComponent.
+const (
+	pipeOpLimit       = "limit"
+	pipeOpFirst       = "first"
+	limitKeyPlugin    = "plugin"
+	limitKeyOperation = "operation"
+	logRecentExample  = "ze show log recent | limit level warn | limit component bgp.reactor | first 20"
+)
+
+// logRecentLimitNoun names what each `| limit` key of `show log recent`
+// takes, in the two forms its refusals use: with its article ("requires a
+// plugin name") and without ("takes exactly one plugin name").
+type logRecentLimitNoun struct {
+	withArticle string
+	bare        string
+}
+
+// logRecentLimitKeys is the closed set of keys `show log recent | limit`
+// accepts. The pipe registration in register.go publishes the same keys
+// through logRecentLimitKeyNames.
+var logRecentLimitKeys = map[string]logRecentLimitNoun{
+	fieldLevel:        {withArticle: "a log level", bare: "log level"},
+	fieldComponent:    {withArticle: "a component name", bare: "component name"},
+	limitKeyPlugin:    {withArticle: "a plugin name", bare: "plugin name"},
+	limitKeyOperation: {withArticle: "an operation ID", bare: "operation ID"},
+}
+
+// logRecentLimitKeyNames lists the keys of logRecentLimitKeys for the pipe
+// registration, in the order the help text shows them.
+var logRecentLimitKeyNames = []string{fieldLevel, fieldComponent, limitKeyPlugin, limitKeyOperation}
+
+// logRecentFilter is the selection `show log recent` reads from its pipe
+// chain. An empty string field was not given; limit 0 means every buffered
+// entry.
+type logRecentFilter struct {
+	level     string
+	component string
+	plugin    string
+	opID      string
+	limit     int
+}
 
 // inspectLogPluginFunc routes plugin log inspection through Server.InspectPlugin.
 // It is a package variable so unit tests in this package can exercise external
@@ -77,67 +124,23 @@ func handleLogSet(_ *pluginserver.CommandContext, validated command.ValidatedArg
 }
 
 func handleLogRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	pluginName, hasPlugin, refusal := extractLogPluginPipeTarget(validated)
+	if args := validated.Tokens(); len(args) > 0 {
+		return logRecentRefusal(
+			"log recent: unknown option "+strconv.Quote(args[0]),
+			"show log recent takes no argument; it is narrowed by | limit and | first",
+		), nil
+	}
+	filter, refusal := parseLogRecentPipes(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
 	}
-	opID, _, opRefusal := extractLogOperationPipeTarget(validated)
-	if opRefusal != nil {
-		return opRefusal, nil
-	}
 
-	args := validated.Tokens()
-	level, component, limit := "", "", 0
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case fieldLevel:
-			if i+1 >= len(args) {
-				return &plugin.Response{
-					Status: plugin.StatusError,
-					Error:  "log recent: \"level\" requires a value",
-				}, nil
-			}
-			i++
-			level = args[i]
-		case fieldComponent:
-			if i+1 >= len(args) {
-				return &plugin.Response{
-					Status: plugin.StatusError,
-					Error:  "log recent: \"component\" requires a value",
-				}, nil
-			}
-			i++
-			component = args[i]
-		case fieldCount:
-			if i+1 >= len(args) {
-				return &plugin.Response{
-					Status: plugin.StatusError,
-					Error:  "log recent: \"count\" requires a value",
-				}, nil
-			}
-			i++
-			n, _ := strconv.Atoi(args[i])
-			if n < 1 {
-				return &plugin.Response{
-					Status: plugin.StatusError,
-					Error:  "log recent: count " + strconv.Quote(args[i]) + ": not a positive number",
-				}, nil
-			}
-			limit = n
-		default:
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  "log recent: unknown option " + strconv.Quote(args[i]),
-			}, nil
-		}
-	}
-
-	if hasPlugin {
-		return inspectPluginLogRecent(ctx, pluginName, level, component, limit, opID)
+	if filter.plugin != "" {
+		return inspectPluginLogRecent(ctx, filter.plugin, filter.level, filter.component, filter.limit, filter.opID)
 	}
 
 	ring := slogutil.GlobalLogRing()
-	entries, err := ring.SnapshotWithOp(limit, level, component, opID)
+	entries, err := ring.SnapshotWithOp(filter.limit, filter.level, filter.component, filter.opID)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: "log recent: " + err.Error()}, nil //nolint:nilerr // the operator's error travels in the Response, the transport succeeded
 	}
@@ -148,11 +151,11 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 			return nil, err
 		}
 		row := map[string]any{
-			"timestamp":    entries[i].Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
-			fieldLevel:     entries[i].Level,
-			fieldComponent: entries[i].Component,
-			"message":      entries[i].Message,
-			"attributes":   attributes,
+			fieldTimestamp:  entries[i].Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			fieldLevel:      entries[i].Level,
+			fieldComponent:  entries[i].Component,
+			fieldMessage:    entries[i].Message,
+			fieldAttributes: attributes,
 		}
 		if entries[i].OpID != "" {
 			row[fieldOperationID] = entries[i].OpID
@@ -165,61 +168,113 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 	}, nil
 }
 
-func extractLogSinglePipeTarget(
-	validated command.ValidatedArgs,
-	pipeName, duplicateMsg, duplicateWhy, requiredMsg, requiredWhy, extraMsg, extraWhy, example string,
-) (value string, present bool, refusal *plugin.Response) {
-	for _, op := range validated.PipeOperations() {
-		if !strings.EqualFold(op.Name, pipeName) {
+// logRecentRefusal answers an operator error about the pipe chain of
+// `show log recent`, naming the full form as its fix.
+func logRecentRefusal(what, why string) *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(what, why, logRecentExample))
+}
+
+// parseLogRecentPipes reads the `| limit <key> <value>` and `| first <n>`
+// operations of `show log recent`. The partition already refused a malformed
+// chain typed at the CLI; the handler checks again because a caller can hand
+// it operations directly (an API client, a test), and a malformed one must
+// refuse rather than be dropped. Every other operation is a generic one the
+// pipeline applies after the handler, so it is not read here.
+func parseLogRecentPipes(ops []command.PipeOperation) (logRecentFilter, *plugin.Response) {
+	var filter logRecentFilter
+	values := make(map[string]string, len(logRecentLimitKeys))
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpFirst) {
+			count, refusal := logRecentFirstCount(op.Args)
+			if refusal != nil {
+				return logRecentFilter{}, refusal
+			}
+			if filter.limit == 0 || count < filter.limit {
+				filter.limit = count
+			}
 			continue
 		}
-		if present {
-			return "", true, plugin.OperatorErrorResponse(opererr.New(duplicateMsg, duplicateWhy, example))
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
 		}
-		present = true
-		if len(op.Args) == 0 {
-			return "", true, plugin.OperatorErrorResponse(opererr.New(requiredMsg, requiredWhy, example))
+		key, value, refusal := logRecentLimitValue(op.Args)
+		if refusal != nil {
+			return logRecentFilter{}, refusal
 		}
-		if len(op.Args) > 1 {
-			return "", true, plugin.OperatorErrorResponse(opererr.New(extraMsg, extraWhy, example))
+		if _, duplicate := values[key]; duplicate {
+			return logRecentFilter{}, logRecentRefusal(
+				"duplicate | limit "+key+" pipe operation",
+				"only one | limit "+key+" filter may be given on a command line",
+			)
 		}
-		value = strings.TrimSpace(op.Args[0])
+		values[key] = value
 	}
-	if !present {
-		return "", false, nil
+	filter.level = values[fieldLevel]
+	filter.component = values[fieldComponent]
+	filter.plugin = values[limitKeyPlugin]
+	filter.opID = values[limitKeyOperation]
+	return filter, nil
+}
+
+// logRecentLimitValue reads one `| limit <key> <value>` operation: the key
+// MUST be one logRecentLimitKeys names and exactly one non-blank value MUST
+// follow it.
+func logRecentLimitValue(args []string) (key, value string, refusal *plugin.Response) {
+	if len(args) == 0 {
+		return "", "", logRecentRefusal(
+			"| limit requires a key and a value",
+			"show log recent narrows by | limit level, component, plugin or operation",
+		)
+	}
+	key = strings.ToLower(strings.TrimSpace(args[0]))
+	noun, known := logRecentLimitKeys[key]
+	if !known {
+		return "", "", logRecentRefusal(
+			"unknown | limit key "+strconv.Quote(args[0]),
+			"show log recent narrows by | limit level, component, plugin or operation",
+		)
+	}
+	if len(args) > 2 {
+		return "", "", logRecentRefusal(
+			"| limit "+key+" takes exactly one "+noun.bare,
+			"only one "+noun.bare+" may follow | limit "+key+"; quote a value holding spaces",
+		)
+	}
+	if len(args) == 2 {
+		value = strings.TrimSpace(args[1])
 	}
 	if value == "" {
-		return "", true, plugin.OperatorErrorResponse(opererr.New(requiredMsg, requiredWhy, example))
+		return "", "", logRecentRefusal(
+			"| limit "+key+" requires "+noun.withArticle,
+			noun.withArticle+" must follow | limit "+key,
+		)
 	}
-	return value, true, nil
+	return key, value, nil
 }
 
-func extractLogPluginPipeTarget(validated command.ValidatedArgs) (name string, present bool, refusal *plugin.Response) {
-	return extractLogSinglePipeTarget(
-		validated,
-		pipeOpPlugin,
-		"duplicate | plugin pipe operation",
-		"only one | plugin selector may be given on a command line",
-		"| plugin requires a plugin name",
-		"an endpoint name must follow | plugin",
-		"| plugin takes exactly one plugin name",
-		"only one endpoint name may follow | plugin",
-		"ze show log recent | plugin <name>",
-	)
-}
-
-func extractLogOperationPipeTarget(validated command.ValidatedArgs) (opID string, present bool, refusal *plugin.Response) {
-	return extractLogSinglePipeTarget(
-		validated,
-		pipeOpOperation,
-		"duplicate | operation pipe operation",
-		"only one | operation filter may be given on a command line",
-		"| operation requires an operation ID",
-		"an operation ID must follow | operation",
-		"| operation takes exactly one operation ID",
-		"only one operation ID may follow | operation",
-		"ze show log recent | operation <id>",
-	)
+// logRecentFirstCount reads the entry count of one `| first <n>` operation,
+// which MUST be a number of 1 or more.
+func logRecentFirstCount(args []string) (int, *plugin.Response) {
+	if len(args) != 1 {
+		return 0, logRecentRefusal(
+			"log recent: | first requires one entry count",
+			"a positive number of entries must follow | first",
+		)
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(args[0]))
+	if err != nil {
+		return 0, logRecentRefusal(
+			"log recent: | first "+strconv.Quote(args[0])+" is not a number",
+			"the count of entries to show must be a positive number",
+		)
+	}
+	if count < 1 {
+		return 0, logRecentRefusal(
+			"log recent: | first "+strconv.Quote(args[0])+" is below 1",
+			"the count of entries to show must be a positive number",
+		)
+	}
+	return count, nil
 }
 
 func inspectPluginLogRecent(
@@ -288,11 +343,11 @@ func inspectPluginLogRecent(
 			}
 		}
 		row := map[string]any{
-			"timestamp":    e.Timestamp,
-			fieldLevel:     e.Level,
-			fieldComponent: e.Component,
-			"message":      e.Message,
-			"attributes":   e.Attributes,
+			fieldTimestamp:  e.Timestamp,
+			fieldLevel:      e.Level,
+			fieldComponent:  e.Component,
+			fieldMessage:    e.Message,
+			fieldAttributes: e.Attributes,
 		}
 		if entryOpID != "" {
 			row[fieldOperationID] = entryOpID

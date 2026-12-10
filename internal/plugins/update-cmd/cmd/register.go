@@ -6,6 +6,14 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+// Answer keys `show system update` and the firmware check handler share with
+// the column order declared below.
+const (
+	fieldBackend         = "backend"
+	fieldRunningVersion  = "running-version"
+	fieldUpdateAvailable = "update-available"
+)
+
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -58,6 +66,16 @@ func init() {
 			Handler:    handleUpdateServePause,
 		},
 	)
+	command.RegisterChildBoundary("show system update", nil)
+	command.RegisterShape([]string{"show system update"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system update"}, command.ColumnOrder{
+		"status", fieldBackend, fieldRunningVersion, "remote-version", fieldUpdateAvailable,
+		"last-check", "download-status", "staged-version", "restart", "server-paused", "last-error",
+	})
+	command.RegisterShape([]string{"show system update history"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show system update history"}, command.ColumnOrder{
+		"timestamp", "from", "to", "result",
+	})
 
 	// `update` is a YANG verb, so a root handler named `update` would be
 	// unreachable behind the isYANGVerb branch in zeDispatch. RunCommand consults

@@ -8,6 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // responseKeyAction names the member of a clear-command response that says
@@ -56,7 +57,10 @@ func handleClearIPsecSAPeer(_ *pluginserver.CommandContext, validated command.Va
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa peer: name must be 1-255 characters"}, nil
 	}
 	if !engine.TerminatePeerSA(name) {
-		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa peer: peer not found: " + name + "; show vpn ipsec sa lists the peers"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"clear vpn ipsec sa peer: peer not found: "+name,
+			"no active IPsec peer has that name, so no SA was cleared; show vpn ipsec lists the peers",
+			"show vpn ipsec")), nil
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,

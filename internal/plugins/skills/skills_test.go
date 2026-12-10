@@ -82,15 +82,13 @@ func TestSkillsListJSON(t *testing.T) {
 	assert.Equal(t, "ze", entries[0].Name)
 }
 
-// runQuietSkill runs showSkill with `| limit name <name>` and optional tokens,
-// failing the test if the handler writes directly to stdout or stderr.
-func runQuietSkill(t *testing.T, name string, args ...string) command.LocalAnswer {
+// runQuietSkillOps runs showSkill with the given pipe operations and optional
+// tokens, failing the test if the handler writes directly to stdout or stderr.
+func runQuietSkillOps(t *testing.T, ops []command.PipeOperation, args ...string) command.LocalAnswer {
 	t.Helper()
 	validated := commandtest.Args(args...)
-	if name != "" {
-		validated = validated.WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpLimit, Args: []string{leafName, name}},
-		})
+	if len(ops) > 0 {
+		validated = validated.WithPipeOperations(ops)
 	}
 	var result command.LocalAnswer
 	written := captureOutput(t, func() { result = showSkill(validated) })
@@ -98,17 +96,39 @@ func runQuietSkill(t *testing.T, name string, args ...string) command.LocalAnswe
 	return result
 }
 
-// localSkill answers what the plain local route prints for showSkill with
-// `| limit name <name>` and optional tokens.
-func localSkill(t *testing.T, name string, args ...string) string {
+// runQuietSkill runs showSkill with `| limit name <name>` and optional tokens,
+// failing the test if the handler writes directly to stdout or stderr.
+func runQuietSkill(t *testing.T, name string, args ...string) command.LocalAnswer {
 	t.Helper()
-	result := runQuietSkill(t, name, args...)
+	var ops []command.PipeOperation
+	if name != "" {
+		ops = []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, name}}}
+	}
+	return runQuietSkillOps(t, ops, args...)
+}
+
+// localSkillOps answers what the plain local route prints for showSkill with
+// the given pipe operations and optional tokens.
+func localSkillOps(t *testing.T, ops []command.PipeOperation, args ...string) string {
+	t.Helper()
+	result := runQuietSkillOps(t, ops, args...)
 	require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 	require.NotNil(t, result.Payload)
 	var code int
 	out := captureOutput(t, func() { code = render(cmdShowSkill, result.Payload) })
 	assert.Equal(t, 0, code)
 	return out
+}
+
+// localSkill answers what the plain local route prints for showSkill with
+// `| limit name <name>` and optional tokens.
+func localSkill(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	var ops []command.PipeOperation
+	if name != "" {
+		ops = []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, name}}}
+	}
+	return localSkillOps(t, ops, args...)
 }
 
 // TestSkillsGetCompact checks one skill prints as its bundled Markdown, byte
@@ -129,7 +149,10 @@ func TestSkillsGetCompact(t *testing.T) {
 
 func TestSkillsGetFull(t *testing.T) {
 	compact := localSkill(t, "ze")
-	full := localSkill(t, "ze", "--full")
+	full := localSkillOps(t, []command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "ze"}},
+		{Name: pipeOpRecursive},
+	})
 	assert.Contains(t, full, "Diagnostic Loop")
 	assert.True(t, len(full) > len(compact), "full should be longer than compact")
 }
@@ -137,23 +160,28 @@ func TestSkillsGetFull(t *testing.T) {
 // TestTheZeGuideNamesTheSetupCommand proves the `ze` guide tells its reader how
 // to set an agent up.
 //
-// Goal: an agent or an operator who reads `show skill [full] | limit name ze`,
-// compact or expanded, learns that `ze create agent skill` sets an agent up, so
-// the guide and the setup commands do not live apart. Method: each spelling
-// goes through command.ValidateModelArgs, as a route does, then through the
-// real showSkill handler, and the guide content it answers must name the command.
+// Goal: an agent or an operator who reads `show skill | limit name ze`
+// (compact or expanded with `| recursive`) learns that `ze create agent skill`
+// sets an agent up, so the guide and the setup commands do not live apart.
+// Method: each spelling goes through command.ValidateModelArgs, as a route
+// does, then through the real showSkill handler, and the guide content it
+// answers must name the command.
 func TestTheZeGuideNamesTheSetupCommand(t *testing.T) {
-	for _, tokens := range [][]string{nil, {"full"}} {
-		validated, err := command.ValidateModelArgs(cmdShowSkill, tokens, nil)
-		require.NoError(t, err, "the model refused show skill %q", tokens)
-		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}})
+	for _, recursive := range []bool{false, true} {
+		validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
+		require.NoError(t, err, "the model refused show skill (recursive=%v)", recursive)
+		ops := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}}
+		if recursive {
+			ops = append(ops, command.PipeOperation{Name: pipeOpRecursive})
+		}
+		validated = validated.WithPipeOperations(ops)
 		var result command.LocalAnswer
 		written := captureOutput(t, func() { result = showSkill(validated) })
-		assert.Empty(t, written, "handler wrote to stdout or stderr for %q", tokens)
-		require.Equal(t, 0, result.Code, "show skill %q: %s", tokens, result.Diagnostic)
+		assert.Empty(t, written, "handler wrote to stdout or stderr (recursive=%v)", recursive)
+		require.Equal(t, 0, result.Code, "show skill (recursive=%v): %s", recursive, result.Diagnostic)
 		answer, ok := result.Payload.(skillAnswer)
-		require.True(t, ok, "show skill %q answered %T", tokens, result.Payload)
-		assert.Contains(t, answer.Skill.Content, "ze create agent skill", "show skill %q", tokens)
+		require.True(t, ok, "show skill (recursive=%v) answered %T", recursive, result.Payload)
+		assert.Contains(t, answer.Skill.Content, "ze create agent skill", "show skill (recursive=%v)", recursive)
 	}
 }
 
@@ -232,7 +260,7 @@ func TestSkillsHelpIsReturned(t *testing.T) {
 		result := runQuiet(t, handler, "--help")
 		assert.Equal(t, 0, result.Code)
 		assert.Nil(t, result.Payload)
-		assert.Contains(t, result.Diagnostic, "ze cli -c 'show skill [full] | limit name <name>'")
+		assert.Contains(t, result.Diagnostic, "ze cli -c 'show skill | limit name <name> [| recursive]'")
 	}
 }
 
@@ -253,10 +281,10 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 	)
 
 	cases := []struct {
-		name     string
-		skill    string
-		tokens   []string
-		required []string
+		name      string
+		skill     string
+		recursive bool
+		required  []string
 	}{
 		{
 			name:  "ze-diagnostics",
@@ -265,7 +293,7 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 				cmdShowSystemTriage,
 				"## Live Runtime Triage",
 				"doctor-internal-defect",
-				"show crashes name",
+				"show crashes | limit name",
 				"show errors",
 				"show warnings",
 				"show log recent",
@@ -274,10 +302,10 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 				"show system goroutines",
 				"show system profile",
 				"show doctor",
-				"show system reload status",
-				"show system reload history",
+				"show system reload | status",
+				"show system reload | history",
 				"show system watchdog",
-				"| operation",
+				"| limit operation",
 				"show plugin list",
 				"Bug Report Essentials",
 				cmdShowConfigValidation,
@@ -300,14 +328,14 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 			},
 		},
 		{
-			name:   "ze full",
-			skill:  "ze",
-			tokens: []string{"full"},
+			name:      "ze full",
+			skill:     "ze",
+			recursive: true,
 			required: []string{
 				"## Diagnostic Loop",
 				"## Live Runtime Triage Loop",
 				cmdShowSystemTriage,
-				"show crashes name",
+				"show crashes | limit name",
 				"show log recent",
 				"show event recent",
 				"show system goroutines",
@@ -319,17 +347,21 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			validated, err := command.ValidateModelArgs(cmdShowSkill, tc.tokens, nil)
-			require.NoError(t, err, "model refused show skill %q", tc.tokens)
-			validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, tc.skill}}})
+			validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
+			require.NoError(t, err, "model refused show skill (%s)", tc.name)
+			ops := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, tc.skill}}}
+			if tc.recursive {
+				ops = append(ops, command.PipeOperation{Name: pipeOpRecursive})
+			}
+			validated = validated.WithPipeOperations(ops)
 
 			var result command.LocalAnswer
 			written := captureOutput(t, func() { result = showSkill(validated) })
 			assert.Empty(t, written, "handler wrote to stdout or stderr")
-			require.Equal(t, 0, result.Code, "show skill %q: %s", tc.tokens, result.Diagnostic)
+			require.Equal(t, 0, result.Code, "show skill (%s): %s", tc.name, result.Diagnostic)
 
 			answer, ok := result.Payload.(skillAnswer)
-			require.True(t, ok, "show skill %q answered %T", tc.tokens, result.Payload)
+			require.True(t, ok, "show skill (%s) answered %T", tc.name, result.Payload)
 			for _, want := range tc.required {
 				assert.Contains(t, answer.Skill.Content, want)
 			}
@@ -369,7 +401,7 @@ func TestSkillsDiagnosticsIncludesPart2Commands(t *testing.T) {
 		`pipe: [{"name": "summary"}]`,
 		"pprof-base64",
 		"show system trace",
-		"show system trace id <id>",
+		"show system trace | limit id <id>",
 		"request system trace snapshot",
 		"fault ring",
 		"`source`",
@@ -394,10 +426,14 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 	assert.Contains(t, listOut, "ze-diagnostics — ")
 	assert.Contains(t, strings.ToLower(listOut), "live runtime")
 
-	for _, tokens := range [][]string{nil, {"full"}} {
-		validated, err := command.ValidateModelArgs(cmdShowSkill, tokens, nil)
+	for _, recursive := range []bool{false, true} {
+		validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 		require.NoError(t, err)
-		result := runQuietSkill(t, "ze", tokens...)
+		ops := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}}
+		if recursive {
+			ops = append(ops, command.PipeOperation{Name: pipeOpRecursive})
+		}
+		result := runQuietSkillOps(t, ops)
 		require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 		answer, ok := result.Payload.(skillAnswer)
 		require.True(t, ok)
@@ -406,16 +442,21 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		_ = validated
 	}
 
-	fullRes := runQuietSkill(t, "ze", "--full")
+	fullRes := runQuietSkillOps(t, []command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "ze"}},
+		{Name: pipeOpRecursive},
+	})
 	require.Equal(t, 0, fullRes.Code)
-	fullDoc := fullRes.Payload.(skillAnswer).Skill.Content
+	fullAnswer, ok := fullRes.Payload.(skillAnswer)
+	require.True(t, ok, "| limit name ze | recursive answers a skillAnswer, got %T", fullRes.Payload)
+	fullDoc := fullAnswer.Skill.Content
 	for _, want := range []string{
 		"show system drift",
 		"show system bad-packets",
 		"show firewall trace",
 		"show bgp rib | best | reason",
-		"| plugin <name>",
-		"| operation <id>",
+		"| limit plugin <name>",
+		"| limit operation <id>",
 	} {
 		assert.Contains(t, fullDoc, want)
 	}
@@ -427,13 +468,13 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		"### Symptom-to-Command Routing",
 		"### Agent Rules (CLI and MCP)",
 		"ze://triage",
-		"| plugin <name>",
+		"| limit plugin <name>",
 		"fallback-reason",
 		"stderr-tail",
 		"doctor-command-handler-hung",
 		"doctor-daemon-stall-detected",
 		"show system drift",
-		"| subsystem <name>",
+		"| limit subsystem <name>",
 		"doctor-dataplane-drift",
 		"show firewall trace",
 		"unevaluated: true",
@@ -441,12 +482,12 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		"show bgp rib | best | reason",
 		"show policy test",
 		"show system bad-packets",
-		"| protocol bgp",
+		"| limit protocol bgp",
 		"bad-packet-count",
 		"request support archive module log-ring,report,health,watchdog,bad-packets,drift,goroutines,event-ring,plugins,reload-history",
-		`pipe: [{"name": "plugin", "args": ["<name>"]}]`,
-		`pipe: [{"name": "subsystem", "args": ["firewall"]}]`,
-		`pipe: [{"name": "protocol", "args": ["bgp"]}]`,
+		`pipe: [{"name": "limit", "args": ["plugin", "<name>"]}]`,
+		`pipe: [{"name": "limit", "args": ["subsystem", "firewall"]}]`,
+		`pipe: [{"name": "limit", "args": ["protocol", "bgp"]}]`,
 		"available: false",
 	} {
 		assert.Contains(t, diagDoc, want)

@@ -20,31 +20,32 @@ import (
 )
 
 func TestShowIPsecSA_RegisteredWireMethods(t *testing.T) {
-	wanted := map[string]bool{
-		"ze-ike:show-vpn-ipsec-sa":     false,
-		"ze-ike:show-vpn-ipsec-status": false,
-		"ze-ike:show-vpn-ipsec-peer":   false,
-	}
+	byMethod := make(map[string]pluginserver.RPCRegistration)
 	for _, r := range pluginserver.AllBuiltinRPCs() {
-		if _, ok := wanted[r.WireMethod]; ok {
-			require.NotNil(t, r.Handler, "%s handler must not be nil", r.WireMethod)
-			wanted[r.WireMethod] = true
-		}
+		byMethod[r.WireMethod] = r
 	}
-	for wm, seen := range wanted {
-		require.True(t, seen, "%s not registered via pluginserver.RegisterRPCs", wm)
+	r, seen := byMethod[wireShowVPNIPsec]
+	require.True(t, seen, "%s not registered via pluginserver.RegisterRPCs", wireShowVPNIPsec)
+	require.NotNil(t, r.Handler, "%s handler must not be nil", wireShowVPNIPsec)
+	for _, retired := range []string{
+		"ze-ike:show-vpn-ipsec-sa",
+		"ze-ike:show-vpn-ipsec-status",
+		"ze-ike:show-vpn-ipsec-peer",
+	} {
+		_, exists := byMethod[retired]
+		require.False(t, exists, "retired %s must not be registered", retired)
 	}
 }
 
 func TestShowIPsecSA_NoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
-	resp, err := handleShowVPNIPsecSA(nil, commandtest.Args())
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	m, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	rows, _ := m["peers"].([]map[string]any)
+	rows, _ := m[jsonKeySAs].([]map[string]any)
 	assert.Empty(t, rows)
 }
 
@@ -72,14 +73,14 @@ func TestShowIPsecSA_WithSAs(t *testing.T) {
 		engine.SetActivePeersForTest(nil)
 	}()
 
-	resp, err := handleShowVPNIPsecSA(nil, commandtest.Args())
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	m, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	rows, _ := m["peers"].([]map[string]any)
+	rows, _ := m[jsonKeySAs].([]map[string]any)
 	require.Len(t, rows, 1)
 
 	row := rows[0]
@@ -109,7 +110,7 @@ func TestShowIPsecSA_WithSAs(t *testing.T) {
 // operator has to them.
 //
 // VALIDATES: an SA carrying OriginalTSiAddr and OriginalTSrAddr reports both in the
-// payload of `show vpn ipsec sa`, as text, beside the NAT verdict fields.
+// payload of `show vpn ipsec`, as text, beside the NAT verdict fields.
 // PREVENTS: the two fields being written by the substitution and read by nothing, which
 // leaves the operator with the programmed pair alone and no way to see what the peer put
 // on the wire. Behind a NAT those are different addresses, which is the whole point of
@@ -138,12 +139,12 @@ func TestShowIPsecSAReportsThePreSubstitutionSelectorAddresses(t *testing.T) {
 		engine.SetActivePeersForTest(nil)
 	}()
 
-	resp, err := handleShowVPNIPsecSA(nil, commandtest.Args())
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	m, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	rows, _ := m["peers"].([]map[string]any)
+	rows, _ := m[jsonKeySAs].([]map[string]any)
 	require.Len(t, rows, 1)
 
 	row := rows[0]
@@ -165,7 +166,8 @@ func TestShowIPsecStatus_WithSAs(t *testing.T) {
 		engine.SetActivePeersForTest(nil)
 	}()
 
-	resp, err := handleShowVPNIPsecStatus(nil, commandtest.Args())
+	statusArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatus}})
+	resp, err := handleShowVPNIPsec(nil, statusArgs)
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -177,7 +179,8 @@ func TestShowIPsecStatus_WithSAs(t *testing.T) {
 func TestShowIPsecStatus_NoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
 	engine.SetActivePeersForTest(nil)
-	resp, err := handleShowVPNIPsecStatus(nil, commandtest.Args())
+	statusArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatus}})
+	resp, err := handleShowVPNIPsec(nil, statusArgs)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -199,9 +202,9 @@ func TestShowIPsecPeer_Found(t *testing.T) {
 	}()
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "mgmt-peer"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "mgmt-peer"}},
 	})
-	resp, err := handleShowVPNIPsecPeer(nil, args)
+	resp, err := handleShowVPNIPsec(nil, args)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	data, ok := resp.Data.(plugin.Map)
@@ -213,24 +216,24 @@ func TestShowIPsecPeer_Found(t *testing.T) {
 }
 
 func TestShowIPsecPeer_MissingArg(t *testing.T) {
-	line, err := command.ReadDispatchLine("show vpn ipsec peer | limit name")
+	line, err := command.ReadDispatchLine("show vpn ipsec | limit peer")
 	require.NoError(t, err)
 	require.Error(t, line.ResidualRefusal())
 	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
 
-	resp, err := handleShowVPNIPsecPeer(nil, commandtest.Args("name", "mgmt-peer"))
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args("peer", "mgmt-peer"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "| limit name")
+	assert.Contains(t, resp.Error, "| limit peer")
 }
 
 func TestShowIPsecPeer_NoEngine(t *testing.T) {
 	engine.SetActiveTableForTest(nil)
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "test-peer"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "test-peer"}},
 	})
-	resp, err := handleShowVPNIPsecPeer(nil, args)
+	resp, err := handleShowVPNIPsec(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -243,9 +246,9 @@ func TestShowIPsecPeer_InvalidName(t *testing.T) {
 	defer engine.SetActiveTableForTest(nil)
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, ""}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, ""}},
 	})
-	resp, err := handleShowVPNIPsecPeer(nil, args)
+	resp, err := handleShowVPNIPsec(nil, args)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -257,32 +260,40 @@ func TestShowIPsecPeer_NotFound(t *testing.T) {
 	defer engine.SetActiveTableForTest(nil)
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{peerNameLeaf, "nonexistent"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyPeer, "nonexistent"}},
 	})
-	resp, err := handleShowVPNIPsecPeer(nil, args)
+	resp, err := handleShowVPNIPsec(nil, args)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
 	assert.Contains(t, msg, "peer not found")
 }
 
-// VALIDATES: `show vpn ipsec peer` registers `| limit name <name>`, lists all
-// active peers bare, narrows server-side to one peer on `| limit name`, and
-// refuses unknown keys and retired positional forms.
-// PREVENTS: Class K display-selector regressions on IPsec peer display.
+// VALIDATES: `show vpn ipsec` registers `| limit peer <name>`, `| status`, and
+// `| summary`, lists all active SAs bare, narrows server-side to one peer on
+// `| limit peer`, and refuses unknown keys and retired positional forms.
+// PREVENTS: Class K display-selector regressions on IPsec display.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
-	filters := command.PipeFiltersForCommand(cmdShowVPNIPsecPeer)
-	require.Len(t, filters, 1)
-	assert.Equal(t, pipeOpLimit, filters[0].Name)
-	assert.Equal(t, command.ArgText, filters[0].Argument)
-	assert.Equal(t, []string{peerNameLeaf}, filters[0].Keys)
+	filters := command.PipeFiltersForCommand(cmdShowVPNIPsec)
+	require.Len(t, filters, 3)
+	var limitFilter *command.PipeFilter
+	for i := range filters {
+		if filters[i].Name == pipeOpLimit {
+			limitFilter = &filters[i]
+			break
+		}
+	}
+	require.NotNil(t, limitFilter)
+	assert.Equal(t, pipeOpLimit, limitFilter.Name)
+	assert.Equal(t, command.ArgText, limitFilter.Argument)
+	assert.Equal(t, []string{limitKeyPeer}, limitFilter.Keys)
 
-	line, err := command.ReadDispatchLine("show vpn ipsec peer | limit name east")
+	line, err := command.ReadDispatchLine("show vpn ipsec | limit peer east")
 	require.NoError(t, err)
 	require.Len(t, line.DeclaredOperations(), 1)
-	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{peerNameLeaf, "east"}))
+	assert.True(t, slices.Equal(line.DeclaredOperations()[0].Args, []string{limitKeyPeer, "east"}))
 
-	badLine, err := command.ReadDispatchLine("show vpn ipsec peer | limit bogus east")
+	badLine, err := command.ReadDispatchLine("show vpn ipsec | limit bogus east")
 	require.NoError(t, err)
 	require.Error(t, badLine.ResidualRefusal())
 
@@ -299,14 +310,14 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		engine.SetActivePeersForTest(nil)
 	}()
 
-	bareResp, err := handleShowVPNIPsecPeer(nil, commandtest.Args())
+	bareResp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, bareResp.Status)
 	bareMap, ok := bareResp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := bareMap["peers"].([]map[string]any)
+	sas, ok := bareMap[jsonKeySAs].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, peers, 2)
-	assert.Equal(t, "east", peers[0]["peer-name"])
-	assert.Equal(t, "west", peers[1]["peer-name"])
+	require.Len(t, sas, 2)
+	assert.Equal(t, "east", sas[0]["peer-name"])
+	assert.Equal(t, "west", sas[1]["peer-name"])
 }

@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-config.md — managed client SHA-1 configuration hash chain state and metrics
 // Related: client.go — uses ChainAccess, chainRuntime, and clientChainMetrics during sync and ping
 // Related: baseline.go — BaselineAccess, the hold comparison that takes precedence over chain resync
-// Related: cmd_fleet.go — reports ChainStatus in show fleet status
+// Related: cmd_fleet.go — reports ChainStatus in show fleet | status
 // Related: doctor.go — reports unreadable chain store state and active chain drift
 
 package managed
@@ -44,7 +44,7 @@ const (
 	// LastResyncFullReplay reports that the last applied change used full replay.
 	LastResyncFullReplay = "full-replay"
 
-	// ChainHashNone is reported in show fleet status when no chain hash is recorded.
+	// ChainHashNone is reported in show fleet when no chain hash is recorded.
 	ChainHashNone = "none"
 
 	// pingTimeout bounds one client-initiated VerbPing round-trip (< heartbeatInterval = 30s).
@@ -57,11 +57,11 @@ const (
 	chainMetricResultFailed   = "failed"
 
 	chainWarningSubject = "chain"
-	chainDriftFix       = "ze show fleet status"
+	chainDriftFix       = "ze show fleet"
 )
 
 // ChainStatus is the runtime SHA-1 configuration hash chain status reported by
-// a running managed client to its owner (show fleet status and runtime doctor).
+// a running managed client to its owner (show fleet | status and runtime doctor).
 type ChainStatus struct {
 	ChainHash       string
 	ChainState      string
@@ -151,11 +151,6 @@ func (c *ChainAccess) Write(state fleet.ChainState) error {
 		return fmt.Errorf("write %s: %w", zefs.KeyManagedChainState.Pattern, err)
 	}
 	return nil
-}
-
-// ReadChainState reads and strictly decodes meta/managed/chain-state from store.
-func ReadChainState(store storage.Storage) (fleet.ChainState, bool, error) {
-	return NewChainAccess(store).Read()
 }
 
 // RecordActiveChainAnchor reads the device's active configuration from store,
@@ -601,7 +596,7 @@ func (cfg *ClientConfig) persistChainState(version, chainHash, lastResync string
 // the client resync failure metric, latches the failed hub target (including
 // the hub's ack reply chain) so periodic pings do not loop, logs Warn under
 // doctor-managed-chain-drift, and raises a transient report-bus warning with
-// fix `ze show fleet status`.
+// fix `ze show fleet | status`.
 func (cfg *ClientConfig) recordChainDriftFailure(version, hubChain, triggerChain, replyChain, method, cause string) {
 	rt := cfg.chain()
 	rt.recordResync(method, chainMetricResultFailed)

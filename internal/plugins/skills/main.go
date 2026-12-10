@@ -28,16 +28,18 @@ import (
 // flagJSON is the CLI flag that selects structured output on the local route.
 const flagJSON = "--json"
 
-// The spellings show skill reads. flagFull is the local grammar's flag;
-// leafFull is the flag leaf ze-skills-cmd.yang declares; leafName is the key
-// of the `| limit name <name>` pipe filter.
+// The spellings show skill reads: `| limit name <name>` selects the skill and
+// `| recursive` expands its full document where one is bundled.
 const (
-	cmdShowSkill = "show skill"
-	pipeOpLimit  = "limit"
-	showSkillFix = "show skill | limit name <name>"
-	flagFull     = "--full"
-	leafFull     = "full"
-	leafName     = "name"
+	cmdShowSkills   = "show skills"
+	cmdShowSkill    = "show skill"
+	pipeOpLimit     = "limit"
+	pipeOpRecursive = "recursive"
+	showSkillFix    = "show skill | limit name <name>"
+	showSkillRecFix = "show skill | limit name <name> | recursive"
+	flagFull        = "--full"
+	leafFull        = "full"
+	leafName        = "name"
 )
 
 // The envelope keys of the two answers, each with a registered drawing.
@@ -97,26 +99,31 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 	return command.LocalAnswer{Payload: listAnswer{Skills: entries, asJSON: hasFlag(args, flagJSON)}}
 }
 
-// showSkill answers `show skill [full] | limit name <name>`: one bundled skill.
-//
-// The model declares the flag leaf `full` (local spelling `--full`), and the
-// skill name arrives through the `limit` pipe filter (`| limit name <name>`).
+// showSkill answers `show skill | limit name <name> [| recursive]`: one bundled
+// skill. The skill name arrives through `| limit name <name>`, and `| recursive`
+// requests the expanded document where the skill carries one.
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
 		return command.LocalRefusal(0, usage())
 	}
-	full := false
 	var spare []string
 	for _, tok := range args {
-		switch tok {
-		case flagJSON:
+		if tok == flagJSON {
 			// A rendering flag, read by hasFlag below: never a skill name.
-		case flagFull, leafFull:
-			full = true
-		default:
-			spare = append(spare, tok)
+			continue
 		}
+		switch tok {
+		case flagFull, leafFull:
+			var what textbuf.Buffer
+			what.Str(cmdShowSkill).Str(": retired option ").Quoted(tok)
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				what.String(),
+				"expanded skill content is requested through the recursive pipe operator, not a positional flag",
+				showSkillRecFix,
+			)))
+		}
+		spare = append(spare, tok)
 	}
 	if len(spare) > 0 {
 		var what textbuf.Buffer
@@ -128,15 +135,19 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		)))
 	}
 	ops := validated.PipeOperations()
+	full := false
 	for _, op := range ops {
-		if strings.EqualFold(op.Name, pipeOpLimit) {
-			continue
+		switch {
+		case strings.EqualFold(op.Name, pipeOpLimit):
+		case strings.EqualFold(op.Name, pipeOpRecursive):
+			full = true
+		default:
+			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+				cmdShowSkill+": unknown pipe operation "+op.Name,
+				"the command supports only | limit name <name> and | recursive",
+				showSkillFix,
+			)))
 		}
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			cmdShowSkill+": unknown pipe operation "+op.Name,
-			"the command supports only | limit name <name>",
-			showSkillFix,
-		)))
 	}
 	names := command.PipeKeyValues(ops, pipeOpLimit, leafName)
 	if len(names) == 0 {
@@ -272,7 +283,7 @@ func usage() string {
 		ShortHelp: "List and retrieve version-matched Ze skills for agents, and set an agent up to use them",
 		Usage: []string{
 			"ze show skills [--json]",
-			"ze cli -c 'show skill [full] | limit name <name>'",
+			"ze cli -c 'show skill | limit name <name> [| recursive]'",
 			"ze create agent skill [agent <name>]",
 			"ze show agent skill [agent <name>]",
 			"ze delete agent skill [agent <name|all>]",
@@ -281,7 +292,7 @@ func usage() string {
 		Sections: []helpfmt.HelpSection{
 			{Title: "Commands", Entries: []helpfmt.HelpEntry{
 				{Name: "show skills", Desc: "List all bundled skills"},
-				{Name: "show skill [full] | limit name <name>", Desc: "Retrieve skill content by name"},
+				{Name: "show skill | limit name <name> [| recursive]", Desc: "Retrieve skill content by name (add | recursive for expanded content)"},
 				{Name: "create agent skill", Desc: "Install the ze skill in each agent harness found, and a session-start hook where the harness has one"},
 				{Name: "show agent skill", Desc: "Report what is installed in each agent harness, changing nothing"},
 				{Name: "delete agent skill", Desc: "Remove what Ze installed from each agent harness found, or from the one named"},
@@ -289,13 +300,12 @@ func usage() string {
 			}},
 			{Title: "Options", Entries: []helpfmt.HelpEntry{
 				{Name: flagJSON, Desc: "Output as structured JSON"},
-				{Name: "--full", Desc: "Return expanded content (with examples and patterns)"},
 			}},
 		},
 		Examples: []string{
 			"ze show skills",
 			"ze cli -c 'show skill | limit name ze'",
-			"ze cli -c 'show skill full | limit name ze-diagnostics'",
+			"ze cli -c 'show skill | limit name ze | recursive'",
 			"ze show skills --json",
 			"ze create agent skill",
 			"ze delete agent skill",

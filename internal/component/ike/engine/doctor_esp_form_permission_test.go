@@ -33,7 +33,7 @@ func TestDoctorESPFormFirewallPermissionCauseRetainsUncertainty(t *testing.T) {
 		"Restart ze with the command below",
 		"daemon-capabilities",
 		"CAP_NET_ADMIN",
-		"ze show log recent level warn component ike.dataplane",
+		"ze show log recent | limit level warn | limit component ike.dataplane",
 	} {
 		if !strings.Contains(finding.Message, want) {
 			t.Errorf("finding message lacks %q: %s", want, finding.Message)

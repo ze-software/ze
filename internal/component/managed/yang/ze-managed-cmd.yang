@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-09 { description "Retire show fleet status onto bare show fleet (| status, | summary) and move ad-hoc fleet pipes onto keyed | limit <key> <value>."; }
     revision 2026-12-06 { description "Move display narrowing on show fleet device, inventory, health, divergence, and alarm history to | limit name <name>, and rename fleet-alarm page sizing from | limit <N> to | first <N>."; }
     revision 2026-11-28 { description "Added show fleet audit command for querying centralized hub-side fleet audit log entries with command-specific pipe filters."; }
     revision 2026-11-27 { description "Added show fleet alarm and show fleet alarm history device commands for hub-derived open fleet alarms and bounded per-device alarm history."; }
@@ -170,8 +171,15 @@ module ze-managed-cmd {
 
         container fleet {
             config false;
-            description "Inspect a managed device's local state or a hub's device registry.";
-            ze:help "Managed devices and their hub.";
+            ze:command "ze-managed:show-fleet";
+            description "Reports whether this device is managed and frozen, the hub its
+                         configuration declares, the hash of the last configuration the hub
+                         gave it (the baseline), the hash of the configuration it runs, and
+                         whether the two differ. It reads the store and changes nothing, so
+                         ze show fleet answers with no daemon too, and the answer says
+                         whether a running daemon gave it. Use | status for the full status
+                         document or | summary for a compact overview.";
+            ze:help "Whether this device follows a hub and matches its last configuration.";
 
             container devices {
                 config false;
@@ -216,14 +224,14 @@ module ze-managed-cmd {
                 container latest {
                     config false;
                     ze:command "ze-managed:show-fleet-sample-latest";
-                    description "Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with command-specific pipe filters such as device, label, figure, reduce, and rank.";
+                    description "Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with | limit device/label/figure/rank and | reduce.";
                     ze:help "Show the latest metric observations reported by managed devices.";
                 }
 
                 container series {
                     config false;
                     ze:command "ze-managed:show-fleet-sample-series";
-                    description "Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with command-specific pipe filters such as device, label, figure, from, until, reduce, and points.";
+                    description "Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with | limit device/label/figure/from/until, | reduce, and | points.";
                     ze:help "Show metric history time series for managed devices.";
                 }
 
@@ -238,33 +246,21 @@ module ze-managed-cmd {
             container alarm {
                 config false;
                 ze:command "ze-managed:show-fleet-alarm";
-                description "Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with | severity, | kind, | device, | hidden, | cursor, and | first <N>.";
+                description "Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with | limit severity/kind/device/hidden/cursor and | first <N>.";
                 ze:help "Show open hub-derived fleet alarms.";
 
                 container history {
                     config false;
                     ze:command "ze-managed:show-fleet-alarm-history";
-                    description "Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging. Select the device with | limit name <name> and page with | first <N> and | cursor <token>.";
+                    description "Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging. Select the device with | limit name <name> and page with | first <N> and | limit cursor <token>.";
                     ze:help "Show retained alarm history for one managed device (use | limit name <name>).";
                 }
-            }
-
-            container status {
-                config false;
-                ze:command "ze-managed:show-fleet-status";
-                description "Reports whether this device is managed and frozen, the hub its
-                             configuration declares, the hash of the last configuration the hub
-                             gave it (the baseline), the hash of the configuration it runs, and
-                             whether the two differ. It reads the store and changes nothing, so
-                             ze show fleet status answers with no daemon too, and the answer
-                             says whether a running daemon gave it.";
-                ze:help "Whether this device follows a hub and matches its last configuration.";
             }
 
             container audit {
                 config false;
                 ze:command "ze-managed:show-fleet-audit";
-                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with command-specific pipe filters: device, type, since, and until.";
+                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit device/type/since/until.";
                 ze:help "Show centralized fleet audit log entries.";
             }
 

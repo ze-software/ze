@@ -154,18 +154,21 @@ func TestCreateAndShowRefuseAgentAll(t *testing.T) {
 	}
 }
 
-// TestShowSkillFullSpellingsThroughTheModel proves the full flag leaf and
-// `| limit name <name>` pipe filter registration.
+// TestShowSkillFullSpellingsThroughTheModel proves `| limit name <name>` and
+// `| recursive` pipe filter registration and expansion behavior.
 //
-// Goal: `show skill`, `show skill full`, and `show skill --full` pass the model
-// validator and, narrowed with `| limit name ze`, answer the compact and
-// expanded document of the `ze` skill.
+// Goal: `show skill` registers `limit` (key `name`) and `recursive` (ArgNone),
+// passes the model validator with no positional args, and returns the compact
+// document for `| limit name ze` and expanded document for
+// `| limit name ze | recursive`.
 func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowSkill)
-	require.Len(t, filters, 1)
+	require.Len(t, filters, 2)
 	assert.Equal(t, pipeOpLimit, filters[0].Name)
 	assert.Equal(t, command.ArgText, filters[0].Argument)
 	assert.Equal(t, []string{leafName}, filters[0].Keys)
+	assert.Equal(t, pipeOpRecursive, filters[1].Name)
+	assert.Equal(t, command.ArgNone, filters[1].Argument)
 
 	compact, err := skillFS.ReadFile("data/ze.md")
 	require.NoError(t, err)
@@ -174,45 +177,55 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 	require.NotEqual(t, string(compact), string(expanded))
 
 	cases := []struct {
-		tokens []string
-		want   []byte
+		name string
+		ops  []command.PipeOperation
+		want []byte
 	}{
-		{nil, compact},
-		{[]string{"--full"}, expanded},
-		{[]string{"full"}, expanded},
+		{
+			name: "compact",
+			ops:  []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}},
+			want: compact,
+		},
+		{
+			name: "recursive",
+			ops: []command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{leafName, "ze"}},
+				{Name: pipeOpRecursive},
+			},
+			want: expanded,
+		},
 	}
 	for _, tc := range cases {
-		validated, err := command.ValidateModelArgs(cmdShowSkill, tc.tokens, nil)
-		require.NoError(t, err, "the model refused show skill %q", tc.tokens)
-		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, "ze"}}})
+		validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
+		require.NoError(t, err, "the model refused show skill (%s)", tc.name)
+		validated = validated.WithPipeOperations(tc.ops)
 		var result command.LocalAnswer
 		written := captureOutput(t, func() { result = showSkill(validated) })
-		assert.Empty(t, written, "handler wrote to stdout or stderr for %q", tc.tokens)
-		require.Equal(t, 0, result.Code, "show skill %q: %s", tc.tokens, result.Diagnostic)
+		assert.Empty(t, written, "handler wrote to stdout or stderr for %s", tc.name)
+		require.Equal(t, 0, result.Code, "show skill (%s): %s", tc.name, result.Diagnostic)
 		answer, ok := result.Payload.(skillAnswer)
-		require.True(t, ok, "show skill %q answered %T", tc.tokens, result.Payload)
-		assert.Equal(t, "ze", answer.Skill.Name, "show skill %q", tc.tokens)
-		assert.Equal(t, string(tc.want), answer.Skill.Content, "show skill %q", tc.tokens)
+		require.True(t, ok, "show skill (%s) answered %T", tc.name, result.Payload)
+		assert.Equal(t, "ze", answer.Skill.Name, "show skill (%s)", tc.name)
+		assert.Equal(t, string(tc.want), answer.Skill.Content, "show skill (%s)", tc.name)
 	}
 }
 
-// TestShowSkillFullFlagTakesNoValue proves the model judges `full` as a flag:
-// repeated `full` is refused by the model, `full` without `| limit name <name>`
-// is refused by the handler, and a positional skill name after `full` is refused.
+// TestShowSkillFullFlagTakesNoValue proves retired positional `full`, `--full`,
+// and bare skill names are refused and `| recursive` without `| limit name` is
+// refused.
 func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
-	validatedFull, err := command.ValidateModelArgs(cmdShowSkill, []string{"full"}, nil)
+	for _, retired := range [][]string{{"full"}, {"--full"}, {"full", "ze"}} {
+		validated, err := command.ValidateModelArgs(cmdShowSkill, retired, nil)
+		require.NoError(t, err)
+		res := showSkill(validated)
+		assert.Equal(t, 1, res.Code, "retired %q should be refused", retired)
+		assert.Contains(t, res.Diagnostic, showSkillRecFix, "retired %q should point to | recursive", retired)
+	}
+
+	validatedRec, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)
-	missing := showSkill(validatedFull)
+	missing := showSkill(validatedRec.WithPipeOperations([]command.PipeOperation{{Name: pipeOpRecursive}}))
 	assert.Equal(t, 1, missing.Code)
 	assert.Contains(t, missing.Diagnostic, "missing skill name")
 	assert.Contains(t, missing.Diagnostic, showSkillFix)
-
-	validatedExtra, err := command.ValidateModelArgs(cmdShowSkill, []string{"full", "ze"}, nil)
-	require.NoError(t, err)
-	extra := showSkill(validatedExtra)
-	assert.Equal(t, 1, extra.Code)
-	assert.Contains(t, extra.Diagnostic, "unexpected argument")
-
-	_, err = command.ValidateModelArgs(cmdShowSkill, []string{"full", "full"}, nil)
-	require.Error(t, err, "a flag is typed once")
 }

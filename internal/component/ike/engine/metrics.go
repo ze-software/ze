@@ -520,7 +520,7 @@ func (m *IPsecMetrics) Update() {
 	sas := table.All()
 	m.saCount.Set(float64(len(sas)))
 
-	infos := PeerInfoMap()
+	infos := peerInfoMap()
 	peers := ActivePeers()
 	for name := range infos {
 		info := infos[name]

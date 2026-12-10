@@ -86,7 +86,7 @@ func (k *Keepalive) Run() {
 						"code", CodeDoctorIPsecNATKeepaliveFailed,
 						"remote", k.remote,
 						"error", err,
-						"fix", "ze show vpn ipsec sa",
+						"fix", "ze show vpn ipsec",
 						reportAttr,
 					)
 				}

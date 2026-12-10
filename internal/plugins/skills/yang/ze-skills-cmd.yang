@@ -3,6 +3,7 @@ module ze-skills-cmd {
     prefix skillscmd;
     import ze-extensions { prefix ze; }
     description "The show skills and show skill commands, and the commands that set an operator's agent up to use Ze (create, show and delete agent skill, show agent context), owned by the skills plugin, which registers their handlers. See the plugin self-containment rule.";
+    revision 2026-12-09 { description "Move show skill full expansion from leaf full onto | recursive."; }
     revision 2026-12-06 { description "Select the skill of show skill through | limit name <name>."; }
     revision 2026-11-14 { description "Declare create agent skill, show agent skill, delete agent skill and show agent context, each served by the plugin's own daemon command. delete agent skill with no agent acts on every harness found, as agent all does."; }
     revision 2026-11-02 { description "Declare the full flag show skill already read, so every route judges it against the model."; }
@@ -25,14 +26,9 @@ matches the running version. Prints each bundled skill with its one-line descrip
             config false;
             ze:command "ze-skills:show-skill";
             description "Prints one bundled skill's Markdown document. Select a skill name printed
-by show skills using | limit name <name>. An unknown name is refused.";
+by show skills using | limit name <name>, and add | recursive for the expanded
+document with examples and patterns where the skill carries one. An unknown name is refused.";
             ze:help "Fetch one bundled agent skill narrowed with | limit name <name>.";
-            leaf full {
-                type empty;
-                description "Print the expanded document, with examples and patterns, where the skill
-carries one.";
-                ze:help "Return expanded content (with examples and patterns).";
-            }
         }
 
         container agent {

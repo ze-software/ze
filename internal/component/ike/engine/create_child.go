@@ -695,7 +695,7 @@ const (
 		"until the Child SA's hard lifetime ends it; the peer falls back to tunnel mode when its " +
 		"connection is not set to transport mode or its traffic selectors are not this host-to-host " +
 		"pair, so set mode transport and host selectors for this connection on the peer, reload its " +
-		"configuration, and check the Child SA here with: show vpn ipsec sa"
+		"configuration, and check the Child SA here with: show vpn ipsec"
 	childRekeyFixAnswer = "the peer's rekey answer is malformed or outside what ze offered, so ze " +
 		"deleted the new pair and keeps the Child SA in use, which rekeys again before it " +
 		"expires; make the esp-group proposals and traffic selectors match the peer's, then " +

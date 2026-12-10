@@ -1,5 +1,5 @@
 // Design: ai/rules/repo-maintenance.md -- managed hub reachability check registration
-// Design: docs/architecture/api/commands.md -- show fleet status, request fleet disable and enable registration
+// Design: docs/architecture/api/commands.md -- show fleet, request fleet disable and enable registration
 // Design: docs/architecture/fleet-config.md -- the hub's fleet divergence commands
 // Related: doctor.go -- the hub-unreachable reachability check registered here
 // Related: cmd_fleet.go -- the three fleet command handlers registered here
@@ -25,6 +25,31 @@ import (
 // commandModeOffline is the registry mode of the fleet commands: each one
 // answers in the caller's own process when no daemon does.
 const commandModeOffline = "offline"
+
+// The command paths this file registers as local data are declared here, beside
+// their registrations, because the command-contract gate reads a registered
+// path from the registration file alone: a literal, or a constant that file
+// declares (internal/le/doc/yangcontract, registeredPath).
+
+// showFleetCommand is the line the local route sends a running daemon.
+const (
+	showFleetCommand = "show fleet"
+	pipeOpStatus     = "status"
+	pipeOpSummary    = "summary"
+)
+
+// The four divergence commands as they are registered: the paths they are
+// registered and answered under. Adopt and revert are action commands that
+// keep the client's selector keyword before the action
+// (`... divergence name <client> adopt`), so a refusal names the action as
+// typed (divergenceCommandOf). The display show narrows via
+// `| limit name <client>` (divergenceShowCommand).
+const (
+	pathDivergenceList   = "show fleet divergence list"
+	pathDivergenceShow   = "show fleet divergence"
+	pathDivergenceAdopt  = "update fleet divergence name adopt"
+	pathDivergenceRevert = "request fleet divergence name revert"
+)
 
 func init() {
 	if err := config.RegisterServiceBlock("bus/hub/server[*]", "managed fleet server"); err != nil {
@@ -65,8 +90,13 @@ func init() {
 	command.RegisterColumns([]string{fleetHealthPath}, command.ColumnOrder{
 		"total", "healthy", "degraded", "down", "unreported", "devices",
 	})
+	command.RegisterAddressFields([]string{fleetDevicesPath, fleetDevicePath}, "source-address")
+	command.RegisterAddressFields([]string{fleetDeviceInventoryPath, fleetDeviceHealthPath, fleetHealthPath})
 	command.RegisterPipeFilters([]string{fleetDevicesPath}, command.PipeFilter{
-		Name: "label", Description: "Select devices with this key=value label", Argument: command.ArgText,
+		Name:        pipeOpLimit,
+		Description: "Select devices with a key=value label",
+		Argument:    command.ArgText,
+		Keys:        []string{pipeOpLabel},
 	})
 	command.RegisterPipeFilters([]string{fleetDevicePath, fleetDeviceInventoryPath, fleetDeviceHealthPath}, command.PipeFilter{
 		Name: pipeOpLimit, Description: "Select one managed device by name", Argument: command.ArgText, Keys: []string{fleetDeviceNameLeaf},
@@ -91,21 +121,29 @@ func init() {
 		}
 	}
 
-	// `show fleet status` answers in the caller's own process from the store,
-	// and the daemon serves the same handler under the same path, so it reads
-	// the store on every surface. Its node is in yang/ze-managed-cmd.yang.
-	command.MustRegisterLocalData("show fleet status", answerFleetStatus, registry.Meta{
+	// `show fleet` answers in the caller's own process from the store, and the
+	// daemon serves the same handler under the same path, so it reads the store
+	// on every surface. Its node is in yang/ze-managed-cmd.yang. The child
+	// boundary confines its shape, columns, and pipes from child subjects such
+	// as `show fleet devices`, `show fleet alarm`, `show fleet audit`, etc.
+	command.MustRegisterLocalData(showFleetCommand, answerFleetStatus, registry.Meta{
 		ShortHelp: "Whether this device follows a hub, and how its configuration compares with the hub's last one.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
+	command.RegisterChildBoundary(showFleetCommand, nil)
 	// The answer is ONE document, so the row operators are refused over it by name.
-	command.RegisterShape([]string{"show fleet status"}, command.ShapeDoc)
-	command.RegisterColumns([]string{"show fleet status"}, command.ColumnOrder{
+	command.RegisterShape([]string{showFleetCommand}, command.ShapeDoc)
+	command.RegisterColumns([]string{showFleetCommand}, command.ColumnOrder{
 		"managed", "frozen", "hub-declared", "hub-name", "hub-address",
 		"baseline-recorded", "baseline-hash", "active-recorded", "active-hash", colDiverged,
 		"daemon-answered", "client", "connection", "holding", "held-by-hub", "revert-offered",
 		"chain-hash", "chain-state", "last-resync",
 	})
+	command.RegisterAddressFields([]string{showFleetCommand})
+	command.RegisterPipeFilters([]string{showFleetCommand},
+		command.PipeFilter{Name: pipeOpStatus, Description: "Show full local fleet status document", Argument: command.ArgNone},
+		command.PipeFilter{Name: pipeOpSummary, Description: "Show compact local fleet status overview", Argument: command.ArgNone},
+	)
 
 	// `request fleet disable` and `request fleet enable` change the managed
 	// flag and the daemon's hub client, so the daemon answers them as builtin
@@ -129,23 +167,25 @@ func init() {
 
 	// The hub's two divergence views read the held copies from the store, so
 	// they answer in the caller's own process and the daemon serves the same
-	// handlers under the same paths, as `show fleet status` does. The paths
-	// are literals: the command-contract gate reads them from this file.
-	command.MustRegisterLocalData("show fleet divergence list", answerDivergenceList, registry.Meta{
+	// handlers under the same paths, as `show fleet` does. The paths are
+	// constants this file declares: the command-contract gate reads them from
+	// this file alone.
+	command.MustRegisterLocalData(pathDivergenceList, answerDivergenceList, registry.Meta{
 		ShortHelp: "The managed clients that hold, and what the hub keeps for each.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.MustRegisterLocalData("show fleet divergence", answerDivergenceShow, registry.Meta{
+	command.MustRegisterLocalData(pathDivergenceShow, answerDivergenceShow, registry.Meta{
 		ShortHelp: "What differs for a managed client that holds.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.RegisterChildBoundary("show fleet divergence", nil)
-	command.RegisterShape([]string{"show fleet divergence list"}, command.ShapeTab)
-	command.RegisterShape([]string{"show fleet divergence"}, command.ShapeDoc)
-	command.RegisterColumns([]string{"show fleet divergence list"}, command.ColumnOrder{
+	command.RegisterChildBoundary(pathDivergenceShow, nil)
+	command.RegisterShape([]string{pathDivergenceList}, command.ShapeTab)
+	command.RegisterShape([]string{pathDivergenceShow}, command.ShapeDoc)
+	command.RegisterColumns([]string{pathDivergenceList}, command.ColumnOrder{
 		"client", "declared", "device-version", "hub-version", "edited-at", colReceivedAt, "revert", "unreadable",
 	})
-	command.RegisterPipeFilters([]string{"show fleet divergence"}, command.PipeFilter{
+	command.RegisterAddressFields([]string{pathDivergenceShow, pathDivergenceList})
+	command.RegisterPipeFilters([]string{pathDivergenceShow}, command.PipeFilter{
 		Name: pipeOpLimit, Description: "Select one managed client by name", Argument: command.ArgText, Keys: []string{leafDivergenceName},
 	})
 	// The daemon serves the show of one client as a builtin over the same
