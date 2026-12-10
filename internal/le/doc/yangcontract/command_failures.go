@@ -258,9 +258,10 @@ func validateWikiHiddenCommandsSection(
 		expectedPaths, wikiCommandDetailPaths(hiddenSection),
 	)...)
 
+	details := indexWikiCommandDetails(hiddenSection)
 	for index := range expected {
 		entry := &expected[index]
-		detail, detailCount := wikiCommandDetail(hiddenSection, entry.Path)
+		detail, detailCount := details.detail(entry.Path)
 		if detailCount != 1 {
 			issues = append(issues, commandContainerCountIssue(
 				surface, entry.Path, "wiki hidden command detail section", detailCount,
@@ -928,9 +929,10 @@ func validatePrimaryMarkdownHiddenFailures(
 		path, hiddenCommandsLabel, "hidden command detail",
 		expectedPaths, wikiCommandDetailPaths(block),
 	)...)
+	details := indexWikiCommandDetails(block)
 	for index := range expected {
 		entry := &expected[index]
-		detail, detailCount := wikiCommandDetail(block, entry.Path)
+		detail, detailCount := details.detail(entry.Path)
 		if detailCount != 1 {
 			issues = append(issues, commandContainerCountIssue(
 				path, entry.Path, "primary CLI Markdown hidden command detail", detailCount,

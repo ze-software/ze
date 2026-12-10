@@ -975,6 +975,10 @@ func validateGeneratedWikiCommandSurface(
 		surface, "<wiki catalog>", "command detail", expectedPaths,
 		wikiCommandDetailPaths(content),
 	)...)
+	// Each document is scanned once and every command looks its row and its
+	// detail section up: a scan per command is quadratic in the catalog size.
+	summaryRows := indexCommandSurfaceMarkdownRows(content)
+	details := indexWikiCommandDetails(content)
 	for index := range live {
 		command := &live[index]
 		// The summary column takes the declared summary whole, and the detail
@@ -987,14 +991,14 @@ func validateGeneratedWikiCommandSurface(
 			Str(markdownCodeLiteral(commandMarkdownTableValue(command.Path))).Str(" | ").
 			Str(command.Mode).Str(" | ").
 			Str(wikiLiteralProse(summary)).Str(" |").String()
-		row, rowCount, rowMalformed := commandSurfaceMarkdownRow(content, command.Path)
+		row, rowCount, rowMalformed := summaryRows.row(command.Path)
 		if rowCount != 1 || rowMalformed || row != wantRow {
 			issues = append(issues, generatedCommandContractIssue(
 				surface, command.Path, "wiki command summary row",
 			))
 		}
 
-		detail, detailCount := wikiCommandDetail(content, command.Path)
+		detail, detailCount := details.detail(command.Path)
 		if detailCount != 1 {
 			issues = append(issues, commandContainerCountIssue(
 				surface, command.Path, "wiki command detail section", detailCount,
@@ -1945,41 +1949,72 @@ func markdownLineRange(lines []markdownLine, start, end int) string {
 	return strings.Join(text, "\n")
 }
 
-func wikiCommandDetail(content, path string) (string, int) {
-	lines := scanMarkdownLines(content)
-	canonicalAt := -1
-	count := 0
-	malformed := 0
-	for index, line := range lines {
+// wikiCommandDetailIndex holds the scanned lines of one wiki document and every
+// heading of it keyed by the code span that opens the heading, so a command's
+// detail section is a lookup and not a scan of the whole document.
+type wikiCommandDetailIndex struct {
+	lines    []markdownLine
+	headings map[string]wikiCommandDetailHeading
+}
+
+// wikiCommandDetailHeading counts the headings that name one path: count the
+// canonical level-3 headings whose code span is the whole heading, canonicalAt
+// the line of the last of them, malformed every other heading naming the path.
+type wikiCommandDetailHeading struct {
+	canonicalAt int
+	count       int
+	malformed   int
+}
+
+func indexWikiCommandDetails(content string) wikiCommandDetailIndex {
+	index := wikiCommandDetailIndex{
+		lines:    scanMarkdownLines(content),
+		headings: make(map[string]wikiCommandDetailHeading),
+	}
+	for at, line := range index.lines {
 		if !line.active || line.headingLevel == 0 {
 			continue
 		}
 		candidate, suffix, _, closed := markdownCodeSpanPrefix(line.heading)
-		if candidate != path {
-			continue
-		}
+		heading := index.headings[candidate]
 		if line.headingLevel == 3 && closed && suffix == "" {
-			canonicalAt = index
-			count++
+			heading.canonicalAt = at
+			heading.count++
 		} else {
-			malformed++
+			heading.malformed++
 		}
+		index.headings[candidate] = heading
 	}
-	if count == 0 {
-		return "", malformed
+	return index
+}
+
+// detail answers the section under the one canonical heading naming path, and
+// the number of headings naming it. A path no heading names counts zero.
+func (index wikiCommandDetailIndex) detail(path string) (string, int) {
+	heading := index.headings[path]
+	if heading.count == 0 {
+		return "", heading.malformed
 	}
-	if count != 1 || malformed != 0 {
-		return "", count + malformed
+	if heading.count != 1 {
+		return "", heading.count + heading.malformed
 	}
+	if heading.malformed != 0 {
+		return "", heading.count + heading.malformed
+	}
+	lines := index.lines
 	end := len(lines)
-	for index := canonicalAt + 1; index < len(lines); index++ {
-		if lines[index].active && lines[index].headingLevel != 0 &&
-			lines[index].headingLevel <= 3 {
-			end = index
+	for at := heading.canonicalAt + 1; at < len(lines); at++ {
+		if lines[at].active && lines[at].headingLevel != 0 &&
+			lines[at].headingLevel <= 3 {
+			end = at
 			break
 		}
 	}
-	return markdownLineRange(lines, canonicalAt+1, end), count
+	return markdownLineRange(lines, heading.canonicalAt+1, end), heading.count
+}
+
+func wikiCommandDetail(content, path string) (string, int) {
+	return indexWikiCommandDetails(content).detail(path)
 }
 
 func wikiCommandSummaryPaths(content string) []string {
@@ -2529,12 +2564,15 @@ func validateGeneratedCommandSurfaces(
 		live,
 		equivalentMarkdownCommandIdentities(string(equivalentMarkdown)),
 	)...)
+	// Each aggregate document is indexed once and every command looks its row
+	// up: a scan per command is quadratic in the catalog size.
+	primaryHTMLRows := indexCommandSurfaceHTMLRows(primaryHTMLDocument)
+	primaryMarkdownRows := indexCommandSurfaceMarkdownRows(string(primaryMarkdown))
+	llmsMetadata := indexLLMSCommandMetadata(llmsCommandSurface)
 	for index := range live {
 		command := &live[index]
 		slug := commandSurfaceSlug(command.Path)
-		primaryRow, rowCount, rowClosed := commandSurfaceHTMLRow(
-			primaryHTMLDocument, command.Path,
-		)
+		primaryRow, rowCount, rowClosed := primaryHTMLRows.row(command.Path)
 		switch {
 		case rowCount != 1:
 			issues = append(issues, commandContainerCountIssue(
@@ -2556,7 +2594,7 @@ func validateGeneratedCommandSurfaces(
 		}
 
 		primaryMarkdownRow, markdownRowCount, markdownRowMalformed :=
-			commandSurfaceMarkdownRow(string(primaryMarkdown), command.Path)
+			primaryMarkdownRows.row(command.Path)
 		switch {
 		case markdownRowCount != 1:
 			issues = append(issues, commandContainerCountIssue(
@@ -2608,7 +2646,7 @@ func validateGeneratedCommandSurfaces(
 		}
 
 		identity, meta, description, metadataCount, metadataClosed :=
-			llmsCommandMetadata(llmsCommandSurface, command.Path)
+			llmsMetadata.metadata(command.Path)
 		switch {
 		case metadataCount != 1:
 			issues = append(issues, commandContainerCountIssue(
@@ -3796,24 +3834,48 @@ func htmlVoidElement(name string) bool {
 	}
 }
 
-func commandSurfaceHTMLRow(
-	document renderedHTMLDocument,
-	path string,
-) (*xhtml.Node, int, bool) {
+// commandSurfaceHTMLRowIndex holds every command row of one rendered HTML
+// document keyed by the identity its cells name, read once per row, so a
+// command's row is a lookup and not a walk of every row.
+type commandSurfaceHTMLRowIndex struct {
+	unparsed bool
+	rows     map[string][]renderedHTMLContainer
+}
+
+func indexCommandSurfaceHTMLRows(document renderedHTMLDocument) commandSurfaceHTMLRowIndex {
 	if document.err != nil {
-		return nil, 1, false
+		return commandSurfaceHTMLRowIndex{unparsed: true}
 	}
-	var matches []renderedHTMLContainer
+	rows := make(map[string][]renderedHTMLContainer)
 	for _, row := range document.htmlRows {
 		identity, candidate, _ := primaryHTMLRowIdentity(row.root)
-		if candidate && identity == path {
-			matches = append(matches, row)
+		if !candidate {
+			continue
 		}
+		rows[identity] = append(rows[identity], row)
 	}
+	return commandSurfaceHTMLRowIndex{rows: rows}
+}
+
+// row answers the one row naming path, how many rows name it, and whether that
+// row is closed. A document that did not parse answers one unclosed row, so
+// each command reports it malformed rather than absent.
+func (index commandSurfaceHTMLRowIndex) row(path string) (*xhtml.Node, int, bool) {
+	if index.unparsed {
+		return nil, 1, false
+	}
+	matches := index.rows[path]
 	if len(matches) != 1 {
 		return nil, len(matches), false
 	}
 	return matches[0].root, len(matches), matches[0].closed
+}
+
+func commandSurfaceHTMLRow(
+	document renderedHTMLDocument,
+	path string,
+) (*xhtml.Node, int, bool) {
+	return indexCommandSurfaceHTMLRows(document).row(path)
 }
 func validatePrimaryCommandContract(
 	path string,
@@ -4008,10 +4070,28 @@ func htmlDescriptionAndUsage(cell *xhtml.Node) (string, string) {
 	return normalizeRenderedHTMLText(description.String()), usage
 }
 
-func commandSurfaceMarkdownRow(content, path string) (string, int, bool) {
-	var row string
-	count := 0
-	malformed := false
+// commandSurfaceMarkdownRowIndex holds every command-table row of one Markdown
+// document, built in one scan: closed keys each row whose first cell is a
+// closed code span by the path it names, and unclosed keeps the text of each
+// first cell whose code span never closes, which no single path keys.
+type commandSurfaceMarkdownRowIndex struct {
+	closed   map[string]commandSurfaceMarkdownRowEntry
+	unclosed []string
+}
+
+// commandSurfaceMarkdownRowEntry is what the rows naming one path hold: row is
+// the last canonical row, count the canonical rows, malformed whether a row
+// names the path in a non-canonical shape.
+type commandSurfaceMarkdownRowEntry struct {
+	row       string
+	count     int
+	malformed bool
+}
+
+func indexCommandSurfaceMarkdownRows(content string) commandSurfaceMarkdownRowIndex {
+	index := commandSurfaceMarkdownRowIndex{
+		closed: make(map[string]commandSurfaceMarkdownRowEntry),
+	}
 	inCommandTable := false
 	for _, scanned := range scanMarkdownLines(content) {
 		if !scanned.active {
@@ -4029,17 +4109,39 @@ func commandSurfaceMarkdownRow(content, path string) (string, int, bool) {
 			continue
 		}
 		candidate, closed, canonical := markdownTableCodeCell(scanned.text)
-		switch {
-		case closed && candidate == path && canonical:
-			row = scanned.text
-			count++
-		case closed && candidate == path:
-			malformed = true
-		case !closed && markdownUnclosedPath(candidate, path):
-			malformed = true
+		if !closed {
+			index.unclosed = append(index.unclosed, candidate)
+			continue
+		}
+		entry := index.closed[candidate]
+		if canonical {
+			entry.row = scanned.text
+			entry.count++
+		} else {
+			entry.malformed = true
+		}
+		index.closed[candidate] = entry
+	}
+	return index
+}
+
+// row answers the last canonical row naming path, how many canonical rows name
+// it, and whether any row names it in a malformed shape.
+func (index commandSurfaceMarkdownRowIndex) row(path string) (string, int, bool) {
+	entry := index.closed[path]
+	if entry.malformed {
+		return entry.row, entry.count, true
+	}
+	for _, candidate := range index.unclosed {
+		if markdownUnclosedPath(candidate, path) {
+			return entry.row, entry.count, true
 		}
 	}
-	return row, count, malformed
+	return entry.row, entry.count, false
+}
+
+func commandSurfaceMarkdownRow(content, path string) (string, int, bool) {
+	return indexCommandSurfaceMarkdownRows(content).row(path)
 }
 
 // markdownTableHeaderCell answers the first cell of a table line that opens no
@@ -6100,33 +6202,90 @@ func equivalentHTMLGroups(
 	return scan
 }
 
-func llmsCommandMetadata(
-	content, path string,
-) (identity, meta, description string, count int, valid bool) {
-	valid = true
+// llmsCommandMetadataIndex holds every list item of the llms.txt command
+// surface, built in one scan: closed keys each item whose code span closes by
+// the path it names, and unclosed keeps the text of each item whose code span
+// never closes, which no single path keys.
+type llmsCommandMetadataIndex struct {
+	closed   map[string]llmsCommandMetadataEntry
+	unclosed []string
+}
+
+// llmsCommandMetadataEntry is what the items naming one path hold: the fields
+// of the last canonical item that split cleanly, count the canonical items,
+// and invalid whether an item naming the path is malformed.
+type llmsCommandMetadataEntry struct {
+	identity    string
+	meta        string
+	description string
+	count       int
+	invalid     bool
+}
+
+func indexLLMSCommandMetadata(content string) llmsCommandMetadataIndex {
+	index := llmsCommandMetadataIndex{
+		closed: make(map[string]llmsCommandMetadataEntry),
+	}
 	for _, scanned := range scanMarkdownLines(content) {
 		if !scanned.active {
 			continue
 		}
 		candidate, remaining, closed, canonical := markdownListCodeSpan(scanned.text)
-		switch {
-		case closed && candidate == path && canonical:
-			count++
-			parts, partsValid := splitMarkdownOutsideCode(remaining, "): ")
-			if !partsValid || len(parts) != 2 || !strings.HasPrefix(parts[0], " (") {
-				valid = false
-				continue
-			}
-			identity = candidate
-			meta = strings.TrimPrefix(parts[0], " (")
-			description = parts[1]
-		case closed && candidate == path:
+		if !closed {
+			index.unclosed = append(index.unclosed, candidate)
+			continue
+		}
+		entry := index.closed[candidate]
+		entry.add(candidate, remaining, canonical)
+		index.closed[candidate] = entry
+	}
+	return index
+}
+
+func (entry *llmsCommandMetadataEntry) add(candidate, remaining string, canonical bool) {
+	if !canonical {
+		entry.invalid = true
+		return
+	}
+	entry.count++
+	parts, partsValid := splitMarkdownOutsideCode(remaining, "): ")
+	if !partsValid {
+		entry.invalid = true
+		return
+	}
+	if len(parts) != 2 {
+		entry.invalid = true
+		return
+	}
+	if !strings.HasPrefix(parts[0], " (") {
+		entry.invalid = true
+		return
+	}
+	entry.identity = candidate
+	entry.meta = strings.TrimPrefix(parts[0], " (")
+	entry.description = parts[1]
+}
+
+// metadata answers the fields of the item naming path, how many canonical
+// items name it, and whether every item naming it is well formed.
+func (index llmsCommandMetadataIndex) metadata(
+	path string,
+) (identity, meta, description string, count int, valid bool) {
+	entry := index.closed[path]
+	valid = !entry.invalid
+	for _, candidate := range index.unclosed {
+		if markdownUnclosedListPath(candidate, path) {
 			valid = false
-		case !closed && markdownUnclosedListPath(candidate, path):
-			valid = false
+			break
 		}
 	}
-	return identity, meta, description, count, valid
+	return entry.identity, entry.meta, entry.description, entry.count, valid
+}
+
+func llmsCommandMetadata(
+	content, path string,
+) (identity, meta, description string, count int, valid bool) {
+	return indexLLMSCommandMetadata(content).metadata(path)
 }
 
 func markdownUnclosedListPath(candidate, path string) bool {
