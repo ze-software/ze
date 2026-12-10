@@ -49,3 +49,13 @@ func UseListenerKernelBackendForTest(sub *Subsystem) func() {
 	}
 	return func() { sub.openKernelBackend = previous }
 }
+
+// ParseProxyLCPPolicyForTest exposes parseProxyLCPPolicy to the external
+// config tests.
+func ParseProxyLCPPolicyForTest(v string) (ProxyLCPPolicy, error) { return parseProxyLCPPolicy(v) }
+
+// LookupRealmRelayForTest exposes lookupRealmRelay to the external config
+// tests.
+func (p *Parameters) LookupRealmRelayForTest(realm string) (RealmRelayBinding, bool) {
+	return p.lookupRealmRelay(realm)
+}

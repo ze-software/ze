@@ -146,15 +146,21 @@ func checkZeClientShowDNS(ctx context.Context, check *interoplab.CheckContext, w
 const pppoeClientShowCommand = "show interface pppoe-client"
 
 // pppoeClientDNSServers reads the dns-servers of the client named name from
-// data, the answer of pppoeClientShowCommand: a list with one object per
-// configured client. It reads the raw JSON, so an absent key or a null
-// cannot pass as the empty list a client that learned no server owes.
+// data, the answer of pppoeClientShowCommand: a named object holding a
+// "sessions" list with one object per configured client. It reads the raw
+// JSON, so an absent key or a null cannot pass as the empty list a client
+// that learned no server owes.
 func pppoeClientDNSServers(data json.RawMessage, name string) ([]string, error) {
-	var clients []map[string]json.RawMessage
-	if err := json.Unmarshal(data, &clients); err != nil {
+	var envelope struct {
+		Sessions []map[string]json.RawMessage `json:"sessions"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
 		return nil, fmt.Errorf("%s answered no list of clients: %.200s", pppoeClientShowCommand, data)
 	}
-	for _, client := range clients {
+	if envelope.Sessions == nil {
+		return nil, fmt.Errorf("%s answered no list of clients: %.200s", pppoeClientShowCommand, data)
+	}
+	for _, client := range envelope.Sessions {
 		var clientName string
 		if err := json.Unmarshal(client["name"], &clientName); err != nil {
 			return nil, fmt.Errorf("%s answered a client with no name: %.200s", pppoeClientShowCommand, data)

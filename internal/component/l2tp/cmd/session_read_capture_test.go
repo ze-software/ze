@@ -5,6 +5,7 @@ package cmd
 import (
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,7 +163,7 @@ func TestSingleSessionReadersRefuseAmbiguousAndStaleOriginal(t *testing.T) {
 				require.Equal(t, []l2tp.SessionSelector{{SID: 7}}, service.selectors)
 				require.Zero(t, service.unsafeReads)
 				require.Equal(t, plugin.StatusError, response.Status)
-				require.Contains(t, response.Error, "show l2tp sessions")
+				require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp session"), response.Error)
 			})
 		}
 	}

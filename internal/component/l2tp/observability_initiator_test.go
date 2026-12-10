@@ -11,7 +11,7 @@ import (
 // VALIDATES: a dialed tunnel is snapshot-visible with the correct initiator
 // state name (wait-ctl-reply) via both LookupTunnel and Snapshot, and the FSM
 // history records the idle -> wait-ctl-reply transition -- the observability
-// the CLI (show l2tp tunnels) and metrics consume.
+// the CLI (show l2tp tunnel) and metrics consume.
 func TestObservability_InitiatorTunnelState(t *testing.T) {
 	ln, r, _, stop := buildLogReactor(t)
 	defer stop()

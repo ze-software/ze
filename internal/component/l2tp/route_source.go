@@ -18,7 +18,7 @@ import (
 
 const (
 	codeL2TPFramedRouteLimit  = "doctor-l2tp-framed-route-limit"
-	framedRouteLimitFix       = "ze show l2tp sessions"
+	framedRouteLimitFix       = "ze show l2tp session"
 	codePPPoEFramedRouteLimit = "doctor-pppoe-framed-route-limit"
 	pppoeFramedRouteLimitFix  = "ze show pppoe sessions"
 )

@@ -12,7 +12,11 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowAAAAccounting = "show aaa accounting"
+
 func init() {
+	command.RegisterShape([]string{cmdShowAAAAccounting}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowAAAAccounting})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-aaa:show-accounting",

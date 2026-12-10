@@ -43,7 +43,7 @@ func clientFlags(verb, usageLine string, args []string) (rest []string, user str
 	rest = fs.Args()
 
 	// Fail closed on a flag that survived into the positional tail. Go's flag
-	// package stops parsing at the first non-flag token, so `show tunnels
+	// package stops parsing at the first non-flag token, so `show tunnel
 	// --user alice` leaves `--user alice` here rather than binding the flag.
 	//
 	// The daemon rejects flag-shaped tokens too (Dispatch, internal/component/
@@ -53,7 +53,7 @@ func clientFlags(verb, usageLine string, args []string) (rest []string, user str
 	// forwarding used to SUCCEED: matchCommandTokens (command.go:428) returns
 	// unmatched trailing tokens as args and reports a match, and the l2tp CLI
 	// containers carry no leaves, so the validator guarded at command.go:609
-	// never ran and `show l2tp --user alice tunnels` printed the summary for
+	// never ran and `show l2tp --user alice tunnel` printed the summary for
 	// the DEFAULT user with exit 0.
 	for _, a := range rest {
 		if strings.HasPrefix(a, "-") && a != "-" {
@@ -69,10 +69,11 @@ func clientFlags(verb, usageLine string, args []string) (rest []string, user str
 // cmdShow forwards `ze l2tp show [subcmd] [args...]` to the daemon as
 // the equivalent `show l2tp [subcmd] [args...]` text command. The
 // response is printed verbatim (JSON from the daemon-side handlers in
-// internal/component/l2tp/cmd/); pipe operators are available via
-// `ze cli -c "..."` when an operator wants formatting.
+// internal/component/l2tp/cmd/). A pipe typed as a word of its own, quoted
+// on a shell (`ze l2tp show tunnel '|' limit id 5`), is forwarded with the
+// rest of the line, and the daemon runs the line, pipe chain included.
 func cmdShow(args []string) int {
-	rest, user, code := clientFlags("show", "usage: ze l2tp show [--user <name>] [tunnels|tunnel <id>|sessions|statistics|...]", args)
+	rest, user, code := clientFlags("show", "usage: ze l2tp show [--user <name>] [tunnel|session|...]", args)
 	if code != 0 {
 		return code
 	}

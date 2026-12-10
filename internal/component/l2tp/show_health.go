@@ -11,7 +11,13 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowL2TPHealth = "show l2tp health"
+
 func init() {
+	command.RegisterShape([]string{cmdShowL2TPHealth}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowL2TPHealth}, command.ColumnOrder{
+		"login", "last-state", "echo-count", "avg-rtt-ms", "bucket-count",
+	})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:show-health", Handler: handleShowL2TPHealth},
 	)

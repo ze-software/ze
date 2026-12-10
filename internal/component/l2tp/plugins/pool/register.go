@@ -606,6 +606,14 @@ func parseFullPoolConfig(data string) (poolConfigResult, error) {
 	return cfg.build(), nil
 }
 
+// Field names of the "show l2tp pool" answer that both Columns and
+// AddressFields list. They MUST match the json tags of poolIPv4ShowResult.
+const (
+	showFieldGateway      = "gateway"
+	showFieldDNSPrimary   = "dns-primary"
+	showFieldDNSSecondary = "dns-secondary"
+)
+
 // commandDecls names the commands this plugin serves and states what each
 // answer holds (pkg/plugin/rpc/types.go, CommandDecl).
 //
@@ -618,6 +626,16 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:      "show l2tp pool",
 			ShortHelp: "Show the IPv4 and IPv6 subscriber address pools and what each has allocated.",
+			Shape:     rpc.AnswerTypeDocument,
+			Columns: []string{
+				showFieldGateway, "range-start", "range-end", "total", "allocated", "available",
+				showFieldDNSPrimary, showFieldDNSSecondary, "sessions", "ipv6-pd", "named-pools",
+				"named-ipv6-pools",
+			},
+			AddressFields: []string{
+				showFieldGateway, "range-start", "range-end", showFieldDNSPrimary, showFieldDNSSecondary,
+				"address", "block",
+			},
 		},
 	}
 }

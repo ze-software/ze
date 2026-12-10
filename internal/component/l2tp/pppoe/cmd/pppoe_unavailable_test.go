@@ -21,13 +21,14 @@ type pppoeUnavailableCase struct {
 	handler pluginserver.Handler
 	args    []string
 	limitID string
+	pipeOp  string
 }
 
 var pppoeUnavailableCases = []pppoeUnavailableCase{
 	{name: "summary", handler: handleSummary},
 	{name: "sessions", handler: handleSessions},
 	{name: "session", handler: handleSession, limitID: "5"},
-	{name: "statistics", handler: handleStatistics},
+	{name: "statistics", handler: handleSummary, pipeOp: pipeOpStatistics},
 	{name: "interfaces", handler: handleInterfaces},
 }
 
@@ -56,6 +57,8 @@ func runPPPoEUnavailable(t *testing.T, server *pluginserver.Server, test pppoeUn
 		validated = validated.WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpLimit, Args: []string{limitKeyID, test.limitID}},
 		})
+	} else if test.pipeOp != "" {
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: test.pipeOp}})
 	}
 	resp, err := test.handler(&pluginserver.CommandContext{Server: server}, validated)
 	require.NoError(t, err)

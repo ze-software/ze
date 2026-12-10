@@ -26,9 +26,22 @@ const (
 	cmdShowSubscriber      = "show subscriber"
 	enrichSubscriberDetail = "show subscriber detail"
 	fixShowSubscriber      = "show subscriber | limit id <id> | extensive"
+
+	// fieldAccessType and fieldState are session keys the column order and both
+	// session maps share.
+	fieldAccessType = "access-type"
+	fieldState      = "state"
 )
 
 func init() {
+	command.RegisterShape([]string{cmdShowSubscriber}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowSubscriber}, command.ColumnOrder{
+		"id", "username", fieldAccessType, fieldState, "interface", "ipv4", "duration",
+	})
+	command.RegisterAddressFields(
+		[]string{cmdShowSubscriber},
+		"ipv4", "ipv6-prefix", "peer-addr", "dns-primary", "dns-secondary",
+	)
 	command.RegisterPipeFilters(
 		[]string{cmdShowSubscriber},
 		command.PipeFilter{
@@ -122,11 +135,11 @@ func renderSubscriber(s *subscriber.Session, extensive bool) map[string]any {
 
 func sessionBrief(s *subscriber.Session) map[string]any {
 	m := map[string]any{
-		"id":          s.ID,
-		"access-type": string(s.AccessType),
-		"state":       string(s.State),
-		"username":    s.Username,
-		"interface":   s.PppInterface,
+		"id":            s.ID,
+		fieldAccessType: string(s.AccessType),
+		fieldState:      string(s.State),
+		"username":      s.Username,
+		"interface":     s.PppInterface,
 	}
 	if s.IPv4Addr.IsValid() {
 		m["ipv4"] = s.IPv4Addr.String()
@@ -139,9 +152,9 @@ func sessionBrief(s *subscriber.Session) map[string]any {
 
 func sessionFull(s *subscriber.Session) map[string]any {
 	m := map[string]any{
-		"id":          s.ID,
-		"access-type": string(s.AccessType),
-		"state":       string(s.State),
+		"id":            s.ID,
+		fieldAccessType: string(s.AccessType),
+		fieldState:      string(s.State),
 	}
 	if s.Username != "" {
 		m["username"] = s.Username

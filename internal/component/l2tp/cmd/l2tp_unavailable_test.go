@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -21,6 +22,7 @@ type l2tpUnavailableCase struct {
 	handler pluginserver.Handler
 	args    []string
 	limitID string
+	pipeOp  string
 }
 
 // l2tpUnavailableCases covers every shape of handler that looks the service
@@ -31,7 +33,7 @@ var l2tpUnavailableCases = []l2tpUnavailableCase{
 	{name: "tunnels", handler: handleTunnels},
 	{name: "tunnel", handler: handleTunnel, limitID: "100"},
 	{name: "sessions", handler: handleSessions},
-	{name: "statistics", handler: handleStatistics},
+	{name: "statistics", handler: handleSummary, pipeOp: pipeOpStatistics},
 	{name: "listeners", handler: handleListeners},
 	{name: "config", handler: handleConfig},
 	{name: "tunnel-teardown-all", handler: handleTunnelTeardownAll},
@@ -70,6 +72,8 @@ func runUnavailable(t *testing.T, server *pluginserver.Server, test l2tpUnavaila
 	validated := commandtest.Args(test.args...)
 	if test.limitID != "" {
 		validated = limitIDArgs(test.limitID, test.args...)
+	} else if test.pipeOp != "" {
+		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: test.pipeOp}})
 	}
 	resp, err := test.handler(ctx, validated)
 	require.NoError(t, err)

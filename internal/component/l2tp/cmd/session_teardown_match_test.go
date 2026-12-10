@@ -97,7 +97,7 @@ func TestClearSessionByUserRefusesSeveralMatchesAndClearsNone(t *testing.T) {
 	require.Equal(t, `2 L2TP sessions match user "alice@example.net"`, strings.SplitN(response.Error, "\n", 2)[0])
 	require.Contains(t, response.Error, "clear l2tp session id 3 tunnel-id 1 listener 192.0.2.1:1701 expected-id "+births[0].String())
 	require.Contains(t, response.Error, "clear l2tp session id 3 tunnel-id 2 listener 192.0.2.1:1701 expected-id "+births[2].String())
-	require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp sessions"), response.Error)
+	require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp session"), response.Error)
 }
 
 // TestClearSessionByUserOrAddressRefusesNoMatch checks that a value no live
@@ -123,7 +123,7 @@ func TestClearSessionByUserOrAddressRefusesNoMatch(t *testing.T) {
 			require.Empty(t, service.selectors)
 			require.Zero(t, capture.clears)
 			require.Equal(t, test.problem, strings.SplitN(response.Error, "\n", 2)[0])
-			require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp sessions"), response.Error)
+			require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp session"), response.Error)
 		})
 	}
 }

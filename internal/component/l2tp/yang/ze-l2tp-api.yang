@@ -54,8 +54,9 @@ A session ID shared by several tunnels requires this qualifier.";
 
     rpc summary {
         description "The payload carries tunnel-count, session-count, listener-count, and
-captured-at, which is the UTC time of the snapshot. When the L2TP subsystem is
-not running, the RPC answers an error rather than a row of zeros.";
+captured-at, which is the UTC time of the snapshot. Pipe to '| statistics' for
+tunnels-active and sessions-active counters. When the L2TP subsystem is not
+running, the RPC answers an error rather than a row of zeros.";
         ze:help "Return subsystem summary: tunnel count, session count, listener count, aggregate state.";
         output {
             leaf summary {
@@ -68,29 +69,14 @@ of that snapshot in RFC 3339 form.";
         }
     }
 
-    rpc tunnels {
-        description "Each row is the summary form of one tunnel, and the 'tunnel' RPC returns the
-detail form. Every row comes from one snapshot, so the whole table was read at
-the same instant.";
-        ze:help "List every live tunnel.";
-        output {
-            leaf tunnels {
-                type string;
-                description "Each object carries local-tid, remote-tid, peer, peer-hostname, state,
-session-count, created-at, last-activity and max-sessions. last-activity is
-empty when the tunnel has seen no activity. Timestamps are UTC in RFC 3339
-form.";
-                ze:help "JSON array of tunnel summary objects.";
-            }
-        }
-    }
-
     rpc tunnel {
-        description "The ID reaches the handler as the 'id' selector or as a bare argument, and both
-forms parse the same way. The answer is the detail form of the tunnel rather
-than the summary form 'tunnels' returns. An unknown ID is refused with 'no
+        description "Without an ID the answer is a tunnels array, one summary row per tunnel,
+every row from one snapshot so the whole table was read at the same instant.
+Each row carries local-tid, remote-tid, peer, peer-hostname, state,
+session-count, created-at, last-activity and max-sessions. With an ID the
+answer is the detail form of that tunnel. An unknown ID is refused with 'no
 tunnel with local-tid'.";
-        ze:help "Return one tunnel by local tunnel ID.";
+        ze:help "List every live tunnel, or return one by local tunnel ID.";
         input {
             leaf tunnel-id {
                 type uint16;
@@ -111,27 +97,14 @@ summary form of one session on that tunnel.";
         }
     }
 
-    rpc sessions {
-        description "The rows are flattened across every tunnel, so a session's own tunnel is read
-from the row and not from where the row sits. Each row is the summary form, and
-the 'session' RPC returns the detail form.";
-        ze:help "List every live session across all tunnels.";
-        output {
-            leaf sessions {
-                type string;
-                description "Each object carries local-sid, remote-sid, tunnel-local-tid, state, username,
-assigned-addr, family and created-at. assigned-addr is empty when the session
-holds no address. created-at is UTC in RFC 3339 form. birth is present only when
-the original snapshot carries a valid immutable reference; copy that complete
-value as expected-id for a guarded disconnect.";
-                ze:help "JSON array of session summary objects.";
-            }
-        }
-    }
-
     rpc session {
-        description "Captures one original session and returns its detail. An ambiguous
-session ID requires tunnel and listener qualifiers; an ended original refuses.";
+        description "Without an ID the answer is a sessions array flattened across every tunnel,
+one summary row per session carrying local-sid, remote-sid, tunnel-local-tid,
+state, username, assigned-addr, family and created-at, and birth when the
+original snapshot carries a valid immutable reference (copy it whole as
+expected-id for a guarded disconnect). With an ID it captures one original
+session and returns its detail. An ambiguous session ID requires tunnel and
+listener qualifiers; an ended original refuses.";
         ze:help "Return one original session selected by its readable coordinates.";
         input {
             leaf session-id {
@@ -151,20 +124,6 @@ rx-connect-speed, framing-type, sequencing-required, lns-mode and
 kernel-setup-needed. The optional birth field is omitted when no valid original
 reference is available; numeric session IDs never manufacture one.";
                 ze:help "JSON object with session detail.";
-            }
-        }
-    }
-
-    rpc statistics {
-        description "The payload carries tunnels-active and sessions-active. Per-message counters are
-not published here yet. Use 'listeners' for the bind state of each UDP endpoint.";
-        ze:help "Return the L2TP protocol counters.";
-        output {
-            leaf statistics {
-                type string;
-                description "The keys are tunnels-active and sessions-active. Both come from one snapshot,
-so they agree with each other and with 'summary'.";
-                ze:help "JSON object with counter values.";
             }
         }
     }
@@ -231,16 +190,16 @@ last-event-time.";
     }
 
     rpc cqm {
-        description "With a login argument, returns the bucket list. With 'summary',
-returns aggregate state across all tracked logins.";
+        description "With a login selected by '| limit login <login>', returns the bucket list.
+Without one, returns aggregate state across all tracked logins.";
         ze:help "Return per-login CQM bucket history.";
         input {
             leaf login {
                 type string;
-                description "A login name selects the bucket list of that one subscriber. 'summary',
-'all' or no argument selects the per-login summary. A login with no CQM data
-is refused with 'no CQM data'.";
-                ze:help "Login name, or 'summary' for aggregate view.";
+                description "A login name selects the bucket list of that one subscriber. No login
+selects the per-login summary. A login with no CQM data is refused with 'no
+CQM data'.";
+                ze:help "Login name; omit it for the aggregate view.";
             }
         }
         output {

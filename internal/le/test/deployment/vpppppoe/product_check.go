@@ -404,9 +404,11 @@ func readProduct(ctx context.Context, lab interoplab.CheckerLab, command string,
 
 func waitProductInterfaces(ctx context.Context, lab interoplab.CheckerLab, access string) error {
 	_, _, err := interoplab.Wait(ctx, productWait("configured VPP access"), func(ctx context.Context) ([]productAccess, error) {
-		var rows []productAccess
-		err := readProduct(ctx, lab, "show pppoe interfaces", &rows)
-		return rows, err
+		var envelope struct {
+			Interfaces []productAccess `json:"interfaces"`
+		}
+		err := readProduct(ctx, lab, "show pppoe interfaces", &envelope)
+		return envelope.Interfaces, err
 	}, func(rows []productAccess) bool {
 		return len(rows) == 1 && rows[0].Name == access && rows[0].Index > 0 && rows[0].Max == 100
 	})
@@ -415,14 +417,16 @@ func waitProductInterfaces(ctx context.Context, lab interoplab.CheckerLab, acces
 
 func waitProductSessions(ctx context.Context, lab interoplab.CheckerLab, access string, count int) ([]productSession, error) {
 	rows, _, err := interoplab.Wait(ctx, productWait("daemon session population"), func(ctx context.Context) ([]productSession, error) {
-		var rows []productSession
-		if err := readProduct(ctx, lab, "show pppoe sessions", &rows); err != nil {
+		var envelope struct {
+			Sessions []productSession `json:"sessions"`
+		}
+		if err := readProduct(ctx, lab, "show pppoe sessions", &envelope); err != nil {
 			return nil, err
 		}
-		if rows == nil {
+		if envelope.Sessions == nil {
 			return nil, errors.New("daemon session answer is null")
 		}
-		return rows, nil
+		return envelope.Sessions, nil
 	}, func(rows []productSession) bool { return validateProductSessions(rows, access, count) == nil })
 	return rows, err
 }

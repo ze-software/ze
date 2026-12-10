@@ -46,7 +46,7 @@ var (
 	})
 	// Test-only: build no kernel worker at all, so a session establishes on the
 	// control plane and nothing is programmed into the kernel. This is what lets
-	// the CLI-surface tests (show l2tp sessions/history/session-detail, teardown
+	// the CLI-surface tests (show l2tp session/history/session-detail, teardown
 	// session) run without CAP_NET_ADMIN on a host where l2tp_netlink IS loaded,
 	// because genl tunnel creation requires net-admin privilege.
 	_ = env.MustRegister(env.EnvEntry{
@@ -293,7 +293,7 @@ func ExtractParameters(tree *config.Tree) (Parameters, error) {
 
 	p.ProxyLCP = ProxyLCPAccept
 	if v, ok := l2tpRoot.Get("proxy-lcp"); ok {
-		policy, err := ParseProxyLCPPolicy(v)
+		policy, err := parseProxyLCPPolicy(v)
 		if err != nil {
 			return Parameters{}, err
 		}
@@ -576,10 +576,10 @@ func checkRealmSyntax(realm string) error {
 	return nil
 }
 
-// LookupRealmRelay returns the binding whose realm equals realm after case
+// lookupRealmRelay returns the binding whose realm equals realm after case
 // folding, and false when none does. The match is exact: x.example.net never
 // matches example.net, so a longer name cannot borrow another network's LNS.
-func (p *Parameters) LookupRealmRelay(realm string) (RealmRelayBinding, bool) {
+func (p *Parameters) lookupRealmRelay(realm string) (RealmRelayBinding, bool) {
 	for i := range p.RelayRealms {
 		if strings.EqualFold(p.RelayRealms[i].Realm, realm) {
 			return p.RelayRealms[i], true
@@ -712,9 +712,9 @@ func (p ProxyLCPPolicy) String() string {
 	return "unspecified"
 }
 
-// ParseProxyLCPPolicy converts the `l2tp proxy-lcp` leaf value. The YANG
+// parseProxyLCPPolicy converts the `l2tp proxy-lcp` leaf value. The YANG
 // enumeration refuses any other value first; this error is the second check.
-func ParseProxyLCPPolicy(v string) (ProxyLCPPolicy, error) {
+func parseProxyLCPPolicy(v string) (ProxyLCPPolicy, error) {
 	switch v {
 	case "accept":
 		return ProxyLCPAccept, nil

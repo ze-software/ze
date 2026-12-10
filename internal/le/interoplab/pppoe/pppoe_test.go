@@ -468,9 +468,9 @@ func TestZeAccessConcentratorScenarioExercisesEveryStage(t *testing.T) {
 		if peer == zeImageName && strings.HasPrefix(command, "curl ") {
 			restCalls++
 			if restCalls == 2 {
-				return `{"status":"done","data":[{"sid":7,"service-name":"internet","interface":"eth0"}]}`, nil
+				return `{"status":"done","data":{"sessions":[{"sid":7,"service-name":"internet","interface":"eth0"}]}}`, nil
 			}
-			return `{"status":"done","data":[]}`, nil
+			return `{"status":"done","data":{"sessions":[]}}`, nil
 		}
 		if peer == clientImageName && command == "sh -c cat /var/log/ppp/dial.log 2>/dev/null" {
 			logCalls++

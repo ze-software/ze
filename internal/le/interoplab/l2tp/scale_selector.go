@@ -32,10 +32,13 @@ type scaleSelectorSession struct {
 // readScaleSelectorSessions adds a stricter identity census without changing
 // the existing population decoder or any of its old fixture expectations.
 func readScaleSelectorSessions(raw []byte, original scalePopulation) (map[string]scaleSelectorSession, error) {
-	var rows []scaleSelectorSession
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	var envelope struct {
+		Sessions []scaleSelectorSession `json:"sessions"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return nil, err
 	}
+	rows := envelope.Sessions
 	if len(rows) != len(original.byUser) {
 		return nil, errors.New("selector census changed subscriber count")
 	}
@@ -72,14 +75,17 @@ func scaleSelectorListeners(ctx context.Context, lab labOperations) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	var rows []struct {
-		Name    string `json:"name"`
-		Address string `json:"address"`
-		Port    uint16 `json:"port"`
+	var envelope struct {
+		Listeners []struct {
+			Name    string `json:"name"`
+			Address string `json:"address"`
+			Port    uint16 `json:"port"`
+		} `json:"listeners"`
 	}
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return nil, err
 	}
+	rows := envelope.Listeners
 	result := make(map[string]string, len(rows))
 	for _, row := range rows {
 		address, err := netip.ParseAddr(row.Address)
@@ -116,7 +122,7 @@ func scaleShowSelectorArguments(session scaleSelectorSession, listeners map[stri
 // Its rejected actions MUST leave all 48 original references, interfaces,
 // routes, histories and accounting owners intact before the existing tail.
 func checkScaleReadableSelection(ctx context.Context, lab labOperations, before scaleObservation, starts scaleAccounting, first, second string) error {
-	raw, err := lnsPolicyCommand(ctx, lab, "show l2tp sessions")
+	raw, err := lnsPolicyCommand(ctx, lab, "show l2tp session")
 	if err != nil {
 		return err
 	}
@@ -164,7 +170,7 @@ func checkScaleReadableSelection(ctx context.Context, lab labOperations, before 
 			return fmt.Errorf("refused selector changed %s's native interface", user)
 		}
 	}
-	raw, err = lnsPolicyCommand(ctx, lab, "show l2tp sessions")
+	raw, err = lnsPolicyCommand(ctx, lab, "show l2tp session")
 	if err != nil {
 		return err
 	}

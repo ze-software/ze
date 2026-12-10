@@ -214,7 +214,7 @@ func sharedAccessCheckerFixture(t *testing.T, breakSecondTraffic bool) (*fakeLab
 						}
 					}
 				}
-				raw, err := json.Marshal(rows)
+				raw, err := json.Marshal(map[string]any{"sessions": rows})
 				return `{"status":"done","data":` + string(raw) + `}`, err
 			}
 			return `{"status":"done","data":{"session-count":0}}`, nil

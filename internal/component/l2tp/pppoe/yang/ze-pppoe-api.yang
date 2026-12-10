@@ -15,8 +15,8 @@ module ze-pppoe-api {
 
     rpc summary {
         description "The three numbers come from one snapshot, and the answer carries the time
-that snapshot was taken. The command fails with pppoe: subsystem not running when PPPoE is
-not started.";
+that snapshot was taken. Pipe to '| statistics' for active sessions per interface.
+The command fails with pppoe: subsystem not running when PPPoE is not started.";
         ze:help "Return subsystem summary: session count, interface count, aggregate state.";
         output {
             leaf summary {
@@ -65,21 +65,6 @@ value of a 'sessions' row, and an unknown value is refused.";
                 description "The object carries the same keys as one 'sessions' row: sid, mac,
 interface, service-name, state, unit and created-at.";
                 ze:help "JSON object with session detail.";
-            }
-        }
-    }
-
-    rpc statistics {
-        description "The answer is the active session count and one row for each access
-interface. Each row carries the interface name, its live session count and its configured
-maximum.";
-        ze:help "Return protocol counters: active sessions per interface, discovery packet counts.";
-        output {
-            leaf statistics {
-                type string;
-                description "The keys are sessions-active and interfaces. Each interfaces entry carries
-interface, sessions and max-sessions.";
-                ze:help "JSON object with counter values.";
             }
         }
     }

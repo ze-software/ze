@@ -84,7 +84,7 @@ func TestHandleSessionTeardownRefusesAmbiguousSelector(t *testing.T) {
 			require.Zero(t, capture.audits)
 			require.Zero(t, capture.clears)
 			require.Equal(t, test.problem, strings.SplitN(response.Error, "\n", 2)[0])
-			require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp sessions"), response.Error)
+			require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp session"), response.Error)
 			if test.name == "ambiguous" {
 				require.Contains(t, response.Error, "clear l2tp session id 7 tunnel-id 17 listener 127.0.0.1:1701")
 				require.Contains(t, response.Error, "clear l2tp session id 7 tunnel-id 18 listener 127.0.0.1:1701")

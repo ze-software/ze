@@ -14,11 +14,11 @@ import (
 
 // zeShowPPPoEClientLearned is the REST reply of `show interface pppoe-client`
 // once 01-pppoe-chap-ipv4's client learned accel-ppp's two IPCP servers. Its
-// shape follows iface.PPPoEClientStatus.
-const zeShowPPPoEClientLearned = `{"status":"done","data":[{"name":"pppoe0","state":"up",` +
+// shape follows iface.PPPoEClientStatus wrapped in the named sessions envelope.
+const zeShowPPPoEClientLearned = `{"status":"done","data":{"sessions":[{"name":"pppoe0","state":"up",` +
 	`"source-interface":"eth0","ppp-interface":"pppoe0","session-id":1,` +
 	`"local-ip":"10.11.0.2","peer-ip":"10.11.0.1","uptime":"5s",` +
-	`"dns-servers":["192.0.2.53","192.0.2.54"]}]}`
+	`"dns-servers":["192.0.2.53","192.0.2.54"]}]}}`
 
 // isShowPPPoEClientQuery reports whether argv is the checker's REST request
 // for `show interface pppoe-client`, run in the Ze container.
@@ -36,7 +36,7 @@ func showPPPoEClientReply(member string) string {
 	if member != "" {
 		client += `,"dns-servers":` + member
 	}
-	return `{"status":"done","data":[` + client + `}]}`
+	return `{"status":"done","data":{"sessions":[` + client + `}]}}`
 }
 
 func TestPPPoEClientDNSServersReadsTheNamedClient(t *testing.T) {
@@ -52,17 +52,18 @@ func TestPPPoEClientDNSServersReadsTheNamedClient(t *testing.T) {
 		want []string
 		err  string
 	}{
-		{"two servers in order", `[{"name":"pppoe0","dns-servers":["192.0.2.53","192.0.2.54"]}]`, []string{"192.0.2.53", "192.0.2.54"}, ""},
-		{"empty list", `[{"name":"pppoe0","dns-servers":[]}]`, []string{}, ""},
-		{"named among others", `[{"name":"a","dns-servers":["198.51.100.1"]},{"name":"pppoe0","dns-servers":["192.0.2.53"]}]`, []string{"192.0.2.53"}, ""},
-		{"key absent", `[{"name":"pppoe0"}]`, nil, "has no dns-servers key"},
-		{"null", `[{"name":"pppoe0","dns-servers":null}]`, nil, "is null"},
-		{"not a list", `[{"name":"pppoe0","dns-servers":"192.0.2.53"}]`, nil, "not a list"},
-		{"client absent", `[{"name":"pppoe1","dns-servers":[]}]`, nil, "answered no client pppoe0"},
-		{"no clients", `[]`, nil, "answered no client pppoe0"},
-		{"nameless client", `[{"dns-servers":[]}]`, nil, "client with no name"},
-		{"object not list", `{"name":"pppoe0","dns-servers":[]}`, nil, "no list of clients"},
-		{"null data", `null`, nil, "answered no client pppoe0"},
+		{"two servers in order", `{"sessions":[{"name":"pppoe0","dns-servers":["192.0.2.53","192.0.2.54"]}]}`, []string{"192.0.2.53", "192.0.2.54"}, ""},
+		{"empty list", `{"sessions":[{"name":"pppoe0","dns-servers":[]}]}`, []string{}, ""},
+		{"named among others", `{"sessions":[{"name":"a","dns-servers":["198.51.100.1"]},{"name":"pppoe0","dns-servers":["192.0.2.53"]}]}`, []string{"192.0.2.53"}, ""},
+		{"key absent", `{"sessions":[{"name":"pppoe0"}]}`, nil, "has no dns-servers key"},
+		{"null", `{"sessions":[{"name":"pppoe0","dns-servers":null}]}`, nil, "is null"},
+		{"not a list", `{"sessions":[{"name":"pppoe0","dns-servers":"192.0.2.53"}]}`, nil, "not a list"},
+		{"client absent", `{"sessions":[{"name":"pppoe1","dns-servers":[]}]}`, nil, "answered no client pppoe0"},
+		{"no clients", `{"sessions":[]}`, nil, "answered no client pppoe0"},
+		{"nameless client", `{"sessions":[{"dns-servers":[]}]}`, nil, "client with no name"},
+		{"object missing sessions", `{"name":"pppoe0","dns-servers":[]}`, nil, "no list of clients"},
+		{"bare array", `[{"name":"pppoe0","dns-servers":[]}]`, nil, "no list of clients"},
+		{"null data", `null`, nil, "no list of clients"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

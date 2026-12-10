@@ -8,6 +8,8 @@ package cli
 import (
 	"fmt"
 	"os"
+
+	"github.com/ze-software/ze/internal/core/helpfmt"
 )
 
 // Run executes the l2tp subcommand. Returns exit code.
@@ -41,21 +43,38 @@ func Run(args []string) int {
 	}
 }
 
+// usage prints the help page of `ze l2tp`. The tunnel and session entries copy
+// the `clear l2tp tunnel` and `clear l2tp session` children of
+// internal/component/l2tp/cmd/yang/ze-l2tp-cmd.yang, as the Subs of register.go
+// do and for the same reason.
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: ze l2tp <subcommand> [flags] [args]")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "subcommands:")
-	fmt.Fprintln(os.Stderr, "  decode                            Decode a hex L2TPv2 control message from stdin to JSON")
-	fmt.Fprintln(os.Stderr, "  show [tunnels|tunnel <id>|...]    Query the running daemon (forwards via SSH)")
-	fmt.Fprintln(os.Stderr, "  tunnel id <id>                    Send StopCCN to one tunnel")
-	fmt.Fprintln(os.Stderr, "  tunnel all                        Send StopCCN to every tunnel")
-	fmt.Fprintln(os.Stderr, "  session id <id>                   Send CDN to one session")
-	fmt.Fprintln(os.Stderr, "  session all                       Send CDN to every session")
-	fmt.Fprintln(os.Stderr, "  help                              Show this message")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "flags (show, tunnel and session):")
-	fmt.Fprintln(os.Stderr, "  --user <name>, -u <name>          SSH login username (overrides zefs super-admin)")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "A flag must come before the subcommand arguments:")
-	fmt.Fprintln(os.Stderr, "  ze l2tp show --user alice tunnels")
+	p := helpfmt.Page{
+		Command:   "ze " + commandL2TP,
+		ShortHelp: shortHelp,
+		Usage:     []string{"ze l2tp <command> [--user <name>] [args]"},
+		Sections: []helpfmt.HelpSection{
+			{Title: "Offline Commands (no daemon needed)", Entries: []helpfmt.HelpEntry{
+				{Name: "decode", Desc: "Decode a hex L2TPv2 control message from stdin to JSON"},
+				{Name: "help", Desc: "Show this message"},
+			}},
+			{Title: "Daemon Commands (forwarded over SSH)", Entries: []helpfmt.HelpEntry{
+				{Name: "show [tunnel|session|...]", Desc: "Query the running daemon, as show l2tp does; a quoted '|' passes a pipe"},
+				{Name: "tunnel id <id>", Desc: "Send StopCCN to one tunnel"},
+				{Name: "tunnel all", Desc: "Send StopCCN to every tunnel"},
+				{Name: "session id <id>", Desc: "Send CDN to one session"},
+				{Name: "session user <subscriber-name>", Desc: "Send CDN to the session of one subscriber"},
+				{Name: "session address <ipv4>", Desc: "Send CDN to the session assigned one IPv4 address"},
+				{Name: "session all", Desc: "Send CDN to every session"},
+			}},
+			{Title: "Options (show, tunnel and session; before the subcommand arguments)", Entries: []helpfmt.HelpEntry{
+				{Name: "--user <name>, -u <name>", Desc: "SSH login username (overrides zefs super-admin)"},
+			}},
+		},
+		Examples: []string{
+			"ze l2tp show --user alice tunnel",
+			"ze l2tp show tunnel '|' limit id 5",
+			"ze l2tp session id 7",
+		},
+	}
+	p.WriteErr()
 }

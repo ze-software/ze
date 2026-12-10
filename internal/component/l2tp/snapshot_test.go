@@ -60,7 +60,7 @@ func insertEstablishedTunnel(t *testing.T, r *l2tpReactor, localTID, remoteTID u
 }
 
 // VALIDATES: AC-6, AC-7 -- Snapshot returns tunnel and session summaries
-// with the fields required by `show l2tp tunnels` / `show l2tp sessions`.
+// with the fields required by `show l2tp tunnel` / `show l2tp session`.
 // PREVENTS: CLI handlers reaching into reactor private fields.
 func TestSnapshotReturnsTunnelsAndSessions(t *testing.T) {
 	r := newReactorForSnapshot(t)

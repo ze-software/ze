@@ -169,6 +169,11 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:      "show l2tp shaper",
 			ShortHelp: "Show each shaped subscriber session with its download and upload rate.",
+			Shape:     rpc.AnswerTypeTable,
+			Columns: []string{
+				"subscriber-id", "access-type", "interface", "download-rate-bps", "upload-rate-bps",
+				"tunnel-id", "session-id", "applied-at",
+			},
 		},
 	}
 }

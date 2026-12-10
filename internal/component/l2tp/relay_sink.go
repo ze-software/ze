@@ -111,7 +111,7 @@ func (rs *relaySink) RelayRealm(req callsink.RealmRequest) (callsink.RelayCall, 
 		panic("BUG: l2tp RelayRealm called with a nil handoff")
 	}
 	rs.s.mu.Lock()
-	binding, matched := rs.s.params.LookupRealmRelay(req.Realm)
+	binding, matched := rs.s.params.lookupRealmRelay(req.Realm)
 	rem, remoteKnown := rs.s.params.LookupRemote(binding.Remote)
 	var reactor *l2tpReactor
 	var reactorErr error

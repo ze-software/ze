@@ -56,16 +56,20 @@ type lnsDistinctMRULab struct {
 
 func (l *lnsDistinctMRULab) Exec(ctx context.Context, peer string, args []string, environment []interoplab.EnvironmentVariable) (interoplab.CommandResult, error) {
 	command := strings.Join(args, " ")
+	posted, _, err := lnsPostedCommand(args)
+	if err != nil {
+		return interoplab.CommandResult{}, err
+	}
 	switch {
 	case command == "cat "+lnsPolicyTrace:
 		return interoplab.CommandResult{Stdout: lnsDistinctMRUTrace}, nil
 	case command == "ip -j link show dev ppp0" && peer == peerZe:
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
 		return interoplab.CommandResult{Stdout: fmt.Sprintf(`[{"mtu":%d}]`, l.zeMTU)}, nil
-	case strings.Contains(command, "/api/v1/execute") && strings.Contains(command, "show l2tp sessions"):
+	case strings.Contains(command, "/api/v1/execute") && posted == "show l2tp session":
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
-		return interoplab.CommandResult{Stdout: fmt.Sprintf(`{"status":"done","data":[{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":%d,"auth-method":"chap-md5"}]}`, l.listMRU)}, nil
-	case strings.Contains(command, "/api/v1/execute") && strings.Contains(command, "show l2tp session | limit id 7"):
+		return interoplab.CommandResult{Stdout: fmt.Sprintf(`{"status":"done","data":{"sessions":[{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":%d,"auth-method":"chap-md5"}]}}`, l.listMRU)}, nil
+	case strings.Contains(command, "/api/v1/execute") && posted == "show l2tp session | limit id 7":
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
 		return interoplab.CommandResult{Stdout: fmt.Sprintf(`{"status":"done","data":{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":%d,"auth-method":"chap-md5"}}`, l.detailMRU)}, nil
 	}
@@ -102,7 +106,7 @@ func TestLNSMeasuredOutputUnequalMRUs(t *testing.T) {
 			if !test.valid {
 				return
 			}
-			for _, command := range []string{"show l2tp config", "show l2tp sessions", "show l2tp session | limit id 7", "ip -j link show dev ppp0"} {
+			for _, command := range []string{"show l2tp config", "show l2tp session", "show l2tp session | limit id 7", "ip -j link show dev ppp0"} {
 				if !lnsRecordedCommand(lab.calls, command) {
 					t.Errorf("checker did not read Ze's %s", command)
 				}

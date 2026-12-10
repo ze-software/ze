@@ -86,8 +86,8 @@ func parseSessionTeardownUser(args []string) (sessionMatchRequest, *opererr.Erro
 	if strings.HasPrefix(name, "-") {
 		return sessionMatchRequest{}, opererr.New(
 			"L2TP user name "+strconv.Quote(name)+" is an option, not a user name",
-			"A value cannot start with a dash; clear this subscriber by its session ID from show l2tp sessions",
-			"show l2tp sessions")
+			"A value cannot start with a dash; clear this subscriber by its session ID from show l2tp session",
+			"show l2tp session")
 	}
 	request := sessionMatchRequest{
 		subject: "user " + strconv.Quote(name),
@@ -174,14 +174,14 @@ func teardownMatchedSession(ctx *pluginserver.CommandContext, request sessionMat
 func sessionMatchInputError(cause error, problem string) *opererr.Error {
 	return opererr.Wrap(cause, problem,
 		"The request must name one live subscriber session before it can be cleared",
-		"show l2tp sessions")
+		"show l2tp session")
 }
 
 func sessionMatchNotFound(request sessionMatchRequest) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
 		"No L2TP session matches "+request.subject,
 		"Nothing was cleared: the value must equal the username or assigned-addr of a live session",
-		"show l2tp sessions"))
+		"show l2tp session"))
 }
 
 // sessionMatchAmbiguity lists one qualified clear by ID per match. The loop
@@ -194,7 +194,7 @@ func sessionMatchAmbiguity(request sessionMatchRequest, matched []l2tp.SessionSn
 	return plugin.OperatorErrorResponse(opererr.New(
 		textbuf.StringInt(int64(len(matched)))+" L2TP sessions match "+request.subject,
 		"Nothing was cleared: this form ends one session, as a RADIUS Disconnect-Request does. Clear each one with: "+textbuf.Join(candidates, "; "),
-		"show l2tp sessions"))
+		"show l2tp session"))
 }
 
 // completeSessionTeardownUser offers the user names of live sessions, then the

@@ -45,7 +45,7 @@ func captureSessionRead(service l2tp.Service, arguments []string) (l2tp.Captured
 	if err != nil {
 		if errors.Is(err, l2tp.ErrSessionAmbiguous) {
 			return nil, 0, opererr.Wrap(err, "L2TP session selector is ambiguous",
-				sessionSelectorCandidates(service, selector, "show"), "show l2tp sessions")
+				sessionSelectorCandidates(service, selector, "show"), "show l2tp session")
 		}
 		return nil, 0, sessionReadError(err, "The L2TP session could not be selected")
 	}
@@ -55,7 +55,7 @@ func captureSessionRead(service l2tp.Service, arguments []string) (l2tp.Captured
 func sessionReadError(cause error, problem string) *opererr.Error {
 	return opererr.Wrap(cause, problem,
 		"Select one current original session using its session ID, tunnel ID and listener",
-		"show l2tp sessions")
+		"show l2tp session")
 }
 
 // sessionSelectorCandidates describes a fresh inventory only after capture refused.

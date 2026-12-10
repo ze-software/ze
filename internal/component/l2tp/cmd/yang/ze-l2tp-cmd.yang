@@ -70,7 +70,7 @@ original refuses instead of selecting a replacement with the same numeric IDs.";
             ze:command "ze-l2tp:summary";
             ze:rpc "ze-l2tp-api:summary";
             description "Without a subcommand, shows a summary of tunnels and
-sessions.";
+sessions. Pipe to '| statistics' for aggregate L2TP protocol counters.";
             ze:help "L2TP tunnel, session, and subscriber state.";
 
             container health {
@@ -83,53 +83,38 @@ Reports how many sessions are degraded.";
                 ze:help "Find your worst L2TP sessions at a glance.";
             }
 
-            container tunnels {
-                config false;
-                ze:command "ze-l2tp:tunnels";
-                ze:rpc "ze-l2tp-api:tunnels";
-                description "One line per tunnel: local/remote ID, peer address,
-session count, and uptime.";
-                ze:help "List all active L2TP tunnels.";
-            }
-
             container tunnel {
                 config false;
                 ze:command "ze-l2tp:tunnel";
                 ze:rpc "ze-l2tp-api:tunnel";
-                description "Narrow by local tunnel ID with '| limit id <id>'. Returns control channel
-state, peer endpoint, hello interval, and all assigned sessions. Zero is refused
-because RFC 2661 reserves it, and an unknown ID is refused with 'no tunnel with
-local-tid'.";
-                ze:help "Show full detail for one L2TP tunnel (narrow with | limit id <id>).";
+                description "Without a pipe, one row per tunnel: local/remote ID, peer address,
+session count, and uptime. Narrow by local tunnel ID with '| limit id <id>' for
+its control channel state, peer endpoint, hello interval, and all assigned
+sessions. Zero is refused because RFC 2661 reserves it, and an unknown ID is
+refused with 'no tunnel with local-tid'.";
+                ze:help "List L2TP tunnels (narrow to one with | limit id <id>).";
 
                 container history {
                     config false;
                     ze:command "ze-l2tp:tunnel-history";
                     ze:rpc "ze-l2tp-api:tunnel-history";
                     description "Timestamped FSM entries showing how the tunnel
-reached its current state. Use this to diagnose a tunnel establishment
-failure.";
-                    ze:help "Show state transitions for a tunnel over time.";
+selected with '| limit id <id>' reached its current state. Use this to diagnose
+a tunnel establishment failure.";
+                    ze:help "Show state transitions for one L2TP tunnel (narrow with | limit id <id>).";
                 }
-            }
-
-            container sessions {
-                config false;
-                ze:command "ze-l2tp:sessions";
-                ze:rpc "ze-l2tp-api:sessions";
-                description "One line per session: local/remote ID, parent tunnel,
-subscriber login, and uptime.";
-                ze:help "List all active L2TP sessions.";
             }
 
             container session {
                 config false;
                 ze:command "ze-l2tp:session";
                 ze:rpc "ze-l2tp-api:session";
-                description "Capture one original by session ID with '| limit id <id>', adding
-tunnel-id, listener, or expected-id qualifiers when the ID is shared. Returns
-its PPP state and assigned addresses. List all sessions with show l2tp sessions.";
-                ze:help "Show full detail for one L2TP session (narrow with | limit id <id>).";
+                description "Without a pipe, one row per session, flattened across tunnels:
+local/remote ID, parent tunnel, subscriber login, and uptime. Capture one
+original by session ID with '| limit id <id>', adding tunnel-id, listener, or
+expected-id qualifiers when the ID is shared, for its PPP state and assigned
+addresses.";
+                ze:help "List L2TP sessions (narrow to one with | limit id <id>).";
                 uses session-read-cli-qualifiers;
 
                 container history {
@@ -153,16 +138,6 @@ narrowed with '| limit id <id>' and optional tunnel-id/listener qualifiers.";
                     ze:help "Show traffic counters for subscriber PPP interfaces (narrow with | limit id <id>).";
                     uses session-read-cli-qualifiers;
                 }
-            }
-
-            container statistics {
-                config false;
-                ze:command "ze-l2tp:statistics";
-                ze:rpc "ze-l2tp-api:statistics";
-                description "Tunnels and sessions established, control messages
-sent and received, retransmits, and errors. It is the first command to run for
-L2TP health.";
-                ze:help "Show aggregate L2TP protocol counters.";
             }
 
             container listeners {
@@ -192,22 +167,16 @@ the bounded event ring of one captured original when narrowed with '| limit id <
 and optional tunnel-id/listener qualifiers.";
                 ze:help "Show recent events for a session (narrow with | limit id <id>).";
                 uses session-read-cli-qualifiers;
-                container all {
-                    config false;
-                    ze:command "ze-l2tp:observer";
-                    ze:rpc "ze-l2tp-api:observer";
-                    description "Return the summary of every current event ring with its original identity.";
-                    ze:help "Summarize all current event rings.";
-                }
             }
 
             container cqm {
                 config false;
                 ze:command "ze-l2tp:cqm";
                 ze:rpc "ze-l2tp-api:cqm";
-                description "Pass a login name for one subscriber or 'summary' for
-an overview. Use it to diagnose a poor subscriber experience.";
-                ze:help "Show subscriber line quality (CQM latency buckets).";
+                description "Without a pipe, summarizes every tracked login. Narrow with
+'| limit login <login>' for the latency buckets of one subscriber. Use it to
+diagnose a poor subscriber experience.";
+                ze:help "Show subscriber line quality (CQM latency buckets), narrowed by | limit login <login>.";
             }
 
             container echo {
@@ -215,8 +184,9 @@ an overview. Use it to diagnose a poor subscriber experience.";
                 ze:command "ze-l2tp:echo";
                 ze:rpc "ze-l2tp-api:echo";
                 description "Returns echo request and reply counters and round-trip
-times. Rising loss or high RTT indicates a degraded line.";
-                ze:help "Show LCP echo health for a subscriber session.";
+times for the subscriber selected with '| limit login <login>'. Rising loss or
+high RTT indicates a degraded line.";
+                ze:help "Show LCP echo health for one subscriber (narrow with | limit login <login>).";
             }
 
             container reliable {
@@ -224,9 +194,9 @@ times. Rising loss or high RTT indicates a degraded line.";
                 ze:command "ze-l2tp:reliable";
                 ze:rpc "ze-l2tp-api:reliable";
                 description "Returns send and receive sequence numbers, window size,
-and retransmit queue depth. Check here when tunnel control messages stop
-moving.";
-                ze:help "Show the reliable transport window for a tunnel.";
+and retransmit queue depth for the tunnel selected with '| limit id <id>'.
+Check here when tunnel control messages stop moving.";
+                ze:help "Show the reliable transport window for one L2TP tunnel (narrow with | limit id <id>).";
             }
         }
     }

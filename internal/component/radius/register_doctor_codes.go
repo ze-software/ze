@@ -34,7 +34,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"EAP-Message failed local EAP peer verification. Per RFC 3579 Section 2.6.3, Ze still " +
 			"followed the RADIUS packet code for the operator login decision, but the disagreement " +
 			"indicates a misconfigured or non-conforming EAP policy on the RADIUS server. Inspect the " +
-			"RADIUS server logs and verify its EAP configuration with `ze show log recent level warn " +
+			"RADIUS server logs and verify its EAP configuration with `ze show log recent | limit level warn " +
 			"component radius`.",
 		Examples: []string{exampleDoctorJSON, "ze show errors", "ze show diagnostic doctor-radius-admin-eap-mismatch"},
 	},

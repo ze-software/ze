@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -149,22 +150,29 @@ func (l *lnsPolicyLab) Exec(ctx context.Context, peer string, args []string, env
 	}
 	if strings.Contains(command, "/api/v1/execute") {
 		l.calls = append(l.calls, recordedCall{operation: "exec", peer: peer, arguments: args})
+		posted, hasBody, err := lnsPostedCommand(args)
+		if err != nil {
+			return interoplab.CommandResult{}, err
+		}
+		if !hasBody {
+			return interoplab.CommandResult{}, errors.New("REST call posted no daemon command: " + command)
+		}
 		if l.answer != "" {
 			return interoplab.CommandResult{Stdout: l.answer}, nil
 		}
 		var data string
-		switch {
-		case strings.Contains(command, "show l2tp config"):
+		switch posted {
+		case "show l2tp config":
 			data = `{"mru":1492,"auth-method":"chap-md5","authentication-allow":["chap-md5"]}`
-		case strings.Contains(command, "show l2tp sessions"):
-			data = `[{"local-sid":7}]`
+		case "show l2tp session":
+			data = `{"sessions":[{"local-sid":7}]}`
 			if l.refused {
-				data = `[]`
+				data = `{"sessions":[]}`
 			}
-		case strings.Contains(command, "show l2tp session | limit id 7"):
+		case "show l2tp session | limit id 7":
 			data = `{"local-sid":7,"username":"alice","assigned-addr":"10.100.0.2","mru":1492,"auth-method":"chap-md5"}`
 		default:
-			return interoplab.CommandResult{}, errors.New("unexpected daemon command: " + command)
+			return interoplab.CommandResult{}, errors.New("unexpected daemon command: " + posted)
 		}
 		return interoplab.CommandResult{Stdout: `{"status":"done","data":` + data + `}`}, nil
 	}
@@ -203,7 +211,7 @@ func TestLNSPolicyCheckersReachDaemon(t *testing.T) {
 		if !lab.stopped {
 			t.Fatal("checker did not tear down LAC after assertions")
 		}
-		for _, command := range []string{"show l2tp sessions"} {
+		for _, command := range []string{"show l2tp session"} {
 			if !lnsRecordedCommand(lab.calls, command) {
 				t.Errorf("checker did not read daemon %s", command)
 			}
@@ -219,13 +227,65 @@ func TestLNSPolicyCheckersReachDaemon(t *testing.T) {
 	}
 }
 
+// lnsRecordedCommand reports whether Ze was sent exactly command. A REST call
+// matches on the daemon command its body decodes to, never on a substring of
+// its arguments: "show l2tp session" is a prefix of the narrowed
+// "show l2tp session | limit id 7", so a substring match would count the
+// narrowed read as a read of the whole list. A REST call whose body does not
+// decode matches nothing. A shell call, which posts no body, matches on its
+// whole argument list.
 func lnsRecordedCommand(calls []recordedCall, command string) bool {
 	for _, call := range calls {
-		if call.peer == peerZe && strings.Contains(strings.Join(call.arguments, " "), command) {
+		if call.peer != peerZe {
+			continue
+		}
+		sent, hasBody, err := lnsPostedCommand(call.arguments)
+		if err != nil {
+			continue // An undecodable body names no command, so it matches none.
+		}
+		if !hasBody {
+			sent = strings.Join(call.arguments, " ")
+		}
+		if sent == command {
 			return true
 		}
 	}
 	return false
+}
+
+// lnsPostDataPrefix opens the request body argument lnsPolicyExecute passes
+// to wget.
+const lnsPostDataPrefix = "--post-data="
+
+// lnsPostedCommand decodes the daemon command a REST execute call carries in
+// the JSON body lnsPolicyExecute writes. It answers false for a call that
+// posts no body, and an error for a body that does not decode, names no
+// command, or is posted twice, so neither a fake nor an assertion guesses
+// which command was asked.
+func lnsPostedCommand(arguments []string) (string, bool, error) {
+	command := ""
+	hasBody := false
+	for _, argument := range arguments {
+		body, found := strings.CutPrefix(argument, lnsPostDataPrefix)
+		if !found {
+			continue
+		}
+		if hasBody {
+			return "", false, errors.New("REST call posts more than one body")
+		}
+		var request struct {
+			Command string `json:"command"`
+		}
+		if err := json.Unmarshal([]byte(body), &request); err != nil {
+			return "", false, fmt.Errorf("REST body %s: %w", body, err)
+		}
+		if request.Command == "" {
+			return "", false, errors.New("REST body names no command: " + body)
+		}
+		command = request.Command
+		hasBody = true
+	}
+	return command, hasBody, nil
 }
 
 // TestLNSPolicyRESTRefusesUnreadState keeps API transport and command failures

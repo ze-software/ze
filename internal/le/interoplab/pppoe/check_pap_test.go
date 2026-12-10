@@ -174,9 +174,9 @@ func newPAPReplayLab(t *testing.T, restSID int, reply func(sent []byte) [][]byte
 		}
 		if argv[0] == "curl" {
 			var body strings.Builder
-			body.WriteString(`{"status":"done","data":[{"sid":`)
+			body.WriteString(`{"status":"done","data":{"sessions":[{"sid":`)
 			body.WriteString(strconv.Itoa(lab.restSID))
-			body.WriteString(`,"service-name":"internet","interface":"eth0"}]}`)
+			body.WriteString(`,"service-name":"internet","interface":"eth0"}]}}`)
 			return body.String(), nil
 		}
 		return "", errors.New("unexpected query: " + command)

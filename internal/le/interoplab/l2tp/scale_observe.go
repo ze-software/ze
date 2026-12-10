@@ -32,7 +32,7 @@ type scaleObservation struct {
 }
 
 func observeScalePopulation(ctx context.Context, lab labOperations, users []string) (scaleObservation, error) {
-	raw, err := lnsPolicyCommand(ctx, lab, "show l2tp sessions")
+	raw, err := lnsPolicyCommand(ctx, lab, "show l2tp session")
 	if err != nil {
 		return scaleObservation{}, err
 	}

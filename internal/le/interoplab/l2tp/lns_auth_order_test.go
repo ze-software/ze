@@ -104,7 +104,7 @@ func TestLNSCHAPOnlyCheckerRejectsEarlyConfAck(t *testing.T) {
 		if err != nil {
 			t.Fatalf("live checker rejected valid refusal: %v", err)
 		}
-		if !lab.stopped || !lnsRecordedCommand(lab.calls, "show l2tp sessions") {
+		if !lab.stopped || !lnsRecordedCommand(lab.calls, "show l2tp session") {
 			t.Fatal("valid refusal skipped session-removal evidence or cleanup")
 		}
 	}

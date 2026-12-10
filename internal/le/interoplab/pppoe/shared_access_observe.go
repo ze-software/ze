@@ -174,10 +174,13 @@ func sharedAccessRows(ctx context.Context, lab interoplab.CheckerLab) ([]sharedA
 	if err != nil {
 		return nil, err
 	}
-	var rows []sharedAccessRow
-	if err := json.Unmarshal(data, &rows); err != nil {
+	var envelope struct {
+		Sessions []sharedAccessRow `json:"sessions"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
 		return nil, err
 	}
+	rows := envelope.Sessions
 	if rows == nil {
 		return nil, errors.New("daemon session observation is null")
 	}

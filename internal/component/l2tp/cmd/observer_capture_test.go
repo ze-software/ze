@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,7 +121,7 @@ func TestObserverDetailRefusesAmbiguousOrStaleCapture(t *testing.T) {
 			response, err := handleObserver(nil, limitIDArgs("7"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusError, response.Status)
-			require.Contains(t, response.Error, "show l2tp sessions")
+			require.True(t, strings.HasSuffix(response.Error, "\nfix: show l2tp session"), response.Error)
 			require.Len(t, service.selectors, 1)
 			require.Zero(t, service.unsafeReads)
 			if refusal.captureErr != nil {

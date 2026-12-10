@@ -308,9 +308,9 @@ func TestOverCapDialCleanupSparesTheLiveSession(t *testing.T) {
 				return capture, nil
 			}
 			if !processes.sessionLive() {
-				return `{"status":"done","data":[]}`, nil
+				return `{"status":"done","data":{"sessions":[]}}`, nil
 			}
-			return `{"status":"done","data":[{"sid":1,"service-name":"internet","interface":"eth0"}]}`, nil
+			return `{"status":"done","data":{"sessions":[{"sid":1,"service-name":"internet","interface":"eth0"}]}}`, nil
 		},
 	}
 

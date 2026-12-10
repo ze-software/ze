@@ -44,7 +44,7 @@ func TestScaleSelectorCensusRequiresEveryOriginalBirth(t *testing.T) {
 			case "missing subscriber":
 				rows = rows[1:]
 			}
-			raw, err := json.Marshal(rows)
+			raw, err := json.Marshal(map[string]any{"sessions": rows})
 			if err != nil {
 				t.Fatal(err)
 			}

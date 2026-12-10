@@ -22,7 +22,7 @@ module ze-pppoe-cmd {
             ze:command "ze-l2tp:pppoe-summary";
             ze:rpc "ze-pppoe-api:summary";
             description "Without a subcommand, shows a summary of active
-sessions.";
+sessions. Pipe to '| statistics' for PPPoE protocol counters.";
             ze:help "PPPoE session and protocol state.";
 
             container sessions {
@@ -43,16 +43,6 @@ discovery tags, LCP/NCP state, assigned addresses, and traffic counters. Zero is
 refused because RFC 2516 reserves it, and an unknown id is refused with 'no
 session with sid'. List all sessions with show pppoe sessions.";
                 ze:help "Show full detail for one PPPoE session (narrow with | limit id <id>).";
-            }
-
-            container statistics {
-                config false;
-                ze:command "ze-l2tp:pppoe-statistics";
-                ze:rpc "ze-pppoe-api:statistics";
-                description "Returns PADI, PADO, PADR, PADS, PADT counts, active
-sessions, and errors. A rising PADI count with flat PADS means sessions are not
-completing.";
-                ze:help "Show PPPoE protocol message counters.";
             }
 
             container interfaces {

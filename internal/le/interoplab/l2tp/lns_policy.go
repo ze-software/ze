@@ -447,15 +447,17 @@ func lnsNegotiatedSessionMRU(session lnsPolicySession, peerMRU uint16) error {
 }
 
 func lnsPolicySessions(ctx context.Context, lab labOperations) ([]lnsPolicySession, error) {
-	data, err := lnsPolicyCommand(ctx, lab, "show l2tp sessions")
+	data, err := lnsPolicyCommand(ctx, lab, "show l2tp session")
 	if err != nil {
 		return nil, err
 	}
-	var sessions []lnsPolicySession
-	if err := json.Unmarshal(data, &sessions); err != nil {
+	var envelope struct {
+		Sessions []lnsPolicySession `json:"sessions"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
 		return nil, fmt.Errorf("decode daemon L2TP session list: %w", err)
 	}
-	return sessions, nil
+	return envelope.Sessions, nil
 }
 
 func lnsPolicyCommand(ctx context.Context, lab labOperations, command string) (json.RawMessage, error) {

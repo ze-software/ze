@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestClassKDisplayCommandsLimitByKey proves `show pppoe session` narrows by
@@ -31,16 +33,19 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Equal(t, command.ArgText, filters[0].Argument)
 	require.Equal(t, []string{limitKeyID}, filters[0].Keys)
 
+	rootFilters := command.PipeFiltersForCommand(cmdShowPPPoE)
+	require.Len(t, rootFilters, 1)
+	require.Equal(t, pipeOpStatistics, rootFilters[0].Name)
+	require.Equal(t, command.ArgNone, rootFilters[0].Argument)
+
 	for _, sibling := range []string{
-		"show pppoe",
-		"show pppoe sessions",
-		"show pppoe statistics",
-		"show pppoe interfaces",
+		cmdShowPPPoESessions,
+		cmdShowPPPoEInterfaces,
 	} {
 		require.Empty(t, command.PipeFiltersForCommand(sibling), "unexpected pipe filter on %s", sibling)
 	}
 
-	t.Run("YANG command tree removes retired id container", func(t *testing.T) {
+	t.Run("YANG command tree removes retired id and statistics containers", func(t *testing.T) {
 		schema, err := configyang.DefaultLoader()
 		require.NoError(t, err)
 		tree := configyang.BuildCommandTree(schema)
@@ -49,6 +54,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.Equal(t, "ze-l2tp:pppoe-session", node.WireMethod)
 		require.Empty(t, node.ArgDefs)
 		require.Nil(t, command.FindNode(tree, []string{"show", "pppoe", "session", "id"}))
+		require.Nil(t, command.FindNode(tree, []string{"show", "pppoe", "statistics"}))
 	})
 
 	sub := pppoe.NewSubsystem(pppoe.Parameters{})
@@ -101,5 +107,42 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
 		require.Contains(t, resp.Error, "multiple session IDs")
+	})
+
+	t.Run("show pppoe statistics pipe and named list envelopes", func(t *testing.T) {
+		retired, err := handleSummary(nil, commandtest.Args("statistics"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, retired.Status)
+		require.Contains(t, retired.Error, "fix: "+fixShowPPPoEStatistics)
+
+		statsArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatistics}})
+		statsResp, err := handleSummary(nil, statsArgs)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, statsResp.Status)
+		statsRaw, err := json.Marshal(statsResp.Data)
+		require.NoError(t, err)
+		var stats map[string]any
+		require.NoError(t, json.Unmarshal(statsRaw, &stats))
+		require.Contains(t, stats, "sessions-active")
+		require.Contains(t, stats, "interfaces")
+
+		for _, tc := range []struct {
+			key     string
+			handler pluginserver.Handler
+		}{
+			{key: "sessions", handler: handleSessions},
+			{key: "interfaces", handler: handleInterfaces},
+		} {
+			resp, callErr := tc.handler(nil, commandtest.Args())
+			require.NoError(t, callErr)
+			require.Equal(t, plugin.StatusDone, resp.Status)
+			raw, marshalErr := json.Marshal(resp.Data)
+			require.NoError(t, marshalErr)
+			var env map[string]any
+			require.NoError(t, json.Unmarshal(raw, &env))
+			require.Contains(t, env, tc.key)
+			_, isArray := env[tc.key].([]any)
+			require.True(t, isArray, "%s envelope value must be a JSON array", tc.key)
+		}
 	})
 }

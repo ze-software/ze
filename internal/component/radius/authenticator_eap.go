@@ -119,7 +119,7 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 			// Returning eapErr here would put the encapsulated packet back in charge
 			// of the decision through the error path.
 			if eapErr != nil {
-				const fix = "inspect the RADIUS server EAP policy and run ze show log recent level warn component radius"
+				const fix = "inspect the RADIUS server EAP policy and run ze show log recent | limit level warn | limit component radius"
 				a.logger.Warn("RADIUS admin EAP concluding packet disagreed with encapsulated EAP; Ze followed the RADIUS packet code per RFC 3579 Section 2.6.3. Inspect the RADIUS server EAP policy",
 					"code", doctorCodeAdminEAPMismatch,
 					"username", username,

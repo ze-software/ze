@@ -216,7 +216,7 @@ func TestSharedAccessRouteRequiresSelectedPPP(t *testing.T) {
 // sessionJSON publishes StateSession as "session"; a mock-only "active" value
 // must not make the native checker accept a contract the daemon never emits.
 func TestSharedAccessRowsMatchProducerSessionState(t *testing.T) {
-	producer := `[{"sid":17,"mac":"02:00:00:00:00:11","interface":"eth0.100","service-name":"internet","state":"session","unit":7,"ppp-interface":"ppp7","interface-index":42,"created-at":"2026-11-17T12:00:00Z"}]`
+	producer := `{"sessions":[{"sid":17,"mac":"02:00:00:00:00:11","interface":"eth0.100","service-name":"internet","state":"session","unit":7,"ppp-interface":"ppp7","interface-index":42,"created-at":"2026-11-17T12:00:00Z"}]}`
 	read := func(raw string) ([]sharedAccessRow, error) {
 		lab := &fakeLab{queryFn: func(string, []string) (string, error) {
 			return `{"status":"done","data":` + raw + `}`, nil

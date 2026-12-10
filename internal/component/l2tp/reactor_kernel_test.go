@@ -1,7 +1,7 @@
 // Design: docs/architecture/l2tp/subscriber-session-model.md -- L2TP consumer of the family release
 //
 // Goal: prove the L2TP reactor's consumer of a PPP family release keeps the
-// L2TP session's own address, the one `show l2tp sessions` prints, equal to
+// L2TP session's own address, the one `show l2tp session` prints, equal to
 // the families that are open, and publishes the L2TP release notice. Method:
 // a real PPP driver session assigns IPv4 through handlePPPEvent; releases of
 // each family then go through the same entry point, and the reactor's

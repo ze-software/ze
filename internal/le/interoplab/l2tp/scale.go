@@ -149,7 +149,7 @@ func exerciseScaleWindow(ctx context.Context, lab labOperations, lac int, timeou
 		if window.released {
 			return scaleWindowEvidence{}, errors.New("window released before the checker measured saturation")
 		}
-		raw, err := lnsPolicyCommand(probe, lab, "show l2tp reliable "+strconv.Itoa(int(window.tunnel)))
+		raw, err := lnsPolicyCommand(probe, lab, "show l2tp reliable | limit id "+strconv.Itoa(int(window.tunnel)))
 		if err != nil {
 			return scaleWindowEvidence{}, err
 		}

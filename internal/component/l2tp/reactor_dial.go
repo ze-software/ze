@@ -37,7 +37,7 @@ var ErrNoReachingListener = errors.New("l2tp: no L2TP listener can reach the rem
 // ErrCallTimeout is returned by placeOutgoingCallSync when neither a
 // success nor a failure outcome arrives within the caller's deadline. The
 // underlying dial/tunnel keeps running; the operator can observe it via
-// `show l2tp tunnels/sessions`.
+// `show l2tp tunnel/sessions`.
 var ErrCallTimeout = errors.New("l2tp: outgoing call timed out")
 
 // Failure-outcome causes surfaced to a blocking placeOutgoingCallSync when a

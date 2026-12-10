@@ -31,6 +31,10 @@ type fakeService struct {
 	teardownAllTunnelsN  int
 	teardownAllSessionsN int
 	outgoingCall         func(remote, called string) (l2tppkg.OutgoingCallResult, error)
+	tunnelFSMHistory     func(uint16) []l2tppkg.FSMTransition
+	loginSamples         func(string) []l2tppkg.CQMBucket
+	loginSummaries       []l2tppkg.LoginSummary
+	reliableStats        func(uint16) *l2tppkg.ReliableStats
 }
 
 func (f *fakeService) Snapshot() l2tppkg.Snapshot              { return f.snapshot }
@@ -54,13 +58,28 @@ func (f *fakeService) LookupSession(id uint16) (l2tppkg.SessionSnapshot, bool) {
 	}
 	return l2tppkg.SessionSnapshot{}, false
 }
-func (f *fakeService) SessionEvents(_ subscriberid.L2TPBirth) []l2tppkg.ObserverEvent   { return nil }
-func (f *fakeService) LoginSamples(_ string) []l2tppkg.CQMBucket                        { return nil }
-func (f *fakeService) SessionSummaries() []l2tppkg.SessionSummary                       { return nil }
-func (f *fakeService) LoginSummaries() []l2tppkg.LoginSummary                           { return nil }
-func (f *fakeService) EchoState(_ string) *l2tppkg.LoginEchoState                       { return nil }
-func (f *fakeService) ReliableStats(_ uint16) *l2tppkg.ReliableStats                    { return nil }
-func (f *fakeService) TunnelFSMHistory(_ uint16) []l2tppkg.FSMTransition                { return nil }
+func (f *fakeService) SessionEvents(_ subscriberid.L2TPBirth) []l2tppkg.ObserverEvent { return nil }
+func (f *fakeService) LoginSamples(login string) []l2tppkg.CQMBucket {
+	if f.loginSamples != nil {
+		return f.loginSamples(login)
+	}
+	return nil
+}
+func (f *fakeService) SessionSummaries() []l2tppkg.SessionSummary { return nil }
+func (f *fakeService) LoginSummaries() []l2tppkg.LoginSummary     { return f.loginSummaries }
+func (f *fakeService) EchoState(_ string) *l2tppkg.LoginEchoState { return nil }
+func (f *fakeService) ReliableStats(id uint16) *l2tppkg.ReliableStats {
+	if f.reliableStats != nil {
+		return f.reliableStats(id)
+	}
+	return nil
+}
+func (f *fakeService) TunnelFSMHistory(id uint16) []l2tppkg.FSMTransition {
+	if f.tunnelFSMHistory != nil {
+		return f.tunnelFSMHistory(id)
+	}
+	return nil
+}
 func (f *fakeService) SessionFSMHistory(_ uint16) []l2tppkg.FSMTransition               { return nil }
 func (f *fakeService) CaptureSnapshot(_ int, _ uint16, _ string) []l2tppkg.CaptureEntry { return nil }
 func (f *fakeService) EnableRawCapture()                                                {}
@@ -334,17 +353,19 @@ func TestSessionJSONMRUAndAuthMethod(t *testing.T) {
 				t.Fatal(err)
 			}
 			var detailData map[string]any
-			var listData []map[string]any
+			var listEnvelope struct {
+				Sessions []map[string]any `json:"sessions"`
+			}
 			if err := json.Unmarshal([]byte(responseString(t, detail)), &detailData); err != nil {
 				t.Fatal(err)
 			}
-			if err := json.Unmarshal([]byte(responseString(t, list)), &listData); err != nil {
+			if err := json.Unmarshal([]byte(responseString(t, list)), &listEnvelope); err != nil {
 				t.Fatal(err)
 			}
-			if len(listData) != 1 {
-				t.Fatalf("session list = %v, want one session", listData)
+			if len(listEnvelope.Sessions) != 1 {
+				t.Fatalf("session list = %v, want one session", listEnvelope.Sessions)
 			}
-			for _, got := range []map[string]any{detailData, listData[0]} {
+			for _, got := range []map[string]any{detailData, listEnvelope.Sessions[0]} {
 				if _, ok := got["mru"]; !ok {
 					t.Fatal("session output omits mru")
 				}
@@ -397,17 +418,19 @@ func TestSessionJSONInterfaceMTU(t *testing.T) {
 				t.Fatal(err)
 			}
 			var detailData map[string]any
-			var listData []map[string]any
+			var listEnvelope struct {
+				Sessions []map[string]any `json:"sessions"`
+			}
 			if err := json.Unmarshal([]byte(responseString(t, detail)), &detailData); err != nil {
 				t.Fatal(err)
 			}
-			if err := json.Unmarshal([]byte(responseString(t, list)), &listData); err != nil {
+			if err := json.Unmarshal([]byte(responseString(t, list)), &listEnvelope); err != nil {
 				t.Fatal(err)
 			}
-			if len(listData) != 1 {
-				t.Fatalf("session list = %v, want one session", listData)
+			if len(listEnvelope.Sessions) != 1 {
+				t.Fatalf("session list = %v, want one session", listEnvelope.Sessions)
 			}
-			for _, got := range []map[string]any{detailData, listData[0]} {
+			for _, got := range []map[string]any{detailData, listEnvelope.Sessions[0]} {
 				value, ok := got["mtu"]
 				if !ok {
 					t.Fatal("session output omits mtu")
@@ -582,17 +605,20 @@ func TestSessionJSONProxyLCPOutcome(t *testing.T) {
 // commands, enforce bare/narrowed/retired rules, and format ambiguous read
 // candidates using `| limit id`.
 //
-// VALIDATES: Class K nodes #2-#6 (`show l2tp tunnel`, `show l2tp session`,
-// `show l2tp session history`, `show l2tp session traffic`, `show l2tp observer`).
-// PREVENTS: pipe filter leakage onto `show l2tp tunnel history` / `show l2tp observer all`
-// or action commands, or silent acceptance of retired `id <n>` positional paths.
+// VALIDATES: Class K nodes #2-#6 (`show l2tp tunnel`, `show l2tp tunnel history`,
+// `show l2tp session`, `show l2tp session history`, `show l2tp session traffic`,
+// `show l2tp observer`).
+// PREVENTS: pipe filter leakage onto list or action commands, or silent
+// acceptance of retired `id <n>` and bare `<n>` positional paths.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	converted := []string{
 		cmdShowL2TPTunnel,
+		cmdShowL2TPTunnelHistory,
 		cmdShowL2TPSession,
 		cmdShowL2TPSessionHistory,
 		cmdShowL2TPSessionTraffic,
 		cmdShowL2TPObserver,
+		cmdShowL2TPReliable,
 	}
 	for _, path := range converted {
 		filters := command.PipeFiltersForCommand(path)
@@ -602,11 +628,16 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.Equal(t, []string{limitKeyID}, filters[0].Keys, path)
 	}
 
+	l2tpRootFilters := command.PipeFiltersForCommand(cmdShowL2TP)
+	require.Len(t, l2tpRootFilters, 1, "expected statistics pipe filter on show l2tp")
+	require.Equal(t, pipeOpStatistics, l2tpRootFilters[0].Name)
+	require.Equal(t, command.ArgNone, l2tpRootFilters[0].Argument)
+
 	unconverted := []string{
-		cmdShowL2TPTunnelHistory,
-		cmdShowL2TPObserverAll,
-		"show l2tp tunnels",
-		"show l2tp sessions",
+		cmdShowL2TPTunnels,
+		cmdShowL2TPSessions,
+		cmdShowL2TPConfig,
+		cmdShowL2TPListeners,
 		"clear l2tp tunnel id",
 		"clear l2tp session id",
 		"request l2tp outgoing-call remote called",
@@ -622,8 +653,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 			handler pluginserver.Handler
 			wantFix string
 		}{
-			{name: "tunnel", handler: handleTunnel, wantFix: fixShowL2TPTunnel},
-			{name: "session", handler: handleSession, wantFix: fixShowL2TPSession},
+			{name: "tunnel-history", handler: handleTunnelHistory, wantFix: fixShowL2TPTunnelHistory},
 			{name: "session-history", handler: handleSessionHistory, wantFix: fixShowL2TPSessionHistory},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -643,10 +673,14 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 			tokens  []string
 		}{
 			{name: "tunnel", handler: handleTunnel, tokens: []string{"id", "100"}},
+			{name: "tunnel-history", handler: handleTunnelHistory, tokens: []string{"id", "100"}},
+			{name: "tunnel-history-bare-id", handler: handleTunnelHistory, tokens: []string{"100"}},
 			{name: "session", handler: handleSession, tokens: []string{"id", "7"}},
 			{name: "session-history", handler: handleSessionHistory, tokens: []string{"id", "7"}},
 			{name: "session-traffic", handler: handleSessionTraffic, tokens: []string{"id", "7"}},
 			{name: "observer", handler: handleObserver, tokens: []string{"id", "7"}},
+			{name: "observer-all", handler: handleObserver, tokens: []string{"all"}},
+			{name: "statistics", handler: handleSummary, tokens: []string{"statistics"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				resp, err := tc.handler(nil, commandtest.Args(tc.tokens...))
@@ -664,6 +698,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		})
 		for _, handler := range []pluginserver.Handler{
 			handleTunnel,
+			handleTunnelHistory,
 			handleSession,
 			handleSessionHistory,
 			handleSessionTraffic,
@@ -694,4 +729,328 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 			sessionCandidateCommand("clear", snap),
 		)
 	})
+
+	t.Run("show l2tp statistics pipe and named list envelopes", func(t *testing.T) {
+		publishFake(t, &fakeService{
+			snapshot: l2tppkg.Snapshot{TunnelCount: 2, SessionCount: 5},
+		})
+		statsArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatistics}})
+		resp, err := handleSummary(nil, statsArgs)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		var stats map[string]any
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &stats))
+		require.Equal(t, float64(2), stats["tunnels-active"])
+		require.Equal(t, float64(5), stats["sessions-active"])
+
+		for _, tc := range []struct {
+			key     string
+			handler pluginserver.Handler
+		}{
+			{key: "tunnels", handler: handleTunnels},
+			{key: "sessions", handler: handleSessions},
+			{key: "listeners", handler: handleListeners},
+		} {
+			listResp, listErr := tc.handler(nil, commandtest.Args())
+			require.NoError(t, listErr)
+			require.Equal(t, plugin.StatusDone, listResp.Status)
+			var env map[string]any
+			require.NoError(t, json.Unmarshal([]byte(responseString(t, listResp)), &env))
+			require.Contains(t, env, tc.key)
+			_, isArray := env[tc.key].([]any)
+			require.True(t, isArray, "%s envelope value must be a JSON array", tc.key)
+		}
+	})
+}
+
+// TestTunnelHistorySelectsByLimitID checks that `show l2tp tunnel history`
+// reads its tunnel only from `| limit id <id>` and refuses a positional word.
+//
+// VALIDATES: the pipe selects the tunnel whose history is answered, inside the
+// named `transitions` envelope, and a positional ID is refused with the pipe form.
+// PREVENTS: the handler reading an undeclared positional argument as the tunnel ID.
+func TestTunnelHistorySelectsByLimitID(t *testing.T) {
+	stamp := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	var asked []uint16
+	publishFake(t, &fakeService{
+		tunnelFSMHistory: func(id uint16) []l2tppkg.FSMTransition {
+			asked = append(asked, id)
+			if id != 42 {
+				return nil
+			}
+			return []l2tppkg.FSMTransition{
+				{Timestamp: stamp, From: "idle", To: "wait-ctl-reply", Trigger: "open"},
+				{Timestamp: stamp.Add(time.Second), From: "wait-ctl-reply", To: "established", Trigger: "SCCCN"},
+			}
+		},
+	})
+	limitID := func(id string) command.ValidatedArgs {
+		return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, id}},
+		})
+	}
+
+	t.Run("pipe selects the tunnel", func(t *testing.T) {
+		asked = nil
+		resp, err := handleTunnelHistory(nil, limitID("42"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		require.Equal(t, []uint16{42}, asked)
+		var env struct {
+			Transitions []map[string]any `json:"transitions"`
+			Count       int              `json:"count"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &env))
+		require.Equal(t, 2, env.Count)
+		require.Len(t, env.Transitions, 2)
+		require.Equal(t, "idle", env.Transitions[0]["from"])
+		require.Equal(t, "established", env.Transitions[1]["to"])
+		require.Equal(t, "SCCCN", env.Transitions[1]["trigger"])
+	})
+
+	t.Run("unknown tunnel is refused naming the list command", func(t *testing.T) {
+		resp, err := handleTunnelHistory(nil, limitID("43"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "no tunnel with local-tid=43")
+		require.Contains(t, resp.Error, "fix: show l2tp tunnel")
+	})
+
+	t.Run("invalid ID is refused naming the pipe form", func(t *testing.T) {
+		resp, err := handleTunnelHistory(nil, limitID("0"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
+	})
+
+	t.Run("positional ID is refused naming the pipe form", func(t *testing.T) {
+		asked = nil
+		resp, err := handleTunnelHistory(nil, commandtest.Args("42"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp tunnel history")
+		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
+		require.Empty(t, asked, "a refused positional ID must not reach the history lookup")
+	})
+
+	t.Run("positional ID beside the pipe is still refused", func(t *testing.T) {
+		asked = nil
+		args := commandtest.Args("42").WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
+		})
+		resp, err := handleTunnelHistory(nil, args)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
+		require.Empty(t, asked)
+	})
+}
+
+// limitArgs builds validated arguments carrying one `| limit <key> <value>` pipe.
+func limitArgs(key, value string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{key, value}},
+	})
+}
+
+// TestLineQualityCommandsDeclareLimitLogin checks the pipe registration of the
+// login-keyed L2TP line-quality commands.
+//
+// VALIDATES: `show l2tp cqm` and `show l2tp echo` declare `| limit login <login>`.
+// PREVENTS: the login selector reaching the handlers only as an undeclared token.
+func TestLineQualityCommandsDeclareLimitLogin(t *testing.T) {
+	for _, path := range []string{cmdShowL2TPCQM, cmdShowL2TPEcho} {
+		filters := command.PipeFiltersForCommand(path)
+		require.Len(t, filters, 1, "expected exactly one pipe filter on %s", path)
+		require.Equal(t, pipeOpLimit, filters[0].Name, path)
+		require.Equal(t, command.ArgText, filters[0].Argument, path)
+		require.Equal(t, []string{limitKeyLogin}, filters[0].Keys, path)
+	}
+}
+
+// TestCQMSelectsByLimitLogin checks that `show l2tp cqm` summarizes bare and
+// reads one login only from `| limit login <login>`.
+//
+// VALIDATES: bare answers the `logins` envelope, the pipe answers the `buckets`
+// envelope of the selected login, and positional words are refused with the pipe form.
+// PREVENTS: the handler reading an undeclared positional argument as the login.
+func TestCQMSelectsByLimitLogin(t *testing.T) {
+	stamp := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	var asked []string
+	publishFake(t, &fakeService{
+		loginSummaries: []l2tppkg.LoginSummary{{Login: "alice", BucketCount: 3, LastState: "established", EchoCount: 9}},
+		loginSamples: func(login string) []l2tppkg.CQMBucket {
+			asked = append(asked, login)
+			if login != "alice" {
+				return nil
+			}
+			return []l2tppkg.CQMBucket{{Start: stamp, EchoCount: 2, MinRTT: time.Millisecond, MaxRTT: 3 * time.Millisecond, SumRTT: 4 * time.Millisecond}}
+		},
+	})
+
+	t.Run("bare summarizes every login", func(t *testing.T) {
+		resp, err := handleCQM(nil, commandtest.Args())
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		var env struct {
+			Logins []map[string]any `json:"logins"`
+			Count  int              `json:"count"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &env))
+		require.Equal(t, 1, env.Count)
+		require.Equal(t, "alice", env.Logins[0]["login"])
+	})
+
+	t.Run("pipe selects the login", func(t *testing.T) {
+		asked = nil
+		resp, err := handleCQM(nil, limitArgs(limitKeyLogin, "alice"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		require.Equal(t, []string{"alice"}, asked)
+		var env struct {
+			Login   string           `json:"login"`
+			Buckets []map[string]any `json:"buckets"`
+			Count   int              `json:"count"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &env))
+		require.Equal(t, "alice", env.Login)
+		require.Equal(t, 1, env.Count)
+		require.Equal(t, 2.0, env.Buckets[0]["avg-rtt-ms"])
+	})
+
+	t.Run("unknown login is refused", func(t *testing.T) {
+		resp, err := handleCQM(nil, limitArgs(limitKeyLogin, "bob"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, `no CQM data for login "bob"`)
+		require.Contains(t, resp.Error, "fix: "+cmdShowL2TPCQM)
+	})
+
+	for _, tokens := range [][]string{{"alice"}, {"summary"}, {"all"}} {
+		t.Run("positional "+tokens[0]+" is refused naming the pipe form", func(t *testing.T) {
+			asked = nil
+			resp, err := handleCQM(nil, commandtest.Args(tokens...))
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusError, resp.Status)
+			require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp cqm")
+			require.Contains(t, resp.Error, "fix: "+fixShowL2TPCQM)
+			require.Empty(t, asked)
+		})
+	}
+
+	t.Run("multiple logins are refused", func(t *testing.T) {
+		multi := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyLogin, "alice"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyLogin, "bob"}},
+		})
+		resp, err := handleCQM(nil, multi)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "multiple L2TP logins")
+	})
+}
+
+// TestEchoSelectsByLimitLogin checks that `show l2tp echo` reads its login
+// only from `| limit login <login>`.
+//
+// VALIDATES: the pipe selects the login whose echo state is answered; a bare
+// command, a positional login and an unknown login are refused with a fix.
+// PREVENTS: the handler reading an undeclared positional argument as the login.
+func TestEchoSelectsByLimitLogin(t *testing.T) {
+	publishFake(t, &cqmEchoReadService{echo: l2tppkg.LoginEchoState{
+		Login: "alice", LastRTT: 2 * time.Millisecond, BucketState: "established",
+	}})
+
+	t.Run("pipe selects the login", func(t *testing.T) {
+		resp, err := handleEcho(nil, limitArgs(limitKeyLogin, "alice"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &data))
+		require.Equal(t, "alice", data["login"])
+		require.Equal(t, 2.0, data["last-rtt-ms"])
+	})
+
+	t.Run("unknown login is refused", func(t *testing.T) {
+		resp, err := handleEcho(nil, limitArgs(limitKeyLogin, "bob"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, `no echo data for login "bob"`)
+	})
+
+	t.Run("bare is refused naming the pipe form", func(t *testing.T) {
+		resp, err := handleEcho(nil, commandtest.Args())
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "fix: "+fixShowL2TPEcho)
+	})
+
+	t.Run("positional login is refused naming the pipe form", func(t *testing.T) {
+		resp, err := handleEcho(nil, commandtest.Args("alice"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp echo")
+		require.Contains(t, resp.Error, "fix: "+fixShowL2TPEcho)
+	})
+}
+
+// TestReliableSelectsByLimitID checks that `show l2tp reliable` reads its
+// tunnel only from `| limit id <id>`.
+//
+// VALIDATES: the pipe selects the tunnel whose window is answered; a bare
+// command, a positional ID, an invalid ID and an unknown tunnel are refused with a fix.
+// PREVENTS: the handler reading an undeclared positional argument as the tunnel ID.
+func TestReliableSelectsByLimitID(t *testing.T) {
+	var asked []uint16
+	publishFake(t, &fakeService{
+		reliableStats: func(id uint16) *l2tppkg.ReliableStats {
+			asked = append(asked, id)
+			if id != 42 {
+				return nil
+			}
+			return &l2tppkg.ReliableStats{NextSendSeq: 5, NextRecvSeq: 6, CWND: 4, PeerRWS: 8}
+		},
+	})
+
+	t.Run("pipe selects the tunnel", func(t *testing.T) {
+		asked = nil
+		resp, err := handleReliable(nil, limitArgs(limitKeyID, "42"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+		require.Equal(t, []uint16{42}, asked)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal([]byte(responseString(t, resp)), &data))
+		require.Equal(t, float64(42), data["tunnel-id"])
+		require.Equal(t, float64(5), data["ns"])
+		require.Equal(t, float64(4), data["cwnd"])
+	})
+
+	t.Run("unknown tunnel is refused naming the list command", func(t *testing.T) {
+		resp, err := handleReliable(nil, limitArgs(limitKeyID, "43"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "no tunnel with local-tid=43")
+		require.Contains(t, resp.Error, "fix: show l2tp tunnel")
+	})
+
+	for _, tc := range []struct {
+		name string
+		args command.ValidatedArgs
+	}{
+		{name: "bare", args: commandtest.Args()},
+		{name: "invalid ID", args: limitArgs(limitKeyID, "0")},
+		{name: "positional ID", args: commandtest.Args("42")},
+		{name: "positional ID beside the pipe", args: commandtest.Args("42").WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
+		})},
+	} {
+		t.Run(tc.name+" is refused naming the pipe form", func(t *testing.T) {
+			asked = nil
+			resp, err := handleReliable(nil, tc.args)
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusError, resp.Status)
+			require.Contains(t, resp.Error, "fix: "+fixShowL2TPReliable)
+			require.Empty(t, asked)
+		})
+	}
 }

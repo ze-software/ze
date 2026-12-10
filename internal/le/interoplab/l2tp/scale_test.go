@@ -39,7 +39,7 @@ func TestScaleTopologyEvidence(t *testing.T) {
 func TestScaleConfiguredPoolEvidence(t *testing.T) {
 	rows := scaleTestSessions()[:1]
 	rows[0].Address = "192.0.2.1"
-	raw, err := json.Marshal(rows)
+	raw, err := json.Marshal(map[string]any{"sessions": rows})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -987,10 +987,10 @@ func TestRelayRealmConfigValidation(t *testing.T) {
 	require.Len(t, p.RelayRealms, 1)
 	assert.Equal(t, "example.net", p.RelayRealms[0].Realm)
 	assert.Equal(t, "lns-a", p.RelayRealms[0].Remote)
-	b, ok := p.LookupRealmRelay("EXAMPLE.net")
+	b, ok := p.LookupRealmRelayForTest("EXAMPLE.net")
 	require.True(t, ok, "the match folds case")
 	assert.Equal(t, "lns-a", b.Remote)
-	_, ok = p.LookupRealmRelay("x.example.net")
+	_, ok = p.LookupRealmRelayForTest("x.example.net")
 	assert.False(t, ok, "a longer name never matches")
 
 	const unknown = `l2tp {
@@ -1189,7 +1189,7 @@ environment {
 	}
 	require.Error(t, err, "proxy-lcp trust must be refused")
 
-	_, err = l2tp.ParseProxyLCPPolicy("trust")
+	_, err = l2tp.ParseProxyLCPPolicyForTest("trust")
 	require.ErrorContains(t, err, "want accept or renegotiate")
 }
 

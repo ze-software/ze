@@ -366,7 +366,7 @@ func TestReloadAppliesRelayRealms(t *testing.T) {
 	require.NoError(t, s.Reload(context.Background(), withRealm))
 	require.True(t, sink.RealmRelayConfigured())
 	s.mu.Lock()
-	got, ok := s.params.LookupRealmRelay("Example.NET")
+	got, ok := s.params.lookupRealmRelay("Example.NET")
 	s.mu.Unlock()
 	require.True(t, ok)
 	require.Equal(t, "lns-a", got.Remote)
@@ -377,7 +377,7 @@ func TestReloadAppliesRelayRealms(t *testing.T) {
 	require.NoError(t, s.Reload(context.Background(), withoutRealm))
 	require.False(t, sink.RealmRelayConfigured())
 	s.mu.Lock()
-	_, ok = s.params.LookupRealmRelay("example.net")
+	_, ok = s.params.lookupRealmRelay("example.net")
 	s.mu.Unlock()
 	require.False(t, ok)
 }

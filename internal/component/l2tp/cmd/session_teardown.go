@@ -236,7 +236,7 @@ func sessionTeardownResult(sid uint16, audit disconnectAudit) map[string]any {
 func sessionTeardownInputError(cause error, problem string) *opererr.Error {
 	return opererr.Wrap(cause, problem,
 		"The request must identify one original session before it can be cleared",
-		"show l2tp sessions")
+		"show l2tp session")
 }
 
 func sessionTeardownListenerError(cause error, problem string) *opererr.Error {
@@ -249,21 +249,21 @@ func sessionTeardownFailure(sid uint16, cause error) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.Wrap(cause,
 		fmt.Sprintf("L2TP session %d was not cleared", sid),
 		"The original session could not be selected or is no longer available",
-		"show l2tp sessions"))
+		"show l2tp session"))
 }
 
 func sessionTeardownNotFound(sid uint16, cause error) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.Wrap(cause,
 		fmt.Sprintf("L2TP session %d was not cleared", sid),
 		"No L2TP session matches this selector",
-		"show l2tp sessions"))
+		"show l2tp session"))
 }
 
 func sessionTeardownAmbiguity(service l2tp.Service, selector l2tp.SessionSelector, cause error) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.Wrap(cause,
 		fmt.Sprintf("L2TP session ID %d is ambiguous", selector.SID),
 		sessionSelectorCandidates(service, selector, "clear"),
-		"show l2tp sessions"))
+		"show l2tp session"))
 }
 
 func sessionTeardownCleanupFailure(sid uint16, birth subscriberid.L2TPBirth, cause error) *plugin.Response {

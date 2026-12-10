@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	l2tp "github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -67,7 +68,9 @@ func TestEchoCommandKeepsMeasuredZeroAndOmitsUnknownLoss(t *testing.T) {
 			var service cqmEchoReadService
 			require.NoError(t, json.Unmarshal([]byte(test.stateJSON), &service.echo))
 			publishFake(t, &service)
-			response, err := echo.Handler(nil, commandtest.Args("alice"))
+			response, err := echo.Handler(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{limitKeyLogin, "alice"}},
+			}))
 			require.NoError(t, err)
 			require.NotNil(t, response)
 			require.Equal(t, plugin.StatusDone, response.Status)

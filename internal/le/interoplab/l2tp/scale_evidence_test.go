@@ -36,7 +36,7 @@ func scaleTestPopulation(t *testing.T, rows []scaleTestSession) scalePopulation 
 	for _, row := range rows {
 		users = append(users, row.Username)
 	}
-	raw, err := json.Marshal(rows)
+	raw, err := json.Marshal(map[string]any{"sessions": rows})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestScaleSessionEvidence(t *testing.T) {
 			case "unknown username":
 				changed[1].Username = "foreign"
 			}
-			raw, err := json.Marshal(changed)
+			raw, err := json.Marshal(map[string]any{"sessions": changed})
 			if err != nil {
 				t.Fatal(err)
 			}

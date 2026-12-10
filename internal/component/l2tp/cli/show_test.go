@@ -32,8 +32,8 @@ func stubForward(t *testing.T) *struct {
 // TestCmdShowUserFlag drives the `--user`/`-u` flag from the command entry
 // point (cmdShow), not the flag helper alone.
 //
-// VALIDATES: `ze l2tp show --user alice tunnels` resolves credentials as alice
-// while still forwarding `show l2tp tunnels` to the daemon, so an operator who
+// VALIDATES: `ze l2tp show --user alice tunnel` resolves credentials as alice
+// while still forwarding `show l2tp tunnel` to the daemon, so an operator who
 // cannot read the zefs store can name themselves like they can on every other
 // client CLI (`ze config set`, `ze signal`, ...).
 // PREVENTS: the hardcoded LoadCredentialsWithFlags("") in forwardToDaemon,
@@ -45,12 +45,12 @@ func TestCmdShowUserFlag(t *testing.T) {
 		wantCmd  string
 		wantUser string
 	}{
-		{name: "no flag, subcommand only", args: []string{"tunnels"}, wantCmd: "show l2tp tunnels", wantUser: ""},
+		{name: "no flag, subcommand only", args: []string{"tunnel"}, wantCmd: "show l2tp tunnel", wantUser: ""},
 		{name: "no args yields summary", args: []string{}, wantCmd: "show l2tp", wantUser: ""},
-		{name: "long flag before subcommand", args: []string{"--user", "alice", "tunnels"}, wantCmd: "show l2tp tunnels", wantUser: "alice"},
-		{name: "short alias before subcommand", args: []string{"-u", "alice", "tunnels"}, wantCmd: "show l2tp tunnels", wantUser: "alice"},
-		{name: "single-dash long form", args: []string{"-user", "bob", "sessions"}, wantCmd: "show l2tp sessions", wantUser: "bob"},
-		{name: "flag does not eat positional selectors", args: []string{"-u", "alice", "tunnel", "id", "5"}, wantCmd: "show l2tp tunnel id 5", wantUser: "alice"},
+		{name: "long flag before subcommand", args: []string{"--user", "alice", "tunnel"}, wantCmd: "show l2tp tunnel", wantUser: "alice"},
+		{name: "short alias before subcommand", args: []string{"-u", "alice", "tunnel"}, wantCmd: "show l2tp tunnel", wantUser: "alice"},
+		{name: "single-dash long form", args: []string{"-user", "bob", "session"}, wantCmd: "show l2tp session", wantUser: "bob"},
+		{name: "flag does not eat the pipe that narrows", args: []string{"-u", "alice", "tunnel", "|", "limit", "id", "5"}, wantCmd: "show l2tp tunnel | limit id 5", wantUser: "alice"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestCmdShowUserFlag(t *testing.T) {
 // VALIDATES: a flag placed AFTER the subcommand is rejected with a non-zero
 // exit and nothing is sent to the daemon.
 // PREVENTS: silently authenticating as the WRONG user with exit 0. Go's flag
-// package stops parsing at the first non-flag token, so `show tunnels --user
+// package stops parsing at the first non-flag token, so `show tunnel --user
 // alice` leaves `--user alice` in the positional tail. Forwarding that would
 // hand it to Dispatcher.matchCommandTokens
 // (internal/component/plugin/server/command.go:428), which returns unmatched
@@ -92,8 +92,8 @@ func TestClientFlagsRejectsTrailingFlag(t *testing.T) {
 		run  func([]string) int
 		args []string
 	}{
-		{name: "show", run: cmdShow, args: []string{"tunnels", "--user", "alice"}},
-		{name: "show short alias", run: cmdShow, args: []string{"tunnels", "-u", "alice"}},
+		{name: "show", run: cmdShow, args: []string{"tunnel", "--user", "alice"}},
+		{name: "show short alias", run: cmdShow, args: []string{"tunnel", "-u", "alice"}},
 		{name: "tunnel teardown", run: cmdTunnelTeardown, args: []string{"all", "--user", "alice"}},
 		{name: "session teardown", run: cmdSessionTeardown, args: []string{"all", "--user", "alice"}},
 	}

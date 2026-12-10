@@ -28,17 +28,20 @@ type scaleAccounting struct {
 }
 
 func readScaleSessions(raw []byte, users []string) (scalePopulation, error) {
-	var rows []struct {
-		Tunnel   uint16 `json:"tunnel-local-tid"`
-		Local    uint16 `json:"local-sid"`
-		Remote   uint16 `json:"remote-sid"`
-		Username string `json:"username"`
-		Address  string `json:"assigned-addr"`
-		State    string `json:"state"`
+	var envelope struct {
+		Sessions []struct {
+			Tunnel   uint16 `json:"tunnel-local-tid"`
+			Local    uint16 `json:"local-sid"`
+			Remote   uint16 `json:"remote-sid"`
+			Username string `json:"username"`
+			Address  string `json:"assigned-addr"`
+			State    string `json:"state"`
+		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return scalePopulation{}, fmt.Errorf("decode daemon sessions: %w", err)
 	}
+	rows := envelope.Sessions
 	if len(rows) != len(users) {
 		return scalePopulation{}, fmt.Errorf("daemon has %d sessions, want %d", len(rows), len(users))
 	}

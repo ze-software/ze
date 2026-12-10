@@ -20,6 +20,10 @@ import "github.com/ze-software/ze/internal/component/command/registry"
 // follows the verb in every command this package forwards.
 const commandL2TP = "l2tp"
 
+// shortHelp is the one-line summary of `ze l2tp`, shown by `ze help` and on
+// the command's own help page.
+const shortHelp = "L2TP tools"
+
 func init() {
 	// The tunnel and session alternatives in Subs are a copy of the
 	// `clear l2tp tunnel` and `clear l2tp session` children declared in
@@ -27,12 +31,12 @@ func init() {
 	// first. They are copied because neither registry.Meta nor the command
 	// package exposes the YANG command tree to an offline root: the only
 	// loader, cli/client.YANGCommandTree, blank-imports plugin/all, which this
-	// component package must not import. The usage lines in show.go carry
-	// the same copy.
+	// component package must not import. The usage lines in show.go and the
+	// help page of main.go carry the same copy.
 	registry.MustRegisterRootHandler(commandL2TP, func(_ *registry.RuntimeContext, args []string) int {
 		return Run(args)
 	}, registry.Meta{
-		ShortHelp: "L2TP tools",
+		ShortHelp: shortHelp,
 		Mode:      "offline",
 		Section:   registry.SectionConfiguration,
 		Subs:      "decode, show [--user] <query>, tunnel [--user] {id <id> | all}, session [--user] {id <id> | user <subscriber-name> | address <ipv4> | all}",

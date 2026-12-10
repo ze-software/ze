@@ -21,10 +21,17 @@ import (
 )
 
 const (
-	pipeOpLimit         = "limit"
-	limitKeyID          = "id"
-	cmdShowPPPoESession = "show pppoe session"
-	fixShowPPPoESession = "show pppoe session | limit id <id>"
+	pipeOpLimit      = "limit"
+	pipeOpStatistics = "statistics"
+	limitKeyID       = "id"
+
+	cmdShowPPPoE           = "show pppoe"
+	cmdShowPPPoEInterfaces = "show pppoe interfaces"
+	cmdShowPPPoESession    = "show pppoe session"
+	cmdShowPPPoESessions   = "show pppoe sessions"
+
+	fixShowPPPoEStatistics = "show pppoe | statistics"
+	fixShowPPPoESession    = "show pppoe session | limit id <id>"
 )
 
 var (
@@ -50,6 +57,25 @@ var serviceAbsence = pluginserver.SubsystemAbsence{
 
 func init() {
 	registerFleetSourcePPPoE()
+	registerPPPoEDisplayMetadata()
+	pluginserver.RegisterRPCs(
+		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
+		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-sessions", Handler: handleSessions},
+		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
+		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
+	)
+}
+
+func registerPPPoEDisplayMetadata() {
+	command.RegisterChildBoundary(cmdShowPPPoE, nil)
+	command.RegisterPipeFilters(
+		[]string{cmdShowPPPoE},
+		command.PipeFilter{
+			Name:        pipeOpStatistics,
+			Description: "Show PPPoE protocol message counters",
+			Argument:    command.ArgNone,
+		},
+	)
 	command.RegisterPipeFilters(
 		[]string{cmdShowPPPoESession},
 		command.PipeFilter{
@@ -59,21 +85,56 @@ func init() {
 			Keys:        []string{limitKeyID},
 		},
 	)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-sessions", Handler: handleSessions},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-statistics", Handler: handleStatistics},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
-	)
+
+	command.RegisterShape([]string{cmdShowPPPoE, cmdShowPPPoESession}, command.ShapeDoc)
+	command.RegisterShape([]string{cmdShowPPPoEInterfaces, cmdShowPPPoESessions}, command.ShapeTab)
+
+	command.RegisterColumns([]string{cmdShowPPPoE}, command.ColumnOrder{
+		"session-count", "interface-count", "captured-at", "sessions-active", "interfaces",
+	})
+	command.RegisterColumns([]string{cmdShowPPPoEInterfaces}, command.ColumnOrder{
+		"name", "ifindex", "sessions", "max-sessions", "service-names",
+	})
+	command.RegisterColumns([]string{cmdShowPPPoESession, cmdShowPPPoESessions}, command.ColumnOrder{
+		"sid", "state", "mac", "interface", "service-name",
+		"ppp-interface", "unit", "interface-index", "created-at",
+	})
 }
 
-func handleSummary(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
 	}
+	if tokens := validated.Tokens(); len(tokens) > 0 {
+		if tokens[0] == pipeOpStatistics {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"show pppoe statistics was retired",
+				"PPPoE protocol counters are now a pipe view on show pppoe",
+				fixShowPPPoEStatistics,
+			)), nil
+		}
+		return plugin.OperatorErrorResponse(opererr.New(
+			"unexpected positional arguments for show pppoe",
+			"show pppoe takes no positional arguments; pipe to | statistics for counters",
+			fixShowPPPoEStatistics,
+		)), nil
+	}
 	snap := svc.Snapshot()
+	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
+		ifaces := make([]map[string]any, 0, len(snap.Interfaces))
+		for i := range snap.Interfaces {
+			ifaces = append(ifaces, map[string]any{
+				"interface":    snap.Interfaces[i].Name,
+				"sessions":     snap.Interfaces[i].SessionCount,
+				"max-sessions": snap.Interfaces[i].MaxSessions,
+			})
+		}
+		return jsonResponse("pppoe statistics", map[string]any{
+			"sessions-active": snap.SessionCount,
+			"interfaces":      ifaces,
+		})
+	}
 	payload := map[string]any{
 		"session-count":   snap.SessionCount,
 		"interface-count": snap.InterfaceCount,
@@ -92,7 +153,7 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	for i := range snap.Sessions {
 		out = append(out, sessionJSON(&snap.Sessions[i]))
 	}
-	return jsonResponse("pppoe sessions", out)
+	return jsonResponse("pppoe sessions", map[string]any{"sessions": out})
 }
 
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -143,27 +204,6 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 	return jsonResponse("pppoe session", sessionJSON(&ss))
 }
 
-func handleStatistics(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	svc := pppoe.LookupService()
-	if svc == nil {
-		return serviceAbsence.Response(ctx), nil
-	}
-	snap := svc.Snapshot()
-	ifaces := make([]map[string]any, 0, len(snap.Interfaces))
-	for i := range snap.Interfaces {
-		ifaces = append(ifaces, map[string]any{
-			"interface":    snap.Interfaces[i].Name,
-			"sessions":     snap.Interfaces[i].SessionCount,
-			"max-sessions": snap.Interfaces[i].MaxSessions,
-		})
-	}
-	payload := map[string]any{
-		"sessions-active": snap.SessionCount,
-		"interfaces":      ifaces,
-	}
-	return jsonResponse("pppoe statistics", payload)
-}
-
 func handleInterfaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
@@ -181,7 +221,7 @@ func handleInterfaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs)
 		}
 		out = append(out, entry)
 	}
-	return jsonResponse("pppoe interfaces", out)
+	return jsonResponse("pppoe interfaces", map[string]any{"interfaces": out})
 }
 
 func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {

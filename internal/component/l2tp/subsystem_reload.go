@@ -414,7 +414,7 @@ func extractFromProvider(cfg ze.ConfigProvider) (Parameters, error) {
 	}
 	p.ProxyLCP = ProxyLCPAccept
 	if v, ok := l2tpRoot["proxy-lcp"].(string); ok {
-		policy, perr := ParseProxyLCPPolicy(v)
+		policy, perr := parseProxyLCPPolicy(v)
 		if perr != nil {
 			return Parameters{}, perr
 		}

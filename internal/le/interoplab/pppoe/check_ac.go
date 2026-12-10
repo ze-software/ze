@@ -322,11 +322,16 @@ func zeSessions(
 	if len(data) == 0 || string(data) == "null" {
 		return []zeSession{}, nil
 	}
-	var sessions []zeSession
-	if err := json.Unmarshal(data, &sessions); err != nil {
+	var envelope struct {
+		Sessions []zeSession `json:"sessions"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
 		return nil, fmt.Errorf("show pppoe sessions returned a non-list: %s", data)
 	}
-	return sessions, nil
+	if envelope.Sessions == nil {
+		return nil, fmt.Errorf("show pppoe sessions returned a non-list: %s", data)
+	}
+	return envelope.Sessions, nil
 }
 
 // zeRESTData runs command through Ze's REST execute endpoint inside the Ze

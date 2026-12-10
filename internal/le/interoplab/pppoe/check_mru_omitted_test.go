@@ -122,9 +122,9 @@ func TestOmittedMRUScenarioMeasuresZeAndTraffic(t *testing.T) {
 				switch {
 				case peer == zeImageName && strings.HasPrefix(command, "curl "):
 					if started && !stopped {
-						return `{"status":"done","data":[{"sid":7,"service-name":"internet","interface":"eth0"}]}`, nil
+						return `{"status":"done","data":{"sessions":[{"sid":7,"service-name":"internet","interface":"eth0"}]}}`, nil
 					}
-					return `{"status":"done","data":[]}`, nil
+					return `{"status":"done","data":{"sessions":[]}}`, nil
 				case peer == clientImageName && command == "sh -c cat /var/log/ppp/dial.log 2>/dev/null":
 					if stopped {
 						return omittedMRUTrace + "Sent PADT\n", nil
