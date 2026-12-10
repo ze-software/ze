@@ -859,3 +859,24 @@ A fresh independent judge found reasons 1 to 4 above resolved and refused on two
 - **Pinned/synthetic tests — NEVER edit:** `internal/component/command/grammar/{checker_test,display_gates_test}.go`, `internal/component/command/{local_test,answer_shape_test,completer_test}.go`, `internal/component/plugin/server/rfc8907_command_test.go`, `internal/le/site/testdata/published-*`, `internal/le/interoplab/diagnose_test.go`, `internal/le/test/deployment/vpppppoe/bounds_proof_test.go`.
 - **Never push** (`./le commit push`) without explicit owner authorization.
 - **Clarification of the `rfc8907_command_test.go` pin:** the pin was the first session's caution. The one change made to that file (the synthetic command of `TestDispatcherArgValidation` moved to the path "test arg validation") was approved by the independent judge, and the test carries no RFC tag. No other edit to that file is allowed without a judge.
+
+## Session Handoff (2026-12-10, third session `2d718201`, commit namespace `2604c5a4`)
+
+Committed this session: `56e4c39612` (catalog doc-drift fix, not this spec's defect) and `c4c0e27724` (the 2026-12-10 `| limit family` ruling and AC-12). Everything else of this spec is still uncommitted in the working tree.
+
+Resume:
+- `./le spec claim spec-cli-command-rationalization-families.md`
+- `./le commit session session 2604c5a4`
+
+The state, the approvals and the logs live in these session files:
+- `tmp/session/2026-12-10-040929/state/session-state-cli-command-rationalization-families-2d718201-5d4e-462c-afa3-6e9eb5009b5a.md`: its section "Main-thread handoff (session 2d718201, 2026-12-10 ~05:30Z) -- RESUME HERE" is the current handoff.
+- `tmp/session/2026-12-09-192021/state/session-state-cli-command-rationalization-families-a991767b-7d20-453c-bdd5-c0597394b897.md`: the section "Main-thread handoff (session a991767b, 2026-12-09 ~21:40Z, context threshold reached)" and everything after it.
+- `tmp/session/2026-12-09-182406/scratch/judge-commit-body-lines.md`: the test-judge lines the commit body carries by hand.
+- `tmp/commit-weakening-approved-2604c5a4.md` and `tmp/commit-rfc-approved-2604c5a4.md`: the test-judge approval ledgers.
+- `tmp/session/2026-12-10-040929/scratch/`: the job logs.
+
+If any of these files is missing on this machine, stop and ask Thomas to copy it before continuing.
+
+Open owner question: Choice C-4 (the word typed after `show bgp rpki roa|aspa`, `show bgp irr prefix` and `show bgp rib protocol`) was asked and not answered, and the spec is written to its option (a).
+
+Next steps: see the RESUME HERE section of the first file.
