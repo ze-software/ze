@@ -94,13 +94,13 @@ rule, and this page adds only why Ze differs.
 | Subject | TigerStyle | Ze, and why |
 |---------|-----------|-------------|
 | Case | `snake_case` for everything | Go casing (`go-conventions.md`). `gofmt` and the standard library set it, and fighting them costs more than it returns |
-| Function length | A hard limit of 70 lines | See the guide, "By the numbers" |
+| Function length | A hard limit of 70 lines | See [go-style/tool-rules.md](go-style/tool-rules.md), "By the numbers" |
 | Line length | A hard limit of 100 columns | See the guide, "By the numbers" |
-| Indentation | 4 spaces | See the guide, "By the numbers" |
+| Indentation | 4 spaces | See [go-style/tool-rules.md](go-style/tool-rules.md), "By the numbers" |
 | Allocation | No dynamic allocation after startup | See the guide, "Performance". Go has a garbage collector, so the target is the hot path rather than the whole program |
 | Repository tooling | Zig | See the guide, "Simplicity and debt" |
 | Dependencies | Zero, apart from the toolchain | See the guide, "Simplicity and debt" |
-| Assertion density | At least two for each function | See the guide, "By the numbers" |
+| Assertion density | At least two for each function | See [go-style/tool-rules.md](go-style/tool-rules.md), "By the numbers" |
 
 ## Lineage
 
