@@ -27,7 +27,7 @@ import (
 // --- Sender event handling ---
 
 // handleStructuredEvent processes a reactor event and forwards it to all sender sessions.
-func (bp *BMPPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
+func (bp *bmpPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
 	bp.eventMu.Lock()
 	defer bp.eventMu.Unlock()
 
@@ -161,7 +161,7 @@ func bgpPDU(msgType msgtype.MessageType, body []byte) []byte {
 // the full BGP OPEN PDU (marker + length + type + body) for Peer Up.
 // Non-UPDATE RawBytes are independently allocated copies (reactor_notify.go),
 // safe to hold beyond the event handler.
-func (bp *BMPPlugin) cacheOpenPDU(se *rpc.StructuredEvent) {
+func (bp *bmpPlugin) cacheOpenPDU(se *rpc.StructuredEvent) {
 	rawBytes, msgType := rawUpdateBytes(se)
 	if rawBytes == nil || msgType != msgtype.TypeOPEN {
 		return
@@ -197,7 +197,7 @@ func (bp *BMPPlugin) cacheOpenPDU(se *rpc.StructuredEvent) {
 // The last NOTIFICATION wins. RFC 4271 Section 6 closes the connection as soon
 // as one is sent or received, so a second one only exists when the two crossed
 // on the wire, and the later event is the one that describes this teardown.
-func (bp *BMPPlugin) cacheNotificationPDU(se *rpc.StructuredEvent) {
+func (bp *bmpPlugin) cacheNotificationPDU(se *rpc.StructuredEvent) {
 	rawBytes, msgType := rawUpdateBytes(se)
 	if rawBytes == nil || msgType != msgtype.TypeNOTIFICATION {
 		return
@@ -257,7 +257,7 @@ func fsmEventData(event uint16) []byte {
 // teardown is what removes it. Splitting them would leave the cache entry alive
 // for a peer with no collector attached, or make the Peer Down read a cache the
 // teardown had already emptied.
-func (bp *BMPPlugin) clearPeerState(se *rpc.StructuredEvent) peerDownCause {
+func (bp *bmpPlugin) clearPeerState(se *rpc.StructuredEvent) peerDownCause {
 	bp.mu.Lock()
 	notify := bp.notifyCache[se.PeerAddress]
 	// The Peer Down names the peer its Peer Up reported, never the teardown
@@ -332,7 +332,7 @@ const (
 	peerHeaderBuildErrPrefix = "peer header could not be built: "
 )
 
-func (bp *BMPPlugin) recordUnreportedPeer(peer, reason string) {
+func (bp *bmpPlugin) recordUnreportedPeer(peer, reason string) {
 	if peer == "" {
 		return
 	}
@@ -349,7 +349,7 @@ func (bp *BMPPlugin) recordUnreportedPeer(peer, reason string) {
 // re-emitted to any collector that connects later. Records nothing when either
 // OPEN PDU is missing: RFC 7854 Section 4.10 requires both, and a Peer Up
 // without them would be malformed.
-func (bp *BMPPlugin) recordPeerUp(se *rpc.StructuredEvent) {
+func (bp *bmpPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 	// The openPair FIELDS are read inside the lock, not just the map lookup:
 	// cacheOpenPDU assigns pair.sent / pair.received under the write lock, so
 	// reading them after releasing would be an unguarded read of shared state.
@@ -409,7 +409,7 @@ func (bp *BMPPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 // the session's transmit queue.
 //
 // Caller (run) MUST hold ss.writeMu.
-func (bp *BMPPlugin) primeSender(ss *senderSession) {
+func (bp *bmpPlugin) primeSender(ss *senderSession) {
 	// run holds eventMu before writeMu. No peer transition or UPDATE can
 	// interleave with the snapshot, even between storing state and fan-out.
 	bp.mu.RLock()
@@ -468,7 +468,7 @@ func (bp *BMPPlugin) primeSender(ss *senderSession) {
 // holding a session's writeMu, so taking writeMu under bp.mu here would invert
 // the two. The snapshot cannot go stale meanwhile, because a peer state event
 // and a config apply reach the plugin on the same delivery goroutine.
-func (bp *BMPPlugin) bounceMonitoredPeers(senders []*senderSession) {
+func (bp *bmpPlugin) bounceMonitoredPeers(senders []*senderSession) {
 	bp.eventMu.Lock()
 	defer bp.eventMu.Unlock()
 	if len(senders) == 0 {
@@ -540,7 +540,7 @@ func (bp *BMPPlugin) bounceMonitoredPeers(senders []*senderSession) {
 // cause carries the Peer Down reason and its Data, built by clearPeerState for
 // this same event, and whether a Peer Up was ever recorded for the peer. It is
 // read on the down arm alone, which sends nothing for a peer never reported up.
-func (bp *BMPPlugin) handleSenderState(se *rpc.StructuredEvent, senders []*senderSession, cause peerDownCause) {
+func (bp *bmpPlugin) handleSenderState(se *rpc.StructuredEvent, senders []*senderSession, cause peerDownCause) {
 	switch se.State {
 	case rpc.SessionStateUp:
 		// RFC 7854 S4.10: Peer Up MUST include sent and received OPEN PDUs.
@@ -605,7 +605,7 @@ func (bp *BMPPlugin) handleSenderState(se *rpc.StructuredEvent, senders []*sende
 // BGP PDU to all collectors. RFC 7854 Section 4.7: TLV type 0 carries the
 // complete BGP message (marker + length + type + body).
 // Unlike Route Monitoring, nil body is valid (e.g. KEEPALIVE = header only).
-func (bp *BMPPlugin) handleSenderMirror(se *rpc.StructuredEvent, senders []*senderSession) {
+func (bp *bmpPlugin) handleSenderMirror(se *rpc.StructuredEvent, senders []*senderSession) {
 	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
 	if !ok || msg == nil {
 		return
@@ -664,7 +664,7 @@ func policyStreams(policy string, direction rpc.MessageDirection) bool {
 // direction produces no Route Monitoring (AC-7). Any other body passes,
 // including one whose attributes differ (AC-8) and the return to an earlier
 // body (duplicateUpdate).
-func (bp *BMPPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*senderSession, stream, statistics bool) {
+func (bp *bmpPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*senderSession, stream, statistics bool) {
 	received := se.Direction == rpc.DirectionReceived
 	measure := statistics && received
 	if !stream && !measure {
@@ -701,7 +701,7 @@ func (bp *BMPPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*send
 // Adj-RIB-Out Route Monitoring message (O=1, L=0) to all collectors,
 // normalizing unknown mandatory attributes (such as next hop) to zero or empty
 // length.
-func (bp *BMPPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders []*senderSession) {
+func (bp *bmpPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders []*senderSession) {
 	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
 	if !ok {
 		return
@@ -738,7 +738,7 @@ func (bp *BMPPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders [
 //
 // Caller MUST NOT hold bp.mu (duplicateUpdate says why the hasher needs no
 // lock).
-func (bp *BMPPlugin) duplicatePrePolicyOut(address string, rawBytes []byte) bool {
+func (bp *bmpPlugin) duplicatePrePolicyOut(address string, rawBytes []byte) bool {
 	if bp.dedupState == nil {
 		return false
 	}
@@ -771,9 +771,9 @@ func (bp *BMPPlugin) duplicatePrePolicyOut(address string, rawBytes []byte) bool
 // report a duplicate ze never received.
 //
 // Caller MUST NOT hold bp.mu. The hasher is reused without a lock because only
-// the plugin's one event-delivery goroutine reaches this function (BMPPlugin,
+// the plugin's one event-delivery goroutine reaches this function (bmpPlugin,
 // dedupHasher).
-func (bp *BMPPlugin) duplicateUpdate(address string, received bool, rawBytes []byte) bool {
+func (bp *bmpPlugin) duplicateUpdate(address string, received bool, rawBytes []byte) bool {
 	if bp.dedupState == nil {
 		return false
 	}
@@ -801,7 +801,7 @@ func (bp *BMPPlugin) duplicateUpdate(address string, received bool, rawBytes []b
 
 // bodySum is the FNV-64a hash of one UPDATE body. NOT safe for concurrent use:
 // it reuses dedupHasher, which only the event-delivery goroutine touches.
-func (bp *BMPPlugin) bodySum(rawBytes []byte) uint64 {
+func (bp *bmpPlugin) bodySum(rawBytes []byte) uint64 {
 	if bp.dedupHasher == nil {
 		bp.dedupHasher = fnv.New64a()
 	}
@@ -827,7 +827,7 @@ func (bp *BMPPlugin) bodySum(rawBytes []byte) uint64 {
 // the whole peer.
 //
 // Caller MUST NOT hold bp.mu.
-func (bp *BMPPlugin) forgetSkippedBody(se *rpc.StructuredEvent) {
+func (bp *bmpPlugin) forgetSkippedBody(se *rpc.StructuredEvent) {
 	stream := dedupStreamOf(se)
 	// An event that is no UPDATE feeds no stream: nothing to forget.
 	if stream == dedupStreamUnspecified {
@@ -860,7 +860,7 @@ func dedupStreamOf(se *rpc.StructuredEvent) dedupStream {
 
 // peerDedupLocked returns the peer's dedup set, creating it on first use.
 // Caller MUST hold bp.mu for writing.
-func (bp *BMPPlugin) peerDedupLocked(address string) map[uint64]struct{} {
+func (bp *bmpPlugin) peerDedupLocked(address string) map[uint64]struct{} {
 	seen, ok := bp.dedupState[address]
 	if !ok {
 		seen = make(map[uint64]struct{})

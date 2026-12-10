@@ -48,7 +48,7 @@ func TestPeerUpOnCacheMissNeverReachesTheCollector(t *testing.T) {
 	defer closeLog(server, "server-pipe")
 	defer closeLog(client, "client-pipe")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair), // deliberately empty
 		stopCh:    make(chan struct{}),

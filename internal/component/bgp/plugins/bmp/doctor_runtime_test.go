@@ -104,7 +104,7 @@ func (b *failingEmitBus) Subscribe(_, _ string, _ func(any)) func() {
 // TestDoctorBMPCheckDispatch verifies that doctorCheck rejects unknown check
 // names with an operator error and returns no findings for a healthy plugin.
 func TestDoctorBMPCheckDispatch(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState(), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{state: newBMPState(), stopCh: make(chan struct{})}
 
 	diags, err := bp.doctorCheck(bmpRuntimeDoctorName)
 	require.NoError(t, err)
@@ -255,7 +255,7 @@ func TestDoctorBMPReceiverFull(t *testing.T) {
 func TestDoctorBMPMalformedMessage(t *testing.T) {
 	logs := captureBMPLogs(t)
 	pub, q := startTestIssueQueue(t)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues: q,
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
@@ -329,7 +329,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 
 		ss := newSenderSession("col-down", collectorConfig{Address: host, Port: port})
 		ss.retryWait = 20 * time.Millisecond
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			senders: []*senderSession{ss},
 			stopCh:  make(chan struct{}),
 		}
@@ -395,7 +395,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 			}
 			return systemIdentity{name: "ze-test", description: "ze"}, nil
 		}
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			senders: []*senderSession{ss},
 			stopCh:  make(chan struct{}),
 		}
@@ -432,7 +432,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 func TestDoctorBMPCollectorSlow(t *testing.T) {
 	logs := captureBMPLogs(t)
 	pub, q := startTestIssueQueue(t)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues: q,
 		stopCh: make(chan struct{}),
 	}
@@ -477,7 +477,7 @@ func TestDoctorBMPCollectorSlow(t *testing.T) {
 // PREVENTS: aborted Adj-RIB snapshots leaving collectors missing routes unseen.
 func TestDoctorBMPSnapshotAborted(t *testing.T) {
 	logs := captureBMPLogs(t)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		peerUps: map[string]*peerUpState{
 			"192.0.2.1": {
 				peer:      bmpEventPeerHeader(1),
@@ -542,7 +542,7 @@ func TestDoctorBMPLocRIBInertAndReplayEmit(t *testing.T) {
 		eventBusPtr.Store(nil)
 		t.Cleanup(func() { eventBusPtr.Store(nil) })
 
-		bp := &BMPPlugin{stopCh: make(chan struct{})}
+		bp := &bmpPlugin{stopCh: make(chan struct{})}
 		bp.startLocRIB()
 
 		assert.Contains(t, logs.String(), "code="+codeDoctorBMPLocRIBInert)
@@ -569,7 +569,7 @@ func TestDoctorBMPLocRIBInertAndReplayEmit(t *testing.T) {
 		t.Cleanup(func() { locRIBOpenBuilder = prevBuilder })
 
 		ss := newTestSession(t, "locrib-col", newRecordingConn())
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			senders:  []*senderSession{ss},
 			identity: &localIdentity{asn: 65000, routerID: 0x01020304},
 			stopCh:   make(chan struct{}),
@@ -594,7 +594,7 @@ func TestDoctorBMPLocRIBInertAndReplayEmit(t *testing.T) {
 		pub, q := startTestIssueQueue(t)
 		ss := newTestSession(t, "locrib-col", newRecordingConn())
 		ss.locRIBUpSent.Store(true)
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			issues:   q,
 			senders:  []*senderSession{ss},
 			identity: &localIdentity{asn: 65000, routerID: 0x01020304},
@@ -629,7 +629,7 @@ func TestDoctorBMPLocRIBInertAndReplayEmit(t *testing.T) {
 		t.Cleanup(func() { eventBusPtr.Store(nil) })
 
 		ss := newTestSession(t, "emit-fail-col", newRecordingConn())
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			issues:  q,
 			senders: []*senderSession{ss},
 			stopCh:  make(chan struct{}),
@@ -665,7 +665,7 @@ func TestDoctorBMPPeerNotReported(t *testing.T) {
 	pub, q := startTestIssueQueue(t)
 
 	ss := newTestSession(t, "peer-col", newRecordingConn())
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues:      q,
 		state:       newBMPState(),
 		senders:     []*senderSession{ss},

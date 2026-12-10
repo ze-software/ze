@@ -13,14 +13,14 @@ import (
 const (
 	codeTransportScopeUnknown = "doctor-bgp-transport-scope-unknown"
 	transportScopeSubject     = "interface-zones"
-	transportScopeFix         = "ze show interface brief"
+	transportScopeFix         = "ze show interface | summary"
 )
 
 func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeTransportScopeUnknown,
 		Title:       "BGP TCP interface zones could not be resolved",
-		Description: "Ze could not read the host interface names and indices. BGP refuses to equate differently spelled TCP interface zones until that read succeeds, so a numeric zone and its interface name may not match. Inspect the host interface access failure and the available interfaces with ze show interface brief.",
+		Description: "Ze could not read the host interface names and indices. BGP refuses to equate differently spelled TCP interface zones until that read succeeds, so a numeric zone and its interface name may not match. Inspect the host interface access failure and the available interfaces with ze show interface | summary.",
 		Examples:    []string{transportScopeFix, "ze show diagnostic " + codeTransportScopeUnknown},
 	}); err != nil {
 		panic("BUG: BGP transport scope diagnostic registration failed: " + err.Error())

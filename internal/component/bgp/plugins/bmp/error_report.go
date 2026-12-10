@@ -136,7 +136,7 @@ func allowBoundedWarn[K comparable](m map[K]time.Time, key K, limit int, now tim
 	return true
 }
 
-func (bp *BMPPlugin) allowReceiverInjectWarn(peerKey string) bool {
+func (bp *bmpPlugin) allowReceiverInjectWarn(peerKey string) bool {
 	bp.warnMu.Lock()
 	defer bp.warnMu.Unlock()
 	if bp.receiverInjectWarned == nil {
@@ -145,13 +145,13 @@ func (bp *BMPPlugin) allowReceiverInjectWarn(peerKey string) bool {
 	return allowBoundedWarn(bp.receiverInjectWarned, peerKey, receiverInjectWarnCap, time.Now())
 }
 
-func (bp *BMPPlugin) pruneReceiverInjectWarnPeer(peerKey string) {
+func (bp *bmpPlugin) pruneReceiverInjectWarnPeer(peerKey string) {
 	bp.warnMu.Lock()
 	delete(bp.receiverInjectWarned, peerKey)
 	bp.warnMu.Unlock()
 }
 
-func (bp *BMPPlugin) pruneReceiverInjectWarnRouter(remote string) {
+func (bp *bmpPlugin) pruneReceiverInjectWarnRouter(remote string) {
 	prefix := remote + ":"
 	bp.warnMu.Lock()
 	for k := range bp.receiverInjectWarned {
@@ -162,7 +162,7 @@ func (bp *BMPPlugin) pruneReceiverInjectWarnRouter(remote string) {
 	bp.warnMu.Unlock()
 }
 
-func (bp *BMPPlugin) allowSenderDeliveryWarn(collector, message string) bool {
+func (bp *bmpPlugin) allowSenderDeliveryWarn(collector, message string) bool {
 	bp.warnMu.Lock()
 	defer bp.warnMu.Unlock()
 	if bp.senderDeliveryWarned == nil {
@@ -171,7 +171,7 @@ func (bp *BMPPlugin) allowSenderDeliveryWarn(collector, message string) bool {
 	return allowBoundedWarn(bp.senderDeliveryWarned, senderWarnKey{collector: collector, message: message}, senderWarnCap, time.Now())
 }
 
-func (bp *BMPPlugin) pruneSenderDeliveryWarn(collector string) {
+func (bp *bmpPlugin) pruneSenderDeliveryWarn(collector string) {
 	bp.warnMu.Lock()
 	for k := range bp.senderDeliveryWarned {
 		if k.collector == collector {
@@ -181,13 +181,13 @@ func (bp *BMPPlugin) pruneSenderDeliveryWarn(collector string) {
 	bp.warnMu.Unlock()
 }
 
-func (bp *BMPPlugin) clearSenderDeliveryWarn() {
+func (bp *bmpPlugin) clearSenderDeliveryWarn() {
 	bp.warnMu.Lock()
 	clear(bp.senderDeliveryWarned)
 	bp.warnMu.Unlock()
 }
 
-func (bp *BMPPlugin) issueQueue() *issuequeue.Queue {
+func (bp *bmpPlugin) issueQueue() *issuequeue.Queue {
 	if bp.awaitingHandshake.Load() {
 		return nil
 	}
@@ -197,7 +197,7 @@ func (bp *BMPPlugin) issueQueue() *issuequeue.Queue {
 	return bp.issues
 }
 
-func (bp *BMPPlugin) reportReceiverRIBSyncFailure(subject, operation, trigger string, err error) {
+func (bp *bmpPlugin) reportReceiverRIBSyncFailure(subject, operation, trigger string, err error) {
 	if bp.isStopping() {
 		return
 	}
@@ -229,7 +229,7 @@ func (bp *BMPPlugin) reportReceiverRIBSyncFailure(subject, operation, trigger st
 	)
 }
 
-func (bp *BMPPlugin) reportReceiverSessionError(remote string, msgType uint8, err error) {
+func (bp *bmpPlugin) reportReceiverSessionError(remote string, msgType uint8, err error) {
 	if bp.isStopping() {
 		return
 	}
@@ -259,7 +259,7 @@ func (bp *BMPPlugin) reportReceiverSessionError(remote string, msgType uint8, er
 	)
 }
 
-func (bp *BMPPlugin) allowMalformedWarn(remote, kind string) bool {
+func (bp *bmpPlugin) allowMalformedWarn(remote, kind string) bool {
 	bp.warnMu.Lock()
 	defer bp.warnMu.Unlock()
 	if bp.malformedWarned == nil {
@@ -268,7 +268,7 @@ func (bp *BMPPlugin) allowMalformedWarn(remote, kind string) bool {
 	return allowBoundedWarn(bp.malformedWarned, malformedWarnKey{remote: remote, kind: kind}, malformedWarnCap, time.Now())
 }
 
-func (bp *BMPPlugin) pruneMalformedWarnRouter(remote string) {
+func (bp *bmpPlugin) pruneMalformedWarnRouter(remote string) {
 	bp.warnMu.Lock()
 	for k := range bp.malformedWarned {
 		if k.remote == remote {
@@ -280,21 +280,21 @@ func (bp *BMPPlugin) pruneMalformedWarnRouter(remote string) {
 
 // reportMalformedMessage reports a message from a monitored router that was
 // dropped because it is malformed.
-func (bp *BMPPlugin) reportMalformedMessage(remote, kind, detail string) {
+func (bp *bmpPlugin) reportMalformedMessage(remote, kind, detail string) {
 	bp.reportMalformedData(remote, kind, detail, "the message was dropped")
 }
 
 // reportDiscardedAttribute reports a monitored UPDATE that carried an attribute
 // RFC 6793 Section 6 discards: the route still reaches the RIB, without that
 // attribute, so the report names the attribute's loss, not a dropped message.
-func (bp *BMPPlugin) reportDiscardedAttribute(remote, kind, detail string) {
+func (bp *bmpPlugin) reportDiscardedAttribute(remote, kind, detail string) {
 	bp.reportMalformedData(remote, kind, detail, "the route was kept without that attribute")
 }
 
 // reportMalformedData raises and logs malformed data from a monitored router
 // under codeDoctorBMPMalformedMessage, at most once per router and kind in each
 // bmpWarnWindow. outcome says what the receiver did with the data.
-func (bp *BMPPlugin) reportMalformedData(remote, kind, detail, outcome string) {
+func (bp *bmpPlugin) reportMalformedData(remote, kind, detail, outcome string) {
 	if bp.isStopping() {
 		return
 	}
@@ -326,7 +326,7 @@ func (bp *BMPPlugin) reportMalformedData(remote, kind, detail, outcome string) {
 	)
 }
 
-func (bp *BMPPlugin) reportCollectorSlow(collector string, queuedBytes, limitBytes, messageBytes int) {
+func (bp *bmpPlugin) reportCollectorSlow(collector string, queuedBytes, limitBytes, messageBytes int) {
 	if bp.isStopping() {
 		return
 	}
@@ -358,7 +358,7 @@ func (bp *BMPPlugin) reportCollectorSlow(collector string, queuedBytes, limitByt
 	)
 }
 
-func (bp *BMPPlugin) reportLocRIBEncodeFailure(fam family.Family, prefix netip.Prefix, err error) {
+func (bp *bmpPlugin) reportLocRIBEncodeFailure(fam family.Family, prefix netip.Prefix, err error) {
 	if bp.isStopping() {
 		return
 	}
@@ -392,7 +392,7 @@ func (bp *BMPPlugin) reportLocRIBEncodeFailure(fam family.Family, prefix netip.P
 	)
 }
 
-func (bp *BMPPlugin) reportReplayRequestEmitFailure(collector string, err error) {
+func (bp *bmpPlugin) reportReplayRequestEmitFailure(collector string, err error) {
 	if bp.isStopping() {
 		return
 	}
@@ -427,7 +427,7 @@ func (bp *BMPPlugin) reportReplayRequestEmitFailure(collector string, err error)
 	)
 }
 
-func (bp *BMPPlugin) reportPeerNotReported(peer, what, reason string) {
+func (bp *bmpPlugin) reportPeerNotReported(peer, what, reason string) {
 	if bp.isStopping() {
 		return
 	}
@@ -456,7 +456,7 @@ func (bp *BMPPlugin) reportPeerNotReported(peer, what, reason string) {
 	)
 }
 
-func (bp *BMPPlugin) reportSenderWriteFailure(collector, message string, err error) {
+func (bp *bmpPlugin) reportSenderWriteFailure(collector, message string, err error) {
 	if bp.isStopping() {
 		return
 	}

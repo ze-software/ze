@@ -103,7 +103,14 @@ func getOrInitRegistry(ctx *pluginserver.CommandContext) *Registry {
 	return globalRegistry
 }
 
+const cmdShowAnnouncements = "show announcements"
+
 func init() {
+	command.RegisterShape([]string{cmdShowAnnouncements}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowAnnouncements}, command.ColumnOrder{
+		"id", "family", "selector", "tag-key", "tag-value", "source", "created", "expires",
+	})
+	command.RegisterAddressFields([]string{cmdShowAnnouncements})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:announce-unicast", Handler: handleAnnounceUnicastCmd, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:announce-blackhole", Handler: handleAnnounceBlackholeCmd, RequiresSelector: true},

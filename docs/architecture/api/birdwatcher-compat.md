@@ -102,7 +102,7 @@ when it did not.
 
 `status` reads four commands, because no single command holds the whole
 identity: `show bgp` answers the router id, `show version` the release,
-`show uptime` the start time, and `show system reload status` the last configuration
+`show uptime` the start time, and `show system reload | status` the last configuration
 change. Every one of them MUST answer. The server MUST NOT build a status
 object from a command that failed.
 
@@ -118,7 +118,7 @@ the command as `<command>: <class>`, where the class is `permission denied`
 `engine unavailable` (the engine answered nothing) or `unreadable reply` (the
 answer is not a JSON object). The second says why there is no answer. The last
 is `fix: ze show system authorization` for `permission denied`, and
-`fix: ze show log recent level warn component lg.server` for engine or
+`fix: ze show log recent | limit level warn | limit component lg.server` for engine or
 transport failures, the command that shows the full reason, which the server
 logs. The message MUST NOT carry the dispatcher's own error: that text can
 name a socket path or another detail of the host.
@@ -269,21 +269,29 @@ name, whose values are protocol objects.
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols -->
 
 `protocols/bmp` keys each BMP-monitored peer by the `rib-peer` that
-`show bmp peers` reports, the key the RIB stores that peer's routes under.
+`show bmp | peers` reports, the key the RIB stores that peer's routes under.
 `routes/bmp/{name}` passes the name unchanged to
 `show bgp rib | limit protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
 is one `routes/bmp/{name}` answers for. The BMP plugin gives each monitored
-peer its own key, so two peers never share a name (`bmpCompositeKey`). A peer
-row is left out of `protocols/bmp` when it has no `rib-peer`, when an earlier
-row already listed its `rib-peer`, or when `routes/bmp/{name}` would refuse
-it; the handler counts each reason and logs one WARN line naming the three
-counts. The name admits letters, digits, `-`, `_`, `.`, `:`, `[` and `]`,
+peer its own key, so two peers never share a name (`bmpPeerKey`). A router
+that sends a peer's post-policy or Adj-RIB-Out stream has that stream stored
+under a key of its own, which the peer row lists in `rib-feeds`
+(`bmpFeedKey`), and `protocols/bmp` lists each such key as a protocol too,
+its description naming the stream (`BMP monitored adj-rib-in-post-policy`).
+A peer row, or one of its streams, is left out of `protocols/bmp` when it has
+no `rib-peer`, when an earlier row already listed its `rib-peer`, or when
+`routes/bmp/{name}` would refuse it; the handler counts each reason and logs
+one WARN line naming the three counts under the doctor code
+`doctor-lg-bmp-peer-unlisted`. It raises the same code as one warning on the
+report bus, so `ze show warnings` and `ze show doctor` report it, and the next
+answer that leaves no row out clears it. The name admits letters, digits, `-`, `_`, `.`, `:`, `[` and `]`,
 which covers the bracketed IPv6 router address, plus a `%` zone closed by `]`,
 as a link-local router address carries (`[fe80::1%eth0]:4000:...`), whose
 characters are letters, digits, `-`, `_` or `.`. Any other name is refused
 with 400, and the same check decides which rows `protocols/bmp` lists.
-<!-- source: internal/component/lg/handler_api.go -- transformBMPProtocols, handleAPIBMPRoutes, isValidBMPPeerKey -->
-<!-- source: internal/component/bgp/plugins/bmp/bmp.go -- bmpCompositeKey -->
+<!-- source: internal/component/lg/handler_api.go -- transformBMPProtocols, handleAPIBMPProtocols, handleAPIBMPRoutes, isValidBMPPeerKey -->
+<!-- source: internal/component/lg/register_doctor_codes.go -- codeDoctorLGBMPPeerUnlisted -->
+<!-- source: internal/component/bgp/plugins/bmp/bmp.go -- bmpPeerKey, bmpFeedKey -->
 
 | Member | Type | Requirement |
 |--------|------|-------------|

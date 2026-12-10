@@ -20,7 +20,7 @@ const replayDoctorFix = "ze show doctor"
 
 func init() {
 	err := diagnostic.Register(diagnostic.CodeMeta{Code: replayDoctorCode, Title: "Reflector replay needs attention",
-		Description: "The reflector could not read optional received routes, or a required original replay/output remains unsettled. Mandatory FlowSpec replay is independent of an optional page read. The runtime check names the current scope and cause.", Examples: []string{replayDoctorFix, "ze show rr status"}})
+		Description: "The reflector could not read optional received routes, or a required original replay/output remains unsettled. Mandatory FlowSpec replay is independent of an optional page read. The runtime check names the current scope and cause.", Examples: []string{replayDoctorFix, "ze show rr | status"}})
 	if err != nil {
 		panic("BUG: reflector replay diagnostic registration: " + err.Error())
 	}

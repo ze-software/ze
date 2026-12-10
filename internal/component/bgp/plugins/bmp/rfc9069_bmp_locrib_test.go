@@ -432,7 +432,7 @@ func TestHandleBestChangeEmitsPeerUpThenRM(t *testing.T) {
 	defer closeLog(client, "client-pipe")
 
 	ss := &senderSession{name: "test", conn: client, stopCh: make(chan struct{})}
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -549,7 +549,7 @@ func TestLocRIBSinglePeerUpPerInstance(t *testing.T) {
 	defer closeLog(client, "client-pipe")
 
 	ss := &senderSession{name: "test", conn: client, stopCh: make(chan struct{})}
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -655,7 +655,7 @@ func TestStartLocRIBTriggersInitialDump(t *testing.T) {
 
 	conn := newRecordingConn()
 	ss := newTestSession(t, "initial-dump", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ss},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 	}
@@ -683,7 +683,7 @@ func TestStartLocRIBTriggersInitialDump(t *testing.T) {
 }
 
 // dumpToken runs one more dump on bus and returns the token it requested.
-func (bp *BMPPlugin) dumpToken(t *testing.T, bus *locRIBTestBus, target locRIBDumpTarget) uint64 {
+func (bp *bmpPlugin) dumpToken(t *testing.T, bus *locRIBTestBus, target locRIBDumpTarget) uint64 {
 	t.Helper()
 	var seen []*replay.Request
 	unsub := ribevents.ReplayRequest.Subscribe(bus, func(r *replay.Request) { seen = append(seen, r) })
@@ -774,7 +774,7 @@ func (b *locRIBTestBus) Subscribe(ns, et string, handler func(any)) func() {
 func TestMixedFamilyDumpClosesTheSilentFamily(t *testing.T) {
 	conn := newRecordingConn()
 	ss := newTestSession(t, "mixed-family", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -903,7 +903,7 @@ func TestForeignReplayIsNotClaimedAsOurDump(t *testing.T) {
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "dump-target", connA)
 	ssB := newTestSession(t, "other-collector", connB)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ssA, ssB},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},

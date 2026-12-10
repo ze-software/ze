@@ -70,7 +70,7 @@ func TestBMPGuardFollowsLevel(t *testing.T) {
 }
 
 // containReceivePanic panics with value inside the receive task, whose
-// boundary contains it, as BMPPlugin.handleSession defers it.
+// boundary contains it, as bmpPlugin.handleSession defers it.
 func containReceivePanic(value string) {
 	defer bmpPanics().receive.Contain(func() taskguard.Context {
 		return taskguard.Context{Unit: "level test"}

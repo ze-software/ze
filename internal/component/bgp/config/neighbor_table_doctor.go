@@ -71,6 +71,6 @@ func checkBGPNeighborTable(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		Severity: diagnostic.SeverityWarning,
 		Message: tb.Str("the kernel neighbor table cannot be read, so an RFC 2545 next hop naming another router goes out without that router's link-local: ").
 			Err(err).Str(". ").Str(reactor.NeighborTableFix(err)).String(),
-		Fix: "ze show neighbor ipv6",
+		Fix: "ze show neighbor | limit family ipv6",
 	}}
 }

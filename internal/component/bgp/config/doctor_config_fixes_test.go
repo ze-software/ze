@@ -27,5 +27,5 @@ func TestBGPConfigurationFindingsCarryOperatorCommand(t *testing.T) {
 	require.Contains(t, filterRegistryDiagnostic(errors.New("policy namespace unavailable")).Fix, "ze ")
 	require.Contains(t, md5Unsupported(peer.Str("BGP peer test")).Fix, "ze doctor")
 	replaceNeighborTableRead(t, func() ([]network.Neighbor, error) { return nil, network.ErrNeighborTableNotRegistered })
-	require.Equal(t, "ze show neighbor ipv6", checkBGPNeighborTable(diagnosticContext(strictTree))[0].Fix)
+	require.Equal(t, "ze show neighbor | limit family ipv6", checkBGPNeighborTable(diagnosticContext(strictTree))[0].Fix)
 }

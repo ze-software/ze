@@ -133,6 +133,7 @@ func init() {
 		FencesLiveForwards: true,
 		RunEngine:          runRouteReflector,
 		Commands:           commandDecls(),
+		Pipes:              pipeDecls(),
 		Sends:              rrBusSends(),
 		Receives:           rrBusReceives(),
 		DoctorChecks: []registry.DoctorCheckDef{{

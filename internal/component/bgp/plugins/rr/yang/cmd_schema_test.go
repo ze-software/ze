@@ -12,12 +12,15 @@ import (
 // ai/rules/plugins.md.
 func TestRRCmdSchemaOwnsShowRR(t *testing.T) {
 	for _, want := range []string{
-		`ze:command "ze-bgp:show-rr-status"`,
+		`ze:command "ze-bgp:show-rr"`,
 		`ze:command "ze-bgp:show-rr-peers"`,
 		"container rr",
 	} {
 		if !strings.Contains(ZeRRCmd.SourceText(), want) {
 			t.Errorf("ze-rr-cmd.yang must declare %q so removing the bgp-rr plugin removes the show rr surface", want)
 		}
+	}
+	if strings.Contains(ZeRRCmd.SourceText(), `ze:command "ze-bgp:show-rr-status"`) {
+		t.Error(`ze-rr-cmd.yang must not keep retired ze:command "ze-bgp:show-rr-status"`)
 	}
 }

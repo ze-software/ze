@@ -164,7 +164,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 		if settings.LocalAddress.Is6() {
 			if settings.LocalAddress.IsLinkLocalUnicast() {
 				if settings.LocalAddress.Zone() == "" {
-					fix := "ze show interface brief"
+					fix := "ze show interface | summary"
 					if zone := settings.Address.Zone(); zone != "" {
 						if settings.Name != "" {
 							target := "set bgp peer " + configtext.QuoteCommandWord(settings.Name)

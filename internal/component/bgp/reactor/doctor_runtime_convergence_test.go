@@ -42,7 +42,7 @@ func TestBGPRuntimeListenerDown(t *testing.T) {
 	assert.Contains(t, row.Message, "address already in use")
 	portCheck := "sudo ss -ltnp 'sport = :" + strconv.Itoa(r.config.Port) + "'"
 	assert.Contains(t, row.Message, portCheck)
-	assert.Equal(t, "ze show log recent component bgp.reactor", row.Fix)
+	assert.Equal(t, "ze show log recent | limit component bgp.reactor", row.Fix)
 	assert.ErrorContains(t, err, "\nfix: "+portCheck)
 
 	r.SetListenerFactory(network.RealListenerFactory{})
@@ -107,7 +107,7 @@ func TestBGPRuntimeNeighborWatchStopped(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
 	assert.Contains(t, row.Message, "dmesg | grep -i -e netlink -e neigh")
-	assert.Equal(t, "ze show neighbor ipv6", row.Fix)
+	assert.Equal(t, "ze show neighbor | limit family ipv6", row.Fix)
 	r.noteNeighborWatch(neighborWatchState{status: neighborWatchRunning})
 	snapshot = r.doctorSnapshot()
 	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-neighbor-watch-stopped", "")
@@ -148,8 +148,8 @@ func TestBGPRuntimeAddressWatchStopped(t *testing.T) {
 		hostHint string
 		fix      string
 	}{
-		{"no backend", network.ErrAddressWatchNotRegistered, "run ze on Linux", "ze show interface brief"},
-		{"subscription failed", errors.New("netlink subscription was interrupted"), "dmesg | grep -i netlink", "ze show log recent component bgp.reactor"},
+		{"no backend", network.ErrAddressWatchNotRegistered, "run ze on Linux", "ze show interface | summary"},
+		{"subscription failed", errors.New("netlink subscription was interrupted"), "dmesg | grep -i netlink", "ze show log recent | limit component bgp.reactor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newIfaceTestReactor(t)
@@ -193,7 +193,7 @@ func TestBGPRuntimeBFDUnavailable(t *testing.T) {
 				require.True(t, ok, "cause %s", cause)
 				assert.Contains(t, row.Message, cause)
 				assert.Contains(t, row.Message, "strict")
-				assert.Equal(t, "ze show bfd sessions", row.Fix)
+				assert.Equal(t, "ze show bfd", row.Fix)
 				want := diagnostic.SeverityWarning
 				if strict {
 					want = diagnostic.SeverityError

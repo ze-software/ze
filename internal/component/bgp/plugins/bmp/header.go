@@ -178,7 +178,7 @@ const (
 )
 
 // ribFeedNames is the one declaration of each feed's name: the JSON value
-// `show bmp peers` reports, and the RIB key suffix bmpCompositeKey appends.
+// `show bmp | peers` reports, and the RIB key suffix bmpCompositeKey appends.
 var ribFeedNames = [...]string{
 	ribFeedUnspecified:         "unspecified",
 	ribFeedAdjRIBInPrePolicy:   "adj-rib-in-pre-policy",

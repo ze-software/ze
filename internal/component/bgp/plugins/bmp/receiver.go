@@ -92,7 +92,7 @@ func wantedListeners(cfg *receiverConfig) map[string]string {
 // failure closes that stage and leaves the complete running set unchanged.
 // max-sessions changes only after all binds succeed; acceptLoop reads it per
 // accept, so a cap-only change still needs no rebind.
-func (bp *BMPPlugin) applyReceiverConfig(cfg *receiverConfig) error {
+func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 	wanted := wantedListeners(cfg)
 
 	bp.mu.Lock()
@@ -196,7 +196,7 @@ func bindReceiverListeners(wanted map[string]string, current map[string]net.List
 }
 
 // stopListeners closes all receiver listeners.
-func (bp *BMPPlugin) stopListeners() {
+func (bp *bmpPlugin) stopListeners() {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 
@@ -215,7 +215,7 @@ func (bp *BMPPlugin) stopListeners() {
 // is still the current listener for addr, removing the dead listener so a
 // subsequent reload can rebind it. Returns false when a reload or shutdown
 // already closed ln deliberately.
-func (bp *BMPPlugin) recordAcceptLoopExit(addr string, ln net.Listener, err error) bool {
+func (bp *bmpPlugin) recordAcceptLoopExit(addr string, ln net.Listener, err error) bool {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 	if bp.listeners[addr] != ln {
@@ -234,7 +234,7 @@ func (bp *BMPPlugin) recordAcceptLoopExit(addr string, ln net.Listener, err erro
 
 // recordReceiverRefused increments and returns the refused connection count for
 // addr when active sessions hit max-sessions (AC-26).
-func (bp *BMPPlugin) recordReceiverRefused(addr string) uint64 {
+func (bp *bmpPlugin) recordReceiverRefused(addr string) uint64 {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 	if bp.receiverRefused == nil {
@@ -251,7 +251,7 @@ func (bp *BMPPlugin) recordReceiverRefused(addr string) uint64 {
 // means somebody meant it. Comparing the LISTENER and not just the address
 // matters, because a rebind of the same address puts a new listener in the map
 // while the old goroutine is still waking up.
-func (bp *BMPPlugin) listenerIsCurrent(addr string, ln net.Listener) bool {
+func (bp *bmpPlugin) listenerIsCurrent(addr string, ln net.Listener) bool {
 	bp.mu.RLock()
 	defer bp.mu.RUnlock()
 	return bp.listeners[addr] == ln
@@ -261,7 +261,7 @@ func (bp *BMPPlugin) listenerIsCurrent(addr string, ln net.Listener) bool {
 //
 // The session cap is read from bp.maxSessions on each accept rather than taken
 // as a parameter, so a reload that changes `max-sessions` binds no socket.
-func (bp *BMPPlugin) acceptLoop(addr string, ln net.Listener) {
+func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 	var active atomic.Int32
 
 	for {

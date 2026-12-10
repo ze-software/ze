@@ -20,7 +20,7 @@ func TestBMPReceiverKeepsSessionWithoutTermination(t *testing.T) {
 
 	server, client := net.Pipe()
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}
@@ -84,7 +84,7 @@ func TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination(t *testi
 
 	server, client := net.Pipe()
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}

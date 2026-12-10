@@ -36,7 +36,7 @@ func (s *LGServer) handleUIPeers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The BMP plugin is optional, and a daemon that runs none refuses
-	// `show bmp peers` as an unknown command. The page then shows no BMP
+	// `show bmp | peers` as an unknown command. The page then shows no BMP
 	// section rather than a banner over the BGP table it exists to show; askCtx
 	// has already logged the refusal. protocols/bmp is where a client asks
 	// for BMP peers and is refused (handleAPIBMPProtocols).

@@ -21,7 +21,7 @@ import (
 // RFC requirement: RFC7854-4.4-1 positive -- decoded String TLVs reach the
 // sessions command in their transmitted order, including UTF-8 text.
 func TestRFC7854InitiationStringsReportedInOrder(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	want := []string{"maintenance starts", "région nord", "maintenance ends"}
 	reportInitiationStrings(t, bp, want)
 	if got := reportedInitiationStrings(t, bp); !slices.Equal(got, want) {
@@ -32,7 +32,7 @@ func TestRFC7854InitiationStringsReportedInOrder(t *testing.T) {
 // RFC requirement: RFC7854-4.4-1 negative -- repeated strings are neither
 // collapsed nor sorted or reversed, and a later Initiation replaces the report.
 func TestRFC7854InitiationStringsKeepDuplicates(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	reportInitiationStrings(t, bp, []string{"old report"})
 	want := []string{"zulu", "alpha", "zulu", "bravo"}
 	reportInitiationStrings(t, bp, want)
@@ -44,7 +44,7 @@ func TestRFC7854InitiationStringsKeepDuplicates(t *testing.T) {
 // RFC requirement: RFC7854-4.4-1 positive -- the Peer Up Information field's
 // String TLVs reach the peers command in their transmitted order.
 func TestRFC7854PeerUpStringsReportedInOrder(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	want := []string{"customer handoff", "région sud", "backup circuit"}
 	reportPeerUpStrings(t, bp, want)
 	if got := reportedPeerUpStrings(t, bp); !slices.Equal(got, want) {
@@ -55,7 +55,7 @@ func TestRFC7854PeerUpStringsReportedInOrder(t *testing.T) {
 // RFC requirement: RFC7854-4.4-1 negative -- Peer Up strings keep duplicates
 // and order, and a new Peer Up without information removes the previous report.
 func TestRFC7854PeerUpStringsKeepDuplicates(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	want := []string{"zulu", "alpha", "zulu", "bravo"}
 	reportPeerUpStrings(t, bp, want)
 	if got := reportedPeerUpStrings(t, bp); !slices.Equal(got, want) {
@@ -67,7 +67,7 @@ func TestRFC7854PeerUpStringsKeepDuplicates(t *testing.T) {
 	}
 }
 
-func reportPeerUpStrings(t *testing.T, bp *BMPPlugin, messages []string) {
+func reportPeerUpStrings(t *testing.T, bp *bmpPlugin, messages []string) {
 	t.Helper()
 	up := PeerUp{
 		Peer:            testPeerHeader(),
@@ -87,9 +87,9 @@ func reportPeerUpStrings(t *testing.T, bp *BMPPlugin, messages []string) {
 	clear(wire[:])
 }
 
-func reportedPeerUpStrings(t *testing.T, bp *BMPPlugin) []string {
+func reportedPeerUpStrings(t *testing.T, bp *bmpPlugin) []string {
 	t.Helper()
-	status, data, err := bp.handleCommand("show bmp peers")
+	status, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("peers"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func reportedPeerUpStrings(t *testing.T, bp *BMPPlugin) []string {
 	return result.Peers[0].Strings
 }
 
-func reportInitiationStrings(t *testing.T, bp *BMPPlugin, messages []string) {
+func reportInitiationStrings(t *testing.T, bp *bmpPlugin, messages []string) {
 	t.Helper()
 	const remote = "192.0.2.8:12345"
 	if bp.state.routerCount() == 0 {
@@ -138,9 +138,9 @@ func reportInitiationStrings(t *testing.T, bp *BMPPlugin, messages []string) {
 	clear(wire[:])
 }
 
-func reportedInitiationStrings(t *testing.T, bp *BMPPlugin) []string {
+func reportedInitiationStrings(t *testing.T, bp *bmpPlugin) []string {
 	t.Helper()
-	status, data, err := bp.handleCommand("show bmp sessions")
+	status, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("sessions"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func identityCollector(t *testing.T, name, domain string) (*reloadEngine, *sende
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closeLog(listener, "identity-listener") })
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 	engine := startReloadEngine(t, bp, "")
 	t.Cleanup(func() {
 		bp.stopSenders()

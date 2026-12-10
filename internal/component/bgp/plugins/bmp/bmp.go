@@ -209,12 +209,12 @@ type peerUpState struct {
 	replayErr  error
 }
 
-// BMPPlugin implements the bgp-bmp plugin.
+// bmpPlugin implements the bgp-bmp plugin.
 // It manages both receiver (TCP listener for inbound BMP) and
 // sender (outbound TCP to collectors) functionality.
 //
 // Caller MUST close stopCh and call stopListeners when done.
-type BMPPlugin struct {
+type bmpPlugin struct {
 	plugin            *sdk.Plugin
 	issues            *issuequeue.Queue
 	runtimeIssues     atomic.Pointer[issuequeue.Queue]
@@ -414,7 +414,7 @@ func dedupKey(sum uint64, stream dedupStream) uint64 {
 // repeatsPrevious reports whether key is the previous body of its stream in
 // seen, and makes it that body when it is not: the key the stream held before
 // leaves the set. seen therefore holds at most one key per stream, and the
-// loop visits at most three. Caller MUST hold BMPPlugin.mu for writing.
+// loop visits at most three. Caller MUST hold bmpPlugin.mu for writing.
 func repeatsPrevious(seen map[uint64]struct{}, key uint64) bool {
 	if _, previous := seen[key]; previous {
 		return true
@@ -427,7 +427,7 @@ func repeatsPrevious(seen map[uint64]struct{}, key uint64) bool {
 // forgetStream removes the previous body of one stream from a peer's set, so
 // the next body of that stream is never read as a repeat. seen holds at most
 // one key per stream, so the loop visits at most three. Caller MUST hold
-// BMPPlugin.mu for writing.
+// bmpPlugin.mu for writing.
 func forgetStream(seen map[uint64]struct{}, stream dedupStream) {
 	for old := range seen {
 		if dedupStream(old>>dedupStreamShift) == stream {
@@ -443,7 +443,7 @@ func runBMPPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(bmpPluginName, conn)
 	defer closeLog(p, "plugin")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		plugin:      p,
 		state:       newBMPState(),
 		openCache:   make(map[string]*openPair),
@@ -486,6 +486,7 @@ func runBMPPlugin(conn net.Conn) int {
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        bmpBusSends(),
 		Receives:     bmpBusReceives(),
 		WantsConfig:  []string{configRootBGP, configRootEnvironment, configRootSystem},
@@ -504,9 +505,9 @@ func runBMPPlugin(conn net.Conn) int {
 // Called once, before Run enters the startup handshake.
 //
 // Separated from runBMPPlugin so a test can register the callbacks on a
-// BMPPlugin it built itself and then drive one of them through the SDK the way
+// bmpPlugin it built itself and then drive one of them through the SDK the way
 // the engine does. bp.plugin MUST be set before this is called.
-func (bp *BMPPlugin) registerCallbacks() {
+func (bp *bmpPlugin) registerCallbacks() {
 	p := bp.plugin
 
 	// Reload state, carried between the config callbacks. Stage-2 configure and
@@ -536,8 +537,8 @@ func (bp *BMPPlugin) registerCallbacks() {
 	currentSystem := &systemNameConfig{}
 	var pendingSystem, replacedSystem *systemNameConfig
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
-		return bp.handleCommand(command)
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return bp.handleCommand(command, args, pipes)
 	})
 
 	// Structured event handler: receives peer state changes and UPDATE messages
@@ -730,14 +731,14 @@ func (bp *BMPPlugin) registerCallbacks() {
 
 // closeLog closes c and logs any error. Used in deferred cleanup.
 func closeLog(c interface{ Close() error }, what string) {
-	// refuse-by-default: guards BMPPlugin.handleSession -- teardown close on an ending socket, listener, or plugin connection has no caller recovery
+	// refuse-by-default: guards bmpPlugin.handleSession -- teardown close on an ending socket, listener, or plugin connection has no caller recovery
 	if err := c.Close(); err != nil {
 		logger().Debug("bmp: close failed", "what", what, "error", err)
 	}
 }
 
 // isStopping returns true if the stop channel has been closed.
-func (bp *BMPPlugin) isStopping() bool {
+func (bp *bmpPlugin) isStopping() bool {
 	select {
 	case <-bp.stopCh:
 		return true
@@ -755,7 +756,7 @@ func (bp *BMPPlugin) isStopping() bool {
 // through the deferred teardown below, which runs before the boundary returns.
 // No message goes back first: RFC 7854 Section 3.2, "No BMP message is ever sent
 // from the monitoring station to the monitored router."
-func (bp *BMPPlugin) handleSession(conn net.Conn) {
+func (bp *bmpPlugin) handleSession(conn net.Conn) {
 	remote := conn.RemoteAddr().String()
 	var inFlight msgInFlight
 	defer bmpPanics().receive.Contain(func() taskguard.Context { return describeReceive(remote, inFlight) }, nil)
@@ -865,35 +866,8 @@ func (bp *BMPPlugin) handleSession(conn net.Conn) {
 	}
 }
 
-// handleCommand dispatches BMP CLI commands to the appropriate handler.
-func (bp *BMPPlugin) handleCommand(command string) (string, any, error) {
-	switch command {
-	case "show bmp sessions":
-		return bp.state.sessionsCommand()
-	case "show bmp peers":
-		return bp.state.peersCommand()
-	case "show bmp collectors":
-		bp.mu.RLock()
-		senders := bp.senders
-		bp.mu.RUnlock()
-		return bp.state.collectorsCommand(senders)
-	case "show bmp rib":
-		if bp.plugin == nil {
-			return statusError, "", errPluginNotInitialized
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		status, data, err := bp.plugin.DispatchCommand(ctx, "show bgp rib | limit protocol "+protocolBMP)
-		if err != nil {
-			return statusError, "", err
-		}
-		return status, data, nil
-	}
-	return statusError, "", fmt.Errorf("unknown command: %s", command)
-}
-
 // processMessage dispatches a decoded BMP message to the appropriate handler.
-func (bp *BMPPlugin) processMessage(remote string, msg any) {
+func (bp *bmpPlugin) processMessage(remote string, msg any) {
 	switch m := msg.(type) {
 	case *Initiation:
 		bp.processInitiation(remote, m)
@@ -912,7 +886,7 @@ func (bp *BMPPlugin) processMessage(remote string, msg any) {
 	}
 }
 
-func (bp *BMPPlugin) processInitiation(remote string, m *Initiation) {
+func (bp *bmpPlugin) processInitiation(remote string, m *Initiation) {
 	var sysName, sysDescr string
 	var messages []string
 	for _, tlv := range m.TLVs {
@@ -933,7 +907,7 @@ func (bp *BMPPlugin) processInitiation(remote string, m *Initiation) {
 	bp.state.setRouterInfo(remote, sysName, sysDescr, messages)
 }
 
-func (bp *BMPPlugin) processTermination(remote string, _ *Termination) {
+func (bp *bmpPlugin) processTermination(remote string, _ *Termination) {
 	logger().Info("bmp: termination received", "remote", remote)
 
 	if bp.plugin != nil {
@@ -987,7 +961,7 @@ func bmpCompositeKey(router string, ph PeerHeader) string {
 // peer, and RFC 8671 Section 6.3 says "BMP receiver implementations SHOULD
 // ignore the O flag in Peer Up and Down Notifications."
 //
-// The key is unique for each peerStateKey, so `show bmp peers` (which reports
+// The key is unique for each peerStateKey, so `show bmp | peers` (which reports
 // it as rib-peer) never lists two peers under one RIB key. Every key starts
 // with "<router>:", which is the prefix withdraw-router matches.
 func bmpPeerKey(router string, ph PeerHeader) string {
@@ -1086,7 +1060,7 @@ func peerAddressString(ph PeerHeader) string {
 // is indistinguishable from an advertised one at every reader
 // (ai/rules/principles.md), and the association this requirement exists to
 // record would then be an invention.
-func (bp *BMPPlugin) processPeerUp(remote string, m *PeerUp) {
+func (bp *bmpPlugin) processPeerUp(remote string, m *PeerUp) {
 	open := m.SentOpenMsg
 	if m.Peer.PeerType != PeerTypeLocRIB {
 		open = m.ReceivedOpenMsg
@@ -1143,7 +1117,7 @@ func openMultiprotocolFamilies(open []byte) []family.Family {
 	return out
 }
 
-func (bp *BMPPlugin) processPeerDown(remote string, m *PeerDown) {
+func (bp *bmpPlugin) processPeerDown(remote string, m *PeerDown) {
 	bp.state.peerDown(remote, m.Peer, m.Reason)
 	logger().Info("bmp: peer down",
 		"remote", remote,
@@ -1162,7 +1136,7 @@ func (bp *BMPPlugin) processPeerDown(remote string, m *PeerDown) {
 }
 
 // withdrawPeerFeed removes every route the RIB holds under one stream's key.
-func (bp *BMPPlugin) withdrawPeerFeed(feedKey string) {
+func (bp *bmpPlugin) withdrawPeerFeed(feedKey string) {
 	bp.pruneReceiverInjectWarnPeer(feedKey)
 	if bp.plugin == nil {
 		return
@@ -1177,7 +1151,7 @@ func (bp *BMPPlugin) withdrawPeerFeed(feedKey string) {
 	}
 }
 
-func (bp *BMPPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
+func (bp *bmpPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 	if len(m.BGPUpdate) < bgpHeaderSize {
 		var detail textbuf.Buffer
 		detail.Str("route monitoring BGP UPDATE too short (").Int(int64(len(m.BGPUpdate))).
@@ -1228,7 +1202,7 @@ func (bp *BMPPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 // be reconciled is reported as malformed and dropped, answering false. An AS4
 // attribute the reconciliation discards is reported under the same doctor code,
 // and the route is kept without it.
-func (bp *BMPPlugin) fourOctetUpdate(remote string, ph PeerHeader, body []byte) ([]byte, bool) {
+func (bp *bmpPlugin) fourOctetUpdate(remote string, ph PeerHeader, body []byte) ([]byte, bool) {
 	if ph.asPathASN4() {
 		return body, true
 	}
@@ -1258,7 +1232,7 @@ func (bp *BMPPlugin) fourOctetUpdate(remote string, ph PeerHeader, body []byte) 
 	return dst[:n:n], true
 }
 
-func (bp *BMPPlugin) processStatisticsReport(remote string, m *statisticsReport) {
+func (bp *bmpPlugin) processStatisticsReport(remote string, m *statisticsReport) {
 	logger().Debug("bmp: statistics report",
 		"remote", remote,
 		"peer-as", m.Peer.PeerAS,
@@ -1266,7 +1240,7 @@ func (bp *BMPPlugin) processStatisticsReport(remote string, m *statisticsReport)
 	)
 }
 
-func (bp *BMPPlugin) processRouteMirroring(remote string, m *routeMirroring) {
+func (bp *bmpPlugin) processRouteMirroring(remote string, m *routeMirroring) {
 	logger().Debug("bmp: route mirroring",
 		"remote", remote,
 		"peer-as", m.Peer.PeerAS,
@@ -1284,20 +1258,4 @@ func parseUint16(s string, def uint16) uint16 {
 		return def
 	}
 	return uint16(v)
-}
-
-// commandDecls names the commands this plugin serves and states what each
-// answer holds (pkg/plugin/rpc/types.go, CommandDecl).
-//
-// It has two readers and MUST stay one function. init() puts it on the
-// registry.Registration, which anything linking the composition root reads
-// without starting an engine, and the runner sends it in the Stage 1
-// registration message, which a running daemon reads.
-func commandDecls() []sdk.CommandDecl {
-	return []sdk.CommandDecl{
-		{Name: "show bmp sessions", ShortHelp: "Show BMP receiver sessions"},
-		{Name: "show bmp peers", ShortHelp: "Show monitored BGP peers"},
-		{Name: "show bmp collectors", ShortHelp: "Show BMP sender collector status"},
-		{Name: "show bmp rib", ShortHelp: "Show BMP-monitored routes"},
-	}
 }

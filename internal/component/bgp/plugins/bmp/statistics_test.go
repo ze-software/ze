@@ -47,7 +47,7 @@ const statisticsPeer = "10.0.0.1"
 
 // statisticsPlugin builds a plugin holding one established peer, one collector
 // session writing into conn, and a running statistics configuration.
-func statisticsPlugin(conn net.Conn, policy string, interval time.Duration) *BMPPlugin {
+func statisticsPlugin(conn net.Conn, policy string, interval time.Duration) *bmpPlugin {
 	bp := newPipeSender(conn, false)
 	bp.routeMonitorPolicy = policy
 	bp.statisticsInterval = interval
@@ -57,7 +57,7 @@ func statisticsPlugin(conn net.Conn, policy string, interval time.Duration) *BMP
 
 // duplicateCount reports the Stat Type 13 counter ze has measured for the
 // monitored peer.
-func duplicateCount(bp *BMPPlugin) uint32 {
+func duplicateCount(bp *bmpPlugin) uint32 {
 	bp.mu.RLock()
 	defer bp.mu.RUnlock()
 
@@ -136,7 +136,7 @@ func awaitStatisticsReports(t *testing.T, conn net.Conn, want int, budget time.D
 // VALIDATES: AC-4 -- a repeat RECEIVED counts, a repeat SENT does not.
 // PREVENTS: a counter that reports repeats in either direction.
 func TestBMPDuplicateUpdateCountsReceivedRepeatsOnly(t *testing.T) {
-	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 
 	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the first received UPDATE was read as a duplicate")
@@ -322,7 +322,7 @@ func TestBMPStatisticsReportCarriesTheDuplicateCounter(t *testing.T) {
 // VALIDATES: AC-5 -- one report stream per configuration, replaced on a move.
 // PREVENTS: two tickers, and a ticker that outlives the leaf that started it.
 func TestBMPStatisticsTimeoutRunsOneTickerAtATime(t *testing.T) {
-	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 	t.Cleanup(func() {
 		close(bp.stopCh)
 		bp.sessions.Wait()
@@ -398,7 +398,7 @@ func TestBMPStatisticsTimeoutParsesEveryValueTheLeafAccepts(t *testing.T) {
 	}
 	for _, one := range cases {
 		t.Run(one.leaf, func(t *testing.T) {
-			bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
+			bp := &bmpPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 			t.Cleanup(func() {
 				close(bp.stopCh)
 				bp.sessions.Wait()
@@ -438,7 +438,7 @@ func TestRFC7854StatisticsTimeoutSendsPeriodicReports(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh:     make(chan struct{}),
 		dedupState: make(map[string]map[uint64]struct{}),
 		peerUps:    map[string]*peerUpState{"10.0.0.1": establishedPeer("10.0.0.1", 65001)},
@@ -486,7 +486,7 @@ func TestRFC7854StatisticsTimeoutZeroSendsNoReport(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh:     make(chan struct{}),
 		dedupState: make(map[string]map[uint64]struct{}),
 		peerUps:    map[string]*peerUpState{"10.0.0.1": establishedPeer("10.0.0.1", 65001)},
@@ -611,7 +611,7 @@ func TestRFC8671StatisticsReportOnTheWireClearsTheOFlag(t *testing.T) {
 // incremental routes advertised and withdrawn by a peer to a monitoring
 // station", so a re-advertisement is one of the changes it exists to carry.
 func TestBMPWithdrawnPrefixCanBeAnnouncedAgain(t *testing.T) {
-	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 
 	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the first announcement was read as a duplicate")

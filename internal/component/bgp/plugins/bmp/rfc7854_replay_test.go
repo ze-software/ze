@@ -19,9 +19,9 @@ import (
 // replayPlugin observes the OPEN exchange and Established event with one
 // configured collector that is not connected yet (AC-3). Subsequent UPDATEs use
 // the production event handler.
-func replayPlugin(t *testing.T) *BMPPlugin {
+func replayPlugin(t *testing.T) *bmpPlugin {
 	t.Helper()
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:            []*senderSession{newTestSession(t, "disconnected", nil)},
 		routeMonitorPolicy: policyPrePolicy,
 		openCache:          make(map[string]*openPair),
@@ -44,7 +44,7 @@ func replayPlugin(t *testing.T) *BMPPlugin {
 	return bp
 }
 
-func replayUpdate(bp *BMPPlugin, direction rpc.MessageDirection, body []byte, at time.Time, ctxID bgpctx.ContextID) {
+func replayUpdate(bp *bmpPlugin, direction rpc.MessageDirection, body []byte, at time.Time, ctxID bgpctx.ContextID) {
 	bp.handleStructuredEvent(&rpc.StructuredEvent{
 		PeerAddress: "192.0.2.1", PeerAS: rpc.RemoteASOf(65001), RemoteRouterID: 0xc0000201,
 		Direction: direction, EventType: rpc.EventKindUpdate,
@@ -53,7 +53,7 @@ func replayUpdate(bp *BMPPlugin, direction rpc.MessageDirection, body []byte, at
 	})
 }
 
-func primeReplayCollector(t *testing.T, bp *BMPPlugin) (*senderSession, *recordingConn) {
+func primeReplayCollector(t *testing.T, bp *bmpPlugin) (*senderSession, *recordingConn) {
 	t.Helper()
 	conn := newRecordingConn()
 	ss := newTestSession(t, "replay", conn)

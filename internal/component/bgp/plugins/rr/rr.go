@@ -37,6 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -333,8 +334,8 @@ func serveRouteReflector(p *sdk.Plugin) int {
 	p.OnSourcePolicy(rr.handleSourcePolicy)
 
 	// Register command handler.
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		return rr.handleCommand(command)
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return rr.handleCommand(command, args, pipes)
 	})
 
 	// Initialize runtime workers and process-wide gate dispatch once during
@@ -1085,14 +1086,60 @@ func (rr *routeReflector) dispatchText(text string) error {
 }
 
 // handleCommand processes command requests via SDK execute-command callback.
-func (rr *routeReflector) handleCommand(command string) (string, any, error) {
+func (rr *routeReflector) handleCommand(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
-	case "show rr status":
-		return statusDone, map[string]any{"running": true}, nil
-	case "show rr peers":
+	case cmdShowRR:
+		if err := refuseShowRRArgs(args); err != nil {
+			return statusError, "", err
+		}
+		if err := validateShowRRPipes(pipes); err != nil {
+			return statusError, "", err
+		}
+		return statusDone, rr.statusDoc(), nil
+	case cmdShowRRPeers:
 		return statusDone, rr.peerStatus(), nil
 	default: // fail on unknown command
 		return statusError, "", fmt.Errorf("unknown command: %s", command)
+	}
+}
+
+func validateShowRRPipes(pipes []sdk.PipeOperation) error {
+	for _, op := range pipes {
+		switch strings.ToLower(op.Name) {
+		case "status", "summary":
+			if len(op.Args) > 0 {
+				return opererr.New(
+					"show rr | "+strings.ToLower(op.Name)+" takes no arguments",
+					"Remove the extra arguments after | "+strings.ToLower(op.Name)+".",
+					"ze show rr | "+strings.ToLower(op.Name),
+				)
+			}
+		default:
+			return opererr.New(
+				"show rr does not support pipe "+op.Name,
+				"Supported pipes on show rr are | status and | summary.",
+				"ze show rr | status",
+			)
+		}
+	}
+	return nil
+}
+
+// statusDoc returns the route reflector status document.
+func (rr *routeReflector) statusDoc() map[string]any {
+	rr.mu.RLock()
+	total := len(rr.peers)
+	up := 0
+	for _, p := range rr.peers {
+		if p.Up {
+			up++
+		}
+	}
+	rr.mu.RUnlock()
+	return map[string]any{
+		"running":  true,
+		"peers":    total,
+		"peers-up": up,
 	}
 }
 
@@ -1388,8 +1435,47 @@ func rrEORCmd(fam string) string {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show rr status", ShortHelp: "Show RR status"},
-		{Name: "show rr peers", ShortHelp: "Show peer states"},
+		{
+			Name:      cmdShowRR,
+			ShortHelp: "Show route reflector status and peer counts",
+			Shape:     "doc",
+			Columns:   []string{"running", "peers", "peers-up"},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowRR, Summary: "Show route reflector running state and peer counts"},
+				{Command: cmdShowRR + " | status", Summary: "Show route reflector operational state"},
+				{Command: cmdShowRR + " | summary", Summary: "Show compact route reflector peer counts"},
+			},
+		},
+		{
+			Name:          cmdShowRRPeers,
+			ShortHelp:     "Show route reflector client peer states",
+			Shape:         "tab",
+			Columns:       []string{"address", "remote", "up"},
+			AddressFields: []string{"address"},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowRRPeers, Summary: "Show tracked route reflector client peers"},
+			},
+		},
+	}
+}
+
+// pipeDecls declares the pipe operations bgp-rr owns on `show rr`.
+// Both registry.Registration (register.go) and sdk.Registration (routeReflectorRegistration)
+// call this single helper so Stage 1 and the compiled registry agree.
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowRR,
+			Name:        "status",
+			Argument:    "none",
+			Description: "Show route reflector operational state",
+		},
+		{
+			Command:     cmdShowRR,
+			Name:        "summary",
+			Argument:    "none",
+			Description: "Show compact route reflector peer counts",
+		},
 	}
 }
 
@@ -1414,6 +1500,7 @@ func routeReflectorRegistration() *sdk.Registration {
 		FencesLiveForwards:  true,
 		EventSettlement:     true,
 		Commands:            commandDecls(),
+		Pipes:               pipeDecls(),
 		Sends:               rrBusSends(),
 		Receives:            rrBusReceives(),
 		// The registry's edges, so a forked reflector takes a DOWN before

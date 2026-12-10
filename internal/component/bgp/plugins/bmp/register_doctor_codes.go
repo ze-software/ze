@@ -51,9 +51,9 @@ const (
 	codeDoctorBGPRIBEventNotEmitted = "doctor-bgp-rib-event-not-emitted"
 	codeDoctorPluginSetupFailed     = "doctor-plugin-setup-failed"
 
-	fixShowBMPPeers      = "ze show bmp peers"
-	fixShowBMPSessions   = "ze show bmp sessions"
-	fixShowBMPCollectors = "ze show bmp collectors"
+	fixShowBMPPeers      = "ze show bmp | peers"
+	fixShowBMPSessions   = "ze show bmp | sessions"
+	fixShowBMPCollectors = "ze show bmp | collectors"
 	fixShowBGPRIBBest    = "ze show bgp rib | best"
 	fixShowPluginList    = "ze show plugin list"
 	fixSetBMPMaxSessions = "set environment bmp max-sessions <count>"
@@ -78,7 +78,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BMP receiver failed to sync monitored routes with the BGP RIB",
 		Description: "The BMP receiver could not inject a received Route Monitoring UPDATE into the BGP RIB or could not withdraw " +
 			"routes for a terminating router or downed monitored peer, so the BMP RIB view may lag or retain stale routes. " +
-			"ze_bmp_route_inject_errors_total counts route injection failures. Remedy: inspect monitored peers with `ze show bmp peers` " +
+			"ze_bmp_route_inject_errors_total counts route injection failures. Remedy: inspect monitored peers with `ze show bmp | peers` " +
 			"and verify the BGP RIB plugin is healthy.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPRIBSyncFailed},
 	},
@@ -86,7 +86,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBMPReceiverSessionError,
 		Title: "BMP receiver session read failed",
 		Description: "Reading the body of an inbound BMP message from a monitored router failed mid-frame, so the receiver closed " +
-			"that BMP session and withdrew its routes. Remedy: inspect receiver sessions with `ze show bmp sessions` and check TCP " +
+			"that BMP session and withdrew its routes. Remedy: inspect receiver sessions with `ze show bmp | sessions` and check TCP " +
 			"connectivity from the monitored router.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPReceiverSessionError},
 	},
@@ -100,7 +100,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"and on connect the collector receives every Peer Up with its route snapshot and a fresh Loc-RIB dump. Route " +
 			"Mirroring messages produced while it is disconnected are lost and only counted (message route-mirroring, reason " +
 			"disconnected). Remedy: check collector connection state " +
-			"and error counters with `ze show bmp collectors`.",
+			"and error counters with `ze show bmp | collectors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPSenderDeliveryFailed},
 	},
 	{
@@ -125,7 +125,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A monitored router sent a malformed BMP frame, or a Route Monitoring UPDATE that was too short to parse " +
 			"or whose two-octet AS path could not be read, so the message was dropped. An UPDATE from a two-octet AS peer " +
 			"whose AS4_PATH or AS4_AGGREGATOR RFC 6793 discards is kept without that attribute, and is reported under " +
-			"this code too. Remedy: inspect receiver sessions with `ze show bmp sessions` and check the monitored " +
+			"this code too. Remedy: inspect receiver sessions with `ze show bmp | sessions` and check the monitored " +
 			"router's BMP implementation.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPMalformedMessage},
 	},
@@ -134,7 +134,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Configured BMP collector session is down",
 		Description: "A configured BMP sender collector failed to connect or send its Initiation message and is retrying with " +
 			"backoff, so monitoring messages are not being delivered to it. Remedy: inspect collector status with " +
-			"`ze show bmp collectors` and verify network reachability to the collector.",
+			"`ze show bmp | collectors` and verify network reachability to the collector.",
 		Examples: []string{exampleDoctorJSON, fixShowBMPCollectors, exampleShowDiagPrefix + codeDoctorBMPCollectorDown},
 	},
 	{
@@ -142,7 +142,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BMP collector is not draining its stream fast enough",
 		Description: "A BMP collector fell behind reading its TCP stream and exceeded the outbound buffer limit, forcing Ze to " +
 			"reset the collector session and trigger a full re-dump. Remedy: inspect collector load and status with " +
-			"`ze show bmp collectors`.",
+			"`ze show bmp | collectors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPCollectorSlow},
 	},
 	{
@@ -150,7 +150,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Initial BMP Adj-RIB snapshot was aborted for a collector",
 		Description: "The initial Adj-RIB route snapshot to a BMP collector was aborted, so the collector lacks routes for the " +
 			"affected BGP peers until those peers restart or re-dump. Remedy: inspect collector status with " +
-			"`ze show bmp collectors` and reset the affected sessions if needed.",
+			"`ze show bmp | collectors` and reset the affected sessions if needed.",
 		Examples: []string{exampleDoctorJSON, fixShowBMPCollectors, exampleShowDiagPrefix + codeDoctorBMPSnapshotAborted},
 	},
 	{
@@ -166,7 +166,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BMP Loc-RIB monitoring is inert or failed to encode a change",
 		Description: "BMP Loc-RIB monitoring could not start because the event bus was unavailable or the synthetic Loc-RIB " +
 			"OPEN could not be built, or an individual best-path change could not be encoded for collectors. Remedy: inspect " +
-			"`ze show bmp collectors` and `ze show errors`.",
+			"`ze show bmp | collectors` and `ze show errors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPLocRIBInert},
 	},
 	{
@@ -174,7 +174,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Established BGP peer is not reported to BMP collectors",
 		Description: "BMP could not send a Peer Up or Route Monitoring message for an Established BGP peer because its OPEN " +
 			"message was missing from the cache or its BMP peer header could not be built. Remedy: inspect BMP peers with " +
-			"`ze show bmp peers` and recent errors with `ze show errors`.",
+			"`ze show bmp | peers` and recent errors with `ze show errors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPPeerNotReported},
 	},
 }

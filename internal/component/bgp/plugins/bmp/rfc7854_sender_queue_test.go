@@ -277,7 +277,7 @@ func TestHandleBestChangeDoesNotBlockOnWedgedCollector(t *testing.T) {
 	conn := newWedgedConn()
 	ss := newTestSession(t, "wedged", conn)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -456,7 +456,7 @@ func TestConfigureConcurrentWithEventDeliveryIsRaceFree(t *testing.T) {
 	conn := newDiscardConn()
 	ss := newTestSession(t, "cfg-race", conn)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:    []*senderSession{ss},
 		openCache:  make(map[string]*openPair),
 		peerUps:    make(map[string]*peerUpState),

@@ -19,8 +19,13 @@ import (
 	// configyang.RegisterModule call), so this is not the looking glass
 	// reaching into a plugin's implementation.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer/yang"
+	// The pipe filters `show system reload` declares (`| status` among them)
+	// are registered by internal/component/cmd/show's init (reload_status.go),
+	// so the pipe half of a dispatched command is judged against them.
+	_ "github.com/ze-software/ze/internal/component/cmd/show"
 	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 
+	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -131,11 +136,11 @@ func TestAPIStatusRefusesAFailedDispatch(t *testing.T) {
 
 // refusing wraps mockDispatch and refuses one command, the way the daemon
 // refuses a command no YANG module declares.
-func refusing(command string) CommandDispatcher {
+func refusing(refused string) CommandDispatcher {
 	served := mockDispatch()
 
 	return func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
-		if cmd == command {
+		if cmd == refused {
 			return nil, errUnknownCommand
 		}
 
@@ -144,17 +149,23 @@ func refusing(command string) CommandDispatcher {
 }
 
 // TestStatusCommandsAreDeclared reads the command tree the daemon builds and
-// fails when a command handleAPIStatus dispatches is not in it.
+// the pipe filters each command registers, and fails when a command
+// handleAPIStatus dispatches is not served by them.
 //
 // The looking glass sends command TEXT, so nothing in the type system ties
 // these four strings to the grammar the daemon serves: `bgp status` compiled
 // for as long as it existed and failed on every request. This is the tie. It
 // walks the same YANG command tree that plugin/server walks when it loads the
-// builtins (server.go, yang.WireMethodToPaths).
+// builtins (server.go, yang.WireMethodToPaths), and reads each pipe segment
+// against the filters the head command declares
+// (command.PipeFiltersForCommand).
 //
-// VALIDATES: each command constant is a path the command tree declares.
-// PREVENTS: a renamed or removed command leaving the looking glass asking for
-// a command that no longer exists.
+// VALIDATES: each command constant's head (the text before the first ` | `)
+// is a path the command tree declares, and each pipe segment after it names
+// a filter that head declares, with the argument count that filter takes.
+// PREVENTS: a renamed or removed command, or a renamed or removed pipe
+// filter, leaving the looking glass asking for something that no longer
+// exists.
 func TestStatusCommandsAreDeclared(t *testing.T) {
 	loader, err := configyang.DefaultLoader()
 	if err != nil {
@@ -171,9 +182,63 @@ func TestStatusCommandsAreDeclared(t *testing.T) {
 		t.Fatal("the command tree is empty, so this test proves nothing")
 	}
 
-	for _, command := range []string{cmdBGPOverview, cmdShowVersion, cmdShowUptime, cmdShowReloadStatus} {
-		if !declared[command] {
-			t.Errorf("handleAPIStatus dispatches %q, which the command tree does not declare", command)
+	for _, dispatched := range []string{cmdBGPOverview, cmdShowVersion, cmdShowUptime, cmdShowReloadStatus} {
+		segments := strings.Split(dispatched, " | ")
+		head := segments[0]
+		if !declared[head] {
+			t.Errorf("handleAPIStatus dispatches %q, whose command %q the command tree does not declare", dispatched, head)
+			continue
+		}
+		pipes := segments[1:]
+		if len(pipes) == 0 {
+			continue
+		}
+		filters := command.PipeFiltersForCommand(head)
+		if len(filters) == 0 {
+			t.Errorf("handleAPIStatus dispatches %q, but %q declares no pipe filter", dispatched, head)
+			continue
+		}
+		for _, pipe := range pipes {
+			words := strings.Fields(pipe)
+			if len(words) == 0 {
+				t.Errorf("handleAPIStatus dispatches %q, which holds an empty pipe segment", dispatched)
+				continue
+			}
+			filter, found := pipeFilterNamed(filters, words[0])
+			if !found {
+				t.Errorf("handleAPIStatus dispatches %q, but %q declares no %q pipe filter", dispatched, head, words[0])
+				continue
+			}
+			if !pipeArgumentCountFits(filter.Argument, len(words)-1) {
+				t.Errorf("handleAPIStatus dispatches %q, whose | %s carries %d argument(s), which a %s filter refuses",
+					dispatched, words[0], len(words)-1, filter.Argument)
+			}
 		}
 	}
+}
+
+// pipeFilterNamed answers the filter of filters whose Name is name.
+func pipeFilterNamed(filters []command.PipeFilter, name string) (command.PipeFilter, bool) {
+	for _, filter := range filters {
+		if filter.Name == name {
+			return filter, true
+		}
+	}
+	return command.PipeFilter{}, false
+}
+
+// pipeArgumentCountFits reports whether count argument words are what a pipe
+// filter of kind takes, as each PipeArgKind states it.
+func pipeArgumentCountFits(kind command.PipeArgKind, count int) bool {
+	switch kind {
+	case command.ArgNone:
+		return count == 0
+	case command.ArgOptional:
+		return count <= 1
+	case command.ArgText, command.ArgFields:
+		return count >= 1
+	case command.ArgCount, command.ArgPath:
+		return count == 1
+	}
+	return false
 }

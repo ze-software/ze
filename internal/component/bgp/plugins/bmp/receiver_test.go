@@ -212,9 +212,9 @@ func TestReceiverRefusalQuotesServerName(t *testing.T) {
 	}
 }
 
-func receiverBindPlugin(t *testing.T) *BMPPlugin {
+func receiverBindPlugin(t *testing.T) *bmpPlugin {
 	t.Helper()
-	bp := &BMPPlugin{state: newBMPState(), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{state: newBMPState(), stopCh: make(chan struct{})}
 	t.Cleanup(func() {
 		close(bp.stopCh)
 		bp.stopListeners()
@@ -287,7 +287,7 @@ func receiverBindDial(t *testing.T, address string) net.Conn {
 
 // receiverBindSendName waits for a parsed message on this exact session, so
 // TCP send buffering cannot make a closed session look alive.
-func receiverBindSendName(t *testing.T, bp *BMPPlugin, conn net.Conn, name string) {
+func receiverBindSendName(t *testing.T, bp *bmpPlugin, conn net.Conn, name string) {
 	t.Helper()
 	var wire [256]byte
 	n := writeInitiation(wire[:], 0, &Initiation{TLVs: []TLV{

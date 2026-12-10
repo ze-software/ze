@@ -16,10 +16,10 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
 
-// overflowReportHarness wires a session's drain reports into a BMPPlugin the
+// overflowReportHarness wires a session's drain reports into a bmpPlugin the
 // way sender_config.go does, with the metrics and the WARN log captured.
 type overflowReportHarness struct {
-	bp           *BMPPlugin
+	bp           *bmpPlugin
 	reg          *bmpTestMetrics
 	logs         *bmpSyncWriter
 	issues       *issuequeue.Queue
@@ -37,7 +37,7 @@ func newOverflowReportHarness(t *testing.T) *overflowReportHarness {
 	t.Cleanup(func() { setLogger(prevLogger) })
 	h.issues = issuequeue.Start(&bmpTestPublisher{})
 	t.Cleanup(h.issues.Stop)
-	h.bp = &BMPPlugin{issues: h.issues, stopCh: make(chan struct{})}
+	h.bp = &bmpPlugin{issues: h.issues, stopCh: make(chan struct{})}
 	return h
 }
 

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // apiRequest drives one GET through the server's own handler chain, the entry
@@ -90,7 +91,7 @@ const (
 	wantWhyEngineError       = "the engine failed or refused this command, so there is no answer to show"
 	wantWhyEngineUnavailable = "the engine sent no answer to this command, so there is nothing to show"
 	wantWhyUnreadableReply   = "the engine's answer to this command is not a JSON object, so the looking glass cannot read it"
-	wantEngineLogFixLine     = "fix: ze show log recent level warn component lg.server"
+	wantEngineLogFixLine     = "fix: ze show log recent | limit level warn | limit component lg.server"
 )
 
 // wantEngineRefusal is the whole three-line operator error a failed command
@@ -236,7 +237,7 @@ func TestAPIDispatchSuccessAnswers(t *testing.T) {
 // TestAPIBMPRoutesNameIsTheRIBKey proves a client can walk from protocols/bmp
 // to routes/bmp/{name}: the name it discovers is the key it routes by.
 //
-// VALIDATES: protocols/bmp names each peer by the rib-peer key `show bmp peers`
+// VALIDATES: protocols/bmp names each peer by the rib-peer key `show bmp | peers`
 // reports, and routes/bmp/{name} dispatches exactly
 // `show bgp rib | limit protocol bmp | limit peer <name>`, for an IPv4 router, a bracketed
 // IPv6 router and a Loc-RIB instance.
@@ -342,11 +343,15 @@ func TestAPIBMPRoutesRefusesACraftedName(t *testing.T) {
 //
 // VALIDATES: a keyless row, a second row with a rib-peer already listed, and a
 // rib-peer whose zone holds a character outside the safe set are each left out
-// and counted; the warning names the three counts and what a client loses; the
-// unsafe name is refused by routes/bmp/{name} with nothing dispatched.
-// PREVENTS: protocols/bmp listing a name routes/bmp answers 400 for, and one
-// peer overwriting another's row in silence.
+// and counted; the warning names the three counts, what a client loses and its
+// doctor code, and is raised on the report bus with its fix; the unsafe name is
+// refused by routes/bmp/{name} with nothing dispatched.
+// PREVENTS: protocols/bmp listing a name routes/bmp answers 400 for, one peer
+// overwriting another's row in silence, and a left-out row `ze show doctor`
+// never reports.
 func TestAPIBMPProtocolsListsOnlyNamesRoutesAnswers(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
 	const zoned = "[fe80::8%eth0]:4000:fe80::1"
 	const unsafe = "[fe80::8%e;x]:4000:fe80::1"
 	dispatched := []string{}
@@ -393,13 +398,26 @@ func TestAPIBMPProtocolsListsOnlyNamesRoutesAnswers(t *testing.T) {
 	}
 
 	line := logged.String()
-	for _, want := range []string{"level=WARN", "routes/bmp", "show bmp peers", "no-rib-peer=1", "duplicate-rib-peer=1", "unsafe-rib-peer=1"} {
+	for _, want := range []string{"level=WARN", "routes/bmp", "show bmp | peers", "no-rib-peer=1", "duplicate-rib-peer=1", "unsafe-rib-peer=1"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("warning %q lacks %q", line, want)
 		}
 	}
 	if n := strings.Count(line, "level=WARN"); n != 1 {
 		t.Errorf("logged %d warnings, want one: %s", n, line)
+	}
+	// The line names the doctor code a registered check declares, and the same
+	// code is raised on the report bus with its fix, so `ze show doctor`
+	// reports it rather than the log alone.
+	if !strings.Contains(line, "code="+codeDoctorLGBMPPeerUnlisted) {
+		t.Errorf("warning %q lacks code=%s", line, codeDoctorLGBMPPeerUnlisted)
+	}
+	raised, ok := bmpProtocolsWarning()
+	if !ok {
+		t.Fatalf("no %s warning on the report bus", codeDoctorLGBMPPeerUnlisted)
+	}
+	if raised.Fix != fixShowBMPPeers {
+		t.Errorf("bus warning fix = %q, want %q", raised.Fix, fixShowBMPPeers)
 	}
 
 	dispatched = dispatched[:0]
@@ -521,5 +539,52 @@ func TestAPIProtocolNameWinsOverAnotherSessionsAddress(t *testing.T) {
 	}
 	if got, want := asked[len(asked)-1], "show bgp rib | received | limit peer 10.0.0.1"; got != want {
 		t.Errorf("rib command = %q, want %q (asked %q)", got, want, asked)
+	}
+}
+
+// bmpProtocolsWarning answers the looking glass's protocols/bmp warning on the
+// report bus, when one is raised.
+func bmpProtocolsWarning() (report.Issue, bool) {
+	issues := report.Warnings()
+	for i := range issues {
+		issue := &issues[i]
+		if issue.Source == reportSourceLG && issue.Code == codeDoctorLGBMPPeerUnlisted && issue.Subject == reportSubjectBMPProtocols {
+			return *issue, true
+		}
+	}
+	return report.Issue{}, false
+}
+
+// TestAPIBMPProtocolsClearsItsWarning proves an answer that leaves no row out
+// clears the protocols/bmp warning an earlier answer raised.
+//
+// VALIDATES: the report-bus warning of a left-out row is gone after a
+// protocols/bmp answer that lists every row.
+// PREVENTS: `ze show warnings` and `ze show doctor` reporting a left-out peer
+// after the rows were repaired.
+func TestAPIBMPProtocolsClearsItsWarning(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	peers := `{"router":"r","peer-as":65004,"up":true}`
+	dispatch := func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+		if cmd != cmdShowBMPPeers {
+			return nil, errUnknownCommand
+		}
+		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"peers":[`+peers+`]}`)), nil
+	}
+
+	if rec := apiRequest(t, dispatch, "/api/looking-glass/protocols/bmp"); rec.Code != http.StatusOK {
+		t.Fatalf("protocols/bmp status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := bmpProtocolsWarning(); !ok {
+		t.Fatalf("a keyless row raised no %s warning", codeDoctorLGBMPPeerUnlisted)
+	}
+
+	peers = `{"router":"r","rib-peer":"192.0.2.8:4000:10.0.0.1","peer-as":65001,"up":true}`
+	if rec := apiRequest(t, dispatch, "/api/looking-glass/protocols/bmp"); rec.Code != http.StatusOK {
+		t.Fatalf("protocols/bmp status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if issue, ok := bmpProtocolsWarning(); ok {
+		t.Errorf("warning %q still raised after an answer that left no row out", issue.Message)
 	}
 }

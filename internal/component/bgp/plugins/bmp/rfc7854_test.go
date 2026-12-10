@@ -227,7 +227,7 @@ func TestRFC7854SessionEstablishmentRateLimited(t *testing.T) {
 // already ended the session on first.
 func receiverSurvives(t *testing.T, first []byte) error {
 	t.Helper()
-	bp := &BMPPlugin{state: newBMPState(), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{state: newBMPState(), stopCh: make(chan struct{})}
 	server, client := net.Pipe()
 	defer closeLog(client, "router")
 

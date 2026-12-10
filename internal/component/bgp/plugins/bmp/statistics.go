@@ -51,7 +51,7 @@ func makeStatCounter(typ uint16, value uint32) StatEntry {
 // collector never receives two report streams at two intervals. A reload that
 // leaves the interval where it is starts nothing, which keeps the phase of the
 // reports ze is already sending.
-func (bp *BMPPlugin) setStatisticsTimeout(interval time.Duration) {
+func (bp *bmpPlugin) setStatisticsTimeout(interval time.Duration) {
 	bp.mu.Lock()
 	if bp.statisticsInterval == interval {
 		bp.mu.Unlock()
@@ -82,7 +82,7 @@ func (bp *BMPPlugin) setStatisticsTimeout(interval time.Duration) {
 // The loop has no iteration bound, which is the decision rather than an
 // omission: a periodic report runs for as long as the operator asks for it, and
 // both of its exits are closed channels rather than counters.
-func (bp *BMPPlugin) statisticsLoop(interval time.Duration, stop <-chan struct{}) {
+func (bp *bmpPlugin) statisticsLoop(interval time.Duration, stop <-chan struct{}) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -114,7 +114,7 @@ func (bp *BMPPlugin) statisticsLoop(interval time.Duration, stop <-chan struct{}
 // The RFC 9069 Loc-RIB emulated peer gets no report. Section 5.6 names the two
 // stat types that are relevant to a Loc-RIB, 8 and 10, and both are route
 // counts of the Loc-RIB itself, which ze does not hold in the BMP plugin.
-func (bp *BMPPlugin) sendStatisticsReports() {
+func (bp *bmpPlugin) sendStatisticsReports() {
 	// The timestamp of a per-peer header describes the event the message
 	// carries (RFC 7854 Section 4.2), and the event here is the counter read.
 	// One read for the whole round, so every peer's report on one tick carries

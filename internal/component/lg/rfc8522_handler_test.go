@@ -67,13 +67,13 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 		case cmd == "show traceroute 192.0.2.8":
 			out := `{"hops":[{"ttl":1,"address":"198.51.100.1","rtt-ms":1.5},{"ttl":2,"address":"192.0.2.8","rtt-ms":3.2}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show route 192.0.2.0/24":
+		case cmd == "show route | limit prefix 192.0.2.0/24":
 			out := `{"routes":[{"dst":"192.0.2.0/24","gateway":"198.51.100.1","interface":"eth0","protocol":"bgp","metric":100}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show route 2001:db8::/48":
+		case cmd == "show route | limit prefix 2001:db8::/48":
 			out := `{"routes":[{"dst":"2001:db8::/48","gateway":"fe80::1","interface":"eth0","protocol":"static","metric":1}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show route 198.51.100.0/24":
+		case cmd == "show route | limit prefix 198.51.100.0/24":
 			out := `{"routes":[]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route lookup 192.0.2.1":

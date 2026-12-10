@@ -44,7 +44,7 @@ const (
 
 	doctorSeverityWarning = "warning"
 
-	fixShowRRStatus   = "ze show rr status"
+	fixShowRRStatus   = "ze show rr | status"
 	fixShowErrors     = "ze show errors"
 	fixShowBGPPeers   = "ze show bgp"
 	fixConfigValidate = "ze config validate"

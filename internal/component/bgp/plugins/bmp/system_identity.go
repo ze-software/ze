@@ -49,13 +49,13 @@ func parseSystemNameConfig(data string) (*systemNameConfig, error) {
 
 // setSystemName publishes immutable configuration. The caller MUST NOT change
 // config after this call; reconnecting senders read it under mu.
-func (bp *BMPPlugin) setSystemName(config *systemNameConfig) {
+func (bp *bmpPlugin) setSystemName(config *systemNameConfig) {
 	bp.mu.Lock()
 	bp.systemName = config
 	bp.mu.Unlock()
 }
 
-func (bp *BMPPlugin) readSystemIdentity() (systemIdentity, error) {
+func (bp *bmpPlugin) readSystemIdentity() (systemIdentity, error) {
 	bp.mu.RLock()
 	config := bp.systemName
 	bp.mu.RUnlock()

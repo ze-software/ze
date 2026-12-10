@@ -51,7 +51,7 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	// separate producer from this test.
 	failed.locRIBUpSent.Store(true)
 	healthy.locRIBUpSent.Store(true)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues:   q,
 		senders:  []*senderSession{failed, healthy},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},

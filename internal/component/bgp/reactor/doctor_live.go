@@ -66,19 +66,19 @@ func (r *Reactor) liveReactorFindings() []diagnostic.Diagnostic {
 	}
 	if watch := r.neighborWatchState(); watch.status == neighborWatchStopped {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPNeighborWatchStopped, diagnostic.SeverityWarning,
-			"The kernel neighbor watch stopped: "+watch.err.Error()+". "+neighborWatchFix(watch.err), "ze show neighbor ipv6"))
+			"The kernel neighbor watch stopped: "+watch.err.Error()+". "+neighborWatchFix(watch.err), "ze show neighbor | limit family ipv6"))
 	}
 	if failure := r.addressTableFailure.Load(); failure != nil {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPAddressReadFailed, diagnostic.SeverityWarning,
-			"BGP could not refresh listener addresses from the kernel: "+failure.cause.Error(), "ze show interface brief"))
+			"BGP could not refresh listener addresses from the kernel: "+failure.cause.Error(), "ze show interface | summary"))
 	}
 	if failure := r.linkScopeFailure.Load(); failure != nil && len(r.peers) != 0 {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPAddressReadFailed, diagnostic.SeverityWarning,
-			"BGP could not refresh peer next-hop addresses from the kernel: "+failure.cause.Error(), "ze show interface brief"))
+			"BGP could not refresh peer next-hop addresses from the kernel: "+failure.cause.Error(), "ze show interface | summary"))
 	}
 	if failure := r.neighborRefreshFailure.Load(); failure != nil && len(r.peers) != 0 {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPNeighborWatchStopped, diagnostic.SeverityWarning,
-			"The last refresh of BGP peer neighbor tables failed: "+failure.cause.Error()+". "+NeighborTableFix(failure.cause), "ze show neighbor ipv6"))
+			"The last refresh of BGP peer neighbor tables failed: "+failure.cause.Error()+". "+NeighborTableFix(failure.cause), "ze show neighbor | limit family ipv6"))
 	}
 	rows = r.recoveryOwnerFindings(rows)
 	if r.recentUpdates != nil {

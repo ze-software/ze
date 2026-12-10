@@ -170,7 +170,7 @@ func TestBMPReceiverRollbackFailureIsReturned(t *testing.T) {
 // receiverBindRuntimeConfig closes the SDK transport before the shared
 // harness joins receiver sessions. Their teardown can issue a withdraw request;
 // no engine command handler runs in this callback-only fixture.
-func receiverBindRuntimeConfig(t *testing.T, sections []sdk.ConfigSection) (*BMPPlugin, *reloadEngine, error) {
+func receiverBindRuntimeConfig(t *testing.T, sections []sdk.ConfigSection) (*bmpPlugin, *reloadEngine, error) {
 	t.Helper()
 	bp, engine, err := startBMPRuntimeConfig(t, sections)
 	t.Cleanup(func() { closeLog(bp.plugin, "receiver-test-plugin") })

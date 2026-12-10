@@ -20,14 +20,14 @@ import (
 
 // peerDownHarness gives a plugin with one collector session on a net.Pipe, and
 // the server end a test reads the emitted messages from.
-func peerDownHarness(t *testing.T) (*BMPPlugin, net.Conn) {
+func peerDownHarness(t *testing.T) (*bmpPlugin, net.Conn) {
 	t.Helper()
 
 	server, client := net.Pipe()
 	t.Cleanup(func() { closeLog(server, "server") })
 	t.Cleanup(func() { closeLog(client, "client") })
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:       newBMPState(),
 		openCache:   make(map[string]*openPair),
 		notifyCache: make(map[string]*notifyPDU),
@@ -74,7 +74,7 @@ func peerDownOnEvent18(reason string) *rpc.StructuredEvent {
 }
 
 // readPeerDown drives the events and returns the Peer Down the collector reads.
-func readPeerDown(t *testing.T, bp *BMPPlugin, server net.Conn, events ...*rpc.StructuredEvent) *PeerDown {
+func readPeerDown(t *testing.T, bp *bmpPlugin, server net.Conn, events ...*rpc.StructuredEvent) *PeerDown {
 	t.Helper()
 
 	for _, se := range events[:len(events)-1] {
@@ -228,7 +228,7 @@ func TestPeerDownDropsTheNotificationWithTheSession(t *testing.T) {
 // as reported up. It writes nothing to a collector. A following down event then
 // closes a peer ze told the collector about, which is the only peer RFC 7854
 // Section 3.3 owes a Peer Down for.
-func recordPeerUpFor(t *testing.T, bp *BMPPlugin, down *rpc.StructuredEvent) {
+func recordPeerUpFor(t *testing.T, bp *bmpPlugin, down *rpc.StructuredEvent) {
 	t.Helper()
 
 	openBody := []byte{4, 0xFD, 0xE9, 0, 90, 10, 0, 0, 1, 0}

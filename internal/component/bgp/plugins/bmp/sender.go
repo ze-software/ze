@@ -161,12 +161,12 @@ type senderSession struct {
 	onConnected func()
 
 	// reportWriteFailure reports a drain socket write failure back to the
-	// owning BMPPlugin for metric counting, rate-limited WARN logging, and
+	// owning bmpPlugin for metric counting, rate-limited WARN logging, and
 	// doctor event reporting. Nil in standalone unit tests without a plugin.
 	reportWriteFailure func(collector, message string, err error)
 
 	// reportCollectorSlow reports a transmit-queue overflow reset back to the
-	// owning BMPPlugin for doctor event reporting (AC-29). Nil in standalone
+	// owning bmpPlugin for doctor event reporting (AC-29). Nil in standalone
 	// unit tests without a plugin.
 	reportCollectorSlow func(collector string, queuedBytes, limitBytes, messageBytes int)
 
@@ -794,7 +794,7 @@ func (ss *senderSession) writePeerDown(peer PeerHeader, reason uint8, data []byt
 }
 
 // writePeerDownLocked is writePeerDown for a caller that already holds writeMu
-// -- the RFC 8671 Section 7.2 peer bounce (BMPPlugin.bounceMonitoredPeers),
+// -- the RFC 8671 Section 7.2 peer bounce (bmpPlugin.bounceMonitoredPeers),
 // which queues a Peer Down and the Peer Up that answers it in one critical
 // section so no Route Monitoring can land between the pair.
 //

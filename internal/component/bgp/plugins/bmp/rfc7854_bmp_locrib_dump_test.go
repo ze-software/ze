@@ -100,7 +100,7 @@ func TestDumpMarkersFollowRoutesWithQueuedRIB(t *testing.T) {
 
 	conn := newRecordingConn()
 	ss := newTestSession(t, "queued-order", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ss},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 		stopCh:   make(chan struct{}),
@@ -172,7 +172,7 @@ func TestDumpEmptyFamilyClosedOnCompletion(t *testing.T) {
 
 		conn := newRecordingConn()
 		ss := newTestSession(t, "v6-only", conn)
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			senders:  []*senderSession{ss},
 			identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 			stopCh:   make(chan struct{}),
@@ -217,7 +217,7 @@ func TestDumpEmptyFamilyClosedOnCompletion(t *testing.T) {
 
 		conn := newRecordingConn()
 		ss := newTestSession(t, "empty", conn)
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			senders:  []*senderSession{ss},
 			identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 			stopCh:   make(chan struct{}),
@@ -277,7 +277,7 @@ func TestDumpScopeNarrowsToItsCollector(t *testing.T) {
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "collector-a", connA)
 	ssB := newTestSession(t, "collector-b", connB)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ssA, ssB},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 		stopCh:   make(chan struct{}),
@@ -363,7 +363,7 @@ func TestForeignReplayClosesNoFamilyDuringDump(t *testing.T) {
 	connA, connB := newRecordingConn(), newRecordingConn()
 	ssA := newTestSession(t, "dumping", connA)
 	ssB := newTestSession(t, "observer", connB)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ssA, ssB},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 		stopCh:   make(chan struct{}),
@@ -457,7 +457,7 @@ func TestDumpDeadlineResetsSessionWithoutMarker(t *testing.T) {
 	ss := newTestSession(t, "silent-rib", conn)
 	otherConn := newRecordingConn()
 	otherSS := newTestSession(t, "other-healthy", otherConn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:         []*senderSession{ss, otherSS},
 		identity:        &localIdentity{asn: 65000, routerID: 0x01020305},
 		dumpIdleTimeout: 40 * time.Millisecond,
@@ -544,7 +544,7 @@ func TestDumpDeadlineRestartsOnBatch(t *testing.T) {
 
 	conn := newRecordingConn()
 	ss := newTestSession(t, "slow-healthy", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:         []*senderSession{ss},
 		identity:        &localIdentity{asn: 65000, routerID: 0x01020305},
 		dumpIdleTimeout: idleTimeout,
@@ -589,7 +589,7 @@ func TestDumpWithNoRIBClosesAtOnce(t *testing.T) {
 
 	conn := newRecordingConn()
 	ss := newTestSession(t, "no-rib", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:         []*senderSession{ss},
 		identity:        &localIdentity{asn: 65000, routerID: 0x01020305},
 		dumpIdleTimeout: 5 * time.Second,
@@ -657,7 +657,7 @@ func TestDumpScopeBoundToItsConnection(t *testing.T) {
 
 	conn1 := newRecordingConn()
 	ss := newTestSession(t, "reconnect-bound", conn1)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ss},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 		stopCh:   make(chan struct{}),
@@ -755,7 +755,7 @@ func TestStartDumpSkipsUnconnectedCollector(t *testing.T) {
 	ssA := newTestSession(t, "already-connected", connA)
 	ssB := newTestSession(t, "connects-later", nil)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{ssA, ssB},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 		stopCh:   make(chan struct{}),
@@ -874,7 +874,7 @@ func TestDumpIdleTimeoutFallback(t *testing.T) {
 	// VALIDATES: Boundary test -- dumpIdleTimeout <= 0 falls back to
 	// locRIBDumpIdleTimeout (30s), while any positive duration is honored.
 	// PREVENTS: a zero or negative test override expiring dumps immediately.
-	bp := &BMPPlugin{}
+	bp := &bmpPlugin{}
 	bp.dumpMu.Lock()
 	assert.Equal(t, locRIBDumpIdleTimeout, bp.dumpTimeoutLocked(), "zero must fall back to 30s")
 	bp.dumpIdleTimeout = -5 * time.Second

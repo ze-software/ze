@@ -156,11 +156,11 @@ func TestStateCollectorsCommand(t *testing.T) {
 }
 
 func TestHandleCommandUnknown(t *testing.T) {
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}
-	status, _, err := bp.handleCommand("bmp unknown")
+	status, _, err := bp.handleCommand("bmp unknown", nil, nil)
 	if status != statusError {
 		t.Errorf("status = %q, want %q", status, statusError)
 	}
@@ -172,7 +172,7 @@ func TestHandleCommandUnknown(t *testing.T) {
 // Loc-RIB peers share a zero address, so a delayed Peer Down must target the
 // original BGP ID without replacing or withdrawing the new instance's report.
 func TestStateLocRIBIdentityChangeKeepsReportsSeparate(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	const remote = "192.0.2.8:12345"
 	first := PeerHeader{PeerType: PeerTypeLocRIB, PeerAS: 65000, PeerBGPID: 0xc0000201}
 	second := first
@@ -182,7 +182,7 @@ func TestStateLocRIBIdentityChangeKeepsReportsSeparate(t *testing.T) {
 		bp.processPeerUp(remote, &PeerUp{Peer: peer, SentOpenMsg: open, ReceivedOpenMsg: open})
 	}
 	bp.processPeerDown(remote, &PeerDown{Peer: first, Reason: PeerDownTLVData})
-	_, data, err := bp.handleCommand("show bmp peers")
+	_, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("peers"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestStateLocRIBIdentityChangeKeepsReportsSeparate(t *testing.T) {
 	}
 }
 
-// TestShowBMPPeersNamesTheRIBKey proves `show bmp peers` reports, for each
+// TestShowBMPPeersNamesTheRIBKey proves `show bmp | peers` reports, for each
 // monitored peer, the key its routes are stored under in the RIB.
 //
 // VALIDATES: the rib-peer field equals bmpCompositeKey for a monitored peer on
@@ -250,10 +250,10 @@ func TestShowBMPPeersNamesTheRIBKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			bp := &BMPPlugin{state: newBMPState()}
+			bp := &bmpPlugin{state: newBMPState()}
 			bp.state.peerUp(tt.remote, tt.peer, nil, nil)
 
-			_, data, err := bp.handleCommand("show bmp peers")
+			_, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("peers"))
 			if err != nil {
 				t.Fatal(err)
 			}

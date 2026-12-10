@@ -14,12 +14,12 @@
     "rid": "RFC8671-x-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB",
-    "unit-sha": "96f4b6fa518b975d",
+    "unit-sha": "b77b10beae412143",
     "claim-sha": "6e18b4aa30dd77a9",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleSenderState",
-    "producer-sha": "c134a729e49f1cc5",
-    "break": "body of handleSenderState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "499860c85c6104f0",
+    "break": "body of handleSenderState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8671-x-3",

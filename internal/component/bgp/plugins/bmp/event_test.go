@@ -148,7 +148,7 @@ func TestHandleSenderStatePeerUp(t *testing.T) {
 	sentOpen := makeBGPOpen(65000, 0x0A000064)
 	recvOpen := makeBGPOpen(65001, 0x0A000001)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair),
 		stopCh:    make(chan struct{}),
@@ -197,7 +197,7 @@ func TestHandleSenderStatePeerUp(t *testing.T) {
 func TestBMPOpenCaching(t *testing.T) {
 	// VALIDATES: AC-1 -- OPEN events are cached per peer and used in Peer Up
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair),
 		stopCh:    make(chan struct{}),
@@ -243,7 +243,7 @@ func TestBMPOpenCaching(t *testing.T) {
 func TestBMPOpenCacheClearedOnPeerDown(t *testing.T) {
 	// VALIDATES: AC-9 (partial) -- peer down clears OPEN cache
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair),
 		stopCh:    make(chan struct{}),
@@ -281,7 +281,7 @@ func TestHandleSenderStatePeerDown(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair),
 		stopCh:    make(chan struct{}),
@@ -333,7 +333,7 @@ func TestHandleSenderStatePeerDownCarriesTheNotificationZeSent(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:     newBMPState(),
 		openCache: make(map[string]*openPair),
 		stopCh:    make(chan struct{}),
@@ -442,7 +442,7 @@ func TestBMPRouteMirroringSend(t *testing.T) {
 			defer closeLog(server, "server")
 			defer closeLog(client, "client")
 
-			bp := &BMPPlugin{
+			bp := &bmpPlugin{
 				state:          newBMPState(),
 				openCache:      make(map[string]*openPair),
 				dedupState:     make(map[string]map[uint64]struct{}),
@@ -503,7 +503,7 @@ func TestBMPRouteMirroringConfig(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:          newBMPState(),
 		openCache:      make(map[string]*openPair),
 		dedupState:     make(map[string]map[uint64]struct{}),
@@ -555,7 +555,7 @@ func TestBMPRiboutDedupSameUpdate(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:      newBMPState(),
 		openCache:  make(map[string]*openPair),
 		dedupState: make(map[string]map[uint64]struct{}),
@@ -616,7 +616,7 @@ func TestBMPRiboutDedupDifferentAttrs(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:      newBMPState(),
 		openCache:  make(map[string]*openPair),
 		dedupState: make(map[string]map[uint64]struct{}),
@@ -666,7 +666,7 @@ func TestBMPRiboutDedupDifferentAttrs(t *testing.T) {
 func TestBMPRiboutDedupPeerDown(t *testing.T) {
 	// VALIDATES: AC-9 -- peer down clears dedup state
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:      newBMPState(),
 		openCache:  make(map[string]*openPair),
 		dedupState: make(map[string]map[uint64]struct{}),

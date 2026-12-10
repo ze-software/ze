@@ -41,7 +41,7 @@ func TestDoctorAddressTableReadRecovery(t *testing.T) {
 		var result []string
 		for _, row := range bgpRuntimeFindings(&snapshot) {
 			if row.Code == codeDoctorBGPAddressReadFailed {
-				assert.Equal(t, "ze show interface brief", row.Fix)
+				assert.Equal(t, "ze show interface | summary", row.Fix)
 				assert.Contains(t, row.Message, "kernel address dump interrupted")
 				result = append(result, row.Message)
 			}

@@ -14,7 +14,7 @@ const (
 	openConnectionRefusalFix              = "ze show bgp"
 	openIdentifierRefusalAction           = "configure a nonzero BGP Identifier on the peer; for iBGP it must differ from this speaker's identifier"
 	codeBFDWaitHoldExpired                = "doctor-bgp-bfd-wait-hold-expired"
-	bfdWaitHoldExpiryFix                  = "ze show bfd sessions"
+	bfdWaitHoldExpiryFix                  = "ze show bfd"
 	codeDoctorBGPBoRRBeforeEOR            = "doctor-bgp-borr-before-eor"
 	codeDoctorBGPOriginValidationStateBad = "doctor-bgp-origin-validation-state-invalid"
 )
@@ -37,7 +37,7 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeBFDWaitHoldExpired,
 		Title:       "BGP hold timer expired during a strict-mode BFD wait",
-		Description: "The BGP hold timer expired while a connection waited for BFD or its hold-down interval. Ze ends this connection; the event does not establish that another selected session is down. Check BFD state with ze show bfd sessions, then correct BFD reachability or the configured hold-down interval if it cannot finish before the BGP hold timer expires.",
+		Description: "The BGP hold timer expired while a connection waited for BFD or its hold-down interval. Ze ends this connection; the event does not establish that another selected session is down. Check BFD state with ze show bfd, then correct BFD reachability or the configured hold-down interval if it cannot finish before the BGP hold timer expires.",
 		Examples:    []string{bfdWaitHoldExpiryFix, "ze show diagnostic " + codeBFDWaitHoldExpired},
 	}); err != nil {
 		panic("BUG: bgp reactor: BFD wait expiry diagnostic registration failed: " + err.Error())

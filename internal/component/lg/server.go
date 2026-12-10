@@ -969,7 +969,7 @@ type engineFailure struct {
 // glass shows none of it (the classes above), so the operator reads it in the
 // daemon log.
 const (
-	engineLogFix   = "ze show log recent level warn component lg.server"
+	engineLogFix   = "ze show log recent | limit level warn | limit component lg.server"
 	authzPolicyFix = "ze show system authorization"
 )
 

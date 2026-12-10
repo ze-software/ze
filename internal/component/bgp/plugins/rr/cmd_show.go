@@ -6,22 +6,28 @@
 package rr
 
 import (
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
-	cmdShowRRStatus = "show rr status"
-	cmdShowRRPeers  = "show rr peers"
+	cmdShowRR      = "show rr"
+	cmdShowRRPeers = "show rr peers"
 )
 
 func init() {
+	// Keep `show rr` pipes (`| status`, `| summary`) and shape isolated from
+	// `show rr peers` so child commands keep their own declared surface.
+	command.RegisterChildBoundary(cmdShowRR, nil)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-bgp:show-rr-status",
-			Handler:       forwardShowRRStatus,
-			PluginCommand: cmdShowRRStatus,
+			WireMethod:    "ze-bgp:show-rr",
+			Handler:       forwardShowRR,
+			PluginCommand: cmdShowRR,
 		},
 		pluginserver.RPCRegistration{
 			WireMethod:    "ze-bgp:show-rr-peers",
@@ -31,9 +37,30 @@ func init() {
 	)
 }
 
-func forwardShowRRStatus(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func refuseShowRRArgs(args []string) *opererr.Error {
+	if len(args) == 0 {
+		return nil
+	}
+	if strings.EqualFold(args[0], "status") {
+		return opererr.New(
+			"show rr status was retired",
+			"Use | status on show rr instead of a positional status word.",
+			"ze show rr | status",
+		)
+	}
+	return opererr.New(
+		"show rr does not take positional arguments",
+		"Use | status or | summary on show rr, or run show rr peers.",
+		"ze show rr | status",
+	)
+}
+
+func forwardShowRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRRStatus, args, ctx.PeerSelector())
+	if err := refuseShowRRArgs(args); err != nil {
+		return plugin.OperatorErrorResponse(err), nil
+	}
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRR, args, ctx.PeerSelector())
 }
 
 func forwardShowRRPeers(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

@@ -19,7 +19,7 @@ func TestBMPSessionAccepts(t *testing.T) {
 	// VALIDATES: AC-12 -- Plugin accepts TCP connection, reads BMP Common Header, validates version==3
 	// PREVENTS: session goroutine crash on connect
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}
@@ -80,7 +80,7 @@ func TestBMPMalformedHeaderDrops(t *testing.T) {
 	// VALIDATES: AC-19 -- Malformed header closes session without panic
 	// PREVENTS: panic on garbage input
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}
@@ -141,7 +141,7 @@ func TestBMPReceiverUnidirectional(t *testing.T) {
 
 	server, client := net.Pipe()
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}
@@ -201,7 +201,7 @@ func TestBMPMaxSessionsRejects(t *testing.T) {
 	// VALIDATES: security -- max-sessions cap enforced
 	// PREVENTS: unbounded connection count
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),
 	}

@@ -408,7 +408,7 @@ func TestSyncSendersIsIdempotent(t *testing.T) {
 		},
 	}
 
-	bp := &BMPPlugin{}
+	bp := &bmpPlugin{}
 	t.Cleanup(func() {
 		bp.stopSenders()
 		bp.sessions.Wait()

@@ -206,12 +206,12 @@ func requireLocRIBRuntimeCause(t *testing.T, err error) {
 // startBMPRuntimeConfig drives the real SDK startup callbacks and returns a
 // Stage-2 refusal to the test. Callers MUST let its registered cleanup stop
 // listeners, unsubscribe, and join the plugin before restoring a shared bus.
-func startBMPRuntimeConfig(t *testing.T, sections []sdk.ConfigSection) (*BMPPlugin, *reloadEngine, error) {
+func startBMPRuntimeConfig(t *testing.T, sections []sdk.ConfigSection) (*bmpPlugin, *reloadEngine, error) {
 	t.Helper()
 	pluginSide, engineSide := net.Pipe()
 	plugin := sdk.NewWithConn("bgp-bmp", pluginSide)
 	mux := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
-	bp := &BMPPlugin{plugin: plugin, state: newBMPState(), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{plugin: plugin, state: newBMPState(), stopCh: make(chan struct{})}
 	bp.registerCallbacks()
 	ctx, cancel := context.WithCancel(context.Background())
 	runResult := make(chan error, 1)

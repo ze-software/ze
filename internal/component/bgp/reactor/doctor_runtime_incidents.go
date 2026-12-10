@@ -22,7 +22,7 @@ func reportAcceptFailure(endpoint string, err error) {
 
 func reportMissingLinkLocal(peer, global, outcome string) {
 	report.RaiseErrorFixOnce(reportSourceBGP, codeDoctorBGPLinkLocalOmitted, peer,
-		report.FitMessage("BGP sent next hop "+global+" to "+peer+" without its link-local address: "+outcome), "ze show neighbor ipv6", time.Minute)
+		report.FitMessage("BGP sent next hop "+global+" to "+peer+" without its link-local address: "+outcome), "ze show neighbor | limit family ipv6", time.Minute)
 }
 
 func reportRecoveryReset(peer string, err error) {

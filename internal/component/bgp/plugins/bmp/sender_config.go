@@ -235,7 +235,7 @@ func behaviorOf(cfg *senderConfig) senderBehavior {
 // subscribes and asks the RIB for a replay, which reaches every session that is
 // connected by then. Both calls are no-ops at startup, where nothing is
 // subscribed and no Loc-RIB Peer Up has been sent.
-func (bp *BMPPlugin) applySenderConfig(previous, current *senderConfig) {
+func (bp *bmpPlugin) applySenderConfig(previous, current *senderConfig) {
 	behaviorChanged := behaviorOf(previous) != behaviorOf(current)
 	movedIdentity := identityChanged(previous, current)
 	if !behaviorChanged && !movedIdentity && maps.Equal(previous.Collectors, current.Collectors) {
@@ -319,7 +319,7 @@ func (bp *BMPPlugin) applySenderConfig(previous, current *senderConfig) {
 // The sessions to stop are collected under bp.mu and stopped outside it,
 // because stop() can wait on a collector's socket and no other plugin path
 // should have to wait behind it.
-func (bp *BMPPlugin) syncSenders(cfg *senderConfig) []*senderSession {
+func (bp *bmpPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 	bp.mu.Lock()
 
 	kept := make([]*senderSession, 0, len(cfg.Collectors))
@@ -380,7 +380,7 @@ func (bp *BMPPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 // Both are published in ONE write lock because handleStructuredEvent snapshots
 // them together: an event must be processed under a single configuration, never
 // under the policy from one and the mirroring flag from the next.
-func (bp *BMPPlugin) setSenderPolicy(policy string, adjRIBOutPrePolicy, mirroring bool) {
+func (bp *bmpPlugin) setSenderPolicy(policy string, adjRIBOutPrePolicy, mirroring bool) {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 
@@ -395,7 +395,7 @@ func (bp *BMPPlugin) setSenderPolicy(policy string, adjRIBOutPrePolicy, mirrorin
 // outside it: stop() now writes the RFC 7854 Section 4.5 Termination message
 // before closing, and no other plugin path should have to wait behind a
 // collector's socket for that.
-func (bp *BMPPlugin) stopSenders() {
+func (bp *bmpPlugin) stopSenders() {
 	bp.mu.Lock()
 	senders := bp.senders
 	bp.senders = nil

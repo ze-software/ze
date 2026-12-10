@@ -28,7 +28,11 @@ const (
 // nothing bound it (RequiresSelector).
 var errMissingID = errors.New("missing id")
 
+const cmdShowCache = "show cache"
+
 func init() {
+	command.RegisterShape([]string{cmdShowCache}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowCache})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-list", Handler: handleCacheListRPC},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-retain", Handler: handleCacheRetainRPC},

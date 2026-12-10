@@ -38,9 +38,9 @@ func (r *injectRecorder) recorded() []injection {
 	return append([]injection(nil), r.calls...)
 }
 
-// bridgedBMPPlugin builds a BMPPlugin whose SDK handle reaches rec through a
+// bridgedBMPPlugin builds a bmpPlugin whose SDK handle reaches rec through a
 // ready DirectBridge, the path an internal plugin's InjectWireRoute takes.
-func bridgedBMPPlugin(t *testing.T, rec *injectRecorder) *BMPPlugin {
+func bridgedBMPPlugin(t *testing.T, rec *injectRecorder) *bmpPlugin {
 	t.Helper()
 
 	bridge := rpc.NewDirectBridge()
@@ -54,7 +54,7 @@ func bridgedBMPPlugin(t *testing.T, rec *injectRecorder) *BMPPlugin {
 
 	// state as runBMPPlugin builds it: processRouteMonitoring records each
 	// stream a peer's routes arrive on there.
-	return &BMPPlugin{
+	return &bmpPlugin{
 		plugin: sdk.NewWithConn("bgp-bmp", rpc.NewBridgedConn(pluginSide, bridge)),
 		state:  newBMPState(),
 	}

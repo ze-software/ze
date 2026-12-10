@@ -66,6 +66,7 @@ func init() {
 		ConfigRoots: []string{configPathSender, configPathReceiver},
 		RunEngine:   runBMPPlugin,
 		Commands:    commandDecls(),
+		Pipes:       pipeDecls(),
 		Sends:       bmpBusSends(),
 		Receives:    bmpBusReceives(),
 		ConfigureEngineLogger: func(loggerName string) {

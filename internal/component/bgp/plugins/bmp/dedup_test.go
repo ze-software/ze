@@ -154,7 +154,7 @@ func dedupStreams() []struct {
 // requireMonitoring delivers se and requires the collector at server to
 // receive one Route Monitoring message carrying want. The wait is bounded, so
 // a suppressed message fails the test rather than hanging it.
-func requireMonitoring(t *testing.T, server net.Conn, bp *BMPPlugin, se *rpc.StructuredEvent, want []byte, what string) {
+func requireMonitoring(t *testing.T, server net.Conn, bp *bmpPlugin, se *rpc.StructuredEvent, want []byte, what string) {
 	t.Helper()
 	res := asyncRead(server)
 	bp.handleStructuredEvent(se)
@@ -185,7 +185,7 @@ func requireMonitoring(t *testing.T, server net.Conn, bp *BMPPlugin, se *rpc.Str
 // PREVENTS: an RFC 7854 Section 4.8 Stat Type 13 counter that counts a return
 // to an earlier body as a duplicate, and a memo whose streams evict each other.
 func TestBMPDuplicateUpdateComparesEachStreamWithItsPreviousBody(t *testing.T) {
-	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
+	bp := &bmpPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 
 	for i, body := range [][]byte{statisticsUpdateBody, statisticsUpdateOther, statisticsUpdateBody} {
 		if bp.duplicateUpdate(statisticsPeer, true, body) {

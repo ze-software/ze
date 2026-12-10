@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-09 {
+        description "Remove the command-list RPC: show command list was retired, and system command list is the one command listing.";
+    }
+
     revision 2026-12-08 {
         description "Remove retired peer-list, overview-family, and bgp-health RPCs while keeping grouping overview-family-input for ze-bgp-reset-cmd; add peers-not-established to overview-output.";
     }
@@ -116,21 +120,6 @@ reaches it.";
                 description "One entry for each builtin command. Each entry joins the command name to its
 summary with a hyphen. A plugin command is not in the list.";
                 ze:help "Available subcommands";
-            }
-        }
-    }
-
-    rpc command-list {
-        description "Each row carries the command name and its one-line summary. Give the 'verbose'
-argument and each row also carries its source, which is 'builtin'. The rows come
-from the dispatcher's builtin table.";
-        ze:help "List BGP commands.";
-        output {
-            list command {
-                description "Each row carries the command name and its summary, and with the 'verbose'
-argument its source too.";
-                ze:help "One row for each builtin command.";
-                uses zt:command-info;
             }
         }
     }

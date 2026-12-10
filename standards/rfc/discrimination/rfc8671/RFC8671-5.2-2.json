@@ -3,7 +3,7 @@
     "rid": "RFC8671-5.2-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs",
-    "unit-sha": "1298e47ef1f86b84",
+    "unit-sha": "8868602931b594fc",
     "claim-sha": "087cdd49696d07b6",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/bmp_pre_policy_out.go::normalizePrePolicyAdjRIBOutBody",

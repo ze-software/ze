@@ -38,9 +38,9 @@ func openWithOneFamily(asn uint16, routerID uint32, fam family.Family) []byte {
 //
 // VALIDATES: which peer belongs to which address family, with a second peer
 // on the same router that a router-keyed store would overwrite or merge.
-// Method: two Peer Ups on one router, read back through `show bmp peers`.
+// Method: two Peer Ups on one router, read back through `show bmp | peers`.
 func TestReceiverKeepsEachPeersAddressFamiliesApart(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	bp.state.addRouter("10.0.0.3")
 
 	peers := []struct {
@@ -371,7 +371,7 @@ func TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB(t *testing.T) {
 	var first *PeerDown
 	for _, policy := range []string{policyPrePolicy, policyPostPolicy, policyAll} {
 		server, client := net.Pipe()
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			state:              newBMPState(),
 			openCache:          make(map[string]*openPair),
 			stopCh:             make(chan struct{}),

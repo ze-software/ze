@@ -14,7 +14,7 @@
     "rid": "RFC8671-5.2-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero",
-    "unit-sha": "140fadbf2cf18f0d",
+    "unit-sha": "1e6a0c053c5e399c",
     "claim-sha": "642038e7cefc90ac",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::peerHeaderFromEvent",

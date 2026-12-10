@@ -60,7 +60,7 @@ func (r *adjRoute) storageBytes() int {
 // Caller MUST hold eventMu, which primeSender's caller also holds. A collector
 // therefore sees either the state before this event followed by its live UPDATE,
 // or the state after it, never an old snapshot after a newer withdrawal.
-func (bp *BMPPlugin) cacheAdjUpdate(se *rpc.StructuredEvent) error {
+func (bp *bmpPlugin) cacheAdjUpdate(se *rpc.StructuredEvent) error {
 	bp.mu.RLock()
 	st := bp.peerUps[se.PeerAddress]
 	bp.mu.RUnlock()
@@ -94,7 +94,7 @@ func (bp *BMPPlugin) cacheAdjUpdate(se *rpc.StructuredEvent) error {
 	return nil
 }
 
-func (bp *BMPPlugin) cacheAdjSections(st *peerUpState, se *rpc.StructuredEvent, wu *wireu.WireUpdate) error {
+func (bp *bmpPlugin) cacheAdjSections(st *peerUpState, se *rpc.StructuredEvent, wu *wireu.WireUpdate) error {
 	withdrawn, err := wu.Withdrawn()
 	if err != nil {
 		return err
@@ -187,7 +187,7 @@ func (bp *BMPPlugin) cacheAdjSections(st *peerUpState, se *rpc.StructuredEvent, 
 	return nil
 }
 
-func (bp *BMPPlugin) cacheAdjNLRIs(st *peerUpState, fam family.Family, direction rpc.MessageDirection, prePolicyOut bool, data []byte, ctx *bgpctx.EncodingContext, announcement *adjRoute) error {
+func (bp *bmpPlugin) cacheAdjNLRIs(st *peerUpState, fam family.Family, direction rpc.MessageDirection, prePolicyOut bool, data []byte, ctx *bgpctx.EncodingContext, announcement *adjRoute) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -258,7 +258,7 @@ func (bp *BMPPlugin) cacheAdjNLRIs(st *peerUpState, fam family.Family, direction
 	return failed
 }
 
-func (bp *BMPPlugin) forgetAdjRoutes(st *peerUpState) {
+func (bp *bmpPlugin) forgetAdjRoutes(st *peerUpState) {
 	if st == nil {
 		return
 	}
@@ -271,7 +271,7 @@ func (bp *BMPPlugin) forgetAdjRoutes(st *peerUpState) {
 // replayPeerLocked writes the snapshot and closes every negotiated family,
 // including an empty one, for each selected direction. Caller MUST hold both
 // eventMu and ss.writeMu; it MUST NOT send EOR when any replay write failed.
-func (bp *BMPPlugin) replayPeerLocked(ss *senderSession, st *peerUpState, policy string, prePolicyOut bool) error {
+func (bp *bmpPlugin) replayPeerLocked(ss *senderSession, st *peerUpState, policy string, prePolicyOut bool) error {
 	if st.replayErr != nil {
 		return st.replayErr
 	}
@@ -419,12 +419,12 @@ func (ss *senderSession) abortAdjReplay(err error) {
 // abortSenderAdjReplay aborts ss's incomplete Adj-RIB snapshot and records the
 // affected peer for runtime doctor reporting (AC-30). Caller MUST hold
 // ss.writeMu and MUST NOT hold bp.mu.
-func (bp *BMPPlugin) abortSenderAdjReplay(ss *senderSession, peer string, err error) {
+func (bp *bmpPlugin) abortSenderAdjReplay(ss *senderSession, peer string, err error) {
 	ss.abortAdjReplay(err)
 	bp.recordSnapshotAborted(ss.name, peer, err)
 }
 
-func (bp *BMPPlugin) recordSnapshotAborted(collector, peer string, err error) {
+func (bp *bmpPlugin) recordSnapshotAborted(collector, peer string, err error) {
 	if collector == "" {
 		return
 	}
@@ -447,13 +447,13 @@ func (bp *BMPPlugin) recordSnapshotAborted(collector, peer string, err error) {
 	bp.mu.Unlock()
 }
 
-func (bp *BMPPlugin) clearSnapshotAborted(collector string) {
+func (bp *bmpPlugin) clearSnapshotAborted(collector string) {
 	bp.mu.Lock()
 	delete(bp.snapshotAborted, collector)
 	bp.mu.Unlock()
 }
 
-func (bp *BMPPlugin) clearSnapshotAbortedPeer(collector, peer string) {
+func (bp *bmpPlugin) clearSnapshotAbortedPeer(collector, peer string) {
 	bp.mu.Lock()
 	if peers := bp.snapshotAborted[collector]; peers != nil {
 		delete(peers, peer)
@@ -466,7 +466,7 @@ func (bp *BMPPlugin) clearSnapshotAbortedPeer(collector, peer string) {
 
 // clearSnapshotAbortedForPeerLocked removes peer from every collector's aborted
 // snapshot set. Caller MUST hold bp.mu for writing.
-func (bp *BMPPlugin) clearSnapshotAbortedForPeerLocked(peer string) {
+func (bp *bmpPlugin) clearSnapshotAbortedForPeerLocked(peer string) {
 	for collector, peers := range bp.snapshotAborted {
 		delete(peers, peer)
 		if len(peers) == 0 {
@@ -475,7 +475,7 @@ func (bp *BMPPlugin) clearSnapshotAbortedForPeerLocked(peer string) {
 	}
 }
 
-func (bp *BMPPlugin) replayFailure(se *rpc.StructuredEvent, err error, senders []*senderSession) {
+func (bp *bmpPlugin) replayFailure(se *rpc.StructuredEvent, err error, senders []*senderSession) {
 	wrapped := fmt.Errorf("peer %s: %w", se.PeerAddress, err)
 	for _, ss := range senders {
 		ss.writeMu.Lock()

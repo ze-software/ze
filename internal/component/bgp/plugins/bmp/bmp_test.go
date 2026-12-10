@@ -155,7 +155,7 @@ func TestBMPReceiverRIBSyncAndSessionErrorsRaiseDoctorCodes(t *testing.T) {
 	_ = c2.Close()
 	p := sdk.NewWithConn("bgp-bmp", c1)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		plugin: p,
 		issues: q,
 		state:  newBMPState(),

@@ -60,7 +60,7 @@ var openingPeer = netip.MustParseAddr("192.0.2.9")
 
 // addOpeningPeer shows the plugin a second peer that exchanged OPENs and sent
 // one UPDATE but whose session never reported Up.
-func addOpeningPeer(t testing.TB, bp *BMPPlugin) {
+func addOpeningPeer(t testing.TB, bp *bmpPlugin) {
 	t.Helper()
 	open := mustFabricateLocRIBOpen(t, localIdentity{asn: 65009, routerID: 0xc0000209})
 	for _, direction := range []rpc.MessageDirection{rpc.DirectionSent, rpc.DirectionReceived} {

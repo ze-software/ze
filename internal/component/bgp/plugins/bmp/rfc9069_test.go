@@ -23,7 +23,7 @@ import (
 // locRIBTestPlugin returns a plugin with one piped collector session and the
 // configured identity every Loc-RIB producer stamps on its per-peer header.
 // The returned conn is the collector end.
-func locRIBTestPlugin(t *testing.T) (*BMPPlugin, net.Conn) {
+func locRIBTestPlugin(t *testing.T) (*bmpPlugin, net.Conn) {
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() {
@@ -31,7 +31,7 @@ func locRIBTestPlugin(t *testing.T) (*BMPPlugin, net.Conn) {
 		closeLog(client, "client-pipe")
 	})
 	ss := &senderSession{name: "test", conn: client, stopCh: make(chan struct{})}
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -287,11 +287,11 @@ func TestMonitoredPeerUpCarriesNoTableNameTLV(t *testing.T) {
 // instance MUST send a Peer Up with the OPEN message indicating the address family
 // capabilities. A BMP receiver MUST process these capabilities to know which peer belongs
 // to which address family." The receiver reads them off the Peer Up's OPEN and records the
-// association against that peer, where `show bmp peers` reports it.
+// association against that peer, where `show bmp | peers` reports it.
 func TestReceiverRecordsThePeerUpAddressFamilies(t *testing.T) {
 	// VALIDATES: RFC 9069 Section 6.1.1 -- the receiver reads the Peer Up OPEN
 	// capabilities and records which families the peer carries.
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	bp.state.addRouter("10.0.0.1")
 
 	open := mustFabricateLocRIBOpen(t, localIdentity{asn: 65000, routerID: 0x01020305})
@@ -325,7 +325,7 @@ func TestReceiverRecordsThePeerUpAddressFamilies(t *testing.T) {
 func TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone(t *testing.T) {
 	// PREVENTS: a defaulted family set, which answers the association with an
 	// invention rather than with what the peer advertised.
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	bp.state.addRouter("10.0.0.2")
 
 	open := makeBGPOpen(65001, 0x0a141e01) // no optional parameters, so no capabilities
@@ -341,8 +341,8 @@ func TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone(t *testing.T) {
 }
 
 // recordedFamilies answers the families the receiver state holds for the one
-// peer of a router, read through the same command `show bmp peers` renders.
-func recordedFamilies(t *testing.T, bp *BMPPlugin, router string) []string {
+// peer of a router, read through the same command `show bmp | peers` renders.
+func recordedFamilies(t *testing.T, bp *bmpPlugin, router string) []string {
 	t.Helper()
 	_, payload, err := bp.state.peersCommand()
 	if err != nil {
@@ -428,7 +428,7 @@ func TestOpenMultiprotocolFamiliesRefusesAMalformedOPEN(t *testing.T) {
 // reload engine of rfc8671_test.go runs the plugin's event loop on a goroutine
 // of its own, which puts every producer on that rail out of reach of a break
 // `go test` can attribute (rfc/discrimination/README.md).
-func locRIBReloadPlugin(t *testing.T) (*BMPPlugin, net.Conn, *senderConfig) {
+func locRIBReloadPlugin(t *testing.T) (*bmpPlugin, net.Conn, *senderConfig) {
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() {
@@ -438,7 +438,7 @@ func locRIBReloadPlugin(t *testing.T) (*BMPPlugin, net.Conn, *senderConfig) {
 	collector := collectorConfig{Address: testCollectorAddr, Port: testCollectorPort}
 	ss := newSenderSession(testCollectorName, collector)
 	ss.conn = client
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh:  make(chan struct{}),
 		senders: []*senderSession{ss},
 		peerUps: map[string]*peerUpState{"10.0.0.1": establishedPeer("10.0.0.1", 65001)},
@@ -535,7 +535,7 @@ func TestLocRIBHeaderReadsRouterIDAndASNFromConfig(t *testing.T) {
 		closeLog(client, "client-pipe")
 	})
 	ss := &senderSession{name: "test", conn: client, stopCh: make(chan struct{})}
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{}, // no peer has come up
 	}
@@ -593,7 +593,7 @@ func TestLocRIBHeaderNeverCarriesZeroBGPID(t *testing.T) {
 		closeLog(client, "client-pipe")
 	})
 	ss := &senderSession{name: "test", conn: client, stopCh: make(chan struct{})}
-	bp := &BMPPlugin{senders: []*senderSession{ss}, openCache: map[string]*openPair{}}
+	bp := &bmpPlugin{senders: []*senderSession{ss}, openCache: map[string]*openPair{}}
 
 	if id, ok := bp.localIdentity(); ok {
 		t.Fatalf("an unconfigured plugin answered an identity %+v", id)
@@ -633,7 +633,7 @@ func TestLocRIBIdentityChangeBouncesTheEmulatedPeer(t *testing.T) {
 	collector := collectorConfig{Address: testCollectorAddr, Port: testCollectorPort}
 	ss := newSenderSession(testCollectorName, collector)
 	ss.conn = client
-	bp := &BMPPlugin{stopCh: make(chan struct{}), senders: []*senderSession{ss}}
+	bp := &bmpPlugin{stopCh: make(chan struct{}), senders: []*senderSession{ss}}
 	t.Cleanup(func() {
 		bp.stopSenders()
 		bp.sessions.Wait()

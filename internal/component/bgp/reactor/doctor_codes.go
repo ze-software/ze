@@ -86,7 +86,7 @@ const (
 	// exampleShowBGPPeer is the command that shows one peer, its state and its
 	// counters; peerShowFix completes it with the peer's address.
 	exampleShowBGPPeer         = "ze show bgp"
-	fixBFDUnavailable          = "ze show bfd sessions"
+	fixBFDUnavailable          = "ze show bfd"
 	fixDefaultOriginateNotSent = exampleShowBGPPeerList
 	fixRouteNotSent            = exampleShowBGPPeerList
 	fixCachePressure           = "ze show cache"
@@ -193,7 +193,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP BFD session release or operation failed",
 		Description: "The BGP reactor could not open or release a peer's BFD session with the BFD engine, or the engine stopped. Strict peers require BFD, while a non-strict peer can continue without it. " +
 			"The BGP peer continued tearing down or canceling its start, so a stale BFD hold may remain active until BFD clears it. " +
-			"Remedy: inspect active BFD sessions with ze show bfd sessions and check ze show errors for the peer and cause.",
+			"Remedy: inspect active BFD sessions with ze show bfd and check ze show errors for the peer and cause.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, fixBFDUnavailable, "ze show diagnostic " + codeDoctorBGPBFDUnavailable},
 	},
 	{
@@ -354,7 +354,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPDrainIncomplete,
 		Title: "BGP graceful-shutdown drain did not tag or replay all routes",
 		Description: "During a BGP graceful-shutdown stop drain (RFC 8326), Adj-RIB-Out replay did not complete (bgp-rib absent, event barrier failed, or drain-replay failed), a destination peer suppressed standard communities, a path had unknown provenance, or a near-maximum UPDATE left no room for GRACEFUL_SHUTDOWN / LOCAL_PREF 0 and went out unchanged. " +
-			"Remedy: inspect the drain log entries with ze show log recent component bgp.reactor and verify bgp-rib and peer send-community settings.",
+			"Remedy: inspect the drain log entries with ze show log recent | limit component bgp.reactor and verify bgp-rib and peer send-community settings.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic " + codeDoctorBGPDrainIncomplete},
 	},
 }

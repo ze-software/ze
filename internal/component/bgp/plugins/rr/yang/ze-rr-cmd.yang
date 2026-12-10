@@ -11,17 +11,11 @@ module ze-rr-cmd {
 
         container rr {
             config false;
+            ze:command "ze-bgp:show-rr";
             description "A client is a peer this router reflects for, which is a configured relationship
-                         rather than something negotiated with the peer.";
+                         rather than something negotiated with the peer. Returns running state and peer counts;
+                         narrow with | status or | summary.";
             ze:help "Route reflector status and client peers.";
-
-            container status {
-                config false;
-                ze:command "ze-bgp:show-rr-status";
-                description "Returns cluster ID, running state, and summary statistics
-(reflected routes, client count).";
-                ze:help "Show whether the route reflector is active.";
-            }
 
             container peers {
                 config false;

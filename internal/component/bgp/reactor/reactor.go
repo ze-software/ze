@@ -82,7 +82,7 @@ type pluginServerFactory func(*pluginserver.ServerConfig, plugin.ReactorLifecycl
 // internal/component/config/environment.go.
 
 const reactorLogComponent = "bgp.reactor"
-const reactorLogInspection = "ze show log recent component " + reactorLogComponent
+const reactorLogInspection = "ze show log recent | limit component " + reactorLogComponent
 
 // reactorLogger is the reactor subsystem logger (lazy initialization).
 // Controlled by ze.log.bgp.reactor environment variable.

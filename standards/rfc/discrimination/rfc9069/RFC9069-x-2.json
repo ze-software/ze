@@ -3,11 +3,11 @@
     "rid": "RFC9069-x-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestLocRIBSinglePeerUpPerInstance",
-    "unit-sha": "8b6a0cbb2702aa6c",
+    "unit-sha": "0d21461a269ec3c4",
     "claim-sha": "385ede2c41525fda",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
-    "producer-sha": "edc6f0aec821fcb4",
+    "producer-sha": "76feb7bbe11304ba",
     "break": "body of ensureLocRIBPeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

@@ -188,7 +188,7 @@ func TestBounceMonitoredPeersAbortsReplayOnPeerDownError(t *testing.T) {
 		// Smaller than a single Peer Down frame so enqueueLocked returns errQueueOverflow.
 		ss.txLimit = 10
 
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			issues: q,
 			peerUps: map[string]*peerUpState{
 				"192.0.2.1": {peer: bmpEventPeerHeader(1)},
@@ -228,7 +228,7 @@ func TestBounceMonitoredPeersAbortsReplayOnPeerDownError(t *testing.T) {
 		t.Cleanup(func() { SetMetricsRegistry(nil) })
 
 		ss := newTestSession(t, "bounce-disconnected", nil)
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			peerUps: map[string]*peerUpState{
 				"192.0.2.1": {peer: bmpEventPeerHeader(1)},
 				"192.0.2.2": {peer: bmpEventPeerHeader(2)},
@@ -285,7 +285,7 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 		ss.connMu.Unlock()
 	}
 	peerHdr := bmpEventPeerHeader(10)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues:   q,
 		senders:  []*senderSession{ss},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020304},
@@ -394,7 +394,7 @@ func TestBMPSenderUnconnectedCollectorCountsWithoutReporting(t *testing.T) {
 	const collector = "unconnected-collector"
 	ss := newTestSession(t, collector, nil)
 	peerHdr := bmpEventPeerHeader(10)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues:   q,
 		senders:  []*senderSession{ss},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020304},
@@ -456,7 +456,7 @@ func TestBMPSenderUnconnectedCollectorCountsWithoutReporting(t *testing.T) {
 // VALIDATES: AC-4 and Boundary Tests (receiver cap 1024, sender cap 256).
 // PREVENTS: unbounded memory growth under peer or collector churn.
 func TestBMPRateLimitMapsBoundedAndPruned(t *testing.T) {
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 
 	for i := range receiverInjectWarnCap + 25 {
 		key := "198.51.100.1:11019:192.0.2." + strconv.Itoa(i)
@@ -512,7 +512,7 @@ func TestBMPDrainLoopWriteFailureReportsAndResets(t *testing.T) {
 	q := issuequeue.Start(pub)
 	t.Cleanup(q.Stop)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		issues: q,
 		stopCh: make(chan struct{}),
 	}

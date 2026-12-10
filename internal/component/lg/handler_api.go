@@ -50,9 +50,9 @@ const (
 	// cmdShowUptime answers the daemon start time.
 	cmdShowUptime = "show uptime"
 	// cmdShowReloadStatus answers when the last config reload finished.
-	cmdShowReloadStatus = "show system reload status"
+	cmdShowReloadStatus = "show system reload | status"
 	// cmdShowBMPPeers answers the peers the BMP plugin monitors.
-	cmdShowBMPPeers = "show bmp peers"
+	cmdShowBMPPeers = "show bmp | peers"
 )
 
 // The route reads the looking glass sends bgp-rib. A route read takes its
@@ -89,7 +89,7 @@ const (
 //
 // Four commands answer it, because no single command holds the whole identity:
 // `show bgp` carries the router id, `show version` the release, `show uptime`
-// the start time, and `show system reload status` the last configuration change.
+// the start time, and `show system reload | status` the last configuration change.
 //
 // Every one of them must answer. The router id and the version ARE the
 // identity this endpoint publishes, so an answer that carries neither is a
@@ -126,7 +126,7 @@ func (s *LGServer) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// last_reconfig stays empty until the daemon processes its first reload,
-	// which is what `show system reload status` reports for a router nobody has
+	// which is what `show system reload | status` reports for a router nobody has
 	// reloaded. That empty is the engine's answer, not a missing one.
 	writeJSON(w, transformStatus(routerID, running,
 		getStr(started, "start-time"), getStr(reloaded, "last-reload-at")))
@@ -372,20 +372,37 @@ func (s *LGServer) handleAPIBMPProtocols(w http.ResponseWriter, r *http.Request)
 	}
 
 	bw, left := transformBMPProtocols(zeData)
-	if left.total() > 0 {
-		// The BMP plugin reports one distinct, routable rib-peer for every
-		// peer it records, so any row left out is a producer defect or a
-		// router address the looking glass cannot carry in a command.
-		s.logger.Warn("looking glass left BMP peers out of protocols/bmp: "+
-			"a client cannot list them or query their routes through routes/bmp; "+
-			"compare the rib-peer values `show bmp peers` reports and report the rows",
-			"no-rib-peer", left.keyless, "duplicate-rib-peer", left.duplicate,
-			"unsafe-rib-peer", left.unroutable)
+	if left.total() == 0 {
+		report.ClearWarning(reportSourceLG, codeDoctorLGBMPPeerUnlisted, reportSubjectBMPProtocols)
+		writeJSON(w, bw)
+		return
 	}
+	// The BMP plugin reports one distinct rib-peer for every peer it records,
+	// so a keyless or repeated row is a producer defect. An unsafe one is a
+	// router address whose zone, an interface name, the looking glass cannot
+	// carry in a command.
+	const problem = "looking glass left BMP peers out of protocols/bmp"
+	const why = "a client cannot list them or query their routes through routes/bmp; " +
+		"the rib-peer values `show bmp | peers` reports show which rows were left out"
+	s.logger.Warn(problem+": "+why,
+		"code", codeDoctorLGBMPPeerUnlisted, "fix", fixShowBMPPeers,
+		"no-rib-peer", left.keyless, "duplicate-rib-peer", left.duplicate,
+		"unsafe-rib-peer", left.unroutable)
+	// The bus rather than the log alone: `ze show doctor` reads the bus. The
+	// endpoint is polled, so the warning is keyed on one subject, refreshed by
+	// every answer that leaves a row out and cleared by the next that does not.
+	report.RaiseWarningFix(reportSourceLG, codeDoctorLGBMPPeerUnlisted, reportSubjectBMPProtocols,
+		problem+": "+why, fixShowBMPPeers,
+		map[string]any{"no-rib-peer": left.keyless, "duplicate-rib-peer": left.duplicate,
+			"unsafe-rib-peer": left.unroutable})
 	writeJSON(w, bw)
 }
 
-// bmpProtocolsLeftOut counts the `show bmp peers` rows transformBMPProtocols
+// reportSubjectBMPProtocols is the report-bus subject of the protocols/bmp
+// warning: one per looking glass, whichever rows were left out.
+const reportSubjectBMPProtocols = "protocols/bmp"
+
+// bmpProtocolsLeftOut counts the `show bmp | peers` rows transformBMPProtocols
 // could not name, by reason. Every row counted is missing from protocols/bmp.
 type bmpProtocolsLeftOut struct {
 	keyless    int // no rib-peer: nothing routes/bmp/{name} could answer for
@@ -399,7 +416,7 @@ func (l bmpProtocolsLeftOut) total() int {
 
 // handleAPIBMPRoutes returns routes from a BMP-monitored peer (GET /api/looking-glass/routes/bmp/{name}).
 //
-// The name is the RIB key protocols/bmp lists, the rib-peer of `show bmp peers`,
+// The name is the RIB key protocols/bmp lists, the rib-peer of `show bmp | peers`,
 // and it is passed to the RIB unchanged: the looking glass never parses or
 // rebuilds it, so the BMP plugin stays its only author.
 func (s *LGServer) handleAPIBMPRoutes(w http.ResponseWriter, r *http.Request) {

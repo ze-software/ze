@@ -11,6 +11,7 @@ import (
 	"io"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -29,6 +30,8 @@ var (
 // WireMethod is the YANG RPC wire method for the monitor command.
 const WireMethod = "ze-bgp:monitor"
 
+const cmdMonitorEvent = "monitor event"
+
 // monitorChanSize is the buffered channel size for monitor event delivery.
 const monitorChanSize = 256
 
@@ -44,7 +47,10 @@ func init() {
 	// Register the compact one-liner formatter for monitor event display.
 	pluginserver.RegisterMonitorEventFormatter(formatMonitorLine)
 	// Register "monitor event" streaming handler at engine level (verb-first: <action> <module>).
-	pluginserver.RegisterStreamingHandler("monitor event", pluginserver.OneShotStreamingOnly, pluginserver.StreamEventMonitor)
+	command.RegisterShape([]string{cmdMonitorEvent}, command.ShapeMap)
+	command.RegisterColumns([]string{cmdMonitorEvent}, command.ColumnOrder{"type", "bgp"})
+	command.RegisterAddressFields([]string{cmdMonitorEvent})
+	pluginserver.RegisterStreamingHandler(cmdMonitorEvent, pluginserver.OneShotStreamingOnly, pluginserver.StreamEventMonitor)
 
 	// "monitor bgp" streams through the handler register.go registers; a bare
 	// "monitor bgp" in the interactive CLI opens the dashboard view instead.

@@ -249,8 +249,10 @@ func (p *Peer) recordForwardModifyFailure(failure modifyFailure, count int) {
 	p.recordRefusal(reason, count, refusalDetail{})
 }
 
-const staticNextHopFix = "ze show config running | match next-hop"
-const staticRouteFix = "ze show config running | match route"
+// show config running answers one document, so a line filter needs the
+// rendered text first (`| text | match`); a bare `| match` is refused.
+const staticNextHopFix = "ze show config running | text | match next-hop"
+const staticRouteFix = "ze show config running | text | match route"
 
 // recordOriginFailure classifies a failed originated unit once for each
 // affected destination. No route bytes or plugin-supplied errors are retained.

@@ -1,5 +1,5 @@
 // Design: docs/guide/bmp.md -- the receiver session's panic boundary
-// Related: bmp.go -- BMPPlugin.handleSession defers the receive task
+// Related: bmp.go -- bmpPlugin.handleSession defers the receive task
 // Related: register.go -- ConfigureMetrics publishes the guard's counter
 
 package bmp
@@ -23,7 +23,7 @@ const receiveRestart = "this router's BMP session closes and its routes are with
 // ze_task_panics_total{component="bmp",task} and crash-recorded by the guard.
 type bmpPanicTasks struct {
 	guard *taskguard.Guard
-	// receive is BMPPlugin.handleSession, which decodes what one monitored router
+	// receive is bmpPlugin.handleSession, which decodes what one monitored router
 	// sends: its panic ends that router's session through the session's own
 	// teardown (withdraw-router, state removal, close).
 	receive taskguard.Task

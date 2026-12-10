@@ -66,18 +66,18 @@ func TestBMPCompositeKeyIsUniquePerInstance(t *testing.T) {
 	}
 }
 
-// TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey proves `show bmp peers`
+// TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey proves `show bmp | peers`
 // reports two RD instance peers of one address as two rows with two rib-peers.
 //
 // VALIDATES: the rib-peer the looking glass names a BMP protocol by is distinct
 // for each instance.
 // PREVENTS: protocols/bmp listing one name for two peers.
 func TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey(t *testing.T) {
-	bp := &BMPPlugin{state: newBMPState()}
+	bp := &bmpPlugin{state: newBMPState()}
 	bp.state.peerUp("192.0.2.8:12345", rdPeerHeader(1), nil, nil)
 	bp.state.peerUp("192.0.2.8:12345", rdPeerHeader(2), nil, nil)
 
-	_, data, err := bp.handleCommand("show bmp peers")
+	_, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("peers"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey(t *testing.T) {
 // PREVENTS: a Peer Down for one VRF's peer withdrawing another VRF's routes.
 // Method: run the plugin over a pipe and read what it asks the engine.
 func TestRDInstancePeersReachTheRIBUnderSeparateKeys(t *testing.T) {
-	bp := &BMPPlugin{stopCh: make(chan struct{}), state: newBMPState()}
+	bp := &bmpPlugin{stopCh: make(chan struct{}), state: newBMPState()}
 	engine := startReloadEngine(t, bp, "")
 
 	const router = "192.0.2.8:12345"

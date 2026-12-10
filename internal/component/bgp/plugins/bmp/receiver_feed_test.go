@@ -111,7 +111,7 @@ func TestRouteMonitoringTwoOctetASPathIsWidened(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			bp := &BMPPlugin{stopCh: make(chan struct{}), state: newBMPState()}
+			bp := &bmpPlugin{stopCh: make(chan struct{}), state: newBMPState()}
 			engine := startReloadEngine(t, bp, "")
 			update := bgpUpdateFromBody(mustHex(t, twoOctetBody))
 			done := make(chan struct{})
@@ -152,7 +152,7 @@ func TestRouteMonitoringDiscardedAS4AttributeIsReported(t *testing.T) {
 	const router = "192.0.2.9:12345"
 	logs := captureBMPLogs(t)
 	pub, q := startTestIssueQueue(t)
-	bp := &BMPPlugin{issues: q, stopCh: make(chan struct{}), state: newBMPState()}
+	bp := &bmpPlugin{issues: q, stopCh: make(chan struct{}), state: newBMPState()}
 	peer := bmpEventPeerHeader(1)
 	peer.Flags = PeerFlagA
 
@@ -209,7 +209,7 @@ func TestRouteMonitoringDiscardedAS4AttributeIsReported(t *testing.T) {
 // read what the plugin asks the engine and what `show bmp peers` answers.
 func TestRouteMonitoringStreamsKeepTheirOwnRoutes(t *testing.T) {
 	const router = "192.0.2.8:12345"
-	bp := &BMPPlugin{stopCh: make(chan struct{}), state: newBMPState()}
+	bp := &bmpPlugin{stopCh: make(chan struct{}), state: newBMPState()}
 	engine := startReloadEngine(t, bp, "")
 
 	peer := bmpEventPeerHeader(1)
@@ -248,7 +248,7 @@ func TestRouteMonitoringStreamsKeepTheirOwnRoutes(t *testing.T) {
 		t.Fatalf("streams injected under %q, want %q", keys, wantKeys)
 	}
 
-	_, data, err := bp.handleCommand("show bmp peers")
+	_, data, err := bp.handleCommand(cmdShowBMP, nil, bmpBranchPipe("peers"))
 	if err != nil {
 		t.Fatal(err)
 	}

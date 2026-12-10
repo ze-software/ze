@@ -15,6 +15,15 @@ const (
 )
 
 func init() {
+	command.RegisterShape([]string{cmdShowPolicyChain}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowPolicyChain}, command.ColumnOrder{
+		limitKeyPeer, "name", "import", "export",
+	})
+	command.RegisterAddressFields([]string{cmdShowPolicyChain}, limitKeyPeer)
+
+	command.RegisterShape([]string{cmdShowPolicyTest}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowPolicyTest}, limitKeyPeer)
+
 	command.RegisterPipeFilters([]string{cmdShowPolicyChain, cmdShowPolicyTest},
 		command.PipeFilter{
 			Name:        pipeOpLimit,

@@ -2,66 +2,74 @@ package bmp
 
 import (
 	"strings"
-
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+// VALIDATES: `show bmp` is the one BMP proxy RPC, and the four retired
+// subcommand RPCs (`show bmp sessions|peers|collectors|rib`) are gone.
+// PREVENTS: a retired wire method surviving beside the bare subject.
 func TestShowBMPRPCRegistration(t *testing.T) {
-	allRPCs := pluginserver.AllBuiltinRPCs()
-
 	var found []string
-	for _, reg := range allRPCs {
-		if strings.HasPrefix(reg.WireMethod, "ze-bgp:show-bmp-") {
+	for _, reg := range pluginserver.AllBuiltinRPCs() {
+		if strings.HasPrefix(reg.WireMethod, "ze-bgp:show-bmp") {
 			found = append(found, reg.WireMethod)
 		}
 	}
-
-	assert.Len(t, found, 4, "expected 4 BMP proxy RPCs")
-
-	byWire := make(map[string]bool, len(found))
-	for _, w := range found {
-		byWire[w] = true
-	}
-
-	for _, wire := range []string{
-		"ze-bgp:show-bmp-sessions",
-		"ze-bgp:show-bmp-peers",
-		"ze-bgp:show-bmp-collectors",
-		"ze-bgp:show-bmp-rib",
-	} {
-		assert.True(t, byWire[wire], "missing RPC: %s", wire)
-	}
+	assert.Equal(t, []string{wireShowBMP}, found, "show bmp is the only BMP proxy RPC")
 }
 
+// VALIDATES: the `show bmp` RPC forwards to the plugin command of the same path.
 func TestShowBMPPluginCommands(t *testing.T) {
-	allRPCs := pluginserver.AllBuiltinRPCs()
-
-	expected := map[string]string{
-		"ze-bgp:show-bmp-sessions":   "show bmp sessions",
-		"ze-bgp:show-bmp-peers":      "show bmp peers",
-		"ze-bgp:show-bmp-collectors": "show bmp collectors",
-		"ze-bgp:show-bmp-rib":        "show bmp rib",
+	var matched bool
+	for _, reg := range pluginserver.AllBuiltinRPCs() {
+		if reg.WireMethod != wireShowBMP {
+			continue
+		}
+		matched = true
+		assert.Equal(t, "show bmp", reg.PluginCommand, "wrong PluginCommand for %s", reg.WireMethod)
 	}
+	assert.True(t, matched, "missing RPC: %s", wireShowBMP)
+}
 
-	for _, reg := range allRPCs {
-		if cmd, ok := expected[reg.WireMethod]; ok {
-			assert.Equal(t, cmd, reg.PluginCommand, "wrong PluginCommand for %s", reg.WireMethod)
+// VALIDATES: the `show bmp` proxy handler is registered with a handler.
+func TestShowBMPHandlersNonNil(t *testing.T) {
+	for _, reg := range pluginserver.AllBuiltinRPCs() {
+		if reg.WireMethod == wireShowBMP {
+			assert.NotNil(t, reg.Handler, "handler %s must not be nil", reg.WireMethod)
 		}
 	}
+	assert.NotNil(t, forwardShowBMP, "handler show bmp must not be nil")
 }
 
-func TestShowBMPHandlersNonNil(t *testing.T) {
-	handlers := map[string]any{
-		"sessions":   forwardShowBMPSessions,
-		"peers":      forwardShowBMPPeers,
-		"collectors": forwardShowBMPCollectors,
-		"rib":        forwardShowBMPRib,
+// VALIDATES: a retired subcommand typed after `show bmp` is refused by the
+// proxy with the pipe that replaced it, before anything is forwarded.
+// PREVENTS: the proxy forwarding a stray word the plugin silently drops.
+func TestForwardShowBMPRefusesRetiredSubcommands(t *testing.T) {
+	for _, word := range []string{"sessions", "peers", "collectors", "rib", "status"} {
+		t.Run(word, func(t *testing.T) {
+			resp, err := forwardShowBMP(&pluginserver.CommandContext{}, commandtest.Args(word))
+			require.NoError(t, err)
+			require.NotNil(t, resp)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Contains(t, resp.Error, `"show bmp `+word+`" is retired`)
+			assert.Contains(t, resp.Error, "show bmp | "+word)
+		})
 	}
-	for name, h := range handlers {
-		assert.NotNil(t, h, "handler %s must not be nil", name)
-	}
+}
+
+// VALIDATES: an unknown word after `show bmp` is refused without being echoed.
+func TestForwardShowBMPRefusesUnknownWord(t *testing.T) {
+	resp, err := forwardShowBMP(&pluginserver.CommandContext{}, commandtest.Args("bogus-word"))
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "show bmp takes no positional arguments")
+	assert.NotContains(t, resp.Error, "bogus-word")
 }

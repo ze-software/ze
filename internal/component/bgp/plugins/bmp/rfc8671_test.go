@@ -37,8 +37,8 @@ const adminLabelTLV uint16 = 4
 // newPipeSender builds a plugin whose single collector session writes into conn.
 // Route Mirroring is on so a test can read both the Route Monitoring message and
 // the Route Mirroring message that one UPDATE event produces.
-func newPipeSender(conn net.Conn, mirroring bool) *BMPPlugin {
-	return &BMPPlugin{
+func newPipeSender(conn net.Conn, mirroring bool) *bmpPlugin {
+	return &bmpPlugin{
 		state:          newBMPState(),
 		openCache:      make(map[string]*openPair),
 		dedupState:     make(map[string]map[uint64]struct{}),
@@ -528,7 +528,7 @@ func testCollectorEntry() map[string]any {
 // names it, so the reload starts nothing and stops nothing; and a caller that
 // passes a sender configuration altering behavior passes one with no peer
 // established under it, so the peer bounce writes nothing either.
-func liveCollectorSession(t *testing.T, bp *BMPPlugin, engine *reloadEngine, conn net.Conn, sender map[string]any) *senderSession {
+func liveCollectorSession(t *testing.T, bp *bmpPlugin, engine *reloadEngine, conn net.Conn, sender map[string]any) *senderSession {
 	t.Helper()
 
 	ss := newSenderSession(testCollectorName, collectorConfig{Address: testCollectorAddr, Port: testCollectorPort})
@@ -537,7 +537,7 @@ func liveCollectorSession(t *testing.T, bp *BMPPlugin, engine *reloadEngine, con
 	bp.senders = []*senderSession{ss}
 	bp.mu.Unlock()
 	t.Cleanup(func() {
-		// BMPPlugin's own contract: "Caller MUST close stopCh and call
+		// bmpPlugin's own contract: "Caller MUST close stopCh and call
 		// stopListeners when done." Not every goroutine on bp.sessions belongs
 		// to a collector session -- the statistics ticker a reload starts is one
 		// -- so waiting on that group without closing stopCh first waits for a
@@ -601,7 +601,7 @@ func awaitTermination(t *testing.T, result <-chan pipeResult) {
 
 // pipeSenderForReload installs one live collector session on bp, writing into conn, and
 // registers the cleanup that stops whatever the reload leaves behind.
-func pipeSenderForReload(t *testing.T, bp *BMPPlugin, conn net.Conn) *senderSession {
+func pipeSenderForReload(t *testing.T, bp *bmpPlugin, conn net.Conn) *senderSession {
 	t.Helper()
 
 	ss := &senderSession{name: "live", conn: conn, stopCh: make(chan struct{})}
@@ -614,7 +614,7 @@ func pipeSenderForReload(t *testing.T, bp *BMPPlugin, conn net.Conn) *senderSess
 	return ss
 }
 
-// reloadEngine drives a config reload at a BMPPlugin the way the plugin engine
+// reloadEngine drives a config reload at a bmpPlugin the way the plugin engine
 // drives one, so a test reaches the sender configuration only through the
 // callbacks the plugin files with the SDK.
 //
@@ -637,7 +637,7 @@ type reloadEngine struct {
 // MUST install its collector session after this returns, because configure
 // applies the configuration and the bounce would otherwise write a Termination
 // into a pipe nobody is reading yet.
-func startReloadEngine(t *testing.T, bp *BMPPlugin, startupBGP string) *reloadEngine {
+func startReloadEngine(t *testing.T, bp *bmpPlugin, startupBGP string) *reloadEngine {
 	t.Helper()
 
 	pluginSide, engineSide := net.Pipe()
@@ -869,7 +869,7 @@ func TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh: make(chan struct{}),
 		peerUps: map[string]*peerUpState{
 			"10.0.0.1": establishedPeer("10.0.0.1", 65001),
@@ -981,7 +981,7 @@ func TestRFC8671UnrelatedBGPChangeBouncesNothing(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh:  make(chan struct{}),
 		peerUps: map[string]*peerUpState{"10.0.0.1": establishedPeer("10.0.0.1", 65001)},
 	}
@@ -1037,7 +1037,7 @@ func TestRFC8671RemovingEveryCollectorBouncesTheSession(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 	engine := startReloadEngine(t, bp, "")
 	liveCollectorSession(t, bp, engine, client, map[string]any{
 		"route-monitoring-policy": policyPrePolicy,
@@ -1079,7 +1079,7 @@ func TestBMPReloadWithoutBGPSectionLeavesTheSessionUp(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{routeMonitorPolicy: policyPrePolicy, stopCh: make(chan struct{})}
+	bp := &bmpPlugin{routeMonitorPolicy: policyPrePolicy, stopCh: make(chan struct{})}
 	live := pipeSenderForReload(t, bp, client)
 	engine := startReloadEngine(t, bp, "")
 
@@ -1117,7 +1117,7 @@ func TestBMPRolledBackReloadRestoresTheSenderConfiguration(t *testing.T) {
 	// rollback restores is the one the router actually started with. The live
 	// session is installed after: configure would otherwise bounce it into a
 	// pipe nobody is reading.
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 	engine := startReloadEngine(t, bp, senderJSON(t, map[string]any{"route-monitoring-policy": policyPrePolicy}))
 	pipeSenderForReload(t, bp, client)
 
@@ -1165,7 +1165,7 @@ func TestBMPRollbackWithoutAnApplyLeavesTheSenderConfigurationAlone(t *testing.T
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 	engine := startReloadEngine(t, bp, senderJSON(t, map[string]any{"route-monitoring-policy": policyPrePolicy}))
 	pipeSenderForReload(t, bp, client)
 
@@ -1220,7 +1220,7 @@ func TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{stopCh: make(chan struct{})}
+	bp := &bmpPlugin{stopCh: make(chan struct{})}
 	t.Cleanup(bp.stopLocRIB)
 	engine := startReloadEngine(t, bp, senderJSON(t, map[string]any{"loc-rib": yangTrue}))
 
@@ -1306,7 +1306,7 @@ func TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity(t *testing.T) {
 	// names this case -- a Loc-RIB monitored where there are "no preexisting BGP
 	// peers" -- and an implementation reading a cached sent OPEN instead answers
 	// nothing at all here while passing every case that has a peer up.
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		stopCh:    make(chan struct{}),
 		openCache: map[string]*openPair{},
 	}

@@ -3,12 +3,12 @@
     "rid": "RFC7854-3.3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB",
-    "unit-sha": "4562c1e5fbcdbbb7",
+    "unit-sha": "ad43c05d9a255435",
     "claim-sha": "94218f0e0ca3f8b6",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::BMPPlugin.handleReplayComplete",
-    "producer-sha": "474e2559becedff5",
-    "break": "body of BMPPlugin.handleReplayComplete replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::bmpPlugin.handleReplayComplete",
+    "producer-sha": "3e5d2de405da311a",
+    "break": "body of bmpPlugin.handleReplayComplete replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7854-3.3-1",

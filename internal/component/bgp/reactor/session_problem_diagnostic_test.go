@@ -250,8 +250,8 @@ func TestSessionProblemDiagnosticRegistration(t *testing.T) {
 	paths := yang.WireMethodToPaths(schema)
 	args := yang.PathToArgDefs(schema)
 	for method, fix := range map[string]string{
-		"ze-bgp:peer-list":     openConnectionRefusalFix,
-		"ze-bfd:show-sessions": bfdWaitHoldExpiryFix,
+		"ze-bgp:overview": openConnectionRefusalFix,
+		"ze-bfd:show-bfd": bfdWaitHoldExpiryFix,
 	} {
 		path := strings.TrimPrefix(fix, "ze ")
 		require.Contains(t, paths[method], path)

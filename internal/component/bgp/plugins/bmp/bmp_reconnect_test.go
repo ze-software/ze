@@ -148,7 +148,7 @@ func TestHandleBestChangeReplayEndsWithEndOfRIB(t *testing.T) {
 	// in flight (BIRD ends its dump the same way, proto/bmp/bmp.c:1040-1065).
 	conn := newRecordingConn()
 	ss := newTestSession(t, "eor", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -196,7 +196,7 @@ func TestThirdPartyReplayEmitsNoEndOfRIB(t *testing.T) {
 	// here too.
 	conn := newRecordingConn()
 	ss := newTestSession(t, "third-party", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -270,7 +270,7 @@ func TestShutdownDeliversLocRIBPeerDownThenTermination(t *testing.T) {
 	ss := newTestSession(t, "shutdown", conn)
 	ss.locRIBUpSent.Store(true)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		locRIBUp:  true,
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
@@ -321,7 +321,7 @@ func TestLocRIBOnePeerUpAcrossReplayBatches(t *testing.T) {
 	// second batch; this reads the whole stream instead. Both should hold.
 	conn := newRecordingConn()
 	ss := newTestSession(t, "per-instance", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -394,7 +394,7 @@ func TestLocRIBDumpTargetsOnlyTheReconnectingCollector(t *testing.T) {
 	ssA := newTestSession(t, "reconnecting", connA)
 	ssB := newTestSession(t, "settled", connB)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ssA, ssB},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -454,7 +454,7 @@ func TestPrimingPrecedesConcurrentRouteMonitoring(t *testing.T) {
 		Address: "127.0.0.1",
 		Port:    strconv.Itoa(addr.Port),
 	})
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders: []*senderSession{ss},
 		peerUps: map[string]*peerUpState{"10.0.0.1": {
 			peer:      PeerHeader{PeerType: PeerTypeGlobal, PeerAS: 65001},
@@ -531,7 +531,7 @@ func TestConcurrentDumpsStayAddressedToTheirOwnCollector(t *testing.T) {
 	ssA := newTestSession(t, "collector-a", connA)
 	ssB := newTestSession(t, "collector-b", connB)
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ssA, ssB},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},
@@ -640,7 +640,7 @@ func TestSenderReconnectReplaysInitiationPeerUpAndDump(t *testing.T) {
 	// full disconnect -> reconnect cycle, which is the behavior under test.
 	ss.retryWait = 20 * time.Millisecond
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: sentOpen, received: recvOpen}},
 		peerUps:   map[string]*peerUpState{"10.0.0.1": established},
@@ -688,7 +688,7 @@ func TestSyncSendersWiresSessionPriming(t *testing.T) {
 
 	sentOpen := makeBGPOpen(65000, 0x0A000064)
 	recvOpen := makeBGPOpen(65001, 0x0A000001)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		peerUps: map[string]*peerUpState{"10.0.0.1": {
 			peer:      PeerHeader{PeerType: PeerTypeGlobal, PeerAS: 65001},
 			localPort: 179, sentOpen: sentOpen, recvOpen: recvOpen,
@@ -832,7 +832,7 @@ func TestEmptyLocRIBDumpStillEndsWithEndOfRIB(t *testing.T) {
 	// that exists to say "the table is empty" was the one thing never sent.
 	conn := newRecordingConn()
 	ss := newTestSession(t, "empty-table", conn)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:   []*senderSession{ss},
 		openCache: map[string]*openPair{"10.0.0.1": {sent: makeBGPOpen(65000, 0x01020305)}},
 		identity:  &localIdentity{asn: 65000, routerID: 0x01020305},

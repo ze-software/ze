@@ -918,7 +918,7 @@ func formatRFC8522TracerouteLines(host string, hops []any) []string {
 }
 
 // handleRFC8522ShowRoute implements GET /.well-known/looking-glass/v1/show/route/{addr}.
-// A CIDR prefix queries `show route <cidr>`; a bare IP address queries
+// A CIDR prefix queries `show route | limit prefix <cidr>`; a bare IP address queries
 // `show route lookup <ip>`.
 //
 // RFC 8522 Section 3.2.1: "Implementation of the \"show route\" command is mandatory."
@@ -940,7 +940,7 @@ func (s *LGServer) handleRFC8522ShowRoute(w http.ResponseWriter, r *http.Request
 
 	var tb textbuf.Buffer
 	if lookup.keyword == filterExact {
-		tb.Str(cmdShowRoute).Byte(' ').Str(lookup.value)
+		tb.Str(cmdShowRoute).Str(" | limit prefix ").Str(lookup.value)
 		zeData, failure := s.askCtx(ctx, tb.String())
 		if failure != nil {
 			s.writeRFC8522EngineFailure(w, start, failure)

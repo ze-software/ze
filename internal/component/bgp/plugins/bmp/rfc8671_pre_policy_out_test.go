@@ -95,7 +95,7 @@ func TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero(t *testing.T) {
 	defer closeLog(server, "server")
 	defer closeLog(client, "client")
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		state:      newBMPState(),
 		openCache:  make(map[string]*openPair),
 		dedupState: make(map[string]map[uint64]struct{}),
@@ -340,7 +340,7 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 	})
 
 	t.Run("replay snapshot preserves normalized zero/empty next hop", func(t *testing.T) {
-		bp := &BMPPlugin{
+		bp := &bmpPlugin{
 			state:              newBMPState(),
 			senders:            []*senderSession{newTestSession(t, "disconnected", nil)},
 			openCache:          make(map[string]*openPair),

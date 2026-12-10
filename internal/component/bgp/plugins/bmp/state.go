@@ -190,7 +190,7 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 }
 
 // recordFeed notes that a Route Monitoring message of the stream ph names
-// reached the RIB for its peer, so `show bmp peers` lists that stream's key.
+// reached the RIB for its peer, so `show bmp | peers` lists that stream's key.
 // A peer with no Peer Up has no state to note it in, and is left alone. The
 // read lock answers the common case, a stream already noted.
 func (s *bmpState) recordFeed(remote string, ph PeerHeader) {
@@ -239,8 +239,16 @@ func (s *bmpState) peerDown(remote string, ph PeerHeader, reason uint8) {
 }
 
 // --- Command handlers ---
+//
+// Each *Command answers one branch of `show bmp` (cmd_show_view.go) in its
+// named envelope; each *Rows answers the rows the bare tree and its totals
+// read.
 
 func (s *bmpState) sessionsCommand() (string, any, error) {
+	return statusDone, map[string]any{branchSessions: s.sessionRows()}, nil
+}
+
+func (s *bmpState) sessionRows() []monitoredRouter {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -249,10 +257,14 @@ func (s *bmpState) sessionsCommand() (string, any, error) {
 		sessions = append(sessions, *r)
 		sessions[len(sessions)-1].InitiationStrings = slices.Clone(r.InitiationStrings)
 	}
-	return statusDone, map[string]any{"sessions": sessions}, nil
+	return sessions
 }
 
 func (s *bmpState) peersCommand() (string, any, error) {
+	return statusDone, map[string]any{branchPeers: s.peerRows()}, nil
+}
+
+func (s *bmpState) peerRows() []monitoredPeer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -263,10 +275,14 @@ func (s *bmpState) peersCommand() (string, any, error) {
 		peers[len(peers)-1].Families = slices.Clone(p.Families)
 		peers[len(peers)-1].RIBFeeds = slices.Clone(p.RIBFeeds)
 	}
-	return statusDone, map[string]any{"peers": peers}, nil
+	return peers
 }
 
 func (s *bmpState) collectorsCommand(senders []*senderSession) (string, any, error) { //nolint:unparam // matches handler pattern
+	return statusDone, map[string]any{branchCollectors: collectorRows(senders)}, nil
+}
+
+func collectorRows(senders []*senderSession) []collectorStatus {
 	collectors := make([]collectorStatus, 0, len(senders))
 	for _, ss := range senders {
 		ss.connMu.Lock()
@@ -279,5 +295,5 @@ func (s *bmpState) collectorsCommand(senders []*senderSession) (string, any, err
 			Connected: connected,
 		})
 	}
-	return statusDone, map[string]any{"collectors": collectors}, nil
+	return collectors
 }

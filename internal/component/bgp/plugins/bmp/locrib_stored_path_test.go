@@ -55,7 +55,7 @@ func TestLocRIBCollectorPreservesStoredEmptyASPath(t *testing.T) {
 	conn := newRecordingConn()
 	sender := newTestSession(t, "stored-empty-path", conn)
 	sender.locRIBUpSent.Store(true)
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		senders:  []*senderSession{sender},
 		identity: &localIdentity{asn: 65000, routerID: 0x01020305},
 	}

@@ -194,7 +194,7 @@ func TestAddPeerMD5RebindRefusalLogsRetainedListenerFailure(t *testing.T) {
 	snapshot := r.doctorSnapshot()
 	finding, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-listener-down", endpoint)
 	require.True(t, ok)
-	assert.Equal(t, "ze show log recent component bgp.reactor", finding.Fix)
+	assert.Equal(t, "ze show log recent | limit component bgp.reactor", finding.Fix)
 	assert.Contains(t, finding.Message, syscall.EADDRINUSE.Error())
 
 	entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "bgp.reactor")

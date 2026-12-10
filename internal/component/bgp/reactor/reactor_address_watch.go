@@ -110,7 +110,7 @@ const (
 // addressWatchFix is the command that inspects the failed backend.
 func addressWatchFix(err error) string {
 	if errors.Is(err, network.ErrAddressWatchNotRegistered) {
-		return "ze show interface brief"
+		return "ze show interface | summary"
 	}
 	return reactorLogInspection
 }
@@ -147,7 +147,7 @@ func (s *addressSync) apply() {
 	prefixes, err := readAddressTable()
 	if err != nil {
 		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
-		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
+		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
 		return
 	}
 	s.r.addressTableFailure.Store(nil)

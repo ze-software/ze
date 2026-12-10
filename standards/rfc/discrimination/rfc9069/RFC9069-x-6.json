@@ -3,7 +3,7 @@
     "rid": "RFC9069-x-6",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC9069ReloadTurningLocRIBOnAnnouncesTheRouterIdentity",
-    "unit-sha": "bb911dcf746e0053",
+    "unit-sha": "ca9ea409557a9b24",
     "claim-sha": "97258589b1121d41",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::locRIBPeerHeader",

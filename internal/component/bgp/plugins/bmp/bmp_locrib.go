@@ -85,7 +85,7 @@ func locRIBTableNameTLVBytes() []byte {
 // eventBusPtr holds the in-process EventBus, installed by the plugin's
 // registration (register.go ConfigureEventBus). bmp subscribes to the RIB's
 // best-change events on it for Loc-RIB monitoring. Package-level (mirrors
-// the redistribute orchestrator) because registration runs before any BMPPlugin exists.
+// the redistribute orchestrator) because registration runs before any bmpPlugin exists.
 var eventBusPtr atomic.Pointer[ze.EventBus]
 
 // setEventBus installs the EventBus (called from register.go ConfigureEventBus).
@@ -101,7 +101,7 @@ func getEventBus() ze.EventBus {
 
 // localIdentity is the router's own BGP identity: the two values RFC 9069
 // requires the Loc-RIB emulated peer to describe itself with, read from the
-// `bgp` configuration section (BMPPlugin.localIdentity).
+// `bgp` configuration section (bmpPlugin.localIdentity).
 //
 // One struct rather than two uint32 arguments: the ASN and the router-id are
 // the same Go type, so a caller that transposed them would compile and would
@@ -232,13 +232,13 @@ func fabricateLocRIBOpen(id localIdentity) ([]byte, error) {
 // a unit test can exercise the OPEN-build failure path; nothing else assigns it.
 var locRIBOpenBuilder = fabricateLocRIBOpen
 
-func (bp *BMPPlugin) setLocRIBInert(reason string) {
+func (bp *bmpPlugin) setLocRIBInert(reason string) {
 	bp.mu.Lock()
 	bp.locRIBInertReason = reason
 	bp.mu.Unlock()
 }
 
-func (bp *BMPPlugin) clearLocRIBInert() {
+func (bp *bmpPlugin) clearLocRIBInert() {
 	bp.mu.RLock()
 	has := bp.locRIBInertReason != ""
 	bp.mu.RUnlock()
@@ -250,7 +250,7 @@ func (bp *BMPPlugin) clearLocRIBInert() {
 	bp.mu.Unlock()
 }
 
-func (bp *BMPPlugin) recordLocRIBOpenBuildFailed(collector string, err error) {
+func (bp *bmpPlugin) recordLocRIBOpenBuildFailed(collector string, err error) {
 	bp.setLocRIBInert("Loc-RIB OPEN could not be built: " + err.Error())
 	if collector != "" {
 		logger().Warn("bmp: loc-rib peer up suppressed: the Loc-RIB OPEN cannot be built",
@@ -517,7 +517,7 @@ func storedAttrSize(attrs []byte, off int) (int, error) {
 //
 // The bool is the guard, and it is named rather than inferred from a zero: a
 // caller that cannot get an identity MUST NOT emit (ai/rules/principles.md).
-func (bp *BMPPlugin) localIdentity() (localIdentity, bool) {
+func (bp *bmpPlugin) localIdentity() (localIdentity, bool) {
 	bp.mu.RLock()
 	defer bp.mu.RUnlock()
 	if bp.identity == nil {
@@ -530,7 +530,7 @@ func (bp *BMPPlugin) localIdentity() (localIdentity, bool) {
 // `bgp` section carrying no usable router-id or ASN leaves behind, and it puts
 // the plugin back to declining rather than leaving the previous router's
 // identity on the wire.
-func (bp *BMPPlugin) setLocalIdentity(id *localIdentity) {
+func (bp *bmpPlugin) setLocalIdentity(id *localIdentity) {
 	bp.mu.Lock()
 	bp.identity = id
 	bp.mu.Unlock()
@@ -550,7 +550,7 @@ const locRIBDumpIdleTimeout = 30 * time.Second
 // skipped here and request their own dump from onConnected once their TCP
 // session opens. Idempotent: a repeat call while already subscribed (a config
 // reload) is a no-op.
-func (bp *BMPPlugin) startLocRIB() {
+func (bp *bmpPlugin) startLocRIB() {
 	bus := getEventBus()
 	if bus == nil {
 		bp.setLocRIBInert("the BGP RIB event bus is unavailable in this process")
@@ -593,7 +593,7 @@ func (bp *BMPPlugin) startLocRIB() {
 // dumpTimeoutLocked returns the idle deadline duration for Loc-RIB dumps,
 // falling back to locRIBDumpIdleTimeout when the test override is unset or
 // non-positive. Caller MUST hold dumpMu.
-func (bp *BMPPlugin) dumpTimeoutLocked() time.Duration {
+func (bp *bmpPlugin) dumpTimeoutLocked() time.Duration {
 	if bp.dumpIdleTimeout > 0 {
 		return bp.dumpIdleTimeout
 	}
@@ -602,7 +602,7 @@ func (bp *BMPPlugin) dumpTimeoutLocked() time.Duration {
 
 // wakeDumpWorkerLocked sends a non-blocking wake signal to the dump deadline
 // worker so it recomputes its next timer. Caller MUST hold dumpMu.
-func (bp *BMPPlugin) wakeDumpWorkerLocked() {
+func (bp *bmpPlugin) wakeDumpWorkerLocked() {
 	if bp.dumpWakeCh == nil {
 		return
 	}
@@ -614,7 +614,7 @@ func (bp *BMPPlugin) wakeDumpWorkerLocked() {
 
 // startDumpWorker starts the single long-lived dump idle-deadline worker for
 // this plugin if it is not already running. Stopped by stopDumpWorker.
-func (bp *BMPPlugin) startDumpWorker() {
+func (bp *bmpPlugin) startDumpWorker() {
 	bp.dumpMu.Lock()
 	if bp.dumpStopCh != nil {
 		bp.dumpMu.Unlock()
@@ -636,7 +636,7 @@ func (bp *BMPPlugin) startDumpWorker() {
 
 // stopDumpWorker stops the dump idle-deadline worker, discards pending dump
 // scopes, and waits for the worker goroutine to exit. Idempotent.
-func (bp *BMPPlugin) stopDumpWorker() {
+func (bp *bmpPlugin) stopDumpWorker() {
 	bp.dumpMu.Lock()
 	stopCh := bp.dumpStopCh
 	doneCh := bp.dumpDoneCh
@@ -657,7 +657,7 @@ func (bp *BMPPlugin) stopDumpWorker() {
 // runDumpDeadlineWorker watches active Loc-RIB dump scopes and resets any
 // collector session whose dump stayed silent past its idle deadline without
 // receiving a claimed batch or ReplayComplete.
-func (bp *BMPPlugin) runDumpDeadlineWorker(stopCh, doneCh, wakeCh chan struct{}) {
+func (bp *bmpPlugin) runDumpDeadlineWorker(stopCh, doneCh, wakeCh chan struct{}) {
 	defer close(doneCh)
 
 	var timer *time.Timer
@@ -711,7 +711,7 @@ func (bp *BMPPlugin) runDumpDeadlineWorker(stopCh, doneCh, wakeCh chan struct{})
 // collectExpiredDumpScopes removes every scope whose deadline has passed and
 // returns its targets, the earliest remaining deadline, and the active idle
 // timeout.
-func (bp *BMPPlugin) collectExpiredDumpScopes(now time.Time) ([][]locRIBDumpTarget, time.Time, time.Duration) {
+func (bp *bmpPlugin) collectExpiredDumpScopes(now time.Time) ([][]locRIBDumpTarget, time.Time, time.Duration) {
 	bp.dumpMu.Lock()
 	defer bp.dumpMu.Unlock()
 
@@ -733,7 +733,7 @@ func (bp *BMPPlugin) collectExpiredDumpScopes(now time.Time) ([][]locRIBDumpTarg
 
 // resetExpiredDumpTargets resets every target whose recorded connection is
 // still active, without sending End-of-RIB or Termination.
-func (bp *BMPPlugin) resetExpiredDumpTargets(targets []locRIBDumpTarget, timeout time.Duration) {
+func (bp *bmpPlugin) resetExpiredDumpTargets(targets []locRIBDumpTarget, timeout time.Duration) {
 	for _, target := range targets {
 		if target.session == nil {
 			continue
@@ -789,7 +789,7 @@ func (bp *BMPPlugin) resetExpiredDumpTargets(targets []locRIBDumpTarget, timeout
 // When zero plugin-process subscribers received the request (n == 0) and no
 // synchronous completion removed the scope during Emit, no RIB subscriber is
 // attached to answer, so closeDumpFamilies closes the dump immediately.
-func (bp *BMPPlugin) emitReplayRequest(bus ze.EventBus, targets []locRIBDumpTarget) error {
+func (bp *bmpPlugin) emitReplayRequest(bus ze.EventBus, targets []locRIBDumpTarget) error {
 	if len(targets) == 0 {
 		return nil
 	}
@@ -824,7 +824,7 @@ func (bp *BMPPlugin) emitReplayRequest(bus ze.EventBus, targets []locRIBDumpTarg
 // claimDumpScope looks up a targeted dump token, restarts its idle deadline on
 // each claimed batch, wakes the deadline worker, and returns the scope's
 // recorded (session, conn) targets.
-func (bp *BMPPlugin) claimDumpScope(token uint64) ([]locRIBDumpTarget, bool) {
+func (bp *bmpPlugin) claimDumpScope(token uint64) ([]locRIBDumpTarget, bool) {
 	bp.dumpMu.Lock()
 	defer bp.dumpMu.Unlock()
 
@@ -839,7 +839,7 @@ func (bp *BMPPlugin) claimDumpScope(token uint64) ([]locRIBDumpTarget, bool) {
 
 // takeDumpScope removes and returns the scope for token, reporting whether one
 // was present.
-func (bp *BMPPlugin) takeDumpScope(token uint64) (*locRIBDumpScope, bool) {
+func (bp *bmpPlugin) takeDumpScope(token uint64) (*locRIBDumpScope, bool) {
 	bp.dumpMu.Lock()
 	defer bp.dumpMu.Unlock()
 
@@ -912,7 +912,7 @@ var locRIBExtendedNextHop = [...]capability.ExtendedNextHopFamily{
 // RFC 4724 Section 4: the End-of-RIB marker "MUST be sent by a BGP speaker to
 // its peer once it completes the initial routing update (including the case
 // when there is no update to send) for an address family".
-func (bp *BMPPlugin) handleReplayComplete(req *replay.Request) {
+func (bp *bmpPlugin) handleReplayComplete(req *replay.Request) {
 	if req == nil {
 		return
 	}
@@ -943,7 +943,7 @@ func (bp *BMPPlugin) handleReplayComplete(req *replay.Request) {
 // a populated family across multiple chunks, End-of-RIB markers are emitted
 // only here after ReplayComplete (or immediately when zero RIB subscribers
 // exist), never per batch in handleBestChange.
-func (bp *BMPPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
+func (bp *bmpPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
 	if len(targets) == 0 {
 		return
 	}
@@ -973,7 +973,7 @@ func (bp *BMPPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
 
 // stopLocRIB unsubscribes from best-change and replay-complete events and stops
 // the dump idle-deadline worker.
-func (bp *BMPPlugin) stopLocRIB() {
+func (bp *bmpPlugin) stopLocRIB() {
 	bp.mu.Lock()
 	bp.locRIBStopped = true
 	unsub := bp.locRIBUnsub
@@ -1008,7 +1008,7 @@ func (bp *BMPPlugin) stopLocRIB() {
 // "MUST NOT block on I/O" contract: every write* call encodes into scratch and
 // copies into the session's bounded transmit queue (sender_drain.go
 // enqueueLocked), while the session's drain goroutine performs socket I/O.
-func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
+func (bp *bmpPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	if batch == nil {
 		return
 	}
@@ -1099,7 +1099,7 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	}
 }
 
-func (bp *BMPPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
+func (bp *bmpPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
 	if err == nil {
 		return
 	}
@@ -1144,7 +1144,7 @@ func (bp *BMPPlugin) reportLocRIBRouteWrite(ss *senderSession, err error) {
 // collector that reconnects gets a brand new session that has been told
 // nothing. bp.locRIBUp stays as the plugin-wide record that Loc-RIB monitoring
 // has been announced at all, which is what sendLocRIBPeerDown keys off.
-func (bp *BMPPlugin) ensureLocRIBPeerUp(senders []*senderSession) {
+func (bp *bmpPlugin) ensureLocRIBPeerUp(senders []*senderSession) {
 	id, ok := bp.localIdentity()
 	if !ok {
 		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
@@ -1206,7 +1206,7 @@ func (bp *BMPPlugin) ensureLocRIBPeerUp(senders []*senderSession) {
 // announced the Loc-RIB peer on that connection. The connection check,
 // once-per-connection claim, and enqueue share one writeMu hold so run()
 // cannot publish a successor connection between them.
-func (bp *BMPPlugin) ensureLocRIBPeerUpTargets(targets []locRIBDumpTarget) {
+func (bp *bmpPlugin) ensureLocRIBPeerUpTargets(targets []locRIBDumpTarget) {
 	id, ok := bp.localIdentity()
 	if !ok {
 		logger().Warn("bmp: loc-rib peer up suppressed: the router identity is unknown; set `bgp router-id` and `bgp session asn local`",
@@ -1271,7 +1271,7 @@ func (bp *BMPPlugin) ensureLocRIBPeerUpTargets(targets []locRIBDumpTarget) {
 // already connected.
 //
 // Caller MUST hold ss.writeMu.
-func (bp *BMPPlugin) primeLocRIBPeerUp(ss *senderSession) {
+func (bp *bmpPlugin) primeLocRIBPeerUp(ss *senderSession) {
 	if !ss.locRIBUpSent.CompareAndSwap(false, true) {
 		return
 	}
@@ -1311,7 +1311,7 @@ func (bp *BMPPlugin) primeLocRIBPeerUp(ss *senderSession) {
 // marker for fam, writing only to targets still holding their recorded
 // connection so a late completion never reaches a successor connection. BIRD
 // ends its BMP table dump the same way (proto/bmp/bmp.c:1040-1065).
-func (bp *BMPPlugin) sendLocRIBEndOfRIBTargets(targets []locRIBDumpTarget, fam family.Family, peer PeerHeader) {
+func (bp *bmpPlugin) sendLocRIBEndOfRIBTargets(targets []locRIBDumpTarget, fam family.Family, peer PeerHeader) {
 	body := buildEndOfRIBBody(fam)
 	for _, target := range targets {
 		if err := target.session.writeRouteMonitoringOnConn(target.conn, peer, msgtype.TypeUPDATE, body); err != nil {
@@ -1348,7 +1348,7 @@ func buildEndOfRIBBody(fam family.Family) []byte {
 //
 // No-op when Loc-RIB monitoring is not enabled, no bus is installed, or the
 // session is not currently connected.
-func (bp *BMPPlugin) requestLocRIBDump(ss *senderSession) {
+func (bp *bmpPlugin) requestLocRIBDump(ss *senderSession) {
 	bp.mu.RLock()
 	subscribed := bp.locRIBUnsub != nil
 	bp.mu.RUnlock()
@@ -1388,7 +1388,7 @@ func (bp *BMPPlugin) requestLocRIBDump(ss *senderSession) {
 // reload: monitoring turned off and on again owes the collector a second Peer
 // Up before any further Loc-RIB Route Monitoring, and the guard is what would
 // otherwise swallow it.
-func (bp *BMPPlugin) sendLocRIBPeerDown() {
+func (bp *bmpPlugin) sendLocRIBPeerDown() {
 	bp.mu.Lock()
 	if !bp.locRIBUp {
 		bp.mu.Unlock()

@@ -213,7 +213,7 @@ func TestOperatorSeesGraphBox(t *testing.T) {
 }
 
 // TestGraphTerminalViaProtocolPipeline: `show bgp rib | limit protocol bmp | graph` (and
-// `show bmp rib`, which relays it) answers the same structured document, a
+// `show bmp | rib`, which relays it) answers the same structured document, a
 // JSON object an SDK marshal accepts, not box text passed off as JSON.
 //
 // VALIDATES: the third graph site answers data.

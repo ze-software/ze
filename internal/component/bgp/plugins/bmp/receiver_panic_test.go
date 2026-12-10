@@ -124,7 +124,7 @@ func TestBMPReceiverPanicContained(t *testing.T) {
 		closeLog(engineSide, "engine-side")
 	})
 
-	bp := &BMPPlugin{
+	bp := &bmpPlugin{
 		plugin: sdk.NewWithConn("bgp-bmp", rpc.NewBridgedConn(pluginSide, bridge)),
 		state:  newBMPState(),
 		stopCh: make(chan struct{}),

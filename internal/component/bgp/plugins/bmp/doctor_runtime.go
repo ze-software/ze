@@ -44,7 +44,7 @@ func bmpDoctorDeclarations() []rpc.DoctorCheckDecl {
 
 // doctorCheck dispatches Stage 1 declared runtime doctor checks for bgp-bmp.
 // Safe for concurrent use; checks read in-memory state and make no engine RPCs.
-func (bp *BMPPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+func (bp *bmpPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
 	if name != bmpRuntimeDoctorName {
 		return nil, opererr.New(
 			"BMP has no doctor check named "+strconv.Quote(name),
@@ -57,7 +57,7 @@ func (bp *BMPPlugin) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, erro
 
 // runtimeDoctorCheck reports live bgp-bmp runtime health findings (AC-25,
 // AC-26, AC-28, AC-30, AC-32, AC-33). Safe for concurrent use.
-func (bp *BMPPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	recvDown := bp.receiverNotListeningDiagnostics()
 	recvFull := bp.receiverFullDiagnostics()
 	colDown := bp.collectorDownDiagnostics()
@@ -75,7 +75,7 @@ func (bp *BMPPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	return findings
 }
 
-func (bp *BMPPlugin) receiverNotListeningDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) receiverNotListeningDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		addr string
 		info listenerHealthError
@@ -113,7 +113,7 @@ func (bp *BMPPlugin) receiverNotListeningDiagnostics() []rpc.DoctorCheckDiagnost
 	return findings
 }
 
-func (bp *BMPPlugin) receiverFullDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) receiverFullDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		addr    string
 		refused uint64
@@ -155,7 +155,7 @@ func (bp *BMPPlugin) receiverFullDiagnostics() []rpc.DoctorCheckDiagnostic {
 	return findings
 }
 
-func (bp *BMPPlugin) collectorDownDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) collectorDownDiagnostics() []rpc.DoctorCheckDiagnostic {
 	bp.mu.RLock()
 	senders := bp.senders
 	bp.mu.RUnlock()
@@ -200,7 +200,7 @@ func (bp *BMPPlugin) collectorDownDiagnostics() []rpc.DoctorCheckDiagnostic {
 	return findings
 }
 
-func (bp *BMPPlugin) snapshotAbortedDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) snapshotAbortedDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		collector string
 		peers     []string
@@ -257,7 +257,7 @@ func peerPlural(n int) string {
 	return "peers"
 }
 
-func (bp *BMPPlugin) locRIBInertDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) locRIBInertDiagnostics() []rpc.DoctorCheckDiagnostic {
 	bp.mu.RLock()
 	reason := bp.locRIBInertReason
 	bp.mu.RUnlock()
@@ -275,7 +275,7 @@ func (bp *BMPPlugin) locRIBInertDiagnostics() []rpc.DoctorCheckDiagnostic {
 	}}
 }
 
-func (bp *BMPPlugin) peerNotReportedDiagnostics() []rpc.DoctorCheckDiagnostic {
+func (bp *bmpPlugin) peerNotReportedDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		peer   string
 		reason string

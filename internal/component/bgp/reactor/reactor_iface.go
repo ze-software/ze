@@ -121,7 +121,7 @@ func (r *Reactor) noteNeighborWatch(state neighborWatchState) (*neighborWatchSta
 		reactorLogger().Info("watching the kernel neighbor table for RFC 2545 third-party link-local next hops")
 	case neighborWatchStopped:
 		reactorLogger().Warn("the kernel neighbor table is not watched: a change to a router's neighbor entry is not seen until the watch runs again",
-			"code", codeDoctorBGPNeighborWatchStopped, "error", state.err, "remedy", neighborWatchFix(state.err), "fix", "ze show neighbor ipv6")
+			"code", codeDoctorBGPNeighborWatchStopped, "error", state.err, "remedy", neighborWatchFix(state.err), "fix", "ze show neighbor | limit family ipv6")
 	case neighborWatchNotStarted:
 		panic("BUG: the neighbor watch worker published the not-started state")
 	default:
@@ -234,7 +234,7 @@ func (r *Reactor) refreshPeerLinkScopes() {
 	tables := r.readLinkTables()
 	if tables.addrErr != nil {
 		r.linkScopeFailure.Store(&watchRefreshFailure{tables.addrErr})
-		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", tables.addrErr, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
+		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", tables.addrErr, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
 	} else {
 		r.linkScopeFailure.Store(nil)
 	}

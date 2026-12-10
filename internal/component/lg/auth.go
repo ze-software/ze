@@ -466,15 +466,15 @@ func (s *LGServer) writeRateLimited(w http.ResponseWriter, r *http.Request, retr
 	if isAPIPath(r.URL.Path) {
 		writeJSONError(w, http.StatusTooManyRequests, opererr.New(
 			"too many failed login attempts",
-			"this client IP exceeded the looking glass refused-login limit",
-			"wait before retrying or inspect ze show audit action auth-fail surface looking-glass",
+			"this client IP exceeded the looking glass refused-login limit; wait before retrying, and read the refused logins with the command below",
+			"ze show audit | limit action auth-fail | limit surface looking-glass",
 		).Error())
 		return
 	}
 	http.Error(w, opererr.New(
 		"too many failed login attempts",
-		"this client IP exceeded the looking glass refused-login limit",
-		"wait before retrying or inspect ze show audit action auth-fail surface looking-glass",
+		"this client IP exceeded the looking glass refused-login limit; wait before retrying, and read the refused logins with the command below",
+		"ze show audit | limit action auth-fail | limit surface looking-glass",
 	).Error(), http.StatusTooManyRequests)
 }
 
