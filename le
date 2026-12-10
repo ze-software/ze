@@ -76,9 +76,12 @@ ensure_cache_link() {
 # GOTMPDIR is <cache home>/zt, the cache home being XDG_CACHE_HOME, else
 # HOME/.cache: the directory the store trim reaps, so a build killed half way
 # leaves its go-build work directory there rather than under TMPDIR, which
-# nothing reaps. It is set only when that base is absolute, at most 23 bytes
-# (testTempPathMax, the room a socket under it leaves), and a directory,
-# created 0700 when missing, in which a build can create one; otherwise
+# nothing reaps. It is spelled with the cache home's links resolved (pwd -P),
+# because zefs refuses a store under a link and tests open stores beneath it.
+# It is set only when the cache home is absolute, the resolved base at most 23
+# bytes (testTempPathMax, the room a socket under it leaves), and a directory,
+# not a link, created 0700 when missing, in which a build can create one; the
+# cache home itself is created first so that it can be resolved; otherwise
 # GOTMPDIR stays as it was. Both stay exported in the launcher's shell; le,
 # which it may run next, sets the same values again.
 export_go_settings() {
@@ -96,20 +99,26 @@ export_go_settings() {
 		export GOFLAGS
 	fi
 	if [ -n "${XDG_CACHE_HOME:-}" ]; then
-		go_temp=${XDG_CACHE_HOME%/}/zt
+		go_home=$XDG_CACHE_HOME
 	elif [ -n "${HOME:-}" ]; then
-		go_temp=${HOME%/}/.cache/zt
+		go_home=${HOME%/}/.cache
 	else
 		return 0
 	fi
-	case $go_temp in
+	case $go_home in
 	/*) ;;
 	*) return 0 ;;
 	esac
+	(umask 077 && mkdir -p "$go_home") 2>/dev/null || return 0
+	go_home=$(cd -P "$go_home" 2>/dev/null && pwd -P) || return 0
+	go_temp=${go_home%/}/zt
 	if [ "$(printf %s "$go_temp" | wc -c | tr -d ' ')" -gt 23 ]; then
 		return 0
 	fi
 	(umask 077 && mkdir -p "$go_temp") 2>/dev/null || return 0
+	if [ -L "$go_temp" ]; then
+		return 0
+	fi
 	go_probe=$(mktemp -d "$go_temp/probe-XXXXXX" 2>/dev/null) || return 0
 	rmdir "$go_probe" 2>/dev/null || return 0
 	GOTMPDIR=$go_temp

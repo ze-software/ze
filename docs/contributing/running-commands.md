@@ -1108,20 +1108,37 @@ move is reversed.
 The base must stay short. A socket under `t.TempDir()` adds up to 79 bytes to
 it, and `sun_path` holds 107, so a base longer than 23 bytes is refused:
 `~/.cache/zt` fits a home of 13 bytes or fewer, as both development machines
-have, and `~/.cache/ze/zt` would not fit. A home that does not resolve, a base that long,
-or a directory a go command cannot write leaves `GOTMPDIR` unset; le then
+have, and `~/.cache/ze/zt` would not fit.
+
+The base is spelled with every link of the cache home resolved, and the
+length is measured on that spelling. A test that opens a zefs store under
+`t.TempDir()` is refused when any directory on the store's path is a link
+(`pkg/zefs`, `OpenDirectory`: "unsafe component ... not a directory"), so a
+`~/.cache` that is a link, as on a Mac whose cache lives on another volume,
+would fail every such test. A `zt` that is itself a link is refused, with the
+`rm` that removes it. A cache home that resolves past 20 bytes is refused even
+when its own spelling fits: `~/.cache -> ~/Unix/cache` resolves to a 27-byte
+base. The fix is an `XDG_CACHE_HOME` with no link in it, of at most 20 bytes.
+
+A home that does not resolve, a base that long,
+or a directory a go command cannot write leaves le without a base; le then
 writes one line to stderr naming the reason and its fix, and the command keeps
-Go's default, under `TMPDIR`, where no trim removes what it leaves. An agent
+Go's default: the `GOTMPDIR` you exported, unchanged, else `TMPDIR`, where no
+trim removes what it leaves. An exported `GOTMPDIR` that goes through a link
+fails the zefs tests the same way. An agent
 session confined to its workspace is such a case: it sees the directory and is
 denied it, and the line then says to give the session write access to it. The
 directory is created `0700` on first use. `df -h ~/.cache/zt` answers how much
-room it has. Like `GOCACHE`, a `GOTMPDIR` you exported yourself is overridden.
+room it has. Like `GOCACHE`, a `GOTMPDIR` you exported yourself is overridden
+while le has its base.
 
 The `le` and `launcher-lib` shell scripts, which build before any le exists,
 set the same `GOTMPDIR` for their own go commands (`export_go_settings`), by
-the same rule: `$XDG_CACHE_HOME/zt`, else `~/.cache/zt`, only when that base is
-absolute, at most 23 bytes, and a directory, created `0700` when missing, in
-which a build can create one. Otherwise they leave `GOTMPDIR` as you had it,
+the same rule: `$XDG_CACHE_HOME/zt`, else `~/.cache/zt`, spelled with the cache
+home's links resolved (`pwd -P`, after creating the cache home), only when the
+cache home is absolute, that base at most 23 bytes, and a directory, not a link,
+created `0700` when missing, in which a build can create one. Otherwise they
+leave `GOTMPDIR` as you had it,
 and say nothing: the le they build says why on its first Go command.
 `TestLauncherGoSettingsMatchTheToolchain` (`internal/le/scratch`) runs the
 shell function against the Go rule.

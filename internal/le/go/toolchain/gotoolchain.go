@@ -43,7 +43,9 @@
 //
 //   - GOTMPDIR, on every Go command le starts, is <cache home>/zt (TestTempDir),
 //     where the cache home is $XDG_CACHE_HOME, else <home>/.cache: the root the
-//     per-user cache hangs from, on the device that holds it. The go command
+//     per-user cache hangs from, on the device that holds it. It is spelled
+//     with every link resolved, because zefs refuses a store under a link and
+//     tests open stores under t.TempDir(). The go command
 //     writes its go-build work directory there, and Go 1.27's t.TempDir()
 //     creates beneath it. It is never the system TMPDIR, which nothing reaps:
 //     a go command removes its work directory only when it ends normally, so
@@ -543,11 +545,17 @@ func UserCacheHome() (string, error) {
 	return filepath.Join(home, ".cache"), nil
 }
 
-// TestTempBase answers the temp base for one cache home: <cache home>/zt. It
-// refuses a cache home that is empty or relative, and a base longer than
+// TestTempBase answers the temp base for one cache home: <cache home>/zt,
+// spelled with every link of the cache home resolved. A test opens zefs
+// stores under t.TempDir(), and zefs refuses a store with a link anywhere on
+// its path (pkg/zefs, OpenDirectory), so a base spelled through a link (a
+// ~/.cache that is a link, as on a Mac whose cache lives elsewhere) fails
+// every such test. It refuses a cache home that is empty, relative or that
+// cannot be followed, and a base whose resolved spelling is longer than
 // testTempPathMax, rather than answering a path a socket test cannot use. It
-// touches no filesystem, so internal/le/scratch can name the directory it
-// trims without creating it.
+// reads the links on the way and creates nothing, so internal/le/scratch can
+// name the directory it trims, spelled as the go command sees it, without
+// creating it.
 func TestTempBase(cacheHome string) (string, error) {
 	if cacheHome == "" {
 		return "", errors.New("the cache home is not set; set HOME to your home directory")
@@ -556,15 +564,48 @@ func TestTempBase(cacheHome string) (string, error) {
 		return "", errors.New("the cache home " + cacheHome +
 			" is not an absolute path; set HOME to your home directory's absolute path, or XDG_CACHE_HOME to an absolute path")
 	}
-	base := filepath.Join(cacheHome, testTempLeaf)
+	resolved, err := resolveLinks(cacheHome)
+	if err != nil {
+		return "", errors.New(err.Error() + "; le cannot follow the cache home " + cacheHome +
+			" to where its links lead. Run `ls -ld` on each directory of it, and make the one refused readable")
+	}
+	base := filepath.Join(resolved, testTempLeaf)
 	if len(base) > testTempPathMax {
 		var tb textbuf.Buffer
 		tb.Str(base).Str(" is ").Int(int64(len(base))).Str(" bytes, longer than the ").
-			Int(testTempPathMax).Str(" a Unix socket under t.TempDir() can afford; run le with XDG_CACHE_HOME set to an ").
-			Str("absolute path of at most ").Int(testTempPathMax - int64(len(testTempLeaf)) - 1).Str(" bytes")
+			Int(testTempPathMax).Str(" a Unix socket under t.TempDir() can afford")
+		if resolved != filepath.Clean(cacheHome) {
+			tb.Str(". It is where the links in ").Str(cacheHome).
+				Str(" lead, because zefs refuses a store under a link, so the base is measured there")
+		}
+		tb.Str("; run le with XDG_CACHE_HOME set to an absolute path, with no link in it, of at most ").
+			Int(testTempPathMax - int64(len(testTempLeaf)) - 1).Str(" bytes")
 		return "", errors.New(tb.String())
 	}
 	return base, nil
+}
+
+// resolveLinks answers path, absolute, with every link on it resolved. A tail
+// that does not exist yet is kept as written under its deepest existing
+// ancestor, resolved, which is how it reads once created. The loop climbs one
+// directory each turn, so the depth of path bounds it.
+func resolveLinks(path string) (string, error) {
+	missing := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return filepath.Join(resolved, missing), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return "", err
+		}
+		missing = filepath.Join(filepath.Base(path), missing)
+		path = parent
+	}
 }
 
 // makeTestTempDir creates base (0700) when it is missing and proves a test can
@@ -612,8 +653,9 @@ var testTempOnce = sync.OnceValue(func() string {
 	base, err := testTempDirFor(UserCacheHome)
 	if err != nil {
 		var tb textbuf.Buffer
-		tb.Str("le: Go commands keep their temp dirs under TMPDIR, where no trim removes what a killed one leaves, ").
-			Str("because the Go temp dir is unusable: ").Str(err.Error()).Byte('\n')
+		tb.Str("le: Go commands keep their temp dirs where Go puts them by default (your GOTMPDIR, else TMPDIR), ").
+			Str("where no trim removes what a killed one leaves, because the Go temp dir is unusable: ").
+			Str(err.Error()).Byte('\n')
 		_, _ = os.Stderr.WriteString(tb.String()) // A warning that cannot be written has nowhere else to go.
 		return ""
 	}
@@ -652,17 +694,27 @@ func testTempDirFor(cacheHome func() (string, error)) (string, error) {
 	if err := makeTestTempDir(base); err != nil {
 		return "", err
 	}
+	// TestTempBase resolved the cache home; zt itself can still be a link.
+	resolved, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", errors.New(err.Error() + "; run `ls -ld " + base + "` to see what is there")
+	}
+	if resolved != base {
+		return "", errors.New(base + " is a link to " + resolved +
+			", and a test cannot open a zefs store under a link; remove the link and le makes the directory: rm " + base)
+	}
 	return base, nil
 }
 
 // TestTempDir answers the GOTMPDIR every Go command le starts gets, a test
-// run, a build, a vet, a list and a lint alike: <cache home>/zt, created 0700
-// on first use, on the device that holds the per-user cache. It answers ""
-// when the directory cannot be used (no home, a base too long for a socket
-// path, a directory a go command cannot write), after writing the reason to
-// stderr once; a caller then sets no GOTMPDIR and the command keeps Go's
-// default. Safe for concurrent use. The store trim removes what a killed run
-// leaves there (internal/le/scratch, trimTestTemp).
+// run, a build, a vet, a list and a lint alike: <cache home>/zt, spelled with
+// no link on it (TestTempBase), created 0700 on first use, on the device that
+// holds the per-user cache. When that directory cannot be used (no home, a
+// base too long for a socket path, a directory a go command cannot write) it
+// writes the reason to stderr once and answers ""; a caller then sets no
+// GOTMPDIR and the command keeps Go's default. Safe for concurrent
+// use. The store trim removes what a killed run leaves in <cache home>/zt
+// (internal/le/scratch, trimTestTemp).
 func TestTempDir() string {
 	return testTempOnce()
 }
@@ -823,8 +875,8 @@ type EnvOptions struct {
 // carries it, CGO_ENABLED always, GOTMPDIR when TestTempDir has one, on every
 // command, a test run or not, and GOMAXPROCS, GOMEMLIMIT, GOOS, GOARCH,
 // GOAMD64, GOARM, GOARM64 and GO386 when opts asks. Like GOCACHE, a GOTMPDIR
-// the caller exported is overridden: the temp dir is the one place the store
-// trim reaps. It returns KEY=VALUE entries in a fixed order. The temp dir is
+// the caller exported is overridden while le has its own base: that temp dir
+// is the one place the store trim reaps. It returns KEY=VALUE entries in a fixed order. The temp dir is
 // resolved here, on the first Go command, so a process that starts none never
 // creates it. It sets no GOROOT and no GOTOOLCHAIN: the process environment
 // holds both, set by gen.Activate, and a second declaration here could only

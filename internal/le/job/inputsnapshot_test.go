@@ -245,7 +245,7 @@ func TestChangedInputsRefusesAnUnmeasuredStart(t *testing.T) {
 // error, and an unreadable input refuses a caller that reaches it. A caller
 // that never reads that path is not refused by it.
 func TestSnapshotInputsRefusesMeasurementErrors(t *testing.T) {
-	if _, err := SnapshotInputs(t.TempDir(), LintLabel); err == nil {
+	if _, err := SnapshotInputs(outsideAnyRepository(t), LintLabel); err == nil {
 		t.Fatal("a directory outside any repository produced a snapshot")
 	}
 	root := fixtureRepo(t)

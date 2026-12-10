@@ -869,8 +869,11 @@ func TestEveryGoCommandKeepsItsTempDirsOnTheTempDir(t *testing.T) {
 // and the temp dir back on the home device, which is too small to hold the go
 // command's work directories (owner ruling, 2026-12-07).
 func TestTheTempBaseSitsUnderTheCacheHome(t *testing.T) {
-	if base, err := TestTempBase("/home/u/.cache"); err != nil || base != "/home/u/.cache/zt" {
-		t.Errorf("TestTempBase(/home/u/.cache) = %q, %v; want /home/u/.cache/zt", base, err)
+	// TestTempBase resolves the links of a cache home's existing prefix, so its
+	// inputs start at a root no host has: /home is a link on macOS, and would
+	// move the answer to wherever it leads.
+	if base, err := TestTempBase("/zeu/.cache"); err != nil || base != "/zeu/.cache/zt" {
+		t.Errorf("TestTempBase(/zeu/.cache) = %q, %v; want /zeu/.cache/zt", base, err)
 	}
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_CACHE_HOME", "")
@@ -881,7 +884,7 @@ func TestTheTempBaseSitsUnderTheCacheHome(t *testing.T) {
 	if cacheHome, err := UserCacheHome(); err != nil || cacheHome != "/c" {
 		t.Errorf("UserCacheHome() under XDG_CACHE_HOME=/c = %q, %v; want /c", cacheHome, err)
 	}
-	for _, cacheHome := range []string{"/home/abcdefg/.cache", "/Users/abcdef/.cache"} {
+	for _, cacheHome := range []string{"/zeabcdefghij/.cache", "/Users/abcdef/.cache"} {
 		if base, err := TestTempBase(cacheHome); err != nil {
 			t.Errorf("TestTempBase(%q) = %q, %v; want it to fit the socket budget", cacheHome, base, err)
 		}

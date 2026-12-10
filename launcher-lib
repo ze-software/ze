@@ -69,20 +69,26 @@ export_go_settings() {
 		export GOFLAGS
 	fi
 	if [ -n "${XDG_CACHE_HOME:-}" ]; then
-		go_temp=${XDG_CACHE_HOME%/}/zt
+		go_home=$XDG_CACHE_HOME
 	elif [ -n "${HOME:-}" ]; then
-		go_temp=${HOME%/}/.cache/zt
+		go_home=${HOME%/}/.cache
 	else
 		return 0
 	fi
-	case $go_temp in
+	case $go_home in
 	/*) ;;
 	*) return 0 ;;
 	esac
+	(umask 077 && mkdir -p "$go_home") 2>/dev/null || return 0
+	go_home=$(cd -P "$go_home" 2>/dev/null && pwd -P) || return 0
+	go_temp=${go_home%/}/zt
 	if [ "$(printf %s "$go_temp" | wc -c | tr -d ' ')" -gt 23 ]; then
 		return 0
 	fi
 	(umask 077 && mkdir -p "$go_temp") 2>/dev/null || return 0
+	if [ -L "$go_temp" ]; then
+		return 0
+	fi
 	go_probe=$(mktemp -d "$go_temp/probe-XXXXXX" 2>/dev/null) || return 0
 	rmdir "$go_probe" 2>/dev/null || return 0
 	GOTMPDIR=$go_temp

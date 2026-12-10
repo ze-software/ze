@@ -31,7 +31,7 @@ func fixtureInputHash(t *testing.T, root, label string) string {
 func TestInputHashRefusesMeasurementErrors(t *testing.T) {
 	for _, label := range []string{LintLabel, "whole-tree"} {
 		t.Run(label, func(t *testing.T) {
-			if hash, err := InputHash(t.TempDir(), label); err == nil || hash != "" {
+			if hash, err := InputHash(outsideAnyRepository(t), label); err == nil || hash != "" {
 				t.Fatalf("non-repository hash = %q, error %v", hash, err)
 			}
 			t.Run("git-index", func(t *testing.T) {
@@ -79,7 +79,7 @@ func TestInputHashIncludesDeletedInputs(t *testing.T) {
 // remeasurement after waiting. Neither can claim or share a successful digest.
 func TestAdmissionRefusesUnmeasuredInputs(t *testing.T) {
 	detach(t)
-	adm := admission(t, t.TempDir())
+	adm := admission(t, outsideAnyRepository(t))
 	if ticket, err := adm.Admit(LintLabel, []string{"fixture"}); err == nil || ticket != nil {
 		t.Fatalf("unmeasured admission = %#v, error %v", ticket, err)
 	}
@@ -152,7 +152,7 @@ func TestTreeHashIgnoresWhatGitIgnores(t *testing.T) {
 
 // TestTreeHashOutsideARepositoryIsStillAnAnswer pins the NO_HEAD stand-in.
 func TestTreeHashOutsideARepositoryIsStillAnAnswer(t *testing.T) {
-	dir := t.TempDir()
+	dir := outsideAnyRepository(t)
 	wantBytes := sha256.Sum256([]byte("NO_HEAD\n"))
 	want := hex.EncodeToString(wantBytes[:])
 	if got := TreeHash(dir); got != want {
@@ -228,6 +228,27 @@ func fixtureRepo(t *testing.T) string {
 	write(t, dir, "changed.txt", "two, changed")
 	write(t, dir, "untracked.txt", "three")
 	write(t, dir, filepath.Join("tmp", "ignored.txt"), "four")
+	return dir
+}
+
+// outsideAnyRepository answers a fresh directory in which git finds no
+// repository. A t.TempDir() can lie inside one, because a developer's
+// GOTMPDIR can sit in a repository, so git's upward search would answer that
+// repository's HEAD. GIT_CEILING_DIRECTORIES stops the search at the
+// directory's parent: git still looks in the directory it starts in, so the
+// ceiling is the nearest proper ancestor. The code under test sets no
+// environment on its git commands and inherits this one. The setup refuses
+// itself when git still finds a repository there, so a failed ceiling never
+// reads as the code's red.
+func outsideAnyRepository(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--git-dir")
+	cmd.Dir = dir
+	if out, err := cmd.Output(); err == nil {
+		t.Fatalf("setup: git still finds the repository %q from %s", strings.TrimSpace(string(out)), dir)
+	}
 	return dir
 }
 
