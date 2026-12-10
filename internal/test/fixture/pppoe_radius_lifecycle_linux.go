@@ -502,18 +502,20 @@ func (session *pppoeLifecycleSession) sendPADT() error {
 // pppoeLifecycleInterface answers the PPP interface `show pppoe sessions`
 // reports for sid.
 func pppoeLifecycleInterface(ctx context.Context, plugin *sdk.Plugin, sid uint16) (string, error) {
-	var rows []struct {
-		SID          uint16 `json:"sid"`
-		PPPInterface string `json:"ppp-interface"`
+	var envelope struct {
+		Sessions []struct {
+			SID          uint16 `json:"sid"`
+			PPPInterface string `json:"ppp-interface"`
+		} `json:"sessions"`
 	}
-	status, err := Dispatch(ctx, plugin, "show pppoe sessions", &rows)
+	status, err := Dispatch(ctx, plugin, "show pppoe sessions", &envelope)
 	if err != nil {
 		return "", err
 	}
 	if status != statusDone {
 		return "", fmt.Errorf("show pppoe sessions returned %s", status)
 	}
-	for _, row := range rows {
+	for _, row := range envelope.Sessions {
 		if row.SID != sid {
 			continue
 		}

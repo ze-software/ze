@@ -1,13 +1,24 @@
 # Test: ze completion words -- show bgp reject-asn subcommand completion
 # VALIDATES: the YANG command schema publishes the reject-asn command tree, so
-#            an operator reaches `name` and `known transit-free` by Tab
-# PREVENTS: ze-filter-path-asn-cmd.yang removed or broken without detection
+#            an operator reaches `known transit-free` by Tab, and the retired
+#            `name` leaf is no longer offered as a bare word
+# PREVENTS: ze-filter-path-asn-cmd.yang removed or broken without detection,
+#           and the retired `show bgp reject-asn name <name>` spelling coming
+#           back into completion
+# NOTE: a list is named through `show bgp reject-asn | limit name <name>`. A
+#       shell splits its line at `|`, so `ze completion words` never completes
+#       a pipe (internal/plugins/completion/words.go drops pipe suggestions);
+#       Tab after `| limit ` offering `name` is proven in the interactive CLI
+#       by test/ui/limit-completes-after-pipe.ci.
+#
+# Each candidate is matched as a whole record: `contains=known` would also be
+# met by the word "Well-known" in a description.
 
 cmd=foreground:seq=1:exec=ze completion words show bgp reject-asn
 expect=exit:code=0
-expect=stdout:contains=name
-expect=stdout:contains=known
+expect=stdout:pattern=(?m)^known(\t.*)?$
+reject=stdout:pattern=(?m)^name(\t.*)?$
 
 cmd=foreground:seq=2:exec=ze completion words show bgp reject-asn known
 expect=exit:code=0
-expect=stdout:contains=transit-free
+expect=stdout:pattern=(?m)^transit-free(\t.*)?$

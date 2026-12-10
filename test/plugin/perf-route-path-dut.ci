@@ -6,7 +6,7 @@
 # VALIDATES: spec-fib-dummy AC-19, A-10 -- `bgp-rib` without `bgp-rs` selects
 #            and advertises best routes to the receiving eBGP peer while
 #            installing them through the system RIB into `fib-dummy`, and
-#            `show fib dummy counters | json` reports `routes-held` equal to
+#            `show fib dummy | counters | json` reports `routes-held` equal to
 #            the held routes (the covering static route plus the BGP routes
 #            sent).
 # PREVENTS:  the route-path perf overlay (`test/perf/configs-route-path/ze.conf`)
@@ -24,7 +24,7 @@
 # 3. Verify both peers establish, `show bgp rib | sent` carries 198.51.100.0/24
 #    (and `receiver` observes `18C63364` on the wire), `show fib dummy | json`
 #    holds 198.51.100.0/24 with `programmed: "no"`, and
-#    `show fib dummy counters | json` reports `forwarding: "none"`,
+#    `show fib dummy | counters | json` reports `forwarding: "none"`,
 #    `routes-held: 2`, and `installs: 2`.
 
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via
@@ -161,9 +161,9 @@ expect=stdout:pattern="protocol": ?"bgp"
 expect=stdout:pattern="programmed": ?"no"
 reject=stdout:pattern="programmed": ?"yes"
 
-# AC-19: `show fib dummy counters | json` reports `forwarding: "none"` and
+# AC-19: `show fib dummy | counters | json` reports `forwarding: "none"` and
 # `routes-held` equal to the held routes (1 covering static + 1 BGP route).
-cmd=foreground:seq=10:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 expect=stdout:pattern="routes-held": ?2
 expect=stdout:pattern="installs": ?2

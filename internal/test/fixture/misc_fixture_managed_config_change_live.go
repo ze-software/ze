@@ -35,7 +35,7 @@ const (
 // Client's Configuration")?
 //
 // Method: the hub and the device of fleetHoldRun, the device serving SSH so
-// its daemon answers `show fleet status`. The device first takes the hub's
+// its daemon answers `show fleet`. The device first takes the hub's
 // configuration: it runs it, records it as its baseline and does not diverge,
 // and the hub has admitted one session for it. A changed configuration is
 // then given to the running hub with `ze data import client-edge-01.conf`

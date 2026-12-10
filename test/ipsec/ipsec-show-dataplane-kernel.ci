@@ -157,7 +157,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=responder:timeout=110s
 
 # Establishment gate first. aes-cbc appears in the SA row only once IKE_AUTH has
 # completed, so this is a real gate on the tunnel and not a delay.
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=60
 
 # AC-1: the kernel SAD carries the two ESP states this tunnel installed, and the

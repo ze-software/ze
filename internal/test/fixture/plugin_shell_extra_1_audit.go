@@ -42,7 +42,7 @@ func extra1AuditAuthFail(ctx context.Context, args []string) error {
 		return fmt.Errorf("wrong SSH password succeeded")
 	}
 	fmt.Fprintln(os.Stderr, "OK: wrong SSH password denied")
-	output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit action auth-fail")
+	output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit | limit action auth-fail")
 	if err != nil {
 		return fmt.Errorf("show audit failed: %w\n%s", err, output)
 	}
@@ -109,7 +109,7 @@ func extra1AuditPersistence(ctx context.Context, args []string) error {
 		return err
 	}
 	defer daemon.stop()
-	output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit action auth-fail")
+	output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit | limit action auth-fail")
 	if err != nil {
 		return fmt.Errorf("show audit failed after restart: %w\n%s", err, output)
 	}
@@ -120,7 +120,7 @@ func extra1AuditPersistence(ctx context.Context, args []string) error {
 	if reloadOutput, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "request reload"); err != nil {
 		return fmt.Errorf("request reload failed: %w\n%s", err, reloadOutput)
 	}
-	reloadAudit, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit action daemon-reload")
+	reloadAudit, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show audit | limit action daemon-reload")
 	if err != nil {
 		return fmt.Errorf("show audit daemon-reload failed: %w\n%s", err, reloadAudit)
 	}

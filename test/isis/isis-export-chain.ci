@@ -4,7 +4,7 @@
 #            leaves only the /32 in this node's own LSP (AC-12). The synthetic
 #            fakeredist producer announces 10.78.3.0/24 and then 10.78.3.1/32;
 #            the import rule passes both, and the export chain rejects the /24.
-#            The fixture reads the LSDB through `show isis database detail` and
+#            The fixture reads the LSDB through `show isis database | recursive` and
 #            looks for each prefix in a TLV 135 entry of the own LSP.
 # PREVENTS:  an export chain that parses and judges nothing, so every
 #            redistributed prefix reaches the LSP whatever the chain says.

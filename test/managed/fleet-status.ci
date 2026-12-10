@@ -1,6 +1,6 @@
-# Test: show fleet status with the daemon stopped and running, managed and not
+# Test: show fleet with the daemon stopped and running, managed and not
 #
-# QUESTION: does `ze cli -c "show fleet status"`, on a store `ze init --managed`
+# QUESTION: does `ze cli -c "show fleet"`, on a store `ze init --managed`
 #           seeded, report where the device stands with its hub (managed,
 #           frozen, the hub its config declares, the baseline and active
 #           hashes, whether they differ), answer from the store when no daemon
@@ -47,4 +47,4 @@ option=timeout:value=150s
 
 cmd=foreground:seq=1:exec=le test fixture managed/fleet-status -plugin-port $PORT -hub-port $PORT2 -ssh-port $PORT3:timeout=150s
 expect=exit:code=0
-expect=stderr:contains=OK: show fleet status answered the store facts with the daemon stopped and running, managed and not
+expect=stderr:contains=OK: show fleet answered the store facts with the daemon stopped and running, managed and not

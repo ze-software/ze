@@ -478,7 +478,7 @@ func (f *apiUserReloadFixture) checkStage(stage string) error {
 			"the config user can run the command their profile allows"); err != nil {
 			return err
 		}
-		deniedStatus := f.requestStatus(f.port1, "configuser", "configpass", "show system goroutines summary")
+		deniedStatus := f.requestStatus(f.port1, "configuser", "configpass", "show system goroutines")
 		return uiApiUserRemovedByReloadRequire(deniedStatus == http.StatusForbidden,
 			fmt.Sprintf("the config user is denied a command outside their profile (status %s)", statusText(deniedStatus)))
 
@@ -488,7 +488,7 @@ func (f *apiUserReloadFixture) checkStage(stage string) error {
 		}), "the distinct config user authenticates beside the zefs user"); err != nil {
 			return err
 		}
-		return uiApiUserRemovedByReloadRequire(f.requestStatus(f.port1, "poweruser", "powerpass", "show system goroutines summary") == http.StatusOK,
+		return uiApiUserRemovedByReloadRequire(f.requestStatus(f.port1, "poweruser", "powerpass", "show system goroutines") == http.StatusOK,
 			"the distinct zefs user executes through the recovery profile")
 
 	case "collision":
@@ -508,7 +508,7 @@ func (f *apiUserReloadFixture) checkStage(stage string) error {
 			"the colliding config user keeps their assigned allow rule"); err != nil {
 			return err
 		}
-		if err := uiApiUserRemovedByReloadRequire(f.requestStatus(f.port1, "poweruser", "collisionpass", "show system goroutines summary") == http.StatusForbidden,
+		if err := uiApiUserRemovedByReloadRequire(f.requestStatus(f.port1, "poweruser", "collisionpass", "show system goroutines") == http.StatusForbidden,
 			"the colliding config user does not inherit zefs recovery authority"); err != nil {
 			return err
 		}

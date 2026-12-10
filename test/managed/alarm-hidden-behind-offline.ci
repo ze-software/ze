@@ -1,6 +1,6 @@
 # QUESTION: Does a real ze hub hide a device's open component-down alarm behind
 # device-offline while the device is disconnected, filter open alarms with
-# | hidden true and | hidden false while refusing invalid arguments, restore
+# | limit hidden true and | limit hidden false while refusing invalid arguments, restore
 # visibility with the original ID and Since on reconnect, and mark the overlap
 # in alarm history?
 # WHY NOT A UNIT TEST: TLS managed-client disconnect/reconnect, offline-delay

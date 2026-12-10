@@ -15,7 +15,7 @@
 # VALIDATES: edge-01 takes the hub's configuration and records it as its
 #            baseline. `ze data import` of a changed client-edge-01.conf beside
 #            the running hub answers that it imported the key. Within 10 s
-#            edge-01's `show fleet status` reports the imported bytes' hash as
+#            edge-01's `show fleet` reports the imported bytes' hash as
 #            both active-hash and baseline-hash, with diverged false. The hub
 #            logs one `managed client applied config` line for edge-01 with
 #            that hash, and exactly one `managed client connected` line and no

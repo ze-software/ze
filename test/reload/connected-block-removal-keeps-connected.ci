@@ -109,7 +109,7 @@ reject=stderr:pattern=fatal error
 cmd=foreground:seq=3:exec=ze cli -c "show config running | implied | json":exit=0
 expect=stdout:contains="implied-by": "config section connected"
 
-# The fixture returns once `show system reload status` reports the reload
+# The fixture returns once `show system reload | status` reports the reload
 # applied, so the stops it owed have run.
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload no-connected.conf running.conf r1.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload no-connected.conf applied

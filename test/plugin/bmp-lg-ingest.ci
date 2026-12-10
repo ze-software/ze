@@ -1,18 +1,18 @@
-# Test: BMP receiver ingests routes, visible via show bmp rib
+# Test: BMP receiver ingests routes, visible via show bmp | rib
 # VALIDATES: AC-1 -- Route Monitoring IPv4 unicast stored under bmpProtocolID
-# VALIDATES: AC-10 -- show bmp rib displays BMP routes
+# VALIDATES: AC-10 -- show bmp | rib displays BMP routes
 # VALIDATES: RFC 7854 Section 5 and RFC 8671 Section 4 -- one prefix of one peer
 #   sent pre-policy, post-policy (L=1) and Adj-RIB-Out (O=1, L=1) is kept three
-#   times, under the RIB key `show bmp peers` lists for each stream
+#   times, under the RIB key `show bmp | peers` lists for each stream
 # VALIDATES: RFC 7854 Section 4.2 -- a Route Monitoring with the A flag set is
 #   read as two-octet AS_PATH: 65002 65003 is stored, not dropped by RFC 7606
 #
 # Flow:
 # 1. ze starts with BMP receiver on $PORT2
 # 2. Observer connects TCP, sends Initiation + Peer Up + Route Monitoring
-# 3. Plugin queries "show bmp rib" and verifies route is present
+# 3. Plugin queries "show bmp | rib" and verifies route is present
 # 4. Observer sends the same route post-policy and Adj-RIB-Out; each stream
-#    key from "show bmp peers" answers it through "| limit peer <key>"
+#    key from "show bmp | peers" answers it through "| limit peer <key>"
 # 5. Observer sends Peer Up + Route Monitoring for 10.0.0.2 with A=1 and a
 #    two-octet AS_PATH; its route is stored with AS_PATH 65002 65003
 

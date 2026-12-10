@@ -1,10 +1,10 @@
-# Test: show rr status and show rr peers return valid JSON
-# VALIDATES: spec-cli-1-command-grammar AC-6 -- show rr status returns JSON with running state
+# Test: show rr (and | status) and show rr peers return valid JSON
+# VALIDATES: spec-cli-1-command-grammar AC-6 -- show rr | status returns JSON with running state
 # VALIDATES: spec-cli-1-command-grammar AC-7 -- show rr peers returns JSON array of RR peers
 #
 # Flow:
 # 1. ze starts with BGP + RR plugin enabled
-# 2. Test plugin queries "show rr status" and verifies {"running":true}
+# 2. Test plugin queries "show rr | status" and "show rr", verifies {"running":true}, and verifies retired "show rr status" fails
 # 3. Test plugin queries "show rr peers" and verifies JSON array
 
 option=env:var=ze.log.bgp:value=info
@@ -58,5 +58,5 @@ EOF_PEER
 cmd=background:seq=1:exec=le test peer --mode sink --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze --plugin ze.bgp-rr -:stdin=ze-bgp
 expect=exit:code=0
-expect=stderr:pattern=PASS: show rr status
+expect=stderr:pattern=PASS: show rr returned running=true
 expect=stderr:pattern=PASS: show rr peers

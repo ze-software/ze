@@ -10,7 +10,7 @@ An `isis filter import` chain decides what IS-IS installs, and nothing else:
 
 - FRR-A advertises 10.77.1.0/24 and 10.77.2.0/24 from its loopback.
 - Ze's chain rejects 10.77.1.0/24. `show rib` does not list it, the kernel FIB
-  holds no route for it, and `show rib candidates prefix 10.77.1.0/24` lists
+  holds no route for it, and `show rib candidates | limit prefix 10.77.1.0/24` lists
   its one IS-IS path hidden, hidden by the `source` chain `isis import`.
 - Ze's IS-IS route table (`show isis route`, the SPF result) still holds the
   prefix (the chain runs at the Loc-RIB gate, after SPF, and never touches the

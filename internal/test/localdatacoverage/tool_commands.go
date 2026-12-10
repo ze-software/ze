@@ -82,7 +82,7 @@ func runDebugCommands(output io.Writer) error {
 		"show debug profile listed %#v, want default and p1", payload); err != nil {
 		return err
 	}
-	payload, err = localJSON("show debug profile name default | json compact", "show debug profile", output)
+	payload, err = localJSON("show debug profile | limit name default | json compact", "show debug profile", output)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func runDebugCommands(output io.Writer) error {
 	}
 	if err := requireAnyRow(modules, func(row map[string]any) bool {
 		return row["module"] == debugModuleCoverage && row["flags"] == "f"
-	}, "show debug profile name default lost module %s flag f: %#v", debugModuleCoverage, payload); err != nil {
+	}, "show debug profile | limit name default lost module %s flag f: %#v", debugModuleCoverage, payload); err != nil {
 		return err
 	}
 

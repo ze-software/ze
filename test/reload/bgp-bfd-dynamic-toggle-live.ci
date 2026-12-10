@@ -6,10 +6,10 @@
 # Live change:    the staged fixture (reload/live-stages, run inside the daemon)
 #                 reloads config2.conf (adds the `bfd` root with profile fast and
 #                 the template's `connection bfd { profile fast }`), reads
-#                 `show bfd sessions`, then reloads config3.conf (the opt-in
+#                 `show bfd`, then reloads config3.conf (the opt-in
 #                 removed, the `bfd` root kept) and reads it again.
 # Expected:       one TCP connection for the whole test; after the first reload
-#                 `show bfd sessions` lists the single-hop session to 127.0.0.1
+#                 `show bfd` lists the single-hop session to 127.0.0.1
 #                 under profile fast; after the second it no longer lists it.
 #
 # VALIDATES: spec-bgp-live-receive-binding-and-bfd-keep-session AC-19 (wiring
@@ -26,7 +26,7 @@
 #
 # Red with the BFD opt-in outside the hot-swap set: the template change
 # restarts the dynamic peer ("dynamic peer restart required ... changed=group
-# template"), the peer reads Cease subcode 6, and `show bfd sessions` never
+# template"), the peer reads Cease subcode 6, and `show bfd` never
 # lists 127.0.0.1. AC-19's strict half (non-strict <-> strict restarts) is
 # TestDynamicStrictBFDChangeRestarts.
 option=timeout:value=60s
@@ -220,11 +220,11 @@ tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
 # First reload: the bfd root and the template's non-strict opt-in.
 reload config2.conf
-has show bfd sessions => "peer":"127.0.0.1"
-has show bfd sessions => "profile":"fast"
+has show bfd => "peer":"127.0.0.1"
+has show bfd => "profile":"fast"
 # Second reload: the opt-in removed, the bfd root kept so the read still answers.
 reload config3.conf
-lacks show bfd sessions => "peer":"127.0.0.1"
+lacks show bfd => "peer":"127.0.0.1"
 say BFD-DYNAMIC-TOGGLE: session opened by the first reload and closed by the second
 EOF_SCRIPT
 

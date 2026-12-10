@@ -1,12 +1,12 @@
 # Test: SIGTERM with OSPFv3 drain-on-shutdown re-originates Router-LSA with link metrics at 65535
 # QUESTION: On SIGTERM with OSPFv3 enabled and `ospf { drain-on-shutdown 2; }`,
-# does `show ospf ipv6 database router detail` show Ze's local-originated
+# does `show ospf ipv6 database | limit type router | recursive` show Ze's local-originated
 # Router-LSA transition from configured cost 10 to metric 65535 (0xffff) while
 # the drain waits? A unit test cannot prove live SIGTERM -> hub -> OSPFv3
-# engine v6OriginateSelf -> `show ospf ipv6 database router detail` end-to-end.
+# engine v6OriginateSelf -> `show ospf ipv6 database | limit type router | recursive` end-to-end.
 # Exercises: SIGTERM -> runStopDrain -> OSPF OnDrain -> drainOSPFStop ->
 #            v6OriginateSelf (maxMetric=true, maxMetricStub=true) ->
-#            `show ospf ipv6 database router detail` observed by drain-observe.
+#            `show ospf ipv6 database | limit type router | recursive` observed by drain-observe.
 # VALIDATES: spec-daemon-drain-before-stop AC-11 (OSPFv3 CLI and log half; wire
 #            flooding is proven by interop ospfv3-drain-on-shutdown-frr).
 # PREVENTS:  OSPF stop drain touching only OSPFv2 and leaving OSPFv3 Router-LSA

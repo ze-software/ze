@@ -2,7 +2,7 @@
 // Related: register_managed_fleet_hold.go -- registers the two drivers
 // Related: storage_live_client_fixture.go -- restoreClientDaemon, restoreClientHubConfig, restoreClientConfig, the hub and the device
 // Related: misc_fixture_managed_cached_boot.go -- cachedBootStart and cachedBootWait, the device's daemon
-// Related: misc_fixture_managed_fleet_status.go -- fleetStatusScenario, the store writes and show fleet status beside the device
+// Related: misc_fixture_managed_fleet_status.go -- fleetStatusScenario, the store writes and show fleet beside the device
 // Related: misc_fixture_managed_fleet_doctor.go -- fleetDoctorReport, ze doctor beside the device
 // Related: misc_fixture_managed_fleet_leave.go -- the leave and rejoin drivers, which run on this hub and this device
 
@@ -175,7 +175,7 @@ func managedFleetHoldKeepsLocalEditDriver(ctx context.Context, args []string) er
 // hub's configuration, is given another one with its daemon stopped, and
 // holds. The device's configuration is then imported on the running hub as
 // that client's configuration. The device's baseline MUST become its active
-// hash, `show fleet status` beside it MUST report it not diverged,
+// hash, `show fleet` beside it MUST report it not diverged,
 // `ze doctor` beside it MUST stop reporting doctor-managed-diverged, and the
 // hub's `show doctor` MUST stop listing the device's hold (spec-fleet-6
 // AC-9; spec-fleet-7 E-10: the hold is the doctor-managed-client-diverged
@@ -635,7 +635,7 @@ func (s *fleetHoldScenario) requireHoldEndsOnMatch(ctx context.Context, daemon *
 		return err
 	}
 	if !holding.Diverged {
-		return fmt.Errorf("show fleet status beside a holding device does not report it diverged: %+v", holding)
+		return fmt.Errorf("show fleet beside a holding device does not report it diverged: %+v", holding)
 	}
 	// Without this row before the import, its absence after it proves nothing.
 	if err := fleetDoctorRequireDiverged(ctx, s.deviceOperator.env, "a holding device", caTrustClientName,
@@ -669,7 +669,7 @@ func (s *fleetHoldScenario) requireHoldEndsOnMatch(ctx context.Context, daemon *
 	})
 	if !settled {
 		return fmt.Errorf("the device kept holding after its hub was given its configuration (version %s), or its daemon stopped.\n"+
-			"last show fleet status: %+v\nlast error: %v", want, status, askErr)
+			"last show fleet: %+v\nlast error: %v", want, status, askErr)
 	}
 	if !status.Managed {
 		return fmt.Errorf("the device stopped holding and is no longer managed: %+v", status)

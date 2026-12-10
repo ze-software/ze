@@ -3,7 +3,7 @@
 #
 # VALIDATES: spec-ddos-direction-allowlist AC-2 -- with a
 #            `rule <victim> { action allow; match destination; scope mitigation; }`
-#            the detector still opens an incident (show ddos status active-attacks > 0)
+#            the detector still opens an incident (show ddos | status active-attacks > 0)
 #            but the local responder installs NO nftables drop (show ddos local active=false).
 # PREVENTS:  the policy having no effect (a drop installed anyway) or suppressing
 #            detection entirely (no incident opened).

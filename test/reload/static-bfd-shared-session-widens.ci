@@ -16,7 +16,7 @@
 #                 and narrows it), config3.conf (B removed: it leaves S) and
 #                 config4.conf (the same pinned session from local 198.18.91.2,
 #                 on zebfb: client C).
-# Expected:       after the last reload `show bfd sessions` lists ONE session to
+# Expected:       after the last reload `show bfd` lists ONE session to
 #                 198.18.91.9, held by A and C (refcount 2), and no session
 #                 held by one client alone. Nothing answers on the dummy links,
 #                 so S stays Down; the table, not the state, is the proof.
@@ -322,14 +322,14 @@ EOF_CONF4
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
-has show bfd sessions => "refcount":1
+has show bfd => "refcount":1
 reload config2.conf
-has show bfd sessions => "refcount":2
+has show bfd => "refcount":2
 reload config3.conf
-has show bfd sessions => "refcount":1
+has show bfd => "refcount":1
 reload config4.conf
-has show bfd sessions => "refcount":2
-lacks show bfd sessions => "refcount":1
+has show bfd => "refcount":2
+lacks show bfd => "refcount":1
 say BFD-STATIC-SHARED-WIDENS: the pinned client joined the session the static route holds
 EOF_SCRIPT
 

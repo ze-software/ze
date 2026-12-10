@@ -2,7 +2,7 @@
 # (RFC 3101 Section 2.4, spec-ospf-rfc3101-nssa-defaults AC-9).
 #
 # VALIDATES: an operator configures the backbone plus one NSSA, sets no
-# `nssa { default-originate }` leaf, and `show ospf database nssa-external` reports the
+# `nssa { default-originate }` leaf, and `show ospf database | limit type nssa-external` reports the
 # self-originated default for `0.0.0.0`. The same subview reports nothing for the
 # backbone, because a Type-7 LSA never leaves its NSSA.
 # PREVENTS: a default proven only at the engine boundary. The subview an operator reads

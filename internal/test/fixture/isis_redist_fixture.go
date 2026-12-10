@@ -32,7 +32,7 @@ func isisRedistNoBGPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	var rows []map[string]any
 	var dispatchErr error
 	if Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		rows, dispatchErr = routingRows(ctx, plugin, "show isis database detail", false)
+		rows, dispatchErr = routingEnvelopeRows(ctx, plugin, "show isis database | recursive", envelopeKeyLSPs)
 		return dispatchErr == nil && isisOwnLSPCarries(rows, 135, isisRedistPrefixTLV)
 	}) {
 		fmt.Fprintln(os.Stderr, "OK: own LSP advertises the redistributed 10.78.2.0/24 in TLV 135 with no bgp block")
@@ -41,7 +41,7 @@ func isisRedistNoBGPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if dispatchErr != nil {
 		return dispatchErr
 	}
-	return fmt.Errorf("show isis database detail: no own LSP carries 10.78.2.0/24 in TLV 135 (want %q in its value): %#v",
+	return fmt.Errorf("show isis database | recursive: no own LSP carries 10.78.2.0/24 in TLV 135 (want %q in its value): %#v",
 		isisRedistPrefixTLV, rows)
 }
 
@@ -90,17 +90,17 @@ func isisExportChainScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	var rows []map[string]any
 	var dispatchErr error
 	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		rows, dispatchErr = routingRows(ctx, plugin, "show isis database detail", false)
+		rows, dispatchErr = routingEnvelopeRows(ctx, plugin, "show isis database | recursive", envelopeKeyLSPs)
 		return dispatchErr == nil && isisOwnLSPCarries(rows, 135, isisExportLoopbackTLV)
 	}) {
 		if dispatchErr != nil {
 			return dispatchErr
 		}
-		return fmt.Errorf("show isis database detail: no own LSP carries 10.78.3.1/32 in TLV 135 (want %q in its value): %#v",
+		return fmt.Errorf("show isis database | recursive: no own LSP carries 10.78.3.1/32 in TLV 135 (want %q in its value): %#v",
 			isisExportLoopbackTLV, rows)
 	}
 	if isisOwnLSPCarries(rows, 135, isisExportSubnetTLV) {
-		return fmt.Errorf("show isis database detail: the own LSP carries 10.78.3.0/24, which the export chain rejects: %#v", rows)
+		return fmt.Errorf("show isis database | recursive: the own LSP carries 10.78.3.0/24, which the export chain rejects: %#v", rows)
 	}
 	fmt.Fprintln(os.Stderr, "OK: own LSP advertises 10.78.3.1/32 and not the rejected 10.78.3.0/24")
 	return nil

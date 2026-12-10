@@ -1,15 +1,15 @@
 # Test: an attack characterized by ddos-detect carries a multi-signal Confidence
-# (0-100) that ddos-observe records on the incident and `show ddos incidents`
+# (0-100) that ddos-observe records on the incident and `show ddos | incidents`
 # renders.
 #
 # VALIDATES: spec-ddos-detect-enhancements AC-9 (User Story 3) -- on a UDP
 #            reflection flood (dominant source port is a known amplifier) the
 #            detector classifies the attack, GradeConfidence scores it, the
 #            AttackCharacterized event carries the score, ddos-observe records it
-#            onto the open incident, and `show ddos incidents` exposes a non-zero
+#            onto the open incident, and `show ddos | incidents` exposes a non-zero
 #            confidence field.
 # PREVENTS:  a regression where confidence is computed but never reaches the
-#            incident store, or `show ddos incidents` drops the field, leaving
+#            incident store, or `show ddos | incidents` drops the field, leaving
 #            operators unable to distinguish a real attack from a borderline spike.
 #
 # STATUS: option=needs-linux. It drives the full daemon path (rate trigger ->

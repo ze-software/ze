@@ -1,5 +1,5 @@
 # Test: dataplane drift command, live bad-packet wire capture (`show system bad-packets`), `show firewall trace` RPC wiring, `request support archive` live runtime modules (`internal/core/supportreg` on both local and daemon routes), live MCP `ze://triage` resource (`ttlMs: 5000`), and `doctor-dataplane-drift` work end-to-end on a live daemon.
-# QUESTION: on a live `ze start` daemon, does `show system drift` return structured JSON and refuse unknown `| subsystem <name>`, does sending a corrupt BGP header over TCP populate `show system bad-packets`, `show system bad-packets | protocol bgp`, `show system triage` `runtime.bad-packet-count`, and MCP `resources/read` (`ze://triage`, `ttlMs: 5000`, `cacheScope: "private"`), does `show firewall trace` route through YANG dispatch, does daemon-routed `request support archive` via MCP collect all 10 live runtime modules (7 core + 3 daemon-backed `event-ring`, `plugins`, `reload-history`) while local `ze request support archive` collects the 7 core modules, and is `doctor-dataplane-drift` explainable via `ze show diagnostic`?
+# QUESTION: on a live `ze start` daemon, does `show system drift` return structured JSON and refuse unknown `| limit subsystem <name>`, does sending a corrupt BGP header over TCP populate `show system bad-packets`, `show system bad-packets | limit protocol bgp`, `show system triage` `runtime.bad-packet-count`, and MCP `resources/read` (`ze://triage`, `ttlMs: 5000`, `cacheScope: "private"`), does `show firewall trace` route through YANG dispatch, does daemon-routed `request support archive` via MCP collect all 10 live runtime modules (7 core + 3 daemon-backed `event-ring`, `plugins`, `reload-history`) while local `ze request support archive` collects the 7 core modules, and is `doctor-dataplane-drift` explainable via `ze show diagnostic`?
 # A unit test cannot decide this because the path spans live `ze start` daemon startup (`Server.StartWithContext` registering drift remote collectors and daemon live support modules), real TCP BGP ingress header rejection into `internal/core/badpacket`, SSH CLI dispatch with command-owned `| subsystem` and `| protocol` pipes, live HTTP MCP `resources/list` + `resources/read` (`ze://triage`) + daemon-routed support archive collection through a JSON-RPC request with `"method": "tools/call"`, and local support archive collection.
 #
 # VALIDATES: spec-ai-diagnostics-5-drift-explain-and-support-registry AC-1, AC-2, AC-3, AC-4, AC-6, AC-7, AC-8.
@@ -122,14 +122,14 @@ def mcp_call(mcp_port, method, params=None, mcp_name=None):
         return json.loads(resp.read().decode("utf-8"))
 
 
-# 1. Verify show system drift returns structured JSON and unknown | subsystem refuses.
+# 1. Verify show system drift returns structured JSON and unknown | limit subsystem refuses.
 drift = cli_json("show system drift")
 must(drift.get("status") in ("clean", "drifted", "error"), f"unexpected drift status: {drift}")
 must(isinstance(drift.get("subsystems"), list), f"drift subsystems not list: {drift}")
 must(drift.get("count") == len(drift["subsystems"]), f"drift count mismatch: {drift}")
 
 bad_sub = subprocess.run(
-    ["ze", "cli", "-c", "show system drift | subsystem nonexistent-dp"],
+    ["ze", "cli", "-c", "show system drift | limit subsystem nonexistent-dp"],
     capture_output=True,
     text=True,
 )
@@ -166,15 +166,15 @@ must(rec.get("action") == "header-error", f"action != header-error: {rec}")
 must(rec.get("length") == 19, f"length != 19: {rec}")
 
 # Verify | protocol bgp returns the record and | protocol ospf returns empty non-nil list.
-bp_bgp = cli_json("show system bad-packets | protocol bgp")
+bp_bgp = cli_json("show system bad-packets | limit protocol bgp")
 must(bp_bgp.get("count", 0) >= 1 and all(p.get("protocol") == "bgp" for p in bp_bgp["packets"]), f"protocol bgp filter: {bp_bgp}")
-bp_ospf = cli_json("show system bad-packets | protocol ospf")
+bp_ospf = cli_json("show system bad-packets | limit protocol ospf")
 must(bp_ospf.get("count") == 0 and bp_ospf.get("packets") == [], f"protocol ospf filter: {bp_ospf}")
 
 # Verify count leaf bounds.
-bp_one = cli_json("show system bad-packets count 1")
+bp_one = cli_json("show system bad-packets | first 1")
 must(bp_one.get("count") == 1 and len(bp_one["packets"]) == 1, f"count 1: {bp_one}")
-bad_cnt = subprocess.run(["ze", "cli", "-c", "show system bad-packets count 17"], capture_output=True, text=True)
+bad_cnt = subprocess.run(["ze", "cli", "-c", "show system bad-packets | first 17"], capture_output=True, text=True)
 must(bad_cnt.returncode != 0 or "16" in (bad_cnt.stdout + bad_cnt.stderr), f"count 17 should refuse: {bad_cnt.stdout}{bad_cnt.stderr}")
 
 # Verify show system triage runtime.bad-packet-count reflects the capture.

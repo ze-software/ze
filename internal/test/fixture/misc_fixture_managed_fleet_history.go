@@ -192,10 +192,10 @@ func (s *fleetHoldScenario) queryHistoryLatest(ctx context.Context, pipes string
 func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until time.Time) ([]pluginserver.HistorySeriesRow, string, error) {
 	var b textbuf.Buffer
 	b.Str(fleetHistorySeriesPrefix)
-	b.Str(" | device ").Str(caTrustClientName)
-	b.Str(" | figure ").Str(fleet.FigureCPUUsed)
-	b.Str(" | from ").Str(from.UTC().Format(time.RFC3339))
-	b.Str(" | until ").Str(until.UTC().Format(time.RFC3339))
+	b.Str(" | limit device ").Str(caTrustClientName)
+	b.Str(" | limit figure ").Str(fleet.FigureCPUUsed)
+	b.Str(" | limit from ").Str(from.UTC().Format(time.RFC3339))
+	b.Str(" | limit until ").Str(until.UTC().Format(time.RFC3339))
 	b.Str(fleetHistoryRawSuffix)
 	cmd := b.String()
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
@@ -248,7 +248,7 @@ func (s *fleetHoldScenario) waitLatestRow(
 	var matched pluginserver.HistoryLatestRow
 	var lastRaw string
 	var lastErr error
-	pipes := " | device " + caTrustClientName
+	pipes := " | limit device " + caTrustClientName
 	ok := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
 		rows, raw, err := s.queryHistoryLatest(ctx, pipes)
 		lastRaw = raw
@@ -398,7 +398,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 	return fleetHoldRunWithHubConfig(ctx, "managed/fleet-history-reconnect", args, false, fleetHistoryReconnectHubConfig,
 		func(ctx context.Context, s *fleetHoldScenario) error {
 			// AC-11: declared device that has never sent samples reports no-reports.
-			unreportedRows, rawUnrep, err := s.queryHistoryLatest(ctx, " | device "+fleetReportPeerName)
+			unreportedRows, rawUnrep, err := s.queryHistoryLatest(ctx, " | limit device "+fleetReportPeerName)
 			if err != nil {
 				return err
 			}
@@ -823,7 +823,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 
 			var erasedRaw string
 			erasedLive := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
-				rows, raw, qErr := s.queryHistoryLatest(ctx, " | device "+caTrustClientName)
+				rows, raw, qErr := s.queryHistoryLatest(ctx, " | limit device "+caTrustClientName)
 				erasedRaw = raw
 				if qErr != nil {
 					return false
@@ -848,7 +848,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			if err := s.restartHub(ctx); err != nil {
 				return fmt.Errorf("restart hub after device record deletion: %w", err)
 			}
-			rowsAfterRestart, rawRowsRestart, err := s.queryHistoryLatest(ctx, " | device "+caTrustClientName)
+			rowsAfterRestart, rawRowsRestart, err := s.queryHistoryLatest(ctx, " | limit device "+caTrustClientName)
 			if err != nil {
 				return err
 			}

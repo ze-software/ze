@@ -13,7 +13,7 @@
 # the WHEN-to-tear-down changes from a fixed sleep to a deterministic wait, and
 # the refuse-message assertion is tightened to an as112-SPECIFIC substring (the
 # old bare phrase is shared by traffic-usage/flow-export). An observer plugin
-# cannot poll `system subsystem list` here because as112's refusal aborts the
+# cannot poll `show system subsystem list` here because as112's refusal aborts the
 # daemon's plugin-startup coordinator (StartupCoordinator.PluginFailed), so the
 # relayed stderr line is the only non-plugin signal.
 

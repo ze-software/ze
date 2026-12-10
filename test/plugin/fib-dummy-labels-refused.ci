@@ -1,5 +1,5 @@
 # Test: LDP label entries on a `fib { dummy { } }` box are refused by
-#       `fib-dummy`, counted in `show fib dummy counters`, and reported by
+#       `fib-dummy`, counted in `show fib dummy | counters`, and reported by
 #       LDP's `ldp-label-entries` runtime doctor check under
 #       `doctor-fib-mpls-no-writer` with the dummy's refusal text and fix.
 #
@@ -21,7 +21,7 @@
 # 3. Wait until `show doctor | json` carries `doctor-fib-mpls-no-writer` with
 #    `fib dummy programs no label`, then verify the full refusal message and
 #    fix in `show doctor | json` and `label-entries-refused` > 0 in
-#    `show fib dummy counters | json`.
+#    `show fib dummy | counters | json`.
 
 option=needs-linux
 option=timeout:value=90s
@@ -80,8 +80,8 @@ expect=stdout:contains=ldp: the data plane does not hold
 expect=stdout:contains=fib dummy programs no label, so this entry is not installed; delete fib dummy, or remove the label protocol
 expect=stdout:pattern="severity": ?"error"
 
-# AC-9: `show fib dummy counters | json` counts at least one refused label entry.
-cmd=foreground:seq=5:exec=ze cli -c "show fib dummy counters | json":exit=0
+# AC-9: `show fib dummy | counters | json` counts at least one refused label entry.
+cmd=foreground:seq=5:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 expect=stdout:pattern="label-entries-refused": ?[1-9][0-9]*
 

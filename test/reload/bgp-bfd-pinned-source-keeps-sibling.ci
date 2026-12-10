@@ -219,12 +219,12 @@ EOF_CONF3
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
 reload config2.conf
-has show bfd sessions => "state":"up"
+has show bfd => "state":"up"
 reload config3.conf
-has show bfd sessions => "local":"127.0.0.2"
-has show bfd sessions => "tx-packets":4,"vrf"
-lacks show bfd sessions => "neighbor-signaled-session-down"
-has show bfd sessions => "state":"up"
+has show bfd => "local":"127.0.0.2"
+has show bfd => "tx-packets":4,"vrf"
+lacks show bfd => "neighbor-signaled-session-down"
+has show bfd => "state":"up"
 say BFD-PINNED-SOURCE: the session pinned to 127.0.0.2 sent while its sibling stayed up
 EOF_SCRIPT
 

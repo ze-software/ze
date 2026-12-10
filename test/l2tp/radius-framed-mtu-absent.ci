@@ -3,7 +3,7 @@
 #            Framed-MTU and the PPP transmit limit is 1500 (LAC proxy LCP MRU
 #            1500, `l2tp mru` at its default 1500), does the daemon install
 #            MTU 1500 on the session's pppN and report "mtu": 1500 and
-#            "mru": 1500 in `show l2tp sessions`?
+#            "mru": 1500 in `show l2tp session`?
 # PREVENTS:  an "mtu" that is a constant or a stale value rather than the
 #            installed MTU, and a Framed-MTU path that runs with no attribute
 #            (a zero or default value lowering the MTU).
@@ -83,7 +83,7 @@ cmd=foreground:seq=3:exec=le test fixture l2tp/radius-framed-mtu $PORT 10.99.13.
 expect=exit:code=0
 expect=stdout:contains=OK: CHAP Success received
 expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.13.10
-expect=stdout:pattern=OK: show l2tp sessions reports session [0-9]+ with mtu 1500 and mru 1500
+expect=stdout:pattern=OK: show l2tp session reports session [0-9]+ with mtu 1500 and mru 1500
 expect=stdout:pattern=OK: kernel interface ppp[0-9]+ holding 10\.99\.13\.1 is up with MTU 1500
 # No Framed-MTU arrived, so neither Framed-MTU decision may be logged.
 reject=stderr:pattern=interface MTU set from the RADIUS Framed-MTU

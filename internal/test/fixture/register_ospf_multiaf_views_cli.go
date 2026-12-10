@@ -63,6 +63,8 @@ func ospfMultiAFViewsCLIReady(ctx context.Context, _ []string) error {
 			lastErr = err
 			return false
 		}
+		// `| json` runs applyJSON -> unwrapSingleKeyArray over the single-key
+		// {"databases": [...]} envelope, producing a JSON array of family records.
 		var records []map[string]any
 		if err := json.Unmarshal([]byte(answer), &records); err != nil {
 			lastErr = fmt.Errorf("not a JSON list of records: %w; output: %s", err, answer)

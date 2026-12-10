@@ -172,6 +172,18 @@ system {
 		return fmt.Errorf("tab after `show bgp rib | limit ` did not offer %q:\n%s", fieldPeer, afterRIBLimit)
 	}
 
+	// show bgp reject-asn names one list through `| limit name <name>` since its
+	// `name` leaf retired (ze-filter-path-asn-cmd.yang), so Tab after the pipe
+	// is how an operator finds that key now. The bare word is no longer offered:
+	// test/ui/completion-words-reject-asn-show.ci refuses it.
+	afterRejectASNLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp reject-asn | limit ", argName)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(afterRejectASNLimit, argName) {
+		return fmt.Errorf("tab after `show bgp reject-asn | limit ` did not offer %q:\n%s", argName, afterRejectASNLimit)
+	}
+
 	ifaceKeys := []string{"name", "type"}
 	afterIfaceLimit, err := displayFillTabAfter(ctx, cliEnv, "show interface | limit ", ifaceKeys...)
 	if err != nil {

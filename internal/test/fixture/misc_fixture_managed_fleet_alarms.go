@@ -496,7 +496,7 @@ func (s *fleetHoldScenario) driveCPUAlarmOpen(
 			lastErr = sendErr
 			return false
 		}
-		page, raw, qErr := s.queryAlarmList(ctx, " | kind "+pluginserver.AlarmKindResourceHigh)
+		page, raw, qErr := s.queryAlarmList(ctx, " | limit kind "+pluginserver.AlarmKindResourceHigh)
 		lastRaw = raw
 		if qErr != nil {
 			lastErr = qErr
@@ -673,7 +673,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			}
 
 			// Confirm severity and device filters on show fleet alarm.
-			critPage, rawCrit, err := s.queryAlarmList(ctx, " | severity critical")
+			critPage, rawCrit, err := s.queryAlarmList(ctx, " | limit severity critical")
 			if err != nil {
 				return err
 			}
@@ -683,7 +683,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if critPage.Counts.Critical != 2 {
 				return fmt.Errorf("severity critical filter returned critical=%d, want 2: %s", critPage.Counts.Critical, rawCrit)
 			}
-			devPage, rawDev, err := s.queryAlarmList(ctx, " | device "+caTrustClientName)
+			devPage, rawDev, err := s.queryAlarmList(ctx, " | limit device "+caTrustClientName)
 			if err != nil {
 				return err
 			}
@@ -858,7 +858,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if err := sendCPUSampleAccepted(ctx, client, fleetAlarmHighCPUSecond); err != nil {
 				return fmt.Errorf("send first post-reconnect high CPU sample: %w", err)
 			}
-			singleSamplePage, rawSingleSample, err := s.queryAlarmList(ctx, " | kind "+pluginserver.AlarmKindResourceHigh)
+			singleSamplePage, rawSingleSample, err := s.queryAlarmList(ctx, " | limit kind "+pluginserver.AlarmKindResourceHigh)
 			if err != nil {
 				return err
 			}
@@ -970,7 +970,7 @@ func verifyHistoryPagination(
 	hasMore := firstPage.HasMore
 	for pageNum := 2; hasMore && pageNum <= fleetAlarmMaxPages; pageNum++ {
 		var pipes textbuf.Buffer
-		pipes.Str(" | first ").Int(fleetAlarmPageLimit).Str(" | cursor ").Str(cursor)
+		pipes.Str(" | first ").Int(fleetAlarmPageLimit).Str(" | limit cursor ").Str(cursor)
 		nextPage, rawNext, qErr := s.queryAlarmHistory(ctx, device, pipes.String())
 		if qErr != nil {
 			return fmt.Errorf("history cursor page %d: %w", pageNum, qErr)
@@ -1017,7 +1017,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("quick hub restart for AC-14 grace persistence: %w", err)
 			}
 			edge02Page, rawEdge02, err := s.waitAlarmList(ctx,
-				" | device "+fleetAlarmPeerName+" | kind "+pluginserver.AlarmKindDeviceOffline,
+				" | limit device "+fleetAlarmPeerName+" | limit kind "+pluginserver.AlarmKindDeviceOffline,
 				func(p *pluginserver.AlarmListPage) bool {
 					_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, fleetAlarmPeerName, "")
 					return found
@@ -1056,7 +1056,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 			// Capture open bgp identity once after unread transitions finish so we
 			// can prove exact ID and since preservation across hub restart (AC-12).
 			beforePage, rawBefore, err := s.waitAlarmList(ctx,
-				" | device "+caTrustClientName+" | kind "+pluginserver.AlarmKindComponentDown,
+				" | limit device "+caTrustClientName+" | limit kind "+pluginserver.AlarmKindComponentDown,
 				func(p *pluginserver.AlarmListPage) bool {
 					_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 					return found
@@ -1161,7 +1161,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("send post-restart healthy report: %w", err)
 			}
 			if _, _, err := s.waitAlarmList(ctx,
-				" | device "+caTrustClientName+" | kind "+pluginserver.AlarmKindComponentDown,
+				" | limit device "+caTrustClientName+" | limit kind "+pluginserver.AlarmKindComponentDown,
 				func(p *pluginserver.AlarmListPage) bool {
 					return p.Total == 0 && len(p.Alarms) == 0
 				},

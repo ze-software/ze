@@ -293,7 +293,7 @@ func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemo
 		{"firewall-irr", "internal"},
 	} {
 		// le-ci-dispatch: dynamic -- the endpoint name selects the runtime process.
-		out, err := s.command(ctx, "show runtime memory | plugin "+endpoint.name)
+		out, err := s.command(ctx, "show runtime memory | limit plugin "+endpoint.name)
 		if err != nil {
 			return fmt.Errorf("inspect the %s plugin before restore: %w", endpoint.name, err)
 		}

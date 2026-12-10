@@ -30,11 +30,15 @@ func showInterfaceDelegatedPrefix(ctx context.Context, plugin *sdk.Plugin) error
 	var rows []map[string]json.RawMessage
 	ready := Poll(ctx, 40, 250*time.Millisecond, func() bool {
 		rows = nil
-		_, err := Dispatch(ctx, plugin, "show interface delegated-prefix", &rows)
+		var env struct {
+			Prefixes []map[string]json.RawMessage `json:"prefixes"`
+		}
+		_, err := Dispatch(ctx, plugin, "show interface delegated-prefix", &env)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
+		rows = env.Prefixes
 		return len(rows) == 1
 	})
 	if !ready {

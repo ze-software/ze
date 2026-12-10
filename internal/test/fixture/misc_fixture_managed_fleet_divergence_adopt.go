@@ -14,7 +14,7 @@ import (
 )
 
 // fleetDivergenceAuditCommand lists the adopts the hub audited.
-const fleetDivergenceAuditCommand = "show audit action fleet-divergence-adopt"
+const fleetDivergenceAuditCommand = "show audit | limit action fleet-divergence-adopt"
 
 // fleetDivergenceAdoptCommand is the adopt of the scenario's client at
 // version, as an operator types it.
@@ -28,7 +28,7 @@ func fleetDivergenceAdoptCommand(version string) string {
 // AC-11, AC-12, user story 3)?
 //
 // Method: the hub and the device of fleetHoldRun, the device serving SSH so
-// its daemon answers `show fleet status`. The device takes the hub's
+// its daemon answers `show fleet`. The device takes the hub's
 // configuration, is given another one with its daemon stopped, and is started
 // again: it holds and the hub lists its copy. `ze update fleet divergence ...
 // adopt` beside the hub, the local route the store's owner answers, with the

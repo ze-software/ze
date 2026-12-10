@@ -404,7 +404,7 @@ func endOfSlowStream04(verdict slowVerdict04, err error) slowVerdict04 {
 // its End-of-RIB, before the daemon stops.
 func bmpSlowObserver04(ctx context.Context, p *sdk.Plugin) error {
 	const delay = 200 * time.Millisecond
-	_, value, err := pollCommand04(ctx, p, WaitAttempts(20, delay, 100), "show bmp collectors", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, WaitAttempts(20, delay, 100), "show bmp | collectors", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		collectors := mapSlice04(data["collectors"])
 		return status == statusDone && len(collectors) == 1 && number04(collectors[0]["port"]) > 0
@@ -418,7 +418,7 @@ func bmpSlowObserver04(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitMarker04(ctx, bmpSlowMarker04(port, ".monitoring"), WaitAttempts(30, delay, 150), delay); err != nil {
 		return fmt.Errorf("the collector never received a Route Monitoring message: %w", err)
 	}
-	if _, _, err := pollCommand04(ctx, p, WaitAttempts(40, delay, 200), "show bmp collectors", func(status string, value any) bool {
+	if _, _, err := pollCommand04(ctx, p, WaitAttempts(40, delay, 200), "show bmp | collectors", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		collectors := mapSlice04(data["collectors"])
 		return status == statusDone && len(collectors) == 1 && collectors[0]["connected"] == false

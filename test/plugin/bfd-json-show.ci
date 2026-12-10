@@ -1,4 +1,4 @@
-# Test: `show bfd sessions` returns structured JSON via typed ResponseData
+# Test: `show bfd` returns structured JSON via typed ResponseData
 # VALIDATES: spec-response-typed-data AC-5 -- BFD handler returns concrete
 #            SessionState slice, marshaling boundary produces valid JSON,
 #            and pipe framework can process the output.

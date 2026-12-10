@@ -2,7 +2,7 @@
 # (spec-ospfv3-views-every-address-family AC-9, AC-10).
 #
 # VALIDATES: with ipv6-unicast (Instance ID 0) and ipv4-unicast (Instance ID 64)
-# configured, `ze cli -c "show ospf ipv6 database address-family ipv4-unicast | json"`
+# configured, `ze cli -c "show ospf ipv6 database | limit address-family ipv4-unicast | json"`
 # answers the one ipv4-unicast record tagged with its instance-id and holding the LSA
 # this router (10.0.0.1) advertised, the unnarrowed `| json` answers a tagged record
 # for each family and no other, and `| table` shows the address-family and instance-id
@@ -28,8 +28,9 @@
 # with an LSA 10.0.0.1 originated. No sleep stands in for it, since a fixed delay
 # cannot know when an LSA is originated.
 #
-# `| json` renders the answer indented by two spaces with sorted keys
-# (applyJSON, internal/component/command/pipe.go), so a record opens on a line of its
+# `| json` unwraps the single-key `{"databases": [...]}` envelope and renders
+# the answer indented by two spaces with sorted keys (applyJSON,
+# internal/component/command/pipe.go), so a record opens on a line of its
 # own as `  {`, and its address-family is followed by its instance-id.
 #
 # `ze cli` speaks SSH and nothing else (internal/component/cli/client/main.go), so
@@ -115,7 +116,7 @@ expect=stdout:contains=READY: the daemon's SSH session answers a tagged database
 # AC-9: the narrowed view answers one record, ipv4-unicast at instance-id 64, holding
 # this router's LSA. The reject on a second `  {` line refuses any second record, and
 # the one on ipv6-unicast refuses the other family leaking through the narrowing.
-cmd=foreground:seq=3:exec=ze cli -c "show ospf ipv6 database address-family ipv4-unicast | json":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show ospf ipv6 database | limit address-family ipv4-unicast | json":exit=0
 expect=stdout:pattern="address-family": "ipv4-unicast",\s*"instance-id": 64,
 expect=stdout:contains="advertising-router": "10.0.0.1"
 reject=stdout:pattern=\n  \{(?s:.*)\n  \{

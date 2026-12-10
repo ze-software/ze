@@ -14,17 +14,25 @@
 # guard: two outbound policies for 10.1.2.3/32 and traffic for that address sent
 # to whichever the kernel picks.
 #
-# WHAT DISCRIMINATES. The hub's engine-steps executor reads `show vpn ipsec sa |
+# WHAT DISCRIMINATES. The hub's engine-steps executor reads `show vpn ipsec |
 # json`, whose peers list is sorted by peer name: spoke-a carries a child-sa
 # whose ts-remote is 10.1.2.3/32, and spoke-b's object holds no nested object at
-# all, so it has no child-sa. With the guard removed spoke-b's object carries a
+# all, so it has no child-sa. Those two facts are read only once spoke-b's IKE SA
+# is established: before its IKE_AUTH, spoke-b's half-open SA holds no child-sa
+# either. With the guard removed spoke-b's established object carries a
 # child-sa and the last step never holds.
 #
 # ORDER. spoke-a starts only once the hub serves, and spoke-b only once spoke-a
 # logged its installed Child SA (ready=), so "first" is an event, never a delay.
-# The fence ends the run once the hub's steps passed AND spoke-b logged the
-# refusal; every daemon writes into the one fence, so the order of the two lines
-# does not matter.
+# The executor asks the hub to shut down as soon as its last step holds
+# (internal/test/cli/cmd_engine_steps.go), so a step must not hold before the hub
+# has sent spoke-b its IKE_AUTH answer. Hence the state=established step: the hub
+# sets that state only after it has sent the answer
+# (internal/component/ike/engine/responder.go finishResponderEstablish), so the
+# answer is already on its way to spoke-b's socket when the hub stops. The
+# runner's fence then ends the run once the hub's steps passed AND spoke-b logged
+# the refusal. Every daemon writes into the one fence, which matches its needles
+# in any order, so the order of the two await lines does not matter.
 #
 # Every daemon uses the noop dataplane: the guard is in the engine, above the
 # dataplane, and the unprivileged host cannot program XFRM.
@@ -229,11 +237,15 @@ await=stderr:contains=ike: peer authenticated and refused the Child SA, keeping 
 expect=stderr:contains=TS_UNACCEPTABLE
 
 # The hub's steps (the hub is the only daemon that loads the executor).
-command=show vpn ipsec sa
-expect=output:json=peers.0.peer-name=spoke-a:timeout=40
-expect=output:json=peers.0.child-sa.ts-remote=10.1.2.3/32:timeout=20
-expect=output:json=peers.1.peer-name=spoke-b:timeout=20
-# spoke-b's IKE SA is up (its encryption is set only once IKE_AUTH completed)
-# and its object holds no nested object, so no child-sa.
-expect=output:json=peers.1.encryption=aes-cbc:timeout=20
+command=show vpn ipsec
+expect=output:json=sas.0.peer-name=spoke-a:timeout=40
+expect=output:json=sas.0.child-sa.ts-remote=10.1.2.3/32:timeout=20
+expect=output:json=sas.1.peer-name=spoke-b:timeout=20
+# spoke-b's IKE SA is established, which the hub records only after it sent the
+# IKE_AUTH answer carrying the refusal (see ORDER above). The encryption is
+# negotiated earlier, in IKE_SA_INIT (responder.go sets sa.Proposal there), so
+# it says nothing about IKE_AUTH.
+expect=output:json=sas.1.state=established:timeout=20
+expect=output:json=sas.1.encryption=aes-cbc:timeout=20
+# spoke-b's established object holds no nested object, so no child-sa.
 expect=output:matches=\{[^{}]*"peer-name":"spoke-b"[^{}]*\}:timeout=20

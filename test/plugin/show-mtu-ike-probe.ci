@@ -14,7 +14,7 @@
 #            exchange, the different-path caveat (the SAs run on UDP/500, not
 #            NAT-T) and never the ICMP optimism caveat; both tunnels are sized at
 #            1400; a caution note says IKE confirmed the path down to 1388; and
-#            `show vpn ipsec peer` still lists both IKE SAs established afterwards.
+#            `show vpn ipsec` still lists both IKE SAs established afterwards.
 # PREVENTS: a live tunnel reported from ICMP alone, a padded exchange the
 #           responder tears the SA down for, and an IKE row that keeps the
 #           ICMP caveat.

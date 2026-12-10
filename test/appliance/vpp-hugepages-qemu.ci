@@ -4,8 +4,8 @@
 # inits an appliance whose config carries image.hugepages + image.memory-bytes,
 # builds the gokrazy image (exercising the derived-instance-config kernel-argument
 # path), boots it in QEMU, logs in over SSH, and asserts through the Ze CLI that
-# `show host kernel | json` carries the reserved-pages arguments and that
-# `show host memory | json` reports hugepages-total >= 1. The appliance's SSH
+# `show host | kernel | json` carries the reserved-pages arguments and that
+# `show host | memory | json` reports hugepages-total >= 1. The appliance's SSH
 # server IS the Ze CLI, so shell commands like `cat /proc/cmdline` are rejected.
 #
 # The driver self-skips with a clear reason when QEMU, sshpass, e2fsprogs, or the

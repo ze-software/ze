@@ -1,13 +1,13 @@
 # Test: `fib { dummy { } }` holds BGP routes selected by the system RIB and
 #       reports them as not programmed through `show fib dummy` and
-#       `show fib dummy counters`.
+#       `show fib dummy | counters`.
 #
 # VALIDATES: spec-fib-dummy AC-1, AC-2, AC-13 -- `fib { dummy { } }` starts
 #            `fib-dummy` and its dependency `rib`, receives BGP routes selected
 #            by the system RIB, lists each prefix in `show fib dummy` with
 #            `programmed: "no"`, counts them with `| count`, and reports
 #            `forwarding: "none"` and matching counters in
-#            `show fib dummy counters`.
+#            `show fib dummy | counters`.
 # PREVENTS:  `fib-dummy` failing to register, failing to pull in `rib`,
 #            failing to consume `(system-rib, best-change)`, or misstating held
 #            routes as programmed.
@@ -20,7 +20,7 @@
 #    covering route for 192.0.2.0/24 so 192.0.2.1 resolves per RFC 4271
 #    Section 9.1.2 and both BGP prefixes enter the system RIB.
 # 3. Wait until `show rib` carries all three prefixes, then verify
-#    `show fib dummy` (`| json` and `| count`) and `show fib dummy counters | json`.
+#    `show fib dummy` (`| json` and `| count`) and `show fib dummy | counters | json`.
 
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
 option=needs-linux
@@ -126,9 +126,9 @@ reject=stdout:pattern="programmed": ?"yes"
 cmd=foreground:seq=8:exec=ze cli -c "show fib dummy | count | json":exit=0
 expect=stdout:pattern="count": ?3
 
-# AC-1, AC-2: `show fib dummy counters | json` reports `forwarding: "none"` and
+# AC-1, AC-2: `show fib dummy | counters | json` reports `forwarding: "none"` and
 # counters matching the held routes.
-cmd=foreground:seq=9:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 expect=stdout:pattern="routes-held": ?3
 expect=stdout:pattern="installs": ?3

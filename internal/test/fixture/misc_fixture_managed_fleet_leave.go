@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- request fleet disable and enable: a managed client leaves its hub and rejoins it
 // Related: register_managed_fleet_leave.go -- registers the two drivers
 // Related: misc_fixture_managed_fleet_hold.go -- fleetHoldRun and fleetHoldScenario, the hub and the device both drivers run on
-// Related: misc_fixture_managed_fleet_status.go -- fleetStatusScenario, show fleet status beside the device
+// Related: misc_fixture_managed_fleet_status.go -- fleetStatusScenario, show fleet beside the device
 // Related: misc_fixture_managed_cached_boot.go -- cachedBootStart and cachedBootWait, the device's daemon
 
 package fixture
@@ -60,7 +60,7 @@ type fleetLeaveSessions struct {
 // Method: one real hub and one real device that serves SSH, both `ze start`.
 // The device takes the hub's configuration. `request fleet disable` runs as
 // `ze cli -c` beside the device. The verdicts are the command's answer, the
-// stored flag, the sessions the hub's own log counts, `show fleet status`
+// stored flag, the sessions the hub's own log counts, `show fleet`
 // from the device's daemon, and the device's store after `ze data import`
 // beside it gave it another configuration.
 //
@@ -378,7 +378,7 @@ func (s *fleetHoldScenario) requireFlag(ctx context.Context, want string) error 
 }
 
 // requireLeft requires the store and the running daemon to agree that the
-// device is out of the fleet: the flag is false, and `show fleet status` from
+// device is out of the fleet: the flag is false, and `show fleet` from
 // the daemon reports it unmanaged with its hub client stopped, no connection
 // and nothing held.
 func (s *fleetHoldScenario) requireLeft(ctx context.Context, state string) error {
@@ -390,16 +390,16 @@ func (s *fleetHoldScenario) requireLeft(ctx context.Context, state string) error
 		return fmt.Errorf("%s: %w", state, err)
 	}
 	if status.Managed {
-		return fmt.Errorf("%s: show fleet status reports the device managed: %+v", state, status)
+		return fmt.Errorf("%s: show fleet reports the device managed: %+v", state, status)
 	}
 	if status.Frozen {
-		return fmt.Errorf("%s: show fleet status reports the device frozen: %+v", state, status)
+		return fmt.Errorf("%s: show fleet reports the device frozen: %+v", state, status)
 	}
 	return fleetStatusRequireClient(status, state, fleetStatusClientStopped, fleetStatusNotConnected, fleetStatusNotHolding)
 }
 
 // requireLinked waits until the hub holds one open session of the device,
-// then requires `show fleet status` from the device's daemon to report it
+// then requires `show fleet` from the device's daemon to report it
 // managed, with its hub client running and connected, holding nothing and not
 // diverged. It answers the hub's session counts at that moment.
 func (s *fleetHoldScenario) requireLinked(ctx context.Context, daemon *cachedBootDaemon, state string) (fleetLeaveSessions, error) {
@@ -420,10 +420,10 @@ func (s *fleetHoldScenario) requireLinked(ctx context.Context, daemon *cachedBoo
 		return fleetLeaveSessions{}, fmt.Errorf("%s: %w", state, err)
 	}
 	if !status.Managed {
-		return fleetLeaveSessions{}, fmt.Errorf("%s: show fleet status reports a connected device as not managed: %+v", state, status)
+		return fleetLeaveSessions{}, fmt.Errorf("%s: show fleet reports a connected device as not managed: %+v", state, status)
 	}
 	if status.Diverged {
-		return fleetLeaveSessions{}, fmt.Errorf("%s: show fleet status reports a device that follows its hub as diverged: %+v", state, status)
+		return fleetLeaveSessions{}, fmt.Errorf("%s: show fleet reports a device that follows its hub as diverged: %+v", state, status)
 	}
 	if err := fleetStatusRequireClient(status, state, fleetStatusClientRunning, fleetStatusConnected, fleetStatusNotHolding); err != nil {
 		return fleetLeaveSessions{}, err
@@ -452,7 +452,7 @@ func (s *fleetHoldScenario) requireHubSawClose(ctx context.Context, daemon *cach
 	return nil
 }
 
-// requireDeviceRuns waits until `show fleet status` from the device's daemon
+// requireDeviceRuns waits until `show fleet` from the device's daemon
 // reports version as the hash of the configuration the device runs.
 func (s *fleetHoldScenario) requireDeviceRuns(ctx context.Context, version, state string) error {
 	_, err := s.deviceOperator.askDaemonUntil(ctx, "active hash "+version, func(answer fleetStatusAnswer) bool {

@@ -1,4 +1,4 @@
-# Test: `show l2tp statistics` reports tunnels-active and
+# Test: `show l2tp | statistics` reports tunnels-active and
 #       sessions-active counters after a real handshake.
 #
 # VALIDATES: spec-l2tp-7 AC-10 -- protocol statistics surface the
@@ -14,7 +14,7 @@ option=tcp_connections:value=1
 option=timeout:value=20s
 
 # ze-peer runs as a sink: only a dial target, asserts nothing. This test is about
-# `show l2tp statistics`; the BGP peer exists so ze has a session to configure.
+# `show l2tp | statistics`; the BGP peer exists so ze has a session to configure.
 #
 # // the ipv4/unicast EOR this block declared was unreachable BY
 # CONSTRUCTION -- the run-script calls `request shutdown` at post-startup, so ze

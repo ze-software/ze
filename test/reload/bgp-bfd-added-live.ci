@@ -3,7 +3,7 @@
 #                 BFD session exists.
 # Live change:    an SSH session editor load-merges a `bfd` root with a profile
 #                 and the peer's `connection bfd` opt-in, and commits.
-# Expected:       `show bfd sessions` lists a single-hop session to the peer
+# Expected:       `show bfd` lists a single-hop session to the peer
 #                 under the profile the commit added.
 #
 # VALIDATES: spec-terminal-demo-showcase AC-2 (BFD topic) -- a topic's
@@ -21,11 +21,11 @@
 #
 # DISCRIMINATION: with the BFD opt-in outside the hot-swap set
 # (hotSwappableSettings not copying it), the reload sends Cease subcode 6 and
-# re-adds the peer: the second connection is refused and `show bfd sessions`
+# re-adds the peer: the second connection is refused and `show bfd`
 # stays empty (observed on 2026-10-10 and 2026-10-11, before Phase 4). A bfd
 # plugin started by the same commit is ready when the BGP apply runs (A-4).
 #
-# No pre-commit read: before the commit `show bfd sessions` answers
+# No pre-commit read: before the commit `show bfd` answers
 # "error: bfd: plugin not loaded" (the bfd plugin loads on its config root),
 # and the fixture's lacks step polls only a command that succeeds. The base
 # config carries no `bfd` root, so the session cannot exist before the commit.
@@ -122,7 +122,7 @@ send load file absolute merge bfd-topic.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-cli show bfd sessions | yaml
+cli show bfd | yaml
 has peer: 127.0.0.1
 has profile: fast
 has mode: single-hop

@@ -72,11 +72,11 @@ def state(pid):
 
 steps = state(None) + [
     "reload changed-ca.conf",
-    'has show system reload status => "last-outcome":"failed"',
+    'has show system reload | status => "last-outcome":"failed"',
 ] + state(None) + [
     "say The refused SIGHUP preserved the boot issuer, running config and process environment",
     "reload retained-ca.conf",
-    'has show system reload status => "last-outcome":"applied"',
+    'has show system reload | status => "last-outcome":"applied"',
 ] + state("accepted.pid") + [
     "say The corrected SIGHUP kept the issuer and published the new config and environment",
 ]

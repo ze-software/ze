@@ -4,13 +4,13 @@
 #            top-level `isis { ... }` config (a per-interface address-family
 #            ipv6-unicast leaf), the IPv6 SPF subsystem is wired (a second
 #            BuildRoutesV6 + IPv6-family Loc-RIB Installer pass over the SHARED
-#            tree), and `show isis route ipv6` returns an EMPTY list when the node
+#            tree), and `show isis route | limit family ipv6` returns an EMPTY list when the node
 #            has no adjacency and so no remote IPv6 prefix is reachable (no
 #            phantom IPv6 routes). This proves the IPv6 SPF -> Loc-RIB insertion
 #            path is plumbed end to end through the show RPC without fabricating
 #            convergence (User Story 1, the wiring half of AC-3/AC-7).
 # PREVENTS:  a regression where the IPv6 address-family config is rejected, where
-#            `show isis route ipv6` is unwired (returns a stub / error), where the
+#            `show isis route | limit family ipv6` is unwired (returns a stub / error), where the
 #            IPv6 SPF pass installs routes with no adjacency (phantom IPv6 FIB
 #            entries), or a panic in the IPv6 install pass on a freshly started
 #            engine.
@@ -31,7 +31,7 @@
 #     (owned by spec-isis-13), which drive a real dual-stack adjacency so a remote
 #     IPv6 prefix reaches the kernel.
 # This functional test exercises the single-daemon half: dual-stack config ->
-# engine -> IPv6 SPF wiring -> `show isis route ipv6`, with no peer. The external
+# engine -> IPv6 SPF wiring -> `show isis route | limit family ipv6`, with no peer. The external
 # dispatcher is anchored under a BGP peer process, matching isis-route-install.
 
 

@@ -111,7 +111,7 @@ func TestTunnelL2TPHangUpCDN(t *testing.T) {
 	}
 }
 
-// selectorTestAnswer decodes a `show l2tp sessions | json` answer as the CLI
+// selectorTestAnswer decodes a `show l2tp session | json` answer as the CLI
 // prints it.
 func selectorTestAnswer(t *testing.T, text string) any {
 	t.Helper()
@@ -190,7 +190,7 @@ func TestSelectorJudgeAmbiguity(t *testing.T) {
 		t.Fatalf("candidate %q, want %q", got, want)
 	}
 	refusal := "L2TP session ID 9 is ambiguous\nQualify the current original with one of: " +
-		selectorCandidate(first) + "; " + selectorCandidate(second) + "\nfix: show l2tp sessions\n"
+		selectorCandidate(first) + "; " + selectorCandidate(second) + "\nfix: show l2tp session\n"
 	if err := selectorJudgeAmbiguity(refusal, 9, []selectorRow{first, second}); err != nil {
 		t.Fatalf("a complete refusal: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestSelectorJudgeAmbiguity(t *testing.T) {
 // TestSelectorJudgeStale proves the stale refusal is the not-found answer,
 // and that the ambiguity answer does not pass for it.
 func TestSelectorJudgeStale(t *testing.T) {
-	refusal := "L2TP session 9 was not cleared\nNo L2TP session matches this selector\nfix: show l2tp sessions\n"
+	refusal := "L2TP session 9 was not cleared\nNo L2TP session matches this selector\nfix: show l2tp session\n"
 	if err := selectorJudgeStale(refusal, 9); err != nil {
 		t.Fatalf("the not-found refusal: %v", err)
 	}

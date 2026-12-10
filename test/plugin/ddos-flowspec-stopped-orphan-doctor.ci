@@ -49,7 +49,7 @@
 #      established. The first barrier waits for the running plugin's own check
 #      to report the record: the plugin runs, and holds no live rule.
 #   5. The plugin's process is KILLED, with the PID the daemon reports for it
-#      (`show runtime memory | plugin ddos-flowspec`, as
+#      (`show runtime memory | limit plugin ddos-flowspec`, as
 #      test/plugin/plugin-runtime-inspect.ci reads it). A killed process
 #      withdraws nothing and removes no record. ddos-flowspec declares no
 #      failure policy, so the daemon does not start it again: it retires the
@@ -129,7 +129,7 @@ def must(cond, msg):
         raise SystemExit("FAIL: " + msg)
 
 
-mem = cli_json("show runtime memory | plugin ddos-flowspec")
+mem = cli_json("show runtime memory | limit plugin ddos-flowspec")
 must(mem.get("plugin") == "ddos-flowspec", f"plugin field: {mem}")
 must(mem.get("process-mode") == "external", f"ddos-flowspec does not run as its own process: {mem}")
 pid = mem.get("pid", 0)

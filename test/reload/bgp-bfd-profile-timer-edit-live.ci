@@ -7,7 +7,7 @@
 # Live change:    an SSH session editor load-merges `bfd profile fast
 #                 detect-multiplier 7` and commits. The peer's own config does
 #                 not change, so the BGP reactor sees no edit at all.
-# Expected:       one TCP connection; `show bfd sessions` lists the session to the
+# Expected:       one TCP connection; `show bfd` lists the session to the
 #                 peer under profile fast with Detect Mult 7.
 #
 # VALIDATES: spec-bgp-live-receive-binding-and-bfd-keep-session AC-25 for a
@@ -114,7 +114,7 @@ bfd {
 EOF_TOPIC
 
 tmpfs=bgp-bfd-profile-timer-edit-live.script:terminator=EOF_SCRIPT
-cli show bfd sessions | yaml
+cli show bfd | yaml
 has peer: 127.0.0.1
 has profile: fast
 has detect-multiplier: 3
@@ -122,7 +122,7 @@ send load file absolute merge bfd-profile-fast-mult.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-cli show bfd sessions | yaml
+cli show bfd | yaml
 has peer: 127.0.0.1
 has profile: fast
 has detect-multiplier: 7

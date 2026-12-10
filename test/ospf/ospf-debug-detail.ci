@@ -1,6 +1,6 @@
 # Test: OSPFv2 neighbor + interface deep dump.
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf neighbor detail` / `... interface detail` surface full per-neighbor and per-interface state incl. the O-bit (AC-10).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf neighbor | recursive` / `show ospf interface | recursive` surface full per-neighbor and per-interface state incl. the O-bit (AC-10).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

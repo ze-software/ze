@@ -1,10 +1,11 @@
-# Test: ze show host nic returns physical NIC inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host nic` runs the in-process
-#            host.DetectSection("nic") when no daemon is reachable, producing a JSON
-#            array of physical interfaces with the per-NIC link-speed-mbps
-#            and carrier fields sourced from /sys/class/net.
-# PREVENTS: regressions where show host nic silently requires a daemon,
-#           or where the NIC JSON drops its canonical kebab-case fields.
+# Test: ze cli -c "show host | nics | json" returns physical NIC inventory JSON without a daemon
+# VALIDATES: offline fallback -- `show host | nics | json` runs the in-process
+#            host tree when no daemon is reachable, producing a named JSON
+#            envelope of physical interfaces with link-speed-mbps and carrier
+#            fields sourced from /sys/class/net, and retired `ze show host nic`
+#            is refused with `show host | nics` guidance.
+# PREVENTS: regressions where show host | nics silently requires a daemon,
+#           drops its canonical kebab-case fields, or accepts retired `show host nic`.
 # PLATFORM: host inventory walks /sys/class/net; the darwin detector
 # (nic_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -20,7 +21,11 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze show host nic
+cmd=foreground:seq=1:exec=ze cli -c "show host | nics | json"
 expect=exit:code=0
 expect=stdout:contains="link-speed-mbps"
 expect=stdout:contains="carrier"
+
+cmd=foreground:seq=2:exec=ze show host nic
+expect=exit:code=1
+expect=stderr:contains=show host | nics

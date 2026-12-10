@@ -236,7 +236,7 @@ func bmpBindIdentity(ctx context.Context, plugin *sdk.Plugin, conn net.Conn, nam
 	remote := conn.LocalAddr().String()
 	detail := "no session answer"
 	if !Poll(ctx, WaitAttempts(40, 100*time.Millisecond, 80), 100*time.Millisecond, func() bool {
-		status, data, err := dispatchMap(ctx, plugin, "show bmp sessions")
+		status, data, err := dispatchMap(ctx, plugin, "show bmp | sessions")
 		if err != nil {
 			detail = err.Error()
 			return false

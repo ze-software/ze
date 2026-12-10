@@ -1,6 +1,6 @@
 # Test: OSPFv3 neighbor + interface deep dump.
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 neighbor detail` / `... interface detail` surface link-local identity, Interface ID, Instance ID, and the R/V6/E/N/AF option bits (AC-11).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 neighbor | recursive` / `show ospf ipv6 interface | recursive` surface link-local identity, Interface ID, Instance ID, and the R/V6/E/N/AF option bits (AC-11).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

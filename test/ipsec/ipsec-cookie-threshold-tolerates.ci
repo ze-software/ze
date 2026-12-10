@@ -160,9 +160,9 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=35s
 # The exchange completes. Gate on the negotiated ESP encryption algorithm, which the
 # SA row carries only once IKE_AUTH is done -- a plain "established" would false-match
 # the always-present established-at key.
-command=show vpn ipsec sa
+command=show vpn ipsec
 expect=output:contains=peer-1:timeout=20
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=20
 expect=output:contains=sha256:timeout=5
 expect=exit:code=0

@@ -34,7 +34,9 @@ expect=stdout:contains=Method
 expect=stdout:contains=Module
 expect=stdout:contains=Description
 # RPCs from ze-bgp-api
-expect=stdout:contains=ze-bgp:peer-list
+expect=stdout:contains=ze-bgp:overview
+# ze-bgp:peer-list was retired into ze-bgp:overview (`show bgp`)
+reject=stdout:contains=ze-bgp:peer-list
 expect=stdout:contains=ze-cmd:bgp-subscribe
 # RPCs from ze-system-api
 expect=stdout:contains=ze-plugin:system-help
@@ -43,7 +45,8 @@ expect=stdout:contains=ze-plugin:system-daemon-status
 expect=stdout:contains=ze-plugin:session-ping
 # RPCs from ze-rib-api, published under the BGP handler's methods
 expect=stdout:contains=ze-bgp:rib-routes
-expect=stdout:contains=ze-bgp:rib-best
+# rib-best was retired by 2cb19200b4: best paths are the `| best` view of rib-routes.
+reject=stdout:contains=ze-bgp:rib-best
 reject=stdout:contains=ze-rib:show
 
 cmd=foreground:seq=2:exec=ze schema methods ze-system-api:exit=0
@@ -59,5 +62,7 @@ expect=exit:code=1
 cmd=foreground:seq=4:exec=ze schema methods ze-l2tp-api:exit=0
 expect=exit:code=0
 expect=stdout:contains=ze-l2tp:summary
-expect=stdout:contains=ze-l2tp:tunnels
+# `show l2tp tunnels` merged into `show l2tp tunnel` (spec-cli-command-rationalization-families).
+expect=stdout:pattern=(?m)^ze-l2tp:tunnel\s
+reject=stdout:contains=ze-l2tp:tunnels
 reject=stdout:contains=ze-l2tp-api:

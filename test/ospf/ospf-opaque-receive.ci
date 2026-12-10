@@ -2,7 +2,7 @@
 #
 # VALIDATES: a received area-scope opaque LSA is scope-routed, installed, delivered to its
 # registered consumer's OnReceive (with the reachability flag), and listed by
-# `show ospf database opaque-area`.
+# `show ospf database | limit type opaque-area`.
 # PREVENTS: a received opaque LSA that is stored but never delivered, or delivered without
 # the RFC 5250 §5 reachability determination.
 

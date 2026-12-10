@@ -3,7 +3,7 @@
 # spec-ospf-rfc3101-nssa-defaults AC-1 and AC-3).
 #
 # VALIDATES: an OSPFv3 NSSA border router originates its default with no operator leaf,
-# `show ospf database nssa-external` reports it, and the LSA behind that row carries the
+# `show ospf database | limit type nssa-external` reports it, and the LSA behind that row carries the
 # 0x2007 NSSA-LSA type rather than the OSPFv2 0x0007.
 # PREVENTS: an OSPFv3 area store holding an OSPFv2-keyed Type 7. RFC 5340 Appendix
 # A.4.2.1 reads 0x0007 as function code 7 at link-local flooding scope, so the NSSA's

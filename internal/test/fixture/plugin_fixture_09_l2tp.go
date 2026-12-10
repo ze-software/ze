@@ -304,7 +304,7 @@ func l2tpEmptyShow09(ctx context.Context, _ []string) error {
 			return fmt.Errorf("show l2tp unexpected: status=%s data=%s", r.status, r.text)
 		}
 		listeners := dispatch09(ctx, p, "show l2tp listeners")
-		rows := list09(listeners.data)
+		rows := l2tpRows09(listeners.data, "listeners")
 		if !done09(listeners) || len(rows) != 1 || map09(rows[0])["address"] != addrLoopback {
 			return fmt.Errorf("show l2tp listeners unexpected: %s", listeners.text)
 		}
@@ -346,9 +346,27 @@ func l2tpHealthShow09(ctx context.Context, _ []string) error {
 	})
 }
 
+func l2tpRows09(data any, key string) []any {
+	return list09(map09(data)[key])
+}
+
+func l2tpListKey09(command string) string {
+	switch command {
+	case "show l2tp tunnel":
+		return "tunnels"
+	case "show l2tp session":
+		return "sessions"
+	case "show l2tp listeners":
+		return "listeners"
+	default:
+		return ""
+	}
+}
+
 func l2tpTunnelRows09(ctx context.Context, p *sdk.Plugin, command string, attempts int) ([]any, error) {
-	r := pollCommand09(ctx, p, command, attempts, func(r commandResult09) bool { return done09(r) && len(list09(r.data)) > 0 })
-	rows := list09(r.data)
+	key := l2tpListKey09(command)
+	r := pollCommand09(ctx, p, command, attempts, func(r commandResult09) bool { return done09(r) && len(l2tpRows09(r.data, key)) > 0 })
+	rows := l2tpRows09(r.data, key)
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("entry never appeared in %q", command)
 	}
@@ -366,30 +384,30 @@ func waitEstablishedTunnel09(ctx context.Context, query func() commandResult09) 
 		if !done09(last) {
 			return false
 		}
-		rows := list09(last.data)
+		rows := l2tpRows09(last.data, "tunnels")
 		if len(rows) == 0 {
 			return false
 		}
 		if len(rows) != 1 {
-			refusal = fmt.Errorf("show l2tp tunnels: got %d tunnels, want one", len(rows))
+			refusal = fmt.Errorf("show l2tp tunnel: got %d tunnels, want one", len(rows))
 			return true
 		}
 		row := map09(rows[0])
 		tid := number09(row["local-tid"])
 		if row["peer-hostname"] != hostnamePyPeer {
-			refusal = fmt.Errorf("show l2tp tunnels: peer-hostname=%v, want %s", row["peer-hostname"], hostnamePyPeer)
+			refusal = fmt.Errorf("show l2tp tunnel: peer-hostname=%v, want %s", row["peer-hostname"], hostnamePyPeer)
 			return true
 		}
 		if number09(row["remote-tid"]) != 0x0123 {
-			refusal = fmt.Errorf("show l2tp tunnels: remote-tid=%v, want 291", row["remote-tid"])
+			refusal = fmt.Errorf("show l2tp tunnel: remote-tid=%v, want 291", row["remote-tid"])
 			return true
 		}
 		if tid <= 0 {
-			refusal = fmt.Errorf("show l2tp tunnels: invalid local-tid %v", row["local-tid"])
+			refusal = fmt.Errorf("show l2tp tunnel: invalid local-tid %v", row["local-tid"])
 			return true
 		}
 		if selectedTID != 0 && tid != selectedTID {
-			refusal = fmt.Errorf("show l2tp tunnels: tunnel %d was replaced by %d", selectedTID, tid)
+			refusal = fmt.Errorf("show l2tp tunnel: tunnel %d was replaced by %d", selectedTID, tid)
 			return true
 		}
 		selectedTID = tid
@@ -407,7 +425,7 @@ func waitEstablishedTunnel09(ctx context.Context, query func() commandResult09) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return fmt.Errorf("show l2tp tunnels: tunnel never established (last status=%s reply=%s)", last.status, last.text)
+		return fmt.Errorf("show l2tp tunnel: tunnel never established (last status=%s reply=%s)", last.status, last.text)
 	}
 	return refusal
 }
@@ -415,7 +433,7 @@ func waitEstablishedTunnel09(ctx context.Context, query func() commandResult09) 
 func l2tpTunnelsShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-tunnels-show-test", func(ctx context.Context, p *sdk.Plugin) error {
 		err := waitEstablishedTunnel09(ctx, func() commandResult09 {
-			return dispatch09(ctx, p, "show l2tp tunnels")
+			return dispatch09(ctx, p, "show l2tp tunnel")
 		})
 		if err != nil {
 			return err
@@ -429,7 +447,7 @@ func l2tpTunnelsShow09(ctx context.Context, _ []string) error {
 
 func l2tpTunnelDetailShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-tunnel-detail-show-test", func(ctx context.Context, p *sdk.Plugin) error {
-		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp tunnels", 100)
+		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp tunnel", 100)
 		if err != nil {
 			return err
 		}
@@ -464,7 +482,7 @@ func l2tpSessionsShow09(ctx context.Context, _ []string) error {
 		}) {
 			return fmt.Errorf("peer1 never sent its initial-sync End-of-Rib")
 		}
-		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp sessions", 150)
+		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp session", 150)
 		if err != nil {
 			return err
 		}
@@ -486,7 +504,7 @@ func l2tpSessionsShow09(ctx context.Context, _ []string) error {
 
 func l2tpSessionDetailShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-session-detail-show-test", func(ctx context.Context, p *sdk.Plugin) error {
-		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp sessions", 150)
+		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp session", 150)
 		if err != nil {
 			return err
 		}
@@ -514,7 +532,7 @@ func l2tpSessionDetailShow09(ctx context.Context, _ []string) error {
 
 func l2tpStatisticsShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-statistics-show-test", func(ctx context.Context, p *sdk.Plugin) error {
-		r := pollCommand09(ctx, p, "show l2tp statistics", 100, func(r commandResult09) bool { return done09(r) && number09(map09(r.data)["tunnels-active"]) >= 1 })
+		r := pollCommand09(ctx, p, "show l2tp | statistics", 100, func(r commandResult09) bool { return done09(r) && number09(map09(r.data)["tunnels-active"]) >= 1 })
 		stats := map09(r.data)
 		if number09(stats["tunnels-active"]) != 1 {
 			return fmt.Errorf("statistics tunnels-active=%v want 1", stats["tunnels-active"])
@@ -536,11 +554,11 @@ func l2tpHistoryShow09(ctx context.Context, _ []string) error {
 		}) {
 			return fmt.Errorf("peer1 never sent its initial-sync End-of-Rib")
 		}
-		sessions, err := l2tpTunnelRows09(ctx, p, "show l2tp sessions", 150)
+		sessions, err := l2tpTunnelRows09(ctx, p, "show l2tp session", 150)
 		if err != nil {
 			return err
 		}
-		tunnels, err := l2tpTunnelRows09(ctx, p, "show l2tp tunnels", 1)
+		tunnels, err := l2tpTunnelRows09(ctx, p, "show l2tp tunnel", 1)
 		if err != nil {
 			return err
 		}
@@ -558,7 +576,7 @@ func l2tpHistoryShow09(ctx context.Context, _ []string) error {
 		if !done09(traffic) && !strings.Contains(traffic.text, "PPP interface") {
 			return fmt.Errorf("session traffic did not reach handler: %s", traffic.text)
 		}
-		th := dispatch09(ctx, p, fmt.Sprintf("show l2tp tunnel history %d", localTID))
+		th := dispatch09(ctx, p, "show l2tp tunnel history | limit id "+strconv.Itoa(localTID))
 		if !done09(th) {
 			return fmt.Errorf("tunnel history: %s", th.text)
 		}

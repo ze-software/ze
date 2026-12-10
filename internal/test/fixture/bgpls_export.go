@@ -79,7 +79,7 @@ func bgplsExportLifecycle(ctx context.Context, p *sdk.Plugin) error {
 			row, lastErr = peerRow07(ctx, p, "127.0.0.1")
 			return lastErr == nil && number07(row["eor-sent"]) == 1 && number07(row["updates-sent"]) >= step.updates
 		}) {
-			database := command07(ctx, p, "show isis database detail")
+			database := command07(ctx, p, "show isis database | recursive")
 			return fmt.Errorf("native topology lifecycle did not reach UPDATE %d: peer=%v error=%v; IS-IS database status=%s data=%v error=%v", step.updates, row, lastErr, database.status, database.data, database.err) //nolint:errorlint // Either poll error may be nil here; %w would print %!w(<nil>), and it is diagnostic context, not a cause a caller unwraps.
 		}
 		if got := number07(row["updates-sent"]); got != step.updates {
@@ -121,7 +121,7 @@ func bgplsReload(ctx context.Context, p *sdk.Plugin, source string) error {
 	var status string
 	var result map[string]any
 	if !Poll(ctx, WaitAttempts(40, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
-		status, result, err = dispatchMap(ctx, p, "show system reload status")
+		status, result, err = dispatchMap(ctx, p, "show system reload | status")
 		return err == nil && status == statusDone && int64(number07(result["generation"])) > baseline
 	}) {
 		return fmt.Errorf("%s: reload did not complete after generation %d: status=%s data=%v error=%v", source, baseline, status, result, err) //nolint:errorlint // The last poll error may be nil here; %w would print %!w(<nil>), and it is diagnostic context, not a cause a caller unwraps.

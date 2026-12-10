@@ -447,7 +447,7 @@ func slowAccountingAwait(ctx context.Context, what string, probe func() error) e
 	return nil
 }
 
-// slowAccountingAwaitGone waits until neither `show l2tp sessions` nor `show
+// slowAccountingAwaitGone waits until neither `show l2tp session` nor `show
 // subscriber` holds the hung-up session. The same commands listed it before
 // the CDN (awaitListedSession, awaitActiveSubscriber), so an empty answer is
 // not a broken command.
@@ -465,7 +465,7 @@ func slowAccountingAwaitGone(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("OK: show l2tp sessions lists no session after the LAC's CDN")
+	fmt.Println("OK: show l2tp session lists no session after the LAC's CDN")
 	err = slowAccountingAwait(ctx, "no subscriber in `"+sessionClearShowSubscribers+"`", func() error {
 		answer, err := sessionClearCLI(ctx, sessionClearShowSubscribers)
 		if err != nil {

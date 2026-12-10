@@ -1,5 +1,5 @@
 // Design: docs/guide/l2tp.md -- a RADIUS Framed-MTU lowers the IP MTU Ze
-// installs on the subscriber's pppN, and `show l2tp sessions` reports it as
+// installs on the subscriber's pppN, and `show l2tp session` reports it as
 // "mtu" beside the LCP-negotiated "mru".
 // Related: register_l2tp_framed_mtu.go -- registers this peer and its three
 // RADIUS mocks.
@@ -37,7 +37,7 @@ const framedMTULCPLimit = 1500
 
 // tunnelL2TPFramedMTU is the LAC peer of the radius-framed-mtu carriers. It
 // brings one CHAP-authenticated PPP session up to its IPCP address, keeps the
-// link answered, waits until `show l2tp sessions` reports the session up with
+// link answered, waits until `show l2tp session` reports the session up with
 // an installed MTU, and then judges that MTU and the MRU once. It then reads
 // the kernel's pppN at the pool gateway and requires the same MTU there, so
 // the display and the installed state are each proven.
@@ -108,7 +108,7 @@ func tunnelL2TPFramedMTU(ctx context.Context, args []string) error {
 		Str(" is up with MTU ").Int(int64(installed.MTU)).Byte('\n').StdOut()
 }
 
-// awaitFramedMTURow waits until `show l2tp sessions` lists the session with
+// awaitFramedMTURow waits until `show l2tp session` lists the session with
 // its address and a non-null "mtu", which the feature defines as the session
 // being up after NCP, and then judges that one row: "mtu" must be wantMTU and
 // "mru" the LCP limit. Waiting for the state and judging it once means a wrong
@@ -133,14 +133,14 @@ func awaitFramedMTURow(ctx context.Context, link *sessionClearLink, sid uint16, 
 		return err
 	}
 	if row["mtu"] != float64(wantMTU) {
-		return fmt.Errorf("`show l2tp sessions` reports mtu %v for session %d, want %d: %s",
+		return fmt.Errorf("`show l2tp session` reports mtu %v for session %d, want %d: %s",
 			row["mtu"], sid, wantMTU, describeJSON(row))
 	}
 	if row["mru"] != float64(framedMTULCPLimit) {
-		return fmt.Errorf("`show l2tp sessions` reports mru %v for session %d, want the LCP-negotiated %d, which RADIUS cannot change: %s",
+		return fmt.Errorf("`show l2tp session` reports mru %v for session %d, want the LCP-negotiated %d, which RADIUS cannot change: %s",
 			row["mru"], sid, framedMTULCPLimit, describeJSON(row))
 	}
 	var line textbuf.Buffer
-	return line.Str("OK: show l2tp sessions reports session ").Uint16(sid).Str(" with mtu ").Int(int64(wantMTU)).
+	return line.Str("OK: show l2tp session reports session ").Uint16(sid).Str(" with mtu ").Int(int64(wantMTU)).
 		Str(" and mru ").Int(framedMTULCPLimit).Byte('\n').StdOut()
 }

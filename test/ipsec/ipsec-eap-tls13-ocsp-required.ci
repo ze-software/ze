@@ -14,7 +14,7 @@
 # they measure together is the leaf rather than the daemon.
 #
 # WHAT MAKES IT FAIL. A peer that stopped enforcing the status would establish
-# the SA here, and `show vpn ipsec sa` would carry aes-cbc, which the reject
+# the SA here, and `show vpn ipsec` would carry aes-cbc, which the reject
 # below refuses. The expect names the peer's own diagnosis, so a failure for any
 # other reason -- a bad certificate, a revoked chain, a dead responder -- reads as
 # a red rather than as this test passing for the wrong reason.

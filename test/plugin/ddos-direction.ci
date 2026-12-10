@@ -3,7 +3,7 @@
 #
 # VALIDATES: spec-ddos-direction-allowlist AC-13/AC-9 (classification) -- an attack on
 #            a box-owned address (127.0.0.3, RTN_LOCAL) opens an incident whose
-#            direction field is "local" (show ddos incidents), proving the detector
+#            direction field is "local" (show ddos | incidents), proving the detector
 #            classifies direction via iface.AddressIsLocal end-to-end.
 # VALIDATES: spec-fixit-firewall-concurrency-deadlock AC-7 -- the classification
 #            reaches the dataplane: ddos-local installs an on-host drop covering

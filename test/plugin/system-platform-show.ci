@@ -1,6 +1,6 @@
-# Test: show system platform returns platform type and capabilities
-# Exercises: dispatch-command -> ze-cmd:show-system-platform -> handleShowSystemPlatform
-# Verifies: returns JSON with type and capability boolean fields
+# Test: show host | platform returns platform type and capabilities, and retired show system platform is refused
+# Exercises: dispatch-command -> ze-host:show-all (| platform) -> handleShowHost
+# Verifies: returns JSON with type and capability boolean fields and refuses retired show system platform
 
 # ze-peer: accepts connection
 stdin=peer:terminator=EOF_PEER

@@ -3,7 +3,7 @@
 #
 # VALIDATES: spec-l2tp-7 AC-22 -- operator-initiated teardown is
 #            a real FSM transition that ends with the tunnel gone
-#            from `show l2tp tunnels`. The teardown response must
+#            from `show l2tp tunnel`. The teardown response must
 #            report status=sent (not a silent no-op).
 # PREVENTS:  regression where the teardown only logs and never calls
 #            the tunnel FSM, or where the response reports success

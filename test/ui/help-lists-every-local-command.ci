@@ -108,7 +108,11 @@ expect=stderr:contains=ze clear debug - Clear the default debug profile.
 
 cmd=foreground:seq=20:exec=ze show debug profile help
 expect=exit:code=0
-expect=stderr:contains=ze show debug profile [name <name>] [module <module>]
+expect=stderr:contains=ze show debug profile - Show stored debug profiles
+expect=stderr:contains=| limit name <name> prints that profile
+expect=stderr:contains=| limit module <prefix> then keeps the rows
+expect=stderr:contains=positional word is refused rather than ignored.
+reject=stderr:pattern=show debug profile \[name <name>\]
 
 cmd=foreground:seq=21:exec=ze request wireguard keypair help
 expect=exit:code=0
@@ -127,7 +131,7 @@ cmd=foreground:seq=24:exec=ze show help
 expect=exit:code=0
 expect=stderr:pattern=(?m)^  diagnostic +Explain one diagnostic code Ze printed\.$
 expect=stderr:pattern=(?m)^  skills +List the agent skills this binary carries\.$
-expect=stderr:pattern=(?m)^  skill +Fetch one bundled agent skill by name\.$
+expect=stderr:pattern=(?m)^  skill +Fetch one bundled agent skill narrowed with \| limit name <name>\.$
 
 cmd=foreground:seq=25:exec=ze request help
 expect=exit:code=0

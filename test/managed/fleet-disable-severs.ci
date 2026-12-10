@@ -18,7 +18,7 @@
 #            running, connection connected. `request fleet disable` answers
 #            that the hub connection was closed. The hub's own log then counts
 #            every session of that client as ended, with none admitted since.
-#            meta/instance/managed holds false, and `show fleet status` from
+#            meta/instance/managed holds false, and `show fleet` from
 #            the device's daemon reports managed false, client stopped,
 #            connection not-connected, holding not-holding. The device still
 #            runs the configuration its hub gave it and keeps its baseline. A

@@ -4,7 +4,7 @@
 # VALIDATES: docs/architecture/api/birdwatcher-compat.md Section 3.1 on a real
 #            daemon. With no `bgp` block and no `environment bmp`, the bgp-bmp
 #            plugin does not load (ConfigRoots, bgp/plugins/bmp/register.go),
-#            so the dispatcher refuses `show bmp peers`. protocols/bmp then
+#            so the dispatcher refuses `show bmp | peers`. protocols/bmp then
 #            answers 502 with a body that is the three-line operator error
 #            (engineRefusal, lg/server.go): the command and the class
 #            "engine error", why there is no answer, and the fix naming the
@@ -39,4 +39,4 @@ cmd=background:seq=1:exec=ze -:stdin=ze-bgp
 # the refusal below.
 http=wait:seq=1:url=http://127.0.0.1:$PORT2/lg/help:status=200:timeout=20s
 
-http=get:seq=1:url=http://127.0.0.1:$PORT2/api/looking-glass/protocols/bmp:status=502:contains={"error":"show bmp peers: engine error\nthe engine failed or refused this command, so there is no answer to show\nfix: ze show log recent level warn component lg.server"}
+http=get:seq=1:url=http://127.0.0.1:$PORT2/api/looking-glass/protocols/bmp:status=502:contains={"error":"show bmp | peers: engine error\nthe engine failed or refused this command, so there is no answer to show\nfix: ze show log recent | limit level warn | limit component lg.server"}

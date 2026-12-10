@@ -1,18 +1,21 @@
-# Test: `show system subsystem list` and `system subsystem list` report `process-mode`
-# and live OS `pid` for forked plugins while omitting `pid` for in-daemon plugins.
+# Test: `show system subsystem list` reports `process-mode` and live OS `pid` for
+# forked plugins while omitting `pid` for in-daemon plugins, and the retired
+# noun-first `system subsystem list` is refused.
 # QUESTION: on a live daemon running one in-daemon plugin (`in-hostname`) and one
-# separate-process compiled plugin (`my-ddos`), do `show system subsystem list | json`,
-# `system subsystem list | json`, and `show system subsystem list | table` return
-# matching rows where `in-hostname` reports `process-mode: "internal"` with no `pid`
-# and `my-ddos` reports `process-mode: "external"` with a live positive OS `pid`?
+# separate-process compiled plugin (`my-ddos`), do `show system subsystem list | json`
+# and `show system subsystem list | table` return rows where `in-hostname` reports
+# `process-mode: "internal"` with no `pid` and `my-ddos` reports
+# `process-mode: "external"` with a live positive OS `pid`, while the retired
+# `system subsystem list | json` is refused and returns no subsystem payload?
 # A unit test cannot decide this because the path spans live daemon startup, real
 # `process separate` forking of `ze plugin ddos-flowspec`, live OS PID tracking,
 # daemon CLI dispatch over SSH (`ze cli -c`), and `| json` / `| table` pipe rendering.
 #
-# VALIDATES: spec-plugin-smoke-run AC-19, AC-20, AC-21.
+# VALIDATES: spec-plugin-smoke-run AC-19, AC-21; spec-cli-command-rationalization-families
+# AC-5 (Choice C-1(a): only `show system subsystem list` remains).
 # PREVENTS: missing `process-mode`, leaked `pid` on in-daemon rows, stale or dead
-# `pid` on forked rows, or divergence between `show system subsystem list` and
-# `system subsystem list`.
+# `pid` on forked rows, or the retired `system subsystem list` still answering
+# instead of being refused.
 
 option=storage:value=disk
 option=timeout:value=60s
@@ -110,13 +113,15 @@ def index_rows(payload, label):
 
 
 show_payload = cli_json("show system subsystem list")
-sys_payload = cli_json("system subsystem list")
 
 show_rows = index_rows(show_payload, "show system subsystem list")
-sys_rows = index_rows(sys_payload, "system subsystem list")
 
-# AC-20: both commands return identical subsystem rows.
-must(show_rows == sys_rows, f"show vs system mismatch:\nshow={show_rows}\nsystem={sys_rows}")
+# Choice C-1(a): the retired noun-first `system subsystem list` must be refused.
+r = subprocess.run(["ze", "cli", "-c", "system subsystem list | json"], capture_output=True, text=True)
+must(r.returncode != 0,
+     f"retired `system subsystem list` must be refused: rc={r.returncode}\nstdout={r.stdout}\nstderr={r.stderr}")
+must('"subsystems"' not in r.stdout,
+     f"retired `system subsystem list` must not return a subsystem payload: rc={r.returncode}\nstdout={r.stdout}\nstderr={r.stderr}")
 
 # AC-19: in-daemon plugin reports process-mode="internal" and omits pid.
 must("in-hostname" in show_rows, f"in-hostname missing from {show_rows}")

@@ -27,7 +27,7 @@
 # per-session ticket key would be.
 #
 # THE OBSERVABLE IS THE LOG LINE, because nothing else reports it: DidResume
-# appears in no CLI output and `show vpn ipsec sa | json` carries no EAP field.
+# appears in no CLI output and `show vpn ipsec | json` carries no EAP field.
 # recordEAPTLSAuthentication (engine/resumption.go) writes one line per
 # completed EAP-TLS authentication, on both roles, naming the outcome, and it
 # also moves ze_ipsec_eap_tls_resumption_hits_total.
@@ -231,7 +231,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=80s
 # 1. The first authentication. aes-cbc appears only once IKE_AUTH finished, and
 #    IKE_AUTH cannot finish without the EAP MSK, so this is a completed EAP-TLS
 #    exchange.
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=30
 expect=output:contains=sha256:timeout=5
 # It ran a full handshake: there was no ticket to offer.
@@ -243,7 +243,7 @@ command=clear vpn ipsec sa all
 expect=output:contains=clear-all:timeout=5
 
 # 3. The second authentication RESUMES the first.
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=40
 expect=output:contains=sha256:timeout=5
 expect=stderr:pattern=EAP-TLS authenticated.*resumed=true

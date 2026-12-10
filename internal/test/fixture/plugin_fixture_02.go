@@ -803,7 +803,7 @@ func bestpathReason02(ctx context.Context, plugin *sdk.Plugin) error {
 // it sends. RFC 5880 Section 6.7.2 requires the password and Key ID in the
 // Authentication Section of EACH outgoing Control packet, so a transmitting
 // session is what proves the signer is installed: a password the signer
-// refused would leave no session for `show bfd session` to answer with.
+// refused would leave no session for `show bfd` to answer with.
 func bfdAuthSimplePassword02(ctx context.Context, plugin *sdk.Plugin) error {
 	if !eorSent02(ctx, plugin, "*", 1, 40) {
 		return errors.New("ze never sent its initial-sync End-of-Rib")
@@ -819,16 +819,30 @@ func bfdAuthSimplePassword02(ctx context.Context, plugin *sdk.Plugin) error {
 	if profile["name"] != "clear-text" {
 		return fmt.Errorf("profile name: %v (decode: <nil>)", profile)
 	}
-	raw, err = requireDone02(ctx, plugin, "show bfd session address 203.0.113.9")
+	raw, err = requireDone02(ctx, plugin, "show bfd | limit address 203.0.113.9")
 	if err != nil {
 		return err
 	}
-	session, err := map02(raw)
+	envelope, err := map02(raw)
 	if err != nil {
 		return err
 	}
-	if session["peer"] != addrTestNet3Nine || session["profile"] != "clear-text" {
-		return fmt.Errorf("unexpected session: %v", session)
+	sessions, ok := envelope["sessions"].([]any)
+	if !ok {
+		return fmt.Errorf("unexpected sessions envelope: %v", envelope)
+	}
+	if len(sessions) != 1 {
+		return fmt.Errorf("unexpected sessions count: %v", envelope)
+	}
+	session, ok := sessions[0].(map[string]any)
+	if !ok {
+		return fmt.Errorf("unexpected session entry: %v", sessions[0])
+	}
+	if session["peer"] != addrTestNet3Nine {
+		return fmt.Errorf("unexpected session peer: %v", session)
+	}
+	if session["profile"] != "clear-text" {
+		return fmt.Errorf("unexpected session profile: %v", session)
 	}
 	if int02(session["tx-packets"]) == 0 {
 		return fmt.Errorf("no simple-password signed tx packets recorded: %v", session)
@@ -851,16 +865,30 @@ func bfdAuthSHA102(ctx context.Context, plugin *sdk.Plugin) error {
 	if profile["name"] != "fast-auth" {
 		return fmt.Errorf("profile name: %v (decode: <nil>)", profile)
 	}
-	raw, err = requireDone02(ctx, plugin, "show bfd session address 203.0.113.9")
+	raw, err = requireDone02(ctx, plugin, "show bfd | limit address 203.0.113.9")
 	if err != nil {
 		return err
 	}
-	session, err := map02(raw)
+	envelope, err := map02(raw)
 	if err != nil {
 		return err
 	}
-	if session["peer"] != addrTestNet3Nine || session["profile"] != "fast-auth" {
-		return fmt.Errorf("unexpected session: %v", session)
+	sessions, ok := envelope["sessions"].([]any)
+	if !ok {
+		return fmt.Errorf("unexpected sessions envelope: %v", envelope)
+	}
+	if len(sessions) != 1 {
+		return fmt.Errorf("unexpected sessions count: %v", envelope)
+	}
+	session, ok := sessions[0].(map[string]any)
+	if !ok {
+		return fmt.Errorf("unexpected session entry: %v", sessions[0])
+	}
+	if session["peer"] != addrTestNet3Nine {
+		return fmt.Errorf("unexpected session peer: %v", session)
+	}
+	if session["profile"] != "fast-auth" {
+		return fmt.Errorf("unexpected session profile: %v", session)
 	}
 	if int02(session["tx-packets"]) == 0 {
 		return fmt.Errorf("no signed tx packets recorded: %v", session)

@@ -4,7 +4,7 @@
 # VALIDATES: spec-mpls-3-rsvp-te -- a tunnel with an ordered explicit-route list
 #            parses from the keyed-map config tree (hops sorted by their numeric
 #            index key), the engine comes up configured, and `show rsvp-te
-#            tunnel` / `show rsvp-te session` answer as well-formed JSON arrays.
+#            tunnel` / `show rsvp-te lsp` answer as well-formed JSON arrays.
 # PREVENTS:  regression where the explicit-route list is dropped or its hop order
 #            scrambled, or where the tunnel show handler recurses / 404s.
 #

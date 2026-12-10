@@ -19,7 +19,7 @@
 # restarted the peer, so a child-up that followed came from a fresh IKE_SA_INIT,
 # never from CREATE_CHILD_SA.
 #
-# WHAT DISCRIMINATES. The fixture reads `show vpn ipsec sa | json` on the
+# WHAT DISCRIMINATES. The fixture reads `show vpn ipsec | json` on the
 # responder (story 3: the operator's view) and records the IKE SA's initiator SPI
 # while the SA is established with no "child-sa". After the reload it waits for
 # "child-sa" under that SAME SPI, and reports RECONNECTED if the SPI changes. A

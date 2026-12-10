@@ -81,7 +81,7 @@ const cleanupCommand = "./le test integration clean"
 
 const (
 	// fibDummyCountersCommand queries the running DUT's fib-dummy counters as JSON.
-	fibDummyCountersCommand = "show fib dummy counters | json"
+	fibDummyCountersCommand = "show fib dummy | counters | json"
 	// defaultCounterPoll is the interval between post-pass counter reads while
 	// waiting for routes-held to return to its pre-pass value.
 	defaultCounterPoll = 250 * time.Millisecond
@@ -89,7 +89,7 @@ const (
 	fibDummyConfigPath = "fib" + config.PathSep + "dummy"
 )
 
-// fibDummyCounters is the subset of `show fib dummy counters | json` read
+// fibDummyCounters is the subset of `show fib dummy | counters | json` read
 // before and after each pass when the DUT mounts `fib dummy`.
 type fibDummyCounters struct {
 	RoutesHeld int    `json:"routes-held"`
@@ -225,7 +225,7 @@ type Runner struct {
 	removalFailed bool
 	// execDUT runs one command inside a running DUT container and returns its
 	// stdout. Nil uses Runner.Docker.Exec; tests set it to script
-	// `show fib dummy counters | json` answers without Docker.
+	// `show fib dummy | counters | json` answers without Docker.
 	execDUT func(context.Context, string, []string) (string, error)
 	// waitAfterStart pauses after the DUT container reports running. Nil waits
 	// five seconds; tests override it to avoid sleeping.
@@ -1049,7 +1049,7 @@ func (runner *Runner) runDUTCommand(ctx context.Context, dut string, command []s
 	return answer.Stdout, nil
 }
 
-// readFIBDummyCounters queries `show fib dummy counters | json` inside the
+// readFIBDummyCounters queries `show fib dummy | counters | json` inside the
 // running Ze DUT container and decodes the held/install/removal counters.
 func (runner *Runner) readFIBDummyCounters(ctx context.Context, dut string) (fibDummyCounters, error) {
 	stdout, err := runner.runDUTCommand(ctx, dut, interoplab.ZeCLICommand(fibDummyCountersCommand))
@@ -1063,7 +1063,7 @@ func (runner *Runner) readFIBDummyCounters(ctx context.Context, dut string) (fib
 	return counters, nil
 }
 
-// waitFIBDummyCounters polls `show fib dummy counters | json` until
+// waitFIBDummyCounters polls `show fib dummy | counters | json` until
 // routes-held returns to wantHeld, bounded by the pass convergence timeout.
 func (runner *Runner) waitFIBDummyCounters(ctx context.Context, dut string, wantHeld int) (fibDummyCounters, bool, error) {
 	timeout := runner.counterSettleTimeout
@@ -1168,7 +1168,7 @@ func (runner *Runner) checkFIBDummyCounters(ctx context.Context, dut DUT, pass p
 }
 
 // measurePass executes one pass of dut, optionally bracketing it with
-// `show fib dummy counters` checks when the DUT mounts `fib dummy`.
+// `show fib dummy | counters` checks when the DUT mounts `fib dummy`.
 func (runner *Runner) measurePass(ctx context.Context, dut DUT, pass perf.Pass, checkCounters, capturePProf bool, found *measurement) bool {
 	var before fibDummyCounters
 	if checkCounters {
@@ -1319,21 +1319,4 @@ func (runner *Runner) reportArgv(format string, results []string) []string {
 	argv = append(argv, runner.Reporter...)
 	argv = append(argv, format)
 	return append(argv, results...)
-}
-
-func FindRoot(start string) (string, error) {
-	path, err := filepath.Abs(start)
-	if err != nil {
-		return "", err
-	}
-	for {
-		if info, statErr := os.Stat(filepath.Join(path, "go.mod")); statErr == nil && info.Mode().IsRegular() {
-			return path, nil
-		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return "", errors.New("repository root not found")
-		}
-		path = parent
-	}
 }

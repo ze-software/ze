@@ -1,6 +1,6 @@
-# Test: `show interface type <t>` filters, and rejects an unknown type
-# Exercises: dispatch-command -> ze-iface:show-interface-type -> handleShowInterfaceType
-#            -> showInterfaceByType (internal/component/iface/cmd/show_interface.go)
+# Test: `show interface | limit type <t>` filters, and rejects an unknown type
+# Exercises: dispatch-command -> ze-iface:show-interface -> handleShowInterface
+#            -> filterInterfacesByType (internal/component/iface/cmd/show_interface.go)
 # VALIDATES: the filtered set equals the interfaces of that type in the full list,
 #            and an unknown type is REJECTED with the valid types derived from the
 #            running set rather than answered with everything.
@@ -78,5 +78,5 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-conf:timeout=20s
 expect=exit:code=0
-expect=stderr:contains=OK: show interface type
+expect=stderr:contains=OK: show interface | limit type
 reject=stderr:pattern=panic

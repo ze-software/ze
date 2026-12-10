@@ -3,7 +3,7 @@
 #            1400 (RFC 2865 Section 5.12) and the PPP transmit limit is 1500
 #            (LAC proxy LCP MRU 1500, `l2tp mru` at its default 1500), does
 #            the daemon install MTU 1400 on the session's pppN, report
-#            "mtu": 1400 in `show l2tp sessions`, and keep "mru": 1500, the
+#            "mtu": 1400 in `show l2tp session`, and keep "mru": 1500, the
 #            LCP-negotiated value RADIUS cannot change?
 # PREVENTS:  a Framed-MTU parsed and dropped (pppN and "mtu" stay 1500), a
 #            Framed-MTU shown but not installed (the display says 1400, the
@@ -21,7 +21,7 @@
 # not from a constant. test/l2tp/radius-framed-mtu-exceeds.ci is the case
 # above the limit, which must not raise it.
 #
-# Every assertion is on state. The peer waits until `show l2tp sessions`
+# Every assertion is on state. The peer waits until `show l2tp session`
 # lists the session with its address and a non-null "mtu" (null until NCP is
 # up), then judges that row once, then polls the kernel's pppN at the pool
 # gateway for an up interface with MTU 1400, and fails naming what it saw.
@@ -107,7 +107,7 @@ cmd=foreground:seq=3:exec=le test fixture l2tp/radius-framed-mtu $PORT 10.99.12.
 expect=exit:code=0
 expect=stdout:contains=OK: CHAP Success received
 expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.12.10
-expect=stdout:pattern=OK: show l2tp sessions reports session [0-9]+ with mtu 1400 and mru 1500
+expect=stdout:pattern=OK: show l2tp session reports session [0-9]+ with mtu 1400 and mru 1500
 expect=stdout:pattern=OK: kernel interface ppp[0-9]+ holding 10\.99\.12\.1 is up with MTU 1400
 # 1400 is below the 1500 limit, so the above-limit branch must not run.
 reject=stderr:pattern=RADIUS Framed-MTU exceeds the PPP transmit limit

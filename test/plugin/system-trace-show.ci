@@ -1,6 +1,6 @@
 # Question: Does a live ze daemon start the Go execution flight recorder at boot
 # by default and serve `request system trace snapshot`, `show system trace`, and
-# `show system trace id <id>` end-to-end through the YANG dispatcher?
+# `show system trace | limit id <id>` end-to-end through the YANG dispatcher?
 # Why a unit test cannot decide it: Unit tests start flightrec manually and call
 # handlers directly; only a live daemon proves cmd/ze/hub/main.go activates the
 # flight recorder at startup by default and both request and show YANG paths

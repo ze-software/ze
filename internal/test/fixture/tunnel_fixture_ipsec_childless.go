@@ -23,7 +23,7 @@ const (
 	tunnelIPsecChildlessAccepted = "encryption aes256"
 )
 
-// tunnelIPsecChildlessSA is the part of one `show vpn ipsec sa | json` entry
+// tunnelIPsecChildlessSA is the part of one `show vpn ipsec | json` entry
 // the fixture judges: the IKE SA's state, its initiator SPI, and its Child SAs,
 // a key the command omits while the IKE SA carries none.
 type tunnelIPsecChildlessSA struct {
@@ -43,13 +43,13 @@ type tunnelIPsecChildlessState struct {
 // tunnelIPsecChildlessRead asks the RESPONDER daemon, the only one that runs an
 // SSH server in ipsec-childless-ike-sa-recovers.ci, for its IKE SAs.
 func tunnelIPsecChildlessRead(ctx context.Context) (tunnelIPsecChildlessState, error) {
-	output, err := tunnelIPsecCommand(ctx, "ze", "cli", "-c", "show vpn ipsec sa | json")
+	output, err := tunnelIPsecCommand(ctx, "ze", "cli", "-c", "show vpn ipsec | json")
 	if err != nil {
 		return tunnelIPsecChildlessState{}, err
 	}
 	var sas []tunnelIPsecChildlessSA
 	if err := json.Unmarshal([]byte(output), &sas); err != nil {
-		return tunnelIPsecChildlessState{}, fmt.Errorf("show vpn ipsec sa | json is not a JSON array of IKE SAs: %w", err)
+		return tunnelIPsecChildlessState{}, fmt.Errorf("show vpn ipsec | json is not a JSON array of IKE SAs: %w", err)
 	}
 	// The established IKE SA is the one judged; while none is established the
 	// read reports "not established", never a stale SPI.

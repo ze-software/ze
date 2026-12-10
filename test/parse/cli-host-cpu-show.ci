@@ -1,9 +1,10 @@
-# Test: ze show host cpu returns CPU inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host cpu` falls back to the in-process
-#            host.RunShow when no daemon is reachable, producing JSON with the
-#            logical-cpus field sourced from /proc/cpuinfo + sysfs on Linux.
+# Test: ze cli -c "show host | cpu | json" returns CPU inventory JSON without a daemon
+# VALIDATES: offline fallback -- `show host | cpu | json` falls back to the in-process
+#            host tree when no daemon is reachable, producing JSON with the
+#            logical-cpus field sourced from /proc/cpuinfo + sysfs on Linux, and
+#            retired `ze show host cpu` is refused with pipe guidance.
 # PREVENTS: regressions where show host silently requires a daemon connection,
-#           or where the JSON output drops its canonical kebab-case fields.
+#           drops its canonical kebab-case fields, or accepts retired `show host cpu`.
 # PLATFORM: host inventory reads /proc/cpuinfo + sysfs; the darwin
 # detector (cpu_other.go) returns ErrUnsupported at build time so the
 # underlying feature cannot succeed. Skip on darwin per
@@ -22,8 +23,12 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze show host cpu
+cmd=foreground:seq=1:exec=ze cli -c "show host | cpu | json"
 expect=exit:code=0
 expect=stdout:contains="logical-cpus"
 expect=stdout:contains="vendor"
 expect=stdout:contains="hybrid"
+
+cmd=foreground:seq=2:exec=ze show host cpu
+expect=exit:code=1
+expect=stderr:contains=show host | cpu

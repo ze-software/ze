@@ -50,7 +50,7 @@ func runIGPRuntimeRollback(ctx context.Context) error {
 			return fmt.Errorf("initial runtime: %w", err)
 		}
 		var before igpRuntimeReloadStatus
-		if err := igpRuntimeRollbackDispatch(ctx, plugin, "show system reload status", &before); err != nil {
+		if err := igpRuntimeRollbackDispatch(ctx, plugin, "show system reload | status", &before); err != nil {
 			return err
 		}
 		if before.Outcome != valueNone {
@@ -80,7 +80,7 @@ func runIGPRuntimeRollback(ctx context.Context) error {
 		var after igpRuntimeReloadStatus
 		var readErr error
 		if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-			readErr = igpRuntimeRollbackDispatch(ctx, plugin, "show system reload status", &after)
+			readErr = igpRuntimeRollbackDispatch(ctx, plugin, "show system reload | status", &after)
 			if readErr != nil {
 				return false
 			}
@@ -133,13 +133,29 @@ type igpRuntimeOSPFInstance struct {
 	Interfaces int   `json:"interface-count"`
 }
 
+type igpRuntimeISISInterfacesEnvelope struct {
+	Interfaces []igpRuntimeISISInterface `json:"interfaces"`
+}
+
+type igpRuntimeOSPFInterfacesEnvelope struct {
+	Interfaces []igpRuntimeOSPFInterface `json:"interfaces"`
+}
+
+type igpRuntimeOSPFInstancesEnvelope struct {
+	Instances []igpRuntimeOSPFInstance `json:"instances"`
+}
+
 // igpRuntimeRollbackState reads the protocol owners, not the accepted config
 // tree: retaining the old tree alone cannot satisfy these runtime assertions.
 func igpRuntimeRollbackState(ctx context.Context, plugin *sdk.Plugin, level string, metric uint32, cost uint16, child uint8) error {
-	var isis []igpRuntimeISISInterface
-	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show isis interface", &isis); err != nil {
+	var isisEnv igpRuntimeISISInterfacesEnvelope
+	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show isis interface", &isisEnv); err != nil {
 		return err
 	}
+	if isisEnv.Interfaces == nil {
+		return errors.New("show isis interface: missing interfaces key")
+	}
+	isis := isisEnv.Interfaces
 	if len(isis) != 1 {
 		return fmt.Errorf("IS-IS interfaces = %+v, want one passive lo", isis)
 	}
@@ -147,10 +163,14 @@ func igpRuntimeRollbackState(ctx context.Context, plugin *sdk.Plugin, level stri
 	if isis[0] != wantISIS {
 		return fmt.Errorf("IS-IS interface = %+v, want %+v", isis[0], wantISIS)
 	}
-	var ospf []igpRuntimeOSPFInterface
-	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show ospf interface", &ospf); err != nil {
+	var ospfEnv igpRuntimeOSPFInterfacesEnvelope
+	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show ospf interface", &ospfEnv); err != nil {
 		return err
 	}
+	if ospfEnv.Interfaces == nil {
+		return errors.New("show ospf interface: missing interfaces key")
+	}
+	ospf := ospfEnv.Interfaces
 	if len(ospf) != 1 {
 		return fmt.Errorf("OSPF interfaces = %+v, want one passive lo", ospf)
 	}
@@ -158,10 +178,14 @@ func igpRuntimeRollbackState(ctx context.Context, plugin *sdk.Plugin, level stri
 	if ospf[0] != wantOSPF {
 		return fmt.Errorf("OSPF interface = %+v, want %+v", ospf[0], wantOSPF)
 	}
-	var instances []igpRuntimeOSPFInstance
-	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show ospf instance", &instances); err != nil {
+	var instancesEnv igpRuntimeOSPFInstancesEnvelope
+	if err := igpRuntimeRollbackDispatch(ctx, plugin, "show ospf instance", &instancesEnv); err != nil {
 		return err
 	}
+	if instancesEnv.Instances == nil {
+		return errors.New("show ospf instance: missing instances key")
+	}
+	instances := instancesEnv.Instances
 	if len(instances) != 2 {
 		return fmt.Errorf("OSPF instances = %+v, want only 0 and %d", instances, child)
 	}

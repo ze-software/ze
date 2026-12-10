@@ -1,6 +1,6 @@
 # Test: OSPFv2 opaque LSA deep decode (typed + generic + malformed).
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf database opaque-* detail` decodes each opaque body via its typed decoder or the ext-1 generic TLV iterator; a malformed body renders as raw hex without panic (AC-1/AC-3/AC-24).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf database | limit type opaque-* | recursive` decodes each opaque body via its typed decoder or the ext-1 generic TLV iterator; a malformed body renders as raw hex without panic (AC-1/AC-3/AC-24).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

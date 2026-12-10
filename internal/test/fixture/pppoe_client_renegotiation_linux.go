@@ -183,10 +183,14 @@ func renegotiationWaitUp(ctx context.Context, plugin *sdk.Plugin, epoch renegoti
 	var clients []renegotiationClientStatus
 	reported := Poll(ctx, 80, 250*time.Millisecond, func() bool {
 		clients = nil
-		if _, err := Dispatch(ctx, plugin, "show interface pppoe-client", &clients); err != nil {
+		var env struct {
+			Sessions []renegotiationClientStatus `json:"sessions"`
+		}
+		if _, err := Dispatch(ctx, plugin, "show interface pppoe-client", &env); err != nil {
 			last = err.Error()
 			return false
 		}
+		clients = env.Sessions
 		if len(clients) != 1 {
 			return false
 		}

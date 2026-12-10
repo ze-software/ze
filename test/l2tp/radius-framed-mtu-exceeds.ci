@@ -3,7 +3,7 @@
 #            1600 and the PPP transmit limit is 1500 (LAC proxy LCP MRU 1500,
 #            `l2tp mru` at its default 1500), does the daemon keep MTU 1500 on
 #            the session's pppN, report "mtu": 1500 and "mru": 1500 in
-#            `show l2tp sessions`, and log that the limit applies?
+#            `show l2tp session`, and log that the limit applies?
 # PREVENTS:  a Framed-MTU taken as the MTU whatever its size, which would
 #            install 1600 on a link whose peer receives at most 1500.
 #
@@ -84,7 +84,7 @@ cmd=foreground:seq=3:exec=le test fixture l2tp/radius-framed-mtu $PORT 10.99.14.
 expect=exit:code=0
 expect=stdout:contains=OK: CHAP Success received
 expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.14.10
-expect=stdout:pattern=OK: show l2tp sessions reports session [0-9]+ with mtu 1500 and mru 1500
+expect=stdout:pattern=OK: show l2tp session reports session [0-9]+ with mtu 1500 and mru 1500
 expect=stdout:pattern=OK: kernel interface ppp[0-9]+ holding 10\.99\.14\.1 is up with MTU 1500
 # 1600 is above the limit, so the applied branch must not run.
 reject=stderr:pattern=interface MTU set from the RADIUS Framed-MTU

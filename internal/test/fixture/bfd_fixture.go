@@ -61,25 +61,25 @@ func bfdDetectionIntervalScenario(ctx context.Context, plugin *sdk.Plugin) error
 	}
 	got, held := session["detect-multiplier"].(float64)
 	if !held {
-		return fmt.Errorf("show bfd session address %s: detect-multiplier is %#v, not a number",
+		return fmt.Errorf("show bfd | limit address %s: detect-multiplier is %#v, not a number",
 			bfdDetectPeer, session["detect-multiplier"])
 	}
 	if int(got) != bfdDetectMultExpected {
-		return fmt.Errorf("show bfd session address %s: detect-multiplier = %d, want %d",
+		return fmt.Errorf("show bfd | limit address %s: detect-multiplier = %d, want %d",
 			bfdDetectPeer, int(got), bfdDetectMultExpected)
 	}
 	fmt.Fprintln(os.Stderr, "OK: bfd session publishes detection-interval 600ms and tx-interval 1s")
 	return nil
 }
 
-// bfdSessionDetail polls `show bfd session address <peer>` until the daemon
+// bfdSessionDetail polls `show bfd | limit address <peer>` until the daemon
 // answers done, and returns the session object.
 //
 // A poll rather than one call: the BFD plugin publishes its api.Service while
 // the daemon is still starting, so the first dispatch can arrive before the
 // configured session is pinned.
 func bfdSessionDetail(ctx context.Context, plugin *sdk.Plugin, peer string) (map[string]any, error) {
-	command := "show bfd session address " + peer
+	command := "show bfd | limit address " + peer
 	var raw json.RawMessage
 	var status string
 	var dispatchErr error
@@ -93,10 +93,16 @@ func bfdSessionDetail(ctx context.Context, plugin *sdk.Plugin, peer string) (map
 		return nil, fmt.Errorf("%s: status=%s data=%s", command, status, raw)
 	}
 
-	var session map[string]any
-	if err := json.Unmarshal(raw, &session); err != nil {
-		return nil, fmt.Errorf("%s: answer %s is not a session object: %w", command, raw, err)
+	var envelope struct {
+		Sessions []map[string]any `json:"sessions"`
 	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, fmt.Errorf("%s: answer %s is not a sessions envelope: %w", command, raw, err)
+	}
+	if len(envelope.Sessions) != 1 {
+		return nil, fmt.Errorf("%s: expected 1 session in envelope, got %d (%s)", command, len(envelope.Sessions), raw)
+	}
+	session := envelope.Sessions[0]
 	if session["peer"] != peer {
 		return nil, fmt.Errorf("%s: answered for peer %#v", command, session["peer"])
 	}
@@ -108,12 +114,12 @@ func bfdSessionDetail(ctx context.Context, plugin *sdk.Plugin, peer string) (map
 func bfdDuration(session map[string]any, field string, want time.Duration) error {
 	raw, held := session[field].(float64)
 	if !held {
-		return fmt.Errorf("show bfd session address %s: %s is %#v, not a number",
+		return fmt.Errorf("show bfd | limit address %s: %s is %#v, not a number",
 			bfdDetectPeer, field, session[field])
 	}
 	got := time.Duration(int64(raw))
 	if got != want {
-		return fmt.Errorf("show bfd session address %s: %s = %s, want %s",
+		return fmt.Errorf("show bfd | limit address %s: %s = %s, want %s",
 			bfdDetectPeer, field, got, want)
 	}
 	return nil

@@ -1,6 +1,6 @@
 # Test: OSPFv2 SPF-explain (why a route won).
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf spf detail` lists candidate paths + the RFC 2328 section 16.4 tie-break, read-only (route table + run count unchanged) (AC-9).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf spf | recursive` lists candidate paths + the RFC 2328 section 16.4 tie-break, read-only (route table + run count unchanged) (AC-9).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

@@ -569,7 +569,7 @@ func runAliasHelp(ctx context.Context, cli func(string) (string, error)) error {
 	if overrides[aliasSummary]["description"] == "" {
 		return fmt.Errorf("bad built-in override help (empty summary description): %v", builtin)
 	}
-	bare, err := helpFor("show command list")
+	bare, err := helpFor("system command list")
 	if err != nil {
 		return err
 	}

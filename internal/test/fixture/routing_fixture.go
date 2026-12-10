@@ -109,6 +109,62 @@ func routingRows(ctx context.Context, plugin *sdk.Plugin, command string, nullAs
 	return rows, nil
 }
 
+// Named JSON object envelope keys returned by Stage 4 OSPF and IS-IS show handlers
+// over plugin.DispatchCommand (without a `| json` pipe that runs unwrapSingleKeyArray).
+const (
+	envelopeKeyInterfaces    = "interfaces"
+	envelopeKeyInstances     = "instances"
+	envelopeKeyRoutes        = "routes"
+	envelopeKeyNeighbors     = "neighbors"
+	envelopeKeyLSPs          = "lsps"
+	envelopeKeyDatabases     = "databases"
+	envelopeKeyBorderRouters = "border-routers"
+	envelopeKeyRuns          = "runs"
+	envelopeKeyHostnames     = "hostnames"
+	envelopeKeyEntries       = "entries"
+)
+
+func routingEnvelopeRows(ctx context.Context, plugin *sdk.Plugin, command, key string) ([]map[string]any, error) {
+	object, err := routingObject(ctx, plugin, command)
+	if err != nil {
+		return nil, err
+	}
+	raw, present := object[key]
+	if !present {
+		return nil, fmt.Errorf("%s: missing %q key in %#v", command, key, object)
+	}
+	values, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: %q is not a JSON list: %#v", command, key, raw)
+	}
+	rows := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		row, ok := value.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: expected object row in %q, got %#v", command, key, value)
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func routingOSPFDatabaseEnvelope(ctx context.Context, plugin *sdk.Plugin, command string) (map[string]any, error) {
+	object, err := routingObject(ctx, plugin, command)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"areas", "as-external"} {
+		raw, present := object[key]
+		if !present {
+			return nil, fmt.Errorf("%s: missing %q key in %#v", command, key, object)
+		}
+		if _, ok := raw.([]any); !ok {
+			return nil, fmt.Errorf("%s: %q is not a JSON list: %#v", command, key, raw)
+		}
+	}
+	return object, nil
+}
+
 func routingObject(ctx context.Context, plugin *sdk.Plugin, command string) (map[string]any, error) {
 	value, err := routingValue(ctx, plugin, command)
 	if err != nil {
@@ -137,19 +193,19 @@ func routingBool(row map[string]any, key string) bool {
 }
 
 func isisIPv6Scenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingRows(ctx, plugin, "show isis route ipv6", true)
+	routes, err := routingEnvelopeRows(ctx, plugin, "show isis route | limit family ipv6", envelopeKeyRoutes)
 	if err != nil {
 		return err
 	}
 	if len(routes) != 0 {
-		return fmt.Errorf("show isis route ipv6: expected empty list (no peer), got %#v", routes)
+		return fmt.Errorf("show isis route | limit family ipv6: expected empty list (no peer), got %#v", routes)
 	}
 	fmt.Fprintln(os.Stderr, "OK: IS-IS IPv6 route table empty with no adjacency (dual-stack SPF wired, no phantom routes)")
 	return nil
 }
 
 func isisRouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingRows(ctx, plugin, "show isis route", true)
+	routes, err := routingEnvelopeRows(ctx, plugin, "show isis route", envelopeKeyRoutes)
 	if err != nil {
 		return err
 	}
@@ -161,38 +217,38 @@ func isisRouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	neighbors, err := routingRows(ctx, plugin, "show isis neighbor", false)
+	neighbors, err := routingEnvelopeRows(ctx, plugin, "show isis neighbor", envelopeKeyNeighbors)
 	if err != nil {
 		return err
 	}
 	if len(neighbors) != 0 {
 		return fmt.Errorf("show isis neighbor: expected empty, got %#v", neighbors)
 	}
-	database, err := routingRows(ctx, plugin, "show isis database", false)
+	database, err := routingEnvelopeRows(ctx, plugin, "show isis database", envelopeKeyLSPs)
 	if err != nil {
 		return err
 	}
 	if len(database) == 0 {
 		return fmt.Errorf("show isis database: expected the own LSP, got empty")
 	}
-	detail, err := routingRows(ctx, plugin, "show isis database detail", false)
+	detail, err := routingEnvelopeRows(ctx, plugin, "show isis database | recursive", envelopeKeyLSPs)
 	if err != nil {
 		return err
 	}
 	if len(detail) == 0 {
-		return fmt.Errorf("show isis database detail: expected rows, got empty")
+		return fmt.Errorf("show isis database | recursive: expected rows, got empty")
 	}
 	if !routingRowsContainKey(database, "lsp-id") {
 		return fmt.Errorf("show isis database: rows missing lsp-id: %#v", database)
 	}
 	if !routingRowsContainKey(detail, "tlvs") {
-		return fmt.Errorf("show isis database detail: rows missing tlvs: %#v", detail)
+		return fmt.Errorf("show isis database | recursive: rows missing tlvs: %#v", detail)
 	}
 	lspID := regexp.MustCompile(`^[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{2}-[0-9a-f]{2}$`)
 	for _, view := range []struct {
 		name string
 		rows []map[string]any
-	}{{"show isis database", database}, {"show isis database detail", detail}} {
+	}{{"show isis database", database}, {"show isis database | recursive", detail}} {
 		for _, row := range view.rows {
 			own, present := row["own"]
 			if !present {
@@ -207,10 +263,10 @@ func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			}
 		}
 	}
-	if _, err := routingRows(ctx, plugin, "show isis route", false); err != nil {
+	if _, err := routingEnvelopeRows(ctx, plugin, "show isis route", envelopeKeyRoutes); err != nil {
 		return err
 	}
-	interfaces, err := routingRows(ctx, plugin, "show isis interface", false)
+	interfaces, err := routingEnvelopeRows(ctx, plugin, "show isis interface", envelopeKeyInterfaces)
 	if err != nil {
 		return err
 	}
@@ -219,14 +275,14 @@ func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}) {
 		return fmt.Errorf("show isis interface: passive lo not reported: %#v", interfaces)
 	}
-	hosts, err := routingRows(ctx, plugin, "show isis hostname", false)
+	hosts, err := routingEnvelopeRows(ctx, plugin, "show isis hostname", envelopeKeyHostnames)
 	if err != nil {
 		return err
 	}
 	if !routingAny(hosts, func(row map[string]any) bool { return routingString(row, "hostname") == "r1-isis" }) {
 		return fmt.Errorf("show isis hostname: r1-isis mapping missing: %#v", hosts)
 	}
-	if _, err := routingRows(ctx, plugin, "show isis spf-log", false); err != nil {
+	if _, err := routingEnvelopeRows(ctx, plugin, "show isis spf-log", envelopeKeyEntries); err != nil {
 		return err
 	}
 	if err := routingRefused(ctx, plugin, "clear isis adjacency", "clear isis adjacency all"); err != nil {
@@ -237,7 +293,7 @@ func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			return err
 		}
 	}
-	fmt.Fprintln(os.Stderr, "OK: show isis neighbor/database[ detail]/route/interface/hostname/spf-log + clear isis adjacency all/counters dispatched through the engine")
+	fmt.Fprintln(os.Stderr, "OK: show isis neighbor/database[ | recursive]/route/interface/hostname/spf-log + clear isis adjacency all/counters dispatched through the engine")
 	return nil
 }
 
@@ -310,7 +366,7 @@ func ldpSessionScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfInstanceDemuxScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show ospf instance", true)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf instance", envelopeKeyInstances)
 	if err != nil {
 		return err
 	}
@@ -335,7 +391,7 @@ func ospfInstanceDemuxScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfInstanceTeardownScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show ospf instance", true)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf instance", envelopeKeyInstances)
 	if err != nil {
 		return err
 	}
@@ -352,10 +408,10 @@ func ospfInstanceTeardownScenario(ctx context.Context, plugin *sdk.Plugin) error
 }
 
 func ospfInterAreaScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	if _, err := routingRows(ctx, plugin, "show ospf border-routers", true); err != nil {
+	if _, err := routingEnvelopeRows(ctx, plugin, "show ospf border-routers", envelopeKeyBorderRouters); err != nil {
 		return err
 	}
-	if _, err := routingRows(ctx, plugin, "show ospf route", true); err != nil {
+	if _, err := routingEnvelopeRows(ctx, plugin, "show ospf route", envelopeKeyRoutes); err != nil {
 		return err
 	}
 	if err := waitOSPFSPFAreas(ctx, plugin, 2); err != nil {
@@ -380,7 +436,7 @@ func waitOSPFSPFAreas(ctx context.Context, plugin *sdk.Plugin, areas int) error 
 	var rows []map[string]any
 	var dispatchErr error
 	if Poll(ctx, 40, 200*time.Millisecond, func() bool {
-		rows, dispatchErr = routingRows(ctx, plugin, "show ospf spf", true)
+		rows, dispatchErr = routingEnvelopeRows(ctx, plugin, "show ospf spf", envelopeKeyRuns)
 		return dispatchErr == nil && len(rows) >= areas
 	}) {
 		return nil
@@ -392,7 +448,7 @@ func waitOSPFSPFAreas(ctx context.Context, plugin *sdk.Plugin, areas int) error 
 }
 
 func ospfInterfaceRuntimeScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show ospf interface", false)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf interface", envelopeKeyInterfaces)
 	if err != nil {
 		return err
 	}
@@ -429,7 +485,7 @@ func requireOSPFInterface(rows []map[string]any, name, networkType string, passi
 var errLDPRowAbsent = errors.New("show ospf ldp-sync carries no row for " + ldpSyncIface)
 
 func ospfLDPRow(ctx context.Context, plugin *sdk.Plugin) (map[string]any, error) {
-	rows, err := routingRows(ctx, plugin, "show ospf ldp-sync", true)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf ldp-sync", envelopeKeyInterfaces)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +628,7 @@ func ospfLDPSyncShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfMultiAFRows(ctx context.Context, plugin *sdk.Plugin) ([]map[string]any, error) {
-	return routingRows(ctx, plugin, "show ospf ipv6", true)
+	return routingEnvelopeRows(ctx, plugin, "show ospf ipv6", envelopeKeyInstances)
 }
 
 func ospfMultiAFReconcileScenario(ctx context.Context, plugin *sdk.Plugin) error {
@@ -635,26 +691,33 @@ func ospfMultiAFViewsScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := ospfMultiAFViewsDatabase(ctx, plugin); err != nil {
 		return err
 	}
-	narrowed, err := routingRows(ctx, plugin, "show ospf ipv6 database address-family ipv4-unicast", false)
+	const narrowedDatabase = "show ospf ipv6 database | limit address-family ipv4-unicast"
+	narrowed, err := routingEnvelopeRows(ctx, plugin, narrowedDatabase, envelopeKeyDatabases)
 	if err != nil {
 		return err
 	}
-	if err := ospfMultiAFViewsTagged("show ospf ipv6 database address-family ipv4-unicast", narrowed, ospfMultiAFViewsIPv4Unicast); err != nil {
+	if err := ospfMultiAFViewsTagged(narrowedDatabase, narrowed, ospfMultiAFViewsIPv4Unicast); err != nil {
 		return err
 	}
 	if len(narrowed) != 1 {
-		return fmt.Errorf("show ospf ipv6 database address-family ipv4-unicast: want the one ipv4-unicast record, got %#v", narrowed)
+		return fmt.Errorf("%s: want the one ipv4-unicast record, got %#v", narrowedDatabase, narrowed)
 	}
-	for _, view := range []string{"show ospf ipv6 route", "show ospf ipv6 neighbor"} {
-		rows, err := routingRows(ctx, plugin, view, true)
+	for _, view := range []struct {
+		command string
+		key     string
+	}{
+		{"show ospf ipv6 route", envelopeKeyRoutes},
+		{"show ospf ipv6 neighbor", envelopeKeyNeighbors},
+	} {
+		rows, err := routingEnvelopeRows(ctx, plugin, view.command, view.key)
 		if err != nil {
 			return err
 		}
-		if err := ospfMultiAFViewsTagged(view, rows, ""); err != nil {
+		if err := ospfMultiAFViewsTagged(view.command, rows, ""); err != nil {
 			return err
 		}
-		command := view + " address-family ipv4-unicast"
-		rows, err = routingRows(ctx, plugin, command, true)
+		command := view.command + " | limit address-family ipv4-unicast"
+		rows, err = routingEnvelopeRows(ctx, plugin, command, view.key)
 		if err != nil {
 			return err
 		}
@@ -664,13 +727,13 @@ func ospfMultiAFViewsScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	// AC-5: a family the config does not run is refused by the plugin, naming the
 	// running ones and the listing that shows them.
-	if err := ospfMultiAFViewsRefused(ctx, plugin, "show ospf ipv6 neighbor address-family ipv4-multicast",
+	if err := ospfMultiAFViewsRefused(ctx, plugin, "show ospf ipv6 neighbor | limit address-family ipv4-multicast",
 		"ipv6-unicast", ospfMultiAFViewsIPv4Unicast, "show ospf ipv6 instance"); err != nil {
 		return err
 	}
-	// AC-6: a word the enumeration does not hold is refused by the registry,
-	// naming the four the model admits.
-	if err := ospfMultiAFViewsRefused(ctx, plugin, "show ospf ipv6 neighbor address-family bogus",
+	// AC-6: a word the enumeration does not hold is refused, naming the four the
+	// model admits.
+	if err := ospfMultiAFViewsRefused(ctx, plugin, "show ospf ipv6 neighbor | limit address-family bogus",
 		"ipv6-unicast", "ipv6-multicast", ospfMultiAFViewsIPv4Unicast, "ipv4-multicast"); err != nil {
 		return err
 	}
@@ -687,7 +750,7 @@ func ospfMultiAFViewsDatabase(ctx context.Context, plugin *sdk.Plugin) error {
 	var records []map[string]any
 	var lastErr error
 	if Poll(ctx, 40, 200*time.Millisecond, func() bool {
-		records, lastErr = routingRows(ctx, plugin, command, false)
+		records, lastErr = routingEnvelopeRows(ctx, plugin, command, envelopeKeyDatabases)
 		if lastErr != nil {
 			return false
 		}
@@ -809,7 +872,7 @@ func ospfMultiAFScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfNBMAScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show ospf interface", false)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf interface", envelopeKeyInterfaces)
 	if err != nil {
 		return err
 	}
@@ -857,7 +920,7 @@ func ospfNBMAScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfPTMPScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show ospf interface", false)
+	rows, err := routingEnvelopeRows(ctx, plugin, "show ospf interface", envelopeKeyInterfaces)
 	if err != nil {
 		return err
 	}
@@ -887,7 +950,7 @@ func ospfPTMPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfRouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingRows(ctx, plugin, "show ospf route", true)
+	routes, err := routingEnvelopeRows(ctx, plugin, "show ospf route", envelopeKeyRoutes)
 	if err != nil {
 		return err
 	}
@@ -913,11 +976,30 @@ func ospfShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if !ok || !routingBool(stub, "always") || !routingBool(stub, "active") {
 		return fmt.Errorf("show ospf: expected stub-router always/active, got %#v", summary["stub-router"])
 	}
-	for _, command := range []string{
-		"show ospf neighbor", "show ospf interface", "show ospf database", "show ospf route", "show ospf border-routers", "show ospf spf",
-		"show ospf database router", "show ospf database network", "show ospf database summary", "show ospf database asbr-summary", "show ospf database external", "show ospf database nssa-external",
+	for _, view := range []struct {
+		command string
+		key     string
+	}{
+		{"show ospf neighbor", envelopeKeyNeighbors},
+		{"show ospf interface", envelopeKeyInterfaces},
+		{"show ospf route", envelopeKeyRoutes},
+		{"show ospf border-routers", envelopeKeyBorderRouters},
+		{"show ospf spf", envelopeKeyRuns},
 	} {
-		if _, err := routingRows(ctx, plugin, command, true); err != nil {
+		if _, err := routingEnvelopeRows(ctx, plugin, view.command, view.key); err != nil {
+			return err
+		}
+	}
+	for _, command := range []string{
+		"show ospf database",
+		"show ospf database | limit type router",
+		"show ospf database | limit type network",
+		"show ospf database | limit type summary",
+		"show ospf database | limit type asbr-summary",
+		"show ospf database | limit type external",
+		"show ospf database | limit type nssa-external",
+	} {
+		if _, err := routingOSPFDatabaseEnvelope(ctx, plugin, command); err != nil {
 			return err
 		}
 	}
@@ -1023,7 +1105,7 @@ func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if routingNumber(lo, "max-reservable") != 8e9 {
 		return fmt.Errorf("show rsvp-te interface: lo max-reservable=%#v, want 8e9", lo["max-reservable"])
 	}
-	sessions, err := routingRows(ctx, plugin, "show rsvp-te session", false)
+	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp", false)
 	if err != nil {
 		return err
 	}
@@ -1035,24 +1117,24 @@ func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		}
 	}
 	if lsp == nil {
-		return fmt.Errorf("show rsvp-te session: expected the to-egress tunnel LSP (10.0.0.9), got %#v", sessions)
+		return fmt.Errorf("show rsvp-te lsp: expected the to-egress tunnel LSP (10.0.0.9), got %#v", sessions)
 	}
 	if routingString(lsp, "role") != "ingress" {
-		return fmt.Errorf("show rsvp-te session: tunnel LSP role=%#v, want ingress", lsp["role"])
+		return fmt.Errorf("show rsvp-te lsp: tunnel LSP role=%#v, want ingress", lsp["role"])
 	}
 	fmt.Fprintln(os.Stderr, "OK: rsvp-te configured; interface admission + session show dispatched")
 	return nil
 }
 
 func rsvpteTeardownScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	sessions, err := routingRows(ctx, plugin, "show rsvp-te session", false)
+	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp", false)
 	if err != nil {
 		return err
 	}
 	for _, session := range sessions {
 		for _, field := range []string{"tunnel-endpoint", fieldTunnelID, fieldState} {
 			if _, ok := session[field]; !ok {
-				return fmt.Errorf("show rsvp-te session: missing %s in %#v", field, session)
+				return fmt.Errorf("show rsvp-te lsp: missing %s in %#v", field, session)
 			}
 		}
 	}
@@ -1070,7 +1152,7 @@ func rsvpteRerouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			return fmt.Errorf("show rsvp-te tunnel: expected ERO hops, got %#v", tunnel)
 		}
 	}
-	if _, err := routingRows(ctx, plugin, "show rsvp-te session", false); err != nil {
+	if _, err := routingRows(ctx, plugin, "show rsvp-te lsp", false); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: rsvp-te tunnel + session show dispatched for an ERO tunnel")
@@ -1099,7 +1181,11 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, assertion := range []struct {
 		command string
 		key     string
-	}{{"show vrrp", "vrrp"}, {"show vrrp interface | limit name eth0", "vrrp"}, {"show vrrp statistics", "vrrp-statistics"}} {
+	}{
+		{"show vrrp", "instances"},
+		{"show vrrp | limit name eth0", "instances"},
+		{"show vrrp | statistics", "statistics"},
+	} {
 		value, err := vrrpShowPayload(ctx, plugin, assertion.command, assertion.key)
 		if err != nil {
 			return err
@@ -1108,6 +1194,12 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		if !ok || len(rows) != 0 {
 			return fmt.Errorf("%s: expected empty list with zero groups, got %#v", assertion.command, value)
 		}
+	}
+	if err := routingRefused(ctx, plugin, "show vrrp interface", "show vrrp | limit name <interface>"); err != nil {
+		return err
+	}
+	if err := routingRefused(ctx, plugin, "show vrrp statistics", "show vrrp | statistics"); err != nil {
+		return err
 	}
 	if err := routingRefused(ctx, plugin, "clear vrrp statistics", "clear vrrp statistics all"); err != nil {
 		return err

@@ -142,7 +142,7 @@ expect=stderr:contains=command restricted by access control
 reject=stdout:contains=PRIVATE KEY
 reject=stderr:contains=PRIVATE KEY
 
-cmd=foreground:seq=4:exec=ze cli --user admin -c "show audit action pki-private-key-export | json":exit=0
+cmd=foreground:seq=4:exec=ze cli --user admin -c "show audit | limit action pki-private-key-export | json":exit=0
 expect=stdout:pattern="action":\s*"pki-private-key-export"
 expect=stdout:pattern="outcome":\s*"denied"
 reject=stdout:contains=PRIVATE KEY
@@ -184,7 +184,7 @@ expect=stdout:contains=BEGIN PRIVATE KEY
 expect=stdout:pattern=BEGIN CERTIFICATE.*BEGIN PRIVATE KEY
 
 # AC-4 / AC-6: audit log holds `pki-private-key-export` denied and success entries with zero private-key bytes.
-cmd=foreground:seq=12:exec=ze cli --user exporter -c "show audit action pki-private-key-export | json":exit=0
+cmd=foreground:seq=12:exec=ze cli --user exporter -c "show audit | limit action pki-private-key-export | json":exit=0
 expect=stdout:pattern="action":\s*"pki-private-key-export"
 expect=stdout:pattern="outcome":\s*"denied"
 expect=stdout:pattern="outcome":\s*"success"

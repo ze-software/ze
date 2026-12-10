@@ -5,7 +5,7 @@
 //
 // bfd_fixture_link_local.go holds the platform-free half of the link-local
 // kernel proof: the frame the fixture injects, the reading of a frame it
-// captures, and the reading of `show bfd sessions`. The sockets that move those
+// captures, and the reading of `show bfd`. The sockets that move those
 // frames are AF_PACKET, which only Linux has, so they live in the _linux file;
 // this half carries its own unit test, which runs on every host.
 
@@ -233,12 +233,12 @@ func bfdLinkLocalSentYourDiscriminator(frame []byte) (uint32, error) {
 	return control.YourDiscriminator, nil
 }
 
-// bfdLinkLocalRemoteDiscriminator reads, from the decoded answer of `show bfd
-// sessions`, the remote-discriminator of the session to bfdLinkLocalPeer on
+// bfdLinkLocalRemoteDiscriminator reads, from the decoded answer of `show bfd`,
+// the remote-discriminator of the session to bfdLinkLocalPeer on
 // the interface named iface. It reports false when no such session exists
 // yet, and an error when two do or when the field is not a number.
 //
-// The sessions are told apart by interface, never by `show bfd session address`,
+// The sessions are told apart by interface, never by `show bfd | limit address`,
 // which matches on the peer alone and answers with whichever of the two sessions
 // it meets first (plan/journal/key-omits-a-fact-the-builder-uses.md, 2026-10-13).
 func bfdLinkLocalRemoteDiscriminator(sessions []map[string]any, iface string) (uint32, bool, error) {
@@ -251,7 +251,7 @@ func bfdLinkLocalRemoteDiscriminator(sessions []map[string]any, iface string) (u
 			continue
 		}
 		if found != nil {
-			return 0, false, fmt.Errorf("show bfd sessions: two sessions to %s on %s", bfdLinkLocalPeer, iface)
+			return 0, false, fmt.Errorf("show bfd: two sessions to %s on %s", bfdLinkLocalPeer, iface)
 		}
 		found = session
 	}
@@ -260,7 +260,7 @@ func bfdLinkLocalRemoteDiscriminator(sessions []map[string]any, iface string) (u
 	}
 	seen, ok := found["remote-discriminator"].(float64)
 	if !ok {
-		return 0, false, fmt.Errorf("show bfd sessions: the session to %s on %s has remote-discriminator %#v, not a number",
+		return 0, false, fmt.Errorf("show bfd: the session to %s on %s has remote-discriminator %#v, not a number",
 			bfdLinkLocalPeer, iface, found["remote-discriminator"])
 	}
 	return uint32(seen), true, nil

@@ -21,7 +21,7 @@ func sysribHealthDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, prefix := range []string{sysribExecutionTagged, sysribExecutionPlain} {
-			if err := sysribExecutionCandidates(ctx, p, "show rib candidates prefix "+prefix); err != nil {
+			if err := sysribExecutionCandidates(ctx, p, "show rib candidates | limit prefix "+prefix); err != nil {
 				return err
 			}
 			if err := waitRIBWinner(ctx, p, prefix, protocolStatic); err != nil {

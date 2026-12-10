@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -201,7 +202,8 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 			return err
 		}
 		all := dispatch09(ctx, p, "show interface")
-		rows := list09(all.data)
+		allWrapper := map09(all.data)
+		rows, _ := allWrapper["interfaces"].([]any)
 		if !done09(all) || len(rows) == 0 {
 			return fmt.Errorf("interface-all: expected a non-empty list, status=%s data=%s", all.status, all.text)
 		}
@@ -254,7 +256,10 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 		if !strings.Contains(rejected.text, "unknown interface type") || !strings.Contains(strings.ToLower(rejected.text), strings.ToLower(wanted)) {
 			return fmt.Errorf("interface-type %s: unexpected rejection: %s", unknown, rejected.text)
 		}
-		fmt.Fprintf(os.Stderr, "OK: show interface type %s -> %v; %s rejected\n", wanted, got, unknown)
+		// "[a b]" is the text fmt's %v gives a []string.
+		var out textbuf.Buffer
+		out.Str("OK: show interface | limit type ").Str(wanted).Str(" -> [").Join(got, " ").
+			Str("]; ").Str(unknown).Str(" rejected\n").StdErr() //nolint:errcheck // fixture diagnostics
 		return nil
 	})
 }

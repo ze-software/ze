@@ -1,5 +1,5 @@
 # Test: BFD plugin accepts a profile with a Keyed SHA1 `auth` block
-# and publishes the auth-configured session via `show bfd session`.
+# and publishes the auth-configured session via `show bfd`.
 #
 # VALIDATES: spec-bfd-5 AC-1 -- SHA1 Keyed authentication parses, the
 #            session is created with AuthType=4, and the signer runs

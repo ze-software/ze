@@ -48,7 +48,7 @@ func ospfRedistChainStaticScenario(ctx context.Context, plugin *sdk.Plugin) erro
 		}
 		return slices.Contains(live, ospfChainKept) && slices.Contains(live, ospfChainDropped)
 	}) {
-		return fmt.Errorf("show ospf database external: want live AS-external-LSAs for %s and %s, got %v",
+		return fmt.Errorf("show ospf database | limit type external: want live AS-external-LSAs for %s and %s, got %v",
 			ospfChainKept, ospfChainDropped, live)
 	}
 	if dispatchErr != nil {
@@ -106,48 +106,36 @@ func ospfChainReloadNarrowed(ctx context.Context) error {
 }
 
 // ospfLiveExternals answers the Link State IDs of the AS-external-LSAs below
-// MaxAge in `show ospf database external`.
+// MaxAge in `show ospf database | limit type external`.
 func ospfLiveExternals(ctx context.Context, plugin *sdk.Plugin) ([]string, error) {
-	value, err := routingValue(ctx, plugin, "show ospf database external")
+	const command = "show ospf database | limit type external"
+	database, err := routingObject(ctx, plugin, command)
 	if err != nil {
 		return nil, err
 	}
-	// The engine answers a one-element list holding the LSDB snapshot
-	// (databaseSnapshotByType, internal/plugins/ospf/show_database.go).
-	snapshots, ok := value.([]any)
-	if !ok || len(snapshots) != 1 {
-		return nil, fmt.Errorf("show ospf database external: expected a one-element list, got %#v", value)
-	}
-	database, ok := snapshots[0].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("show ospf database external: expected a JSON object in the list, got %#v", snapshots[0])
-	}
-	// An LSDB with no AS-external-LSA renders the list as null; an object
-	// with no such key is a renamed field, which is refused, never read as empty.
+	// The engine answers ospfDatabaseEnvelope with a non-nil as-external slice;
+	// a missing key or wrong type is a renamed field, which is refused.
 	raw, present := database["as-external"]
 	if !present {
-		return nil, fmt.Errorf("show ospf database external: no as-external key: %#v", database)
-	}
-	var live []string
-	if raw == nil {
-		return live, nil
+		return nil, fmt.Errorf("%s: no as-external key: %#v", command, database)
 	}
 	externals, ok := raw.([]any)
 	if !ok {
-		return nil, fmt.Errorf("show ospf database external: as-external is not a list: %#v", raw)
+		return nil, fmt.Errorf("%s: as-external is not a list: %#v", command, raw)
 	}
+	var live []string
 	for _, entry := range externals {
 		lsa, ok := entry.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("show ospf database external: an as-external entry is not an object: %#v", entry)
+			return nil, fmt.Errorf("%s: an as-external entry is not an object: %#v", command, entry)
 		}
 		id, ok := lsa["link-state-id"].(string)
 		if !ok {
-			return nil, fmt.Errorf("show ospf database external: an LSA carries no link-state-id: %#v", lsa)
+			return nil, fmt.Errorf("%s: an LSA carries no link-state-id: %#v", command, lsa)
 		}
 		age, ok := lsa["age"].(float64)
 		if !ok {
-			return nil, fmt.Errorf("show ospf database external: LSA %s carries no age: %#v", id, lsa)
+			return nil, fmt.Errorf("%s: LSA %s carries no age: %#v", command, id, lsa)
 		}
 		if age < ospfMaxAge {
 			live = append(live, id)

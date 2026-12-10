@@ -14,7 +14,7 @@ cmd=foreground:seq=3:exec=ze cli -c "show skill | limit name ze-diagnostics":exi
 expect=exit:code=0
 expect=stdout:contains=diagnostic
 
-cmd=foreground:seq=4:exec=ze cli -c "show skill --full | limit name ze":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show skill | limit name ze | recursive":exit=0
 expect=exit:code=0
 expect=stdout:contains=ze
 

@@ -1,6 +1,6 @@
 # Test: OSPFv3 SPF-explain (AF-tagged, read-only).
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 spf detail` explains the winner + tie-break, AF/Instance-ID tagged, without a recompute (AC-9).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 spf | recursive` explains the winner + tie-break, AF/Instance-ID tagged, without a recompute (AC-9).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

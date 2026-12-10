@@ -23,7 +23,7 @@
 # seen once at 150 ms, during a parallel -race run: BFD Down logged before the
 # refusal, on a verify path that is read-only for BFD. With 4 busy loops on the
 # test's 2 pinned cores, 12 runs of this test and 12 of a control with the
-# reload replaced by `show bfd sessions` polls all passed with no BFD Down
+# reload replaced by `show bfd` polls all passed with no BFD Down
 # (2026-10-12), so the drop is a detection-time artefact, not the reload.
 # Every assertion is unchanged.
 option=timeout:value=60s
@@ -156,9 +156,9 @@ EOF_CONF2
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
-has show bfd sessions => "peer":"127.0.0.1"
+has show bfd => "peer":"127.0.0.1"
 reload config2.conf
-has show bfd sessions => "peer":"127.0.0.1"
+has show bfd => "peer":"127.0.0.1"
 say BFD-DISABLE-REFUSED: reload refused, BFD session kept
 EOF_SCRIPT
 

@@ -274,12 +274,14 @@ func redistPPPoEWaitSessions(ctx context.Context, plugin *sdk.Plugin, want ...ui
 	expected := slices.Clone(want)
 	slices.Sort(expected)
 	if Poll(ctx, 25, 100*time.Millisecond, func() bool {
-		var rows []struct {
-			SID   uint16 `json:"sid"`
-			State string `json:"state"`
+		var envelope struct {
+			Sessions []struct {
+				SID   uint16 `json:"sid"`
+				State string `json:"state"`
+			} `json:"sessions"`
 		}
 		var status string
-		status, lastErr = Dispatch(ctx, plugin, "show pppoe sessions", &rows)
+		status, lastErr = Dispatch(ctx, plugin, "show pppoe sessions", &envelope)
 		last = last[:0]
 		if lastErr != nil {
 			return false
@@ -288,7 +290,7 @@ func redistPPPoEWaitSessions(ctx context.Context, plugin *sdk.Plugin, want ...ui
 			lastErr = fmt.Errorf("show pppoe sessions returned %s", status)
 			return false
 		}
-		for _, row := range rows {
+		for _, row := range envelope.Sessions {
 			if row.State != "session" {
 				return false
 			}

@@ -246,7 +246,7 @@ tmpfs=stages.script:terminator=EOF_STAGES
 await-file peer1.up
 has show bgp | limit peer peer1 | extensive => "state":"established"
 reload all-rib-to-disable-reload.conf
-has show system reload status => "last-outcome":"applied"
+has show system reload | status => "last-outcome":"applied"
 has show bgp | limit peer peer2 | extensive => "remote-as":65002
 route 127.0.0.1 update text origin igp nhop 192.0.2.1 nlri add 198.51.100.0/24
 has show bgp | limit peer peer1 | extensive => "updates-sent":2

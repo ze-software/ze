@@ -14,8 +14,10 @@ placeholder so the runner creates the crash directory
 EOF_KEEP
 
 # The test host booted without a crash reservation, so armed is false whatever
-# the config says. That is the state this assertion pins.
-cmd=foreground:seq=1:exec=ze show crashes
+# the config says. That is the state this assertion pins. The assertions name
+# JSON fields, so the line asks for JSON rather than the default rendering
+# (text unless ze.cli.format says otherwise).
+cmd=foreground:seq=1:exec=ze show crashes | json
 expect=exit:code=0
 expect=stdout:contains="readiness"
 expect=stdout:contains="armed": false

@@ -62,15 +62,17 @@ func flowExportShow(ctx context.Context, _ []string) error {
 		Protocol string `json:"protocol"`
 	}
 	return Observe(ctx, "flow-export-show-test", &sdk.Registration{}, func(ctx context.Context, p *sdk.Plugin) error {
-		var collectors []collector
+		var envelope struct {
+			Collectors []collector `json:"collectors"`
+		}
 		if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-			collectors = nil
-			status, err := Dispatch(ctx, p, "show flow export", &collectors)
-			return err == nil && status == statusDone && len(collectors) >= 1
+			envelope.Collectors = nil
+			status, err := Dispatch(ctx, p, "show flow export", &envelope)
+			return err == nil && status == statusDone && len(envelope.Collectors) >= 1
 		}) {
 			return fmt.Errorf("no collector ever appeared in `show flow export`")
 		}
-		got := collectors[0]
+		got := envelope.Collectors[0]
 		if got.Name != "c1" {
 			return fmt.Errorf("collector name=%q want %q", got.Name, "c1")
 		}

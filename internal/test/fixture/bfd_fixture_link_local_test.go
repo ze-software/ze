@@ -1,6 +1,6 @@
 // VALIDATES: the platform-free half of the bfd-first-packet-link-local fixture:
 //            the injected frame, the reading of Ze's captured frames, and the
-//            selection of each link's session from `show bfd sessions`.
+//            selection of each link's session from `show bfd`.
 // PREVENTS:  a .ci that goes red or green in the QEMU guest for a fixture
 //            defect (a bad checksum, a misread offset) rather than for Ze.
 
@@ -224,7 +224,7 @@ func bfdLinkLocalExpectRefusal(t *testing.T, frame []byte) {
 }
 
 // TestBFDLinkLocalSessionsAreToldApartByInterface checks the reading of `show
-// bfd sessions`: each link's session is found by interface among two sessions
+// bfd`: each link's session is found by interface among two sessions
 // to one peer, a missing session is "not yet", and a duplicate or a field that
 // is not a number fails.
 func TestBFDLinkLocalSessionsAreToldApartByInterface(t *testing.T) {

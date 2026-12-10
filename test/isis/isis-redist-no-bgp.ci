@@ -8,7 +8,7 @@
 #            a router that runs IS-IS without BGP redistributes. The synthetic
 #            fakeredist producer announces 10.78.2.0/24 through the same
 #            redistevents bus static uses; the fixture reads the LSDB through
-#            `show isis database detail` and looks for the prefix in a TLV 135
+#            `show isis database | recursive` and looks for the prefix in a TLV 135
 #            entry of the own LSP.
 # PREVENTS:  the boot failure "plugin bgp failed during startup at stage Config:
 #            ... missing required bgp { } block", which a hard `bgp` dependency

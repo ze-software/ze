@@ -329,7 +329,7 @@ func TestEvidenceAndMarkersAreTheCurrentPopulation(t *testing.T) {
 		{Command: "show data list --path %s | json compact", Evidence: "show data list"},
 		{Command: "show data registered | json compact", Evidence: "show data registered"},
 		{Command: "show data check --path %s | json compact", Evidence: "show data check"},
-		{Command: "show fleet status | json compact", Evidence: "show fleet status"},
+		{Command: "show fleet | json compact", Evidence: "show fleet"},
 		{Command: "show fleet divergence list | json compact", Evidence: "show fleet divergence list"},
 		{Command: "show fleet divergence | limit name " + coverageHeldClient + " | json compact", Evidence: "show fleet divergence"},
 		{Command: "show yang tree --commands | json compact", Evidence: "show yang tree"},
@@ -353,7 +353,7 @@ func TestEvidenceAndMarkersAreTheCurrentPopulation(t *testing.T) {
 		{Command: "set debug timeout 90s | json compact", Evidence: "set debug timeout"},
 		{Command: "set debug profile name p1 | json compact", Evidence: "set debug profile name"},
 		{Command: "show debug profile | json compact", Evidence: "show debug profile"},
-		{Command: "show debug profile name default | json compact", Evidence: "show debug profile"},
+		{Command: "show debug profile | limit name default | json compact", Evidence: "show debug profile"},
 		{Command: "set debug active name p1 | json compact", Evidence: "set debug active name"},
 		{Command: "delete debug module coverage.local | json compact", Evidence: "delete debug module"},
 		{Command: "delete debug profile name p1 | json compact", Evidence: "delete debug profile name"},
@@ -393,7 +393,7 @@ func TestEvidenceAndMarkersAreTheCurrentPopulation(t *testing.T) {
 		{Command: "show secret encode content %s | json compact", Evidence: "show secret encode"},
 		{Command: "show secret decode content %s | json compact", Evidence: "show secret decode"},
 		{Command: "thanks | json compact", Evidence: "thanks"},
-		{Command: "thanks licence | name github.com/miekg/dns | json compact", Evidence: "thanks licence"},
+		{Command: "thanks licence | limit name github.com/miekg/dns | json compact", Evidence: "thanks licence"},
 	}
 	if got := Evidence(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Evidence() = %#v, want %#v", got, want)

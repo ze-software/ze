@@ -26,7 +26,7 @@ const (
 	routeOverflowNeighbor = "10.99.9.10"
 	routeOverflowRefused  = "10.99.9.11"
 	routeOverflowCode     = "doctor-l2tp-framed-route-limit"
-	routeOverflowFix      = "ze show l2tp sessions"
+	routeOverflowFix      = "ze show l2tp session"
 	routeOverflowReplay   = uint64(6401)
 )
 
@@ -378,7 +378,7 @@ func routeOverflowDiagnostics(ctx context.Context, plugin *sdk.Plugin, original 
 // Read the daemon's frozen structured warning, so a right error event cannot
 // hide a warning carrying another Birth, wire label, cause or fix.
 func routeOverflowWarning(ctx context.Context, plugin *sdk.Plugin, original routeOverflowAssignment, cause string) error {
-	raw, err := requireDone08(ctx, plugin, "show log recent level warn count 64")
+	raw, err := requireDone08(ctx, plugin, "show log recent | limit level warn | first 64")
 	if err != nil {
 		return err
 	}

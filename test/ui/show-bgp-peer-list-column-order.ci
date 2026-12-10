@@ -1,22 +1,27 @@
-# Test: `show bgp peer list` puts its columns in the declared order.
+# Test: the peer table of `show bgp` puts its columns in the declared order.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # VALIDATES: spec-cli-column-order AC-1 for the second declaring command, over
 #            `| table` rather than `| text`, so both renderings a person reads
 #            are proven end to end.
-#            The rows are indexed by peer address, so the address is already the
-#            first column and the declaration orders what follows it: name,
-#            hostname, domain, group, remote-as, state, peer-state,
-#            state-reason, reason-detail, next-retry, uptime. Alphabetical put
-#            group before name, which reads as the group owning the row.
+#            The fixture renders `show bgp | peers | wide | table` from a
+#            running daemon and reads the order the producer declares back from
+#            the same daemon (`show command help "show bgp" | json`, its
+#            column-orders): the header follows the peer-row order, every key
+#            that order does not name comes after it alphabetically, and
+#            `| yaml` keeps its alphabetical keys. Since both orders come from
+#            one declaration, the fixture also pins relations it writes itself:
+#            the table starts with the address (else the peer name), and peer,
+#            remote-as and group come in that order. Alphabetical put group
+#            before peer, which reads as the group owning the row.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for. The peers never establish, and nothing here needs
 # them to: a row is built for every configured peer whatever its state.
 #
 # The timeout is DECLARED because this file starts a daemon and launches `ze`
-# twice, which a first (cold) run or a loaded host can take past the runner's
-# derived bound while every assertion still holds.
+# three times, which a first (cold) run or a loaded host can take past the
+# runner's derived bound while every assertion still holds.
 option=timeout:value=60s
 
 cmd=foreground:seq=1:exec=le test fixture ui/show-bgp-peer-list-column-order

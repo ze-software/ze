@@ -1,4 +1,4 @@
-# Test: `show l2tp sessions` returns the established session after
+# Test: `show l2tp session` returns the established session after
 #       a full SCCRQ/SCCCN + ICRQ/ICCN control-plane handshake.
 #
 # VALIDATES: spec-l2tp-7 AC-16 -- session list surfaces per-session

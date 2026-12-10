@@ -1,6 +1,6 @@
 # Test: OSPFv3 native LSA scope-aware deep decode.
 #
-# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 database <type> detail` decodes each native body typed or via the generic scope-aware view; a malformed body renders raw without panic; the per-scope filter keys on S2/S1 (AC-2/AC-4/AC-8).
+# VALIDATES: spec-ospf-ext-14 -- `show ospf ipv6 database | limit type <type> | recursive` decodes each native body typed or via the generic scope-aware view; a malformed body renders raw without panic; the per-scope filter keys on S2/S1 (AC-2/AC-4/AC-8).
 # PREVENTS: a regression in the OSPF debug/introspection surface.
 #
 # Live FRR/QEMU multicast convergence is owned by the ospf-debug-*-frr interop scenarios.

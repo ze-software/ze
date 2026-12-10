@@ -84,7 +84,7 @@ type blackholeHonorCoverPath struct {
 
 func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
 	var candidates []blackholeHonorCoverRow
-	status, err := Dispatch(ctx, p, "show rib candidates prefix "+blackholeHonorCover, &candidates)
+	status, err := Dispatch(ctx, p, "show rib candidates | limit prefix "+blackholeHonorCover, &candidates)
 	if err != nil {
 		return err
 	}

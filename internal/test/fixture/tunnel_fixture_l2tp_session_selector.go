@@ -62,7 +62,7 @@ const selectorControlWait = 10 * time.Second
 // Method: one PPP session on its own tunnel is the unique one. Two more
 // tunnels then hold calls until ze's own allocator has given both the same
 // session ID (openSelectorCollision), and both become PPP sessions. Each step
-// reads `show l2tp sessions`, the links and the RADIUS server once after the
+// reads `show l2tp session`, the links and the RADIUS server once after the
 // command answered, because a captured teardown removes the row, publishes
 // the session-down and sends the CDN before the command answers.
 //
@@ -335,7 +335,7 @@ func selectorControl(datagram []byte) bool {
 	return binary.BigEndian.Uint16(datagram[0:2])&0x8000 != 0
 }
 
-// selectorRow is one row of `show l2tp sessions | json`: the coordinates the
+// selectorRow is one row of `show l2tp session | json`: the coordinates the
 // qualified clear types, and the address that ties the row to its RADIUS
 // accounting.
 type selectorRow struct {
@@ -346,7 +346,7 @@ type selectorRow struct {
 	address  string
 }
 
-// selectorRows answers every session row of a `show l2tp sessions | json`
+// selectorRows answers every session row of a `show l2tp session | json`
 // answer. A row without a numeric session or tunnel ID, a birth or a listener
 // is refused: the qualified clear could not name it.
 func selectorRows(answer any) ([]selectorRow, error) {
@@ -490,7 +490,7 @@ func selectorTeardownAnswered(answer any, sid uint16) bool {
 
 // selectorStarts answers, for each Framed-IP-Address, the Acct-Session-Id of
 // its Accounting-Start. Each session of this run has its own address, so the
-// address is what ties a row of `show l2tp sessions` to its accounting. A
+// address is what ties a row of `show l2tp session` to its accounting. A
 // Start without either attribute, and a second Start for one address or one
 // Acct-Session-Id, is refused.
 func selectorStarts(records []accountingRecord) (map[string]string, error) {
@@ -569,7 +569,7 @@ type selectorScope struct {
 	second selectorRow
 }
 
-// awaitAdmitted waits until `show l2tp sessions` lists the three sessions with
+// awaitAdmitted waits until `show l2tp session` lists the three sessions with
 // their addresses, and the RADIUS server holds an Accounting-Start for each.
 // These are the positive controls: the same command and the same log are read
 // after every clear.
@@ -606,7 +606,7 @@ func (scope *selectorScope) awaitAdmitted(ctx context.Context, unique, first, se
 	if scope.first.birth == scope.second.birth {
 		return errors.New("the two sessions sharing session ID " + sessionIDText(scope.first.sid) + " carry one birth " + scope.first.birth)
 	}
-	fmt.Println("OK: show l2tp sessions lists session " + sessionIDText(scope.first.sid) + " on tunnels " +
+	fmt.Println("OK: show l2tp session lists session " + sessionIDText(scope.first.sid) + " on tunnels " +
 		sessionIDText(scope.first.tid) + " and " + sessionIDText(scope.second.tid) + " with two births, and session " +
 		sessionIDText(scope.unique.sid) + " alone")
 	err = scope.await(ctx, "an Accounting-Start for each of the three sessions", func() error {
@@ -707,7 +707,7 @@ func (scope *selectorScope) clearOne(ctx context.Context, link *sessionClearLink
 
 // check reads, once, the state a command left: no survivor's link broken (ze
 // sends a survivor nothing a link refuses: a CDN, a StopCCN, an LCP
-// Terminate), `show l2tp sessions` listing exactly live, and the accounting
+// Terminate), `show l2tp session` listing exactly live, and the accounting
 // selectorJudgeAccounting requires of the sessions ended so far.
 func (scope *selectorScope) check(ctx context.Context, live []selectorRow) error {
 	for _, link := range scope.links {

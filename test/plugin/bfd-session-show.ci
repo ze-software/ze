@@ -1,4 +1,4 @@
-# Test: `show bfd session <peer>` returns one session's detail.
+# Test: `show bfd | limit address <peer>` returns one session's detail.
 #
 # VALIDATES: spec-bfd-4 AC-2 and AC-3 -- handleShowSession returns
 #            the SessionState struct when the peer matches a pinned

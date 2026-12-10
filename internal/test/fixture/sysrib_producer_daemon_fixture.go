@@ -318,7 +318,7 @@ func sysribProducerCheckIdentity(ctx context.Context, p *sdk.Plugin, daemon int,
 	if executable != selfExecutable {
 		return fmt.Errorf("producer executable %q differs from fixture %q", executable, selfExecutable)
 	}
-	data, err := requireDone02(ctx, p, "system subsystem list")
+	data, err := requireDone02(ctx, p, "show system subsystem list")
 	if err != nil {
 		return err
 	}
@@ -427,7 +427,7 @@ func sysribProducerAbsent(ctx context.Context, p *sdk.Plugin, source string, pre
 	for _, prefix := range prefixes {
 		var last string
 		if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-			data, err := requireDone02(ctx, p, "show rib candidates prefix "+prefix)
+			data, err := requireDone02(ctx, p, "show rib candidates | limit prefix "+prefix)
 			if err != nil {
 				last = err.Error()
 				return false

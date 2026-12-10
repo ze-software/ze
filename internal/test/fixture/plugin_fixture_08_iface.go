@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -234,8 +235,21 @@ func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
+func interfacesEnvelope08(raw json.RawMessage) ([]map[string]any, error) {
+	var env struct {
+		Interfaces []map[string]any `json:"interfaces"`
+	}
+	if err := decode08(raw, &env); err != nil {
+		return nil, err
+	}
+	if env.Interfaces == nil {
+		return nil, fmt.Errorf("missing interfaces envelope in %.200s", raw)
+	}
+	return env.Interfaces, nil
+}
+
 func showRoutes08(ctx context.Context, p *sdk.Plugin, dest string) ([]map[string]any, error) {
-	raw, err := requireDone08(ctx, p, "show route "+dest)
+	raw, err := requireDone08(ctx, p, "show route | limit prefix "+dest)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +394,7 @@ func ifaceTunnelKinds08(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	rows, err := list08(raw)
+	rows, err := interfacesEnvelope08(raw)
 	if err != nil || len(rows) == 0 {
 		return fmt.Errorf("interface-all: expected non-empty list: %w", err)
 	}
@@ -497,7 +511,7 @@ func ifaceTunnelRestartCheck08(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	rows, err := list08(raw)
+	rows, err := interfacesEnvelope08(raw)
 	if err != nil {
 		return err
 	}
@@ -528,10 +542,14 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 		if err != nil {
 			return false
 		}
-		info, err = object08(raw)
+		rows, err := interfacesEnvelope08(raw)
 		if err != nil {
 			return false
 		}
+		if len(rows) != 1 {
+			return false
+		}
+		info = rows[0]
 		addresses, _ := info["addresses"].([]any)
 		return len(addresses) != 0
 	}) {
@@ -569,11 +587,11 @@ func interfaceErrors08(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR08(ctx, p); err != nil {
 		return err
 	}
-	raw, err := requireDone08(ctx, p, "show interface")
+	raw, err := requireDone08(ctx, p, "show interface | extensive")
 	if err != nil {
 		return err
 	}
-	all, err := list08(raw)
+	all, err := interfacesEnvelope08(raw)
 	if err != nil || len(all) == 0 {
 		return fmt.Errorf("interface-all empty: %w", err)
 	}
@@ -603,7 +621,7 @@ func interfaceErrors08(ctx context.Context, p *sdk.Plugin) error {
 	if withStats == 0 || len(clean) == 0 {
 		return fmt.Errorf("interface-all cannot discriminate filter: withStats=%d clean=%v", withStats, clean)
 	}
-	raw, err = requireDone08(ctx, p, "show interface errors")
+	raw, err = requireDone08(ctx, p, "show interface | errors")
 	if err != nil {
 		return err
 	}
@@ -637,6 +655,8 @@ func interfaceErrors08(ctx context.Context, p *sdk.Plugin) error {
 	if !maps.Equal(got, expected) {
 		return fmt.Errorf("interface-errors reported %v, expected %v; clean=%v", got, expected, clean)
 	}
-	fmt.Fprintf(os.Stderr, "OK: show interface errors matches %d error link(s); %d clean link(s) excluded\n", len(expected), len(clean))
+	var out textbuf.Buffer
+	out.Str("OK: show interface | errors matches ").Int(int64(len(expected))).
+		Str(" error link(s); ").Int(int64(len(clean))).Str(" clean link(s) excluded\n").StdErr() //nolint:errcheck // fixture diagnostics
 	return nil
 }

@@ -302,7 +302,22 @@ func plugin16L2TPList(ctx context.Context, p *sdk.Plugin, command string) ([]map
 	if r.status != statusDone || r.err != nil {
 		return nil, false
 	}
-	values, ok := r.data.([]any)
+	var key string
+	switch command {
+	case "show l2tp tunnel":
+		key = "tunnels"
+	case "show l2tp session":
+		key = "sessions"
+	case "show l2tp listeners":
+		key = "listeners"
+	default:
+		return nil, false
+	}
+	envelope, ok := r.data.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	values, ok := envelope[key].([]any)
 	if !ok {
 		return nil, false
 	}
@@ -335,7 +350,7 @@ func plugin16TeardownTunnel(ctx context.Context, p *sdk.Plugin) error {
 	var tunnels []map[string]any
 	if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
 		var ok bool
-		tunnels, ok = plugin16L2TPList(ctx, p, "show l2tp tunnels")
+		tunnels, ok = plugin16L2TPList(ctx, p, "show l2tp tunnel")
 		return ok && len(tunnels) >= 1
 	}) {
 		return fmt.Errorf("tunnel never established")
@@ -357,7 +372,7 @@ func plugin16TeardownTunnel(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("teardown payload tunnel-id=%v want %d", payload[fieldTunnelID], localTID)
 	}
 	if !Poll(ctx, 50, 100*time.Millisecond, func() bool {
-		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnels")
+		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnel")
 		return ok && plugin16L2TPEstablished(rows) == 0
 	}) {
 		return fmt.Errorf("tunnel remained in established state after teardown")
@@ -377,7 +392,7 @@ func plugin16TeardownTunnel(ctx context.Context, p *sdk.Plugin) error {
 
 func plugin16TeardownTunnelAll(ctx context.Context, p *sdk.Plugin) error {
 	if !Poll(ctx, 150, 100*time.Millisecond, func() bool {
-		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnels")
+		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnel")
 		return ok && plugin16L2TPEstablished(rows) >= 2
 	}) {
 		return fmt.Errorf("both tunnels never appeared (peers did not finish handshake)")
@@ -392,7 +407,7 @@ func plugin16TeardownTunnelAll(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("teardown-all tunnels-cleared=%v want >= 2", payload["tunnels-cleared"])
 	}
 	if !Poll(ctx, 50, 100*time.Millisecond, func() bool {
-		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnels")
+		rows, ok := plugin16L2TPList(ctx, p, "show l2tp tunnel")
 		return ok && plugin16L2TPEstablished(rows) == 0
 	}) {
 		return fmt.Errorf("tunnels remained established after teardown-all")
@@ -413,7 +428,7 @@ func plugin16TeardownSession(ctx context.Context, p *sdk.Plugin) error {
 	var sessions []map[string]any
 	if !Poll(ctx, 150, 100*time.Millisecond, func() bool {
 		var ok bool
-		sessions, ok = plugin16L2TPList(ctx, p, "show l2tp sessions")
+		sessions, ok = plugin16L2TPList(ctx, p, "show l2tp session")
 		return ok && len(sessions) >= 1
 	}) {
 		return fmt.Errorf("session never established")
@@ -435,7 +450,7 @@ func plugin16TeardownSession(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("teardown payload session-id=%v want %d", payload[fieldSessionID], localSID)
 	}
 	if !Poll(ctx, 50, 100*time.Millisecond, func() bool {
-		rows, ok := plugin16L2TPList(ctx, p, "show l2tp sessions")
+		rows, ok := plugin16L2TPList(ctx, p, "show l2tp session")
 		if !ok {
 			return false
 		}
@@ -463,7 +478,7 @@ func plugin16TeardownSessionAll(ctx context.Context, p *sdk.Plugin) error {
 	var sessions []map[string]any
 	Poll(ctx, 200, 100*time.Millisecond, func() bool {
 		var ok bool
-		sessions, ok = plugin16L2TPList(ctx, p, "show l2tp sessions")
+		sessions, ok = plugin16L2TPList(ctx, p, "show l2tp session")
 		return ok && len(sessions) >= 2
 	})
 	if len(sessions) < 1 {
@@ -479,7 +494,7 @@ func plugin16TeardownSessionAll(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("teardown-all sessions-cleared=%v must be non-negative integer", payload["sessions-cleared"])
 	}
 	if !Poll(ctx, 50, 100*time.Millisecond, func() bool {
-		rows, ok := plugin16L2TPList(ctx, p, "show l2tp sessions")
+		rows, ok := plugin16L2TPList(ctx, p, "show l2tp session")
 		return ok && plugin16L2TPEstablished(rows) == 0
 	}) {
 		return fmt.Errorf("sessions remained established after teardown-all")

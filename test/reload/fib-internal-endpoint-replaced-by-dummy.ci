@@ -192,7 +192,7 @@ cmd=foreground:seq=9:exec=ze cli -c "show system subsystem list | json":exit=0
 expect=stdout:pattern="name": ?"fib-dummy"
 reject=stdout:pattern="name": ?"k"
 reject=stdout:pattern="name": ?"fib-kernel"
-cmd=foreground:seq=10:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="routes-held": ?1
 expect=stdout:pattern="installs": ?1
 

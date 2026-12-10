@@ -382,13 +382,13 @@ func busAssertS43Running(ctx context.Context, args []string) error {
 		return fmt.Errorf("YAML envelope missing implied key:\n%s", yamlOut)
 	}
 
-	// 4. Pipe composition: `show config running | implied | match otc-egress`.
-	code, matchOut, stderr, err := runZeCLICaptured(ctx, "show config running | implied | match otc-egress")
+	// 4. Pipe composition: `show config running | implied | text | match otc-egress`.
+	code, matchOut, stderr, err := runZeCLICaptured(ctx, "show config running | implied | text | match otc-egress")
 	if err != nil {
-		return fmt.Errorf("run show config running | implied | match otc-egress: %w", err)
+		return fmt.Errorf("run show config running | implied | text | match otc-egress: %w", err)
 	}
 	if code != 0 {
-		return fmt.Errorf("show config running | implied | match otc-egress exited %d: %s", code, strings.TrimSpace(stderr))
+		return fmt.Errorf("show config running | implied | text | match otc-egress exited %d: %s", code, strings.TrimSpace(stderr))
 	}
 	matchedLines := 0
 	for line := range strings.SplitSeq(matchOut, "\n") {
@@ -397,12 +397,12 @@ func busAssertS43Running(ctx context.Context, args []string) error {
 			continue
 		}
 		if !strings.Contains(trimmed, "otc-egress") {
-			return fmt.Errorf("| implied | match otc-egress emitted non-matching line: %q", trimmed)
+			return fmt.Errorf("| implied | text | match otc-egress emitted non-matching line: %q", trimmed)
 		}
 		matchedLines++
 	}
 	if matchedLines == 0 {
-		return fmt.Errorf("| implied | match otc-egress returned zero lines:\n%s", matchOut)
+		return fmt.Errorf("| implied | text | match otc-egress returned zero lines:\n%s", matchOut)
 	}
 
 	// 5. Byte-pure written JSON without `| implied`: `show config running | json`.

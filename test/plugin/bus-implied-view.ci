@@ -3,7 +3,7 @@
 # and no filter, `lab` with `next-hop:unchanged`, `t1` with `next-hop:auto`, `t2` bare
 # plus a written `bus` `to` override replacing a default) and auto-loaded plugins
 # (`bgp-rib` and `bgp-role`), do `show config running | implied` (text),
-# `| implied | json`, `| implied | yaml`, `| implied | match otc-egress`, and
+# `| implied | json`, `| implied | yaml`, `| implied | text | match otc-egress`, and
 # plain `show config running | json` each produce the exact S43 view (with zero `##`
 # lines at column 0 and zero human notice in machine outputs), and after reloading with
 # `role` removed from `edge1`, do `bgp-role:otc-ingress` and `bgp-role:otc-egress`

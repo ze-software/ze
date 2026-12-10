@@ -98,13 +98,13 @@ expect=stderr:contains=fib dummy is the choice to program no route, and fib kern
 expect=stderr:contains=fix: delete fib dummy, or delete fib kernel
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=3:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload-refused config2.conf ze-bgp.conf reload2.failed:exit=0
 expect=stdout:contains=OK: SIGHUP reload config2.conf failed
 
-cmd=foreground:seq=5:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 
 cmd=foreground:seq=6:exec=ze cli -c "show system subsystem list | json":exit=0

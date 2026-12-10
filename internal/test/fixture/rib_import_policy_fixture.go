@@ -52,7 +52,7 @@ type candidateItem struct {
 
 // ribImportCentralBogons proves the central `rib filter import` chain hides a
 // prefix from every source. BGP and static both offer 192.0.2.0/24 and the chain
-// rejects it, so `show rib` does not list it and `show rib candidates prefix`
+// rejects it, so `show rib` does not list it and `show rib candidates | limit prefix`
 // lists both paths hidden by the central chain. The control prefixes, one per
 // source, are selected: the gate judged them and let them through.
 func ribImportCentralBogons(ctx context.Context, plugin *sdk.Plugin) error {
@@ -77,7 +77,7 @@ func ribImportCentralBogons(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, source := range []string{importSourceBGP, protocolStatic} {
 		p, ok := candidatePathOf(row, source)
 		if !ok {
-			return errors.New("show rib candidates prefix " + importJudgedPrefix + " has no " + source + " path")
+			return errors.New("show rib candidates | limit prefix " + importJudgedPrefix + " has no " + source + " path")
 		}
 		if err := requireHidden(p, importHiddenCentral, importChainCentral); err != nil {
 			return err
@@ -115,17 +115,17 @@ func staticImportFilterDistance(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	hidden, ok := candidatePathOf(row, protocolStatic)
 	if !ok {
-		return errors.New("show rib candidates prefix " + importJudgedPrefix + " has no static path")
+		return errors.New("show rib candidates | limit prefix " + importJudgedPrefix + " has no static path")
 	}
 	if err := requireHidden(hidden, importHiddenSource, importChainStatic); err != nil {
 		return err
 	}
 	winner, ok := candidatePathOf(row, importSourceBGP)
 	if !ok {
-		return errors.New("show rib candidates prefix " + importJudgedPrefix + " has no bgp path")
+		return errors.New("show rib candidates | limit prefix " + importJudgedPrefix + " has no bgp path")
 	}
 	if !winner.Selected {
-		return errors.New("show rib candidates prefix " + importJudgedPrefix + ": the bgp path is not selected while the static one is hidden")
+		return errors.New("show rib candidates | limit prefix " + importJudgedPrefix + ": the bgp path is not selected while the static one is hidden")
 	}
 	if err := requireSelectedCandidate(ctx, plugin, importControlPrefix, protocolStatic); err != nil {
 		return err
@@ -167,11 +167,11 @@ func waitRIBWinner(ctx context.Context, plugin *sdk.Plugin, prefix, protocol str
 	return errors.New(tb.String())
 }
 
-// waitCandidates polls `show rib candidates prefix <prefix>` until ready holds
+// waitCandidates polls `show rib candidates | limit prefix <prefix>` until ready holds
 // for the prefix's row. The selector form is the one an operator types, so the
 // dispatcher must route the longer command name with its arguments.
 func waitCandidates(ctx context.Context, plugin *sdk.Plugin, prefix string, ready func(candidateRow) bool) (candidateRow, error) {
-	command := "show rib candidates prefix " + prefix
+	command := "show rib candidates | limit prefix " + prefix
 	var row candidateRow
 	var seen string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {

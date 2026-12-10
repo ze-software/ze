@@ -4,7 +4,7 @@
 #                 127.0.0.2 waits with its side of the tunnel.
 # Live change:    an SSH session editor load-merges the IKE group, the ESP group
 #                 and the site-to-site peer, and commits with `commit now`.
-# Expected:       `show vpn ipsec sa` reports the negotiated child SA (aes-cbc,
+# Expected:       `show vpn ipsec` reports the negotiated child SA (aes-cbc,
 #                 sha256), so the commit started the IKE engine and the peer.
 #
 # VALIDATES: spec-terminal-demo-showcase AC-2 (IPsec topic) -- the topic's
@@ -172,7 +172,7 @@ send load file absolute merge ipsec-topic.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-cli show vpn ipsec sa | json
+cli show vpn ipsec | json
 has aes-cbc
 has sha256
 EOF_SCRIPT

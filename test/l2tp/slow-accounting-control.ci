@@ -5,7 +5,7 @@
 #            keep the healthy tunnel up, and still retry the held Stop?
 # VALIDATES: spec-l2tp-session-identity-and-publish-stall AC-4, through the
 #            real entry points: two LACs over UDP, kernel PPP, a RADIUS server
-#            on the wire, `show l2tp sessions` and `show subscriber` over SSH.
+#            on the wire, `show l2tp session` and `show subscriber` over SSH.
 # PREVENTS:  a SessionDown reader that sends the Stop synchronously on the
 #            publisher, which for a peer hang-up is the L2TP reactor, so one
 #            unanswered Stop stops the control packets of every tunnel.
@@ -33,7 +33,7 @@
 # required. Every readiness wait polls state. The one-second HELLO deadline is
 # the LAC's protocol retransmission event, not an elapsed-time success.
 #
-# Before the CDN the peer waits until `show l2tp sessions` and `show
+# Before the CDN the peer waits until `show l2tp session` and `show
 # subscriber` list the session: those positive controls make the empty answers
 # after the CDN mean the session is gone, not that a command is broken.
 #
@@ -105,10 +105,10 @@ cmd=background:seq=1:exec=le test fixture l2tp/slow-accounting-control/radius $P
 cmd=background:seq=2:exec=ze -:stdin=config
 cmd=foreground:seq=3:exec=le test fixture l2tp/slow-accounting-control $PORT:timeout=180s:exit=0
 expect=exit:code=0
-expect=stdout:contains=OK: show l2tp sessions lists session
+expect=stdout:contains=OK: show l2tp session lists session
 expect=stdout:contains=OK: show subscriber lists an active l2tp subscriber with address 10.99.8.10
 expect=stdout:pattern=OK: the LAC sent a CDN with Result Code 3 for session [0-9]+
 expect=stdout:contains=OK: healthy tunnel acknowledged HELLO while the original Accounting-Stop was unanswered
 expect=stdout:contains=OK: the original delayed Stop retry received a server wire response and the healthy tunnel still acknowledged HELLO
-expect=stdout:contains=OK: show l2tp sessions lists no session after the LAC's CDN
+expect=stdout:contains=OK: show l2tp session lists no session after the LAC's CDN
 expect=stdout:contains=OK: show subscriber lists no subscriber after the LAC's CDN, total 0

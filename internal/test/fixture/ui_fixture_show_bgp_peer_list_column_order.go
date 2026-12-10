@@ -17,22 +17,100 @@ import (
 	"time"
 )
 
-const peerListColumnOrderFixture = "ui/show-bgp-peer-list-column-order"
+const (
+	peerListColumnOrderFixture = "ui/show-bgp-peer-list-column-order"
+	// peerListCommand is the command whose declared column orders the fixture
+	// reads back from the daemon and whose peer table it renders.
+	peerListCommand = "show bgp"
+)
 
-// peerListOrder is the peer-row column order declared on `show bgp` in
-// internal/component/bgp/plugins/cmd/peer/peer.go.
-var peerListOrder = []string{
-	columnAddress, fieldPeer, columnRemoteAS, "peer-type",
-	columnState, fieldPeerState, columnStateReason,
-	"administrative-down", "up-down",
-	"bgp-version", fieldLocalAS, columnUptime,
-	"description", columnGroup,
-	"updates-received", "updates-sent",
-	columnKeepalivesReceived, "keepalives-sent",
-	"eor-received", "eor-sent",
-	"connections-established", columnConnectionsDropped,
-	"connect", "accept",
-	"timers", "messages", "capabilities", "statistics",
+// peerRowColumnOrder answers the declared order of the record shape the peer
+// table renders, out of the column orders `show command help` published for
+// `show bgp`. The producer declares one order per record shape
+// (registerColumns, internal/component/bgp/plugins/cmd/peer/peer.go), and the
+// fixture reads them from the daemon rather than keeping a copy: a copy here
+// drifted from the declaration and failed on an order the renderer had right.
+//
+// The peer row's order is the one that names the most of the header's keys.
+// Ordering never adds or drops a column, so the header's key set is the same
+// whichever order the renderer chose, and the choice made here does not depend
+// on the renderer's. A tie names no shape and is refused, as is an order that
+// lacks a key the scenario is about.
+//
+// The header and this order both come from the one declaration, so comparing
+// them passes when the declaration itself is wrong. peerTableReadingOrder
+// pins what does not come from the daemon.
+func peerRowColumnOrder(help map[string]any, header []string) ([]string, error) {
+	orders := catalogOrders(help[catalogKeyColumns])
+	if len(orders) == 0 {
+		return nil, fmt.Errorf("show command help %q published no column order: %v", peerListCommand, help[catalogKeyColumns])
+	}
+	var best []string
+	bestHits, tied := 0, false
+	for _, order := range orders {
+		hits := 0
+		for _, key := range order {
+			if uiShowBgpPeerListColumnOrderContainsString(header, key) {
+				hits++
+			}
+		}
+		if hits == bestHits {
+			tied = true
+			continue
+		}
+		if hits > bestHits {
+			best, bestHits, tied = order, hits, false
+		}
+	}
+	if best == nil {
+		return nil, fmt.Errorf("no column order %q declares names a key of the peer table %q: %q", peerListCommand, header, orders)
+	}
+	if tied {
+		return nil, fmt.Errorf("two column orders %q declares name %d keys of the peer table %q each, so neither is its shape: %q", peerListCommand, bestHits, header, orders)
+	}
+	for _, key := range []string{fieldPeer, columnRemoteAS, columnGroup} {
+		if !slices.Contains(best, key) {
+			return nil, fmt.Errorf("the peer-row order %q declares lost the key %q the scenario is about: %q", peerListCommand, key, best)
+		}
+	}
+	return best, nil
+}
+
+// peerTableReadingOrder checks the rendered peer table against relations
+// written here, independent of the daemon: the declared order and the rendered
+// one share their source (the column order registered on `show bgp`, which
+// the renderer and `show command help` both read), so a declaration that is
+// wrong passes the comparison between them. A row starts with what identifies
+// the peer, its address when the table renders one and else its name, then
+// names the peer before its remote AS and its remote AS before its group.
+// Alphabetical order put group before peer, which reads as the group owning
+// the row. These are fixed relations, not a copy of the whole order.
+func peerTableReadingOrder(header []string) error {
+	for _, key := range []string{fieldPeer, columnRemoteAS, columnGroup} {
+		if !slices.Contains(header, key) {
+			return fmt.Errorf("the peer table has no %q column to order: %q", key, header)
+		}
+	}
+	peerAt := slices.Index(header, fieldPeer)
+	remoteASAt := slices.Index(header, columnRemoteAS)
+	groupAt := slices.Index(header, columnGroup)
+	first := fieldPeer
+	if slices.Contains(header, columnAddress) {
+		first = columnAddress
+	}
+	if header[0] != first {
+		return fmt.Errorf("the peer table starts with %q, not %q, the column that identifies the peer: %q", header[0], first, header)
+	}
+	if groupAt < peerAt {
+		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), which reads as the group owning the row: %q", columnGroup, groupAt+1, fieldPeer, peerAt+1, header)
+	}
+	if remoteASAt < peerAt {
+		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), so the AS is read before the peer it belongs to: %q", columnRemoteAS, remoteASAt+1, fieldPeer, peerAt+1, header)
+	}
+	if groupAt < remoteASAt {
+		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), so the group is read before the peer's own AS: %q", columnGroup, groupAt+1, columnRemoteAS, remoteASAt+1, header)
+	}
+	return nil
 }
 
 func init() {
@@ -327,6 +405,15 @@ system {
 		return fmt.Errorf("no peer table in the answer: %q", table.Stdout)
 	}
 
+	help, err := catalogHelp(ctx, cliEnv, peerListCommand)
+	if err != nil {
+		return err
+	}
+	peerListOrder, err := peerRowColumnOrder(help, header)
+	if err != nil {
+		return err
+	}
+
 	declaredSet := make(map[string]struct{}, len(peerListOrder))
 	for _, key := range peerListOrder {
 		declaredSet[key] = struct{}{}
@@ -353,6 +440,9 @@ system {
 	}
 	if !uiShowBgpPeerListColumnOrderContainsString(header, columnGroup) {
 		return fmt.Errorf("the fixture lost the group key the order is about: %q", header)
+	}
+	if err := peerTableReadingOrder(header); err != nil {
+		return err
 	}
 	alphabetical := append([]string(nil), header...)
 	slices.Sort(alphabetical)

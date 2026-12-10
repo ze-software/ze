@@ -302,7 +302,7 @@ func liGNMIDeleteRouterID(ctx context.Context, client gpb.GNMIClient, username, 
 
 func liQueryAuditJSON(sshPort, action, surface string) ([]audit.Entry, error) {
 	var tb textbuf.Buffer
-	cmd := tb.Str("show audit action ").Str(action).Str(" surface ").Str(surface).Str(" | json").String()
+	cmd := tb.Str("show audit | limit action ").Str(action).Str(" | limit surface ").Str(surface).Str(" | json").String()
 	out, err := lsExecSSHPassword(sshPort, liUserAdmin, lsTestPassword, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("run %q: %w\n%s", cmd, err, out)

@@ -1,9 +1,9 @@
-# Test: ze host show kernel returns release + cmdline from /proc
+# Test: ze cli -c "show host | kernel | json" returns release + cmdline from /proc
 # VALIDATES: AC-9 of spec-host-0-inventory.md -- kernel section reports
 #            Linux release string, cmdline, and the security-filtered
-#            arch-flags list.
+#            arch-flags list, and retired `ze show host kernel` is refused.
 # PREVENTS: regressions where /proc/version or /proc/cmdline parsing
-#           silently drops the release.
+#           silently drops the release or retired `show host kernel` is accepted.
 option=skip-os:value=darwin
 stdin=config:terminator=EOF_CONF
 bgp {
@@ -16,7 +16,11 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze show host kernel
+cmd=foreground:seq=1:exec=ze cli -c "show host | kernel | json"
 expect=exit:code=0
 expect=stdout:contains="release"
 expect=stdout:contains="architecture"
+
+cmd=foreground:seq=2:exec=ze show host kernel
+expect=exit:code=1
+expect=stderr:contains=show host | kernel

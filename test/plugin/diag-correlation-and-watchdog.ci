@@ -1,5 +1,5 @@
-# Test: operation correlation IDs (`| operation <id>`), bounded reload history (`show system reload history`), reload status (`show system reload status`), and always-on daemon liveness watchdog (`show system watchdog`) work end-to-end on a live daemon.
-# QUESTION: on a live `ze start` daemon, does `show system watchdog` report `running: true` with `ticks > 0` and healthy probes (`config-tx-lock`, `command-handlers`), do `show system triage`, `show system reload status`, and `show system reload history` record both applied and rejected reloads with distinct generations and `operation-id`, do `show audit | operation <id>`, `show log recent | operation <id>`, and `show system reload history | operation <id>` return correlated records for that exact reload `operation-id`, and are `doctor-command-handler-hung` and `doctor-daemon-stall-detected` explainable via `ze show diagnostic`?
+# Test: operation correlation IDs (`| limit operation <id>`), bounded reload history (`show system reload | history`), reload status (`show system reload | status`), and always-on daemon liveness watchdog (`show system watchdog`) work end-to-end on a live daemon.
+# QUESTION: on a live `ze start` daemon, does `show system watchdog` report `running: true` with `ticks > 0` and healthy probes (`config-tx-lock`, `command-handlers`), do `show system triage`, `show system reload | status`, and `show system reload | history` record both applied and rejected reloads with distinct generations and `operation-id`, do `show audit | limit operation <id>`, `show log recent | limit operation <id>`, and `show system reload | history | limit operation <id>` return correlated records for that exact reload `operation-id`, and are `doctor-command-handler-hung` and `doctor-daemon-stall-detected` explainable via `ze show diagnostic`?
 # A unit test cannot decide this because the path spans live `cmd/ze/hub` startup (`watchdog.Start()`), SSH CLI command dispatch, disk audit store persistence, real `request reload` execution across valid and refused configurations, `slogutil.LogRing` context extraction, and CLI `| operation <id>` pipe parsing end-to-end.
 #
 # VALIDATES: spec-ai-diagnostics-4-correlation-and-wedge-survival AC-7, AC-8.
@@ -216,7 +216,7 @@ must(rt.get("stall-count") == 0, f"triage stall-count: {rt}")
 must(rt.get("hung-handler-count") == 0, f"triage hung-handler-count: {rt}")
 
 # 3. Initial reload status is generation 0.
-st0 = cli_json("show system reload status")
+st0 = cli_json("show system reload | status")
 must(st0.get("generation") == 0, f"initial reload status: {st0}")
 
 # 4. Trigger an applied reload via request reload.
@@ -224,7 +224,7 @@ shutil.copyfile("applied.conf", "running.conf")
 subprocess.check_call(["ze", "cli", "-c", "request reload"])
 st1 = wait_until(
     lambda: (
-        (s := cli_json("show system reload status")),
+        (s := cli_json("show system reload | status")),
         s.get("generation", 0) >= 1,
     ),
     15.0,
@@ -242,7 +242,7 @@ rej_out = (rej_proc.stdout + "\n" + rej_proc.stderr).strip()
 must("dns-source" in rej_out, f"rejected reload returned unexpected output (rc={rej_proc.returncode}): {rej_out}")
 st2 = wait_until(
     lambda: (
-        (s := cli_json("show system reload status")),
+        (s := cli_json("show system reload | status")),
         s.get("generation", 0) >= 2,
     ),
     15.0,
@@ -253,8 +253,8 @@ must(st2.get("last-outcome") == "failed", f"st2 outcome: {st2}")
 op_failed = st2.get("last-operation-id", "")
 must(bool(op_failed) and op_failed != op_applied, f"st2 last-operation-id invalid: {st2} vs {op_applied}")
 
-# 6. Verify show system reload history returns both reloads newest-first.
-hist = cli_json("show system reload history")
+# 6. Verify show system reload | history returns both reloads newest-first.
+hist = cli_json("show system reload | history")
 entries = hist.get("entries") or []
 must(hist.get("count") == 2 and len(entries) == 2, f"reload history count: {hist}")
 e_fail, e_ok = entries[0], entries[1]
@@ -270,28 +270,28 @@ must(bool(e_ok.get("trigger")), f"applied entry trigger: {e_ok}")
 must(e_ok.get("duration-ms", -1) >= 0, f"applied entry duration-ms: {e_ok}")
 
 # 7. Verify | operation <id> narrows reload history, audit (applied reload), and logs (failed reload) to exact operation-id.
-hist_one = cli_json(f"show system reload history | operation {op_failed}")
+hist_one = cli_json(f"show system reload | history | limit operation {op_failed}")
 must(hist_one.get("count") == 1 and hist_one["entries"][0]["operation-id"] == op_failed, f"reload history | operation: {hist_one}")
 
-audit_ok = cli_json(f"show audit | operation {op_applied}")
+audit_ok = cli_json(f"show audit | limit operation {op_applied}")
 audit_entries = audit_ok.get("entries") or []
-must(len(audit_entries) >= 1, f"show audit | operation {op_applied} empty: {audit_ok}")
+must(len(audit_entries) >= 1, f"show audit | limit operation {op_applied} empty: {audit_ok}")
 must(all(e.get("operation-id") == op_applied for e in audit_entries), f"audit op-id mismatch: {audit_entries}")
 must(any(e.get("action") == "daemon-reload" for e in audit_entries), f"audit missing daemon-reload action: {audit_entries}")
 
-log_fail = cli_json(f"show log recent | operation {op_failed}")
+log_fail = cli_json(f"show log recent | limit operation {op_failed}")
 log_entries = log_fail.get("entries") or []
-must(len(log_entries) >= 1, f"show log recent | operation {op_failed} empty: {log_fail}")
+must(len(log_entries) >= 1, f"show log recent | limit operation {op_failed} empty: {log_fail}")
 must(all(e.get("operation-id") == op_failed for e in log_entries), f"log op-id mismatch: {log_entries}")
 
-# Verify show errors and show event recent accept | operation <id> cleanly.
-err_q = cli_json(f"show errors | operation {op_failed}")
+# Verify show errors and show event recent accept | limit operation <id> cleanly.
+err_q = cli_json(f"show errors | limit operation {op_failed}")
 must(isinstance(err_q.get("errors"), list), f"show errors | operation: {err_q}")
-ev_q = cli_json(f"show event recent | operation {op_applied}")
+ev_q = cli_json(f"show event recent | limit operation {op_applied}")
 must(isinstance(ev_q.get("events"), list), f"show event recent | operation: {ev_q}")
 
 # 8. Verify blank | operation returns a structured operator error refusal.
-bad_pipe = subprocess.run(["ze", "cli", "-c", "show log recent | operation"], capture_output=True, text=True)
+bad_pipe = subprocess.run(["ze", "cli", "-c", "show log recent | limit operation"], capture_output=True, text=True)
 combined_bad = bad_pipe.stdout + bad_pipe.stderr
 must(bad_pipe.returncode != 0 or "operation" in combined_bad.lower(), f"blank | operation should refuse: {combined_bad}")
 

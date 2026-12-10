@@ -1,7 +1,9 @@
 # Test: Tab completion after `show bgp peer | ` offers declared operations
 #       (`limit`, `extensive`, `capabilities`, `statistics`, `session-facts`)
 #       and Tab after `show bgp peer | limit ` and `show bgp rib | limit `
-#       offers the registered key `peer`.
+#       offers the registered key `peer`, and after
+#       `show bgp reject-asn | limit ` the key `name` that replaced the
+#       retired `show bgp reject-asn name <name>` leaf.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
 # The one question: in a real interactive SSH CLI session over a PTY, does Tab

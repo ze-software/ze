@@ -58,7 +58,7 @@ type terminalCoverSpec struct {
 	prefix string
 }
 
-// terminalCoverRow is one prefix of the `show rib candidates prefix` answer.
+// terminalCoverRow is one prefix of the `show rib candidates | limit prefix` answer.
 type terminalCoverRow struct {
 	Prefix string              `json:"prefix"`
 	Family family.Family       `json:"family"`

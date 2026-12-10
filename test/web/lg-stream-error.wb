@@ -21,7 +21,7 @@ action=open:path=/lg/peers
 expect=element:text=BGP Peers
 expect=html:contains=error-banner
 expect=html:contains=show bgp: engine error
-expect=html:contains=fix: ze show log recent level warn component lg.server
+expect=html:contains=fix: ze show log recent | limit level warn | limit component lg.server
 expect=html:not-contains=bgp engine unavailable
 
 # PRE-CONDITION. The table body is empty at load, so the assertion below reads
@@ -44,5 +44,5 @@ expect=html:contains=<tr class="stream-error">
 # internal/component/lg/view.go): twelve since the two session history columns.
 expect=html:contains=<td colspan="12">show bgp: engine error
 expect=html:contains=the engine failed or refused this command, so there is no answer to show
-expect=html:contains=fix: ze show log recent level warn component lg.server</td>
+expect=html:contains=fix: ze show log recent | limit level warn | limit component lg.server</td>
 expect=html:not-contains=bgp engine unavailable

@@ -184,21 +184,21 @@ expect=stdout:pattern="prefix": ?"203\.0\.113\.0/24"
 reject=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
 
 # 2. 198.51.100.0/24: tag 10 -> next (tag 11) -> continue (distance 90, skips fallback-distance) -> accept.
-cmd=foreground:seq=8:exec=ze cli -c "show rib candidates prefix 198.51.100.0/24 | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show rib candidates | limit prefix 198.51.100.0/24 | json":exit=0
 expect=stdout:pattern="distance": ?90
 expect=stdout:pattern="tag": ?11
 expect=stdout:pattern="selected": ?true
 expect=stdout:pattern="hidden": ?false
 
 # 3. 203.0.113.0/24: misses tag 10/11 -> fallback-distance (distance 200) -> allow-exact accept.
-cmd=foreground:seq=9:exec=ze cli -c "show rib candidates prefix 203.0.113.0/24 | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show rib candidates | limit prefix 203.0.113.0/24 | json":exit=0
 expect=stdout:pattern="distance": ?200
 expect=stdout:pattern="tag": ?20
 expect=stdout:pattern="selected": ?true
 expect=stdout:pattern="hidden": ?false
 
 # 4. 192.0.2.0/24: denied by LOCRIB-ALLOW -> stored hidden by central rib import chain.
-cmd=foreground:seq=10:exec=ze cli -c "show rib candidates prefix 192.0.2.0/24 | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib candidates | limit prefix 192.0.2.0/24 | json":exit=0
 expect=stdout:pattern="selected": ?false
 expect=stdout:pattern="hidden": ?true
 expect=stdout:pattern="hidden-by": ?"central"

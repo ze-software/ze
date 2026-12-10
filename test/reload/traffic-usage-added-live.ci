@@ -3,7 +3,7 @@
 #                 traffic-usage plugin is not loaded.
 # Live change:    an SSH session editor load-merges `traffic usage` on the
 #                 loopback interface, and commits with `commit now`.
-# Expected:       `show log recent component traffic.usage` holds no attach
+# Expected:       `show log recent | limit component traffic.usage` holds no attach
 #                 line before the commit and holds one after it, polled so the
 #                 daemon stays up until the monitor has run.
 #                 The traffic-usage monitor reconciles the committed interface
@@ -104,7 +104,7 @@ traffic {
 EOF_TOPIC
 
 tmpfs=traffic-usage-added-live.script:terminator=EOF_SCRIPT
-cli show log recent component traffic.usage
+cli show log recent | limit component traffic.usage
 lacks traffic-usage: att
 send load file absolute merge traffic-usage-topic.conf
 wait Configuration merged from

@@ -292,19 +292,19 @@ func fixture06DDOSShow(ctx context.Context, p *sdk.Plugin) error {
 		fmt.Fprintf(os.Stderr, "OK: %s -> %v\n", command, data)
 		return data, nil
 	}
-	status, err := check("show ddos status", "active-attacks", "incidents")
+	status, err := check("show ddos | status", "active-attacks", "incidents-count")
 	if err != nil {
 		return err
 	}
 	if active, ok := fixture06Number(status["active-attacks"]); !ok || active != 0 {
-		return fmt.Errorf("show ddos status: active-attacks != 0: %v", status)
+		return fmt.Errorf("show ddos | status: active-attacks != 0: %v", status)
 	}
-	incidents, err := check("show ddos incidents", "incidents")
+	incidents, err := check("show ddos | incidents", "incidents")
 	if err != nil {
 		return err
 	}
 	if _, ok := incidents["incidents"].([]any); !ok {
-		return fmt.Errorf("show ddos incidents: incidents is not a list: %v", incidents)
+		return fmt.Errorf("show ddos | incidents: incidents is not a list: %v", incidents)
 	}
 	local, err := check("show ddos local", "active")
 	if err != nil {
@@ -373,13 +373,16 @@ func fixture06DNSCacheShow(ctx context.Context, p *sdk.Plugin) error {
 		fmt.Fprintf(os.Stderr, "OK: %s returned keys %v\n", command, actual)
 		return data, nil
 	}
-	stats, err := checkShape("show dns cache stats", []string{"capacity", fieldEntries, "evictions", "expired", "hit-rate", "hits", "miss-rate", "misses"})
+	stats, err := checkShape("show dns cache list | statistics", []string{"capacity", fieldEntries, "evictions", "expired", "hit-rate", "hits", "miss-rate", "misses", "pipe"})
 	if err != nil {
 		return err
 	}
 	for key, value := range stats {
+		if key == "pipe" {
+			continue
+		}
 		if _, ok := fixture06Number(value); !ok {
-			return fmt.Errorf("show dns cache stats: %s=%v, want number", key, value)
+			return fmt.Errorf("show dns cache list | statistics: %s=%v, want number", key, value)
 		}
 	}
 	for _, test := range []struct {

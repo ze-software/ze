@@ -106,7 +106,7 @@ func plugin15RRIPv6(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin15RRStatus(ctx context.Context, p *sdk.Plugin) error {
-	r := plugin15PollCommand(ctx, p, "show rr status", 40, 250*time.Millisecond, func(r plugin15Result) bool {
+	r := plugin15PollCommand(ctx, p, "show rr | status", 40, 250*time.Millisecond, func(r plugin15Result) bool {
 		m, _ := plugin15Map(r)
 		running, _ := m["running"].(bool)
 		return plugin15Done(r) && running
@@ -115,7 +115,22 @@ func plugin15RRStatus(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil || !plugin15Done(r) || m["running"] != true {
 		return fmt.Errorf("expected {running:true}, status=%s data=%s", r.status, r.text())
 	}
-	fmt.Fprintln(os.Stderr, "PASS: show rr status returned running=true")
+	bare := plugin15Dispatch(ctx, p, "show rr")
+	if !plugin15Done(bare) {
+		return fmt.Errorf("show rr failed: status=%s data=%s", bare.status, bare.text())
+	}
+	bareMap, err := plugin15Map(bare)
+	if err != nil {
+		return fmt.Errorf("show rr expected map: %w", err)
+	}
+	if bareMap["running"] != true {
+		return fmt.Errorf("show rr expected {running:true}, data=%s", bare.text())
+	}
+	retired := plugin15Dispatch(ctx, p, "show rr status")
+	if plugin15Done(retired) {
+		return fmt.Errorf("retired show rr status unexpectedly succeeded: %s", retired.text())
+	}
+	fmt.Fprintln(os.Stderr, "PASS: show rr returned running=true")
 	peersResult := plugin15Dispatch(ctx, p, "show rr peers")
 	if !plugin15Done(peersResult) {
 		return fmt.Errorf("show rr peers status=%s data=%s", peersResult.status, peersResult.text())

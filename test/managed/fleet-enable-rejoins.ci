@@ -21,7 +21,7 @@
 #            `request fleet enable` the flag is true, the same `ze start`
 #            process logs a second connection, the hub's log counts one more
 #            session, the device runs the hub's new configuration with its
-#            baseline equal to it, and `show fleet status` reports client
+#            baseline equal to it, and `show fleet` reports client
 #            running, connection connected, not diverged. A second `request
 #            fleet enable` answers that the client already runs. The device
 #            leaves again and is given a configuration with no hub block:

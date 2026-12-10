@@ -1,12 +1,13 @@
-# Test: show l2tp {session history|session traffic|tunnel history} <id>
+# Test: show l2tp {session history|session traffic|tunnel history} | limit id <id>
 # Exercises: dispatch-command -> ze-l2tp:{session-history,session-traffic,
 #            tunnel-history} -> handleSessionHistory/handleSessionTraffic/
 #            handleTunnelHistory.
 # Verifies the R9 rename split (`session-history` -> `session history`, etc.)
 # dispatches end-to-end with a live tunnel+session: each id-scoped command
-# resolves via its container path, passes the trailing id as args[0], and
-# returns done with the FSM/traffic JSON. (Existing l2tp-session-detail-show.ci
-# / l2tp-tunnel-detail-show.ci cover the `... id <id>` siblings, not these.)
+# resolves via its container path, receives the ID from its `| limit id <id>`
+# pipe, and returns done with the FSM/traffic JSON. (Existing
+# l2tp-session-detail-show.ci / l2tp-tunnel-detail-show.ci cover the
+# `show l2tp session` / `show l2tp tunnel` siblings, not these.)
 # Native (l2tp control-plane, kernel probe skipped).
 
 option=env:var=ze.l2tp.skip-kernel-probe:value=true

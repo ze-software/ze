@@ -112,17 +112,14 @@ expect=command-error:contains=cannot enumerate the SPD
 command=show vpn ipsec dataplane drift
 expect=command-error:contains=cannot enumerate the SAD
 
-# RFC 4303 Section 2.1 reserves SPI 0, so the selector refuses it rather than
-# treating a typo as a full dump. The refusal comes from the YANG range on the
-# spi leaf, which the CLI grammar enforces BEFORE the handler runs, so the
-# message an operator sees is the range one. The handler keeps its own RFC 4303
-# check for a programmatic caller that reaches it directly; that arm is proven by
-# TestShowDataplaneSARejectsSPIZero.
-command=show vpn ipsec dataplane sa spi 0
-expect=command-error:contains="0" is outside the accepted range
+# RFC 4303 Section 2.1 reserves SPI 0, so `| limit spi 0` refuses it rather than
+# treating a typo as a full dump. The handler enforces RFC 4303 Section 2.1 and
+# names both the RFC and the valid range (1..4294967295).
+command=show vpn ipsec dataplane sa | limit spi 0
+expect=command-error:contains=RFC 4303
 # One expectation per command: the same refusal again, for its bounds.
-command=show vpn ipsec dataplane sa spi 0
-expect=command-error:contains=<1..4294967295>
+command=show vpn ipsec dataplane sa | limit spi 0
+expect=command-error:contains=1..4294967295
 
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed

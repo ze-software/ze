@@ -260,17 +260,22 @@ func reloadListenerRejected13(ctx context.Context, args []string) error {
 			if err := requireDone13("show l2tp listeners", result); err != nil {
 				return 0, err
 			}
-			var listeners []map[string]any
-			if err := decodeJSON13(result.raw, &listeners); err != nil {
+			var envelope struct {
+				Listeners []map[string]any `json:"listeners"`
+			}
+			if err := decodeJSON13(result.raw, &envelope); err != nil {
 				return 0, err
 			}
-			if len(listeners) != 1 {
-				return 0, fmt.Errorf("listener count=%d want 1", len(listeners))
+			if envelope.Listeners == nil {
+				return 0, errors.New("show l2tp listeners: missing listeners key")
 			}
-			return number13(listeners[0]["port"]), nil
+			if len(envelope.Listeners) != 1 {
+				return 0, fmt.Errorf("listener count=%d want 1", len(envelope.Listeners))
+			}
+			return number13(envelope.Listeners[0]["port"]), nil
 		}
 		readGeneration := func() int {
-			result := command13(ctx, plugin, "show system reload status")
+			result := command13(ctx, plugin, "show system reload | status")
 			if !done13(result) {
 				return -1
 			}

@@ -1,5 +1,5 @@
-# Test: the daemon narrows the licence document to one work with `| name`.
-# QUESTION: does a running daemon answer `show thanks licence | name
+# Test: the daemon narrows the licence document to one work with `| limit name`.
+# QUESTION: does a running daemon answer `show thanks licence | limit name
 # github.com/miekg/dns` over SSH with that one work's copyright and licence
 # text and no other work's, and refuse a name no carried work has, naming
 # `show thanks list` as the way to see the names?
@@ -11,7 +11,7 @@
 # assumption A-4.
 #
 # VALIDATES: spec-thanks-third-party-credits AC-8 (Wiring row
-#   `show thanks licence | name <work>` through the daemon).
+#   `show thanks licence | limit name <work>` through the daemon).
 # PREVENTS: a declared operation dropped on the daemon route, which would
 #   answer every text, and an unknown name answered with an empty document.
 #
@@ -63,14 +63,14 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start thanks-daemon.conf:name=daemon:ready=Ze running.
 reject=stderr:contains=panic
 
-cmd=foreground:seq=3:exec=ze cli -c "show thanks licence | name github.com/miekg/dns":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show thanks licence | limit name github.com/miekg/dns":exit=0
 expect=stdout:pattern=github\.com/miekg/dns v[0-9]+\.[0-9]+\.[0-9]+, LICENSE
 expect=stdout:contains=Copyright (c) 2009, The Go Authors. Extensions copyright (c) 2011, Miek Gieben.
 expect=stdout:contains=https://github.com/miekg/dns
 reject=stdout:contains=golang.org/x/sys
 reject=stdout:contains=Apache License
 
-cmd=foreground:seq=4:exec=ze cli -c "show thanks licence | name example.invalid/not-carried":exit=1
+cmd=foreground:seq=4:exec=ze cli -c "show thanks licence | limit name example.invalid/not-carried":exit=1
 expect=stderr:contains=no work named example.invalid/not-carried is carried by this binary
 expect=stderr:contains=show thanks list
 

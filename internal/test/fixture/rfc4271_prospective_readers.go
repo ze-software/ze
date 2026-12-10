@@ -112,7 +112,7 @@ func rfc4271ProspectiveAbsent(ctx context.Context, plugin *sdk.Plugin, prefix st
 	}
 	var last string
 	if !Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show rib candidates prefix "+prefix)
+		data, err := requireDone02(ctx, plugin, "show rib candidates | limit prefix "+prefix)
 		if err != nil {
 			last = err.Error()
 			return false

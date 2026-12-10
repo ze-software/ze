@@ -1,6 +1,6 @@
 # Test: show debug profile renders the stored debug-state table
 # VALIDATES: verb-first stored debug view (set/delete/show grammar)
-cmd=foreground:seq=1:exec=ze show debug profile name default
+cmd=foreground:seq=1:exec=ze cli -c "show debug profile | limit name default"
 expect=exit:code=0
 expect=stdout:contains=MODULE
 expect=stdout:contains=LEVEL

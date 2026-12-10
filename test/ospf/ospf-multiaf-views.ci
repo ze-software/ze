@@ -3,8 +3,8 @@
 # VALIDATES: AC-1, AC-2, AC-4, AC-5, AC-6 -- with ipv6-unicast (Instance ID 0) and
 # ipv4-unicast (Instance ID 64) configured, `show ospf ipv6 database` answers a record
 # for each family, the ipv4-unicast one holding the LSAs this router originated, and
-# `address-family ipv4-unicast` narrows it to that record alone. `show ospf ipv6 route`
-# and `show ospf ipv6 neighbor` reach the plugin with and without the keyword, and every
+# `| limit address-family ipv4-unicast` narrows it to that record alone. `show ospf ipv6 route`
+# and `show ospf ipv6 neighbor` reach the plugin with and without the pipe, and every
 # row they answer names its address-family and instance-id. A family the config does not
 # run is refused by the plugin naming the running ones; a word outside the enumeration is
 # refused by the registry naming the four.

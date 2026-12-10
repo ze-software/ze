@@ -1,7 +1,7 @@
 # QUESTION: Does a real ze hub open Warning alarm config-resync-failed (and not
 # config-rejected) when both diff resync and full replay fail with a non-verify
 # error, hide it behind device-offline while the device is disconnected with
-# | hidden true selection, and clear both alarms while retaining overlap history
+# | limit hidden true selection, and clear both alarms while retaining overlap history
 # once a reconnect resync converges?
 # WHY NOT A UNIT TEST: Alarm kind registration in the shipped ze hub binary,
 # hub-side managed session diff/full/ack handling, offline-delay expiry,

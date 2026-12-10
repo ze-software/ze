@@ -296,7 +296,7 @@ func (end *bfdLinkLocalEnd) inject(stop <-chan struct{}, fail chan<- error, writ
 	}
 }
 
-// bfdLinkLocalAwaitSelection polls `show bfd sessions` until the session on
+// bfdLinkLocalAwaitSelection polls `show bfd` until the session on
 // each link reports that link's injected My Discriminator, which Ze learns only
 // from a packet it selected that session for.
 func bfdLinkLocalAwaitSelection(ctx context.Context, plugin *sdk.Plugin, ends []*bfdLinkLocalEnd, writeErr <-chan error) error {
@@ -348,21 +348,23 @@ func bfdLinkLocalAwaitSelection(ctx context.Context, plugin *sdk.Plugin, ends []
 	return nil
 }
 
-// bfdLinkLocalSessions answers `show bfd sessions` decoded.
+// bfdLinkLocalSessions answers `show bfd` decoded.
 func bfdLinkLocalSessions(ctx context.Context, plugin *sdk.Plugin) ([]map[string]any, error) {
 	var raw json.RawMessage
-	status, err := Dispatch(ctx, plugin, "show bfd sessions", &raw)
+	status, err := Dispatch(ctx, plugin, "show bfd", &raw)
 	if err != nil {
-		return nil, fmt.Errorf("show bfd sessions: %w", err)
+		return nil, fmt.Errorf("show bfd: %w", err)
 	}
 	if status != statusDone {
-		return nil, fmt.Errorf("show bfd sessions: status=%s data=%s", status, raw)
+		return nil, fmt.Errorf("show bfd: status=%s data=%s", status, raw)
 	}
-	var sessions []map[string]any
-	if err := json.Unmarshal(raw, &sessions); err != nil {
-		return nil, fmt.Errorf("show bfd sessions: answer %s is not a list of sessions: %w", raw, err)
+	var envelope struct {
+		Sessions []map[string]any `json:"sessions"`
 	}
-	return sessions, nil
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, fmt.Errorf("show bfd: answer %s is not a sessions envelope: %w", raw, err)
+	}
+	return envelope.Sessions, nil
 }
 
 // expectOwnFrames reads the far end for bfdLinkLocalCaptureWindow and requires

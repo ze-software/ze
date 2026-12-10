@@ -7,7 +7,7 @@
 # Live change:    the staged fixture (reload/live-stages, run inside the daemon)
 #                 reloads config2.conf (`enabled false`), config3.conf (enabled
 #                 again) and config4.conf (the opt-in removed, the `bfd` root
-#                 kept), reading `show bfd sessions` after each.
+#                 kept), reading `show bfd` after each.
 # Expected:       one TCP connection for the whole test; the session is listed
 #                 before the first reload, gone after it, back after the second
 #                 and gone after the third.
@@ -260,13 +260,13 @@ EOF_CONF4
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
-has show bfd sessions => "peer":"127.0.0.1"
+has show bfd => "peer":"127.0.0.1"
 reload config2.conf
-lacks show bfd sessions => "peer":"127.0.0.1"
+lacks show bfd => "peer":"127.0.0.1"
 reload config3.conf
-has show bfd sessions => "peer":"127.0.0.1"
+has show bfd => "peer":"127.0.0.1"
 reload config4.conf
-lacks show bfd sessions => "peer":"127.0.0.1"
+lacks show bfd => "peer":"127.0.0.1"
 say BFD-REMOVED-LIVE: session closed by enabled false and by removal, BGP kept
 EOF_SCRIPT
 

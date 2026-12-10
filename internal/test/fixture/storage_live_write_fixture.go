@@ -157,7 +157,7 @@ func storageLiveUpdateOverSSH(port string) error {
 // under data-key-change with the placeholder in place of the content, and
 // never the base64 of the secret written first.
 func storageLiveWriteAudited(ctx context.Context, env []string) error {
-	output, err := storageLiveRequest(ctx, env, "show audit action data-key-change")
+	output, err := storageLiveRequest(ctx, env, "show audit | limit action data-key-change")
 	if err != nil {
 		return fmt.Errorf("show audit: %w:\n%s", err, output)
 	}

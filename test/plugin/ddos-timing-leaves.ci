@@ -1,5 +1,5 @@
 # Test: two ddos config leaves that used to reach no worker now control a running
-# one, proven through `show ddos incidents` in one daemon run.
+# one, proven through `show ddos | incidents` in one daemon run.
 #
 # VALIDATES: spec-ddos-timing-leaves-reach-no-worker AC-1 -- `check-interval 10`
 #            with `confirm-duration 2` holds the first incident back for at least

@@ -2,7 +2,7 @@
 #       its kind.
 # VALIDATES: AC-4 and AC-5 of spec-crash-capture -- one listing carries both
 #            artifact kinds, every row says which kind it is, and
-#            `show crashes name <artifact>` prints the kernel text in full.
+#            `show crashes | limit name <artifact>` prints the kernel text in full.
 # PREVENTS: a kernel panic report being invisible in the noun an operator
 #           already knows, or arriving with no field that tells it apart from a
 #           Go panic. The kind is derived from the artifact name, so a change to
@@ -30,13 +30,16 @@ Call Trace:
  ze_probe_fault+0x21/0x40
 EOF_KERNEL
 
-cmd=foreground:seq=1:exec=ze show crashes
+# The listing assertions name JSON fields, so the line asks for JSON: the
+# default rendering is the format the operator chose (text unless ze.cli.format
+# says otherwise), and a text table spells no `"kind": "kernel"` pair.
+cmd=foreground:seq=1:exec=ze show crashes | json
 expect=exit:code=0
 expect=stdout:contains="kind": "kernel"
 expect=stdout:contains="kind": "panic"
 expect=stdout:contains=crash-20260905-110000-dmesg-ramoops-0-kernel.log
 
-cmd=foreground:seq=2:exec=ze show crashes name crash-20260905-110000-dmesg-ramoops-0-kernel.log
+cmd=foreground:seq=2:exec=ze show crashes | limit name crash-20260905-110000-dmesg-ramoops-0-kernel.log
 expect=exit:code=0
 expect=stdout:contains=Kernel panic - not syncing
 expect=stdout:contains=ze_probe_fault

@@ -6,7 +6,7 @@
 # binds 127.0.0.2, the initiator 127.0.0.1, sharing one high-port knob
 # (ze.test.ike.port -- internal/component/ike/engine/testport.go; production
 # keeps the well-known UDP 500). The engine-steps executor on the initiator
-# waits for the vpn-ipsec/sa-up event and asserts `show vpn ipsec sa` reports
+# waits for the vpn-ipsec/sa-up event and asserts `show vpn ipsec` reports
 # the peer established -- control-plane proof through user entry points.
 #
 # // the original (never-executed) revision asserted the kernel
@@ -165,10 +165,10 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=35s
 # step-time subscribe would have no second sa-up to fall back on.
 expect=event:namespace=vpn-ipsec:name=sa-up:timeout=20
 
-# The initiator then polls `show vpn ipsec sa` until the negotiated SA reports
+# The initiator then polls `show vpn ipsec` until the negotiated SA reports
 # the peer established -- proof that two unprivileged ze instances complete
 # IKEv2 end to end (IKE_SA_INIT + IKE_AUTH over loopback, no CAP_NET_ADMIN).
-command=show vpn ipsec sa
+command=show vpn ipsec
 expect=output:contains=peer-1:timeout=20
 # Gate on the negotiated ESP encryption algorithm (aes-cbc), which the SA row
 # only carries once IKE_AUTH completes -- a REAL "established" proof. A plain
@@ -176,7 +176,7 @@ expect=output:contains=peer-1:timeout=20
 # key while the SA is still sa-init-sent, so it is not a valid establishment
 # gate (it once passed even when the two daemons shared one config file and no
 # SA ever formed).
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=20
 expect=output:contains=sha256:timeout=5
 expect=exit:code=0

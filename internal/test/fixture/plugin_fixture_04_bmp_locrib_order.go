@@ -256,7 +256,7 @@ func bmpLocRIBDumpOrderObserver04(ctx context.Context, args []string) error {
 		if err := sysribExecutionPluginPlacement(ctx, p, bmpRIBPluginName04, bmpRIBPluginName04, placement); err != nil {
 			return err
 		}
-		_, value, err := pollCommand04(ctx, p, WaitAttempts(25, delay, 100), "show bmp collectors", func(status string, value any) bool {
+		_, value, err := pollCommand04(ctx, p, WaitAttempts(25, delay, 100), "show bmp | collectors", func(status string, value any) bool {
 			data, _ := value.(map[string]any)
 			collectors := mapSlice04(data["collectors"])
 			if status != statusDone {

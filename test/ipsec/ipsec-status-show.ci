@@ -1,11 +1,11 @@
-# Functional test: show vpn ipsec status
+# Functional test: show vpn ipsec | status
 # Spec: plan/spec-ipsec-10-cli-diag.md (AC-3); wired by spec-test-coverage-gaps
 # (AC-2/AC-3): the command=/expect=output directives below are executed by the
 # daemon-spawned `le mock engine-steps` external plugin (the runner writes
 # ./engine-steps.json into the test dir; see
 # internal/test/runner/engine_steps.go for the execution model).
 #
-# Verifies: show vpn ipsec status reports engine state and configured peers on
+# Verifies: show vpn ipsec | status reports engine state and configured peers on
 # a live daemon, end to end through CLI dispatch.
 #
 # // the original (never-executed) revision also expected
@@ -102,7 +102,7 @@ EOF_CONFIG
 
 cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=30s
 
-command=show vpn ipsec status
+command=show vpn ipsec | status
 expect=output:contains=engine-running:timeout=5
 expect=output:contains=configured-peers:timeout=1
 

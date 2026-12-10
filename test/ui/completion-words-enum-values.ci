@@ -1,0 +1,13 @@
+# Test: ze completion words -- ArgDefs enum values for show capture raw
+# VALIDATES: AC-5 -- YANG enum ArgDef produces completion suggestions
+#            (each value a whole record, never a substring of another word)
+# NOTE: the `action` enum leaf of `show capture raw`
+#       (internal/plugins/diag/yang/ze-diag-cmd.yang) carries the values. The
+#       goroutine modes left the model for `| limit mode`, a pipe key whose
+#       values completion does not offer.
+
+cmd=foreground:seq=1:exec=ze completion words show capture raw
+expect=exit:code=0
+expect=stdout:pattern=(?m)^start(\t.*)?$
+expect=stdout:pattern=(?m)^stop(\t.*)?$
+expect=stdout:pattern=(?m)^dump(\t.*)?$

@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md -- show fleet status answers with no daemon and through a running one
+// Design: docs/architecture/api/commands.md -- show fleet answers with no daemon and through a running one
 // Related: misc_fixture_managed.go -- managedRunCommand and stopManagedProcess, which this driver reuses
 // Related: misc_fixture_managed_cached_boot.go -- cachedBootStart and cachedBootWait, the daemon this driver starts
 
@@ -18,13 +18,13 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// What the scenario seeds and what `show fleet status` says of it.
+// What the scenario seeds and what `show fleet` says of it.
 const (
 	fleetStatusClientName   = "edge-01"
 	fleetStatusClientSecret = "fleet-status-client-secret-at-least-32ch" // #nosec G101 -- a fixture secret for a hub that never answers.
 	fleetStatusPluginSecret = "fleet-status-plugin-secret-at-least-32ch" // #nosec G101 -- a fixture secret for the device's own plugin transport.
 	fleetStatusReadyName    = "daemon-started.ready"
-	fleetStatusCommand      = "show fleet status | json compact"
+	fleetStatusCommand      = "show fleet | json compact"
 	// The store keys the scenario writes with `ze data write` while the daemon
 	// is stopped: the route an operator has to both.
 	fleetStatusKeyManaged  = "meta/instance/managed"
@@ -53,7 +53,7 @@ const (
 	fleetStatusAnswerAttempts = 60
 )
 
-// fleetStatusAnswer is the `show fleet status | json` document.
+// fleetStatusAnswer is the `show fleet | json` document.
 type fleetStatusAnswer struct {
 	Managed          bool   `json:"managed"`
 	Frozen           bool   `json:"frozen"`
@@ -73,7 +73,7 @@ type fleetStatusAnswer struct {
 	RevertOffered    string `json:"revert-offered"`
 }
 
-// managedFleetStatusDriver answers one question: does `show fleet status`
+// managedFleetStatusDriver answers one question: does `show fleet`
 // report where a device stands with its hub, from the store when no daemon
 // runs and through the daemon when one does, for a managed device and for one
 // that is not, and does a running daemon say what its hub client is doing?
@@ -208,7 +208,7 @@ func managedFleetStatusDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	fmt.Fprintln(os.Stderr, "OK: show fleet status answered the store facts with the daemon stopped and running, managed and not, "+
+	fmt.Fprintln(os.Stderr, "OK: show fleet answered the store facts with the daemon stopped and running, managed and not, "+
 		"and each running daemon reported its hub client, hub:",
 		scenario.hubAddress, "active hash:", stopped.ActiveHash)
 	return nil
@@ -278,7 +278,7 @@ func (s fleetStatusScenario) seedStore(ctx context.Context, config string, sshPo
 	return err
 }
 
-// ask runs `ze cli -c "show fleet status | json compact"` once and decodes
+// ask runs `ze cli -c "show fleet | json compact"` once and decodes
 // the document. An exit code other than zero is an error naming the output.
 func (s fleetStatusScenario) ask(ctx context.Context) (fleetStatusAnswer, error) {
 	code, stdout, stderr, err := runCaptured(ctx, s.env, "", "ze", "cli", "-c", fleetStatusCommand)
@@ -322,7 +322,7 @@ func (s fleetStatusScenario) askDaemonUntil(ctx context.Context, wanted string, 
 		return fleetStatusAnswer{}, lastErr
 	}
 	if !answered {
-		return fleetStatusAnswer{}, fmt.Errorf("the running daemon never answered show fleet status with %s; the last answer: %+v", wanted, last)
+		return fleetStatusAnswer{}, fmt.Errorf("the running daemon never answered show fleet with %s; the last answer: %+v", wanted, last)
 	}
 	return last, nil
 }

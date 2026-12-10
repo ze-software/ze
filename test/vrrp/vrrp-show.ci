@@ -23,11 +23,12 @@
 # external observer dispatches each command through the real path (CLI YANG
 # dispatch -> RPC proxy ForwardToPlugin -> engine OnExecuteCommand ->
 # handleCommand, cmd_show.go) and gets the documented envelope back:
-#   AC-8 -- `show vrrp` -> {"vrrp": [...]}, `show vrrp interface name <if>` ->
-#   the same shape filtered to one parent, `show vrrp statistics` ->
-#   {"vrrp-statistics": [...]}. Every wire method (ze-vrrp:show-vrrp,
-#   ze-vrrp:show-interface, ze-vrrp:show-statistics) is registered on the daemon
-#   and the proxy FORWARDS rather than re-dispatching (no recursion).
+#   AC-8 -- `show vrrp` -> {"instances": [...]}, `show vrrp | limit name <if>` ->
+#   the same shape filtered to one parent, `show vrrp | statistics` ->
+#   {"statistics": [...]}; retired `show vrrp interface` and `show vrrp statistics`
+#   are refused naming the pipe forms. Every wire method (ze-vrrp:show-vrrp,
+#   ze-vrrp:clear-statistics) is registered on the daemon and the proxy FORWARDS
+#   rather than re-dispatching (no recursion).
 #   AC-9 -- `clear vrrp statistics all` -> {"cleared": N} reports how many instances
 #   it cleared; the bare `clear vrrp statistics` is refused naming the all form.
 # With zero groups configured the engine is idle, so every list payload is EMPTY

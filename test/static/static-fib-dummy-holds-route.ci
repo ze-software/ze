@@ -72,8 +72,8 @@ expect=stdout:pattern="protocol": ?"static"
 expect=stdout:pattern="programmed": ?"no"
 reject=stdout:pattern="programmed": ?"yes"
 
-# AC-3: `show fib dummy counters | json` reports `forwarding: "none"`.
-cmd=foreground:seq=6:exec=ze cli -c "show fib dummy counters | json":exit=0
+# AC-3: `show fib dummy | counters | json` reports `forwarding: "none"`.
+cmd=foreground:seq=6:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 expect=stdout:pattern="routes-held": ?1
 expect=stdout:pattern="installs": ?1

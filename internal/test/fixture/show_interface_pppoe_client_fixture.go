@@ -29,11 +29,15 @@ func showInterfacePPPoEClient(ctx context.Context, plugin *sdk.Plugin) error {
 	var clients []map[string]json.RawMessage
 	ready := Poll(ctx, 40, 250*time.Millisecond, func() bool {
 		clients = nil
-		_, err := Dispatch(ctx, plugin, "show interface pppoe-client", &clients)
+		var env struct {
+			Sessions []map[string]json.RawMessage `json:"sessions"`
+		}
+		_, err := Dispatch(ctx, plugin, "show interface pppoe-client", &env)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
+		clients = env.Sessions
 		return len(clients) == 1 && bytes.Equal(clients[0]["state"], []byte(`"discovery"`))
 	})
 	if !ready {

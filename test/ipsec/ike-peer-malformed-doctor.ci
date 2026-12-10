@@ -100,7 +100,7 @@ expect=output:contains=doctor-ipsec-peer-malformed-message:timeout=40
 expect=output:contains=ipsec peer fixture-peer sent 1 IKE messages on its live IKE SA:timeout=5
 
 # ── The SA survived the malformed response ──
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=fixture-peer:timeout=5
 expect=output:contains=aes-cbc:timeout=5
 expect=exit:code=0

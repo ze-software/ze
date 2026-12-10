@@ -48,7 +48,7 @@ func splitLines(s string) []string {
 }
 
 func TestParseEngineSteps(t *testing.T) {
-	r := parseCIRecord(t, `command=show vpn ipsec status
+	r := parseCIRecord(t, `command=show vpn ipsec | status
 expect=output:contains=engine-running:timeout=5
 expect=event:namespace=vpn-ipsec:name=sa-up:timeout=10
 stream=monitor vpn ipsec
@@ -56,7 +56,7 @@ expect=stream:contains=child-up:timeout=5
 `)
 
 	want := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec status"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec | status"},
 		{Kind: EngineStepExpectOutput, Text: "engine-running", Timeout: 5 * time.Second},
 		{Kind: EngineStepExpectEvent, Namespace: "vpn-ipsec", Name: "sa-up", Timeout: 10 * time.Second},
 		{Kind: EngineStepStream, Text: "monitor vpn ipsec"},
@@ -79,14 +79,14 @@ func TestParseEngineExpectContainsColonNeedle(t *testing.T) {
 	// like "rekey-count":1 that a rekey test polls for. The ':timeout=' suffix
 	// must still be split off, but colons inside the needle preserved. Forms
 	// without a colon or without a timeout must keep working unchanged.
-	r := parseCIRecord(t, `command=show vpn ipsec sa | json
+	r := parseCIRecord(t, `command=show vpn ipsec | json
 expect=output:contains="rekey-count":1:timeout=7
 expect=output:contains=aes-cbc
 expect=stream:contains=a:b:c:timeout=3
 `)
 
 	want := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec sa | json"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec | json"},
 		{Kind: EngineStepExpectOutput, Text: `"rekey-count":1`, Timeout: 7 * time.Second},
 		{Kind: EngineStepExpectOutput, Text: "aes-cbc", Timeout: engineStepDefaultTimeout},
 		{Kind: EngineStepExpectStream, Text: "a:b:c", Timeout: 3 * time.Second},
@@ -238,7 +238,7 @@ func TestEngineStepsForRunWidensTimeoutsUnderParallel(t *testing.T) {
 
 func TestEngineStepsFileRoundTrip(t *testing.T) {
 	steps := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec status"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec | status"},
 		{Kind: EngineStepExpectOutput, Text: "engine-running", Timeout: 5 * time.Second},
 		{Kind: EngineStepExpectEvent, Namespace: "vpn-ipsec", Name: "sa-up", Timeout: 10 * time.Second},
 	}
@@ -408,7 +408,7 @@ func TestEngineStepSubscriptionFor(t *testing.T) {
 	// list with a repeated event name and assert the namespace plus the distinct
 	// names in first-appearance order.
 	steps := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec sa"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec"},
 		{Kind: EngineStepExpectEvent, Namespace: "vpn-ipsec", Name: "sa-up"},
 		{Kind: EngineStepExpectOutput, Text: "peer-1"},
 		{Kind: EngineStepExpectEvent, Namespace: "vpn-ipsec", Name: "sa-down"},
@@ -436,7 +436,7 @@ func TestEngineStepSubscriptionForNoEventSteps(t *testing.T) {
 	// Steps that expect no event ask for no subscription, and that is not an
 	// error: the executor then declares none and delivery stays bare.
 	sub, err := EngineStepSubscriptionFor([]EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec sa"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec"},
 		{Kind: EngineStepExpectOutput, Text: "peer-1"},
 	})
 	if err != nil {
@@ -491,13 +491,13 @@ func (f *fakeDispatch) dispatch(_ context.Context, command string) (string, stri
 
 func TestRunEngineStepsOutputPolling(t *testing.T) {
 	f := &fakeDispatch{responses: map[string][]string{
-		"show vpn ipsec status": {
+		"show vpn ipsec | status": {
 			`done {"engine-starting":true}`,
 			`done {"engine-running":true,"configured-peers":1}`,
 		},
 	}}
 	steps := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec status"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec | status"},
 		{Kind: EngineStepExpectOutput, Text: "engine-running", Timeout: 3 * time.Second},
 	}
 	err := RunEngineSteps(t.Context(), f.dispatch, NewEngineEventBuffer(), steps)
@@ -512,10 +512,10 @@ func TestRunEngineStepsOutputPolling(t *testing.T) {
 
 func TestRunEngineStepsOutputTimeout(t *testing.T) {
 	f := &fakeDispatch{responses: map[string][]string{
-		"show vpn ipsec status": {`done {"engine-starting":true}`},
+		"show vpn ipsec | status": {`done {"engine-starting":true}`},
 	}}
 	steps := []EngineStep{
-		{Kind: EngineStepCommand, Text: "show vpn ipsec status"},
+		{Kind: EngineStepCommand, Text: "show vpn ipsec | status"},
 		{Kind: EngineStepExpectOutput, Text: "engine-running", Timeout: 400 * time.Millisecond},
 	}
 	err := RunEngineSteps(t.Context(), f.dispatch, NewEngineEventBuffer(), steps)
@@ -722,13 +722,13 @@ func TestRunEngineStepsContainsUnchanged(t *testing.T) {
 	// Match=="" and Match=="contains" both behave exactly as the legacy contains=.
 	for _, match := range []string{"", "contains"} {
 		f := &fakeDispatch{responses: map[string][]string{
-			"show vpn ipsec status": {
+			"show vpn ipsec | status": {
 				`done {"engine-starting":true}`,
 				`done {"engine-running":true}`,
 			},
 		}}
 		steps := []EngineStep{
-			{Kind: EngineStepCommand, Text: "show vpn ipsec status"},
+			{Kind: EngineStepCommand, Text: "show vpn ipsec | status"},
 			{Kind: EngineStepExpectOutput, Match: match, Text: "engine-running", Timeout: 3 * time.Second},
 		}
 		if err := RunEngineSteps(t.Context(), f.dispatch, NewEngineEventBuffer(), steps); err != nil {

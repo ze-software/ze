@@ -8,7 +8,7 @@
 # command with no failures, does `ze cli -c` against the running daemon answer
 # exact `"failures"` entries (omitting `"why"` when empty and omitting
 # `"failures"` on the undeclared child) while keeping the hidden command out of
-# operator completion and marked hidden in `show command list`?
+# operator completion and marked hidden in `system command list`?
 # TestCommandHelpIncludesDeclaredFailures tests an in-process server in Go; only
 # a forked external plugin started by `ze start` and queried over SSH proves the
 # declaration crosses the Stage 1 JSON-RPC wire boundary and reaches `ze cli`.
@@ -101,9 +101,9 @@ expect=stdout:pattern="value": ?"show fixture failure declared"
 expect=stdout:pattern="value": ?"show fixture failure declared status"
 reject=stdout:contains=show fixture failure hidden
 
-# AC-2: `show command list` includes both visible commands without `"hidden": true`
+# AC-2: `system command list` includes both visible commands without `"hidden": true`
 # and flags the hidden command with `"hidden": true`.
-cmd=foreground:seq=7:exec=ze cli -c 'show command list | json':exit=0
+cmd=foreground:seq=7:exec=ze cli -c 'system command list | json':exit=0
 expect=stdout:pattern=\{\s*"short-help": ?"Visible command with declared failures\.",\s*"value": ?"show fixture failure declared"\s*\}
 expect=stdout:pattern=\{\s*"short-help": ?"Visible child command without declared failures\.",\s*"value": ?"show fixture failure declared status"\s*\}
 expect=stdout:pattern=\{\s*"hidden": ?true,\s*"short-help": ?"Hidden command with declared failures\.",\s*"value": ?"show fixture failure hidden"\s*\}

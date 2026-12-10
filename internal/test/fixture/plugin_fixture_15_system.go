@@ -56,7 +56,7 @@ func plugin15StorageGrowRefused(ctx context.Context, p *sdk.Plugin) error {
 	if !strings.Contains(answer, reason) {
 		return fmt.Errorf("storage-grow: refusal does not say %q: status=%s answer=%s", reason, r.status, answer)
 	}
-	const fix = "fix: show host storage"
+	const fix = "fix: show host | storage"
 	if !strings.Contains(answer, fix) {
 		return fmt.Errorf("storage-grow: refusal does not carry %q: %s", fix, answer)
 	}
@@ -87,7 +87,7 @@ func plugin15SubsystemList(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "*"); err != nil {
 		return err
 	}
-	r := plugin15Dispatch(ctx, p, "system subsystem list")
+	r := plugin15Dispatch(ctx, p, "show system subsystem list")
 	if !plugin15Done(r) {
 		return fmt.Errorf("subsystem-list: status=%s data=%s", r.status, r.text())
 	}
@@ -149,7 +149,7 @@ func plugin15SysctlDescribe(ctx context.Context, p *sdk.Plugin) error {
 	}
 	first, _ := keys[0].(map[string]any)
 	key, _ := first["key"].(string)
-	detailResult := plugin15Dispatch(ctx, p, "show sysctl key "+key)
+	detailResult := plugin15Dispatch(ctx, p, "show sysctl keys | limit key "+key)
 	if !plugin15Done(detailResult) {
 		return fmt.Errorf("show sysctl key %s: status=%s", key, detailResult.status)
 	}

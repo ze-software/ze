@@ -57,7 +57,7 @@ func pluginSystemTrace(ctx context.Context, p *sdk.Plugin) error {
 	}
 
 	var tb textbuf.Buffer
-	fetchCmd := tb.Reset().Str("show system trace id ").Str(snapID).String()
+	fetchCmd := tb.Reset().Str("show system trace | limit id ").Str(snapID).String()
 	fetch, err := plugin16DoneMap(ctx, p, fetchCmd, "show-system-trace-id")
 	if err != nil {
 		return err

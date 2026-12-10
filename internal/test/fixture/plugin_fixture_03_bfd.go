@@ -21,6 +21,18 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+func bfdEnvelopeList03(cmd, key string, value any) ([]any, error) {
+	envelope, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: expected object envelope, got %T", cmd, value)
+	}
+	items, ok := envelope[key].([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: expected %q list in envelope, got %T", cmd, key, envelope[key])
+	}
+	return items, nil
+}
+
 func bfdEchoConfig03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the wire")
@@ -33,11 +45,18 @@ func bfdEchoConfig03(ctx context.Context, p *sdk.Plugin) error {
 	if !ok || profile["name"] != "fast-echo" {
 		return fmt.Errorf("profile name: %v", value)
 	}
-	value, err = done03(ctx, p, "show bfd session address 203.0.113.9")
+	value, err = done03(ctx, p, "show bfd | limit address 203.0.113.9")
 	if err != nil {
 		return err
 	}
-	session, ok := value.(map[string]any)
+	sessions, err := bfdEnvelopeList03("show bfd | limit address 203.0.113.9", "sessions", value)
+	if err != nil {
+		return err
+	}
+	if len(sessions) != 1 {
+		return fmt.Errorf("session payload count: %d (%v)", len(sessions), value)
+	}
+	session, ok := sessions[0].(map[string]any)
 	if !ok || session["peer"] != addrTestNet3Nine || session["mode"] != "single-hop" || session["profile"] != "fast-echo" {
 		return fmt.Errorf("session payload: %v", value)
 	}
@@ -52,36 +71,36 @@ func bfdJSONShow03(ctx context.Context, p *sdk.Plugin) error {
 	var raw json.RawMessage
 	var dispatchErr error
 	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		status, dispatchErr = Dispatch(ctx, p, "show bfd sessions", &raw)
+		status, dispatchErr = Dispatch(ctx, p, "show bfd", &raw)
 		return dispatchErr == nil && status == statusDone
 	}) {
 		if dispatchErr != nil {
 			return dispatchErr
 		}
-		return fmt.Errorf("show bfd sessions: status=%s data=%s", status, raw)
+		return fmt.Errorf("show bfd: status=%s data=%s", status, raw)
 	}
 	if len(raw) == 0 {
-		return fmt.Errorf("show bfd sessions: empty data")
+		return fmt.Errorf("show bfd: empty data")
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return fmt.Errorf("show bfd sessions: invalid JSON: %w", err)
+		return fmt.Errorf("show bfd: invalid JSON: %w", err)
 	}
-	sessions, ok := value.([]any)
-	if !ok {
-		return fmt.Errorf("show bfd sessions: expected list, got %T", value)
+	sessions, err := bfdEnvelopeList03("show bfd", "sessions", value)
+	if err != nil {
+		return err
 	}
 	if len(sessions) < 1 {
-		return fmt.Errorf("show bfd sessions: expected at least 1 session")
+		return fmt.Errorf("show bfd: expected at least 1 session")
 	}
 	for _, raw := range sessions {
 		session, ok := raw.(map[string]any)
 		if !ok {
-			return fmt.Errorf("show bfd sessions: element is %T, not object", raw)
+			return fmt.Errorf("show bfd: element is %T, not object", raw)
 		}
 		for _, key := range []string{fieldPeer, fieldState, fieldMode, "local-discriminator"} {
 			if _, exists := session[key]; !exists {
-				return fmt.Errorf("show bfd sessions: missing field %s in %v", key, session["peer"])
+				return fmt.Errorf("show bfd: missing field %s in %v", key, session["peer"])
 			}
 		}
 	}
@@ -92,7 +111,7 @@ func bfdMetrics03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the BGP peer")
 	}
-	if _, err := donePoll03(ctx, p, "show bfd sessions"); err != nil {
+	if _, err := donePoll03(ctx, p, "show bfd"); err != nil {
 		return fmt.Errorf("prime metrics: %w", err)
 	}
 	body, err := pollHTTP03(ctx, "http://127.0.0.1:19273/metrics", 20, func(body string) bool {
@@ -115,9 +134,9 @@ func bfdProfileShow03(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	profiles, ok := value.([]any)
-	if !ok {
-		return fmt.Errorf("profile list: expected array, got %T", value)
+	profiles, err := bfdEnvelopeList03("show bfd profile", "profiles", value)
+	if err != nil {
+		return err
 	}
 	names := map[string]bool{}
 	for _, raw := range profiles {
@@ -154,15 +173,22 @@ func bfdSessionShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the wire")
 	}
-	value, err := donePoll03(ctx, p, "show bfd session address 203.0.113.9")
+	value, err := donePoll03(ctx, p, "show bfd | limit address 203.0.113.9")
 	if err != nil {
 		return err
 	}
-	detail, ok := value.(map[string]any)
+	sessions, err := bfdEnvelopeList03("show bfd | limit address 203.0.113.9", "sessions", value)
+	if err != nil {
+		return err
+	}
+	if len(sessions) != 1 {
+		return fmt.Errorf("known peer count: %d (%v)", len(sessions), value)
+	}
+	detail, ok := sessions[0].(map[string]any)
 	if !ok || detail["peer"] != addrTestNet3Nine || detail["mode"] != "single-hop" {
 		return fmt.Errorf("known peer payload: %v", value)
 	}
-	status, value, err := dispatchAny03(ctx, p, "show bfd session address 198.51.100.200")
+	status, value, err := dispatchAny03(ctx, p, "show bfd | limit address 198.51.100.200")
 	if err != nil {
 		return err
 	}
@@ -176,13 +202,13 @@ func bfdSessionsShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the wire")
 	}
-	value, err := donePoll03(ctx, p, "show bfd sessions")
+	value, err := donePoll03(ctx, p, "show bfd")
 	if err != nil {
 		return err
 	}
-	sessions, ok := value.([]any)
-	if !ok {
-		return fmt.Errorf("show bfd sessions: expected array, got %T", value)
+	sessions, err := bfdEnvelopeList03("show bfd", "sessions", value)
+	if err != nil {
+		return err
 	}
 	peers := map[string]bool{}
 	for _, raw := range sessions {
@@ -194,16 +220,16 @@ func bfdSessionsShow03(ctx context.Context, p *sdk.Plugin) error {
 		peers[peer] = true
 		for _, key := range []string{fieldMode, fieldState, "vrf", "local-discriminator"} {
 			if _, exists := session[key]; !exists {
-				return fmt.Errorf("show bfd sessions: missing field %s in %s", key, peer)
+				return fmt.Errorf("show bfd: missing field %s in %s", key, peer)
 			}
 		}
 		if session["profile"] != profileFast {
-			return fmt.Errorf("show bfd sessions: profile=%v want fast (%s)", session["profile"], peer)
+			return fmt.Errorf("show bfd: profile=%v want fast (%s)", session["profile"], peer)
 		}
 	}
 	for _, peer := range []string{addrTestNet3Nine, "198.51.100.9"} {
 		if !peers[peer] {
-			return fmt.Errorf("show bfd sessions: missing peer %s", peer)
+			return fmt.Errorf("show bfd: missing peer %s", peer)
 		}
 	}
 	return nil
@@ -420,7 +446,7 @@ func bfdEchoHandshake03(ctx context.Context, p *sdk.Plugin, port string) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the BGP peer")
 	}
-	if _, err := done03(ctx, p, "show bfd sessions"); err != nil {
+	if _, err := done03(ctx, p, "show bfd"); err != nil {
 		return err
 	}
 	body, err := pollHTTP03(ctx, "http://127.0.0.1:"+port+"/metrics", 40, func(body string) bool {

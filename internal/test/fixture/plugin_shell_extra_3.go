@@ -322,13 +322,13 @@ func pluginCLIDebugExtra3(ctx context.Context, args []string) error {
 	plugin.OnStarted(func(_ context.Context) error {
 		go func() {
 			defer cancel()
-			_, commands, commandErr := plugin.DispatchCommand(runCtx, "show command list")
+			_, commands, commandErr := plugin.DispatchCommand(runCtx, "system command list")
 			if commandErr != nil {
-				result <- fmt.Errorf("dispatch show command list: %w", commandErr)
+				result <- fmt.Errorf("dispatch system command list: %w", commandErr)
 				return
 			}
 			if !strings.Contains(string(commands), `"commands"`) {
-				result <- fmt.Errorf("show command list omitted commands: %s", commands)
+				result <- fmt.Errorf("system command list omitted commands: %s", commands)
 				return
 			}
 			_, help, helpErr := plugin.DispatchCommand(runCtx, "help")
@@ -336,8 +336,8 @@ func pluginCLIDebugExtra3(ctx context.Context, args []string) error {
 				result <- fmt.Errorf("dispatch help: %w", helpErr)
 				return
 			}
-			if !strings.Contains(string(help), "show command list") {
-				result <- fmt.Errorf("help omitted show command list: %s", help)
+			if !strings.Contains(string(help), "system command list") {
+				result <- fmt.Errorf("help omitted system command list: %s", help)
 				return
 			}
 			fmt.Fprintln(os.Stderr, "OK: handshake completed")

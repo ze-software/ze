@@ -162,9 +162,9 @@ func managedFleetDevicesLabelDriver(ctx context.Context, args []string) error {
 				names []string
 			}{
 				{"", []string{caTrustClientName, "edge-par"}},
-				{" | label site=lon", []string{caTrustClientName}},
-				{" | label site=par", []string{"edge-par"}},
-				{" | label site=absent", []string{}},
+				{" | limit label site=lon", []string{caTrustClientName}},
+				{" | limit label site=par", []string{"edge-par"}},
+				{" | limit label site=absent", []string{}},
 			} {
 				rows, err := s.registryRows(ctx, "show fleet devices"+check.pipe)
 				if err != nil {
@@ -191,7 +191,7 @@ func managedFleetDevicesDeclaredDriver(ctx context.Context, args []string) error
 						return err
 					}
 				}
-				rows, err := s.registryRows(ctx, "show fleet devices | label site=lon")
+				rows, err := s.registryRows(ctx, "show fleet devices | limit label site=lon")
 				if err != nil {
 					return err
 				}

@@ -40,11 +40,11 @@ const (
 	fleetDriftDiffFailureReason      = "diff verification or apply failed on client"
 	fleetDriftDoctorCode             = pluginserver.CodeDoctorManagedChainDrift
 	fleetDriftDoctorFix              = "ze show doctor"
-	fleetDriftPipeKindResyncFailed   = " | kind " + managed.AlarmKindConfigResyncFailed
+	fleetDriftPipeKindResyncFailed   = " | limit kind " + managed.AlarmKindConfigResyncFailed
 	fleetDriftStoreChainPollAttempts = 80
 )
 
-// fleetDriftStatusAnswer decodes `show fleet status | json compact` including
+// fleetDriftStatusAnswer decodes `show fleet | json compact` including
 // the SHA-1 hash chain fields added by spec-fleet-10.
 type fleetDriftStatusAnswer struct {
 	Managed        bool   `json:"managed"`
@@ -501,7 +501,7 @@ func verifyHubFullFallbackModes(
 // managedFleetDriftHashChainDriver validates spec-fleet-10 end to end against a
 // real ze hub daemon and real managed ze device daemon on disk ZeFS: initial
 // FoldFull chain anchoring on both ends, live V1->V2 diff delivery with
-// FoldDiff convergence and show fleet status reporting, live ping chain-hash
+// FoldDiff convergence and show fleet reporting, live ping chain-hash
 // mismatch detection and reanchor healing without reconnect, and automatic
 // full-replay fallback converging both ends to FoldFull(target).
 //
@@ -546,7 +546,7 @@ func managedFleetDriftHashChainDriver(ctx context.Context, args []string) error 
 			clientChainKey := zefs.KeyManagedChainState.Pattern
 
 			// Step 1: Import V1 on hub, boot real managed device, verify FoldFull(V1)
-			// anchors on both client and hub stores and in show fleet status.
+			// anchors on both client and hub stores and in show fleet.
 			if err := s.hubImportBytes(ctx, v1Bytes); err != nil {
 				return fmt.Errorf("import V1 on hub: %w", err)
 			}
@@ -574,7 +574,7 @@ func managedFleetDriftHashChainDriver(ctx context.Context, args []string) error 
 				}
 
 				// Step 2: Live hub import V1->V2 delivers Mode=="diff"; both ends
-				// converge to FoldDiff chain C2 and show fleet status reports diff.
+				// converge to FoldDiff chain C2 and show fleet reports diff.
 				if err := s.hubImportBytes(ctx, v2Bytes); err != nil {
 					return fmt.Errorf("import V2 on hub: %w", err)
 				}
@@ -600,10 +600,10 @@ func managedFleetDriftHashChainDriver(ctx context.Context, args []string) error 
 				return err
 			}
 
-			// Verify stopped-daemon show fleet status still reports persisted C2.
+			// Verify stopped-daemon show fleet still reports persisted C2.
 			offlineStatus, err := askDriftFleetStatus(ctx, s.deviceOperator.env)
 			if err != nil {
-				return fmt.Errorf("offline show fleet status: %w", err)
+				return fmt.Errorf("offline show fleet: %w", err)
 			}
 			if offlineStatus.DaemonAnswered {
 				return fmt.Errorf("offline status unexpectedly answered by daemon: %+v", offlineStatus)
@@ -807,7 +807,7 @@ func verifyResyncAlarmHiddenBehindOffline(
 // against a real ze hub daemon: a non-verify failure across diff resync and
 // full replay opens Warning config-resync-failed without opening
 // config-rejected, disconnecting past offline-delay hides it behind
-// device-offline (selectable via | hidden true), and reconnecting with a
+// device-offline (selectable via | limit hidden true), and reconnecting with a
 // successful full replay clears both alarms while retaining overlap history.
 //
 // Args: <hub-ssh-port> <hub-plugin-port> <hub-managed-port>.

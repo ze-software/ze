@@ -1,10 +1,11 @@
-# Test: ze show host memory returns /proc/meminfo inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host memory` runs the in-process
-#            host.DetectMemory when no daemon is reachable, producing JSON
-#            with the always-present total-bytes / available-bytes / ecc-present
-#            fields sourced from /proc/meminfo (+ edac counters).
-# PREVENTS: regressions where show host memory silently requires a daemon,
-#           or where the memory JSON drops its canonical kebab-case fields.
+# Test: ze cli -c "show host | memory | json" returns /proc/meminfo inventory JSON without a daemon
+# VALIDATES: offline fallback -- `show host | memory | json` runs the in-process
+#            host tree when no daemon is reachable, producing JSON with the
+#            always-present total-bytes / available-bytes / ecc-present fields
+#            sourced from /proc/meminfo (+ edac counters), and retired
+#            `ze show host memory` is refused with pipe guidance.
+# PREVENTS: regressions where show host | memory silently requires a daemon,
+#           drops its canonical kebab-case fields, or accepts retired `show host memory`.
 # PLATFORM: host inventory reads /proc/meminfo; the darwin detector
 # (memory_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -20,8 +21,12 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze show host memory
+cmd=foreground:seq=1:exec=ze cli -c "show host | memory | json"
 expect=exit:code=0
 expect=stdout:contains="total-bytes"
 expect=stdout:contains="available-bytes"
 expect=stdout:contains="ecc-present"
+
+cmd=foreground:seq=2:exec=ze show host memory
+expect=exit:code=1
+expect=stderr:contains=show host | memory

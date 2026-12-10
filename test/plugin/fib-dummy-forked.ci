@@ -1,12 +1,12 @@
 # Test: forked `fib-dummy` (`process separate`) receives `(system-rib, best-change)`
 #       over the RPC transport, holds the selected routes, and answers the same
-#       `show fib dummy` and `show fib dummy counters` payloads as in-daemon mode.
+#       `show fib dummy` and `show fib dummy | counters` payloads as in-daemon mode.
 #
 # VALIDATES: spec-fib-dummy AC-1, A-3 -- `fib-dummy` running in a separate
 #            forked process over TLS connect-back receives `(system-rib, best-change)`
 #            as JSON, requests a broadcast replay on start, lists each held
 #            prefix with `programmed: "no"`, counts them with `| count`, and
-#            reports `forwarding: "none"` in `show fib dummy counters`.
+#            reports `forwarding: "none"` in `show fib dummy | counters`.
 # PREVENTS:  `fib-dummy` working only in-daemon via the process-local EventBus
 #            or losing fields across the JSON RPC boundary.
 #
@@ -17,7 +17,7 @@
 #    `fib { dummy { } }`, `bgp-rib`, and a covering static route for 192.0.2.0/24.
 # 3. Wait until `show rib` and `show fib dummy` hold all three prefixes, then
 #    verify `show fib dummy | json`, `show fib dummy | count | json`, and
-#    `show fib dummy counters | json`.
+#    `show fib dummy | counters | json`.
 
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
 option=needs-linux
@@ -125,7 +125,7 @@ reject=stdout:pattern="programmed": ?"yes"
 cmd=foreground:seq=8:exec=ze cli -c "show fib dummy | count | json":exit=0
 expect=stdout:pattern="count": ?3
 
-cmd=foreground:seq=9:exec=ze cli -c "show fib dummy counters | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show fib dummy | counters | json":exit=0
 expect=stdout:pattern="forwarding": ?"none"
 expect=stdout:pattern="routes-held": ?3
 expect=stdout:pattern="installs": ?3

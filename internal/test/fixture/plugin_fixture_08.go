@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -473,7 +474,16 @@ func healthShow08(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func ifaceKernelRead08(ctx context.Context, p *sdk.Plugin) error {
-	for _, command := range []string{"show route", "show route 10.0.0.0/8", "show route default", "show route limit 5", "show neighbor", "show neighbor ipv4", "show neighbor ipv6", "show arp"} {
+	for _, command := range []string{
+		"show route",
+		"show route | limit prefix 10.0.0.0/8",
+		"show route | limit prefix default",
+		"show route | first 5",
+		"show neighbor",
+		"show neighbor | limit family ipv4",
+		"show neighbor | limit family ipv6",
+		"show arp",
+	} {
 		status, raw, err := command08(ctx, p, command)
 		if status != statusDone && strings.Contains(strings.ToLower(string(raw)+fmt.Sprint(err)), "unknown command") {
 			return fmt.Errorf("%s: not wired: %s %w", command, raw, err)
@@ -525,44 +535,56 @@ type rate08 struct {
 	Name string `json:"name"`
 }
 
+// ratesEnvelope08 decodes the `{"rates": [...]}` envelope returned by
+// `show interface rate`.
+type ratesEnvelope08 struct {
+	Rates []rate08 `json:"rates"`
+}
+
 func interfaceRateShow08(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR08(ctx, p); err != nil {
 		return err
 	}
 	// The iface plugin's tracker samples once a second, so lo has a rate
-	// only after its first sample: poll the named form until it answers.
-	var lo rate08
+	// only after its first sample: poll `| limit name lo` until it answers.
+	var loEnv ratesEnvelope08
 	var last string
 	if !Poll(ctx, WaitAttempts(40, 250*time.Millisecond, 40), 250*time.Millisecond, func() bool {
-		status, raw, err := command08(ctx, p, "show interface rate lo")
+		loEnv = ratesEnvelope08{}
+		status, raw, err := command08(ctx, p, "show interface rate | limit name lo")
 		last = "status=" + status + " data=" + string(raw) + " err=" + fmt.Sprint(err)
-		return status == statusDone && decode08(raw, &lo) == nil
+		return status == statusDone && decode08(raw, &loEnv) == nil && len(loEnv.Rates) == 1
 	}) {
 		return fmt.Errorf("interface-rate lo: the interface plugin never answered a rate: %s", last)
 	}
+	lo := loEnv.Rates[0]
 	if lo.Name != "lo" {
 		return fmt.Errorf("interface-rate lo: answered the rate of %q", lo.Name)
 	}
-	fmt.Fprintln(os.Stderr, "OK: show interface rate lo answered for", lo.Name)
+	fmt.Fprintln(os.Stderr, "OK: show interface rate | limit name lo answered for", lo.Name)
 	raw, err := requireDone08(ctx, p, "show interface rate")
 	if err != nil {
 		return fmt.Errorf("interface-rate: %w", err)
 	}
-	var rates []rate08
-	if err := decode08(raw, &rates); err != nil {
-		return fmt.Errorf("interface-rate: the answer is not a list of rates: %w: %s", err, raw)
+	var allEnv ratesEnvelope08
+	if err := decode08(raw, &allEnv); err != nil {
+		return fmt.Errorf("interface-rate: the answer is not a rates envelope: %w: %s", err, raw)
 	}
+	if allEnv.Rates == nil {
+		return fmt.Errorf("interface-rate: the answer lacks a rates list: %s", raw)
+	}
+	rates := allEnv.Rates
 	if !slices.ContainsFunc(rates, func(r rate08) bool { return r.Name == "lo" }) {
 		return fmt.Errorf("interface-rate: lo is missing from the list: %s", raw)
 	}
 	fmt.Fprintln(os.Stderr, "OK: show interface rate lists", len(rates), "interfaces, lo among them")
 	// lo answered above, so the tracker has sampled: a refusal of an unknown
 	// name now comes from the lookup of that name, not from an empty tracker.
-	status, raw, err := command08(ctx, p, "show interface rate zz-not-an-interface0")
+	status, raw, err := command08(ctx, p, "show interface rate | limit name zz-not-an-interface0")
 	message := string(raw) + fmt.Sprint(err)
 	if status != statusError || !strings.Contains(message, "interface not found: zz-not-an-interface0") {
 		return fmt.Errorf("interface-rate zz-not-an-interface0: expected named refusal, status=%s data=%s", status, message)
 	}
-	fmt.Fprintf(os.Stderr, "OK: show interface rate zz-not-an-interface0 refused gracefully: %s\n", message)
-	return nil
+	var tb textbuf.Buffer
+	return tb.Str("OK: show interface rate | limit name zz-not-an-interface0 refused gracefully: ").Str(message).Byte('\n').StdErr()
 }

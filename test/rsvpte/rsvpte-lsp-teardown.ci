@@ -1,4 +1,4 @@
-# Test: RSVP-TE single-daemon boot, then `show rsvp-te session` answers as an
+# Test: RSVP-TE single-daemon boot, then `show rsvp-te lsp` answers as an
 # array with no leaked state.
 #
 # VALIDATES: spec-mpls-3-rsvp-te -- the RSVP-TE component parses a tunnel config

@@ -406,7 +406,7 @@ func fixture10MPLSForwardingShow(ctx context.Context, plugin *sdk.Plugin) error 
 		if err := fixture10MPLSForwardingRefused(fixture10Call(ctx, plugin, "show mpls forwarding"), "mpls-forwarding"); err != nil {
 			return err
 		}
-		if err := fixture10MPLSForwardingRefused(fixture10Call(ctx, plugin, "show mpls forwarding limit 5"), "mpls-forwarding-limit"); err != nil {
+		if err := fixture10MPLSForwardingRefused(fixture10Call(ctx, plugin, "show mpls forwarding | first 5"), "mpls-forwarding-first"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: show mpls forwarding refused, naming "+runtime.GOOS)
@@ -420,12 +420,12 @@ func fixture10MPLSForwardingShow(ctx context.Context, plugin *sdk.Plugin) error 
 	if !ok || len(entries) != 0 {
 		return fmt.Errorf("mpls-forwarding: expected empty entries list, got %v", data["entries"])
 	}
-	limited, err := fixture10Object(fixture10Call(ctx, plugin, "show mpls forwarding limit 5"), "mpls-forwarding-limit")
+	limited, err := fixture10Object(fixture10Call(ctx, plugin, "show mpls forwarding | first 5"), "mpls-forwarding-first")
 	if err != nil {
 		return err
 	}
 	if _, ok := limited["entries"].([]any); !ok {
-		return fmt.Errorf("mpls-forwarding-limit: entries is %T", limited["entries"])
+		return fmt.Errorf("mpls-forwarding-first: entries is %T", limited["entries"])
 	}
 	fmt.Fprintln(os.Stderr, "OK: show mpls forwarding returned an empty table")
 	return nil

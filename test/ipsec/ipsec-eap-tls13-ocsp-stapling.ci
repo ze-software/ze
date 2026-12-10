@@ -15,7 +15,7 @@
 # establishes. A peer that accepted every chain would pass this test and fail
 # that one, and a peer that refused every chain would do the reverse.
 #
-# THE OBSERVABLE IS THE ESTABLISHED SA. aes-cbc appears in `show vpn ipsec sa`
+# THE OBSERVABLE IS THE ESTABLISHED SA. aes-cbc appears in `show vpn ipsec`
 # only once IKE_AUTH finished, and IKE_AUTH cannot finish without the EAP MSK,
 # so it is a completed EAP-TLS exchange whose stapled status the peer accepted.
 option=env:var=ze_test_ike_port:value=$PORT2
@@ -213,7 +213,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=80s
 # 1. The authentication completes. The peer asked for a Certificate Status
 #    Request, the authenticator answered with the response the operator
 #    configured, and the peer accepted it.
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=30
 expect=output:contains=sha256:timeout=5
 expect=exit:code=0

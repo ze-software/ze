@@ -168,7 +168,7 @@ func auditConfigCommit02(ctx context.Context, plugin *sdk.Plugin) error {
 
 	var audit auditResult02
 	if !Poll(ctx, WaitAttempts(25, 250*time.Millisecond, 20), 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show audit action config-commit")
+		raw, err := requireDone02(ctx, plugin, "show audit | limit action config-commit")
 		if err != nil || decode02(raw, &audit) != nil {
 			return false
 		}
@@ -187,7 +187,7 @@ func auditConfigCommit02(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	fmt.Fprintln(os.Stderr, "OK: show audit includes REST config commit")
 
-	raw, err := requireDone02(ctx, plugin, "show audit action config-commit since 1970-01-01T00:00:00Z until 2999-01-01T00:00:00Z")
+	raw, err := requireDone02(ctx, plugin, "show audit | limit action config-commit | limit since 1970-01-01T00:00:00Z | limit until 2999-01-01T00:00:00Z")
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func auditConfigCommit02(ctx context.Context, plugin *sdk.Plugin) error {
 	if discarded["status"] != "discarded" {
 		return fmt.Errorf("discard response=%v", discarded)
 	}
-	raw, err = requireDone02(ctx, plugin, "show audit action config-discard")
+	raw, err = requireDone02(ctx, plugin, "show audit | limit action config-discard")
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-# Test: `show l2tp tunnels` returns the established tunnel after a
+# Test: `show l2tp tunnel` returns the established tunnel after a
 #       real SCCRQ/SCCCN handshake.
 #
 # VALIDATES: spec-l2tp-7 AC-8 -- per-tunnel snapshot surfaces the
@@ -17,7 +17,7 @@
 #          established while the observer reads.
 #   seq=3: ze daemon.
 #   The external observer (spawned by ze via plugin/external) dispatches
-#   `show l2tp tunnels`, asserts the tunnel is visible, then writes
+#   `show l2tp tunnel`, asserts the tunnel is visible, then writes
 #   the marker file so the peer exits cleanly.
 
 option=env:var=ze.l2tp.skip-kernel-probe:value=true
@@ -27,7 +27,7 @@ option=tcp_connections:value=1
 option=timeout:value=20s
 
 # ze-peer runs as a sink: only a dial target, asserts nothing. This test is about
-# `show l2tp tunnels`; the BGP peer exists so ze has a session to configure.
+# `show l2tp tunnel`; the BGP peer exists so ze has a session to configure.
 #
 # // the ipv4/unicast EOR this block declared RACED the run-script's
 # `request shutdown`, which fires at post-startup while ze is still in the OPEN

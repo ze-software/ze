@@ -3,7 +3,7 @@
 #
 # Verifies that an operator can reach the new surface through the daemon: a peer
 # with a traffic-selector list and a transport-mode peer both load, and the
-# selectors reach the running engine (show vpn ipsec status reports the peers).
+# selectors reach the running engine (show vpn ipsec | status reports the peers).
 #
 # The rejection half lives beside it in ipsec-traffic-selector-reject.ci, because
 # a refused config never starts a daemon and so cannot answer a command.
@@ -155,7 +155,7 @@ EOF_CONFIG
 
 cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=30s
 
-command=show vpn ipsec status
+command=show vpn ipsec | status
 expect=output:contains=engine-running:timeout=5
 expect=output:contains=configured-peers:timeout=1
 expect=exit:code=0

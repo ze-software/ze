@@ -27,7 +27,7 @@
 # eapMethodType (engine/eap_auth.go) deleted, the mode still parses and both
 # daemons still start, and the test is RED in 2.9s. The authenticator logs
 # `ike: create EAP session failed ... auth mode eap-md5 is not an EAP method`,
-# no EAP exchange runs, and `show vpn ipsec sa` never reports peer-1 with a
+# no EAP exchange runs, and `show vpn ipsec` never reports peer-1 with a
 # negotiated algorithm. Restoring the arm returns it to PASS.
 #
 # The needles carry no literal colon, because the .ci parser splits a directive
@@ -214,9 +214,9 @@ EOF_CONFIG
 cmd=background:seq=1:exec=ze -:stdin=responder
 cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=50s
 
-command=show vpn ipsec sa
+command=show vpn ipsec
 expect=output:contains=peer-1:timeout=30
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=30
 expect=output:contains=sha256:timeout=5
 expect=exit:code=0

@@ -220,16 +220,16 @@ var bmpIngest04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.Co
 	if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04(), bmpRouteMonitoring04()); err != nil {
 		return err
 	}
-	_, value, err := pollCommand04(ctx, p, 100, "show bmp rib", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp | rib", func(status string, value any) bool {
 		return status == statusDone && containsPrefix04(value)
 	})
 	if err != nil {
 		return err
 	}
 	if !containsPrefix04(value) {
-		return fmt.Errorf("route 10.0.0.0/24 not found in show bmp rib: %v", value)
+		return fmt.Errorf("route 10.0.0.0/24 not found in show bmp | rib: %v", value)
 	}
-	fmt.Fprintln(os.Stderr, "PASS: BMP route 10.0.0.0/24 found in show bmp rib")
+	fmt.Fprintln(os.Stderr, "PASS: BMP route 10.0.0.0/24 found in show bmp | rib")
 	if err := bmpIngestStreams04(ctx, p, conn); err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ var bmpIngest04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.Co
 // bmpIngestStreams04 sends the prefix the ingest scenario already stored, on
 // the post-policy Adj-RIB-In and the post-policy Adj-RIB-Out streams of the
 // same peer, and requires the RIB to keep all three copies, each under the
-// key `show bmp peers` lists for its stream.
+// key `show bmp | peers` lists for its stream.
 //
 // RFC 7854 Section 5: "The streams are distinguished by their L flags." RFC
 // 8671 Section 4: "The O flag indicates Adj-RIB-In if set to 0 and Adj-RIB-Out
@@ -253,7 +253,7 @@ func bmpIngestStreams04(ctx context.Context, p *sdk.Plugin, conn net.Conn) error
 	}
 	wantFeeds := []string{"adj-rib-in-pre-policy", "adj-rib-in-post-policy", "adj-rib-out-post-policy"}
 	var keys []string
-	_, value, err := pollCommand04(ctx, p, 100, "show bmp peers", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp | peers", func(status string, value any) bool {
 		keys = bmpFeedKeys04(value, ":10.0.0.1", wantFeeds)
 		return status == statusDone && keys != nil
 	})
@@ -261,7 +261,7 @@ func bmpIngestStreams04(ctx context.Context, p *sdk.Plugin, conn net.Conn) error
 		return err
 	}
 	if keys == nil {
-		return fmt.Errorf("show bmp peers did not list the streams %q of 10.0.0.1: %v", wantFeeds, value)
+		return fmt.Errorf("show bmp | peers did not list the streams %q of 10.0.0.1: %v", wantFeeds, value)
 	}
 	for _, key := range keys {
 		if _, _, err := pollCommand04(ctx, p, 100, "show bgp rib | limit protocol bmp | limit peer "+key,
@@ -320,11 +320,11 @@ func bmpIngestTwoOctet04(ctx context.Context, p *sdk.Plugin, conn net.Conn) erro
 		return err
 	}
 	var keys []string
-	if _, _, err := pollCommand04(ctx, p, 100, "show bmp peers", func(status string, value any) bool {
+	if _, _, err := pollCommand04(ctx, p, 100, "show bmp | peers", func(status string, value any) bool {
 		keys = bmpFeedKeys04(value, ":10.0.0.2", []string{"adj-rib-in-pre-policy"})
 		return status == statusDone && keys != nil
 	}); err != nil {
-		return fmt.Errorf("show bmp peers never listed the stream of the two-octet AS peer 10.0.0.2: %w", err)
+		return fmt.Errorf("show bmp | peers never listed the stream of the two-octet AS peer 10.0.0.2: %w", err)
 	}
 	key := keys[0]
 	// The answer of the last poll, kept as JSON: on success it is the answer
@@ -371,7 +371,7 @@ func bmpLGHTTPRoutes04(ctx context.Context, args []string) error {
 		if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04(), bmpRouteMonitoring04()); err != nil {
 			return err
 		}
-		if _, _, err := pollCommand04(ctx, p, 100, "show bmp rib", func(status string, value any) bool {
+		if _, _, err := pollCommand04(ctx, p, 100, "show bmp | rib", func(status string, value any) bool {
 			return status == statusDone && containsPrefix04(value)
 		}); err != nil {
 			return err
@@ -464,7 +464,7 @@ var bmpBestpath04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 	if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04(), bmpRouteMonitoring04()); err != nil {
 		return err
 	}
-	_, value, err := pollCommand04(ctx, p, 100, "show bmp rib", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp | rib", func(status string, value any) bool {
 		return status == statusDone && hasRoute04(value)
 	})
 	if err != nil {
@@ -495,7 +495,7 @@ var bmpDisconnect04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn ne
 	if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04(), bmpRouteMonitoring04()); err != nil {
 		return err
 	}
-	_, value, err := pollCommand04(ctx, p, 100, "show bmp rib", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp | rib", func(status string, value any) bool {
 		return status == statusDone && hasRoute04(value)
 	})
 	if err != nil || !hasRoute04(value) {
@@ -504,7 +504,7 @@ var bmpDisconnect04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn ne
 	if err := conn.Close(); err != nil {
 		return err
 	}
-	_, value, err = pollCommand04(ctx, p, 100, "show bmp rib", func(status string, value any) bool {
+	_, value, err = pollCommand04(ctx, p, 100, "show bmp | rib", func(status string, value any) bool {
 		return status == statusDone && !hasRoute04(value)
 	})
 	if err != nil {
@@ -521,7 +521,7 @@ var bmpMessages04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 	if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04(), bmpPeerDown04()); err != nil {
 		return err
 	}
-	status, value, err := pollCommand04(ctx, p, 100, "show bmp peers", func(status string, value any) bool {
+	status, value, err := pollCommand04(ctx, p, 100, "show bmp | peers", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		for _, peer := range mapSlice04(data["peers"]) {
 			up, _ := peer["up"].(bool)
@@ -541,12 +541,12 @@ var bmpMessages04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 		down = down || (number04(peer["peer-as"]) == 65001 && !up)
 	}
 	if status != statusDone || !down {
-		return errors.New("bmp peer-down never reflected in show bmp peers")
+		return errors.New("bmp peer-down never reflected in show bmp | peers")
 	}
 	if err := conn.Close(); err != nil {
 		return err
 	}
-	_, _, _ = pollCommand04(ctx, p, 100, "show bmp sessions", func(status string, value any) bool {
+	_, _, _ = pollCommand04(ctx, p, 100, "show bmp | sessions", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		return status == statusDone && len(mapSlice04(data["sessions"])) == 0
 	})
@@ -578,7 +578,7 @@ var bmpSessions04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 	if err := writeBMP04(conn, bmpInitiation04(), bmpPeerUp04()); err != nil {
 		return err
 	}
-	status, value, err := pollCommand04(ctx, p, 40, "show bmp sessions", func(status string, value any) bool {
+	status, value, err := pollCommand04(ctx, p, 40, "show bmp | sessions", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		return status == statusDone && len(mapSlice04(data["sessions"])) > 0
 	})
@@ -597,12 +597,13 @@ var bmpSessions04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 			}
 		}
 	}
-	status, _, err = command04(ctx, p, "show bmp collectors")
+	status, _, err = command04(ctx, p, "show bmp | collectors")
 	if err != nil || status != statusDone {
-		return fmt.Errorf("show bmp collectors status=%s: %w", status, err)
+		return fmt.Errorf("show bmp | collectors status=%s: %w", status, err)
 	}
-	fmt.Fprintf(os.Stderr, "PASS: show bmp sessions returned %d session(s)\n", len(sessions))
-	fmt.Fprintln(os.Stderr, "PASS: show bmp collectors returned valid response")
+	var out textbuf.Buffer
+	out.Str("PASS: show bmp | sessions returned ").Int(int64(len(sessions))).Str(" session(s)\n").StdErr() //nolint:errcheck // fixture diagnostics
+	fmt.Fprintln(os.Stderr, "PASS: show bmp | collectors returned valid response")
 	return nil
 })
 
@@ -611,7 +612,7 @@ func bmpMarkerPath04(port string) string {
 }
 
 func configuredBMPMarker04(ctx context.Context, p *sdk.Plugin) (string, error) {
-	_, value, err := pollCommand04(ctx, p, 100, "show bmp collectors", func(status string, value any) bool {
+	_, value, err := pollCommand04(ctx, p, 100, "show bmp | collectors", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		collectors := mapSlice04(data["collectors"])
 		return status == statusDone && len(collectors) > 0 && number04(collectors[0]["port"]) > 0

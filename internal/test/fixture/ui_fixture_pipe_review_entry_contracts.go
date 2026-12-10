@@ -85,71 +85,47 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 
 	// The per-command machine contract is reached through the shipped help
 	// command. The local shortcut must not suppress the daemon operator surface.
-	versionResult := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", "help", argCommand, cmdShowVersion, flagJSON}, nil)
-	version, err := oneJSONObject(versionResult, "show version published contract")
+	//
+	// show version declares the doc shape (registerShowMetadata,
+	// internal/component/cmd/show/show.go): its answer is one document, so the
+	// structured views apply always and the row operators are refused before
+	// it runs, which means they are not published for it at all
+	// (genericAvailability, internal/component/command/pipe_operations.go).
+	version, err := requirePublishedOperators(ctx, cmdShowVersion, publishedOperators{
+		always: stringSet(
+			"json", "ndjson", "table", "text", "yaml", "raw",
+			"transpose", "vertical", "wide", "no-more", "save",
+			"status", "summary", "get", "depth", "recursive"),
+		withRows:  stringSet(),
+		streaming: stringSet("log"),
+	})
 	if err != nil {
 		return err
 	}
-	operators, ok := catalogOperatorRows(version)
-	if err := uiPipeReviewEntryContractsRequire(ok, "show version published no operator list: %#v", version); err != nil {
+	if err := uiPipeReviewEntryContractsRequire(version["answer-shape"] == shapeDoc,
+		"show version answer-shape=%#v, want doc", version["answer-shape"]); err != nil {
 		return err
 	}
-	byName, err := operatorsByName(operators, "show version")
+
+	// A command that declares no shape publishes every data operator under the
+	// with-rows qualifier: applied to the answer in hand, refused by name when
+	// it holds no rows. clear debug is a local-data command whose plugin
+	// declares no shape for it (internal/plugins/debug/register.go).
+	clearDebug, err := requirePublishedOperators(ctx, cmdClearDebugUnshaped, publishedOperators{
+		always: stringSet(
+			"json", "ndjson", "table", "text", "yaml", "raw",
+			"transpose", "vertical", "wide", "no-more", "save"),
+		withRows: stringSet(
+			"status", "summary", "get", "depth", "recursive",
+			"where", "match", "exclude", "sort",
+			"count", "first", "last", "select", "hide", "fill"),
+		streaming: stringSet("log"),
+	})
 	if err != nil {
 		return err
 	}
-	wantNames := stringSet(
-		"json", "ndjson", "table", "text", "yaml", "raw",
-		"transpose", "vertical", "wide", "no-more",
-		"log", "save",
-		"status", "summary", "get", "depth", "recursive",
-		"where", "match", "exclude", "sort",
-		"count", "first", "last", "select", "hide", "fill",
-	)
-	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(keys(byName), wantNames),
-		"show version operator population changed: %#v", uiPipeReviewEntryContractsSortedKeys(byName)); err != nil {
-		return err
-	}
-	always := availabilitySet(byName, "always")
-	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(always, stringSet(
-		"json", "ndjson", "table", "text", "yaml", "raw",
-		"transpose", "vertical", "wide", "no-more", "save")),
-		"show version always qualifier changed: %#v", byName); err != nil {
-		return err
-	}
-	withRows := availabilitySet(byName, "with-rows")
-	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(withRows, stringSet(
-		"status", "summary", "get", "depth", "recursive",
-		"where", "match", "exclude", "sort",
-		"count", "first", "last", "select", "hide", "fill")),
-		"show version with-rows qualifier changed: %#v", byName); err != nil {
-		return err
-	}
-	streaming := availabilitySet(byName, "when-streaming")
-	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(streaming, stringSet("log")),
-		"show version streaming qualifier changed: %#v", byName); err != nil {
-		return err
-	}
-	if localOnly, ok := byName["save"]["local-only"].(bool); !ok || !localOnly {
-		return fmt.Errorf("show version save lost local-only=true: %#v", byName["save"])
-	}
-	for name, operator := range byName {
-		if name == "save" {
-			continue
-		}
-		if localOnly, exists := operator["local-only"]; exists {
-			value, ok := localOnly.(bool)
-			if !ok || value {
-				return fmt.Errorf("a non-save show version operator became local-only: %#v", byName)
-			}
-		}
-	}
-	for _, operator := range operators {
-		class, ok := operator["class"].(string)
-		if !ok || (class != "global" && class != "data" && class != "stream") {
-			return fmt.Errorf("show version operator lost its class qualifier: %#v", operators)
-		}
+	if shape, declared := clearDebug["answer-shape"]; declared {
+		return fmt.Errorf("%s declares answer-shape %#v, so it no longer exercises the with-rows qualifier", cmdClearDebugUnshaped, shape)
 	}
 
 	// These are the exact fields the primary website renders from the same
@@ -251,6 +227,92 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 
 	fmt.Println("OK: reviewed pipe entry contracts")
 	return nil
+}
+
+// cmdClearDebugUnshaped is the command this fixture reads the with-rows
+// qualifier from, because it declares no answer shape.
+const cmdClearDebugUnshaped = "clear debug"
+
+// publishedOperators is the catalog-operator population one command publishes,
+// split by availability qualifier. Their union is the whole population.
+type publishedOperators struct {
+	always    map[string]struct{}
+	withRows  map[string]struct{}
+	streaming map[string]struct{}
+}
+
+// requirePublishedOperators reads the contract `ze help command <path> --json`
+// publishes for path and checks its catalog operators against want: the exact
+// population, each availability qualifier, save alone local-only, and a class
+// on every operator. It answers the published object for further checks.
+func requirePublishedOperators(ctx context.Context, path string, want publishedOperators) (map[string]any, error) {
+	result := uiPipeReviewEntryContractsRunCommand(ctx,
+		[]string{"ze", "help", argCommand, path, flagJSON}, nil)
+	published, err := oneJSONObject(result, path+" published contract")
+	if err != nil {
+		return nil, err
+	}
+	operators, ok := catalogOperatorRows(published)
+	if err := uiPipeReviewEntryContractsRequire(ok, "%s published no operator list: %#v", path, published); err != nil {
+		return nil, err
+	}
+	byName, err := operatorsByName(operators, path)
+	if err != nil {
+		return nil, err
+	}
+	population := make(map[string]struct{}, len(want.always)+len(want.withRows)+len(want.streaming))
+	for _, set := range []map[string]struct{}{want.always, want.withRows, want.streaming} {
+		for name := range set {
+			population[name] = struct{}{}
+		}
+	}
+	if err := uiPipeReviewEntryContractsRequire(uiPipeReviewEntryContractsEqualStringSets(keys(byName), population),
+		"%s operator population changed: %#v", path, uiPipeReviewEntryContractsSortedKeys(byName)); err != nil {
+		return nil, err
+	}
+	for _, qualifier := range []struct {
+		name string
+		want map[string]struct{}
+	}{
+		{valueAlways, want.always},
+		{"with-rows", want.withRows},
+		{"when-streaming", want.streaming},
+	} {
+		if err := uiPipeReviewEntryContractsRequire(
+			uiPipeReviewEntryContractsEqualStringSets(availabilitySet(byName, qualifier.name), qualifier.want),
+			"%s %s qualifier changed: %#v", path, qualifier.name, byName); err != nil {
+			return nil, err
+		}
+	}
+	if localOnly, ok := byName["save"]["local-only"].(bool); !ok || !localOnly {
+		return nil, fmt.Errorf("%s save lost local-only=true: %#v", path, byName["save"])
+	}
+	for name, operator := range byName {
+		if name == "save" {
+			continue
+		}
+		if localOnly, exists := operator["local-only"]; exists {
+			value, ok := localOnly.(bool)
+			if !ok {
+				return nil, fmt.Errorf("a non-save %s operator carries a non-boolean local-only: %#v", path, byName)
+			}
+			if value {
+				return nil, fmt.Errorf("a non-save %s operator became local-only: %#v", path, byName)
+			}
+		}
+	}
+	for _, operator := range operators {
+		class, ok := operator["class"].(string)
+		if !ok {
+			return nil, fmt.Errorf("%s operator lost its class qualifier: %#v", path, operators)
+		}
+		switch class {
+		case "global", "data", "stream":
+		default:
+			return nil, fmt.Errorf("%s operator carries unknown class %q: %#v", path, class, operators)
+		}
+	}
+	return published, nil
 }
 
 func uiPipeReviewEntryContractsRequire(condition bool, format string, args ...any) error {

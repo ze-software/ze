@@ -18,10 +18,10 @@ import (
 
 const (
 	fleetAlarmCausesFixtureName = "managed/alarm-hidden-behind-offline"
-	fleetAlarmPipeHiddenTrue    = " | hidden true"
-	fleetAlarmPipeHiddenFalse   = " | hidden false"
-	fleetAlarmPipeHiddenInvalid = " | hidden invalid"
-	fleetAlarmPipeKindCompDown  = " | kind " + pluginserver.AlarmKindComponentDown
+	fleetAlarmPipeHiddenTrue    = " | limit hidden true"
+	fleetAlarmPipeHiddenFalse   = " | limit hidden false"
+	fleetAlarmPipeHiddenInvalid = " | limit hidden invalid"
+	fleetAlarmPipeKindCompDown  = " | limit kind " + pluginserver.AlarmKindComponentDown
 )
 
 // alarmCauseHistoryEvent decodes the CLI JSON contract of one event row from
@@ -344,7 +344,7 @@ func verifyAlarmCausesReconnected(
 // managedFleetAlarmCausesDriver validates fleet-ui-8 AC-1, AC-2, and AC-11
 // against a real ze hub daemon: an open component-down alarm on edge-01 gains
 // hidden-behind naming device-offline while disconnected, is selectable via
-// | hidden true and excluded by | hidden false while invalid | hidden values
+// | limit hidden true and excluded by | limit hidden false while invalid | limit hidden values
 // are refused, and loses hidden-behind with its original ID and Since intact
 // after reconnect while history records the overlap behind device-offline.
 //

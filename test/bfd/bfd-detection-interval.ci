@@ -1,10 +1,10 @@
 # Test: a configured BFD session publishes the RFC 5880 detection time and the
-# slow-start transmit interval through `show bfd session address <peer>`.
+# slow-start transmit interval through `show bfd | limit address <peer>`.
 #
 # VALIDATES: the whole path an operator uses to read a session's timers --
 #            config -> session.Machine.Init -> DetectionInterval /
 #            TransmitInterval (internal/component/bfd/session/timers.go) ->
-#            engine.Snapshot -> handleShowSession -> the CLI answer. The two
+#            engine.Snapshot -> handleShowBFD -> the CLI answer. The two
 #            numbers are derived from THIS FILE's configuration, so the
 #            expectation does not come from the code under test:
 #            detect-multiplier 5 times required-min-rx-us 120000 is 600ms

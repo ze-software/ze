@@ -46,7 +46,7 @@ const (
 
 	drainShowOSPF           = "show ospf"
 	drainShowOSPFGR         = "show ospf graceful-restart"
-	drainShowOSPFv3Router   = "show ospf ipv6 database router detail"
+	drainShowOSPFv3Router   = "show ospf ipv6 database | limit type router | recursive"
 	drainShowISISDatabase   = "show isis database"
 	drainLogReady           = "drain-fixture: ready"
 	drainLogFailPrefix      = "drain-fixture: FAIL "
@@ -87,13 +87,19 @@ type ospfGRShowSummary struct {
 	Reason           uint8 `json:"reason"`
 }
 
-// ospfv3DatabaseView is one address-family database entry returned by
-// `show ospf ipv6 database router detail`.
+// ospfv3DatabaseEnvelope is the named JSON envelope returned by
+// `show ospf ipv6 database | limit type router | recursive`.
+type ospfv3DatabaseEnvelope struct {
+	Databases []ospfv3DatabaseView `json:"databases"`
+}
+
+// ospfv3DatabaseView is one address-family database entry returned inside
+// `show ospf ipv6 database | limit type router | recursive`.
 type ospfv3DatabaseView struct {
 	LSAs []ospfv3RouterLSARow `json:"lsas"`
 }
 
-// ospfv3RouterLSARow is one LSA row inside `show ospf ipv6 database router detail`.
+// ospfv3RouterLSARow is one LSA row inside `show ospf ipv6 database | limit type router | recursive`.
 type ospfv3RouterLSARow struct {
 	LocalOriginated bool            `json:"local-originated"`
 	Decoded         json.RawMessage `json:"decoded"`
@@ -101,12 +107,17 @@ type ospfv3RouterLSARow struct {
 
 // ospfv3RouterLSADecoded holds the Links slice of a decoded OSPFv3 Router-LSA.
 type ospfv3RouterLSADecoded struct {
-	Links []ospfv3RouterLinkView `json:"Links"`
+	Links []ospfv3RouterLinkView `json:"links"`
 }
 
 // ospfv3RouterLinkView holds the Metric field of one OSPFv3 Router-LSA link.
 type ospfv3RouterLinkView struct {
-	Metric uint16 `json:"Metric"`
+	Metric uint16 `json:"metric"`
+}
+
+// isisDatabaseEnvelope is the named JSON envelope returned by `show isis database`.
+type isisDatabaseEnvelope struct {
+	LSPs []isisDatabaseRow `json:"lsps"`
 }
 
 // isisDatabaseRow is one row of `show isis database`.
@@ -378,19 +389,22 @@ func checkDrainingState(ctx context.Context, plugin *sdk.Plugin, mode string) (b
 }
 
 func inspectOSPFv3RouterLSA(ctx context.Context, plugin *sdk.Plugin) (linkCount int, allMaxMetric bool, err error) {
-	var dbs []ospfv3DatabaseView
-	status, err := Dispatch(ctx, plugin, drainShowOSPFv3Router, &dbs)
+	var envelope ospfv3DatabaseEnvelope
+	status, err := Dispatch(ctx, plugin, drainShowOSPFv3Router, &envelope)
 	if err != nil {
 		return 0, false, err
 	}
 	if status != statusDone {
-		return 0, false, errors.New("show ospf ipv6 database router detail status=" + status)
+		return 0, false, errors.New(drainShowOSPFv3Router + " status=" + status)
+	}
+	if envelope.Databases == nil {
+		return 0, false, errors.New(drainShowOSPFv3Router + ": missing databases key")
 	}
 	allMax := true
 	totalLinks := 0
-	for i := range dbs {
-		for j := range dbs[i].LSAs {
-			row := dbs[i].LSAs[j]
+	for i := range envelope.Databases {
+		for j := range envelope.Databases[i].LSAs {
+			row := envelope.Databases[i].LSAs[j]
 			if !row.LocalOriginated {
 				continue
 			}
@@ -416,15 +430,18 @@ func inspectOSPFv3RouterLSA(ctx context.Context, plugin *sdk.Plugin) (linkCount 
 }
 
 func inspectISISOwnLSP0(ctx context.Context, plugin *sdk.Plugin) (found, overloaded bool, err error) {
-	var rows []isisDatabaseRow
-	status, err := Dispatch(ctx, plugin, drainShowISISDatabase, &rows)
+	var envelope isisDatabaseEnvelope
+	status, err := Dispatch(ctx, plugin, drainShowISISDatabase, &envelope)
 	if err != nil {
 		return false, false, err
 	}
 	if status != statusDone {
 		return false, false, errors.New("show isis database status=" + status)
 	}
-	for _, row := range rows {
+	if envelope.LSPs == nil {
+		return false, false, errors.New("show isis database: missing lsps key")
+	}
+	for _, row := range envelope.LSPs {
 		if !row.Own {
 			continue
 		}

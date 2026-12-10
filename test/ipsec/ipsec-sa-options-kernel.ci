@@ -204,7 +204,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=responder:timeout=110s
 
 # Establishment gate. aes-cbc appears in the SA row only once IKE_AUTH has
 # completed, and the responder installs both states before it answers IKE_AUTH.
-command=show vpn ipsec sa | json
+command=show vpn ipsec | json
 expect=output:contains=aes-cbc:timeout=60
 
 # No `| json`: dispatch-command answers the JSON data field already, and the

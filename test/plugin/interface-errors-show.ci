@@ -1,7 +1,7 @@
-# Test: `show interface errors` reports exactly the links with non-zero error or
+# Test: `show interface | errors` reports exactly the links with non-zero error or
 #        drop counters
-# Exercises: dispatch-command -> ze-iface:show-interface-errors ->
-#            handleShowInterfaceErrors -> showInterfaceErrors
+# Exercises: dispatch-command -> ze-iface:show-interface ->
+#            handleShowInterface -> formatShowInterfaceErrors
 #            (internal/component/iface/cmd/show_interface.go)
 # VALIDATES: the reported rows, and their four counter values, equal what the full
 #            `show interface` list says. Both directions: nothing with a non-zero
@@ -82,5 +82,5 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-conf:timeout=20s
 expect=exit:code=0
-expect=stderr:contains=OK: show interface errors matches
+expect=stderr:contains=OK: show interface | errors matches
 reject=stderr:pattern=panic

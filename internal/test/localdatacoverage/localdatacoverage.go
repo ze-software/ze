@@ -79,7 +79,7 @@ func Evidence() []Invocation {
 		{Command: "show data list --path %s | json compact", Evidence: "show data list"},
 		{Command: "show data registered | json compact", Evidence: "show data registered"},
 		{Command: "show data check --path %s | json compact", Evidence: "show data check"},
-		{Command: "show fleet status | json compact", Evidence: "show fleet status"},
+		{Command: "show fleet | json compact", Evidence: "show fleet"},
 		{Command: "show fleet divergence list | json compact", Evidence: "show fleet divergence list"},
 		{Command: "show fleet divergence | limit name " + coverageHeldClient + " | json compact", Evidence: "show fleet divergence"},
 		{Command: "show yang tree --commands | json compact", Evidence: "show yang tree"},
@@ -103,7 +103,7 @@ func Evidence() []Invocation {
 		{Command: "set debug timeout 90s | json compact", Evidence: "set debug timeout"},
 		{Command: "set debug profile name p1 | json compact", Evidence: "set debug profile name"},
 		{Command: "show debug profile | json compact", Evidence: "show debug profile"},
-		{Command: "show debug profile name default | json compact", Evidence: "show debug profile"},
+		{Command: "show debug profile | limit name default | json compact", Evidence: "show debug profile"},
 		{Command: "set debug active name p1 | json compact", Evidence: "set debug active name"},
 		{Command: "delete debug module coverage.local | json compact", Evidence: "delete debug module"},
 		{Command: "delete debug profile name p1 | json compact", Evidence: "delete debug profile name"},
@@ -143,7 +143,7 @@ func Evidence() []Invocation {
 		{Command: "show secret encode content %s | json compact", Evidence: "show secret encode"},
 		{Command: "show secret decode content %s | json compact", Evidence: "show secret decode"},
 		{Command: "thanks | json compact", Evidence: "thanks"},
-		{Command: "thanks licence | name github.com/miekg/dns | json compact", Evidence: "thanks licence"},
+		{Command: "thanks licence | limit name github.com/miekg/dns | json compact", Evidence: "thanks licence"},
 	}
 }
 
@@ -852,7 +852,7 @@ func runScenario(output io.Writer, work string) error {
 	}
 	// No daemon runs in the private workspace, so the answer is the store's
 	// alone and says so: the workspace store holds no managed flag.
-	payload, err = localJSON("show fleet status | json compact", "show fleet status", output)
+	payload, err = localJSON("show fleet | json compact", "show fleet", output)
 	if err != nil {
 		return err
 	}
@@ -1175,8 +1175,9 @@ func runScenario(output io.Writer, work string) error {
 // runThanksCommands covers the two credits commands. The work asserted is
 // github.com/miekg/dns, the module spec-thanks-third-party-credits AC-1 names
 // as linked by the shipped ze: the list holds its row with a recorded licence,
-// and the licence document narrowed to it by the declared `name` operation
-// holds its copyright line, copied from vendor/github.com/miekg/dns/LICENSE.
+// and the licence document narrowed to it by the declared `limit name`
+// operation holds its copyright line, copied from
+// vendor/github.com/miekg/dns/LICENSE.
 // The `| json` pipe unwraps the list's one key, so the rows arrive as the
 // list itself.
 func runThanksCommands(output io.Writer) error {
@@ -1197,13 +1198,13 @@ func runThanksCommands(output io.Writer) error {
 	}, "thanks lost the row of github.com/miekg/dns or its licence: %#v", values); err != nil {
 		return err
 	}
-	content, err := pipedBlobContent("thanks licence | name github.com/miekg/dns | json compact", "thanks licence",
-		"name", "github.com/miekg/dns", output)
+	content, err := pipedBlobContent("thanks licence | limit name github.com/miekg/dns | json compact", "thanks licence",
+		"limit", "name github.com/miekg/dns", output)
 	if err != nil {
 		return err
 	}
 	return require(strings.Contains(content, "Copyright (c) 2009, The Go Authors. Extensions copyright (c) 2011, Miek Gieben."),
-		"thanks licence | name github.com/miekg/dns answered no copyright line of the work: %q", content)
+		"thanks licence | limit name github.com/miekg/dns answered no copyright line of the work: %q", content)
 }
 
 // runDivergenceCommands seeds the workspace store with the configuration a hub

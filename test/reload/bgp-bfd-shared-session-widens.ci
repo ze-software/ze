@@ -11,7 +11,7 @@
 #                 B joins S and narrows it),
 #                 config4.conf (B removed: it leaves S) and config5.conf (the
 #                 same pinned session from local 127.0.0.2: client C).
-# Expected:       after the last reload `show bfd sessions` lists ONE session to
+# Expected:       after the last reload `show bfd` lists ONE session to
 #                 127.0.0.1, held by A and C (refcount 2), and no session held
 #                 by one client alone.
 #
@@ -341,14 +341,14 @@ EOF_CONF5
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
 reload config2.conf
-has show bfd sessions => "refcount":1
+has show bfd => "refcount":1
 reload config3.conf
-has show bfd sessions => "refcount":2
+has show bfd => "refcount":2
 reload config4.conf
-has show bfd sessions => "refcount":1
+has show bfd => "refcount":1
 reload config5.conf
-has show bfd sessions => "refcount":2
-lacks show bfd sessions => "refcount":1
+has show bfd => "refcount":2
+lacks show bfd => "refcount":1
 say BFD-SHARED-WIDENS: the pinned client joined the session the departed client had narrowed
 EOF_SCRIPT
 

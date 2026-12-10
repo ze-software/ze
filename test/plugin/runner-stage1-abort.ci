@@ -173,7 +173,7 @@ cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | adj-rib-in | status | json":
 expect=stdout:contains="running": true
 expect=stdout:contains="total-routes": 0
 
-cmd=foreground:seq=6:exec=ze cli -c "show rr status | json":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show rr | status | json":exit=0
 expect=stdout:contains="running": true
 
 cmd=foreground:seq=7:exec=ze cli -c "show sysctl keys | json":exit=0

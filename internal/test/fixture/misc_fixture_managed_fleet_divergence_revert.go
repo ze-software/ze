@@ -17,7 +17,7 @@ import (
 // The audit query of the reverts the hub recorded, and the revert states the
 // show answers (internal/component/managed, cmd_divergence_show.go).
 const (
-	fleetRevertAuditCommand = "show audit action fleet-divergence-revert"
+	fleetRevertAuditCommand = "show audit | limit action fleet-divergence-revert"
 	fleetRevertNone         = "none"
 	fleetRevertPending      = "pending"
 	fleetRevertVoid         = "void"
@@ -54,7 +54,7 @@ const fleetRevertHubWrittenRefusal = "it was written after that version was show
 // 4)?
 //
 // Method: the hub and the device of fleetHoldRun, the device serving SSH so
-// its daemon answers `show fleet status`. The device takes the hub's
+// its daemon answers `show fleet`. The device takes the hub's
 // configuration, is given another one with its daemon stopped, and is started
 // again: it holds and the hub lists its copy. The revert over the hub's SSH
 // with the copy's hash MUST be answered, the device MUST run the hub's

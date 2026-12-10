@@ -1109,10 +1109,10 @@ func hostMain() {
 func sshpassMain() {
     for _, arg := range os.Args[1:] {
         switch arg {
-        case "show host kernel | json":
+        case "show host | kernel | json":
             fmt.Printf("{\"cmdline\":\"console=ttyS0 %s\"}\n", os.Getenv("ZE_HP_CMDLINE"))
             return
-        case "show host memory | json":
+        case "show host | memory | json":
             total := os.Getenv("ZE_HP_TOTAL")
             if total == "" { total = "64" }
             fmt.Printf("{\"hugepages-total\":%s}\n", total)

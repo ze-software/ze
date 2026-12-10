@@ -5,7 +5,7 @@
 #            bandwidth list, and tunnel/explicit-route lists all parsed from the
 #            keyed-map YANG config tree), the engine comes up configured (not
 #            idle), populates the admission controller from the interface config,
-#            and answers `show rsvp-te session` / `show rsvp-te interface`.
+#            and answers `show rsvp-te lsp` / `show rsvp-te interface`.
 # PREVENTS:  regression where the config section is delivered root-wrapped, with
 #            string-typed leaves and keyed-map lists (the Tree.ToMap shape), but
 #            the parser reads the wrong nesting/type, leaving the engine idle

@@ -295,7 +295,7 @@ const (
 	cmdShowNsaliasCounters       = "show nsalias counters"
 	cmdShowPipealiasCounters     = "show pipealias counters"
 	cmdShowPipehelpCounters      = "show pipehelp counters"
-	cmdShowRIBCandidatesPrefix   = "show rib candidates prefix " // Followed by the prefix.
+	cmdShowRIBCandidatesPrefix   = "show rib candidates | limit prefix " // Followed by the prefix.
 	cmdShowTestCompletionHidden  = "show test-completion hidden"
 	cmdShowTestCompletionVisible = "show test-completion visible"
 	cmdShowTestTwoTextsBoth      = "show test-twotexts both"

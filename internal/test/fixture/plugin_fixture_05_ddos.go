@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -126,7 +127,7 @@ func p05DDoSBPSAmplification(ctx context.Context, args []string) error {
 		maxActive := float64(0)
 		for time.Now().Before(deadline) {
 			sent += sockets.blast(1500)
-			status, value, _, dispatchErr := p05Dispatch(ctx, plugin, "show ddos status")
+			status, value, _, dispatchErr := p05Dispatch(ctx, plugin, "show ddos | status")
 			if dispatchErr == nil && status == statusDone {
 				row := p05Map(value)
 				if row["enabled"] == true {
@@ -143,7 +144,7 @@ func p05DDoSBPSAmplification(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		_, _, raw, _ := p05Dispatch(ctx, plugin, "show ddos status")
+		_, _, raw, _ := p05Dispatch(ctx, plugin, "show ddos | status")
 		state := string(raw)
 		if active <= 0 {
 			return fmt.Errorf("ddos-detect did not open an incident on a high-BPS / sub-floor-PPS flood (sent %d 16KB packets, max active-attacks seen=%v); the BPS trigger did not fire. Final state: ddos-status=%s", sent, maxActive, state)
@@ -249,7 +250,7 @@ func p05DDoSDetectMitigate(ctx context.Context, args []string) error {
 }
 
 func p05IncidentRows(ctx context.Context, plugin *sdk.Plugin) []any {
-	row, err := p05ShowMap(ctx, plugin, "show ddos incidents")
+	row, err := p05ShowMap(ctx, plugin, "show ddos | incidents")
 	if err != nil {
 		return nil
 	}
@@ -432,7 +433,7 @@ func p05DDoSFirewallConcurrency(ctx context.Context, args []string) error {
 			if status != statusDone {
 				local = nil
 			}
-			if _, _, err := watch.dispatch(ctx, plugin, "show ddos incidents"); err != nil {
+			if _, _, err := watch.dispatch(ctx, plugin, "show ddos | incidents"); err != nil {
 				return local, nil, err
 			}
 			status, rulesetValue, err := watch.dispatch(ctx, plugin, "show firewall ruleset | limit name fwconc")
@@ -487,7 +488,7 @@ func p05DDoSFirewallConcurrency(ctx context.Context, args []string) error {
 }
 
 func p05IncidentConfidence(ctx context.Context, plugin *sdk.Plugin) float64 {
-	row, err := p05ShowMap(ctx, plugin, "show ddos incidents")
+	row, err := p05ShowMap(ctx, plugin, "show ddos | incidents")
 	if err != nil || row["enabled"] != true {
 		return 0
 	}
@@ -502,7 +503,7 @@ func p05IncidentConfidence(ctx context.Context, plugin *sdk.Plugin) float64 {
 }
 
 func p05DDoSState(ctx context.Context, plugin *sdk.Plugin, victim string) string {
-	commands := []string{"show ddos status", "show ddos incidents", "show traffic usage name lo", "show flow recent", "show flow recent dst " + victim}
+	commands := []string{"show ddos | status", "show ddos | incidents", "show traffic usage | limit name lo", "show flow recent", "show flow recent | limit dst " + victim}
 	parts := make([]string, 0, len(commands))
 	for _, command := range commands {
 		_, _, raw, _ := p05Dispatch(ctx, plugin, command)
@@ -542,9 +543,13 @@ func p05DDoSIncidentConfidence(ctx context.Context, args []string) error {
 		}
 		state := p05DDoSState(ctx, plugin, "127.0.0.6")
 		if confidence <= 0 {
-			return fmt.Errorf("show ddos incidents never reported a non-zero confidence on a reflection flood (sent %d packets); the characterized confidence did not reach the incident store. Final state: %s", sent, state)
+			return fmt.Errorf("show ddos | incidents never reported a non-zero confidence on a reflection flood (sent %d packets); the characterized confidence did not reach the incident store. Final state: %s", sent, state)
 		}
-		fmt.Fprintf(os.Stderr, "OK: show ddos incidents reported confidence=%v for the reflection attack\n", confidence)
+		// 'g' with the shortest precision is the text fmt's %v gives a float64.
+		var out textbuf.Buffer
+		out.Str("OK: show ddos | incidents reported confidence=")
+		out.Write(strconv.AppendFloat(nil, confidence, 'g', -1, 64)) //nolint:errcheck // a textbuf.Buffer write never fails
+		out.Str(" for the reflection attack\n").StdErr()             //nolint:errcheck // fixture diagnostics
 		return nil
 	})
 }
@@ -564,7 +569,7 @@ func p05DDoSPolicy(ctx context.Context, args []string) error {
 		deadline := time.Now().Add(45 * time.Second)
 		for time.Now().Before(deadline) {
 			sent += sockets.blast(4000)
-			status, err := p05ShowMap(ctx, plugin, "show ddos status")
+			status, err := p05ShowMap(ctx, plugin, "show ddos | status")
 			if err == nil && status["enabled"] == true && p05Float(status["active-attacks"]) > 0 {
 				detected = true
 				break
@@ -633,7 +638,7 @@ func p05DDoSTimingLeaves(ctx context.Context, args []string) error {
 	})
 }
 
-// p05AwaitIncident floods until `show ddos incidents` reports one, and returns
+// p05AwaitIncident floods until `show ddos | incidents` reports one, and returns
 // the packets sent and how long the detector took to open it.
 func p05AwaitIncident(ctx context.Context, plugin *sdk.Plugin, sockets *p05FloodSockets) (int, time.Duration, error) {
 	start := time.Now()

@@ -187,40 +187,59 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 		return fmt.Errorf("ze show host (daemon up) returned no inventory: %s", r.out)
 	}
 
-	// 6. Declaring the shorter alias must not remove the longer argv path.
+	// 6. Retired `show host all` must be refused with its pipe replacement, and
+	// declaring a bare parent command (`show host`, `show version`) must never
+	// shadow a declared child command (`show host trend`, `show version list`).
 	r, err = run("show", "host", "all")
 	if err != nil {
 		return err
 	}
-	if r.code != 0 {
-		return fmt.Errorf("ze show host all (daemon up) exit=%d, want 0: %s", r.code, r.out)
+	if r.code == 0 {
+		return fmt.Errorf("ze show host all (daemon up) exit=0, want non-zero refusal: %s", r.out)
 	}
-	if !strings.Contains(r.out, "fd-limit-hard-max") {
-		return fmt.Errorf("ze show host all (daemon up) returned no inventory: %s", r.out)
+	if !strings.Contains(r.out, "show host | recursive") {
+		return fmt.Errorf("ze show host all refusal missing pipe fix: %s", r.out)
 	}
-
-	// 7. A positional value tail must not be mistaken for path words.
-	r, err = run("show", "log", "recent", "count", "5")
+	r, err = run("show", "host", "trend")
 	if err != nil {
 		return err
 	}
 	if r.code != 0 {
-		return fmt.Errorf("ze show log recent count 5 exit=%d: %s", r.code, r.out)
+		return fmt.Errorf("ze show host trend (daemon up) exit=%d, want 0: %s", r.code, r.out)
 	}
 	if strings.Contains(r.out, "unknown command") {
-		return fmt.Errorf("ze show log recent count 5 answered unknown command: %s", r.out)
+		return fmt.Errorf("ze show host trend answered unknown command: %s", r.out)
+	}
+	r, err = run("show", "version", "list")
+	if err != nil {
+		return err
+	}
+	if r.code != 0 {
+		return fmt.Errorf("ze show version list (daemon up) exit=%d, want 0: %s", r.code, r.out)
 	}
 
-	// 8. The named value must reach count's uint32 validator.
-	r, err = run("show", "log", "recent", "count", "not-a-number")
+	// 7. A positional value tail must not be mistaken for path words.
+	r, err = run("show", "system", "sockets", "port", "179")
+	if err != nil {
+		return err
+	}
+	if r.code != 0 {
+		return fmt.Errorf("ze show system sockets port 179 exit=%d: %s", r.code, r.out)
+	}
+	if strings.Contains(r.out, "unknown command") {
+		return fmt.Errorf("ze show system sockets port 179 answered unknown command: %s", r.out)
+	}
+
+	// 8. The named value must reach port's uint32 validator.
+	r, err = run("show", "system", "sockets", "port", "not-a-number")
 	if err != nil {
 		return err
 	}
 	if r.code != 1 {
-		return fmt.Errorf("ze show log recent count not-a-number exit=%d, want 1: %s", r.code, r.out)
+		return fmt.Errorf("ze show system sockets port not-a-number exit=%d, want 1: %s", r.code, r.out)
 	}
 	if !strings.Contains(r.out, "expected unsigned integer") {
-		return fmt.Errorf("the value never reached the count argument: %s", r.out)
+		return fmt.Errorf("the value never reached the port argument: %s", r.out)
 	}
 	if !strings.Contains(r.out, "not-a-number") {
 		return fmt.Errorf("the daemon did not receive the typed value: %s", r.out)
@@ -305,13 +324,23 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	}
 
 	// 13. A longer local registration beneath a declared daemon node must retain
-	// its own longest-prefix value handling.
-	r, err = run("show", "debug", "profile", "name", "default")
+	// its own longest-prefix dispatch, and pipe narrowing works via `ze cli -c`.
+	r, err = run("show", "debug", "profile")
 	if err != nil {
 		return err
 	}
 	if r.code != 0 {
-		return fmt.Errorf("ze show debug profile name default exit=%d, want 0: %s", r.code, r.out)
+		return fmt.Errorf("ze show debug profile exit=%d, want 0: %s", r.code, r.out)
+	}
+	if strings.Contains(r.out, "no credentials") {
+		return fmt.Errorf("the local command was sent to the daemon: %s", r.out)
+	}
+	r, err = run("cli", "-c", "show debug profile | limit name default")
+	if err != nil {
+		return err
+	}
+	if r.code != 0 {
+		return fmt.Errorf("ze cli -c \"show debug profile | limit name default\" exit=%d, want 0: %s", r.code, r.out)
 	}
 	if !strings.Contains(r.out, "MODULE") {
 		return fmt.Errorf("the local debug-profile handler was not reached: %s", r.out)
@@ -323,13 +352,14 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	// 14. A short local registration must not swallow commands declared below
 	// it. Expectations come from raw daemon dispatch, not rendered live values.
 	interfaceCases := [][]string{
-		{argShow, argInterface, "brief"},
 		{argShow, argInterface, "scan"},
+		{argShow, argInterface, "rate"},
+		{argShow, argInterface, "pppoe-client"},
+		{argShow, argInterface, "delegated-prefix"},
+		{argShow, argInterface, "brief"},
 		{argShow, argInterface, fieldErrors},
-		{argShow, argInterface, argType, "no-such-type"},
+		{argShow, argInterface, "counters"},
 		{argShow, argInterface, "rate", nameNoSuchInterface},
-		{argShow, argInterface, argName, nameNoSuchInterface, "detail"},
-		{argShow, argInterface, argName, nameNoSuchInterface, "counters"},
 	}
 	for _, argv := range interfaceCases {
 		line := strings.Join(argv, " ")

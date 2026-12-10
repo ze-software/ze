@@ -742,13 +742,14 @@ func p05DDoSFlowRecent(ctx context.Context, args []string) error {
 		if err := p12WaitPeersEOR(ctx, plugin, "peer1"); err != nil {
 			return err
 		}
-		for _, command := range []string{"show flow recent", "show flow recent dst 203.0.113.0/24"} {
+		for _, command := range []string{"show flow recent", "show flow recent | limit dst 203.0.113.0/24"} {
 			value, err := p05RequireStatus(ctx, plugin, command, "done")
 			if err != nil {
 				return err
 			}
-			if p05List(value) == nil {
-				return fmt.Errorf("%s did not return a list", command)
+			envelope := p05Map(value)
+			if p05List(envelope["flows"]) == nil {
+				return fmt.Errorf("%s did not return a flows list envelope: %v", command, value)
 			}
 		}
 		status, _, _, err := p05Dispatch(ctx, plugin, "show flow recent bogus arg")

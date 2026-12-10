@@ -862,7 +862,7 @@ func TestRunPerfRefusesAnUnnamedPass(t *testing.T) {
 }
 
 // VALIDATES: spec-fib-dummy AC-19, A-11 -- when the mounted ze.conf holds
-// `fib { dummy { } }`, Runner.measureDUT reads `show fib dummy counters`
+// `fib { dummy { } }`, Runner.measureDUT reads `show fib dummy | counters`
 // before and after each pass (live-forwarding and rib-propagation), verifies
 // `routes-held` returns to its pre-pass value (including non-zero pre-pass
 // values) and `installs`/`removals` each rise by routes * (1 + repeat), and

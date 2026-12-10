@@ -85,17 +85,6 @@ func plugin15Number(value any) float64 {
 	return n
 }
 
-func plugin15NestedMap(value any, keys ...string) map[string]any {
-	current, _ := value.(map[string]any)
-	for _, key := range keys {
-		if current == nil {
-			return nil
-		}
-		current, _ = current[key].(map[string]any)
-	}
-	return current
-}
-
 func plugin15Observe(name string, registration *sdk.Registration, scenario ObserverScenario) Driver {
 	return func(ctx context.Context, _ []string) error {
 		return Observe(ctx, name, registration, scenario)

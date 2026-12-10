@@ -5,7 +5,7 @@
 #            above the flood's packet rate, the ONLY trigger that can fire is the
 #            bandwidth path (baselineBps.Ready() && maxBps > BPS threshold). A
 #            high-bandwidth flood whose packet rate stays under the floor therefore
-#            still opens an incident (show ddos status active-attacks > 0), proving
+#            still opens an incident (show ddos | status active-attacks > 0), proving
 #            the BPS trigger.
 # PREVENTS:  a regression where an NTP/memcached/CLDAP-style amplification flood
 #            (large packets, huge bandwidth) slips under the PPS threshold and is

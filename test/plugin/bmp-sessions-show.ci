@@ -1,12 +1,12 @@
-# Test: show bmp sessions returns session data after BMP observer connects
-# VALIDATES: spec-cli-1-command-grammar AC-3 -- show bmp sessions returns JSON array
-# VALIDATES: show bmp collectors returns JSON (no senders configured)
+# Test: show bmp | sessions returns session data after BMP observer connects
+# VALIDATES: spec-cli-1-command-grammar AC-3 -- show bmp | sessions returns JSON array
+# VALIDATES: show bmp | collectors returns JSON (no senders configured)
 #
 # Flow:
 # 1. ze starts with BMP receiver on $PORT2
 # 2. Observer connects TCP, sends Initiation + Peer Up
-# 3. Plugin queries "show bmp sessions" and verifies session is present
-# 4. Plugin queries "show bmp collectors" and verifies JSON returned
+# 3. Plugin queries "show bmp | sessions" and verifies session is present
+# 4. Plugin queries "show bmp | collectors" and verifies JSON returned
 
 option=env:var=ze.log.bgp.bmp:value=info
 option=timeout:value=20s
@@ -68,5 +68,5 @@ cmd=foreground:seq=2:exec=ze --plugin ze.bgp-bmp -:stdin=ze-bgp
 expect=exit:code=0
 expect=stderr:pattern=bmp: receiver listening
 expect=stderr:pattern=bmp: session started
-expect=stderr:pattern=PASS: show bmp sessions
-expect=stderr:pattern=PASS: show bmp collectors
+expect=stderr:pattern=PASS: show bmp | sessions
+expect=stderr:pattern=PASS: show bmp | collectors

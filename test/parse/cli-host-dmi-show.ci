@@ -1,9 +1,10 @@
-# Test: ze show host dmi returns SMBIOS/DMI inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host dmi` runs the in-process
-#            host.DetectSection("dmi") when no daemon is reachable, producing JSON with
-#            the system-vendor field read from /sys/class/dmi/id.
-# PREVENTS: regressions where show host dmi silently requires a daemon,
-#           or where the DMI JSON drops its canonical kebab-case fields.
+# Test: ze cli -c "show host | dmi | json" returns SMBIOS/DMI inventory JSON without a daemon
+# VALIDATES: offline fallback -- `show host | dmi | json` runs the in-process
+#            host tree when no daemon is reachable, producing JSON with the
+#            system-vendor field read from /sys/class/dmi/id, and retired
+#            `ze show host dmi` is refused with pipe guidance.
+# PREVENTS: regressions where show host | dmi silently requires a daemon,
+#           drops its canonical kebab-case fields, or accepts retired `show host dmi`.
 # PLATFORM: host inventory reads /sys/class/dmi/id; the darwin detector
 # (dmi_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -21,6 +22,10 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze show host dmi
+cmd=foreground:seq=1:exec=ze cli -c "show host | dmi | json"
 expect=exit:code=0
 expect=stdout:contains="system-vendor"
+
+cmd=foreground:seq=2:exec=ze show host dmi
+expect=exit:code=1
+expect=stderr:contains=show host | dmi

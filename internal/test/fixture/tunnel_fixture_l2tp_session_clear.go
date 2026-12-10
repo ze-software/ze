@@ -344,11 +344,11 @@ func (link *sessionClearLink) awaitAccountingStart(ctx context.Context) (string,
 
 // The two commands whose answers the clear must empty.
 const (
-	sessionClearShowSessions    = "show l2tp sessions | json"
+	sessionClearShowSessions    = "show l2tp session | json"
 	sessionClearShowSubscribers = "show subscriber | json"
 )
 
-// awaitListedSession waits until `show l2tp sessions` lists the session with
+// awaitListedSession waits until `show l2tp session` lists the session with
 // its address. It is the positive control for checkNoL2TPSession: the same
 // command, in the same run, did list the session.
 func (link *sessionClearLink) awaitListedSession(ctx context.Context, sid uint16, address netip.Addr) error {
@@ -359,7 +359,7 @@ func (link *sessionClearLink) awaitListedSession(ctx context.Context, sid uint16
 	if err != nil {
 		return err
 	}
-	fmt.Println("OK: show l2tp sessions lists " + what)
+	fmt.Println("OK: show l2tp session lists " + what)
 	return nil
 }
 
@@ -505,7 +505,7 @@ func (link *sessionClearLink) checkClearedAccounting(ctx context.Context, acctSe
 	return nil
 }
 
-// checkNoL2TPSession reads `show l2tp sessions` once, after the clear
+// checkNoL2TPSession reads `show l2tp session` once, after the clear
 // answered, and refuses any session it lists.
 func checkNoL2TPSession(ctx context.Context) error {
 	const command = sessionClearShowSessions
@@ -516,7 +516,7 @@ func checkNoL2TPSession(ctx context.Context) error {
 	if rows := jsonObjectsWith(answer, "local-sid"); len(rows) != 0 {
 		return fmt.Errorf("`ze cli -c %s` still lists %d session(s) after the clear: %s", command, len(rows), describeJSON(answer))
 	}
-	fmt.Println("OK: show l2tp sessions lists no session after the clear")
+	fmt.Println("OK: show l2tp session lists no session after the clear")
 	return nil
 }
 

@@ -123,7 +123,7 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 		}
 		client = nil
 
-		if _, _, err := s.waitAuditRows(ctx, " | type "+pluginserver.FleetAuditDeviceDisconnect, func(rows []fleetAuditFixtureRow) bool {
+		if _, _, err := s.waitAuditRows(ctx, " | limit type "+pluginserver.FleetAuditDeviceDisconnect, func(rows []fleetAuditFixtureRow) bool {
 			return hasAuditType(rows, pluginserver.FleetAuditDeviceDisconnect)
 		}, "device.disconnect audit entry"); err != nil {
 			return err
@@ -201,11 +201,11 @@ func decodeAuditJSON(raw string, dst *[]fleetAuditFixtureRow) error {
 	if len(trimmed) > 0 {
 		if trimmed[0] == '{' {
 			var env struct {
-				Data json.RawMessage `json:"data"`
+				Entries json.RawMessage `json:"entries"`
 			}
-			if err := json.Unmarshal(trimmed, &env); err == nil {
-				if len(env.Data) > 0 {
-					return json.Unmarshal(env.Data, dst)
+			if err := json.NewDecoder(bytes.NewReader(trimmed)).Decode(&env); err == nil {
+				if len(env.Entries) > 0 {
+					return json.Unmarshal(env.Entries, dst)
 				}
 			}
 		}
@@ -247,7 +247,7 @@ func (s *fleetHoldScenario) waitAuditRows(
 }
 
 func verifyAuditPipes(ctx context.Context, s *fleetHoldScenario, ackRow *fleetAuditFixtureRow) error {
-	devRows, rawDev, err := s.queryAuditRows(ctx, " | device "+caTrustClientName)
+	devRows, rawDev, err := s.queryAuditRows(ctx, " | limit device "+caTrustClientName)
 	if err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func verifyAuditPipes(ctx context.Context, s *fleetHoldScenario, ackRow *fleetAu
 		}
 	}
 
-	typeRows, rawType, err := s.queryAuditRows(ctx, " | type "+pluginserver.FleetAuditConfigFetch)
+	typeRows, rawType, err := s.queryAuditRows(ctx, " | limit type "+pluginserver.FleetAuditConfigFetch)
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func verifyAuditPipes(ctx context.Context, s *fleetHoldScenario, ackRow *fleetAu
 	if parseErr != nil {
 		return fmt.Errorf("parse ack event-time %q: %w", ackRow.EventTime, parseErr)
 	}
-	sinceRows, rawSince, err := s.queryAuditRows(ctx, " | since "+ackRow.EventTime)
+	sinceRows, rawSince, err := s.queryAuditRows(ctx, " | limit since "+ackRow.EventTime)
 	if err != nil {
 		return err
 	}

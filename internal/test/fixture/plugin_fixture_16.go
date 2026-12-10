@@ -238,7 +238,7 @@ func plugin16SystemDate(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16SystemFD(ctx context.Context, p *sdk.Plugin) error {
-	r := plugin16Dispatch(ctx, p, "show system file-descriptors summary")
+	r := plugin16Dispatch(ctx, p, "show system file-descriptors | summary")
 	if strings.Contains(r.text(), "not available on this platform") {
 		fmt.Fprintln(os.Stderr, "OK: file-descriptors not available on this platform (expected on non-Linux)")
 		return nil
@@ -267,7 +267,7 @@ func plugin16SystemFD(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16SystemGoroutines(ctx context.Context, p *sdk.Plugin) error {
-	data, err := plugin16DoneMap(ctx, p, "show system goroutines summary", "goroutines")
+	data, err := plugin16DoneMap(ctx, p, "show system goroutines | limit mode summary", "goroutines")
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,11 @@ func plugin16SystemKernelLog(ctx context.Context, p *sdk.Plugin) error {
 	if !plugin16WaitEOR(ctx, p, "show bgp | limit peer peer1 | extensive", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
-	r := plugin16Dispatch(ctx, p, "show system kernel-log count 5")
+	retired := plugin16Dispatch(ctx, p, "show system kernel-log count 5")
+	if retired.err == nil && retired.status == statusDone {
+		return fmt.Errorf("kernel-log: retired 'count 5' path arg was accepted: %s", retired.text())
+	}
+	r := plugin16Dispatch(ctx, p, "show system kernel-log | first 5")
 	if strings.Contains(r.text(), "not available on this platform") {
 		fmt.Fprintln(os.Stderr, "OK: kernel-log not available on this platform (expected on non-Linux)")
 		return nil
@@ -379,7 +383,11 @@ func plugin16SystemNTP(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16SystemPlatform(ctx context.Context, p *sdk.Plugin) error {
-	data, err := plugin16DoneMap(ctx, p, "show system platform", "platform")
+	retired := plugin16Dispatch(ctx, p, "show system platform")
+	if retired.err == nil && retired.status == statusDone {
+		return fmt.Errorf("platform: retired 'show system platform' was accepted: %s", retired.text())
+	}
+	data, err := plugin16DoneMap(ctx, p, "show host | platform", "platform")
 	if err != nil {
 		return err
 	}
@@ -555,7 +563,7 @@ func plugin16WarningsFilter(ctx context.Context, p *sdk.Plugin) error {
 	if !ok || total < 1 {
 		return fmt.Errorf("expected at least 1 warning, got %v", all["count"])
 	}
-	bgp, err := plugin16DoneMap(ctx, p, "show warnings source bgp", "warnings bgp")
+	bgp, err := plugin16DoneMap(ctx, p, "show warnings | limit source bgp", "warnings bgp")
 	if err != nil {
 		return err
 	}
@@ -573,7 +581,7 @@ func plugin16WarningsFilter(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("non-bgp warning in filtered result: %v", warning)
 		}
 	}
-	none, err := plugin16DoneMap(ctx, p, "show warnings source nonexistent", "warnings nonexistent")
+	none, err := plugin16DoneMap(ctx, p, "show warnings | limit source nonexistent", "warnings nonexistent")
 	if err != nil {
 		return err
 	}

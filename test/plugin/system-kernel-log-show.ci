@@ -1,4 +1,4 @@
-# Test: show system kernel-log count 5 returns kernel messages
+# Test: show system kernel-log | first 5 returns kernel messages and retired count 5 arg is refused
 # Exercises: dispatch-command -> ze-host:show-system-kernel-log -> handleShowSystemKernelLog
 # Verifies AC-2: returns JSON with entries and count (Linux-only; accepts both
 # the non-Linux stub's platform error and a Linux kernel that refuses the read

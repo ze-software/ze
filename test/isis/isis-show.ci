@@ -6,15 +6,15 @@
 #            NET configured and only a passive interface (no raw circuit to open,
 #            so the engine starts cleanly without CAP_NET_RAW), the engine
 #            originates its own LSP, so:
-#              - show isis neighbor      -> JSON array (empty: no adjacency)   (AC-1)
-#              - show isis database      -> JSON array carrying the own LSP    (AC-2)
-#                                           with every row marked `own` true
-#              - show isis database detail -> rows carrying decoded TLVs       (AC-2)
-#                                           and the same `own` marker
-#              - show isis route         -> JSON array (empty: no remote prefix)(AC-3)
-#              - show isis interface     -> the passive interface row          (AC-4)
-#              - show isis hostname      -> the local System ID -> hostname    (AC-5)
-#              - show isis spf-log       -> JSON array (the SPF run history)   (AC-6)
+#              - show isis neighbor            -> JSON envelope {"neighbors": []} (AC-1)
+#              - show isis database            -> JSON envelope {"lsps": [...]}    (AC-2)
+#                                                 with every row marked `own` true
+#              - show isis database | recursive -> rows carrying decoded TLVs      (AC-2)
+#                                                  and the same `own` marker
+#              - show isis route               -> JSON envelope {"routes": []}     (AC-3)
+#              - show isis interface           -> the passive interface row        (AC-4)
+#              - show isis hostname            -> the local System ID -> hostname  (AC-5)
+#              - show isis spf-log             -> JSON envelope {"entries": [...]} (AC-6)
 #              - clear isis adjacency    -> refused, the answer names the all form
 #              - clear isis adjacency all -> done, status payload              (AC-8)
 #              - clear isis counters     -> done, status payload               (AC-8)

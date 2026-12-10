@@ -75,8 +75,8 @@ func sysribExecutionDriver(ctx context.Context, args []string) error {
 		// command refuses here even though its child completed TLS startup.
 		for _, command := range []string{
 			"show rib candidates",
-			"show rib candidates prefix " + sysribExecutionTagged,
-			"show rib candidates prefix " + sysribExecutionPlain,
+			"show rib candidates | limit prefix " + sysribExecutionTagged,
+			"show rib candidates | limit prefix " + sysribExecutionPlain,
 		} {
 			if err := sysribExecutionCandidates(ctx, plugin, command); err != nil {
 				return err
@@ -116,7 +116,7 @@ func sysribExecutionPluginPlacement(ctx context.Context, plugin *sdk.Plugin, con
 	if session.PID < 1 {
 		return fmt.Errorf("plugin session ping returned no daemon PID: %s", data)
 	}
-	data, err = requireDone02(ctx, plugin, "system subsystem list")
+	data, err = requireDone02(ctx, plugin, "show system subsystem list")
 	if err != nil {
 		return err
 	}
@@ -375,7 +375,7 @@ func sysribExecutionCandidates(ctx context.Context, plugin *sdk.Plugin, command 
 		return fmt.Errorf("%s: %w", command, err)
 	}
 	for _, prefix := range []string{sysribExecutionTagged, sysribExecutionPlain} {
-		if strings.HasPrefix(command, "show rib candidates prefix ") {
+		if strings.HasPrefix(command, "show rib candidates | limit prefix ") {
 			if !strings.HasSuffix(command, " "+prefix) {
 				continue
 			}

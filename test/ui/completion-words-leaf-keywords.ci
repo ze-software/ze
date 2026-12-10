@@ -1,0 +1,13 @@
+# Test: ze completion words -- ArgDefs keyword suggestions for show ping
+# VALIDATES: AC-6 -- YANG leaf names appear as keyword suggestions
+#            (each one a whole record, never a substring of another word)
+# NOTE: `show ping` declares string, uint and optional-enum leaves
+#       (internal/component/ping/yang/ze-ping-cmd.yang), each offered by its
+#       keyword. `show audit` moved its leaves onto `| limit <key> <value>`.
+
+cmd=foreground:seq=1:exec=ze completion words show ping
+expect=exit:code=0
+expect=stdout:pattern=(?m)^count(\t.*)?$
+expect=stdout:pattern=(?m)^size(\t.*)?$
+expect=stdout:pattern=(?m)^timeout(\t.*)?$
+expect=stdout:pattern=(?m)^do-not-fragment(\t.*)?$

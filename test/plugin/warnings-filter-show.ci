@@ -1,4 +1,4 @@
-# Test: show warnings source <name> filters by source field
+# Test: show warnings | limit source <name> filters by source field
 # Exercises: dispatch-command -> ze-cmd:show-warnings -> handleShowWarnings with source filter
 # Based on warnings-show.ci; adds a second source and verifies filtering
 

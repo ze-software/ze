@@ -31,7 +31,7 @@ and Ze must read it from BIRD's encoding.
 ## Assertions
 
 `checkOSPFImportPolicy` in `internal/le/interoplab/bgp/check_import_policy.go`.
-It decodes the JSON of `show rib candidates prefix <p>` and judges each path on
+It decodes the JSON of `show rib candidates | limit prefix <p>` and judges each path on
 its own (source, distance, selected, hidden), so one path's field can never
 stand for another's.
 

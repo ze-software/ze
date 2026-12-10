@@ -147,7 +147,7 @@ func showMTUHost(ctx context.Context, _ []string) error {
 		if underlay["interface"] != showMTUUnderlay {
 			return fmt.Errorf("%s: underlay %v, want %s", command, underlay["interface"], showMTUUnderlay)
 		}
-		detail, err := showMTUResult(ctx, plugin, command+" detail")
+		detail, err := showMTUResult(ctx, plugin, command+" | recursive")
 		if err != nil {
 			return err
 		}
@@ -157,10 +157,10 @@ func showMTUHost(ctx context.Context, _ []string) error {
 		}
 		sent, err := showMTURows(rows[0], "probes-sent")
 		if err != nil {
-			return fmt.Errorf("%s detail: %w", command, err)
+			return fmt.Errorf("%s | recursive: %w", command, err)
 		}
 		if len(sent) != number13(rows[0]["probes"]) {
-			return fmt.Errorf("%s detail: %d probe rows for %v probes", command, len(sent), rows[0]["probes"])
+			return fmt.Errorf("%s | recursive: %d probe rows for %v probes", command, len(sent), rows[0]["probes"])
 		}
 		fmt.Fprintln(os.Stderr, "OK: show mtu host measured the clamp at 1400 via ICMP over", underlay["interface"])
 		return nil
@@ -464,11 +464,11 @@ func showMTUIKEProbeRow(row map[string]any) error {
 	return nil
 }
 
-// showMTUSAsEstablished refuses unless `show vpn ipsec peer | limit name <peer>` lists
+// showMTUSAsEstablished refuses unless `show vpn ipsec | limit peer <peer>` lists
 // an established IKE SA for every named peer.
 func showMTUSAsEstablished(ctx context.Context, plugin *sdk.Plugin, peers ...string) error {
 	for _, peer := range peers {
-		command := "show vpn ipsec peer | limit name " + peer
+		command := "show vpn ipsec | limit peer " + peer
 		result := command13(ctx, plugin, command)
 		if err := requireDone13(command, result); err != nil {
 			return err

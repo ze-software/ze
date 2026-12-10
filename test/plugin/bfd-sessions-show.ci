@@ -1,9 +1,9 @@
-# Test: `show bfd sessions` returns the pinned BFD sessions as JSON.
+# Test: `show bfd` returns the pinned BFD sessions as JSON.
 #
 # VALIDATES: spec-bfd-4 AC-1 -- Snapshot + handleShowSessions produces
 #            a row per pinned session with correct mode, state, peer,
 #            and profile fields, reachable from the operator-facing
-#            `show bfd sessions` command.
+#            `show bfd` command.
 # PREVENTS:  regression where Stage 4 leaves Snapshot, YANG RPCs, or
 #            cmd/bfd handler wiring dead from the CLI.
 

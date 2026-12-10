@@ -5,14 +5,14 @@
 # PREVENTS: argDefFor dropping the leaf's texts, so a reader of the JSON help
 #           sees an argument's name and type and never what it means
 # NOTE: this file runs ONE command on purpose, because an expect matches the
-#       ACCUMULATED stdout of every command in the file. The `component` leaf of
-#       `show log recent` (internal/plugins/log/yang/ze-log-cmd.yang) declares
+#       ACCUMULATED stdout of every command in the file. The `logger` leaf of
+#       `request log level` (internal/plugins/log/yang/ze-log-cmd.yang) declares
 #       both texts in the tree today.
 
-cmd=foreground:seq=1:exec=ze help command "show log recent" --json
+cmd=foreground:seq=1:exec=ze help command "request log level" --json
 expect=exit:code=0
 
-expect=stdout:contains="path": "show log recent"
-expect=stdout:contains="name": "component"
-expect=stdout:contains="short-help": "Filter by component name"
-expect=stdout:contains="description": "Keeps the entries whose component name equals this value exactly.
+expect=stdout:contains="path": "request log level"
+expect=stdout:contains="name": "logger"
+expect=stdout:contains="short-help": "Logger/subsystem name"
+expect=stdout:contains="description": "The name of a registered logger, as 'show log levels' lists it.

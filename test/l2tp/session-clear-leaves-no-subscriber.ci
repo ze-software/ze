@@ -121,10 +121,10 @@ expect=exit:code=0
 expect=stdout:contains=OK: CHAP Success received
 expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.8.10
 expect=stdout:pattern=OK: Accounting-Start with Acct-Session-Id \S+ reached the RADIUS server before the clear
-expect=stdout:pattern=OK: show l2tp sessions lists session [0-9]+ with address 10\.99\.8\.10
+expect=stdout:pattern=OK: show l2tp session lists session [0-9]+ with address 10\.99\.8\.10
 expect=stdout:contains=OK: show subscriber lists an active l2tp subscriber with address 10.99.8.10
 expect=stdout:pattern=OK: clear l2tp session id [0-9]+ answered status sent
 expect=stdout:pattern=OK: the RADIUS server holds one Accounting-Start and one Accounting-Stop for Acct-Session-Id \S+, the Stop with Acct-Terminate-Cause 6
-expect=stdout:contains=OK: show l2tp sessions lists no session after the clear
+expect=stdout:contains=OK: show l2tp session lists no session after the clear
 expect=stdout:contains=OK: show subscriber lists no subscriber after the clear, total 0
 expect=stdout:pattern=OK: ze sent a CDN for session [0-9]+

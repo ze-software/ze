@@ -41,7 +41,7 @@
 # CDN before the command answers: the unique bare clear; the shared bare clear,
 # refused; the qualified clear of one sharer; the other sharer's coordinates
 # with the ended sharer's expected-id, refused as matching no session; the
-# shared bare clear again, now unique. After each: `show l2tp sessions` lists
+# shared bare clear again, now unique. After each: `show l2tp session` lists
 # exactly the live sessions with unchanged births, no live session's link saw
 # a CDN or a terminate, and the RADIUS server holds one Stop with
 # Acct-Terminate-Cause 6 for each cleared session and none for a live one.
@@ -118,7 +118,7 @@ cmd=background:seq=2:exec=ze -:stdin=config
 cmd=foreground:seq=3:exec=le test fixture l2tp/session-selector-scope $PORT:timeout=240s:exit=0
 expect=exit:code=0
 expect=stdout:pattern=OK: ze gave tunnels [0-9]+ and [0-9]+ the same session ID [0-9]+ after [0-9]+ draws
-expect=stdout:pattern=OK: show l2tp sessions lists session [0-9]+ on tunnels [0-9]+ and [0-9]+ with two births, and session [0-9]+ alone
+expect=stdout:pattern=OK: show l2tp session lists session [0-9]+ on tunnels [0-9]+ and [0-9]+ with two births, and session [0-9]+ alone
 expect=stdout:contains=OK: the RADIUS server holds an Accounting-Start for each of the three sessions
 expect=stdout:pattern=OK: the bare unique session ID [0-9]+ cleared only its session
 expect=stdout:pattern=OK: the bare shared session ID [0-9]+ was refused as ambiguous, naming both qualified clears, and both sessions remain

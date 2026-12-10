@@ -9,7 +9,7 @@
 # Live change:    the staged fixture (reload/live-stages, run inside the daemon)
 #                 waits for the session to be Up at 300ms, then reloads
 #                 config2.conf, where p runs 100ms with Detect Mult 5.
-# Expected:       `show bfd sessions` lists the session Up with Detect Mult 5 and
+# Expected:       `show bfd` lists the session Up with Detect Mult 5 and
 #                 a 100ms transmit interval, the Poll Sequence that carried the
 #                 change having completed; it records no transition to Down or
 #                 AdminDown.
@@ -165,14 +165,14 @@ EOF_CONF2
 
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file established
-has show bfd sessions => "state":"up"
-has show bfd sessions => "tx-interval":300000000
+has show bfd => "state":"up"
+has show bfd => "tx-interval":300000000
 reload config2.conf
-has show bfd sessions => "detect-multiplier":5
-has show bfd sessions => "tx-interval":100000000
-has show bfd sessions => "state":"up"
-lacks show bfd sessions => "to":"down"
-lacks show bfd sessions => "to":"admin-down"
+has show bfd => "detect-multiplier":5
+has show bfd => "tx-interval":100000000
+has show bfd => "state":"up"
+lacks show bfd => "to":"down"
+lacks show bfd => "to":"admin-down"
 say BFD-PINNED-PROFILE-EDIT-UP: session kept Up at the edited timers
 EOF_SCRIPT
 

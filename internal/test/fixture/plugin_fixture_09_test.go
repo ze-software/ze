@@ -54,14 +54,16 @@ func TestPluginFixture09L2TPControlRoundTrip(t *testing.T) {
 func TestPluginFixture09WaitsForEstablishedTunnel(t *testing.T) {
 	t.Parallel()
 	tunnel := func(host string, localTID, remoteTID int, state string) commandResult09 {
-		return commandResult09{status: statusDone, data: []any{map[string]any{
+		return commandResult09{status: statusDone, data: map[string]any{"tunnels": []any{map[string]any{
 			"peer-hostname": host, "local-tid": float64(localTID), "remote-tid": float64(remoteTID), fieldState: state,
-		}}, text: state}
+		}}}, text: state}
 	}
 	waiting := tunnel(hostnamePyPeer, 4021, 291, "wait-ctl-conn")
 	established := tunnel(hostnamePyPeer, 4021, 291, stateEstablished)
-	empty := commandResult09{status: statusDone, data: []any{}, text: "[]"}
-	two := commandResult09{status: statusDone, data: []any{list09(established.data)[0], list09(waiting.data)[0]}}
+	empty := commandResult09{status: statusDone, data: map[string]any{"tunnels": []any{}}, text: "[]"}
+	two := commandResult09{status: statusDone, data: map[string]any{"tunnels": []any{
+		l2tpRows09(established.data, "tunnels")[0], l2tpRows09(waiting.data, "tunnels")[0],
+	}}}
 	refused := commandResult09{status: statusError, data: established.data, text: "query refused"}
 	failed := commandResult09{status: statusDone, data: established.data, text: "connection closed", err: errors.New("connection closed")}
 	for _, tc := range []struct {
@@ -124,7 +126,7 @@ func TestPluginFixture09TunnelWaitObeysContext(t *testing.T) {
 		calls := 0
 		err := waitEstablishedTunnel09(ctx, func() commandResult09 {
 			calls++
-			return commandResult09{status: statusDone, data: []any{}}
+			return commandResult09{status: statusDone, data: map[string]any{"tunnels": []any{}}}
 		})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("tunnel wait returned %v, want context deadline", err)
