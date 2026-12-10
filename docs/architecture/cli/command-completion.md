@@ -5,6 +5,12 @@ plugins register through the plugin `CommandRegistry` worked when typed and were
 invisible to Tab. The registry already carried `Hidden` and `Complete()`. The
 gap was that the interactive tree never consulted it.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| A keyed `\| limit` key that declares a value check completes its value from that declaration: Tab in the value position offers the values the check accepts, enumerated by the key's value kind from the registry its check reads and filtered by the typed prefix (`show bgp \| limit family ipv4<TAB>` offers the registered `ipv4/*` families). The `address-family` kind of `\| limit family` declares that enumeration. A key that declares no value check, or whose value kind declares no enumeration, offers nothing there. Thomas made this the condition of keeping `\| limit family` strict, in his words (voice-transcribed): "Keep it refused as long as the tab completion offers the autocomplete for the family" | A hardcoded value list, or a command name, in the completer; one completion path for a compiled-in owner's key (`command.PipeFilter`) and another for an external plugin's (`rpc.PipeDecl.KeyValues`); offering a value the key's check refuses (`ipv4` for `\| limit family`); a value kind whose enumeration reads another registry than its check; a `\| limit family` key of the `address-family` kind whose value Tab does not complete | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-10 |
+
 ## The producers
 
 Every producer asks one predicate what its surface owes a command:

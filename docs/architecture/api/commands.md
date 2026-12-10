@@ -22,6 +22,10 @@
 | Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every operational answer uses lists of rows carrying identity fields (`address`, `peer`, `owner`), `\| resolve` and `\| origin` decorate declared `address-fields` uniformly on row arrays, and the `identity-key` Stage 1 member and map-key walk arm are removed | Adding identity-keyed map answers or restoring the removed `identity-key` Stage 1 field and map-key decoration branch | plan/records/ruling-show-bgp-decoration-inside-keyed-rows.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
 | `peer` vs `address` field names across all five `show bgp` peer-row commands: Carry both fields with distinct meanings on all five commands (`show bgp`, `show bgp peer statistics`, `show bgp rs peers`, `show bgp peer capabilities`, `show bgp health`): `peer` holds the configured peer name (for example `"edge1"`) and `address` holds the peer's IP address (for example `"192.0.2.1"`). | A peer row holding the peer's IP address under `peer` or its configured name under `address`; a peer row of these answers carrying one of the two facts without the other | plan/records/ruling-show-bgp-peer-and-address-keys.md, 8be63d3119 | 2026-11-24 |
 | Uniform route payload shape and pipe lookup: Nest `show bgp rib` path attributes under `attributes` to match `show bgp rib best` uniformly (separating route metadata from BGP path attributes on both commands), and teach pipe operators (`display`, `where`, `resolve`, `origin`) nested attribute lookup. | A route row of `show bgp rib` writing its BGP path attributes flat beside the route's RIB facts while `show bgp rib best` nests them, or the reverse; a pipe operator that cannot reach a field inside `attributes` | plan/records/ruling-show-bgp-rib-attributes-nested.md, 8be63d3119 | 2026-11-24 |
+| A command may declare one default selector: a default `\| limit` key or a default `\| first` count, never both. The plugin declares it where it registers its pipe filters. One word typed after the command is the value of that selector, and the dispatcher rewrites the line into the pipe form in one place (`show interface eth0` runs as `show interface \| limit name eth0`, `show firewall group web-servers` as `\| limit name web-servers`, `show l2tp session 7` as `\| limit id 7`, `show traffic control eth0` as `\| limit name eth0`, `show log recent 50` as `\| first 50`), so handlers read only pipes. A command with no default selector refuses the word, and its fix names the pipe form where the command has `\| limit` keys. A registered child command wins over the word (`show l2tp tunnel history` is the child; a tunnel named `history` is `\| limit id history`), two words are refused with the `\| limit` fix, the shorthand and the pipe form give the same answer, and help shows both spellings | A handler that reads a positional word itself, or refuses one itself; a list of default selectors outside the owning plugin's pipe-filter registration; one command declaring both a default `\| limit` key and a default `\| first` count; two or more words taken as a selector value; the shorthand shadowing a registered child command; a word after a command that declares no argument and no default selector passing through to its handler; the shorthand answering differently from its pipe form | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-09 |
+| When the one word typed after a command names a view that command registers (one of its pipe operations or pipe aliases), Ze runs that view: the dispatcher rewrites the line into the pipe form, so `show bmp peers` runs as `show bmp \| peers` and `show l2tp statistics` as `show l2tp \| statistics`, and each gives the same answer as its pipe form. The word is judged in this order: a registered child command first, then a view of the command, then the value of its default selector, so a peer or an interface whose name is a view's name is reached with the full pipe (`show interface \| limit name summary`). The pipe stays the canonical spelling in help and documentation. This narrows the row above: a word that names a view is not the selector's value. Asked whether such a word runs the view or is refused with the pipe form, Thomas answered (voice-transcribed): "Choice B: run it as the view" | Treating a word that names a view of the command as the value of its default selector; refusing such a word, or answering it with the pipe form only as a hint; a second implementation of the view for the one-word spelling instead of the rewrite to the pipe; judging the view before a registered child command; taking a view of another command, or two or more words, as a view; help or documentation that presents the one-word spelling as the canonical one | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-09 |
+| A word left over after a command's declared grammar, and after the view-word or default-selector rewrite, is refused by the dispatcher with a problem, a why and a fix. The declared grammar is the command's own leaves and the keywords and leaves of its `ze:modifier` groups: the dispatcher recognises a modifier group's words from the model before the refusal applies, and judges a word as a child command, then a word a keyword claims (a modifier keyword, or a keyword-form leaf), then a view of the command, then an open positional leaf, then a default selector's value, so `show policy test export update <hex>` still reaches the handler that parses its groups. A command that takes free text declares it with a `ze:rest-of-line` leaf, whose value takes every remaining word, so no word of such a line is left over. This is not an owner ruling: a word Ze ignores without saying so makes the command answer a question the operator did not ask, a silently wrong value, and a misbehaviour is fixed rather than put to Thomas | A word typed after a command's declared grammar that the command ignores, or that a handler reads or drops itself; refusing a keyword or value of one of the command's `ze:modifier` groups, or reading it as a bad value; a command that reads free text without declaring it with `ze:rest-of-line`; a refusal that names no fix | ai/rules/principles.md, ai/META-DECISIONS.md "Goal and scope" | 2026-12-09 |
+| On a `\| limit family` key that declares the `address-family` value kind, today those of `show bgp` and `show bgp rib`, the value is a registered BGP address-family name only (`ipv4/unicast`): it is judged by that declared check, the address-family registry lookup with no shorthand expansion, so `show bgp \| limit family ipv4` stays refused, its fix naming `show bgp \| limit family ipv4/unicast`, and `show bgp rib \| limit family ipv4`, which today answers no rows, is refused the same way. The short forms `ipv4`, `ipv6` and `l2vpn` live only as hints in the fix of a retired `show bgp` spelling (`show bgp ipv4`, `show bgp family ipv4`, `show bgp summary ipv4`), as literal words the command's declared retired-spelling list carries. In exchange, Tab in the value position of such a key offers the registered family names. A `\| limit family` key whose values are not BGP address families (`show isis route`, `show neighbor`) declares no `address-family` kind and is outside this row. Asked whether `show bgp \| limit family ipv4` should newly read as `ipv4/unicast`, Thomas answered (voice-transcribed): "I would say Keep it refused as long as the tab completion offers the autocomplete for the family" | On a key that declares the `address-family` kind: expanding a short form, or accepting a value the address-family registry does not hold; such a key whose value Tab does not complete. A typed family placeholder of a retired spelling that matches a short form; a copy of the BGP family short forms outside the `show bgp` retired-spelling list, `expandFamilyShorthand` included | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-10 |
 
 ## Facts
 
@@ -105,25 +109,26 @@ produce continuously-updating output.
 |----------|----------|
 | Daemon | shutdown, reload, restart, status |
 | Session | ack, sync, reset, ping, bye |
-| System | help, version, api version, show system triage (single-call bounded live triage snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), show system reload status (reload fence), show system reload history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
+| System | help, version, api version, show system triage (single-call bounded live triage snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), show system reload \| status (reload fence), show system reload \| history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
 | Peer | list, detail (plus `\| capabilities`, `\| statistics`, `\| session-facts` pipe views), set (add/save), delete, teardown, notify, flush |
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
 | RIB | routes, best, status, clear |
 | System RIB | show rib, show rib candidates, show nexthop-table, show ecmp-groups |
-| FIB Dummy | show fib dummy (table: table, prefix, protocol, route-type, next-hop, interface, paths, programmed=no), show fib dummy counters (document: forwarding=none, routes-held, installs, replaces, removals, invalid-changes, label-entries-refused, since) |
+| FIB Dummy | show fib dummy (table: table, prefix, protocol, route-type, next-hop, interface, paths, programmed=no), show fib dummy \| counters (document: forwarding=none, routes-held, installs, replaces, removals, invalid-changes, label-entries-refused, since) |
 | Log | levels, set (runtime log levels) |
 | Metrics | values, list (Prometheus metrics) |
 | Group | start, end (batching) |
 | Monitor | monitor bgp (TUI dashboard), monitor event (live event streaming), monitor system netlink (kernel events) |
 | Subscribe | request subscribe, request unsubscribe (event filtering) |
-| OSPF | show ospf neighbor, interface, database, route, border-routers, spf; for OSPFv3, show ospf ipv6 neighbor, interface, database, route, spf, graceful-restart, segment-routing, each answering every running address family and taking `address-family <af>` to narrow |
+| OSPF | show ospf (`\| status`, `\| summary`), show ospf neighbor, interface, database, route, border-routers, spf (`\| depth <n>` and `\| recursive` on neighbor, interface, database and spf; `\| limit type <type>` on database); for OSPFv3, show ospf ipv6 (`\| status`, `\| summary`), show ospf ipv6 neighbor, interface, database, route, spf, graceful-restart, segment-routing, each answering every running address family and taking `\| limit address-family <af>` to narrow (database also takes `\| limit type <type>` and `\| limit scope <scope>`) |
 | Reports | show warnings, show errors (cross-subsystem operational report bus) |
 <!-- source: internal/component/plugin/server/command.go -- AllBuiltinRPCs -->
 <!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
 <!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
-<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
-<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls, routeViewCommandHandler -->
 <!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
@@ -224,20 +229,20 @@ after it has joined all cleanup work.
 <!-- source: internal/component/plugin/server/server.go -- Server.Stop, Server.StopFailure -->
 <!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- updateServeOwner.start, updateServeOwner.endWithDaemon -->
 
-### Bounded operator handler timeouts and `| operation <id>`
+### Bounded operator handler timeouts and `| limit operation <id>`
 
 `Dispatcher.Dispatch` ensures a process-scoped correlation ID (`op-<N>`,
 `internal/core/opid`) on `CommandContext.RequestContext` at dispatch entry and
 passes it into audit logging and downstream handlers. Following "the pipe wins",
-`show log recent` (registered alongside `| plugin <name>` in one
+`show log recent` (registered alongside `| limit plugin <name>` in one
 `command.RegisterPipeFilters` call so both compose), `show event recent`,
-`show errors`, `show audit`, and `show system reload history` register a
-command-owned `| operation <id>` pipe filter to narrow results to a single
+`show errors`, `show audit`, and `show system reload | history` register a
+command-owned `| limit operation <id>` pipe filter to narrow results to a single
 `operation-id`. Over MCP, REST, and gRPC, the structured pipe list carries it as
-`pipe: [{"name": "operation", "args": ["<id>"]}]`. Duplicate or blank
-`| operation` filters return a structured operator error (`opererr`). Following
-the same pattern, `show system drift` registers `| subsystem <name>` and
-`show system bad-packets` registers `| protocol <name>`.
+`pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`. Duplicate or blank
+`| limit operation` filters return a structured operator error (`opererr`). Following
+the same pattern, `show system drift` registers `| limit subsystem <name>` and
+`show system bad-packets` registers `| limit protocol <name>`.
 
 For operator/external builtin dispatches (`ctx == nil || ctx.Process == nil`),
 `Dispatcher` bounds handler execution to a `60s` default timeout (configurable
@@ -263,7 +268,7 @@ solely by their plugin lifecycle `RequestContext`.
 
 If a timed handler ignores context cancellation past its deadline and a `100ms`
 grace window, `Dispatcher` returns a structured operator error naming the
-command, elapsed bound, `operation-id`, and `ze show system goroutines mode blocked`,
+command, elapsed bound, `operation-id`, and `ze show system goroutines | limit mode blocked`,
 records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
 `doctor-command-handler-hung` on the report bus, and invokes
 `flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
@@ -275,8 +280,8 @@ raising `doctor-command-handler-hung`.
 <!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers, proxyHandlerTimeout, operatorHandlerTimeout -->
 <!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
-<!-- source: internal/component/cmd/show/drift.go -- subsystemPipeFilter, handleShowSystemDrift -->
-<!-- source: internal/component/cmd/show/bad_packets.go -- protocolPipeFilter, handleShowSystemBadPackets -->
+<!-- source: internal/component/cmd/show/drift.go -- subsystemLimitPipeFilter, handleShowSystemDrift -->
+<!-- source: internal/component/cmd/show/bad_packets.go -- protocolLimitPipeFilter, handleShowSystemBadPackets -->
 <!-- source: internal/plugins/log/cmd/register.go -- RegisterPipeFilters for show log recent -->
 
 ### Offline fallback (read-only commands without a daemon)
@@ -284,7 +289,7 @@ raising `doctor-command-handler-hung`.
 Some read-only `show` commands are useful when the daemon is unreachable:
 `show crashes` helps investigate a stopped daemon, and `show host` provides
 hardware inventory before startup. Their owner registers an in-process handler with
-`command.MustRegisterOfflineFallback(path, handler)` from its `init()`. The CLI serves the command from the
+`command.MustRegisterOfflineDataFallback(path, handler)` from its `init()`. The CLI serves the command from the
 daemon when it is reachable and calls the fallback **only after its ask of the daemon failed**,
 so the fallback never shadows the daemon. A daemon that answers and refuses the login is
 not such a failure: its SSH server presented a host key the client accepted, so the
@@ -294,8 +299,20 @@ daemon that gave no answer. A fallback answers from this host's own files, so
 `ze cli --remote <host:port>` never calls one either: its answer would be this host's,
 read as the other's.
 
-**The fallback is handed why the daemon did not answer.** The handler is a
-`command.OfflineHandler`: it takes the judged arguments and a
+**The fallback answers data, through the whole pipe chain.** The handler is a
+`command.OfflineDataHandler`. It returns a `command.LocalAnswer` and writes
+nothing itself, and `command.ServeOfflineDataWithOptions` serves it as
+`command.ServeLocal` serves a local-data command. The whole line goes to it, pipe
+chain included: the arguments are judged against the model, the handler receives
+the pipe operations its command declares (`ValidatedArgs.PipeOperations`, so
+`show crashes | limit name <file>` and `| latest` select one report offline as
+on the daemon), and the rest of the chain renders its answer in the same default
+format the daemon's answer takes. It is the only offline route. An earlier one
+handed a handler the command words alone and dropped the chain, so `show crashes |
+limit name <file>` answered the whole listing with no daemon running.
+
+**The fallback is handed why the daemon did not answer.** The handler takes the
+judged arguments and a
 `command.DaemonUnanswered`, which carries why no daemon answered (`Why`) and the one
 command that gets the daemon's answer (`Fix`). The route that asked the daemon builds
 it, and a fallback never words a cause of its own, because only the route knows which
@@ -315,24 +332,29 @@ probed (`sshclient.ProbeDaemon`) before the cause is named, as the local `ze doc
 probes it.
 
 A fallback is one of two kinds, and the route treats them by what they return.
-One that holds the answer in this process (`show host`, `show crashes`) prints it and
-exits 0; `command.InvokeOfflineFallback` then writes a note on stderr that says this
+One that holds the answer in this process (`show host`, `show crashes`) answers it
+with code 0; `command.ServeOfflineDataWithOptions` then writes a note on stderr that says this
 process answered, why the daemon gave no answer, and the fix, so a local answer is
 never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
 registered because the `show host` fallback would otherwise take it as an inventory
-section) refuses with exit 1, and its refusal names `Why` and ends on `Fix`.
+section) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
+and ends on `Fix`.
 
 `cmdutil.RunCommand` sends a path that has a
 registered fallback down the daemon path even when the CLI binary's tree does not hold it,
 so the fallback is reachable with no daemon; any other path the tree does not hold takes
 the route of the next section. Output is identical to the daemon RPC (both read the same detection library
 / crash files), so online and offline results match. `show crashes` holds that
-identity to one call on each side: both build their rows from
-`crashlog.CrashListFields` and their readiness block from `crashes.Readiness`, so
-the answer cannot vary with the health of the box being diagnosed.
+identity to one call: the daemon handler and the fallback both answer with
+`crashes.ShowAnswer`, which builds the rows from `crashlog.CrashListFields` and the
+readiness block from `crashes.Readiness`, so the answer cannot vary with the health
+of the box being diagnosed. The one difference is the exit code of a selection that
+names no stored report: the daemon answers the message as a completed answer, and
+the fallback, which has no answer status to carry it, exits 1.
 <!-- source: internal/core/crashlog/list.go -- CrashListFields, the one row builder -->
 <!-- source: internal/plugins/crashes/readiness.go -- Readiness, the one readiness answer -->
-<!-- source: internal/component/command/local.go -- RegisterOfflineFallback, MustRegisterOfflineFallback, LookupOfflineFallback, OfflineHandler, DaemonUnanswered, InvokeOfflineFallback, offlineAnswerNote -->
+<!-- source: internal/plugins/crashes/crashes.go -- ShowAnswer, the one answer of both routes -->
+<!-- source: internal/component/command/local.go -- RegisterOfflineDataFallback, MustRegisterOfflineDataFallback, OfflineFallbackPath, OfflineDataHandler, DaemonUnanswered, ServeOfflineDataWithOptions, offlineAnswerNote -->
 <!-- source: cmd/ze/internal/cmdutil/cmdutil.go -- RunCommand offline-fallback routing -->
 <!-- source: internal/component/cli/client/main.go -- runOfflineFallback, endFailedAsk (the fallback is run after a failed ask of the local daemon) -->
 <!-- source: internal/component/cli/client/daemon_unanswered.go -- unansweredWithoutCredentials, unansweredAfterConnect, unansweredAtStep -->
@@ -535,7 +557,7 @@ string literal.
 | `thanks licence` | `show thanks licence` | the same local-data handler, through the bridge; the declared `name` operation reaches it in the declared list on both routes |
 <!-- source: internal/plugins/thanks/register.go -- show thanks list, show thanks licence -->
 
-`show command list` is not the daemon form of `help command`: it answers the
+`system command list` is not the daemon form of `help command`: it answers the
 commands the running daemon's dispatcher serves, a name and a summary each,
 while the catalog walks the YANG tree, the local registry and the plugin
 declarations of this binary and gives each command its grammar, arguments,
@@ -545,7 +567,7 @@ The catalog's `mode` retains a live command's `daemon` or `read-only`
 classification and appends `offline` when an exact-path local handler also
 serves it. Each command path has one row, even when both routes serve it.
 <!-- source: internal/component/command/local.go -- ModelPath -->
-<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandList -->
+<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, CommandListResponse -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands -->
 
 A call passes authorization and accounting first, then the dispatcher's
@@ -750,14 +772,14 @@ command with it.
 <!-- source: internal/component/plugin/register.go -- dataPlugins, pluginRows -->
 <!-- source: internal/component/command/local_data.go -- RenderLocalAnswer -->
 
-`show fleet status` (`internal/component/managed`) is one handler behind both
+`show fleet | status` (`internal/component/managed`) is one handler behind both
 routes that still asks the daemon first, as `ze doctor` does. Its answer is
 where a managed device stands with its hub. Most of that is in the store, which
 any `ze` process reads: the managed flag, the hub the configuration declares,
 the baseline (`meta/managed/base-version`) and the hash of the active
 configuration. The state of the hub client lives only in a running daemon. So
 on the local route (`ValidatedArgs.Route().CallerLocal()`) the handler sends
-`show fleet status` to the daemon over SSH and answers the document the daemon
+`show fleet | status` to the daemon over SSH and answers the document the daemon
 gave. When no daemon answers, it reads the store and marks the answer
 `daemon-answered` false, with `no-daemon` in the client fields. On the daemon
 route the same handler reads the store, fills the client fields from the owner
@@ -769,7 +791,7 @@ gave (`managed.ClientConfig.OnHubAnswer`, `not-fetched` before the first), marks
 daemon's document: a reply of another shape, or one a store alone produced, is
 no answer. It registers no RPC, so it holds no `wire-methods.snapshot` row.
 <!-- source: internal/component/managed/cmd_fleet.go -- answerFleetStatusWith, storeFleetStatus, askDaemonOverSSH, decodeDaemonFleetStatus, daemonClientReport, FleetTarget -->
-<!-- source: internal/component/managed/register.go -- show fleet status registration -->
+<!-- source: internal/component/managed/register.go -- show fleet | status registration -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet -->
 
 `show fleet divergence list` and `show fleet divergence | limit name <client>`
@@ -894,7 +916,7 @@ kind and the expected answer.
 | Builtin RPC, local, local-data | Offered | Offered | Offered: the daemon serves each through its handler |
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
 | Plugin command (Stage 1 declaration) | Offered | Not offered: no plugin runs in the shell's process | Offered |
-| Plugin command whose path is a schema node with no `ze:command` of its own (`Modeled`, as `show vrrp interface`, whose command node is `name` below it) | Offered | Offered: shell completion walks the shipped schema, which holds the node | Offered |
+| Plugin command whose path is a schema node with no `ze:command` of its own (`Modeled`: the shipped schema holds a node for the path, and the `ze:command` sits on a node below it) | Offered | Offered: shell completion walks the shipped schema, which holds the node | Offered |
 | Streaming (`RegisterStreamingHandler`) | Offered as a stream | Offered as a stream | By its one-shot declaration: `OneShotSample` offered, `OneShotStreamingOnly` not ("One-shot answer of a streaming command") |
 | A live view with no RPC | Offered as TUI-only, when `cli.RegisterView` declares it | Not offered | Not offered. An undeclared one fails the check. No view is TUI-only today |
 
@@ -1027,25 +1049,21 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-policyroute:show-policy-routes` | `forwardShowPolicyRoutes` in `internal/plugins/policyroute/cmd_show.go` | JSON array of PBR policy routes (proxy to policyroute plugin) |
 | `ze-bgp:show-policy-chain` | `handleShowPolicyChain` in `internal/component/bgp/plugins/cmd/policy/handler.go` | `{"chains": [{"peer": "...", "name": "...", "import": {"filters": [{"name": "...", "canonical": "..."}], "final": "accept"}, "export": {"filters": null, "final": "reject"}}]}` shows effective policies with the direction's effective `final`: the configured final; `reject` with `"final-source": "rfc8212"` for an EBGP direction with no policy (RFC 8212 Section 3); `undetermined` for an absent direction on a dynamic peer not yet established. An IBGP direction with no policy has no `final`, and is omitted when it has no automatic filters. <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- policyChain, handleShowPolicyChain --> <!-- source: internal/component/bgp/reactor/reactor_api.go -- policyInfo --> |
 | `ze-bgp:show-policy-test` | `handleShowPolicyTest` in `internal/component/bgp/plugins/cmd/policy/handler.go` | `{"direction": "...", "peer": "...", "action": "accept\|reject\|modify\|undetermined", "trace": [PolicyTraceEntry], "text-before": "...", "text-after": "...", "changed-attrs": [...], "wire-changes": ["AS_PATH set", ...], "policy": {"filters": [...], "final": "reject", "final-source": "rfc8212"}}` reports a read-only policy dry-run. The action includes the effective final decision, including after a raw rewrite. `reason` is present for an unresolved remote AS. <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- PolicyDryRun, traceUncompiledChain --> |
-| `ze-bgp:show-bmp-sessions` | `forwardShowBMPSessions` in `internal/component/bgp/plugins/bmp/cmd_show.go` | JSON array of BMP receiver sessions (proxy to BMP plugin) |
-| `ze-bgp:show-bmp-peers` | `forwardShowBMPPeers` in `internal/component/bgp/plugins/bmp/cmd_show.go` | JSON array of BMP monitored peers (proxy to BMP plugin) |
-| `ze-bgp:show-bmp-collectors` | `forwardShowBMPCollectors` in `internal/component/bgp/plugins/bmp/cmd_show.go` | JSON array of BMP sender collectors (proxy to BMP plugin) |
-| `ze-bgp:show-bmp-rib` | `forwardShowBMPRib` in `internal/component/bgp/plugins/bmp/cmd_show.go` | BMP-monitored routes (proxy to BMP plugin, dispatches to RIB) |
+| `ze-bgp:show-bmp` | `forwardShowBMP` in `internal/component/bgp/plugins/bmp/cmd_show.go` | `show bmp` tree: session, peer and collector rows beside their totals; `\| status`, `\| summary`, and the branches `\| sessions`, `\| peers`, `\| collectors` and `\| rib` (proxy to BMP plugin; `\| rib` dispatches to the RIB) |
 | `ze-bgp:show-rr-status` | `forwardShowRRStatus` in `internal/component/bgp/plugins/rr/cmd_show.go` | `{"running": true}` (proxy to RR plugin) |
 | `ze-bgp:show-rr-peers` | `forwardShowRRPeers` in `internal/component/bgp/plugins/rr/cmd_show.go` | JSON array of RR peer states (proxy to RR plugin) |
 | `ze-bgp:show-reject-asn` | `forwardShowRejectASN` in `internal/component/bgp/plugins/filter_path_asn/register_command.go` | `{"lists": [{"name": "...", "import-peers": N, "export-peers": N, "entries": [{"asn": N, "positions": ["transit", "origin"], "network": "..."}], "patterns": ["..."]}]}` (proxy to the reject-asn filter plugin). `network` is written for every ASN and is EMPTY for one the curated table does not hold |
 | `ze-bgp:show-reject-asn-name` (selector: `name`) | `forwardShowRejectASNName` in the same file | One list record, the same shape as a row of `lists`. The value after the `name` keyword arrives as a SELECTOR rather than a positional, because `name` is both the last token of the path and the leaf under it, so the forwarder reads `ctx.Selector("name")` |
 | `ze-bgp:show-reject-asn-known-transit-free` | `forwardShowRejectASNTransitFree` in the same file | `{"curated": "YYYY-MM-DD", "sources": [...], "networks": [{"asn": N, "name": "...", "contested": bool}], "block": ["# ...", "indirect [ ... ];"]}`. `block` is an array of config LINES an operator pastes |
 | `ze-cmd:show-system-sockets` | `handleShowSystemSockets` in `sockets_linux.go` | `{"sockets": [...], "count": N}` (Linux only) |
-| `ze-host:show-system-kernel-log` | `handleShowSystemKernelLog` in `kernel_log_linux.go` | `{"entries": [...], "count": N}` (Linux only) |
+| `ze-host:show-system-kernel-log` | `handleShowSystemKernelLog` in `show_kernel_log_linux.go` | `{"entries": [...], "count": N}` (Linux only) |
 | `ze-cmd:show-system-goroutines` | `handleShowSystemGoroutines` in `goroutines.go` | `{"total": N, "by-state": {...}, "mode": "..."}` |
 | `ze-diag:show-tcp-check` | `HandleTCPCheck` in `internal/plugins/diag/cmd/tcp_check.go` | `{"host": "...", "port": N, "result": "...", "latency-ms": N}` |
 | `ze-traceroute:show-traceroute` | `handleTraceroute` in `traceroute.go` | `{"target": "...", "hops": [{"hop": N, "addr": "...", "rtt-ms": N, "ttl": N}, ...]}`. Under `do-not-fragment` a hop that refused the probe's size also carries `"next-hop-mtu-reported": bool` and, when true, `"next-hop-mtu": N`, and ends the trace (`docs/architecture/diagnostics/active-probes.md`) |
 | `ze-diag:show-capture-interface` | `handleCaptureInterface` in `capture_interface_linux.go` | pcap: `{"format": "pcap", "packets": N, "pcap": "base64...", "snap-len": N}`; text: `{"format": "text", "packets": N, "lines": [...]}` (Linux only) |
 | `ze-cmd:show-system-file-descriptors` | `handleShowSystemFD` in `fd_linux.go` | `{"total": N, "by-type": {...}, "soft-limit": N, "hard-limit": N}` (Linux only) |
 | `ze-resolve:show-dns-lookup` | `handleDNSLookup` in `internal/component/resolve/cmd/show_dns.go` | `{"name": "...", "type": "...", "records": [...], "query-time-ms": N}` |
-| `ze-resolve:show-dns-cache-stats` | `handleDNSCacheStats` in `internal/component/resolve/cmd/show_dns.go` | `{"entries": N, "capacity": N, "hits": N, "misses": N, "hit-rate": N, "miss-rate": N, "evictions": N, "expired": N}` |
-| `ze-resolve:show-dns-cache-list` | `handleDNSCacheList` in `internal/component/resolve/cmd/show_dns.go` | `{"entries": [...], "count": N}` |
+| `ze-resolve:show-dns-cache-list` | `handleDNSCacheList` in `internal/component/resolve/cmd/show_dns.go` | `{"entries": [...], "count": N}`; with `\| statistics`, the counters from `getDNSCacheStats`: `{"entries": N, "capacity": N, "hits": N, "misses": N, "hit-rate": N, "miss-rate": N, "evictions": N, "expired": N}` |
 | `ze-resolve:show-dns-cache-record` | `handleDNSCacheRecord` in `internal/component/resolve/cmd/show_dns.go` | `{"entries": [...], "count": N, "filter": "name"}` |
 | `ze-resolve:clear-dns-cache` | `handleClearDNSCache` in `internal/component/resolve/cmd/dns.go` | `{"action": "clear-all"}` |
 | `ze-resolve:clear-dns-cache-stats` | `handleClearDNSCacheStats` in `internal/component/resolve/cmd/dns.go` | `{"action": "reset-stats"}` |
@@ -1056,8 +1074,8 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-resolve:show-rir` (args: `<asn>`) | `handleRIRASN` in `internal/component/resolve/cmd/rir.go` | `{"asn": N, "registry": "ARIN", "whois": "whois.arin.net", "range-start": N, "range-end": N}`. Two distinct errors: `AS<n> is in no delegated range` for a table that was read, `RIR delegation table unreadable: ...` for one that was not |
 | `ze-resolve:update-rir` (no args) | `handleRIRRefresh` in `internal/component/resolve/cmd/rir.go` | `{"key": "meta/rir/delegation", "ranges": N, "generated": "YYYY-MM-DD"}`. `ranges` is how many ranges the stored table holds and `generated` is the date it stored. All or nothing: a fetch that failed, a parse that refused, a run that read no ASN record, and a write that stored nothing each answer an error and change no stored table |
 | `ze-cmd:show-system-profile` | `handleShowSystemProfile` in `profile.go` | `{"type": "...", "format": "pprof-base64", "data": "..."}` |
-| `ze-cmd:show-system-drift` | `handleShowSystemDrift` in `internal/component/cmd/show/drift.go` | `{"status": "clean\|drifted\|error", "subsystems": [Report, ...], "count": N, "drifted-count": M}`; supports command-owned pipe filter `\| subsystem <name>` (`subsystemPipeFilter`, MCP `pipe: [{"name": "subsystem", "args": ["<name>"]}]`) <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemPipeFilter --> |
-| `ze-cmd:show-system-bad-packets` | `handleShowSystemBadPackets` in `internal/component/cmd/show/bad_packets.go` | `{"packets": [PacketRecord, ...], "count": N, "total-recorded": N, "capacity": 16}` (newest-first, optional `count <1..16>`); supports command-owned pipe filter `\| protocol <name>` (`protocolPipeFilter`, MCP `pipe: [{"name": "protocol", "args": ["<name>"]}]`) <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolPipeFilter --> |
+| `ze-cmd:show-system-drift` | `handleShowSystemDrift` in `internal/component/cmd/show/drift.go` | `{"status": "clean\|drifted\|error", "subsystems": [Report, ...], "count": N, "drifted-count": M}`; supports command-owned pipe filter `\| limit subsystem <name>` (`subsystemLimitPipeFilter`, MCP `pipe: [{"name": "limit", "args": ["subsystem", "<name>"]}]`) <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemLimitPipeFilter --> |
+| `ze-cmd:show-system-bad-packets` | `handleShowSystemBadPackets` in `internal/component/cmd/show/bad_packets.go` | `{"packets": [PacketRecord, ...], "count": N, "total-recorded": N, "capacity": 16}` (newest-first, optional `\| first <1..16>`); supports command-owned pipe filter `\| limit protocol <name>` (`protocolLimitPipeFilter`, MCP `pipe: [{"name": "limit", "args": ["protocol", "<name>"]}]`) <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolLimitPipeFilter --> |
 | `ze-firewall:show-trace` | `handleShowFirewallTrace` in `internal/component/firewall/cmd_trace.go` | `{"table": "...", "family": "...", "chain": "...", "verdict": "...", "steps": [TraceStep, ...], "matched-chain"?: "...", "matched-term"?: "...", "default-policy"?: true, "incomplete"?: true}` (read-only offline trace over `firewall.LastApplied()`, backend-independent across kernel and VPP) <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery --> |
 | `ze-cmd:show-system-memory-map` | `handleShowSystemMemoryMap` in `memory_map_linux.go` | `{"vm-rss-kb": N, "vm-size-kb": N, ...}` (Linux only) |
 | `ze-update:show-system-update` | `handleShowSystemUpdate` in `internal/plugins/update-cmd/cmd/show.go` | `{"backend": "ze-self-update"\|"gokrazy-ab", "running-version": "...", "remote-version": "...", "update-available": bool, "status": "...", "download-status": "...", "staged-version": "...", "gokrazy-reachable": bool, "gokrazy-features": [...]}` |
@@ -1090,8 +1108,8 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-pki:show-certificate-bundle-pem` (args: `<name> confirm`) | `handleShowPKICertificateBundlePEM` in `internal/component/pki/show.go` | `{"pem": "cert+key"}` for device certificates. Requires an explicit RBAC `edit` grant (`RequireExplicitAuthz`), mandatory `confirm`, and records redacted `pki-private-key-export` audit entries. |
 | `ze-pki:show-certificate-fingerprint` (args: `<name> [sha256\|sha384\|sha512]`) | `handleShowPKICertificateFingerprint` in `internal/component/pki/show.go` | `{"name": "...", "algorithm": "sha256", "fingerprint": "aa:bb:..."}`. |
 
-Both warnings/errors handlers accept optional `source <name>` filter and
-errors accepts `count <N>` limit and the command-owned `| operation <id>` pipe
+Both warnings/errors handlers accept the `| limit source <name>` filter and
+errors accepts a `| first <N>` limit and the command-owned `| limit operation <id>` pipe
 filter. Return a non-nil empty slice when empty.
 
 <!-- source: internal/component/cmd/show/show.go -- handleShowWarnings, handleShowErrors -->
@@ -1643,7 +1661,7 @@ Wire method: `ze-iface:monitor-system-netlink`. Linux only; returns "not availab
 system help              # Show help (uses dispatcher, includes plugin commands)
 system version software  # Show Ze version
 system version api       # Show IPC protocol version
-system subsystem list    # List available subsystems with stage, running, command-count, process-mode, and pid (when forked)
+show system subsystem list    # List available subsystems with stage, running, command-count, process-mode, and pid (when forked)
 system command list      # List all commands (builtin + plugin)
 system command list verbose  # List with source (builtin/process name)
 system command help name "<name>"    # Show command details; the bare "<name>" is accepted too
@@ -1652,14 +1670,14 @@ system command complete args "<cmd>" [<completed>...] ["<partial>"]  # Arg compl
 ```
 <!-- source: internal/core/ipc/yang/ze-system-api.yang -- system RPCs -->
 
-`system subsystem list` and `show system subsystem list` share one builder
+`show system subsystem list` is answered by one builder
 (`SystemSubsystemListResponse`), returning `{"subsystems": [...], "count": N}`.
 Each row carries `name`, `stage`, `running`, `command-count` (from the
 dispatcher registry), and `process-mode` (`"internal"` for in-daemon plugins or
 `"external"` for forked separate-process or external plugins, via
 `pluginProcessMode`). Forked processes with a live OS PID also carry `pid`;
 in-daemon rows and unstarted forked rows omit `pid`.
-<!-- source: internal/component/plugin/server/system.go -- handleSystemSubsystemList, SystemSubsystemListResponse -->
+<!-- source: internal/component/plugin/server/system.go -- SystemSubsystemListResponse -->
 <!-- source: internal/component/plugin/server/runtime_inspect.go -- pluginProcessMode -->
 <!-- source: internal/component/cmd/show/system.go -- handleShowSystemSubsystemList -->
 
@@ -1950,8 +1968,8 @@ request data restore path <file> full                # Accept full recovery afte
 delete data key <key>    # Remove one runtime-state key (meta/ outside meta/config/) through the daemon's store
 update data key <key> content <base64>   # Write one runtime-state key from base64 bytes (at most 195,840 bytes) through the daemon's store
 update data config name <name> content <base64>   # Import one config as a new version (at most 195,840 bytes), through the reload for the daemon's own config
-show system reload status   # Show how many config reloads have been processed
-show system reload history  # Show the bounded reload transaction journal (last 32)
+show system reload | status   # Show how many config reloads have been processed
+show system reload | history  # Show the bounded reload transaction journal (last 32)
 show system watchdog        # Show daemon liveness watchdog status, hung handlers, and stalls
 show config running         # Show the configuration the daemon applied
 ```
@@ -1988,7 +2006,7 @@ this command and downloads the resulting bytes directly.
 <!-- source: internal/component/config/cli/artifact_system.go -- artifactSystemSnapshot -->
 <!-- source: internal/plugins/config-cli/yang/ze-config-artifact-cmd.yang -- system, snapshot -->
 
-#### show system reload status (the reload fence)
+#### show system reload | status (the reload fence)
 
 Returns the reload generation counter as JSON:
 
@@ -2021,12 +2039,13 @@ cannot change what a reload accepts or rejects. It reads under the leaf mutex
 
 <!-- source: internal/component/plugin/server/reload_generation.go -- counter state, outcome vocabulary, ReloadStatusWithOp -->
 <!-- source: cmd/ze/hub/main_reload.go -- doReloadContext, the increment site, after engine.Reload -->
-<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
 
-#### show system reload history
+#### show system reload | history
 
 Returns the newest-first bounded reload transaction journal (up to 32 entries,
-optional `count <N>` limit, and command-owned `| operation <id>` pipe filter)
+optional `| first <N>` limit, and command-owned `| limit operation <id>` pipe filter)
 under `reloadGen.mu` without ever acquiring `Server.txLock`:
 
 | Field | Meaning |
@@ -2036,7 +2055,7 @@ under `reloadGen.mu` without ever acquiring `Server.txLock`:
 
 <!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->
 <!-- source: internal/component/plugin/server/reload_generation.go -- ReloadHistory -->
-<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 
 #### show system watchdog
 
@@ -3424,7 +3443,12 @@ many more it did not list.
 
 Every route that invokes a handler calls the validator, including for a path
 whose model declares no definition: that call passes the tokens through
-unchanged. Each route then invokes the handler only with the tokens of the
+unchanged. The `## Design decisions` rows of 2026-12-09 on a command's
+default selector, on a word that names a view, and on a leftover word reverse
+this pass-through: the code still passes the words through, and once the
+dispatcher carries those rows, a word that the command's leaves and its
+`ze:modifier` groups do not claim is read as a view or as the command's
+default selector, or refused. Each route then invokes the handler only with the tokens of the
 value it got. A route that holds no definitions of its own judges against the
 model through `command.ValidateModelArgs`. The daemon builds those definitions once
 at startup and seeds them (`yang.SeedCommandArgDefs` in `NewServer`), so the
@@ -3441,7 +3465,7 @@ process that seeds nothing loads the model on its first call.
 | R4 RPC wrapper | `Server.wrapHandler` | the model, the params' selector pre-matched |
 | R5 ensure-exists steps | `wrapWithEnsureChain` | the ancestor node's `ArgDefs`, the dispatcher's selectors pre-matched |
 | R6 `ze <verb>` local handlers | `cmd/ze` dispatch (`invokeRootLocalHandler`, `dispatchHelp`), `cmdutil.invokeLocalHandler` | the model, through `command.InvokeLocal` |
-| R7 offline fallback | `client.runOfflineFallback` | the model, through `command.InvokeOfflineFallback` |
+| R7 offline fallback | `client.runOfflineFallback` | the model, through `command.ServeOfflineDataWithOptions` |
 | R8 streaming (`monitor ...`) | `GetStreamingHandlerForCommand` | the model, by the streaming prefix |
 | R9 plugin process and forked subsystem | `Dispatcher.routeToProcess`, `Dispatcher.dispatchSubsystem` | the model, by the plugin's command, the dispatcher's selectors pre-matched |
 
@@ -3460,24 +3484,25 @@ would judge the positional one as the family.
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- ribClearHandoff -->
 
 R6 runs its handler through `command.InvokeLocal(path, handler, args)`, and R7
-through `command.InvokeOfflineFallback(path, handler, args, unanswered)`. Both
-judge the tokens with `ValidateModelArgs` and run the handler on the value it
+through `command.ServeOfflineDataWithOptions(line, format, options, unanswered)`.
+Both judge the tokens with `ValidateModelArgs` and run the handler on the value it
 returned; a process that registered no definition source refuses both. R7 also
-hands the fallback why the daemon did not answer ("Offline fallback" above).
+attaches the pipe operations the command declares and hands the fallback why the
+daemon did not answer ("Offline fallback" above).
 
 Every handler type takes the `command.ValidatedArgs` itself: a daemon handler
 (`pluginserver.Handler`, which is also the type of an ensure-exists step's
 creation and rollback handlers), a streaming handler
 (`pluginserver.StreamingHandler`), a data handler (`command.LocalDataHandler`),
 a local handler (`command.LocalHandler`) and an offline fallback
-(`command.OfflineHandler`). No route can
+(`command.OfflineDataHandler`). No route can
 declare or invoke one with a token slice: R1 hands a daemon handler the value
 `Dispatch` judged, R4 the value `wrapHandler` judged, R5 hands an ensure step
 and its rollback the value judged against the ancestor's definitions, R8 hands
 a streaming handler the value `GetStreamingHandlerForCommand` answered, R2
 hands a data handler the value it judged, R6 hands a local handler, and
 through it the plain form of a data handler (R3), the value `InvokeLocal`
-judged, R7 hands an offline fallback the value `InvokeOfflineFallback` judged,
+judged, R7 hands an offline fallback the value `ServeOfflineDataWithOptions` judged,
 and the handler reads `Tokens()`, `Positional(leaf)` or `Value(leaf)`.
 `Positional` answers only a leaf the lone spare token filled; `Value` also
 answers a leaf typed after its own keyword (`peer name site-b`) or bound by the
@@ -3494,7 +3519,7 @@ bypass, and the ruleguard rule `commandtestInTestsOnly` refuses a call to
 <!-- source: internal/component/plugin/server/ensure.go -- EnsureStep, wrapWithEnsureChain -->
 <!-- source: internal/component/command/argbind.go -- ValidatedArgs, MissingArgumentError, ValidateArgs -->
 <!-- source: internal/component/command/local_data.go -- ValidateModelArgs, RegisterArgDefSource, LocalDataHandler -->
-<!-- source: internal/component/command/local.go -- LocalHandler, OfflineHandler, InvokeLocal, InvokeOfflineFallback, LookupLocal, LookupOfflineFallback -->
+<!-- source: internal/component/command/local.go -- LocalHandler, OfflineDataHandler, InvokeLocal, ServeOfflineDataWithOptions, LookupLocal, OfflineFallbackPath -->
 <!-- source: internal/component/command/commandtest/commandtest.go -- Args -->
 <!-- source: .golangci/ruleguard/modern.go -- commandtestInTestsOnly -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatch, adoptablePositional, routeToProcess, dispatchSubsystem -->
@@ -4102,6 +4127,12 @@ resolves cleanly on both the dispatcher and every surface's own partition. A wor
 the model places nowhere inside the path still does not reach the declaration.
 The refusal of an operation typed as an argument names the registered path and
 writes its fix from the command as typed, for example `fix: show bgp rib | received`.
+A word counts as an operation wherever it is typed, whether or not the model
+declares arguments, when the words typed before it resolve to a declaration
+that holds it, the lookup the partition makes for the fix line
+(`pipeOperationWordAt`). Past a child boundary those words name another
+subject: `show bgp peer history` reaches the `show bgp` handler, which refuses
+the retired path with its replacement, `show bgp | history`.
 
 An override keeps its generic's meaning as well as its answer shape, and the
 shape check cannot see meaning. For `match` the meaning has one definition,
@@ -4126,7 +4157,7 @@ generic over the same rows.
 <!-- source: internal/component/command/answer_shape.go -- RegisterShape, ShapeForCommand, RegisterAddressFields, AddressFieldsForCommand -->
 <!-- source: internal/component/command/column_order.go -- commandRegistry, lookup -->
 <!-- source: internal/component/command/invocation_path.go -- invocationReachesCommandPath -->
-<!-- source: internal/component/command/argbind.go -- RefusePipeOperationWords -->
+<!-- source: internal/component/command/argbind.go -- RefusePipeOperationWords, pipeOperationWordAt -->
 <!-- source: internal/component/plugin/server/command.go -- typedCommandHead -->
 
 An owner can confine its shape, columns, address fields, aliases and pipe
@@ -4909,7 +4940,7 @@ Two rules govern what such an entry carries.
   while `refresh-selected` queues a family refresh on the ordinary selected
   dispatcher and answers only after that destination settles.
 - The YANG node WINS wherever one exists. A plugin command can be modeled and
-  still carry no wire method, `show vrrp interface` among them, so it arrives
+  still carry no wire method, so it arrives
   with an authored summary, long help and grammar already written. For a command
   no node models, `usage` carries the invocation form the plugin declares and
   `grammar` stays empty: a plugin declares its arguments as text, and a token

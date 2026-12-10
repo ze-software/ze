@@ -39,3 +39,52 @@ Accordingly:
   - `| match <text>`, `| exclude <text>`, and `| sort <field> [desc]` provide text search and row sorting alongside `| first <n>`, `| last <n>`, and `| count`.
 - **Horizontal screen-width fitting and orientation.** In `| text` and `| table`, output fits the terminal width automatically: horizontal columns when they fit, transposed layout (items across the top, fields down the left) or stacked vertical blocks when they overflow. Explicit `| transpose`, `| vertical`, and `| wide` override auto-fit. Structured formats (`| json`, `| yaml`, `| ndjson`, `| raw`) never change shape with screen width.
 - **Documented reasoning for agents.** The full design logic, objectives, and structural rules live in `docs/architecture/cli/output-and-pipes.md`. Links from `ai/doors/commands-cli.md`, `ai/patterns/cli-command.md`, and `ai/INDEX.md` keep future agents aligned.
+
+## 2026-12-09: one word after a command is its default selector
+
+While the stray-word refusal of `spec-cli-command-rationalization-families` was designed, Thomas ruled on a word typed after a command (voice-transcribed):
+
+> We could accept that the extra word is used as a default selector for an interface or the default limit we should have to make it easy
+
+The main thread stated this reading back, and he answered "correct":
+
+- Each command may declare one default selector, either a default `| limit` key or a default `| first` count, never both on one command. The plugin declares it where it registers its pipe filters (a registration, no central list).
+- When an operator types a single word after a command, the dispatcher treats it as the value of that default selector and rewrites the line into the canonical pipe form in one place: `show interface eth0` runs as `show interface | limit name eth0`, `show firewall group web-servers` as `| limit name web-servers`, `show l2tp session 7` as `| limit id 7`, `show traffic control eth0` as `| limit name eth0`, and `show log recent 50` as `| first 50`. Handlers keep reading only pipes.
+- A command that declares no default selector refuses the stray word (`show l2tp listeners eth0`), with a problem, a why and a fix that names the pipe form where the command has `| limit` keys.
+- A child command wins over the shorthand: in `show l2tp tunnel history`, `history` is the child, and a tunnel named `history` is reached with `| limit id history`. Only one word is taken: two words are refused with the `| limit` fix. The shorthand and the pipe form give identical output, and help shows both spellings.
+- This replaces the per-handler positional refusals the spec added (`show system trace`, `monitor interface rate`, `show traffic control`, `show firewall group`, the l2tp tunnel and session commands, sysctl, `show rib candidates`) wherever those commands get a default selector. It reverses the command reference's statement that a command with no declared argument passes extra words through (`docs/architecture/api/commands.md`, "Every route validates", and the dispatcher comment "zero ArgDefs does not mean takes no arguments").
+
+Two questions stay open and are not decided here: whether a stray word that names a registered pipe or alias of the command (`show bmp peers` for `show bmp | peers`) gets the pipe form as its hint, with a registration for computed replacements; and whether extra words after a command whose declared leaves are all filled are refused, which needs rest-of-line declarations on the free-text commands. (Both were closed later the same day: the first by Thomas, in the next section; the second by the repository's rules, as the 2026-12-09 leftover-word row of `docs/architecture/api/commands.md` `## Design decisions` records.)
+
+The decision is the 2026-12-09 row of the `## Design decisions` table in `docs/architecture/api/commands.md`.
+
+## 2026-12-09: a word that names a view of the command runs the view
+
+The first open question above was put to Thomas: when the single word typed after a command names one of that command's registered views (a pipe operation or a pipe alias of that command, such as `show bmp peers` or `show l2tp statistics`), does Ze run that view, or refuse the word with the pipe form as its fix? He answered (voice-transcribed):
+
+> Choice B: run it as the view
+
+The reading stated to him:
+
+- The word runs the view: `show bmp peers` answers exactly what `show bmp | peers` answers, through the same one-place rewrite into the pipe form, so no second implementation of the view exists.
+- The order of checks is a real child command first, then a view of the command, then the value of its default selector. A peer or an interface whose name is a view's name is reached with the full pipe (`show interface | limit name summary`).
+- The pipe stays the canonical spelling in help and documentation.
+- The answer covers one word that names a registered view of that same command. Other retired spellings, multi-word ones such as `show bgp family ipv4 unicast` included, are not covered by it: they keep the refusal with a hint (a replacement the command's owner declares as data: word patterns whose placeholders are typed by the command's declared `| limit` keys, each matching a word only when that key's declared value check accepts it, with the replacement line each fills in) until he rules otherwise.
+
+The second open question, whether extra words after a command whose declared leaves are all filled are refused, is not an owner question: a word Ze ignores without saying so is a silently wrong value (`ai/rules/principles.md`), and a misbehaviour is fixed rather than put to Thomas (`ai/META-DECISIONS.md`, "Goal and scope"). The main session closed it by those rules: the dispatcher refuses a word left over after the command's declared grammar (its leaves, and the keywords and leaves of its `ze:modifier` groups), and every free-text command declares its text with `ze:rest-of-line`. That is the leftover-word row of 2026-12-09 in `docs/architecture/api/commands.md` `## Design decisions`, whose Source is the principle, not this record.
+
+The decision is the second 2026-12-09 row of the `## Design decisions` table in `docs/architecture/api/commands.md`, which narrows the default-selector row: a word that names a view is not the selector's value.
+
+## 2026-12-10: `| limit family` stays strict, and Tab completes the family
+
+The design of `spec-cli-command-rationalization-families` gave the `| limit family` key a declared `address-family` value check, and as written it applied the shorthand expansion the `show bgp` handler uses today only to word the fix of a retired spelling (`ipv4` to `ipv4/unicast`, `ipv6` to `ipv6/unicast`, `l2vpn` to `l2vpn/evpn`). The consequence was that `show bgp | limit family ipv4`, refused today with the fix `show bgp | limit family ipv4/unicast`, would newly read as `ipv4/unicast`. Thomas was asked whether he wanted that consequence, and answered (voice-transcribed):
+
+> I would say Keep it refused as long as the tab completion offers the autocomplete for the family
+
+The reading taken:
+
+- A `| limit family` key that declares the `address-family` value kind (today those of `show bgp` and `show bgp rib`) takes a registered BGP address-family name only; a `| limit family` key whose values are not BGP address families (`show isis route`, `show neighbor`) is outside this ruling. Its declared `address-family` check is the registry lookup on the lowered value with no shorthand expansion, and `show bgp | limit family ipv4` stays refused with today's problem, why and fix.
+- The short forms stay migration hints only. The retired `show bgp` spellings that use them (`show bgp ipv4`, `show bgp family ipv4`, `show bgp summary ipv4`, and the same for `ipv6` and `l2vpn`) keep their fixes, declared as literal words with fixed replacements in the command's retired-spelling list; a typed family placeholder there matches registered names only, and no second copy of the short forms survives.
+- The condition is honoured by completion: a keyed `| limit` key that declares a value check completes its value from that check's registry, filtered by what is typed, so `show bgp | limit family <TAB>` offers the registered families (`ipv4/unicast`, `ipv6/unicast`, ...) and never `ipv4`. The completer holds no list and names no command, a compiled-in and an external plugin's key complete through the same path, and a key that declares no value check keeps offering nothing in value position. Today completion stops once the key is typed, so this is new work of the same spec.
+
+The decision is the 2026-12-10 row of the `## Design decisions` table in `docs/architecture/api/commands.md`, and its completion half the 2026-12-10 row of the `## Design decisions` table in `docs/architecture/cli/command-completion.md`.
