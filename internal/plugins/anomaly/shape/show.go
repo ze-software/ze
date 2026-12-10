@@ -11,7 +11,15 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowAnomalyShape = "show anomaly shape"
+
 func init() {
+	command.RegisterShape([]string{cmdShowAnomalyShape}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowAnomalyShape}, command.ColumnOrder{
+		"enabled", "armed",
+	})
+	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, "armed")
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-anomaly:show-shape",

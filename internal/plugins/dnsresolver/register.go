@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -96,6 +97,10 @@ func init() {
 	// loopback because a wildcard is refused. An empty listener list binds
 	// nothing, so there is no list default.
 	config.RegisterListenerEntryDefault(listenerService, "127.0.0.1", "53")
+
+	const cmdShowDNSResolver = "show dns resolver"
+	command.RegisterShape([]string{cmdShowDNSResolver}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowDNSResolver})
 
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-dnsresolver:show-dns-resolver",

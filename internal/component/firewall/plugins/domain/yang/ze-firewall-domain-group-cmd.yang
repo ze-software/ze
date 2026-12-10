@@ -25,14 +25,9 @@ module ze-firewall-domain-group-cmd {
                 ze:command "ze-firewall:show-domain-group-status";
                 description "Lists each group with its names, the addresses Ze is enforcing for
                              them, when each name last resolved, and what the last answer said.
-                             Read this before a commit to confirm a group has data.";
+                             Read this before a commit to confirm a group has data. Narrow to one
+                             group with '| limit name <group>'.";
                 ze:help "Show what each configured domain group's DNS names resolve to.";
-                leaf name {
-                    type string;
-                    description "A group from the firewall configuration. A name no group
-carries is an error that lists the groups present.";
-                    ze:help "Group name; omit to list every group";
-                }
             }
         }
     }

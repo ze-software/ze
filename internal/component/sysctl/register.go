@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -35,11 +36,7 @@ func sysctlSends() []rpc.MessageSendDecl {
 	}
 }
 
-var (
-	errSysctlDescribeRequiresKeyArgument        = errors.New("sysctl describe: requires key argument")
-	errSysctlDescribeProfileRequiresProfileName = errors.New("sysctl describe-profile: requires profile name argument")
-	errSysctlSetRequiresKeyAndValue             = errors.New("sysctl set: requires key and value arguments")
-)
+var errSysctlSetRequiresKeyAndValue = errors.New("sysctl set: requires key and value arguments")
 
 // eventBusMu guards eventBusRef. An interface cannot be stored in
 // atomic.Pointer directly, so a mutex is used (same pattern as iface).
@@ -61,6 +58,8 @@ func getEventBusRef() ze.EventBus {
 }
 
 func init() {
+	command.RegisterChildBoundary("show sysctl", nil)
+
 	_ = events.RegisterNamespace(sysctlevents.Namespace,
 		sysctlevents.EventDefault, sysctlevents.EventSet, sysctlevents.EventApplied,
 		sysctlevents.EventShowRequest, sysctlevents.EventShowResult,
@@ -91,6 +90,7 @@ func init() {
 		Sends:                   sysctlSends(),
 		RunEngine:               runSysctlPlugin,
 		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -346,24 +346,37 @@ func runSysctlPlugin(conn net.Conn) int {
 		statusError = "error"
 	)
 
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "show sysctl":
+		case cmdShowSysctl:
+			if len(args) > 0 {
+				return statusError, "", refuseSysctlPositional(command, args)
+			}
 			return statusDone, s.showEntries(), nil
-		case "show sysctl keys":
+		case cmdShowSysctlKeys:
+			if len(args) > 0 {
+				return statusError, "", refuseSysctlPositional(command, args)
+			}
+			key, narrowed, err := sysctlLimitValue(pipes, limitKeyKey, fixShowSysctlKey)
+			if err != nil {
+				return statusError, "", err
+			}
+			if narrowed {
+				return statusDone, s.describeKey(key), nil
+			}
 			return statusDone, listKnownKeys(), nil
-		case "show sysctl key":
-			if len(args) < 1 {
-				return statusError, "", errSysctlDescribeRequiresKeyArgument
+		case cmdShowSysctlProfiles:
+			if len(args) > 0 {
+				return statusError, "", refuseSysctlPositional(command, args)
 			}
-			return statusDone, s.describeKey(args[0]), nil
-		case "show sysctl profiles":
+			profile, narrowed, err := sysctlLimitValue(pipes, limitKeyProfile, fixShowSysctlProfile)
+			if err != nil {
+				return statusError, "", err
+			}
+			if narrowed {
+				return statusDone, describeProfile(profile), nil
+			}
 			return statusDone, listProfiles(), nil
-		case "show sysctl profile":
-			if len(args) < 1 {
-				return statusError, "", errSysctlDescribeProfileRequiresProfileName
-			}
-			return statusDone, describeProfile(args[0]), nil
 		case "set sysctl":
 			applied, err := answerSetSysctl(s, args)
 			if err != nil {
@@ -386,6 +399,7 @@ func runSysctlPlugin(conn net.Conn) int {
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        sysctlSends(),
 	})
 	if err != nil {
@@ -591,15 +605,35 @@ func answerSetSysctl(s *store, args []string) (json.RawMessage, error) {
 // An argument is spelled in ANGLE BRACKETS, because both readers publish the
 // tokens verbatim as the command's invocation form (pluginUsage,
 // cmd/ze/help_command.go and internal/le/cli/catalog/catalog.go). A bare
-// identifier reads as a keyword an operator types, so `show sysctl key` was
-// published as `show sysctl key key`.
+// identifier reads as a keyword an operator types, so a declared `key` was
+// published as a keyword, not a placeholder (`set sysctl <key> <value>`).
 func commandDecls() []sdk.CommandDecl {
+	const (
+		shapeTab = "tab"
+	)
 	return []sdk.CommandDecl{
-		{Name: "show sysctl", ShortHelp: "Show all active sysctl keys with source and persistence"},
-		{Name: "show sysctl keys", ShortHelp: "List all known sysctl keys with descriptions"},
-		{Name: "show sysctl key", ShortHelp: "Show detail for one sysctl key", Args: []string{"<key>"}},
-		{Name: "set sysctl", ShortHelp: "Set a transient sysctl value", Args: []string{"<key>", "<value>"}},
-		{Name: "show sysctl profiles", ShortHelp: "List all registered sysctl profiles"},
-		{Name: "show sysctl profile", ShortHelp: "Show detail for one sysctl profile", Args: []string{"<name>"}},
+		{
+			Name:      "show sysctl",
+			ShortHelp: "Show all active sysctl keys with source and persistence",
+			Shape:     shapeTab,
+			Columns:   []string{"key", "value", "source", "persistent"},
+		},
+		{
+			Name:      cmdShowSysctlKeys,
+			ShortHelp: "List all known sysctl keys with descriptions (one key's detail: | limit key <key>)",
+			Shape:     shapeTab,
+			Columns:   []string{"key", "type", "description"},
+		},
+		{
+			Name:      "set sysctl",
+			ShortHelp: "Set a transient sysctl value",
+			Args:      []string{"<key>", "<value>"},
+		},
+		{
+			Name:      cmdShowSysctlProfiles,
+			ShortHelp: "List all registered sysctl profiles (one profile's detail: | limit profile <name>)",
+			Shape:     shapeTab,
+			Columns:   []string{"name", "keys", "builtin", "description"},
+		},
 	}
 }

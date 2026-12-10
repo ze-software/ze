@@ -27,7 +27,7 @@ import (
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:show-traceroute", Handler: handleTraceroute},
-		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:show-probe-round", Handler: HandleProbeRound},
+		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:show-probe-round", Handler: handleProbeRound},
 		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:monitor-traceroute", Handler: handleMonitorTraceroute},
 		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:resolve-traceroute", Handler: handleResolveTraceroute},
 	)
@@ -35,6 +35,18 @@ func init() {
 	// TUI opens the traceroute view first, and `ze monitor traceroute` runs
 	// monitorTracerouteLocal.
 	pluginserver.RegisterStreamingHandler("monitor traceroute", pluginserver.OneShotSample, streamMonitorTraceroute)
+
+	// Display metadata for `show traceroute`, `show probe-round`, and column
+	// order for `monitor traceroute` (which already declares ShapeTab and
+	// AddressFields("addr") in internal/component/cli/register_view_traceroute.go).
+	command.RegisterShape([]string{showTraceroutePath, showProbeRoundPath}, command.ShapeTab)
+	command.RegisterColumns([]string{showTraceroutePath}, command.ColumnOrder{
+		fieldTTL, fieldAddr, "rtt-ms", "status", "next-hop-mtu", "next-hop-mtu-reported",
+	})
+	command.RegisterColumns([]string{showProbeRoundPath, "monitor traceroute"}, command.ColumnOrder{
+		fieldTTL, fieldAddr, "rtt-ms",
+	})
+	command.RegisterAddressFields([]string{showTraceroutePath, showProbeRoundPath}, fieldAddr)
 
 	command.MustRegisterLocalMeta("show traceroute", showTracerouteLocal, registry.Meta{
 		ShortHelp: "Trace the network path to a target using the internal ICMP engine (works without the daemon)",

@@ -48,6 +48,7 @@ import (
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -184,8 +185,8 @@ func runFirewallDomain(conn net.Conn) int {
 		return plug.configure(cfg)
 	})
 
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		return plug.handleCommand(command, args)
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return plug.handleCommand(command, args, pipe)
 	})
 
 	p.OnEnrichShow(plug.enrichShow)
@@ -226,6 +227,7 @@ func runFirewallDomain(conn net.Conn) int {
 
 	if err := p.Run(ctx, &sdk.Registration{
 		Commands:         commandDecls(),
+		Pipes:            pipeDecls(),
 		Enrichers:        []sdk.EnricherDecl{{Command: enrichCommand, Key: enrichKey}},
 		WantsConfig:      []string{configRoot},
 		ConfigOperations: transaction.FilterRestoreOperations(configRoot),
@@ -906,8 +908,26 @@ func (plug *domainPlugin) updateMetricsGauges(cfg *domainConfig) {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowDomainGroup, ShortHelp: "Show what each configured domain group's DNS names resolve to", Args: []string{"[<name>]"}},
+		{
+			Name:          cmdShowDomainGroup,
+			ShortHelp:     "Show what each configured domain group's DNS names resolve to",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"name", "ipv4-count", "ipv6-count", "ttl-floor-seconds", "ipv4-set", "ipv6-set", "names"},
+			AddressFields: []string{"addresses"},
+		},
 		{Name: cmdUpdateDomainGroup, ShortHelp: "Resolve a domain group's DNS names now and program its set", Args: []string{"<name>"}},
 		{Name: cmdClearDomainGroup, ShortHelp: "Remove the addresses cached for a domain group", Args: []string{"<name>"}},
+	}
+}
+
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowDomainGroup,
+			Name:        pipeOpLimit,
+			Description: "Narrow domain groups by configured group name",
+			Argument:    pipeArgText,
+			Keys:        []string{leafName},
+		},
 	}
 }

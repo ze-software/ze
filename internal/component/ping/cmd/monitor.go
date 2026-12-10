@@ -102,7 +102,7 @@ func writePingRows(w io.Writer, mp monitorPingArgs, ch <-chan map[string]any) er
 		status, _ := row[fieldStatus].(string)
 		tb.Str("  seq=").Int(int64(seq))
 		if status == "ok" {
-			rtt, _ := row["rtt-ms"].(float64)
+			rtt, _ := row[fieldRTTMs].(float64)
 			tb.Str("  rtt=").Str(strconv.FormatFloat(rtt, 'f', 3, 64)).Str("ms\n")
 		} else {
 			tb.Str("  ").Str(status).Byte('\n')

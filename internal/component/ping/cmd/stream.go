@@ -417,7 +417,7 @@ func runPingSession(
 			rtt := r.at.Sub(p.sentAt)
 			result := map[string]any{
 				fieldStatus: "ok",
-				"rtt-ms":    float64(rtt.Microseconds()) / 1000.0,
+				fieldRTTMs:  float64(rtt.Microseconds()) / 1000.0,
 			}
 			if !resolve(r.seq, result) {
 				return

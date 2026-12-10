@@ -20,6 +20,9 @@ func init() {
 			Handler:    handleShowSystemConntrack,
 		},
 	)
+	// One document: the conntrack counters, switches, modules, helpers and
+	// nested timeout groups.
+	command.RegisterShape([]string{"show system conntrack"}, command.ShapeDoc)
 }
 
 func handleShowSystemConntrack(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

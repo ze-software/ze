@@ -5,6 +5,7 @@
 package mpls
 
 import (
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 )
@@ -12,9 +13,25 @@ import (
 // kernelDataPlane is the name `interface { backend }` gives the Linux kernel,
 // the data plane whose AF_MPLS table this package reads. fib-kernel declares
 // the same name as its Registration.DataPlane.
-const kernelDataPlane = "kernel"
+const (
+	kernelDataPlane       = "kernel"
+	cmdShowMPLSForwarding = "show mpls forwarding"
+	pipeOpFirst           = "first"
+)
 
 func init() {
+	command.RegisterShape([]string{cmdShowMPLSForwarding}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowMPLSForwarding},
+		command.ColumnOrder{"in-label", "fec", "operation", "out-labels", "next-hop", "device"},
+	)
+	command.RegisterAddressFields([]string{cmdShowMPLSForwarding}, "fec", "next-hop")
+	command.RegisterPipeFilters([]string{cmdShowMPLSForwarding},
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Cap the number of MPLS forwarding entries read",
+			Argument:    command.ArgCount,
+		},
+	)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-mpls:show-forwarding",

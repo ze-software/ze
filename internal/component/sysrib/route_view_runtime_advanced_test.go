@@ -139,7 +139,7 @@ func TestRouteViewRuntimeConfigurationAcknowledgesFinalPermissions(t *testing.T)
 	distances := maps.Clone(client.configuration.distances)
 	permit := maps.Clone(client.configuration.permitted)
 	distances["static"], permit["static"] = 99, false
-	if err := client.ApplyConfiguration(ctx, distances, permit); err != nil {
+	if err := client.applyConfiguration(ctx, distances, permit); err != nil {
 		t.Fatalf("apply authoritative distances and final permission: %v", err)
 	}
 	if change := feed.awaitChange(t, ctx, prefix, false); change.Action != routeaction.Withdraw {

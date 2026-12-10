@@ -6,6 +6,7 @@ package firewall
 import (
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/command"
 	firewallyang "github.com/ze-software/ze/internal/component/firewall/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -108,6 +109,12 @@ func init() { //nolint:gochecknoinits // plugin registration
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: firewall: registration failed: " + err.Error())
 	}
+	const cmdShowFirewallTrace = "show firewall trace"
+	command.RegisterShape([]string{cmdShowFirewallTrace}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowFirewallTrace},
+		command.ColumnOrder{"table", "family", "chain", "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
+	)
+	command.RegisterAddressFields([]string{cmdShowFirewallTrace})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-firewall:show-trace",

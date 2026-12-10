@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -44,8 +45,18 @@ func netlinkGroupFromArgs(args []string) (string, error) {
 	return group, nil
 }
 
+const cmdMonitorSystemNetlink = "monitor system netlink"
+
 func init() {
-	pluginserver.RegisterStreamingHandler("monitor system netlink", pluginserver.OneShotStreamingOnly, streamNetlinkMonitor)
+	command.RegisterShape([]string{cmdMonitorSystemNetlink}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdMonitorSystemNetlink}, command.ColumnOrder{
+		"timestamp", "type", "action", fieldInterface, limitKeyPrefix, "gateway", fieldAddress,
+		"state", "mtu", "mac", "table", fieldProtocol, "scope", "priority",
+		fieldInterfaceIndex, "loopback",
+	})
+	command.RegisterAddressFields([]string{cmdMonitorSystemNetlink}, limitKeyPrefix, "gateway", fieldAddress)
+
+	pluginserver.RegisterStreamingHandler(cmdMonitorSystemNetlink, pluginserver.OneShotStreamingOnly, streamNetlinkMonitor)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-iface:monitor-system-netlink",

@@ -21,9 +21,16 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// fieldStatus is the per-probe result key every ping handler writes and reads:
-// "ok" when a reply came back, "timeout" when none did.
-const fieldStatus = "status"
+// Result keys every ping handler writes and reads.
+const (
+	// fieldStatus is the per-probe result key: "ok" when a reply came back,
+	// "timeout" when none did.
+	fieldStatus      = "status"
+	fieldSent        = "sent"
+	fieldReceived    = "received"
+	fieldLossPercent = "loss-percent"
+	fieldRTTMs       = "rtt-ms"
+)
 
 // CLI argument keywords shared across the ping handlers in this package.
 const (
@@ -472,7 +479,7 @@ func summarizePingReplies(dest netip.Addr, replies []map[string]any) map[string]
 		if status != "ok" {
 			continue
 		}
-		rtt, _ := r["rtt-ms"].(float64)
+		rtt, _ := r[fieldRTTMs].(float64)
 		if received == 0 || rtt < minMs {
 			minMs = rtt
 		}
@@ -490,9 +497,9 @@ func summarizePingReplies(dest netip.Addr, replies []map[string]any) map[string]
 
 	result := map[string]any{
 		leafMonitorDestination: dest.String(),
-		"sent":                 sent,
-		"received":             received,
-		"loss-percent":         lossPercent,
+		fieldSent:              sent,
+		fieldReceived:          received,
+		fieldLossPercent:       lossPercent,
 		fieldReplies:           replies,
 	}
 	if received > 0 {
@@ -515,9 +522,9 @@ func summarizePingReplies(dest netip.Addr, replies []map[string]any) map[string]
 func emptyPingResult(dest netip.Addr) map[string]any {
 	return map[string]any{
 		leafMonitorDestination: dest.String(),
-		"sent":                 0,
-		"received":             0,
-		"loss-percent":         0.0,
+		fieldSent:              0,
+		fieldReceived:          0,
+		fieldLossPercent:       0.0,
 		fieldReplies:           make([]map[string]any, 0),
 	}
 }

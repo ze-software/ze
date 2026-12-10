@@ -5,25 +5,43 @@
 package cmd
 
 import (
-	"strings"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/traffic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
-	keyInterface    = "interface"
-	keyQdisc        = "qdisc"
-	keyHandle       = "handle"
-	keyRateBps      = "rate-bps"
-	keyClassCount   = "class-count"
-	keyDefaultClass = "default-class"
-	keyStats        = "stats"
+	cmdShowTrafficControl = "show traffic control"
+	pipeOpLimit           = "limit"
+	limitKeyName          = "name"
+	fixShowTrafficControl = "ze show traffic control | limit name <interface>"
+	keyInterface          = "interface"
+	keyQdisc              = "qdisc"
+	keyHandle             = "handle"
+	keyRateBps            = "rate-bps"
+	keyClassCount         = "class-count"
+	keyDefaultClass       = "default-class"
+	keyStats              = "stats"
 )
 
 func init() {
+	command.RegisterShape([]string{cmdShowTrafficControl}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowTrafficControl},
+		command.ColumnOrder{
+			keyInterface, keyQdisc, keyHandle, keyRateBps, keyClassCount, "filter-count",
+			"bytes", "packets", "drops", "overlimits", "qlen", "backlog", "requeues",
+		},
+	)
+	command.RegisterAddressFields([]string{cmdShowTrafficControl})
+	command.RegisterPipeFilters([]string{cmdShowTrafficControl}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Show the full qdisc and class breakdown of one interface",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-traffic:show-traffic",
@@ -32,18 +50,29 @@ func init() {
 	)
 }
 
+// handleShowTraffic lists every interface's qdisc summary, or the full qdisc
+// and class breakdown of the one interface `| limit name <interface>` names.
+// The model declares no leaf, so a positional word is refused with the pipe
+// form as its fix rather than read as an interface name.
 func handleShowTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	ifName := ""
-	for _, a := range args {
-		if a != "" && !strings.HasPrefix(a, "-") {
-			ifName = a
-			break
-		}
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show traffic control: unexpected positional argument",
+			"select one interface through | limit name <interface>, not a command argument",
+			fixShowTrafficControl,
+		)), nil
+	}
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+	if len(names) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show traffic control: multiple limit name filters are not supported",
+			"show traffic control narrows to one interface at a time",
+			fixShowTrafficControl,
+		)), nil
 	}
 
-	if ifName != "" {
-		qos, qErr := traffic.ReadQdiscs(ifName)
+	if len(names) == 1 {
+		qos, qErr := traffic.ReadQdiscs(names[0])
 		if qErr != nil {
 			return &plugin.Response{Status: plugin.StatusError, Error: qErr.Error()}, nil //nolint:nilerr // operational error in Response
 		}

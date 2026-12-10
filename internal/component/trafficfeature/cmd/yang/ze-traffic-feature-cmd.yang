@@ -4,6 +4,7 @@ module ze-traffic-feature-cmd {
     import ze-extensions { prefix ze; }
     // The command container-merges onto the shared `traffic` namespace.
     description "The show traffic feature command tree, owned by the trafficfeature component.";
+    revision 2026-12-09 { description "Move show traffic feature name filter onto | limit name <address>."; }
     revision 2026-07-13 { description "Nest under show traffic feature (was traffic-feature), per R9 namespace split."; }
     revision 2026-07-02 { description "Initial: neutral per-source traffic feature signals CLI."; }
 
@@ -23,15 +24,9 @@ module ze-traffic-feature-cmd {
                 description "The signals are fan-out (distinct destinations), out/in
 byte ratio (exfiltration), destination-port entropy, new-peer, rare-port/proto,
 and coarse beaconing.
-Without arguments, shows the top source entities. With 'name <address>',
-filters to one source.";
+Shows the top source entities. Narrow to one source address with
+'| limit name <address>'.";
                 ze:help "Show neutral per-source traffic feature signals.";
-                leaf name {
-                    type string;
-                    description "A source IP address, compared as text against each entry's
-address. Only the entries with that exact address are listed.";
-                    ze:help "Source address filter";
-                }
             }
         }
     }

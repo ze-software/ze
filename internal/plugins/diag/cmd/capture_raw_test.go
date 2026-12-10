@@ -39,7 +39,7 @@ func TestDiagCaptureRawProtocolAcceptsBFD(t *testing.T) {
 	resp, err := handleCaptureRaw(nil, validated)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status, "only an explicit BFD request refuses a missing BFD provider")
-	require.Contains(t, resp.Error, "ze show bfd session")
+	require.Contains(t, resp.Error, "ze show bfd")
 
 	provider := &fakeBFDRawCapture{}
 	bfdapi.SetRawCaptureProvider(provider)
@@ -101,7 +101,7 @@ func TestCaptureRawStartRefusesAProtocolThatDidNotStart(t *testing.T) {
 	t.Cleanup(func() { bfdapi.SetRawCaptureProvider(nil) })
 	bfdapi.SetRawCaptureProvider(nil)
 
-	for protocol, command := range map[string]string{capBGP: "ze show bgp", capBFD: "ze show bfd session"} {
+	for protocol, command := range map[string]string{capBGP: "ze show bgp", capBFD: "ze show bfd"} {
 		resp, err := captureRawStart(nil, protocol)
 		if err != nil {
 			t.Fatalf("%s: %v", protocol, err)

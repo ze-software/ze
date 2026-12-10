@@ -13,10 +13,17 @@ import (
 
 	ifacepkg "github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// fixNeighborsIPv4 is the command an unknown family word is answered with: the
+// same command narrowed by a family the parser accepts.
+const fixNeighborsIPv4 = "ze interface neighbors ipv4"
+
 // cmdNeighbors lists the kernel neighbor table (IPv4 ARP + IPv6 ND).
-// Optional positional argument "ipv4" or "ipv6" narrows the dump.
+// An optional positional family word (iface.NeighborFamilyTokens) narrows the
+// dump.
 // Returns exit code.
 func cmdNeighbors(args []string) int {
 	fs := flag.NewFlagSet(cmdPathNeighbors, flag.ContinueOnError)
@@ -25,7 +32,7 @@ func cmdNeighbors(args []string) int {
 		p := helpfmt.Page{
 			Command:   cmdPathNeighbors,
 			ShortHelp: "List the kernel neighbor table (IPv4 ARP + IPv6 ND)",
-			Usage:     []string{"ze interface neighbors [ipv4|ipv6] [--json]"},
+			Usage:     []string{"ze interface neighbors [" + textbuf.Join(ifacepkg.NeighborFamilyTokens(), "|") + "] [--json]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: helpSectionOptions, Entries: []helpfmt.HelpEntry{
 					{Name: flagJSONLong, Desc: helpDescJSON},
@@ -58,8 +65,14 @@ func cmdNeighbors(args []string) int {
 		// case.
 		parsed, known := ifacepkg.ParseNeighborFamily(strings.ToLower(remaining[0]))
 		if !known {
-			fmt.Fprintf(os.Stderr, "error: unknown family %q (expected ipv4, ipv6, or any)\n", remaining[0])
-			fs.Usage()
+			var problem, why textbuf.Buffer
+			problem.Str("unknown family ").Quoted(remaining[0])
+			why.Str("the neighbor table is narrowed by one of ").
+				Str(textbuf.Join(ifacepkg.NeighborFamilyTokens(), ", "))
+			// The fix is the last line the operator reads, so no usage page
+			// follows it: the fix names a command that runs.
+			refusal := opererr.New(problem.String(), why.String(), fixNeighborsIPv4)
+			fmt.Fprintln(os.Stderr, "error: "+refusal.Error())
 			return 1
 		}
 		family = parsed

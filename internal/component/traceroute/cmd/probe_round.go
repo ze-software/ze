@@ -19,9 +19,9 @@ import (
 
 const defaultProbeMaxHops = 16
 
-// HandleProbeRound runs a single parallel traceroute probe round: the RPC
+// handleProbeRound runs a single parallel traceroute probe round: the RPC
 // handler of `show probe-round` (ze-traceroute:show-probe-round).
-func HandleProbeRound(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleProbeRound(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	req, err := parseTracerouteArgs(validated.Tokens())
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
@@ -81,7 +81,7 @@ func doProbeRound(dest netip.Addr, maxHops int, deadline time.Duration) ([]map[s
 	sendTimes := make([]time.Time, maxHops)
 
 	for ttl := 1; ttl <= maxHops; ttl++ {
-		if setErr := conn.SetTTL(ttl); setErr != nil {
+		if setErr := conn.setTTL(ttl); setErr != nil {
 			return nil, fmt.Errorf("probe: set TTL %d: %w", ttl, setErr)
 		}
 		seq := uint16(ttl - 1)
@@ -188,8 +188,8 @@ func doProbeRound(dest netip.Addr, maxHops int, deadline time.Duration) ([]map[s
 	hops := make([]map[string]any, limit)
 	for i := range hops {
 		hop := map[string]any{
-			fieldTTL: results[i].ttl,
-			"addr":   results[i].addr,
+			fieldTTL:  results[i].ttl,
+			fieldAddr: results[i].addr,
 		}
 		if results[i].hasRTT {
 			hop["rtt-ms"] = results[i].rttMS

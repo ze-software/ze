@@ -1,8 +1,8 @@
-// VALIDATES: `show ddos` and `show ddos incidents` surface the live incident
-// store -- status counts and the incident ring are returned via the registered
-// in-process RPC handlers.
-// PREVENTS: the incident store staying unreachable from the CLI (the previously
-// dead store.list()), and a regression that unregisters the handlers.
+// VALIDATES: `show ddos`, `show ddos | status`, `show ddos | summary`, and
+// `show ddos | incidents` (`| get incidents`) surface the live incident store
+// through the registered in-process RPC handler.
+// PREVENTS: the incident store staying unreachable from the CLI, or retired
+// positional subcommands (`status`, `incidents`) executing silently.
 
 package observe
 
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/ddosevent"
@@ -19,7 +20,7 @@ import (
 func TestShowDdosNoStore(t *testing.T) {
 	activeStore.Store(nil)
 
-	resp, err := handleShowDdos(nil, commandtest.Args())
+	resp, err := handleShowDdos(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatus}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +32,9 @@ func TestShowDdosNoStore(t *testing.T) {
 		t.Errorf("enabled = %v, want false", m["enabled"])
 	}
 
-	resp, err = handleShowDdosIncidents(nil, commandtest.Args())
+	resp, err = handleShowDdos(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpGet, Args: []string{fieldIncidents}},
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +59,7 @@ func TestShowDdosWithActiveIncident(t *testing.T) {
 	activeStore.Store(s)
 	t.Cleanup(func() { activeStore.Store(nil) })
 
-	statusResp, err := handleShowDdos(nil, commandtest.Args())
+	statusResp, err := handleShowDdos(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatus}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +73,13 @@ func TestShowDdosWithActiveIncident(t *testing.T) {
 	if status["active-attacks"] != 1 {
 		t.Errorf("active-attacks = %v, want 1", status["active-attacks"])
 	}
-	if status["incidents"] != 1 {
-		t.Errorf("incidents = %v, want 1", status["incidents"])
+	if status["incidents-count"] != 1 {
+		t.Errorf("incidents-count = %v, want 1", status["incidents-count"])
 	}
 
-	listResp, err := handleShowDdosIncidents(nil, commandtest.Args())
+	listResp, err := handleShowDdos(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpGet, Args: []string{fieldIncidents}},
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,6 +53,7 @@ func init() {
 		Sends:        firewallDomainSends(),
 		RunEngine:    runFirewallDomain,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		ConfigureMetrics: func(reg metrics.Registry) {
 			setMetricsRegistry(reg)
 		},

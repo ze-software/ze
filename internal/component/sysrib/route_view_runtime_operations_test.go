@@ -163,7 +163,7 @@ func testRouteViewRuntimeCompensation(t *testing.T, failRestore bool) {
 	feed.awaitChange(t, ctx, prefix, false)
 	distances := maps.Clone(client.configuration.distances)
 	distances["static"] = 99
-	err := client.ApplyConfiguration(ctx, distances, client.configuration.permitted)
+	err := client.applyConfiguration(ctx, distances, client.configuration.permitted)
 	if err == nil {
 		t.Fatal("failed authoritative apply was accepted")
 	}
@@ -312,7 +312,7 @@ func TestRouteViewRuntimeConfigurationResetUsesDesiredDeclaration(t *testing.T) 
 	feed.awaitChange(t, ctx, prefix, false)
 	desired, permitted := maps.Clone(client.configuration.distances), maps.Clone(client.configuration.permitted)
 	desired["static"], permitted["static"] = 99, false
-	if err := client.ApplyConfiguration(ctx, desired, permitted); err != nil {
+	if err := client.applyConfiguration(ctx, desired, permitted); err != nil {
 		t.Fatalf("apply through reset: %v", err)
 	}
 	if replacementDistances.Load() != 1 {
@@ -377,7 +377,7 @@ func TestRouteViewRuntimeCanceledApplyStillRestores(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		result <- client.ApplyConfiguration(caller, client.configuration.distances, client.configuration.permitted)
+		result <- client.applyConfiguration(caller, client.configuration.distances, client.configuration.permitted)
 	}()
 	select {
 	case <-entered:
@@ -391,7 +391,7 @@ func TestRouteViewRuntimeCanceledApplyStillRestores(t *testing.T) {
 			t.Fatalf("canceled forward apply returned %v", err)
 		}
 		if !restored.Load() {
-			t.Fatal("ApplyConfiguration returned before its independent restoration")
+			t.Fatal("applyConfiguration returned before its independent restoration")
 		}
 	case <-ctx.Done():
 		t.Fatal("canceled apply never completed restoration")

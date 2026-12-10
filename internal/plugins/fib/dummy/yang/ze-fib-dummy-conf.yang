@@ -22,7 +22,7 @@ module ze-fib-dummy-conf {
                  writes them to no forwarding table. Because this container is
                  the operator's FIB choice, Ze adds no data-plane writer beside
                  it. Use `show fib dummy` to list the routes held in memory and
-                 `show fib dummy counters` to read the change and label counters.
+                 `show fib dummy | counters` to read the change and label counters.
                  This contract covers routes selected by the system RIB only:
                  named-table static routes, policy routing, the IPsec
                  tunnel-source guard, and interface addresses with their

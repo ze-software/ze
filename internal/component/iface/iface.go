@@ -382,9 +382,9 @@ const (
 	NeighborFamilyIPv6 = 6
 )
 
-// Neighbor family tokens an operator types. The `family` leaf of
-// ze-iface-show-cmd.yang declares the same four words, and
-// enum_model_test.go holds the two together.
+// Neighbor family tokens an operator types in `show neighbor | limit family <af>`
+// and `ze interface neighbors`. enum_model_test.go verifies ParseNeighborFamily
+// accepts every token here and refuses unknown ones.
 // enumeration: gated by TestNeighborFamilyTokensMatchTheModel
 const (
 	neighborTokenIPv4 = "ipv4"
@@ -392,6 +392,19 @@ const (
 	neighborTokenAny  = "any"
 	neighborTokenAll  = "all"
 )
+
+// neighborFamilyTokens pairs each token with its selector, in the order an
+// operator reads them. ParseNeighborFamily and NeighborFamilyTokens both read
+// it, so the words a hint lists are the words the parser accepts.
+var neighborFamilyTokens = [...]struct {
+	token  string
+	family int
+}{
+	{neighborTokenIPv4, NeighborFamilyIPv4},
+	{neighborTokenIPv6, NeighborFamilyIPv6},
+	{neighborTokenAny, NeighborFamilyAny},
+	{neighborTokenAll, NeighborFamilyAny},
+}
 
 // ParseNeighborFamily answers the neighbor family selector for the token an
 // operator typed, and false when the token names no family.
@@ -404,15 +417,22 @@ const (
 // The selector that comes back with false is NeighborFamilyAny, which is also a
 // legitimate answer, so a caller MUST read the bool rather than the selector.
 func ParseNeighborFamily(token string) (int, bool) {
-	switch token {
-	case neighborTokenIPv4:
-		return NeighborFamilyIPv4, true
-	case neighborTokenIPv6:
-		return NeighborFamilyIPv6, true
-	case neighborTokenAny, neighborTokenAll:
-		return NeighborFamilyAny, true
+	for _, entry := range neighborFamilyTokens {
+		if entry.token == token {
+			return entry.family, true
+		}
 	}
 	return NeighborFamilyAny, false
+}
+
+// NeighborFamilyTokens returns every token ParseNeighborFamily accepts, in the
+// order an operator reads them, for the hints and refusals that list them.
+func NeighborFamilyTokens() []string {
+	tokens := make([]string, 0, len(neighborFamilyTokens))
+	for _, entry := range neighborFamilyTokens {
+		tokens = append(tokens, entry.token)
+	}
+	return tokens
 }
 
 // KernelRoute describes one entry in the kernel's routing table, dumped

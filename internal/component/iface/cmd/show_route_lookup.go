@@ -14,7 +14,15 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowRouteLookup = "show route lookup"
+
 func init() {
+	command.RegisterShape([]string{cmdShowRouteLookup}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowRouteLookup},
+		command.ColumnOrder{"destination", limitKeyPrefix, "next-hop", fieldInterface, fieldProtocol, "metric", "table"},
+	)
+	command.RegisterAddressFields([]string{cmdShowRouteLookup}, "destination", "next-hop")
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-iface:show-route-lookup",

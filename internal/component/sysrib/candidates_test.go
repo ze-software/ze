@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 type candidateChain func(r ribpolicy.Route) ribpolicy.Verdict
@@ -173,9 +174,9 @@ func TestShowRIBCandidatesListsHiddenPaths(t *testing.T) {
 		}
 	}
 
-	one, err := client.Candidates(ctx, []string{"prefix", "192.0.2.0/24"})
+	one, err := client.Candidates(ctx, nil, sdk.PipeOperation{Name: "limit", Args: []string{"prefix", "192.0.2.0/24"}})
 	if err != nil {
-		t.Fatalf("show rib candidates prefix: %v", err)
+		t.Fatalf("show rib candidates | limit prefix: %v", err)
 	}
 	got, _ := candidateAnswer(t, one)
 	if len(got) != 1 || got[0].Prefix != bogon {
@@ -194,22 +195,26 @@ func TestShowRIBCandidatesRefusals(t *testing.T) {
 	defer closeRuntimeFeedClient(t, ctx, client)
 	// Each refusal also names its own reason, so a case refused by the wrong
 	// check (a bare value caught only by the arity check) is red.
+	limit := func(args ...string) sdk.PipeOperation { return sdk.PipeOperation{Name: "limit", Args: args} }
 	cases := map[string]struct {
 		args   []string
+		pipes  []sdk.PipeOperation
 		reason string
 	}{
-		"bare value":       {[]string{"10.0.0.0/24"}, "unknown argument 10.0.0.0/24"},
-		"missing value":    {[]string{"prefix"}, "takes exactly one prefix"},
-		"not a prefix":     {[]string{"prefix", "10.0.0.1"}, "10.0.0.1 is not a prefix"},
-		"trailing garbage": {[]string{"prefix", "10.0.0.0/24", "extra"}, "takes exactly one prefix"},
+		"bare value":       {[]string{"10.0.0.0/24"}, nil, "unknown argument 10.0.0.0/24"},
+		"retired selector": {[]string{"prefix", "10.0.0.0/24"}, nil, "`prefix <prefix>` selector is retired"},
+		"missing value":    {nil, []sdk.PipeOperation{limit("prefix")}, "takes exactly one prefix"},
+		"not a prefix":     {nil, []sdk.PipeOperation{limit("prefix", "10.0.0.1")}, "10.0.0.1 is not a prefix"},
+		"two prefixes":     {nil, []sdk.PipeOperation{limit("prefix", "10.0.0.0/24"), limit("prefix", "10.0.1.0/24")}, "takes exactly one prefix"},
+		"unknown key":      {nil, []sdk.PipeOperation{limit("peer", "10.0.0.1")}, "unknown limit key peer"},
 	}
 	for name, tc := range cases {
-		_, err := client.Candidates(ctx, tc.args)
+		_, err := client.Candidates(ctx, tc.args, tc.pipes...)
 		if err == nil {
-			t.Errorf("%s %v: accepted", name, tc.args)
+			t.Errorf("%s %v %v: accepted", name, tc.args, tc.pipes)
 			continue
 		}
-		if !strings.Contains(err.Error(), "show rib candidates prefix 10.0.0.0/24") {
+		if !strings.Contains(err.Error(), "show rib candidates | limit prefix 10.0.0.0/24") {
 			t.Errorf("%s: error %q does not show the correct form", name, err)
 		}
 		if !strings.Contains(err.Error(), tc.reason) {
@@ -219,7 +224,7 @@ func TestShowRIBCandidatesRefusals(t *testing.T) {
 	if n := requests.count(); n != 0 {
 		t.Fatalf("%d refused arguments reached the daemon", n)
 	}
-	if _, err := client.Candidates(ctx, []string{"prefix", "10.0.0.0/24"}); err != nil {
+	if _, err := client.Candidates(ctx, nil, limit("prefix", "10.0.0.0/24")); err != nil {
 		t.Fatalf("valid selector refused: %v", err)
 	}
 	if n := requests.count(); n != 1 {

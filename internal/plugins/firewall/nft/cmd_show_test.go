@@ -177,7 +177,7 @@ func TestHandleShowFirewallGroup_Lookup(t *testing.T) {
 	}})
 	defer firewall.StoreLastApplied(nil)
 
-	resp, err := handleShowFirewallGroup(nil, commandtest.Args("allow-src"))
+	resp, err := handleShowFirewallGroup(nil, groupLimitName("allow-src"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -193,11 +193,48 @@ func TestHandleShowFirewallGroup_Lookup(t *testing.T) {
 	assert.Contains(t, elems, "10.0.0.0/8")
 	assert.Contains(t, elems, "192.168.0.0/16")
 
-	resp, err = handleShowFirewallGroup(nil, commandtest.Args("nonexistent"))
+	resp, err = handleShowFirewallGroup(nil, groupLimitName("nonexistent"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
 	assert.Contains(t, msg, "nonexistent")
 	assert.Contains(t, msg, "allow-src")
+}
+
+// groupLimitName builds the arguments of `show firewall group | limit name
+// <group>`.
+func groupLimitName(name string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, name}},
+	})
+}
+
+// VALIDATES: a word typed after `show firewall group` is refused with the `|
+// limit name <group>` pipe form as its fix, and two `| limit name` filters are
+// refused too.
+// PREVENTS: the handler reading its first word as a group name the model
+// never declares, so the usage line shows nothing to type and the validator
+// judges nothing.
+func TestHandleShowFirewallGroup_RefusesPositionalName(t *testing.T) {
+	firewall.StoreLastApplied([]firewall.Table{{
+		Name:   "ze_wan",
+		Family: firewall.FamilyInet,
+		Sets:   []firewall.Set{{Name: "allow-src", Type: firewall.SetTypeIPv4}},
+	}})
+	defer firewall.StoreLastApplied(nil)
+
+	resp, err := handleShowFirewallGroup(nil, commandtest.Args("allow-src"))
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status, "a positional group name must be refused, got %v", resp.Data)
+	assert.Contains(t, resp.Error, "fix: "+fixShowGroupPipe)
+
+	resp, err = handleShowFirewallGroup(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, "allow-src"}},
+		{Name: pipeOpLimit, Args: []string{keyName, "other"}},
+	}))
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
 }

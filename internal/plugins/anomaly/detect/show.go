@@ -15,7 +15,15 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const cmdShowAnomalyDetect = "show anomaly detect"
+
 func init() {
+	command.RegisterShape([]string{cmdShowAnomalyDetect}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowAnomalyDetect}, command.ColumnOrder{
+		"entity", "entity-kind", "cohort", "score", "severity", "at", "fired-features",
+	})
+	command.RegisterAddressFields([]string{cmdShowAnomalyDetect}, "entity")
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-anomaly:show-anomaly",

@@ -28,7 +28,7 @@ type routeRow struct {
 	Programmed string `json:"programmed"`
 }
 
-// countersSnapshot is the document answered by `show fib dummy counters`.
+// countersSnapshot is the document answered by `show fib dummy | counters`.
 type countersSnapshot struct {
 	Forwarding          string    `json:"forwarding"`
 	RoutesHeld          int       `json:"routes-held"`

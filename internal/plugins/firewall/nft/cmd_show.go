@@ -17,16 +17,21 @@ import (
 // keyName is the response payload key carrying a table, chain, set or group name.
 const (
 	keyName            = "name"
+	keyTable           = "table"
 	keyTables          = "tables"
 	pipeOpLimit        = "limit"
 	fixShowRulesetPipe = "show firewall ruleset | limit name <name>"
+	fixShowGroupPipe   = "show firewall group | limit name <group>"
 )
 
 // showFirewallRulesetCommand is the enricher registry key for this handler's
 // output. A plugin that wants to add to it declares an enricher naming this
 // exact string (EnricherDecl.Command), so the two spellings are one contract
 // and TestShowRulesetEnricherCommandIsStable pins it.
-const showFirewallRulesetCommand = "show firewall ruleset"
+const (
+	showFirewallRulesetCommand = "show firewall ruleset"
+	showFirewallGroupCommand   = "show firewall group"
+)
 
 // rulesetBackend returns the active firewall backend and its registered name.
 // Swappable in tests so handler narrowing can be verified without mutating the
@@ -36,9 +41,27 @@ var rulesetBackend = func() (firewall.Backend, string) {
 }
 
 func init() {
+	command.RegisterShape([]string{showFirewallRulesetCommand}, command.ShapeTab)
+	command.RegisterColumns([]string{showFirewallRulesetCommand},
+		command.ColumnOrder{keyTable, "family", "chains", "sets"},
+	)
+	command.RegisterAddressFields([]string{showFirewallRulesetCommand})
+
+	command.RegisterShape([]string{showFirewallGroupCommand}, command.ShapeTab)
+	command.RegisterColumns([]string{showFirewallGroupCommand},
+		command.ColumnOrder{keyName, keyTables, "members"},
+	)
+	command.RegisterAddressFields([]string{showFirewallGroupCommand})
+
 	command.RegisterPipeFilters([]string{showFirewallRulesetCommand}, command.PipeFilter{
 		Name:        pipeOpLimit,
 		Description: "Narrow firewall rulesets by table name",
+		Argument:    command.ArgText,
+		Keys:        []string{keyName},
+	})
+	command.RegisterPipeFilters([]string{showFirewallGroupCommand}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Show the set elements of one firewall group",
 		Argument:    command.ArgText,
 		Keys:        []string{keyName},
 	})
@@ -248,7 +271,7 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 	}
 
 	data := map[string]any{
-		"table":  bareName,
+		keyTable: bareName,
 		"family": target.Family.String(),
 		"chains": chainRows,
 		"sets":   setRows,
@@ -262,8 +285,26 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 	return data, nil
 }
 
+// handleShowFirewallGroup lists every applied group, or the set elements of
+// the one group `| limit name <group>` names. The model declares no leaf, so a
+// positional word is refused with the pipe form as its fix rather than read as
+// a group name.
 func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall group: unexpected positional argument",
+			"select one group through | limit name <group>, not a command argument",
+			fixShowGroupPipe,
+		)), nil
+	}
+	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
+	if len(wantedNames) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall group: multiple limit name filters are not supported",
+			"show firewall group narrows to one group name at a time",
+			fixShowGroupPipe,
+		)), nil
+	}
 	applied := firewall.LastApplied()
 	type groupEntry struct {
 		table string
@@ -286,7 +327,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 	}
 	slices.Sort(names)
 
-	if len(args) == 0 {
+	if len(wantedNames) == 0 {
 		list := make([]map[string]any, 0, len(names))
 		for _, n := range names {
 			entries := groups[n]
@@ -310,7 +351,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 		}, nil
 	}
 
-	wanted := args[0]
+	wanted := wantedNames[0]
 	entries, ok := groups[wanted]
 	if !ok {
 		var buf textbuf.Buffer
@@ -329,7 +370,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 			elems = append(elems, el.Value)
 		}
 		perTable = append(perTable, map[string]any{
-			"table":    e.table,
+			keyTable:   e.table,
 			"type":     int(e.set.Type),
 			"elements": elems,
 		})

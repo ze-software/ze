@@ -26,14 +26,22 @@ import (
 var forwardPPPoEClients = forwardToIfacePlugin(iface.PPPoEClientCommand)
 
 // handleShowInterfacePPPoEClient serves `show interface pppoe-client`: one
-// object per configured PPPoE client, sorted by name.
+// object per configured PPPoE client, sorted by name, wrapped in `{"sessions": [...]}`.
 func handleShowInterfacePPPoEClient(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	statuses, err := ifacePluginList[iface.PPPoEClientStatus](ctx, forwardPPPoEClients,
 		"PPPoE client status", "which runs the PPPoE clients")
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[iface.PPPoEClientStatus](statuses)}, nil
+	if statuses == nil {
+		statuses = []iface.PPPoEClientStatus{}
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldSessions: statuses,
+		},
+	}, nil
 }
 
 // forwardToIfacePlugin returns a forwarder that reaches the iface plugin's

@@ -8,11 +8,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-func HandleCaptureInterface(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  "not available on this platform",
-	}, nil
+func handleCaptureInterface(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return plugin.OperatorErrorResponse(opererr.New(
+		cmdCaptureInterface+": not available on this platform",
+		"a live capture reads AF_PACKET sockets, which only Linux provides; "+
+			"the capture of the protocol messages Ze exchanges works here",
+		"show capture raw start")), nil
 }

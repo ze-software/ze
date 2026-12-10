@@ -7,7 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -31,31 +33,49 @@ func TestShowNeighbor_RegisteredWireMethods(t *testing.T) {
 	}
 }
 
-// TestHandleShowNeighbor_UnknownFamilyRejects verifies an invalid positional
-// family rejects with the valid-set in the message.
+// TestHandleShowNeighbor_UnknownFamilyRejects verifies an invalid family
+// passed via `| limit family` rejects with the valid set in the message.
 func TestHandleShowNeighbor_UnknownFamilyRejects(t *testing.T) {
-	resp, err := handleShowNeighbor(nil, commandtest.Args("ipv5"))
+	resp, err := handleShowNeighbor(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv5"}},
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "ipv5")
 	assert.Contains(t, resp.Error, "ipv4")
 	assert.Contains(t, resp.Error, "ipv6")
+	assert.Contains(t, resp.Error, "valid families: ipv4, ipv6, any, all")
 }
 
 // removed TestHandleShowNeighbor_FamilyCaseInsensitive -- the CLI is
-// case-sensitive by design. The dispatcher validates the `family` enum against
-// the YANG leaf (lowercase) before this handler runs, so the handler never sees
-// an uppercase token; a case-insensitivity test asserted a non-feature.
+// case-sensitive by design.
 
-// TestHandleShowNeighbor_TooManyArgsRejects verifies a second positional arg
-// rejects rather than being silently ignored.
+// TestHandleShowNeighbor_TooManyArgsRejects verifies positional arguments and
+// repeated `| limit family` filters are refused rather than silently ignored.
 func TestHandleShowNeighbor_TooManyArgsRejects(t *testing.T) {
 	resp, err := handleShowNeighbor(nil, commandtest.Args("ipv4", "extra"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "too many arguments")
+	assert.Contains(t, resp.Error, "| limit family")
+	// The hint names every word iface.ParseNeighborFamily accepts, `all`
+	// included, and a pasteable fix.
+	assert.Contains(t, resp.Error, "| limit family <ipv4|ipv6|any|all>")
+	assert.True(t, strings.HasSuffix(resp.Error, "\nfix: show neighbor | limit family ipv4"), resp.Error)
+	for _, word := range []string{"ipv4", "ipv6", "any", "all"} {
+		_, accepted := iface.ParseNeighborFamily(word)
+		assert.True(t, accepted, "the hint lists %q and the parser refuses it", word)
+	}
+
+	multiResp, err := handleShowNeighbor(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv4"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv6"}},
+	}))
+	require.NoError(t, err)
+	require.NotNil(t, multiResp)
+	assert.Equal(t, plugin.StatusError, multiResp.Status)
+	assert.Contains(t, multiResp.Error, "multiple limit family")
 }
 
 // TestHandleShowNeighbor_DispatchShape verifies the handler dispatches to the

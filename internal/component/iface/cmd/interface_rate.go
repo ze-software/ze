@@ -22,9 +22,36 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 )
+
+const fixMonitorInterfaceRate = "monitor interface rate | limit name <name>"
+
+// monitorRateNames reads the interface `monitor interface rate` narrows to,
+// for the one-shot answer and the stream alike. It refuses a word typed after
+// the command (the model declares no leaf, so an interface is named only
+// through `| limit name <name>`) and a second `| limit name` filter (the
+// plugin answers one interface, so a second name would be dropped unseen).
+func monitorRateNames(args command.ValidatedArgs) ([]string, *opererr.Error) {
+	if len(args.Tokens()) > 0 {
+		return nil, opererr.New(
+			"monitor interface rate: unexpected positional argument",
+			"narrow interface rates through | limit name <name>",
+			fixMonitorInterfaceRate,
+		)
+	}
+	names := command.PipeKeyValues(args.PipeOperations(), pipeOpLimit, fieldName)
+	if len(names) > 1 {
+		return nil, opererr.New(
+			"monitor interface rate: multiple limit name filters are not supported",
+			"monitor interface rate narrows to one interface name at a time",
+			fixMonitorInterfaceRate,
+		)
+	}
+	return names, nil
+}
 
 // errNoDispatcher refuses a rate call made with no command dispatcher, the
 // only route to the process that owns the rate tracker.
@@ -95,7 +122,7 @@ func everyRate(raw plugin.RawJSON) ([]iface.InterfaceRate, error) {
 }
 
 // rateResponse is the one-shot answer of `show interface rate` and `monitor
-// interface rate`: one interface's rate, or every interface's as a list.
+// interface rate`, always wrapped in a named `{"rates": [...]}` envelope.
 func rateResponse(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
 	raw, err := ratesOf(ctx, args)
 	if err != nil {
@@ -106,13 +133,26 @@ func rateResponse(ctx *pluginserver.CommandContext, args []string) (*plugin.Resp
 		if err != nil {
 			return rateRefusal(err), nil
 		}
-		return &plugin.Response{Status: plugin.StatusDone, Data: rate}, nil
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data: plugin.Map{
+				fieldRates: []iface.InterfaceRate{rate},
+			},
+		}, nil
 	}
 	rates, err := everyRate(raw)
 	if err != nil {
 		return rateRefusal(err), nil
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[iface.InterfaceRate](rates)}, nil
+	if rates == nil {
+		rates = []iface.InterfaceRate{}
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldRates: rates,
+		},
+	}, nil
 }
 
 // rateRefusal carries a rate refusal in the Response: the dispatch itself
@@ -126,7 +166,11 @@ func rateRefusal(err error) *plugin.Response {
 // second, asked of the same plugin, so MCP, REST, gRPC and the web admin
 // console get the rates rather than an echo of the request.
 func handleMonitorInterfaceRate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return rateResponse(ctx, validated.Tokens())
+	names, refusal := monitorRateNames(validated)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	return rateResponse(ctx, names)
 }
 
 // forwardFleetSource reaches the iface plugin's FleetSourceCommand through the
@@ -185,7 +229,10 @@ func handleShowFleetSourceIface(ctx *pluginserver.CommandContext, _ command.Vali
 // The loop has no count: it ends only when ctx is canceled, which the
 // streaming caller does when the operator's session ends.
 func streamInterfaceRate(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
-	tokens := args.Tokens()
+	tokens, refusal := monitorRateNames(args)
+	if refusal != nil {
+		return refusal
+	}
 	named := len(tokens) > 0
 	cmdCtx := &pluginserver.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
 

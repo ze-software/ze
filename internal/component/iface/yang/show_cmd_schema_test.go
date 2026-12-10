@@ -50,21 +50,29 @@ func TestIfaceMonitorCmdSchemaOwnsNetlink(t *testing.T) {
 // monitor, and clear schemas must NOT declare any of them, and this package
 // MUST. See ai/rules/plugins.md.
 func TestIfaceInterfaceCmdSchemaOwnsInterface(t *testing.T) {
+	src := ZeIfaceInterfaceCmd.SourceText()
 	for _, want := range []string{
 		`ze:command "ze-iface:show-interface"`,
-		`ze:command "ze-iface:show-interface-brief"`,
-		`ze:command "ze-iface:show-interface-errors"`,
 		`ze:command "ze-iface:show-interface-rate"`,
 		`ze:command "ze-iface:show-interface-scan"`,
+		`ze:command "ze-iface:show-interface-pppoe-client"`,
 		`ze:command "ze-iface:show-interface-delegated-prefix"`,
-		`ze:command "ze-iface:show-interface-counters"`,
 		`ze:command "ze-iface:monitor-interface-rate"`,
 		`ze:command "ze-iface:clear-interface-counters"`,
 		"container interface",
 		"container clear",
 	} {
-		if !strings.Contains(ZeIfaceInterfaceCmd.SourceText(), want) {
+		if !strings.Contains(src, want) {
 			t.Errorf("ze-iface-interface-cmd.yang must declare %q so removing iface removes the interface surface", want)
+		}
+	}
+	for _, retired := range []string{
+		`ze:command "ze-iface:show-interface-brief"`,
+		`ze:command "ze-iface:show-interface-errors"`,
+		`ze:command "ze-iface:show-interface-counters"`,
+	} {
+		if strings.Contains(src, retired) {
+			t.Errorf("ze-iface-interface-cmd.yang must not declare retired command %q", retired)
 		}
 	}
 }

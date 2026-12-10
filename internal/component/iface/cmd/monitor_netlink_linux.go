@@ -182,9 +182,9 @@ func routeUpdateToEvent(u *netlink.RouteUpdate) map[string]any {
 	}
 
 	if u.Dst != nil {
-		ev["prefix"] = u.Dst.String()
+		ev[limitKeyPrefix] = u.Dst.String()
 	} else {
-		ev["prefix"] = prefixDefault
+		ev[limitKeyPrefix] = prefixDefault
 	}
 
 	if u.Gw != nil {
@@ -193,13 +193,13 @@ func routeUpdateToEvent(u *netlink.RouteUpdate) map[string]any {
 
 	if u.LinkIndex > 0 {
 		if name := ifName(u.LinkIndex); name != "" {
-			ev["interface"] = name
+			ev[fieldInterface] = name
 		}
-		ev["interface-index"] = u.LinkIndex
+		ev[fieldInterfaceIndex] = u.LinkIndex
 	}
 
 	ev["table"] = u.Table
-	ev["protocol"] = u.Protocol
+	ev[fieldProtocol] = u.Protocol
 	ev["scope"] = int(u.Scope)
 	ev["priority"] = u.Priority
 
@@ -226,13 +226,13 @@ func linkUpdateToEvent(u netlink.LinkUpdate) map[string]any {
 	}
 
 	ev := map[string]any{
-		eventKeyType:      "link",
-		eventKeyAction:    action,
-		eventKeyTimestamp: time.Now().UTC().Format(time.RFC3339),
-		"interface":       attrs.Name,
-		"interface-index": attrs.Index,
-		"state":           state,
-		"mtu":             attrs.MTU,
+		eventKeyType:        "link",
+		eventKeyAction:      action,
+		eventKeyTimestamp:   time.Now().UTC().Format(time.RFC3339),
+		fieldInterface:      attrs.Name,
+		fieldInterfaceIndex: attrs.Index,
+		"state":             state,
+		"mtu":               attrs.MTU,
 	}
 
 	if attrs.HardwareAddr != nil {
@@ -253,15 +253,15 @@ func addrUpdateToEvent(u netlink.AddrUpdate) map[string]any {
 	}
 
 	ev := map[string]any{
-		eventKeyType:      "address",
-		eventKeyAction:    action,
-		eventKeyTimestamp: time.Now().UTC().Format(time.RFC3339),
-		"address":         u.LinkAddress.String(),
-		"interface-index": u.LinkIndex,
+		eventKeyType:        netlinkGroupAddress,
+		eventKeyAction:      action,
+		eventKeyTimestamp:   time.Now().UTC().Format(time.RFC3339),
+		fieldAddress:        u.LinkAddress.String(),
+		fieldInterfaceIndex: u.LinkIndex,
 	}
 
 	if name := ifName(u.LinkIndex); name != "" {
-		ev["interface"] = name
+		ev[fieldInterface] = name
 	}
 
 	return ev

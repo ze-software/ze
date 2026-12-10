@@ -242,6 +242,6 @@ func (o attachOutcome) finding(name string) rpc.DoctorCheckDiagnostic {
 		Code:     codeAttachUnknown,
 		Severity: string(diagnostic.SeverityWarning),
 		Message:  tb.String(),
-		Fix:      "ze show log recent level error component traffic.usage",
+		Fix:      "ze show log recent | limit level error | limit component traffic.usage",
 	}
 }

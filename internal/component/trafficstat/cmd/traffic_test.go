@@ -7,7 +7,16 @@
 
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/plugin"
+)
 
 func TestDisplaySeverityFromHistory(t *testing.T) {
 	cases := []struct {
@@ -29,4 +38,32 @@ func TestDisplaySeverityFromHistory(t *testing.T) {
 			}
 		})
 	}
+}
+
+// VALIDATES: show traffic stat and monitor traffic stat declare ShapeDoc and
+// keyed | limit name, and refuse retired positional name arguments with
+// actionable pipe guidance.
+// PREVENTS: Gate 1/2/3 regressions on show/monitor traffic stat.
+func TestTrafficStatMetadataAndPipes(t *testing.T) {
+	for _, cmdPath := range []string{cmdShowTrafficStat, cmdMonitorTrafficStat} {
+		shape, ok := command.ShapeForCommand(cmdPath)
+		require.True(t, ok, "missing shape for %s", cmdPath)
+		assert.Equal(t, command.ShapeDoc, shape)
+
+		filters := command.PipeFiltersForCommand(cmdPath)
+		require.Len(t, filters, 1, "expected single limit filter for %s", cmdPath)
+		assert.Equal(t, pipeOpLimit, filters[0].Name)
+		assert.Equal(t, command.ArgText, filters[0].Argument)
+		assert.Equal(t, []string{limitKeyName}, filters[0].Keys)
+	}
+
+	resp, err := handleShowTraffic(nil, commandtest.Args("name", "eth0"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, fixShowTrafficStatLimit)
+
+	resp, err = handleMonitorTraffic(nil, commandtest.Args("name", "eth0"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, fixMonitorTrafficStatLimit)
 }

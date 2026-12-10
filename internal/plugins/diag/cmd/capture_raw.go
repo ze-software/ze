@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Each action selects a handler and is echoed in its response.
@@ -34,7 +35,10 @@ func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.Valida
 	action := ""
 	protocol := ""
 	format := "json"
-	limit := 0
+	limit, _, refusal := captureFirstCount(validated.PipeOperations(), "show capture raw dump")
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
 	for _, a := range args {
 		if captureRawProtocols[a] {
 			protocol = a
@@ -45,8 +49,6 @@ func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.Valida
 			action = a
 		case fmtPcap, "json":
 			format = a
-		case argCount:
-			limit = extractCountFilter(args)
 		}
 	}
 
@@ -58,10 +60,13 @@ func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.Valida
 	case captureRawActionDump:
 		return captureRawDump(ctx, protocol, format, limit)
 	default:
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: capture-raw [start|stop|dump] [l2tp|bgp|bfd] [pcap|json] [count N]",
-		}, nil
+		// The action words are the YANG enumeration, so an empty action is the
+		// only value that reaches here: the operator typed none.
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show capture raw: no action given",
+			"the command starts, stops or dumps a capture of protocol messages "+
+				"(show capture raw start|stop|dump [l2tp|bgp|bfd] [pcap|json] | first N), and does nothing without one",
+			"show capture raw dump")), nil
 	}
 }
 
@@ -83,7 +88,7 @@ func captureRawStartRefusal(protocol string, started []string) *plugin.Response 
 	}
 	return &plugin.Response{Status: plugin.StatusError, Error: "capture-raw start bfd: the BFD plugin " +
 		"is not loaded, so nothing would be captured; configure a `bfd` block, then check its " +
-		"sessions with `ze show bfd session`"}
+		"sessions with `ze show bfd`"}
 }
 
 func captureRawStart(ctx *pluginserver.CommandContext, protocol string) (*plugin.Response, error) { //nolint:dupl // start/stop symmetry is intentional

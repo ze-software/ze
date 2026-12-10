@@ -7,14 +7,37 @@ package trafficusage
 
 import (
 	"net/netip"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+const (
+	cmdShowTrafficUsage      = "show traffic usage"
+	pipeOpLimit              = "limit"
+	limitKeyName             = "name"
+	fieldInterfaces          = "interfaces"
+	fixShowTrafficUsageLimit = "show traffic usage | limit name <interface>"
 )
 
 func init() {
+	command.RegisterShape([]string{cmdShowTrafficUsage}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowTrafficUsage},
+		command.ColumnOrder{
+			keyInterface, "ingress-ports", "egress-ports", "ingress-ips", "egress-ips", "map-entries",
+		},
+	)
+	command.RegisterAddressFields([]string{cmdShowTrafficUsage})
+	command.RegisterPipeFilters([]string{cmdShowTrafficUsage}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow traffic usage to one monitored interface",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-trafficusage:show-traffic-usage",
@@ -24,10 +47,34 @@ func init() {
 }
 
 // handleShowTrafficUsage renders the current per-interface byte counters.
-// Without arguments it lists every monitored interface; `name <interface>`
-// filters to one. Reports not-configured when the plugin is idle.
+// Without a pipe it lists every monitored interface wrapped in a named
+// `{"interfaces": [...]}` envelope; `| limit name <interface>` filters to one.
+// Reports not-configured when the plugin is idle.
 func handleShowTrafficUsage(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	if args := validated.Tokens(); len(args) > 0 {
+		if strings.EqualFold(args[0], limitKeyName) {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"show traffic usage name <interface> is retired",
+				"narrow traffic usage by interface through the limit pipe operation",
+				fixShowTrafficUsageLimit,
+			)), nil
+		}
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show traffic usage: unexpected positional argument",
+			"show traffic usage takes no positional arguments; narrow by interface with | limit name <interface>",
+			fixShowTrafficUsageLimit,
+		)), nil
+	}
+
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+	if len(names) > 1 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show traffic usage: multiple limit name filters are not supported",
+			"specify one interface name with | limit name <interface>",
+			fixShowTrafficUsageLimit,
+		)), nil
+	}
+
 	mon := getMonitor()
 	if mon == nil {
 		return &plugin.Response{
@@ -37,29 +84,27 @@ func handleShowTrafficUsage(_ *pluginserver.CommandContext, validated command.Va
 	}
 
 	snapshot := mon.Snapshot()
-
-	switch len(args) {
-	case 0:
-		result := make(plugin.Slice[plugin.Map], 0, len(snapshot))
+	if len(names) == 1 {
+		name := names[0]
 		for i := range snapshot {
-			result = append(result, renderInterface(snapshot[i]))
-		}
-		return &plugin.Response{Status: plugin.StatusDone, Data: result}, nil
-	case 2:
-		if args[0] == "name" {
-			for i := range snapshot {
-				if snapshot[i].ifname == args[1] {
-					return &plugin.Response{Status: plugin.StatusDone, Data: renderInterface(snapshot[i])}, nil
-				}
+			if snapshot[i].ifname == name {
+				return &plugin.Response{Status: plugin.StatusDone, Data: renderInterface(snapshot[i])}, nil
 			}
-			var tb textbuf.Buffer
-			tb.Str("interface not monitored: ").Str(args[1])
-			return &plugin.Response{Status: plugin.StatusError, Error: tb.String()}, nil
 		}
+		return plugin.OperatorErrorResponse(opererr.New(
+			"interface not monitored: "+name,
+			"that interface is not configured under traffic usage",
+			cmdShowTrafficUsage,
+		)), nil
+	}
+
+	result := make([]plugin.Map, 0, len(snapshot))
+	for i := range snapshot {
+		result = append(result, renderInterface(snapshot[i]))
 	}
 	return &plugin.Response{
-		Status: plugin.StatusError,
-		Error:  "usage: show traffic usage [name <interface>]",
+		Status: plugin.StatusDone,
+		Data:   plugin.Map{fieldInterfaces: result},
 	}, nil
 }
 

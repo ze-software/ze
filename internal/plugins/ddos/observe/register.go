@@ -38,7 +38,7 @@ func loadBus() (ze.EventBus, error) {
 func init() {
 	reg := registry.Registration{
 		Name:        Name,
-		Description: "DDoS observability: incident store and show ddos status/incidents CLI",
+		Description: "DDoS observability: incident store and show ddos CLI",
 		Features:    "yang",
 		YANG:        observeyang.ZeDdosObserveConf,
 		ConfigRoots: []string{configRoot},

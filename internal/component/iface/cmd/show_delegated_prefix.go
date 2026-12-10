@@ -22,12 +22,20 @@ var forwardDelegatedPrefixes = forwardToIfacePlugin(iface.DelegatedPrefixCommand
 
 // handleShowInterfaceDelegatedPrefix serves `show interface delegated-prefix`:
 // one object per delegated-prefix entry of every enabled unit, sorted by
-// interface, unit and source.
+// interface, unit and source, wrapped in `{"prefixes": [...]}`.
 func handleShowInterfaceDelegatedPrefix(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	rows, err := ifacePluginList[iface.DelegatedUnitStatus](ctx, forwardDelegatedPrefixes,
 		"delegated prefix status", "which numbers units from delegated prefixes")
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[iface.DelegatedUnitStatus](rows)}, nil
+	if rows == nil {
+		rows = []iface.DelegatedUnitStatus{}
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldPrefixes: rows,
+		},
+	}, nil
 }

@@ -54,9 +54,13 @@ func TestShowInterfaceDelegatedPrefixAsksThePluginProcess(t *testing.T) {
 	if *asked != iface.DelegatedPrefixCommand {
 		t.Fatalf("forwarded %q, want %q", *asked, iface.DelegatedPrefixCommand)
 	}
-	rows, ok := resp.Data.(plugin.Slice[iface.DelegatedUnitStatus])
+	data, ok := resp.Data.(plugin.Map)
 	if !ok {
-		t.Fatalf("data %T, want plugin.Slice[iface.DelegatedUnitStatus]", resp.Data)
+		t.Fatalf("data %T, want plugin.Map", resp.Data)
+	}
+	rows, ok := data[fieldPrefixes].([]iface.DelegatedUnitStatus)
+	if !ok {
+		t.Fatalf("prefixes %T, want []iface.DelegatedUnitStatus", data[fieldPrefixes])
 	}
 	if len(rows) != 2 {
 		t.Fatalf("got %d rows, want 2", len(rows))

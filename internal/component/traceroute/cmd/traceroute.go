@@ -34,6 +34,7 @@ const argTimeout = "timeout"
 const (
 	fieldHops = "hops"
 	fieldTTL  = "ttl"
+	fieldAddr = "addr"
 )
 
 var (
@@ -66,8 +67,12 @@ func handleTraceroute(_ *pluginserver.CommandContext, validated command.Validate
 	}}, nil
 }
 
-// showTraceroutePath is the command both routes of tracerouteResults answer.
-const showTraceroutePath = "show traceroute"
+const (
+	// showTraceroutePath is the command both routes of tracerouteResults answer.
+	showTraceroutePath = "show traceroute"
+	// showProbeRoundPath shares the hop columns of show traceroute.
+	showProbeRoundPath = "show probe-round"
+)
 
 // tracerouteResult is the show traceroute answer: the hops, and the target the
 // local drawing names in its header.
@@ -311,7 +316,7 @@ func openRawProbeConn(ctx context.Context, family probe.Family, bind netip.Addr,
 
 type ttlSetter interface {
 	Identifier() uint16
-	SetTTL(ttl int) error
+	setTTL(ttl int) error
 	SetDeadline(t time.Time) error
 	WriteTo(b []byte, dst net.Addr) (int, error)
 	ReadFrom(b []byte) (int, net.Addr, error)
@@ -324,7 +329,7 @@ type ttlSetter interface {
 // newTTLConn wraps the raw probe socket in the per-family TTL setter. It is
 // a variable so a test can stand a scripted ttlSetter in its place and drive
 // the trace loop, including its refusal branch, with no CAP_NET_RAW: the
-// x/net wrappers need a real descriptor for SetTTL.
+// x/net wrappers need a real descriptor for setTTL.
 var newTTLConn = func(raw probeSocket, isV6 bool) ttlSetter {
 	if isV6 {
 		return &ipv6TTLConn{raw: raw, pconn: ipv6.NewPacketConn(raw.PacketConn())}
@@ -338,7 +343,7 @@ type ipv4TTLConn struct {
 }
 
 func (c *ipv4TTLConn) Identifier() uint16                          { return c.raw.Identifier() }
-func (c *ipv4TTLConn) SetTTL(ttl int) error                        { return c.pconn.SetTTL(ttl) }
+func (c *ipv4TTLConn) setTTL(ttl int) error                        { return c.pconn.SetTTL(ttl) }
 func (c *ipv4TTLConn) SetDeadline(t time.Time) error               { return c.raw.SetDeadline(t) }
 func (c *ipv4TTLConn) WriteTo(b []byte, dst net.Addr) (int, error) { return c.raw.WriteTo(b, dst) }
 func (c *ipv4TTLConn) ReadFrom(b []byte) (int, net.Addr, error)    { return c.raw.ReadFrom(b) }
@@ -353,7 +358,7 @@ type ipv6TTLConn struct {
 }
 
 func (c *ipv6TTLConn) Identifier() uint16                          { return c.raw.Identifier() }
-func (c *ipv6TTLConn) SetTTL(ttl int) error                        { return c.pconn.SetHopLimit(ttl) }
+func (c *ipv6TTLConn) setTTL(ttl int) error                        { return c.pconn.SetHopLimit(ttl) }
 func (c *ipv6TTLConn) SetDeadline(t time.Time) error               { return c.raw.SetDeadline(t) }
 func (c *ipv6TTLConn) WriteTo(b []byte, dst net.Addr) (int, error) { return c.raw.WriteTo(b, dst) }
 func (c *ipv6TTLConn) ReadFrom(b []byte) (int, net.Addr, error)    { return c.raw.ReadFrom(b) }
@@ -535,7 +540,7 @@ func doTracerouteCtx(ctx context.Context, dest netip.Addr, maxHops int, timeout 
 	dst := &net.IPAddr{IP: dest.AsSlice()}
 
 	for ttl := 1; ttl <= maxHops; ttl++ {
-		if setErr := conn.SetTTL(ttl); setErr != nil {
+		if setErr := conn.setTTL(ttl); setErr != nil {
 			return nil, fmt.Errorf("traceroute: set TTL %d: %w", ttl, setErr)
 		}
 
@@ -654,8 +659,8 @@ func doTracerouteCtx(ctx context.Context, dest netip.Addr, maxHops int, timeout 
 			bestAddr = refused.addr
 		}
 		hop := map[string]any{
-			fieldTTL: ttl,
-			"addr":   bestAddr,
+			fieldTTL:  ttl,
+			fieldAddr: bestAddr,
 		}
 		if bestRTT != nil {
 			hop["rtt-ms"] = *bestRTT

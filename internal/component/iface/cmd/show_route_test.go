@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -54,8 +55,9 @@ func TestHandleShowRoute_DispatchShape(t *testing.T) {
 	assert.True(t, hasRoutes, "response should carry the routes key")
 }
 
-// TestHandleShowRoute_InvalidPrefixRejects verifies CIDR validation at the
-// handler level, and that "default" is accepted as a synonym.
+// TestHandleShowRoute_InvalidPrefixRejects verifies CIDR validation for
+// `| limit prefix <cidr>` at the handler level, and that "default" is accepted
+// as a synonym.
 func TestHandleShowRoute_InvalidPrefixRejects(t *testing.T) {
 	bad := []string{
 		"10.0.0.0",    // no mask
@@ -64,7 +66,9 @@ func TestHandleShowRoute_InvalidPrefixRejects(t *testing.T) {
 		"not-a-cidr",
 	}
 	for _, arg := range bad {
-		resp, err := handleShowRoute(nil, commandtest.Args(arg))
+		resp, err := handleShowRoute(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPrefix, arg}},
+		}))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status, "arg=%q should reject", arg)
@@ -72,7 +76,9 @@ func TestHandleShowRoute_InvalidPrefixRejects(t *testing.T) {
 	}
 
 	// "default" is the documented synonym -- MUST NOT reject at parse time.
-	resp, err := handleShowRoute(nil, commandtest.Args("default"))
+	resp, err := handleShowRoute(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "default"}},
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	if resp.Status == plugin.StatusError {
@@ -80,30 +86,41 @@ func TestHandleShowRoute_InvalidPrefixRejects(t *testing.T) {
 	}
 }
 
-// TestHandleShowRoute_LimitParsing verifies the `limit` keyword is parsed and
-// rejects non-positive or non-numeric values.
+// TestHandleShowRoute_LimitParsing verifies `| first <n>` rejects missing,
+// non-positive, or non-numeric values, and retired positional `limit` is
+// refused with pipe guidance.
 func TestHandleShowRoute_LimitParsing(t *testing.T) {
-	bad := [][]string{
-		{"limit"},        // missing value
-		{"limit", "0"},   // zero
-		{"limit", "-5"},  // negative
-		{"limit", "abc"}, // not a number
+	badPipe := [][]string{
+		{},      // missing value
+		{"0"},   // zero
+		{"-5"},  // negative
+		{"abc"}, // not a number
 	}
-	for _, args := range bad {
-		resp, err := handleShowRoute(nil, commandtest.Args(args...))
+	for _, args := range badPipe {
+		resp, err := handleShowRoute(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpFirst, Args: args},
+		}))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
-		assert.Equal(t, plugin.StatusError, resp.Status, "args=%v should reject", args)
+		assert.Equal(t, plugin.StatusError, resp.Status, "first args=%v should reject", args)
 	}
+
+	// Retired positional limit must be refused with pipe guidance.
+	retired, err := handleShowRoute(nil, commandtest.Args("limit", "5"))
+	require.NoError(t, err)
+	require.NotNil(t, retired)
+	assert.Equal(t, plugin.StatusError, retired.Status)
+	assert.Contains(t, retired.Error, "| first")
 }
 
 // TestHandleShowRoute_RejectsDashLimitFlag verifies the retired `--limit` flag
-// form is rejected (filters are keyword grammar, not flags); the operator is
-// pointed at the `limit N` keyword.
+// form is rejected (filters and row caps are pipe operations, not flags); the
+// operator is pointed at `| first <n>`.
 func TestHandleShowRoute_RejectsDashLimitFlag(t *testing.T) {
 	resp, err := handleShowRoute(nil, commandtest.Args("--limit", "50"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "unknown flag")
+	assert.Contains(t, resp.Error, "| first")
 }

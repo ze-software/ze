@@ -23,10 +23,11 @@ const (
 // reservedIfaceNames holds CLI keywords that MUST NOT be used as
 // interface names -- every direct child of the `show interface` or
 // `clear interface` containers in the YANG command tree. Allowing an
-// operator to call an interface `counters` (or `brief`, etc.)
-// creates an unresolvable grammar ambiguity where
-// `show interface counters` could mean "the counters subview" or
-// "details of the interface named counters".
+// operator to call an interface `counters` (or `scan`, `rate`, etc.)
+// would let an interface name read as a command word of those trees.
+// A word that leaves both trees, as `brief` and `errors` did when they
+// became the `| summary` and `| errors` pipes, leaves this set with it:
+// `show interface` takes no positional name, so it cannot collide.
 //
 // Populated once from the YANG command tree (see loadReservedIfaceNames)
 // so the list stays in sync with whatever is in ze-cli-show-cmd.yang

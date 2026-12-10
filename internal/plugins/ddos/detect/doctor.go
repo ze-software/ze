@@ -52,7 +52,7 @@ func checkRateFeed(name string, det *detector) ([]rpc.DoctorCheckDiagnostic, err
 	case feedStateExternal, feedStateNoSample, feedStateZeroTraffic, feedStateNoInterface:
 		return []rpc.DoctorCheckDiagnostic{{
 			Code:     codeDoctorDDoSDetectBlind,
-			Fix:      "ze show ddos status",
+			Fix:      "ze show ddos | status",
 			Severity: "warning",
 			Message:  blindMessage(f),
 		}}, nil

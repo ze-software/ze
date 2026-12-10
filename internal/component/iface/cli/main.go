@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Subcommand names. ifaceCommands below and the Run dispatch each list the
@@ -179,7 +180,7 @@ func usage() {
 				{Name: "down <name>", Desc: "Bring an interface administratively down"},
 				{Name: "mtu <name> <mtu>", Desc: "Set the MTU on an interface (68..65535)"},
 				{Name: "mac <name> <mac>", Desc: "Set the MAC address on an interface"},
-				{Name: "neighbors [ipv4|ipv6]", Desc: "List kernel neighbor table (ARP + ND)"},
+				{Name: "neighbors [" + textbuf.Join(ifacepkg.NeighborFamilyTokens(), "|") + "]", Desc: "List kernel neighbor table (ARP + ND)"},
 				{Name: "routes [cidr] [--limit N]", Desc: "List kernel routing table entries"},
 				{Name: "clear counters all|<name>", Desc: "Clear RX/TX counters on every interface (all), or on one"},
 				{Name: "unit add <name> <id> [vlan-id <vid>]", Desc: "Add a logical unit (VLAN subinterface)"},

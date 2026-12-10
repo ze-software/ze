@@ -24,7 +24,7 @@ var _ = env.MustRegister(env.EnvEntry{
 	Key:         "ze.trace.probe",
 	Type:        "bool",
 	Default:     "false",
-	Description: "Trace ICMP probe send/receive in StreamProbeRound (stderr diagnostic)",
+	Description: "Trace ICMP probe send/receive in streamProbeRound (stderr diagnostic)",
 })
 
 func probeTraceEnabled() bool {
@@ -46,18 +46,18 @@ func NewTracerouteSession(ctx context.Context, target string, maxHops int) (<-ch
 	ch := make(chan map[string]any, maxHops)
 	roundCtx, cancel := context.WithCancel(ctx)
 
-	go StreamProbeRound(roundCtx, addr, maxHops, time.Second, ch)
+	go streamProbeRound(roundCtx, addr, maxHops, time.Second, ch)
 
 	return ch, cancel, nil
 }
 
-// StreamProbeRound sends all TTL probes simultaneously and writes hop results
+// streamProbeRound sends all TTL probes simultaneously and writes hop results
 // to out as ICMP responses arrive. After deadline, unanswered hops are sent
 // with addr="*" and rtt-ms=nil. The channel is closed when the round ends.
 // Each message is a map with keys: "ttl" (int), "addr" (string), "rtt-ms" (float64 or nil).
 //
 // Set ze.trace.probe=true to emit per-packet diagnostics to stderr.
-func StreamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadline time.Duration, out chan<- map[string]any) {
+func streamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadline time.Duration, out chan<- map[string]any) {
 	defer close(out)
 
 	trace := probeTraceEnabled()
@@ -99,10 +99,10 @@ func StreamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 	}
 
 	for ttl := 1; ttl <= maxHops; ttl++ {
-		if setErr := conn.SetTTL(ttl); setErr != nil {
+		if setErr := conn.setTTL(ttl); setErr != nil {
 			if trace {
 				var tb textbuf.Buffer
-				tb.Str("[probe] SetTTL(").Int(int64(ttl)).Str(") failed: ").Err(setErr).Byte('\n')
+				tb.Str("[probe] setTTL(").Int(int64(ttl)).Str(") failed: ").Err(setErr).Byte('\n')
 				tb.StdErr() //nolint:errcheck // trace
 			}
 			continue
@@ -315,10 +315,10 @@ func StreamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 		r := &results[i]
 		hop := map[string]any{fieldTTL: i + 1}
 		if r.hasRTT {
-			hop["addr"] = r.addr
+			hop[fieldAddr] = r.addr
 			hop["rtt-ms"] = r.rttMS
 		} else {
-			hop["addr"] = "*"
+			hop[fieldAddr] = "*"
 			hop["rtt-ms"] = nil
 		}
 		select {

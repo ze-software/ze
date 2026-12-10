@@ -213,6 +213,8 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:      "show class-of-service",
 			ShortHelp: "Show each class-of-service profile with its ingress and egress marking maps.",
+			Shape:     "tab",
+			Columns:   []string{"name", "ingress", "egress"},
 		},
 	}, sessionCommandDecls(), cleanupCommandDecls())
 }

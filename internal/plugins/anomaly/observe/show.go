@@ -15,7 +15,15 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowAnomalyObserve = "show anomaly observe"
+
 func init() {
+	command.RegisterShape([]string{cmdShowAnomalyObserve}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowAnomalyObserve}, command.ColumnOrder{
+		"id", "entity", "score", "active", "start-time",
+	})
+	command.RegisterAddressFields([]string{cmdShowAnomalyObserve}, "entity")
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-anomaly:show-observe",

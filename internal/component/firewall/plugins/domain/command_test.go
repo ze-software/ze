@@ -7,12 +7,19 @@ import (
 	mdns "github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // decodeCommand runs a command and decodes its JSON payload.
 func decodeCommand(t *testing.T, plug *domainPlugin, command string, args ...string) map[string]any {
 	t.Helper()
-	status, data, err := plug.handleCommand(command, args)
+	return decodeCommandWithPipe(t, plug, command, args, nil)
+}
+
+func decodeCommandWithPipe(t *testing.T, plug *domainPlugin, command string, args []string, pipe []sdk.PipeOperation) map[string]any {
+	t.Helper()
+	status, data, err := plug.handleCommand(command, args, pipe)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -96,8 +103,8 @@ func TestShowDomainGroupSeparatesMissingFromEmpty(t *testing.T) {
 	assert.Empty(t, v6["addresses"])
 }
 
-// TestShowDomainGroupFiltersByName proves the optional name argument selects
-// one group.
+// TestShowDomainGroupFiltersByName proves `| limit name <group>` selects one
+// group and retired positional arguments are refused with pipe guidance.
 func TestShowDomainGroupFiltersByName(t *testing.T) {
 	cfg := &domainConfig{
 		groups: []group{
@@ -107,13 +114,20 @@ func TestShowDomainGroupFiltersByName(t *testing.T) {
 	}
 	plug, _ := newTestPlugin(t, cfg, nil)
 
-	out := decodeCommand(t, plug, cmdShowDomainGroup, "mail")
+	out := decodeCommandWithPipe(t, plug, cmdShowDomainGroup, nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "mail"}},
+	})
 	groups, ok := out["groups"].([]any)
 	require.True(t, ok)
 	require.Len(t, groups, 1)
 	g, ok := groups[0].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "mail", g["name"])
+
+	status, _, err := plug.handleCommand(cmdShowDomainGroup, []string{"mail"}, nil)
+	require.Error(t, err, "retired positional group name must be refused")
+	assert.Equal(t, statusError, status)
+	assert.Contains(t, err.Error(), fixShowDomainGroupPipe)
 }
 
 // TestCommandsNameTheConfiguredGroupsOnAnUnknownName proves an operator who
@@ -122,8 +136,15 @@ func TestCommandsNameTheConfiguredGroupsOnAnUnknownName(t *testing.T) {
 	cfg := &domainConfig{groups: []group{{Name: "cdn"}, {Name: "mail"}}}
 	plug, _ := newTestPlugin(t, cfg, nil)
 
-	for _, command := range []string{cmdShowDomainGroup, cmdUpdateDomainGroup, cmdClearDomainGroup} {
-		_, _, err := plug.handleCommand(command, []string{"typo"})
+	_, _, err := plug.handleCommand(cmdShowDomainGroup, nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "typo"}},
+	})
+	require.Error(t, err, cmdShowDomainGroup)
+	assert.Contains(t, err.Error(), "typo", cmdShowDomainGroup)
+	assert.Contains(t, err.Error(), "cdn, mail", cmdShowDomainGroup+" must list the groups that do exist")
+
+	for _, command := range []string{cmdUpdateDomainGroup, cmdClearDomainGroup} {
+		_, _, err := plug.handleCommand(command, []string{"typo"}, nil)
 		require.Error(t, err, command)
 		assert.Contains(t, err.Error(), "typo", command)
 		assert.Contains(t, err.Error(), "cdn, mail", command+" must list the groups that do exist")
@@ -136,7 +157,7 @@ func TestUpdateAndClearRequireAName(t *testing.T) {
 	plug, _ := newTestPlugin(t, oneGroupConfig(), nil)
 
 	for _, command := range []string{cmdUpdateDomainGroup, cmdClearDomainGroup} {
-		status, _, err := plug.handleCommand(command, nil)
+		status, _, err := plug.handleCommand(command, nil, nil)
 		require.Error(t, err, command)
 		assert.Equal(t, statusError, status)
 		assert.Contains(t, err.Error(), "usage: ")
@@ -191,7 +212,7 @@ func TestClearDomainGroupSurvivesARestart(t *testing.T) {
 // right one.
 func TestClearDomainGroupWithNothingCachedIsAnError(t *testing.T) {
 	plug, _ := newTestPlugin(t, oneGroupConfig(), nil)
-	status, _, err := plug.handleCommand(cmdClearDomainGroup, []string{"cdn"})
+	status, _, err := plug.handleCommand(cmdClearDomainGroup, []string{"cdn"}, nil)
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
 	assert.Contains(t, err.Error(), "no cached addresses")
@@ -225,7 +246,7 @@ func TestUpdateDomainGroupRefusesAGroupWithNoNames(t *testing.T) {
 	cfg := &domainConfig{groups: []group{{Name: "cdn", TTLFloor: 60}}}
 	plug, _ := newTestPlugin(t, cfg, nil)
 
-	status, _, err := plug.handleCommand(cmdUpdateDomainGroup, []string{"cdn"})
+	status, _, err := plug.handleCommand(cmdUpdateDomainGroup, []string{"cdn"}, nil)
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
 	assert.Contains(t, err.Error(), "nothing to resolve")
@@ -245,7 +266,7 @@ func TestUpdateDomainGroupReportsAPartialRefresh(t *testing.T) {
 		stubKey("b.invalid", mdns.TypeA): {records: []string{"192.0.2.2"}, ttl: 300, status: "NOERROR"},
 	})
 
-	status, _, err := plug.handleCommand(cmdUpdateDomainGroup, []string{"cdn"})
+	status, _, err := plug.handleCommand(cmdUpdateDomainGroup, []string{"cdn"}, nil)
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
 	assert.Contains(t, err.Error(), "partially refreshed")
@@ -258,7 +279,7 @@ func TestUpdateDomainGroupReportsAPartialRefresh(t *testing.T) {
 // that answered "done" would make a mistyped command look like it worked.
 func TestUnknownCommandIsRefused(t *testing.T) {
 	plug, _ := newTestPlugin(t, oneGroupConfig(), nil)
-	status, data, err := plug.handleCommand("show firewall something-else", nil)
+	status, data, err := plug.handleCommand("show firewall something-else", nil, nil)
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
 	assert.Nil(t, data)

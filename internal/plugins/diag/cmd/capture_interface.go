@@ -19,7 +19,6 @@ import (
 
 var (
 	errCaptureIfaceMissing      = errors.New("capture: missing interface name")
-	errCaptureCountRequiresVal  = errors.New("capture: count requires a value")
 	errCaptureDurRequiresVal    = errors.New("capture: duration requires a value (e.g. 5s)")
 	errCaptureSnapRequiresVal   = errors.New("capture: snap-len requires a value")
 	errCaptureFormatRequiresVal = errors.New("capture: format requires a value (pcap or text)")
@@ -65,16 +64,6 @@ func parseCaptureArgs(args []string) (captureArgs, error) {
 	i := 0
 	for i < len(args) {
 		switch args[i] {
-		case argCount:
-			if i+1 >= len(args) {
-				return ca, errCaptureCountRequiresVal
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < 1 || n > maxCaptureCount {
-				return ca, fmt.Errorf("capture: count must be 1-%d", maxCaptureCount)
-			}
-			ca.count = n
-			i += 2
 		case "duration":
 			if i+1 >= len(args) {
 				return ca, errCaptureDurRequiresVal

@@ -12,6 +12,7 @@ module ze-ping-cmd {
     // word on ping and on traceroute, and the same word on show and resolve.
     // The handlers read them as keyword pairs and a bare destination; the model
     // declared none, so no surface could validate or offer them.
+    revision 2026-12-09 { description "Mark leaf dest mandatory on show ping to match runtime requirements and computation-command classification."; }
     revision 2026-11-02 { description "Declare the destination and the four optional values of monitor ping."; }
     revision 2026-09-15 { description "Add the do-not-fragment keyword to show ping and resolve ping."; }
     revision 2026-08-29 { description "Declare the target and the three optional values of resolve ping."; }
@@ -35,6 +36,7 @@ this box, not from your workstation.";
             ze:help "Ping a target from the router itself.";
             leaf dest {
                 type string;
+                mandatory true;
                 description "The value is the first bare word of the command. A host name is resolved
 in either address family, and the family of the answer selects ICMPv4 or ICMPv6.";
                 ze:help "Target host or IP address.";

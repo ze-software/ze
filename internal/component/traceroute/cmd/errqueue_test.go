@@ -39,7 +39,7 @@ type refusingConn struct {
 }
 
 func (c *refusingConn) Identifier() uint16          { return tracePID() }
-func (c *refusingConn) SetTTL(int) error            { return nil }
+func (c *refusingConn) setTTL(int) error            { return nil }
 func (c *refusingConn) SetDeadline(time.Time) error { return nil }
 func (c *refusingConn) Close() error                { return nil }
 func (c *refusingConn) ReadFrom(_ []byte) (int, net.Addr, error) {

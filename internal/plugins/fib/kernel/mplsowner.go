@@ -53,7 +53,7 @@ var fibLabelOwnerUnsavedDiagnosticCode = diagnostic.CodeMeta{
 		"without blocking, and unsaved buckets are retried on the next label batch and when fib-kernel stops. " +
 		"If Ze restarts before the store recovers, in-labels whose owner was not saved cannot be reclaimed or " +
 		"swept automatically and will be reported under doctor-fib-sweep-incomplete. Inspect storage health " +
-		"with `ze show warnings source fib` and `ze show doctor`.",
+		"with `ze show warnings | limit source fib` and `ze show doctor`.",
 	Examples: []string{exampleShowWarnings, "ze show diagnostic " + reportCodeFIBLabelOwnerUnsaved},
 }
 

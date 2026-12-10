@@ -190,11 +190,11 @@ func TestShowMTUHostRefusedByTheGrammar(t *testing.T) {
 	}
 }
 
-// TestParseMTUArgs pins the request the three keywords build, and the
-// refusals: an unknown word, a duplicate, a missing or dash-leading host
-// value, and a host that is not an address.
+// TestParseMTUArgs pins the request the two keywords build, and the
+// refusals: an unknown word, retired positional `detail`, a duplicate, a
+// missing or dash-leading host value, and a host that is not an address.
 func TestParseMTUArgs(t *testing.T) {
-	req, err := parseMTUArgs([]string{argHost, "2001:db8::1", argExhaustive, argDetail})
+	req, err := parseMTUArgs([]string{argHost, "2001:db8::1", argExhaustive})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -204,8 +204,8 @@ func TestParseMTUArgs(t *testing.T) {
 	if !req.exhaustive {
 		t.Error("exhaustive was not read")
 	}
-	if !req.detail {
-		t.Error("detail was not read")
+	if req.detail {
+		t.Error("detail must stay false unless | recursive pipe is given")
 	}
 	req, err = parseMTUArgs(nil)
 	if err != nil {
@@ -221,10 +221,18 @@ func TestParseMTUArgs(t *testing.T) {
 		{argHost, "300.1.1.1"},
 		{argHost, "192.0.2.1", argHost, "192.0.2.2"},
 		{argExhaustive, argExhaustive},
-		{argDetail, argDetail},
+		{argDetail},
+		{argHost, "2001:db8::1", argDetail},
 	} {
 		if _, err := parseMTUArgs(refused); err == nil {
 			t.Errorf("parse %v was accepted; want a refusal by name", refused)
 		}
+	}
+	if _, err := parseMTUArgs([]string{argDetail}); err == nil || !strings.Contains(err.Error(), fixShowMTURecursive) {
+		t.Errorf("retired detail refusal must point to %q, got %v", fixShowMTURecursive, err)
+	}
+	filters := command.PipeFiltersForCommand(commandPathShowMTU)
+	if len(filters) != 1 || filters[0].Name != pipeOpRecursive || filters[0].Argument != command.ArgNone {
+		t.Errorf("show mtu pipe filters = %+v, want single %q (ArgNone)", filters, pipeOpRecursive)
 	}
 }

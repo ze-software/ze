@@ -33,6 +33,12 @@ func init() {
 	// refused by name before the command runs, and `| table` renders the
 	// document as a key-value table with each list as a nested table.
 	command.RegisterShape([]string{commandPathShowMTU}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{commandPathShowMTU})
+	command.RegisterPipeFilters([]string{commandPathShowMTU}, command.PipeFilter{
+		Name:        pipeOpRecursive,
+		Description: "Report every probe size tried and every reply received per target",
+		Argument:    command.ArgNone,
+	})
 
 	// The local-state readers are a runtime dependency, so ze doctor tries them
 	// before the first run (doctor.go). The order sits after the probe layer's

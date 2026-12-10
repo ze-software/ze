@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -66,21 +69,31 @@ func TestMonitorInterfaceRateAsksThePluginProcess(t *testing.T) {
 	if asked != iface.RateCommand {
 		t.Fatalf("forwarded %q, want %q", asked, iface.RateCommand)
 	}
-	list, ok := resp.Data.(plugin.Slice[iface.InterfaceRate])
+	data, ok := resp.Data.(plugin.Map)
 	if !ok {
-		t.Fatalf("data %T, want plugin.Slice[iface.InterfaceRate]", resp.Data)
+		t.Fatalf("data %T, want plugin.Map", resp.Data)
+	}
+	list, ok := data[fieldRates].([]iface.InterfaceRate)
+	if !ok {
+		t.Fatalf("rates %T, want []iface.InterfaceRate", data[fieldRates])
 	}
 	if len(list) != 2 || list[0].Name != "eth0" || list[0].RxBps != 800 || list[1].TxPps != 3 {
 		t.Fatalf("rates %+v, want %+v", list, sample)
 	}
 
-	one, err := handleShowInterfaceRateCmd(&pluginserver.CommandContext{}, commandtest.Args("eth1"))
+	one, err := handleShowInterfaceRateCmd(&pluginserver.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{fieldName, "eth1"}},
+	}))
 	if err != nil {
 		t.Fatalf("show handler error: %v", err)
 	}
-	rate, ok := one.Data.(iface.InterfaceRate)
-	if !ok || rate.Name != "eth1" || rate.TxPps != 3 {
-		t.Fatalf("show interface rate eth1 answered %+v (%T)", one.Data, one.Data)
+	oneData, ok := one.Data.(plugin.Map)
+	if !ok {
+		t.Fatalf("show interface rate | limit name eth1 answered %+v (%T), want plugin.Map", one.Data, one.Data)
+	}
+	oneList, ok := oneData[fieldRates].([]iface.InterfaceRate)
+	if !ok || len(oneList) != 1 || oneList[0].Name != "eth1" || oneList[0].TxPps != 3 {
+		t.Fatalf("show interface rate | limit name eth1 answered %+v (%T)", oneData[fieldRates], oneData[fieldRates])
 	}
 }
 
@@ -92,7 +105,7 @@ func TestRateRefusalsNameTheCause(t *testing.T) {
 	standInPlugin(t, func(string, []string) *plugin.Response {
 		return &plugin.Response{Status: plugin.StatusError, Error: "interface not found: eth9"}
 	})
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args("eth9"))
+	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fieldName, "eth9"}}}))
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -141,5 +154,89 @@ func TestRatesWithoutPluginNameTheFix(t *testing.T) {
 		"To start it, add the section and commit: set interface backend kernel"
 	if resp.Status != plugin.StatusError || resp.Error != want {
 		t.Fatalf("got %q %q, want %q", resp.Status, resp.Error, want)
+	}
+}
+
+// VALIDATES: a word typed after `monitor interface rate` is refused, by the
+// one-shot answer and by the stream, with the `| limit name <name>` pipe form
+// as its fix, and never forwarded to the plugin as an interface name.
+// PREVENTS: the handler reading interface names from words the model never
+// declares, so the usage line shows nothing to type and the validator judges
+// nothing.
+func TestMonitorInterfaceRateRefusesPositionalName(t *testing.T) {
+	forwarded := false
+	standInPlugin(t, func(string, []string) *plugin.Response {
+		forwarded = true
+		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, []iface.InterfaceRate{{Name: "eth1"}})}
+	})
+
+	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args("eth1"))
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("monitor interface rate eth1 answered status %q (%v), want a refusal", resp.Status, resp.Data)
+	}
+	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name <name>") {
+		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
+	}
+	if forwarded {
+		t.Error("the positional word was forwarded to the plugin")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	streamErr := streamInterfaceRate(ctx, nil, io.Discard, "", commandtest.Args("eth1"))
+	if streamErr == nil {
+		t.Fatal("the stream accepted a positional interface name, want a refusal")
+	}
+	if !strings.Contains(streamErr.Error(), "| limit name <name>") {
+		t.Errorf("the stream refusal does not name the pipe form: %q", streamErr.Error())
+	}
+}
+
+// VALIDATES: two `| limit name` filters on `monitor interface rate` are
+// refused, by the one-shot answer and by the stream, as `show interface rate`
+// refuses them, and nothing is forwarded to the plugin.
+// PREVENTS: the plugin reading only the first name and silently dropping the
+// second, so the operator sees one interface where two were asked for.
+func TestMonitorInterfaceRateRefusesSecondName(t *testing.T) {
+	forwarded := false
+	standInPlugin(t, func(string, []string) *plugin.Response {
+		forwarded = true
+		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, []iface.InterfaceRate{{Name: "eth1"}})}
+	})
+	twoNames := func() command.ValidatedArgs {
+		return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{fieldName, "eth1"}},
+			{Name: pipeOpLimit, Args: []string{fieldName, "eth2"}},
+		})
+	}
+
+	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, twoNames())
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("monitor interface rate with two names answered status %q (%v), want a refusal", resp.Status, resp.Data)
+	}
+	if !strings.Contains(resp.Error, "multiple limit name filters") {
+		t.Errorf("the refusal does not say why: %q", resp.Error)
+	}
+	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name <name>") {
+		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
+	}
+	if forwarded {
+		t.Error("two names were forwarded to the plugin")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	streamErr := streamInterfaceRate(ctx, nil, io.Discard, "", twoNames())
+	if streamErr == nil {
+		t.Fatal("the stream accepted two interface names, want a refusal")
+	}
+	if !strings.Contains(streamErr.Error(), "multiple limit name filters") {
+		t.Errorf("the stream refusal does not say why: %q", streamErr.Error())
 	}
 }

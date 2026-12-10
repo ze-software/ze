@@ -7,6 +7,7 @@ module ze-mtu-cmd {
     // dropping the plugin removes the command. Its subtree container-merges
     // onto the show verb root. See ai/rules/plugins.md.
     description "The path MTU diagnostic command tree: show mtu and show mtu host.";
+    revision 2026-12-09 { description "Move show mtu detail view onto | recursive pipe operator."; }
     revision 2026-09-16 { description "Declare show mtu, its host address and its exhaustive and detail words."; }
 
     container show {
@@ -21,7 +22,8 @@ tunnel endpoint and to the reference address. It derives each tunnel ceiling
 from live encapsulation state. It reports each tunnel interface as oversized,
 tight, under-utilized, or correct, with the commands that fix it. The run
 changes nothing on the router. With host <address>, Ze measures one address
-instead of the tunnels.";
+instead of the tunnels. Use '| recursive' to include every probe sent and
+every reply received per target.";
             ze:help "Measure path MTU and size IPsec and non-IPsec tunnels.";
             leaf host {
                 type zt:ip-address;
@@ -39,15 +41,6 @@ probing every size on the wire: the path MTU the kernel remembered and the
 value a router reported are both discarded, so a stale or poisoned cache value
 cannot reach the answer.";
                 ze:help "exhaustive: a slower run that probes every size and discards the cached and reported path MTU.";
-            }
-            leaf view {
-                type enumeration {
-                    enum detail { ze:help "Report every probe size tried and every reply received, per target."; }
-                }
-                description "The bare word detail adds, per target, the size of every probe sent and
-the answer each one received, so an operator can follow how the value was
-found.";
-                ze:help "detail: report every probe sent and every reply received.";
             }
         }
     }

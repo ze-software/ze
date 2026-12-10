@@ -1,6 +1,6 @@
 // VALIDATES: the packet-capture pure formatters — formatTCPFlags decodes the TCP
-// flag byte into a fixed-order name list, extractCountFilter pulls a positive
-// "count N" out of the arg list, and joinFilterParts space-joins BPF parts.
+// flag byte into a fixed-order name list, captureFirstCount pulls a positive
+// "| first N" from the pipe chain, and joinFilterParts space-joins BPF parts.
 // PREVENTS: a mis-decoded TCP flag set in capture output, a bad/zero count filter
 // silently disabling the limit, or a malformed joined filter expression.
 
@@ -8,7 +8,11 @@
 
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ze-software/ze/internal/component/command"
+)
 
 func TestFormatTCPFlags(t *testing.T) {
 	for _, tc := range []struct {
@@ -30,23 +34,40 @@ func TestFormatTCPFlags(t *testing.T) {
 	}
 }
 
-func TestExtractCountFilter(t *testing.T) {
+func TestCaptureFirstCount(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		args []string
-		want int
+		name    string
+		args    []string
+		want    int
+		refused bool
 	}{
-		{"present", []string{"count", "5"}, 5},
-		{"present mid", []string{"host", "10.0.0.1", "count", "42"}, 42},
-		{"absent", []string{"host", "10.0.0.1"}, 0},
-		{"trailing keyword", []string{"count"}, 0},
-		{"non-numeric", []string{"count", "abc"}, 0},
-		{"zero", []string{"count", "0"}, 0},
-		{"negative", []string{"count", "-3"}, 0},
+		{"present", []string{"5"}, 5, false},
+		{"large", []string{"42"}, 42, false},
+		{"missing count", nil, 0, true},
+		{"non-numeric", []string{"abc"}, 0, true},
+		{"zero", []string{"0"}, 0, true},
+		{"negative", []string{"-3"}, 0, true},
 	} {
-		if got := extractCountFilter(tc.args); got != tc.want {
-			t.Errorf("%s: extractCountFilter(%v) = %d, want %d", tc.name, tc.args, got, tc.want)
+		ops := []command.PipeOperation{{Name: pipeOpFirst, Args: tc.args}}
+		got, present, err := captureFirstCount(ops, "show capture")
+		if tc.refused {
+			if err == nil {
+				t.Errorf("%s: captureFirstCount(| first %v) = %d, want a refusal", tc.name, tc.args, got)
+				continue
+			}
+			// The refusal is an operator error whose fix is the command with a
+			// count it accepts.
+			if fix := err.Fix(); fix != "show capture | first 100" {
+				t.Errorf("%s: refusal fix = %q, want %q", tc.name, fix, "show capture | first 100")
+			}
+			continue
 		}
+		if err != nil || !present || got != tc.want {
+			t.Errorf("%s: captureFirstCount(| first %v) = %d, %v, %v; want %d, true, nil", tc.name, tc.args, got, present, err, tc.want)
+		}
+	}
+	if got, present, err := captureFirstCount(nil, "show capture"); err != nil || present || got != 0 {
+		t.Errorf("absent: captureFirstCount(nil) = %d, %v, %v; want 0, false, nil (every message)", got, present, err)
 	}
 }
 

@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/traffic"
@@ -157,7 +159,7 @@ func TestShowTrafficControlWiredWithStats(t *testing.T) {
 		}
 
 		// Detail.
-		detResp, err := handleShowTraffic(nil, commandtest.Args(testShowIfaceEth0))
+		detResp, err := handleShowTraffic(nil, trafficLimitName(testShowIfaceEth0))
 		if err != nil {
 			t.Fatalf("detail err: %v", err)
 		}
@@ -257,7 +259,7 @@ func TestShowTrafficControlWiredWithStats(t *testing.T) {
 			}
 		}
 
-		detResp, err := handleShowTraffic(nil, commandtest.Args(testShowIfaceEth0))
+		detResp, err := handleShowTraffic(nil, trafficLimitName(testShowIfaceEth0))
 		if err != nil {
 			t.Fatalf("vpp detail err: %v", err)
 		}
@@ -270,4 +272,54 @@ func TestShowTrafficControlWiredWithStats(t *testing.T) {
 			t.Fatalf("VPP class unexpectedly contains stats: %#v", cls)
 		}
 	})
+}
+
+// trafficLimitName builds the arguments of `show traffic control | limit name
+// <interface>`.
+func trafficLimitName(name string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, name}},
+	})
+}
+
+// VALIDATES: a word typed after `show traffic control` is refused with the
+// `| limit name <interface>` pipe form as its fix, and two `| limit name`
+// filters are refused too.
+// PREVENTS: the handler reading the first non-dash word as an interface name
+// the model never declares, so the usage line shows nothing to type and the
+// validator judges nothing.
+func TestShowTrafficControlRefusesPositionalInterface(t *testing.T) {
+	t.Cleanup(traffic.ResetBackendsForTest())
+	reader := &fakeTrafficReader{byName: map[string]traffic.InterfaceQoS{
+		testShowIfaceEth0: {Interface: testShowIfaceEth0, Qdisc: traffic.Qdisc{Type: traffic.QdiscHTB, Kind: "htb"}},
+	}}
+	if err := traffic.RegisterBackend("kernel-test", func() (traffic.Backend, error) { return reader, nil }); err != nil {
+		t.Fatalf("RegisterBackend: %v", err)
+	}
+	if err := traffic.LoadBackend("kernel-test"); err != nil {
+		t.Fatalf("LoadBackend: %v", err)
+	}
+
+	resp, err := handleShowTraffic(nil, commandtest.Args(testShowIfaceEth0))
+	if err != nil {
+		t.Fatalf("handleShowTraffic error: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("show traffic control eth0 answered status %q (%v), want a refusal", resp.Status, resp.Data)
+	}
+	if !strings.Contains(resp.Error, "fix: "+fixShowTrafficControl) {
+		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
+	}
+
+	two := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, testShowIfaceEth0}},
+		{Name: pipeOpLimit, Args: []string{limitKeyName, testShowIfaceLo}},
+	})
+	resp, err = handleShowTraffic(nil, two)
+	if err != nil {
+		t.Fatalf("handleShowTraffic error: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("two | limit name filters answered status %q, want a refusal", resp.Status)
+	}
 }

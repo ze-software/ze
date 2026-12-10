@@ -797,6 +797,11 @@ func applyRouteSetForDataPlane(rm *routeManager, mu *sync.Mutex, current *[]stat
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show static"},
+		{
+			Name:          cmdShowStatic,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"prefix", "action", "next-hops", "table", "metric", "tag", "skipped", "skip-reason", "description"},
+			AddressFields: []string{"prefix", "address"},
+		},
 	}
 }

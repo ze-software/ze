@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 func dnsCacheMap(t *testing.T, resp *plugin.Response) plugin.Map {
@@ -47,7 +48,10 @@ func TestDNSLookup_Wiring(t *testing.T) {
 
 func TestDNSCacheStats_WithResolver(t *testing.T) {
 	withTestResolver(t, func() {
-		resp, err := handleDNSCacheStats(nil, commandtest.Args())
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpStatistics},
+		})
+		resp, err := handleDNSCacheList(nil, args)
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 		data := dnsCacheMap(t, resp)
@@ -66,12 +70,17 @@ func TestDNSCacheStats_WithResolver(t *testing.T) {
 
 func TestDNSCacheStats_RejectsActionLikeArgs(t *testing.T) {
 	withTestResolver(t, func() {
-		resp, err := handleDNSCacheStats(nil, commandtest.Args("record", "example.com"))
+		resp, err := handleDNSCacheList(nil, commandtest.Args("stats"))
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Contains(t, resp.Error, "unexpected arguments")
+		assert.Contains(t, resp.Error, fixShowDNSCacheStats)
 		assert.Nil(t, resp.Data)
 	})
+	for _, r := range pluginserver.AllBuiltinRPCs() {
+		assert.NotEqual(t, "ze-resolve:show-dns-cache-stats", r.WireMethod,
+			"retired ze-resolve:show-dns-cache-stats must not be registered")
+	}
 }
 
 func TestDNSCacheEntries_NoResolver(t *testing.T) {

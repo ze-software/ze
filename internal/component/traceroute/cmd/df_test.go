@@ -17,7 +17,7 @@ import (
 )
 
 // deadProbeConn is a net.PacketConn that answers nothing: the traceroute loop
-// ends at its first SetTTL, which the ipv4 wrapper cannot perform on a fake.
+// ends at its first setTTL, which the ipv4 wrapper cannot perform on a fake.
 // The test needs only what the constructor was asked for, which is recorded
 // before the loop starts. It is also a net.Conn because ipv4.NewPacketConn
 // asserts that on its argument.

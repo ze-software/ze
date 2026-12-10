@@ -12,7 +12,21 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const (
+	cmdShowDdosFlowspec = "show ddos flowspec"
+
+	// Answer keys: whether the responder runs, and whether a FlowSpec rule is announced.
+	fieldActive  = "active"
+	fieldEnabled = "enabled"
+)
+
 func init() {
+	command.RegisterShape([]string{cmdShowDdosFlowspec}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowDdosFlowspec}, command.ColumnOrder{
+		fieldEnabled, fieldActive,
+	})
+	command.RegisterAddressFields([]string{cmdShowDdosFlowspec})
+
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-ddos:show-flowspec",
 		Handler:    handleShowDdosFlowspec,
@@ -26,11 +40,11 @@ func handleShowDdosFlowspec(_ *pluginserver.CommandContext, _ command.ValidatedA
 	if r == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{"enabled": false, "active": false},
+			Data:   plugin.Map{fieldEnabled: false, fieldActive: false},
 		}, nil
 	}
 	active, target, probing := r.status()
-	data := plugin.Map{"enabled": true, "active": active}
+	data := plugin.Map{fieldEnabled: true, fieldActive: active}
 	if active {
 		data["target"] = target
 		data["probing"] = probing

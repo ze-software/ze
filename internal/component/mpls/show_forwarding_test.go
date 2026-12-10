@@ -8,12 +8,19 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
+
+func firstPipeArgs(args ...string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpFirst, Args: args},
+	})
+}
 
 func TestShowMPLSForwardingArgs(t *testing.T) {
 	t.Run("no args returns done envelope", func(t *testing.T) {
@@ -23,31 +30,42 @@ func TestShowMPLSForwardingArgs(t *testing.T) {
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 	})
 
-	t.Run("limit without value rejects", func(t *testing.T) {
-		resp, err := handleShowMPLSForwarding(nil, commandtest.Args("limit"))
-		require.NoError(t, err)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "limit requires a value")
+	t.Run("retired positional limit rejects with pipe guidance", func(t *testing.T) {
+		for _, tokens := range [][]string{{"limit"}, {"limit", "5"}} {
+			resp, err := handleShowMPLSForwarding(nil, commandtest.Args(tokens...))
+			require.NoError(t, err)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Contains(t, resp.Error, "fix: "+fixShowMPLSForwarding)
+		}
 	})
 
-	t.Run("non-numeric limit rejects", func(t *testing.T) {
-		resp, err := handleShowMPLSForwarding(nil, commandtest.Args("limit", "abc"))
+	t.Run("first without value rejects", func(t *testing.T) {
+		resp, err := handleShowMPLSForwarding(nil, firstPipeArgs())
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "invalid limit")
+		assert.Contains(t, resp.Error, "first requires a single positive integer")
 	})
 
-	t.Run("zero limit rejects", func(t *testing.T) {
-		resp, err := handleShowMPLSForwarding(nil, commandtest.Args("limit", "0"))
+	t.Run("non-numeric first rejects", func(t *testing.T) {
+		resp, err := handleShowMPLSForwarding(nil, firstPipeArgs("abc"))
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "invalid first value")
 	})
 
-	t.Run("unexpected positional rejects with usage", func(t *testing.T) {
+	t.Run("zero first rejects", func(t *testing.T) {
+		resp, err := handleShowMPLSForwarding(nil, firstPipeArgs("0"))
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "invalid first value")
+	})
+
+	t.Run("unexpected positional rejects with pipe guidance", func(t *testing.T) {
 		resp, err := handleShowMPLSForwarding(nil, commandtest.Args("bogus"))
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Contains(t, resp.Error, "show mpls forwarding")
+		assert.Contains(t, resp.Error, "fix: "+fixShowMPLSForwarding)
 	})
 }
 
@@ -72,9 +90,9 @@ func withForwardingReader(t *testing.T, reader mplsfib.ForwardingReader) {
 
 // TestShowMPLSForwardingAnswersTheSelectedReader proves the handler answers
 // the rows of the reader the data plane selects, in the shared row shape, and
-// caps them at limit with truncated set.
+// caps them at `| first <n>` with truncated set.
 //
-// Method: a stand-in reader answers three VPP-shaped rows; limit 2.
+// Method: a stand-in reader answers three VPP-shaped rows; `| first 2`.
 func TestShowMPLSForwardingAnswersTheSelectedReader(t *testing.T) {
 	withForwardingReader(t, func(limit int) ([]mplsfib.ForwardingEntry, error) {
 		assert.Equal(t, 3, limit, "the handler asks for limit+1 rows to detect truncation")
@@ -84,14 +102,14 @@ func TestShowMPLSForwardingAnswersTheSelectedReader(t *testing.T) {
 			{FEC: "10.9.0.0/24", Operation: "push", OutLabels: []int{300}, NextHop: "10.0.0.2"},
 		}, nil
 	})
-	resp, err := handleShowMPLSForwarding(nil, commandtest.Args("limit", "2"))
+	resp, err := handleShowMPLSForwarding(nil, firstPipeArgs("2"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	raw, err := json.Marshal(resp.Data)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `{"in-label":100,"operation":"pop"}`)
 	assert.Contains(t, string(raw), `{"in-label":101,"operation":"swap","out-labels":[200],"next-hop":"10.0.0.2"}`)
-	assert.NotContains(t, string(raw), "10.9.0.0/24", "limit 2 drops the third row")
+	assert.NotContains(t, string(raw), "10.9.0.0/24", "first 2 drops the third row")
 	assert.Contains(t, string(raw), `"truncated":true`)
 }
 

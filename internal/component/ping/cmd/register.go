@@ -32,6 +32,23 @@ func init() {
 	// opens the ping view first, and `ze monitor ping` runs monitorPingLocal.
 	pluginserver.RegisterStreamingHandler("monitor ping", pluginserver.OneShotSample, streamMonitorPing)
 
+	// Display metadata for `show ping` and column order for `monitor ping`.
+	// `monitor ping` already declares ShapeTab and AddressFields("target") in
+	// internal/component/cli/register_view_ping.go.
+	command.RegisterShape([]string{showPingPath}, command.ShapeDoc)
+	command.RegisterColumns([]string{showPingPath},
+		command.ColumnOrder{
+			leafMonitorDestination, fieldSent, fieldReceived, fieldLossPercent,
+			"min-rtt-ms", "avg-rtt-ms", "max-rtt-ms",
+			fieldPathMTU, fieldNextHopMTU, fieldNextHopMTUReported, fieldReplies,
+		},
+		command.ColumnOrder{"seq", fieldStatus, fieldRTTMs, fieldNextHopMTU},
+	)
+	command.RegisterAddressFields([]string{showPingPath}, leafMonitorDestination)
+	command.RegisterColumns([]string{"monitor ping"}, command.ColumnOrder{
+		"seq", fieldStatus, fieldRTTMs, "target", fieldNextHopMTU,
+	})
+
 	command.MustRegisterLocalMeta("show ping", showPingLocal, registry.Meta{
 		ShortHelp: "Ping a target using the internal ICMP engine (works without the daemon)",
 		Mode:      "offline",

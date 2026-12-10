@@ -6,20 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
-	statusDone  = "done"
-	statusError = "error"
+	statusDone             = "done"
+	statusError            = "error"
+	fixShowDomainGroupPipe = "show firewall domain-group | limit name <group>"
 )
 
-func (plug *domainPlugin) handleCommand(command string, args []string) (string, any, error) {
+func (plug *domainPlugin) handleCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowDomainGroup:
-		return plug.showDomainGroup(args)
+		return plug.showDomainGroup(args, pipe)
 	case cmdUpdateDomainGroup:
 		return plug.updateDomainGroup(args)
 	case cmdClearDomainGroup:
@@ -28,23 +32,31 @@ func (plug *domainPlugin) handleCommand(command string, args []string) (string, 
 	return statusError, nil, errors.New("unknown command")
 }
 
-// showDomainGroup reports every configured group, or one named group, with
-// what each of its names currently resolves to.
+// showDomainGroup reports every configured group, or one group narrowed with
+// `| limit name <group>`, with what each of its names currently resolves to.
 //
 // It answers the question an operator asks before a commit: does this group
 // have data, and how old is it. A group with no addresses is reported as
 // "missing" rather than as an empty list, because an empty permit set blocks
 // everything and an empty deny set blocks nothing, and the operator needs to
 // know which situation they are in.
-func (plug *domainPlugin) showDomainGroup(args []string) (string, any, error) {
+func (plug *domainPlugin) showDomainGroup(args []string, pipe []sdk.PipeOperation) (string, any, error) {
+	if len(args) > 0 {
+		return statusError, nil, opererr.New(
+			"show firewall domain-group: unexpected positional argument",
+			"narrow domain groups through the limit pipe operation",
+			fixShowDomainGroupPipe,
+		)
+	}
+	wanted, pipeErr := limitGroupNameFromPipe(pipe)
+	if pipeErr != nil {
+		return statusError, nil, pipeErr
+	}
+
 	plug.mu.RLock()
 	cfg := plug.config
 	plug.mu.RUnlock()
 
-	wanted := ""
-	if len(args) > 0 {
-		wanted = args[0]
-	}
 	if wanted != "" {
 		if _, ok := cfg.groupByName(wanted); !ok {
 			return statusError, nil, unknownGroupError(cfg, wanted)
@@ -250,4 +262,49 @@ func unknownGroupError(cfg *domainConfig, wanted string) error {
 	slices.Sort(names)
 	tb.Str("; configured: ").Str(textbuf.Join(names, ", "))
 	return errors.New(tb.String())
+}
+
+// limitGroupNameFromPipe extracts a single `| limit name <group>` filter from
+// pipe, refusing unsupported operations, unknown keys, or repeated limit filters.
+func limitGroupNameFromPipe(pipe []sdk.PipeOperation) (string, error) {
+	var wanted string
+	for _, op := range pipe {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			return "", opererr.New(
+				"show firewall domain-group: unsupported pipe operation "+op.Name,
+				"only limit name is supported on show firewall domain-group",
+				fixShowDomainGroupPipe,
+			)
+		}
+		if len(op.Args) != 2 {
+			return "", opererr.New(
+				"show firewall domain-group: limit requires key and value",
+				"provide limit name followed by a configured domain group name",
+				fixShowDomainGroupPipe,
+			)
+		}
+		if !strings.EqualFold(op.Args[0], leafName) {
+			return "", opererr.New(
+				"show firewall domain-group: unknown limit key "+op.Args[0],
+				"valid limit keys for show firewall domain-group: name",
+				fixShowDomainGroupPipe,
+			)
+		}
+		if op.Args[1] == "" {
+			return "", opererr.New(
+				"show firewall domain-group: empty limit name value",
+				"provide a non-empty domain group name",
+				fixShowDomainGroupPipe,
+			)
+		}
+		if wanted != "" {
+			return "", opererr.New(
+				"show firewall domain-group: multiple limit name filters are not supported",
+				"show firewall domain-group narrows to one group name at a time",
+				fixShowDomainGroupPipe,
+			)
+		}
+		wanted = op.Args[1]
+	}
+	return wanted, nil
 }

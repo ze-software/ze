@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	policyrouteyang "github.com/ze-software/ze/internal/plugins/policyroute/yang"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -428,6 +429,10 @@ func formatPolicies(policies []PolicyRoute) any {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show policy routes"},
+		{
+			Name:    cmdShowPolicyRoutes,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{"name", "interfaces", "rules"},
+		},
 	}
 }

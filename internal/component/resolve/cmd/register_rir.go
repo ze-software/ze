@@ -10,11 +10,17 @@
 package cmd
 
 import (
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
+const cmdShowResolveRIR = "show resolve rir"
+
 func init() {
+	command.RegisterShape([]string{cmdShowResolveRIR}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowResolveRIR})
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-rir", Handler: handleRIRASN},
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:update-rir", Handler: handleRIRRefresh},

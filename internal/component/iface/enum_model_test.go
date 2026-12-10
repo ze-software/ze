@@ -7,43 +7,28 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 )
 
-// TestNeighborFamilyTokensMatchTheModel ties the family words ParseNeighborFamily
-// reads to the enumeration the `show neighbor` leaf declares.
+// TestNeighborFamilyTokensMatchTheModel checks that the retired path leaf
+// show/neighbor/family is absent from the YANG schema (neighbor family is now
+// selected via `| limit family <af>`), and that ParseNeighborFamily accepts
+// every known family token and rejects unknown values.
 //
-// The Go side is the declaration: each token is paired with a backend family
-// selector (4, 6, or both), which the schema does not hold. That makes the
-// schema the copy, and this test is what keeps the copy honest in both
-// directions.
-//
-// VALIDATES: every value of the enumeration at show/neighbor/family parses, and
-// every token the parser knows is a value the model declares.
-// PREVENTS: an operator typing a family the dispatcher accepts and the handler
-// then refuses as unknown, and a token the parser knows that no operator can
-// reach.
+// VALIDATES: show/neighbor/family is absent from YANG, every known token
+// parses, and unknown tokens are rejected.
+// PREVENTS: a retired YANG path leaf creeping back or a family token drifting
+// out of ParseNeighborFamily.
 func TestNeighborFamilyTokensMatchTheModel(t *testing.T) {
-	declared, err := configyang.EnumValues("show/neighbor/family")
-	if err != nil {
-		t.Fatalf("read the enumeration at show/neighbor/family: %v", err)
-	}
-	if len(declared) == 0 {
-		t.Fatal("the model declares no neighbor family")
+	if declared, err := configyang.EnumValues("show/neighbor/family"); err == nil {
+		t.Fatalf("show/neighbor/family must be absent after moving family to | limit family, still declared %v", declared)
 	}
 
-	// The constants, never their spellings: the test reads what the parser
-	// accepts rather than stating it a second time.
 	known := []string{neighborTokenAll, neighborTokenAny, neighborTokenIPv4, neighborTokenIPv6}
-	slices.Sort(known)
-
-	if !slices.Equal(declared, known) {
-		t.Errorf("the model declares %v at show/neighbor/family, and the parser knows %v", declared, known)
-	}
-	for _, token := range declared {
+	for _, token := range known {
 		if _, ok := ParseNeighborFamily(token); !ok {
-			t.Errorf("the model declares family %q and ParseNeighborFamily refuses it", token)
+			t.Errorf("ParseNeighborFamily refuses known family token %q", token)
 		}
 	}
 	if _, ok := ParseNeighborFamily("ipv7"); ok {
-		t.Error("ParseNeighborFamily accepted a family the model does not declare")
+		t.Error("ParseNeighborFamily accepted an unknown family token")
 	}
 }
 

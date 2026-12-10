@@ -20,35 +20,67 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const maxPcapBufSize = 64 << 20
 
-func HandleCaptureInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+// The fixes of the capture refusals that name another command: the interfaces
+// a capture can open, and the doctor that reports a missing capability.
+const (
+	fixShowInterface = "show interface"
+	fixShowDoctor    = "show doctor"
+)
+
+func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	ca, err := parseCaptureArgs(args)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
-
-	var tb textbuf.Buffer
+	// The bare capture of this interface: the fix of a refusal the filter, the
+	// count or a concurrent capture caused.
+	var bare textbuf.Buffer
+	bare.Str(cmdCaptureInterface).Byte(' ').Str(ca.iface)
+	first, hasFirst, refusal := captureFirstCount(validated.PipeOperations(), bare.String())
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	var problem textbuf.Buffer
+	if hasFirst {
+		if first > maxCaptureCount {
+			var fix, why textbuf.Buffer
+			problem.Str(cmdCaptureInterface).Str(": | first ").Int(int64(first)).Str(" is above ").Int(maxCaptureCount)
+			why.Str("one capture keeps at most ").Int(maxCaptureCount).Str(" packets")
+			fix.Str(bare.String()).Str(" | first ").Int(maxCaptureCount)
+			return plugin.OperatorErrorResponse(opererr.New(problem.String(), why.String(), fix.String())), nil
+		}
+		ca.count = first
+	}
 
 	// Resolve the logical interface name to its kernel device via the shared
 	// iface resolver (honoring os-name / mac-match), then fetch the *net.Interface
 	// the AF_PACKET capture socket needs.
 	binding, rerr := iface.Resolve(ca.iface)
 	if rerr != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("interface not found: ").Str(ca.iface).String()}, nil
+		problem.Str(cmdCaptureInterface).Str(": interface not found: ").Str(ca.iface)
+		return plugin.OperatorErrorResponse(opererr.Wrap(rerr, problem.String(),
+			"no configured or kernel interface has that name", fixShowInterface)), nil
 	}
 	ifc, lookupErr := net.InterfaceByName(binding.OsName)
 	if lookupErr != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Reset().Str("interface not found: ").Str(ca.iface).String()}, nil
+		problem.Str(cmdCaptureInterface).Str(": interface not found: ").Str(ca.iface)
+		return plugin.OperatorErrorResponse(opererr.Wrap(lookupErr, problem.String(),
+			"the kernel has no device "+binding.OsName+" for that interface", fixShowInterface)), nil
 	}
 
 	if _, loaded := activeCaptures.LoadOrStore(ca.iface, true); loaded {
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Reset().Str("capture already active on ").Str(ca.iface).String()}, nil
+		problem.Str(cmdCaptureInterface).Str(": a capture is already active on ").Str(ca.iface)
+		return plugin.OperatorErrorResponse(opererr.New(problem.String(),
+			"one capture runs on an interface at a time; run the command again once the running capture ends",
+			bare.String())), nil
 	}
 	defer activeCaptures.Delete(ca.iface)
 
@@ -56,19 +88,28 @@ func HandleCaptureInterface(_ *pluginserver.CommandContext, validated command.Va
 	if ca.filter != "" {
 		rawInsns, err = compileBPF(ca.filter)
 		if err != nil {
-			return &plugin.Response{Status: plugin.StatusError, Error: tb.Reset().Str("filter compilation failed: ").Err(err).String()}, nil
+			var fix textbuf.Buffer
+			problem.Str(cmdCaptureInterface).Str(": invalid filter ").Quoted(ca.filter)
+			fix.Str(bare.String()).Str(" tcp port 179")
+			return plugin.OperatorErrorResponse(opererr.Wrap(err, problem.String(),
+				"the words after the interface name are a pcap filter expression", fix.String())), nil
 		}
 	}
 
 	conn, err := packet.Listen(ifc, packet.Raw, 0, nil)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Reset().Str("capture: ").Err(err).Str(" (requires CAP_NET_RAW)").String()}, nil
+		problem.Str(cmdCaptureInterface).Str(": cannot open a packet socket on ").Str(ca.iface)
+		return plugin.OperatorErrorResponse(opererr.Wrap(err, problem.String(),
+			"a capture needs the CAP_NET_RAW capability", fixShowDoctor)), nil
 	}
 	defer func() { _ = conn.Close() }()
 
 	if len(rawInsns) > 0 {
 		if setErr := conn.SetBPF(rawInsns); setErr != nil {
-			return &plugin.Response{Status: plugin.StatusError, Error: tb.Reset().Str("BPF attach failed: ").Err(setErr).String()}, nil
+			problem.Str(cmdCaptureInterface).Str(": the kernel refused the filter ").Quoted(ca.filter)
+			return plugin.OperatorErrorResponse(opererr.Wrap(setErr, problem.String(),
+				"the compiled filter could not be attached to the packet socket, so nothing was captured",
+				bare.String())), nil
 		}
 	}
 

@@ -14,10 +14,12 @@ module ze-ddos-local-cmd {
 
         container ddos {
             config false;
-            description "Detection and mitigation are separate. A detected attack is reported even
-                         when no mitigation is armed. An attack listed here does not prove that
-                         traffic is dropped.";
-            ze:help "Distributed denial-of-service detection and mitigation subsystem.";
+            description "Reports DDoS observation status (enabled, active-attacks, incidents-count)
+and the recent incident ring newest-first. Detection and mitigation are
+separate: a detected attack is reported even when no mitigation is armed. Use
+'| status' or '| summary' for compact status counts, or '| incidents'
+('| get incidents') for the incident ring alone.";
+            ze:help "Show DDoS observation status and recent incidents.";
 
             container local {
                 config false;

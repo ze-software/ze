@@ -12,7 +12,15 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
+const cmdShowDdosLocal = "show ddos local"
+
 func init() {
+	command.RegisterShape([]string{cmdShowDdosLocal}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowDdosLocal}, command.ColumnOrder{
+		"enabled", "active",
+	})
+	command.RegisterAddressFields([]string{cmdShowDdosLocal})
+
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-ddos:show-local",
 		Handler:    handleShowDdosLocal,

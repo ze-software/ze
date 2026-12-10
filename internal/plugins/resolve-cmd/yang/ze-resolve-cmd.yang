@@ -4,6 +4,7 @@ module ze-resolve-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "Look up DNS, ASN, PeeringDB, and IRR data from the router, inspect the DNS cache, and clear the DNS resolver cache. Owned by the resolve component because every handler reads or resets the resolver (resolvers.DNS). Container-merges onto the resolve, show, and clear verb roots. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-09 { description "Retire show dns cache stats onto show dns cache list | statistics."; }
     revision 2026-04-04 { description "Initial revision"; }
     revision 2026-08-29 { description "Declare the value each lookup takes: the hostname of the A, AAAA and TXT lookups, the address of the reverse lookup, and the AS number of the Cymru and PeeringDB lookups. The descriptions spelled them in prose and the model stated nothing."; }
     revision 2026-06-03 { description "Relocated clear dns cache out of the central clear schema, and show dns lookup/cache out of the central show schema, into the resolve component (plugin self-containment)."; }
@@ -214,23 +215,18 @@ accepted ones.";
 
             container cache {
                 config false;
-                description "Each operation is modeled as its own command so completion, help, and
-generated references show distinct read-only actions.";
+                description "Inspect cached DNS entries or counters. Use 'show dns cache list' for all
+non-expired entries, 'show dns cache list | statistics' for cache hit, miss,
+eviction, expiry, and hit-rate counters, and 'show dns cache record | limit name
+<name>' for one record name.";
                 ze:help "Inspect the DNS cache.";
-
-                container stats {
-                    config false;
-                    ze:command "ze-resolve:show-dns-cache-stats";
-                    description "It reads the counters and does not change the
-cache contents.";
-                    ze:help "Show the DNS cache hit, miss, eviction, expiry, and hit-rate counters.";
-                }
 
                 container list {
                     config false;
                     ze:command "ze-resolve:show-dns-cache-list";
                     description "An entry whose TTL has run out is left out rather than reported
-as expired. The count beside the list is the number of entries reported.";
+as expired. The count beside the list is the number of entries reported. Use
+'| statistics' to read cache hit, miss, eviction, expiry, and hit-rate counters.";
                     ze:help "List all non-expired DNS cache entries, sorted by shortest TTL first.";
                 }
 

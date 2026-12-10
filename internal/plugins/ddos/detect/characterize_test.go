@@ -88,8 +88,8 @@ func TestCharacterizeTargetQueriesAndParses(t *testing.T) {
 	if prefix.String() != "203.0.113.9/32" {
 		t.Errorf("prefix: got %s want 203.0.113.9/32", prefix)
 	}
-	if gotCmd != "show traffic usage name xe0" {
-		t.Errorf("command: got %q want \"show traffic usage name xe0\"", gotCmd)
+	if gotCmd != "show traffic usage | limit name xe0" {
+		t.Errorf("command: got %q want \"show traffic usage | limit name xe0\"", gotCmd)
 	}
 }
 
@@ -103,14 +103,15 @@ func TestCharacterizeTargetFallbackOnError(t *testing.T) {
 }
 
 // transitUsage models test/plugin/ddos-transit-forward-drop.ci's topology in the
-// shape `show traffic usage` (no argument) answers with: an ARRAY of interface
-// objects. The flood arrives on the veth peer zdd0p and is forwarded out zdd0, so
-// only zdd0 has an egress destination; zdd0p records the SOURCE it saw ingressing
-// (trafficusage/program_linux.go:88-97) and carries no egress-ips at all.
-const transitUsage = `[` +
+// shape `show traffic usage` (no pipe) answers with: a named `{"interfaces": [...]}`
+// envelope of interface objects. The flood arrives on the veth peer zdd0p and is
+// forwarded out zdd0, so only zdd0 has an egress destination; zdd0p records the
+// SOURCE it saw ingressing (trafficusage/program_linux.go:88-97) and carries no
+// egress-ips at all.
+const transitUsage = `{"interfaces":[` +
 	`{"interface":"zdd0p","ingress-ips":[{"ip":"203.0.113.1","bytes":90000}]},` +
 	`{"interface":"zdd0","egress-ips":[{"ip":"203.0.113.9","bytes":90000},{"ip":"203.0.113.4","bytes":10}]}` +
-	`]`
+	`]}`
 
 // VALIDATES: when the ATTACKED interface reports a destination, the box-wide
 // fallback is never consulted and the resolved victim is byte-identical to the
@@ -124,10 +125,10 @@ func TestCharacterizeTargetPrefersAttackedInterface(t *testing.T) {
 		cmds = append(cmds, cmd)
 		// The attacked interface resolves; the box-wide view would pick a
 		// DIFFERENT, busier address, so consulting it would be observable.
-		if cmd == "show traffic usage name lo" {
+		if cmd == "show traffic usage | limit name lo" {
 			return statusDone, json.RawMessage(`{"egress-ips":[{"ip":"127.0.0.4","bytes":5000}]}`), nil
 		}
-		return statusDone, json.RawMessage(`[{"interface":"eth0","egress-ips":[{"ip":"198.51.100.1","bytes":999999}]}]`), nil
+		return statusDone, json.RawMessage(`{"interfaces":[{"interface":"eth0","egress-ips":[{"ip":"198.51.100.1","bytes":999999}]}]}`), nil
 	})
 
 	prefix, ok := d.characterizeTarget(context.Background(), "lo")
@@ -137,7 +138,7 @@ func TestCharacterizeTargetPrefersAttackedInterface(t *testing.T) {
 	if prefix.String() != "127.0.0.4/32" {
 		t.Errorf("victim: got %s want 127.0.0.4/32 (the attacked interface's own destination)", prefix)
 	}
-	if len(cmds) != 1 || cmds[0] != "show traffic usage name lo" {
+	if len(cmds) != 1 || cmds[0] != "show traffic usage | limit name lo" {
 		t.Errorf("expected exactly one per-interface dispatch, got %q", cmds)
 	}
 }
@@ -156,7 +157,7 @@ func TestCharacterizeTargetBoxWideFallbackResolvesForwardedVictim(t *testing.T) 
 		cmds = append(cmds, cmd)
 		// zdd0p is monitored and answers cleanly -- it simply has no egress
 		// destination, which is the whole defect. Not an error path.
-		if cmd == "show traffic usage name zdd0p" {
+		if cmd == "show traffic usage | limit name zdd0p" {
 			return statusDone, json.RawMessage(`{"interface":"zdd0p","ingress-ips":[{"ip":"203.0.113.1","bytes":90000}]}`), nil
 		}
 		return statusDone, json.RawMessage(transitUsage), nil
@@ -180,7 +181,7 @@ func TestCharacterizeTargetBoxWideFallbackResolvesForwardedVictim(t *testing.T) 
 func TestCharacterizeTargetBoxWideFallbackStillFails(t *testing.T) {
 	d := newDetector(DefaultConfig(), newDTestBus(), func(_ context.Context, cmd string) (string, json.RawMessage, error) {
 		if cmd == "show traffic usage" {
-			return statusDone, json.RawMessage(`[{"interface":"zdd0p","ingress-ips":[{"ip":"203.0.113.1","bytes":1}]}]`), nil
+			return statusDone, json.RawMessage(`{"interfaces":[{"interface":"zdd0p","ingress-ips":[{"ip":"203.0.113.1","bytes":1}]}]}`), nil
 		}
 		return statusDone, json.RawMessage(`{"interface":"zdd0p"}`), nil
 	})
@@ -190,9 +191,11 @@ func TestCharacterizeTargetBoxWideFallbackStillFails(t *testing.T) {
 }
 
 // VALIDATES: parseTopDestinationAcrossInterfaces ranks destinations across every
-// interface in the argument-less array response and rejects malformed/empty input.
-// PREVENTS: the array shape (show.go returns a Slice with no argument, a Map with
-// `name`) being parsed as the object shape and silently yielding no victim.
+// interface in the argument-less `{"interfaces": [...]}` envelope response and
+// rejects malformed/empty input.
+// PREVENTS: the envelope shape (show.go returns `{"interfaces": [...]}` with no
+// pipe filter, a single interface map with `| limit name`) being parsed as the
+// wrong shape and silently yielding no victim.
 func TestParseTopDestinationAcrossInterfaces(t *testing.T) {
 	cases := []struct {
 		name string
@@ -200,15 +203,15 @@ func TestParseTopDestinationAcrossInterfaces(t *testing.T) {
 		want string // prefix string; "" means expect ok=false
 	}{
 		{"forwarded victim", transitUsage, "203.0.113.9/32"},
-		{"ranks across interfaces", `[{"egress-ips":[{"ip":"203.0.113.5","bytes":10}]},{"egress-ips":[{"ip":"203.0.113.6","bytes":9000}]}]`, "203.0.113.6/32"},
-		{"order independent", `[{"egress-ips":[{"ip":"203.0.113.6","bytes":9000}]},{"egress-ips":[{"ip":"203.0.113.5","bytes":10}]}]`, "203.0.113.6/32"},
-		{"skips interfaces with none", `[{"interface":"a"},{"egress-ips":[{"ip":"198.51.100.7","bytes":1}]}]`, "198.51.100.7/32"},
-		{"empty array", `[]`, ""},
-		{"no egress anywhere", `[{"interface":"a"},{"interface":"b","ingress-ips":[{"ip":"10.0.0.1","bytes":9}]}]`, ""},
+		{"ranks across interfaces", `{"interfaces":[{"egress-ips":[{"ip":"203.0.113.5","bytes":10}]},{"egress-ips":[{"ip":"203.0.113.6","bytes":9000}]}]}`, "203.0.113.6/32"},
+		{"order independent", `{"interfaces":[{"egress-ips":[{"ip":"203.0.113.6","bytes":9000}]},{"egress-ips":[{"ip":"203.0.113.5","bytes":10}]}]}`, "203.0.113.6/32"},
+		{"skips interfaces with none", `{"interfaces":[{"interface":"a"},{"egress-ips":[{"ip":"198.51.100.7","bytes":1}]}]}`, "198.51.100.7/32"},
+		{"empty array", `{"interfaces":[]}`, ""},
+		{"no egress anywhere", `{"interfaces":[{"interface":"a"},{"interface":"b","ingress-ips":[{"ip":"10.0.0.1","bytes":9}]}]}`, ""},
 		{"object shape rejected", `{"egress-ips":[{"ip":"203.0.113.5","bytes":9000}]}`, ""},
 		{"malformed json", `not json`, ""},
-		{"bad ip", `[{"egress-ips":[{"ip":"not-an-ip","bytes":5}]}]`, ""},
-		{"blank ip skipped", `[{"egress-ips":[{"ip":"","bytes":9999},{"ip":"203.0.113.8","bytes":3}]}]`, "203.0.113.8/32"},
+		{"bad ip", `{"interfaces":[{"egress-ips":[{"ip":"not-an-ip","bytes":5}]}]}`, ""},
+		{"blank ip skipped", `{"interfaces":[{"egress-ips":[{"ip":"","bytes":9999},{"ip":"203.0.113.8","bytes":3}]}]}`, "203.0.113.8/32"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -509,17 +512,19 @@ func TestSourceEntropy(t *testing.T) {
 // that answers both sources and asserts a populated AttackCharacterized reaches
 // the bus (AC-3, AC-12, AC-13, Wiring: AttackCharacterized on bus).
 func TestCharacterizeEmitsCharacterized(t *testing.T) {
-	flowJSON := `[` +
+	flowJSON := `{"flows":[` +
 		`{"src-addr":"198.51.100.1","dst-addr":"203.0.113.42","src-port":53,"dst-port":40000,"protocol":17,"packets":100,"tcp-state":0},` +
 		`{"src-addr":"198.51.100.2","dst-addr":"203.0.113.42","src-port":53,"dst-port":40001,"protocol":17,"packets":120,"tcp-state":0},` +
-		`{"src-addr":"198.51.100.3","dst-addr":"203.0.113.42","src-port":53,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]`
+		`{"src-addr":"198.51.100.3","dst-addr":"203.0.113.42","src-port":53,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]}`
 
+	var flowCmd string
 	bus := newDTestBus()
 	d := newDetector(floodConfig(), bus, func(_ context.Context, cmd string) (string, json.RawMessage, error) {
 		switch {
 		case strings.HasPrefix(cmd, "show traffic usage"):
 			return statusDone, json.RawMessage(`{"egress-ips":[{"ip":"203.0.113.42","bytes":1000000}]}`), nil
 		case strings.HasPrefix(cmd, "show flow recent"):
+			flowCmd = cmd
 			return statusDone, json.RawMessage(flowJSON), nil
 		}
 		return "error", nil, errors.New("unexpected command: " + cmd)
@@ -529,6 +534,10 @@ func TestCharacterizeEmitsCharacterized(t *testing.T) {
 	ddosevent.Characterized.Subscribe(bus, func(e *ddosevent.AttackCharacterized) { ch = e })
 
 	floodInto(d)
+
+	if flowCmd != "show flow recent | limit dst 203.0.113.42/32" {
+		t.Errorf("flow command: got %q want %q", flowCmd, "show flow recent | limit dst 203.0.113.42/32")
+	}
 
 	if ch == nil {
 		t.Fatal("AttackCharacterized not emitted")
@@ -590,10 +599,10 @@ func TestCharacterizeSkipsWhenNoFlowSource(t *testing.T) {
 // trafficusage absent, the victim (here IPv6, invisible to trafficusage) is
 // derived from the dominant destination in the recent-flow ring.
 func TestCharacterizeDerivesVictimFromFlows(t *testing.T) {
-	flowJSON := `[` +
+	flowJSON := `{"flows":[` +
 		`{"src-addr":"2001:db8:aaaa::1","dst-addr":"2001:db8::1","src-port":123,"dst-port":40000,"protocol":17,"packets":100,"tcp-state":0},` +
 		`{"src-addr":"2001:db8:aaaa::2","dst-addr":"2001:db8::1","src-port":123,"dst-port":40001,"protocol":17,"packets":120,"tcp-state":0},` +
-		`{"src-addr":"2001:db8:aaaa::3","dst-addr":"2001:db8::1","src-port":123,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]`
+		`{"src-addr":"2001:db8:aaaa::3","dst-addr":"2001:db8::1","src-port":123,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]}`
 
 	bus := newDTestBus()
 	d := newDetector(floodConfig(), bus, func(_ context.Context, cmd string) (string, json.RawMessage, error) {
@@ -631,10 +640,10 @@ func TestCharacterizeDerivesVictimFromFlows(t *testing.T) {
 // PREVENTS: the confidence path silently degrading to generic-flood whenever the
 // flow ring lags the attack by less than the characterize budget.
 func TestCharacterizeRetriesUntilRingWarms(t *testing.T) {
-	reflection := `[` +
+	reflection := `{"flows":[` +
 		`{"src-addr":"198.51.100.1","dst-addr":"203.0.113.42","src-port":53,"dst-port":40000,"protocol":17,"packets":100,"tcp-state":0},` +
 		`{"src-addr":"198.51.100.2","dst-addr":"203.0.113.42","src-port":53,"dst-port":40001,"protocol":17,"packets":120,"tcp-state":0},` +
-		`{"src-addr":"198.51.100.3","dst-addr":"203.0.113.42","src-port":53,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]`
+		`{"src-addr":"198.51.100.3","dst-addr":"203.0.113.42","src-port":53,"dst-port":40002,"protocol":17,"packets":90,"tcp-state":0}]}`
 
 	// Shrink the poll interval so the test does not pace on the 150ms production
 	// cadence; restore it after.
@@ -655,7 +664,7 @@ func TestCharacterizeRetriesUntilRingWarms(t *testing.T) {
 			n := flowCalls
 			mu.Unlock()
 			if n < 3 {
-				return statusDone, json.RawMessage(`[]`), nil // ring not warm yet
+				return statusDone, json.RawMessage(`{"flows":[]}`), nil // ring not warm yet
 			}
 			return statusDone, json.RawMessage(reflection), nil
 		}
@@ -795,7 +804,7 @@ func TestNoStaleCharacterizedAfterClear(t *testing.T) {
 			return statusDone, json.RawMessage(`{"egress-ips":[{"ip":"203.0.113.1","bytes":1}]}`), nil
 		}
 		<-release // flow-recent blocks until the attack has cleared
-		return statusDone, json.RawMessage(`[{"src-addr":"198.51.100.1","dst-addr":"203.0.113.1","src-port":53,"dst-port":1,"protocol":17,"packets":10,"tcp-state":0}]`), nil
+		return statusDone, json.RawMessage(`{"flows":[{"src-addr":"198.51.100.1","dst-addr":"203.0.113.1","src-port":53,"dst-port":1,"protocol":17,"packets":10,"tcp-state":0}]}`), nil
 	})
 
 	for range 20 { // baseline

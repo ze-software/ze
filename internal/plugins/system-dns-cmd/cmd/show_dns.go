@@ -25,6 +25,9 @@ type systemDNSAnswer struct {
 	Consumers []dnssource.Publication `json:"consumers"`
 }
 
+// cmdShowSystemDNS is the command path the display metadata declares.
+const cmdShowSystemDNS = "show system dns"
+
 func registerShowSystemDNS() {
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-system-dns:show-system-dns",
@@ -32,6 +35,12 @@ func registerShowSystemDNS() {
 			return showSystemDNS(system.ProcessResolvers())
 		},
 	})
+	command.RegisterShape([]string{cmdShowSystemDNS}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowSystemDNS},
+		command.ColumnOrder{"records", "consumers"},
+		command.ColumnOrder{"origin", "interface", "unit", "addresses", "received-at", "expires-at"},
+	)
+	command.RegisterAddressFields([]string{cmdShowSystemDNS}, "addresses", "servers")
 }
 
 // showSystemDNS answers registry's records and selections. It runs in the

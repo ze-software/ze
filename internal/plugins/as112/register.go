@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -49,6 +50,8 @@ const (
 	// pluginName is the plugin registry name, which the doctor checks below
 	// also name as the dependency they read.
 	pluginName = "as112"
+
+	cmdShowAS112 = "show as112"
 )
 
 // hostAddresses returns the /32,/128 CIDR strings to register with
@@ -210,6 +213,8 @@ func init() {
 		panic("BUG: as112: service block registration: " + err.Error())
 	}
 
+	command.RegisterShape([]string{cmdShowAS112}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowAS112})
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-as112:show-as112",
 		Handler:    handleShowAS112,

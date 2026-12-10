@@ -87,7 +87,7 @@ func TestAttachOutcomesReportedPerInterface(t *testing.T) {
 	}{
 		{"eth0", codeAttachRefused, "remedy for CAP_BPF+CAP_NET_ADMIN"},
 		{"eth1", codeTCXAbsent, "set traffic usage enabled false"},
-		{"eth2", codeAttachUnknown, "ze show log recent level error component traffic.usage"},
+		{"eth2", codeAttachUnknown, "ze show log recent | limit level error | limit component traffic.usage"},
 		{"eth3", codeInterfaceMissing, "delete traffic usage interfaces interface eth3"},
 	}
 	if len(findings) != len(want) {

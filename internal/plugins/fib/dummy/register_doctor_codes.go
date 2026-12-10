@@ -36,10 +36,10 @@ var invalidChangeCodeMeta = diagnostic.CodeMeta{
 	Title: "fib-dummy received a best-change entry with an invalid prefix",
 	Description: "A (system-rib, best-change) batch delivered a route change whose prefix is invalid. " +
 		"fib-dummy counts it in invalid-changes, holds it nowhere, and raises this warning once to surface " +
-		"a route-producer defect. Inspect the counter with `ze show fib dummy counters` and active warnings " +
+		"a route-producer defect. Inspect the counter with `ze show fib dummy | counters` and active warnings " +
 		"with `ze show warnings`.",
 	Examples: []string{
-		"ze show fib dummy counters",
+		"ze show fib dummy | counters",
 		"ze show warnings",
 		"ze show diagnostic " + codeDoctorInvalidChange,
 	},

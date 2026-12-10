@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,7 +72,7 @@ func TestCommandDeclsOneSource(t *testing.T) {
 	decls := commandDecls()
 	assert.Equal(t, decls, reg.Commands, "registry.Registration.Commands must come from commandDecls()")
 	assert.Equal(t, decls, engineRegistration().Commands, "sdk.Registration.Commands must come from commandDecls()")
-	require.Len(t, decls, 2)
+	require.Len(t, decls, 1)
 
 	names := make([]string, 0, len(decls))
 	for _, d := range decls {
@@ -81,7 +82,41 @@ func TestCommandDeclsOneSource(t *testing.T) {
 		assert.Contains(t, lower, "programs nowhere", "command %q ShortHelp must say it programs nowhere", d.Name)
 	}
 	assert.True(t, slices.Contains(names, cmdShowRoutes))
-	assert.True(t, slices.Contains(names, cmdShowCounters))
+	assert.False(t, slices.Contains(names, retiredCmdCounters))
+
+	pipes := pipeDecls()
+	assert.Equal(t, pipes, reg.Pipes, "registry.Registration.Pipes must come from pipeDecls()")
+	assert.Equal(t, pipes, engineRegistration().Pipes, "sdk.Registration.Pipes must come from pipeDecls()")
+	require.Len(t, pipes, 1)
+	assert.Equal(t, cmdShowRoutes, pipes[0].Command)
+	assert.Equal(t, pipeOpCounters, pipes[0].Name)
+	assert.Equal(t, pipeArgNone, pipes[0].Argument)
+}
+
+func TestHandleFIBDummyCommandPipeAndRefusals(t *testing.T) {
+	f := newDummyFIB(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
+
+	status, data, err := handleFIBDummyCommand(f, cmdShowRoutes, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, rpc.StatusDone, status)
+	assert.IsType(t, []routeRow{}, data)
+
+	status, data, err = handleFIBDummyCommand(f, cmdShowRoutes, nil, []sdk.PipeOperation{{Name: pipeOpCounters}})
+	require.NoError(t, err)
+	assert.Equal(t, rpc.StatusDone, status)
+	snap, ok := data.(countersSnapshot)
+	require.True(t, ok)
+	assert.Equal(t, forwardingNone, snap.Forwarding)
+
+	status, _, err = handleFIBDummyCommand(f, cmdShowRoutes, []string{pipeOpCounters}, nil)
+	require.Error(t, err)
+	assert.Equal(t, rpc.StatusError, status)
+	assert.Contains(t, err.Error(), fixShowCounters)
+
+	status, _, err = handleFIBDummyCommand(f, retiredCmdCounters, nil, nil)
+	require.Error(t, err)
+	assert.Equal(t, rpc.StatusError, status)
+	assert.Contains(t, err.Error(), fixShowCounters)
 }
 
 func TestForwardingStateNotPreservedWithDummy(t *testing.T) {

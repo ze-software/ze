@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Plugin command names -- shared with the plugin-side CommandDecl and
@@ -21,6 +22,9 @@ const (
 	cmdShowDomainGroup   = "show firewall domain-group"
 	cmdUpdateDomainGroup = "update firewall domain-group"
 	cmdClearDomainGroup  = "clear firewall domain-group"
+
+	pipeOpLimit = "limit"
+	pipeArgText = "text"
 )
 
 // leafName is the YANG leaf carrying the group name on all three commands.
@@ -54,8 +58,14 @@ func init() {
 }
 
 func forwardShowDomainGroup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowDomainGroup, ctx.ArgsOrSelector(args, leafName), ctx.PeerSelector())
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show firewall domain-group: unexpected positional argument",
+			"narrow domain groups through the limit pipe operation",
+			fixShowDomainGroupPipe,
+		)), nil
+	}
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowDomainGroup, nil, ctx.PeerSelector())
 }
 
 func forwardUpdateDomainGroup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

@@ -33,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -569,7 +570,18 @@ func buildIfaceBindingShapeTables(tree *config.Tree) ([]firewall.Table, error) {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowIRR, ShortHelp: "Show the IRR lists the firewall enforces"},
-		{Name: cmdShowIRRPrefix, ShortHelp: "Show the prefixes the firewall enforces for configured references"},
+		{
+			Name:      cmdShowIRR,
+			ShortHelp: "Show the IRR lists the firewall enforces",
+			Shape:     rpc.AnswerTypeTable,
+			Columns:   []string{"name", "type", "status", "ipv4-count", "ipv6-count", "as-set", "server", "generation", "refreshed-at", "data-age-seconds"},
+		},
+		{
+			Name:          cmdShowIRRPrefix,
+			ShortHelp:     "Show the prefixes the firewall enforces for configured references",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"name", "as-set", "ipv4", "ipv6"},
+			AddressFields: []string{"ipv4", "ipv6"},
+		},
 	}
 }

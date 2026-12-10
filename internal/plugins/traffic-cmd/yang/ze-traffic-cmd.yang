@@ -6,6 +6,8 @@ module ze-traffic-cmd {
     // the show verb root, under the shared `traffic` namespace.
     // See ai/rules/plugin-self-containment.md.
     description "The show traffic control (QoS) command, owned by the traffic component.";
+    // The command takes no positional word; one interface is a pipe narrowing.
+    revision 2026-12-09 { description "Moved interface narrowing onto | limit name."; }
     // traffic becomes a namespace shared with show traffic usage.
     revision 2026-07-02 { description "Nest under show traffic control, which was show traffic."; }
     // It left the central show schema, for plugin self-containment.
@@ -25,9 +27,9 @@ module ze-traffic-cmd {
                 config false;
                 ze:command "ze-traffic:show-traffic";
                 ze:rpc "ze-cli-show-api:traffic";
-                description "Without arguments, lists every interface with its qdisc type and class/filter
-counts. With an interface name, shows the full qdisc and class breakdown. Use
-this to verify your shaping is applied.";
+                description "Bare output lists every interface with its qdisc type and class/filter
+counts. Pipe through '| limit name <interface>' to show the full qdisc and
+class breakdown of one interface. Use this to verify your shaping is applied.";
                 ze:help "Show traffic control (QoS) configuration per interface.";
             }
         }

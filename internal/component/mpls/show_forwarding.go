@@ -20,6 +20,7 @@ package mpls
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -29,7 +30,10 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const defaultForwardingLimit = 100_000
+const (
+	defaultForwardingLimit = 100_000
+	fixShowMPLSForwarding  = "show mpls forwarding | first <n>"
+)
 
 // forwardingReaderFor answers the reader of the data plane the accepted
 // config selects. It is a test seam: the handler's contract is tested over a
@@ -39,26 +43,26 @@ var forwardingReaderFor = selectedForwardingReader
 
 func handleShowMPLSForwarding(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	const usage = "usage: show mpls forwarding [limit N]"
-	var tb textbuf.Buffer
-	limit := defaultForwardingLimit
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "limit":
-			if i+1 >= len(args) {
-				return &plugin.Response{Status: plugin.StatusError, Error: "limit requires a value"}, nil
-			}
-			n, parseErr := strconv.Atoi(args[i+1])
-			if parseErr != nil || n <= 0 {
-				msg := tb.Str("invalid limit ").Quoted(args[i+1]).Str(": must be a positive integer").String()
-				return &plugin.Response{Status: plugin.StatusError, Error: msg}, nil //nolint:nilerr // operational error via Response
-			}
-			limit = n
-			i++
-		default:
-			msg := tb.Reset().Str("unexpected argument ").Quoted(args[i]).Str("; ").Str(usage).String()
-			return &plugin.Response{Status: plugin.StatusError, Error: msg}, nil
+	if len(args) > 0 {
+		if strings.EqualFold(args[0], "limit") {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"show mpls forwarding: positional limit is retired",
+				"cap MPLS forwarding entries through the first pipe operation",
+				fixShowMPLSForwarding,
+			)), nil
 		}
+		var tb textbuf.Buffer
+		tb.Str("show mpls forwarding: unexpected argument ").Quoted(args[0])
+		return plugin.OperatorErrorResponse(opererr.New(
+			tb.String(),
+			"show mpls forwarding takes no positional arguments; cap rows with | first <n>",
+			fixShowMPLSForwarding,
+		)), nil
+	}
+
+	limit, limitErr := parseForwardingFirstLimit(validated.PipeOperations(), defaultForwardingLimit)
+	if limitErr != nil {
+		return plugin.OperatorErrorResponse(limitErr), nil
 	}
 
 	reader, refusal := forwardingReaderFor(ctx)
@@ -91,6 +95,49 @@ func handleShowMPLSForwarding(ctx *pluginserver.CommandContext, validated comman
 		data["limit"] = limit
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
+}
+
+func parseForwardingFirstLimit(ops []command.PipeOperation, defaultLimit int) (int, *opererr.Error) {
+	limit := defaultLimit
+	hasFirst := false
+	for _, op := range ops {
+		if !strings.EqualFold(op.Name, pipeOpFirst) {
+			continue
+		}
+		if len(op.Args) != 1 {
+			return 0, opererr.New(
+				"show mpls forwarding: first requires a single positive integer",
+				"provide one positive entry count after | first",
+				fixShowMPLSForwarding,
+			)
+		}
+		n, err := strconv.Atoi(op.Args[0])
+		if err != nil {
+			var tb textbuf.Buffer
+			tb.Str("show mpls forwarding: invalid first value ").Quoted(op.Args[0])
+			return 0, opererr.New(
+				tb.String(),
+				"first requires a positive integer",
+				fixShowMPLSForwarding,
+			)
+		}
+		if n <= 0 {
+			var tb textbuf.Buffer
+			tb.Str("show mpls forwarding: invalid first value ").Quoted(op.Args[0])
+			return 0, opererr.New(
+				tb.String(),
+				"first requires a positive integer",
+				fixShowMPLSForwarding,
+			)
+		}
+		if !hasFirst {
+			limit = n
+			hasFirst = true
+			continue
+		}
+		limit = min(limit, n)
+	}
+	return limit, nil
 }
 
 // selectedForwardingReader answers the reader of the data plane the accepted

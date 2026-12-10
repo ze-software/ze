@@ -185,7 +185,16 @@ var (
 // showMTU drives the registered handler and answers the document.
 func showMTU(t *testing.T, args ...string) map[string]any {
 	t.Helper()
-	resp, err := registeredShowMTU(t)(nil, commandtest.Args(args...))
+	return showMTUWithPipes(t, nil, args...)
+}
+
+func showMTUWithPipes(t *testing.T, ops []command.PipeOperation, args ...string) map[string]any {
+	t.Helper()
+	validated := commandtest.Args(args...)
+	if len(ops) > 0 {
+		validated = validated.WithPipeOperations(ops)
+	}
+	resp, err := registeredShowMTU(t)(nil, validated)
 	if err != nil {
 		t.Fatalf("show mtu %v: %v", args, err)
 	}
@@ -901,14 +910,14 @@ func TestShowMTUDFGateFailureStopsTheRun(t *testing.T) {
 	}
 }
 
-// TestShowMTUDetailListsEveryProbe pins the detail view: every probe sent,
-// with its payload and wire size.
+// TestShowMTUDetailListsEveryProbe pins the `| recursive` detail view: every
+// probe sent, with its payload and wire size.
 func TestShowMTUDetailListsEveryProbe(t *testing.T) {
 	f := newFakeDeps()
 	f.paths[peerA] = clampedAt(1400)
 	f.install(t)
 
-	doc := showMTU(t, argHost, peerA.String(), argDetail)
+	doc := showMTUWithPipes(t, []command.PipeOperation{{Name: pipeOpRecursive}}, argHost, peerA.String())
 	row := rowsOf(t, doc, fieldMeasurements)[0]
 	sent := rowsOf(t, row, fieldProbesSent)
 	if len(sent) != int(number(t, row, fieldProbes)) {

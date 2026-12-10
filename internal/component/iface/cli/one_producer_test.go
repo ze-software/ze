@@ -75,20 +75,43 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 		}
 	})
 
-	daemonList := callShowInterfaceRPC(t, "ze-iface:show-interface", nil)
+	daemonList := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, "ze-iface:show-interface", nil), false)
 	localList := captureShow(t, "--json")
 	if daemonList != localList {
 		t.Errorf("show interface differs:\ndaemon %s\nlocal  %s", daemonList, localList)
 	}
 
-	daemonOne := callShowInterfaceRPC(t, "ze-iface:show-interface", []command.PipeOperation{
+	daemonOne := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, "ze-iface:show-interface", []command.PipeOperation{
 		{Name: "limit", Args: []string{"name", "one-producer-a"}},
 		{Name: "extensive"},
-	})
+	}), true)
 	localOne := captureShow(t, "--json", "one-producer-a")
 	if daemonOne != localOne {
 		t.Errorf("show interface one-producer-a differs:\ndaemon %s\nlocal  %s", daemonOne, localOne)
 	}
+}
+
+// unwrapInterfacesEnvelope verifies the daemon payload carries the named
+// `{"interfaces": [...]}` envelope and returns the compact JSON of the list
+// (or its single element when single is true) for comparison against the
+// offline `ze interface show --json` output.
+func unwrapInterfacesEnvelope(t *testing.T, raw string, single bool) string {
+	t.Helper()
+	var env map[string][]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatalf("daemon payload %s is not a named envelope object: %v", raw, err)
+	}
+	items, ok := env["interfaces"]
+	if !ok {
+		t.Fatalf("daemon payload %s lacks interfaces key", raw)
+	}
+	if !single {
+		return compactJSON(t, items)
+	}
+	if len(items) != 1 {
+		t.Fatalf("daemon single-interface payload has %d elements, want 1: %s", len(items), raw)
+	}
+	return compactJSON(t, items[0])
 }
 
 // callShowInterfaceRPC runs the registered daemon handler of wire and answers

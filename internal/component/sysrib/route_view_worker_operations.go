@@ -42,7 +42,7 @@ type routeViewCandidatesResult struct {
 	err  error
 }
 
-func (client *routeViewClient) ApplyConfiguration(ctx context.Context, distances map[string]int, permitted map[string]bool) error {
+func (client *routeViewClient) applyConfiguration(ctx context.Context, distances map[string]int, permitted map[string]bool) error {
 	ctx, cancel := context.WithTimeout(ctx, routeViewConfigurationTimeout)
 	defer cancel()
 	if _, err := routeViewClientDistances(distances); err != nil {
@@ -68,10 +68,10 @@ func (client *routeViewClient) ApplyConfiguration(ctx context.Context, distances
 	}
 }
 
-func (client *routeViewClient) Candidates(ctx context.Context, args []string) (any, error) {
+func (client *routeViewClient) Candidates(ctx context.Context, args []string, pipes ...sdk.PipeOperation) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, routeViewSnapshotLifetime)
 	defer cancel()
-	prefix, filtered, err := candidatesPrefix(args)
+	prefix, filtered, err := candidatesPrefix(args, pipes)
 	if err != nil {
 		return nil, err
 	}

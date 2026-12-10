@@ -188,7 +188,7 @@ const reportCodeFIBSyncFailure = "fib-sync-failure"
 const reportCodeFIBOrphan = "fib-orphan"
 const reportCodeFIBProgrammingLag = "fib-programming-lag"
 const exampleShowErrors = "ze show errors"
-const exampleShowWarnings = "ze show warnings source fib"
+const exampleShowWarnings = "ze show warnings | limit source fib"
 
 // fibSyncFailureDiagnosticCode describes reportCodeFIBSyncFailure for
 // `ze show diagnostic`. The event-code registration in register.go requires it

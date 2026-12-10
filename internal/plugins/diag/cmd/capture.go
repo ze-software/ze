@@ -10,7 +10,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-func HandleShowCapture(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowCapture(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	protocol, named := validated.Keyed("protocol")
 	if !named {
 		// A bare protocol selects the same capture. A peer named "bgp" or
@@ -22,18 +22,16 @@ func HandleShowCapture(ctx *pluginserver.CommandContext, validated command.Valid
 			}
 		}
 	}
-	peerFilter, _ := validated.Keyed("peer")
+	peerFilter := capturePeerFilter(validated.PipeOperations())
 	var tunnelIDFilter uint16
 	if value, ok := validated.Keyed("tunnel-id"); ok {
 		if n, err := strconv.ParseUint(value, 10, 16); err == nil {
 			tunnelIDFilter = uint16(n)
 		}
 	}
-	limit := 0
-	if value, ok := validated.Keyed(argCount); ok {
-		if n, err := strconv.Atoi(value); err == nil && n > 0 {
-			limit = n
-		}
+	limit, _, refusal := captureFirstCount(validated.PipeOperations(), "show capture")
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
 	result := map[string]any{}

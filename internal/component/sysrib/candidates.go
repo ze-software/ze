@@ -9,6 +9,7 @@ package sysrib
 import (
 	"errors"
 	"net/netip"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/family"
@@ -16,12 +17,18 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// candidatesSelectorPrefix is the keyword before the prefix value in
-// `show rib candidates prefix <prefix>` (ai/rules/cli.md: a typed selector
-// keyword before any free-form value).
-const candidatesSelectorPrefix = "prefix"
+// `show rib candidates` narrows to one prefix with `| limit prefix <prefix>`
+// (docs/architecture/cli/output-and-pipes.md: the path names the subject and
+// stops; narrowing is a pipe).
+const (
+	cmdShowRIBCandidates   = "show rib candidates"
+	pipeOpLimit            = "limit"
+	candidatesLimitPrefix  = "prefix"
+	candidatesLimitExample = "show rib candidates | limit prefix 10.0.0.0/24"
+)
 
 // candidatePath is one path a protocol offered for a prefix: selected,
 // standing by, or hidden by an import chain.
@@ -53,31 +60,63 @@ type candidateEntry struct {
 	Paths  []candidatePath `json:"paths"`
 }
 
-// candidatesPrefix reads the optional `prefix <prefix>` selector of
-// `show rib candidates [prefix <prefix>]`, before routeViewClient.Candidates
-// sends anything to the daemon. No argument lists every prefix; anything else
-// is refused by name.
-func candidatesPrefix(args []string) (netip.Prefix, bool, error) {
-	if len(args) == 0 {
-		return netip.Prefix{}, false, nil
-	}
-	if args[0] != candidatesSelectorPrefix {
+// candidatesPrefix reads the optional `| limit prefix <prefix>` narrowing of
+// `show rib candidates`, before routeViewClient.Candidates sends anything to
+// the daemon. No limit lists every prefix. A positional word, the retired
+// `prefix <prefix>` selector included, and any other limit are refused by name.
+func candidatesPrefix(args []string, pipes []sdk.PipeOperation) (netip.Prefix, bool, error) {
+	if len(args) > 0 {
 		var tb textbuf.Buffer
-		tb.Str("show rib candidates: unknown argument ").Str(args[0]).
-			Str("; the only selector is `prefix <prefix>`, as in `show rib candidates prefix 10.0.0.0/24`")
+		if args[0] == candidatesLimitPrefix {
+			tb.Str("show rib candidates: the `prefix <prefix>` selector is retired")
+		} else {
+			tb.Str("show rib candidates: unknown argument ").Str(args[0])
+		}
+		tb.Str("; the command takes no positional argument and narrows with `| limit prefix <prefix>`, as in `").
+			Str(candidatesLimitExample).Str("`")
 		return netip.Prefix{}, false, errors.New(tb.String())
 	}
-	if len(args) != 2 {
-		return netip.Prefix{}, false, errors.New("show rib candidates: `prefix` takes exactly one prefix, as in `show rib candidates prefix 10.0.0.0/24`")
+	var prefix netip.Prefix
+	var filtered bool
+	for _, op := range pipes {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		if len(op.Args) != 2 {
+			return netip.Prefix{}, false, errors.New("show rib candidates: `| limit prefix` takes exactly one prefix, as in `" + candidatesLimitExample + "`")
+		}
+		if !strings.EqualFold(op.Args[0], candidatesLimitPrefix) {
+			var tb textbuf.Buffer
+			tb.Str("show rib candidates: unknown limit key ").Str(op.Args[0]).
+				Str("; the only key is prefix, as in `").Str(candidatesLimitExample).Str("`")
+			return netip.Prefix{}, false, errors.New(tb.String())
+		}
+		if filtered {
+			return netip.Prefix{}, false, errors.New("show rib candidates: `| limit prefix` takes exactly one prefix, as in `" + candidatesLimitExample + "`")
+		}
+		p, err := netip.ParsePrefix(op.Args[1])
+		if err != nil {
+			var tb textbuf.Buffer
+			tb.Str("show rib candidates: ").Str(op.Args[1]).
+				Str(" is not a prefix; write it as address/length, as in `").Str(candidatesLimitExample).Str("`")
+			return netip.Prefix{}, false, errors.New(tb.String())
+		}
+		prefix, filtered = p.Masked(), true
 	}
-	p, err := netip.ParsePrefix(args[1])
-	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("show rib candidates: ").Str(args[1]).
-			Str(" is not a prefix; write it as address/length, as in `show rib candidates prefix 10.0.0.0/24`")
-		return netip.Prefix{}, false, errors.New(tb.String())
-	}
-	return p.Masked(), true, nil
+	return prefix, filtered, nil
+}
+
+// candidatesPipeDecls declares the `| limit prefix` narrowing of
+// `show rib candidates`. It has two readers and MUST stay one function: init()
+// puts it on the registry.Registration, and the runner sends it at Stage 1.
+func candidatesPipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{{
+		Command:     cmdShowRIBCandidates,
+		Name:        pipeOpLimit,
+		Description: "Narrow the candidate paths to one prefix",
+		Argument:    "text",
+		Keys:        []string{candidatesLimitPrefix},
+	}}
 }
 
 // candidateEntryOf renders one PathGroup: every Loc-RIB path for the prefix,

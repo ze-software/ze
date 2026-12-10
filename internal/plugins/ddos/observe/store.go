@@ -16,7 +16,7 @@ type incident struct {
 	Target    ddosevent.VectorTuple  `json:"target"`
 	Family    ddosevent.AttackFamily `json:"family"`
 	// Direction records whether the victim is local (box-owned) or remote (transit),
-	// as classified by the detector; surfaced on `show ddos incidents`.
+	// as classified by the detector; surfaced on `show ddos | incidents`.
 	Direction  ddosevent.Direction `json:"direction,omitempty"`
 	TopSources []netip.Addr        `json:"top-sources,omitempty"`
 	PeakPps    float64             `json:"peak-pps"`

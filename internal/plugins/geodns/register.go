@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -22,6 +23,8 @@ const configRootService = "service"
 // pluginName is the registry name, which the doctor checks below also name as
 // the dependency they read.
 const pluginName = "geodns"
+
+const cmdShowGeoDNS = "show geodns"
 
 var loggerPtr atomic.Pointer[slog.Logger]
 
@@ -98,6 +101,8 @@ func init() {
 		panic("BUG: geodns: service block registration: " + err.Error())
 	}
 
+	command.RegisterShape([]string{cmdShowGeoDNS}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowGeoDNS})
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod: "ze-geodns:show-geodns",
 		Handler:    handleShowGeoDNS,

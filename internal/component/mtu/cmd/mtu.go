@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // envKeyReferenceAddress overrides the environment mtu reference-address leaf
@@ -33,13 +34,15 @@ var _ = env.MustRegister(env.EnvEntry{
 	Description: "Address show mtu measures beside the peers, to tell a clamped circuit from a clamped peer path; the first system name-server when unset",
 })
 
-// The keywords of `show mtu [host <address>] [exhaustive] [detail]`. The two bare
-// words are the enumeration values of the search and view leaves in
-// ze-mtu-cmd.yang, which is what lets the grammar offer them.
+// The keywords of `show mtu [host <address>] [exhaustive] [| recursive]`.
+// `exhaustive` is the enumeration value of the search leaf in ze-mtu-cmd.yang;
+// per-probe detail moved from the retired `detail` keyword onto `| recursive`.
 const (
-	argHost       = "host"
-	argExhaustive = "exhaustive"
-	argDetail     = "detail"
+	argHost             = "host"
+	argExhaustive       = "exhaustive"
+	argDetail           = "detail"
+	pipeOpRecursive     = "recursive"
+	fixShowMTURecursive = "show mtu | recursive"
 )
 
 // The keys of the answer. Every key is kebab-case and every later phase fills
@@ -178,6 +181,9 @@ func handleShowMTU(cctx *pluginserver.CommandContext, validated command.Validate
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
+	if command.HasPipeOperation(validated.PipeOperations(), pipeOpRecursive) {
+		req.detail = true
+	}
 	// Only a default run measures the reference address. A host run measures
 	// the one host and routes the underlay through it, so it needs none.
 	if !req.host.IsValid() {
@@ -201,11 +207,12 @@ func requestContext(cctx *pluginserver.CommandContext) context.Context {
 	return cctx.RequestContext
 }
 
-// parseMTUArgs parses `show mtu [host <address>] [exhaustive] [detail]`. The
+// parseMTUArgs parses `show mtu [host <address>] [exhaustive]`. The
 // dispatcher has already refused a host value the ip-address type does not
 // admit, so the parse here is the second check of the pair. A token that is
-// none of the three keywords is refused by name, and so is a dash-leading
-// value, which is an option and never data (ai/rules/cli.md).
+// neither keyword is refused by name (with pipe guidance for the retired
+// `detail` word), and so is a dash-leading value, which is an option and never
+// data (ai/rules/cli.md).
 func parseMTUArgs(args []string) (mtuRequest, error) {
 	var req mtuRequest
 	for i := 0; i < len(args); i++ {
@@ -232,12 +239,13 @@ func parseMTUArgs(args []string) (mtuRequest, error) {
 			}
 			req.exhaustive = true
 		case argDetail:
-			if req.detail {
-				return mtuRequest{}, fmt.Errorf("mtu: duplicate keyword %q", argDetail)
-			}
-			req.detail = true
+			return mtuRequest{}, opererr.New(
+				"show mtu detail is retired",
+				"per-probe detail is requested through the recursive pipe operator",
+				fixShowMTURecursive,
+			)
 		default:
-			return mtuRequest{}, fmt.Errorf("mtu: unknown argument %q; the keywords are %s <address>, %s and %s", args[i], argHost, argExhaustive, argDetail)
+			return mtuRequest{}, fmt.Errorf("mtu: unknown argument %q; the keywords are %s <address> and %s (use | %s for per-probe detail)", args[i], argHost, argExhaustive, pipeOpRecursive)
 		}
 	}
 	return req, nil

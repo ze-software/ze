@@ -388,7 +388,7 @@ func (d *detector) characterizeTarget(ctx context.Context, ifaceName string) (ne
 	}
 
 	var tb textbuf.Buffer
-	tb.Str("show traffic usage name ").Str(ifaceName)
+	tb.Str("show traffic usage | limit name ").Str(ifaceName)
 
 	status, data, err := d.dispatch(ctx, tb.String())
 	if err != nil || status != statusDone {
@@ -459,7 +459,7 @@ func (d *detector) queryRecentFlows(ctx context.Context, victim netip.Prefix) ([
 	var tb textbuf.Buffer
 	tb.Str("show flow recent")
 	if victim.IsValid() {
-		tb.Str(" dst ").Str(victim.String())
+		tb.Str(" | limit dst ").Str(victim.String())
 	}
 
 	status, data, err := d.dispatch(ctx, tb.String())
@@ -470,16 +470,16 @@ func (d *detector) queryRecentFlows(ctx context.Context, victim netip.Prefix) ([
 		})
 		return nil, false
 	}
-	return parseFlowRecords(data), true
+	return parseFlowRecords(data)
 }
 
 // parseTopDestination picks the highest-byte destination from a
-// "show traffic usage name <iface>" response (the single-interface OBJECT shape)
-// and returns it as a host prefix (/32 for IPv4, /128 for IPv6). trafficusage
-// records destinations in egress-ips and is IPv4-only today; IPv6 targets arrive
-// from the flowexport tap. Malformed or empty input yields ok=false, and the
-// caller then widens the same pick box-wide via
-// parseTopDestinationAcrossInterfaces (the array shape).
+// "show traffic usage | limit name <iface>" response (the single-interface
+// OBJECT shape) and returns it as a host prefix (/32 for IPv4, /128 for IPv6).
+// trafficusage records destinations in egress-ips and is IPv4-only today; IPv6
+// targets arrive from the flowexport tap. Malformed or empty input yields
+// ok=false, and the caller then widens the same pick box-wide via
+// parseTopDestinationAcrossInterfaces (the named {"interfaces": [...]} envelope).
 func parseTopDestination(data json.RawMessage) (netip.Prefix, bool) {
 	var resp trafficUsageInterface
 	if err := json.Unmarshal(data, &resp); err != nil {
@@ -490,8 +490,8 @@ func parseTopDestination(data json.RawMessage) (netip.Prefix, bool) {
 
 // trafficUsageInterface is the subset of one `show traffic usage` interface entry
 // the victim pick needs. The command answers with this object when given
-// `name <iface>` and with an ARRAY of them when given no argument
-// (internal/plugins/trafficusage/show.go:37-49).
+// `| limit name <iface>` and with a named `{"interfaces": [...]}` envelope when
+// given no pipe filter (internal/plugins/trafficusage/show.go).
 type trafficUsageInterface struct {
 	EgressIPs []egressIPEntry `json:"egress-ips"`
 }
@@ -504,9 +504,9 @@ type egressIPEntry struct {
 }
 
 // parseTopDestinationAcrossInterfaces picks the highest-byte destination over
-// EVERY interface in an argument-less `show traffic usage` response (a JSON array
-// of interface objects). Same heuristic as parseTopDestination, widened from one
-// interface to the box.
+// EVERY interface in an argument-less `show traffic usage` response (the named
+// `{"interfaces": [...]}` envelope of interface objects). Same heuristic as
+// parseTopDestination, widened from one interface to the box.
 //
 // Known limitation, stated rather than silently handled: entries are compared
 // individually, not summed per address, so a victim whose traffic is split across
@@ -515,15 +515,17 @@ type egressIPEntry struct {
 // per-interface pick has always used, and this path exists to widen the scope of
 // that pick, not to replace it.
 func parseTopDestinationAcrossInterfaces(data json.RawMessage) (netip.Prefix, bool) {
-	var resp []trafficUsageInterface
-	if err := json.Unmarshal(data, &resp); err != nil {
+	var env struct {
+		Interfaces []trafficUsageInterface `json:"interfaces"`
+	}
+	if err := json.Unmarshal(data, &env); err != nil {
 		return netip.Prefix{}, false
 	}
 	var best netip.Prefix
 	var bestBytes uint64
 	found := false
-	for i := range resp {
-		prefix, bytes, ok := bestDestinationBytes(resp[i].EgressIPs)
+	for i := range env.Interfaces {
+		prefix, bytes, ok := bestDestinationBytes(env.Interfaces[i].EgressIPs)
 		if !ok {
 			continue
 		}
@@ -569,22 +571,27 @@ func bestDestinationBytes(entries []egressIPEntry) (netip.Prefix, uint64, bool) 
 	return netip.PrefixFrom(addr, addr.BitLen()), bestBytes, true
 }
 
-// parseFlowRecords decodes the `show flow recent` JSON list. Malformed rows are
+// parseFlowRecords decodes the `show flow recent` `{"flows": [...]}` envelope.
+// Returns ok=false when data is not valid JSON so callers distinguish decode
+// failures from an empty flow list; malformed rows inside a valid envelope are
 // skipped rather than failing the whole set (the response is untrusted input).
-func parseFlowRecords(data json.RawMessage) []flowRecord {
-	var raw []struct {
-		SrcAddr  string `json:"src-addr"`
-		DstAddr  string `json:"dst-addr"`
-		SrcPort  int    `json:"src-port"`
-		DstPort  int    `json:"dst-port"`
-		Protocol int    `json:"protocol"`
-		Packets  uint64 `json:"packets"`
-		TCPState int    `json:"tcp-state"`
-		LastMs   uint64 `json:"last-ms"`
+func parseFlowRecords(data json.RawMessage) ([]flowRecord, bool) {
+	var env struct {
+		Flows []struct {
+			SrcAddr  string `json:"src-addr"`
+			DstAddr  string `json:"dst-addr"`
+			SrcPort  int    `json:"src-port"`
+			DstPort  int    `json:"dst-port"`
+			Protocol int    `json:"protocol"`
+			Packets  uint64 `json:"packets"`
+			TCPState int    `json:"tcp-state"`
+			LastMs   uint64 `json:"last-ms"`
+		} `json:"flows"`
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil
+	if err := json.Unmarshal(data, &env); err != nil {
+		return nil, false
 	}
+	raw := env.Flows
 	out := make([]flowRecord, 0, len(raw))
 	for i := range raw {
 		src, err1 := netip.ParseAddr(raw[i].SrcAddr)
@@ -603,7 +610,7 @@ func parseFlowRecords(data json.RawMessage) []flowRecord {
 			LastMs:   raw[i].LastMs,
 		})
 	}
-	return out
+	return out, true
 }
 
 // classifyFlows examines flows (already narrowed to the victim) and returns the

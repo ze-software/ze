@@ -18,7 +18,7 @@ import (
 )
 
 const connectedReplaySubject = "route-change replay"
-const connectedReplayFix = "ze show log recent level warn component connected"
+const connectedReplayFix = "ze show log recent | limit level warn | limit component connected"
 
 // followInterfaceAddresses installs the same event path in both transports.
 // Subscriptions are activated from Stage 1 Receives; OnStarted then asks only

@@ -40,15 +40,19 @@ func TestHandleShowInterface(t *testing.T) {
 	require.NotNil(t, resp)
 	skipWithoutBackend(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
+
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "show interface response should be a named envelope map, got %T", resp.Data)
+	_, hasInterfaces := data[fieldInterfaces]
+	assert.True(t, hasInterfaces, "response should carry the interfaces key")
 }
 
 // TestHandleShowInterfaceRejectsStrayToken pins the bare handler's contract: it
-// owns the no-argument form only (narrowed through `| limit`). Every keyword
-// has its own wire method, so a leftover token is a typo or retired form and
-// must be refused with the pipe fix rather than silently listing every
-// interface.
+// owns the no-argument form only (narrowed through `| limit` and shaped through
+// view pipes). A leftover token is a typo or retired form and must be refused
+// with pipe guidance rather than silently listing every interface.
 func TestHandleShowInterfaceRejectsStrayToken(t *testing.T) {
-	for _, arg := range []string{"lo", "brief", "errors", "type", "rate", "name"} {
+	for _, arg := range []string{"lo", "brief", "errors", "counters", "type", "rate", "name"} {
 		resp, err := handleShowInterface(nil, commandtest.Args(arg))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
@@ -57,31 +61,33 @@ func TestHandleShowInterfaceRejectsStrayToken(t *testing.T) {
 	}
 }
 
-// TestHandleShowInterfaceBrief verifies the brief handler returns the compact
-// shape, not the full InterfaceInfo list.
+// TestHandleShowInterfaceBrief verifies `show interface | summary` returns the
+// compact shape, not the full InterfaceInfo list.
 //
-// VALIDATES: show interface brief reaches showInterfaceBrief.
-// PREVENTS: brief falling back to the full-detail listing.
+// VALIDATES: show interface | summary reaches formatShowInterfaceSummary.
+// PREVENTS: summary falling back to the full-detail listing.
 func TestHandleShowInterfaceBrief(t *testing.T) {
-	resp, err := handleShowInterfaceBrief(nil, commandtest.Args())
+	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpSummary},
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	skipWithoutBackend(t, resp)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
 	data, ok := resp.Data.(plugin.Map)
-	require.True(t, ok, "brief response should be a map, got %T", resp.Data)
+	require.True(t, ok, "summary response should be a map, got %T", resp.Data)
 	require.Contains(t, data, "interfaces")
 	require.Contains(t, data, "count")
 
 	rows, ok := data["interfaces"].([]map[string]any)
 	require.True(t, ok, "interfaces should be rows, got %T", data["interfaces"])
 	for _, row := range rows {
-		// The brief row carries name/state/mtu (+ optional address) and nothing
+		// The summary row carries name/state/mtu (+ optional address) and nothing
 		// else. A full InterfaceInfo would bring index, type and stats with it.
 		assert.Contains(t, row, "name")
-		assert.NotContains(t, row, "stats", "brief must not carry full detail")
-		assert.NotContains(t, row, "index", "brief must not carry full detail")
+		assert.NotContains(t, row, "stats", "summary must not carry full detail")
+		assert.NotContains(t, row, "index", "summary must not carry full detail")
 	}
 }
 
@@ -171,33 +177,41 @@ func installClassKStubBackend(t *testing.T, ifs []iface.InterfaceInfo) {
 	})
 }
 
-// TestClassKDisplayCommandsLimitByKey proves `show interface` and `show interface counters`
-// register keyed `| limit` filters (and `| extensive` on `show interface` only),
-// isolate sibling subcommands from longest-prefix inheritance, answer all items bare,
-// narrow server-side by `name` and `type`, and refuse unknown keys and retired forms.
+// TestClassKDisplayCommandsLimitByKey proves `show interface` and `show interface rate`
+// register keyed `| limit` filters (and view/expansion pipes on `show interface` only),
+// isolate sibling subcommands from longest-prefix inheritance via child boundaries,
+// answer all items bare in a named envelope, narrow server-side by `name` and `type`,
+// and refuse unknown keys and retired forms.
 //
-// VALIDATES: Class K nodes #19, #20, #21 (`show interface`, `show interface counters`).
-// PREVENTS: `extensive` or `type` leaking onto `show interface counters` or sibling commands.
+// VALIDATES: Class K nodes #19, #20, #21 (`show interface`, `show interface rate`).
+// PREVENTS: `extensive` or `type` leaking onto `show interface rate` or sibling commands.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	// 1. Pipe-filter declarations and inheritance isolation.
 	showFilters := command.PipeFiltersForCommand(cmdShowInterface)
-	require.Len(t, showFilters, 2)
-	assert.Equal(t, pipeOpExtensive, showFilters[0].Name)
+	require.Len(t, showFilters, 7)
+	assert.Equal(t, pipeOpCounters, showFilters[0].Name)
 	assert.Equal(t, command.ArgNone, showFilters[0].Argument)
-	assert.Equal(t, pipeOpLimit, showFilters[1].Name)
-	assert.Equal(t, command.ArgText, showFilters[1].Argument)
-	assert.Equal(t, []string{fieldName, limitKeyType}, showFilters[1].Keys)
+	assert.Equal(t, pipeOpErrors, showFilters[1].Name)
+	assert.Equal(t, command.ArgNone, showFilters[1].Argument)
+	assert.Equal(t, pipeOpExtensive, showFilters[2].Name)
+	assert.Equal(t, command.ArgNone, showFilters[2].Argument)
+	assert.Equal(t, pipeOpLimit, showFilters[3].Name)
+	assert.Equal(t, command.ArgText, showFilters[3].Argument)
+	assert.Equal(t, []string{fieldName, limitKeyType}, showFilters[3].Keys)
+	assert.Equal(t, pipeOpRecursive, showFilters[4].Name)
+	assert.Equal(t, command.ArgNone, showFilters[4].Argument)
+	assert.Equal(t, pipeOpStatus, showFilters[5].Name)
+	assert.Equal(t, command.ArgNone, showFilters[5].Argument)
+	assert.Equal(t, pipeOpSummary, showFilters[6].Name)
+	assert.Equal(t, command.ArgNone, showFilters[6].Argument)
 
-	counterFilters := command.PipeFiltersForCommand(cmdShowInterfaceCounters)
-	require.Len(t, counterFilters, 1)
-	assert.Equal(t, pipeOpLimit, counterFilters[0].Name)
-	assert.Equal(t, command.ArgText, counterFilters[0].Argument)
-	assert.Equal(t, []string{fieldName}, counterFilters[0].Keys)
+	rateFilters := command.PipeFiltersForCommand(cmdShowInterfaceRate)
+	require.Len(t, rateFilters, 1)
+	assert.Equal(t, pipeOpLimit, rateFilters[0].Name)
+	assert.Equal(t, command.ArgText, rateFilters[0].Argument)
+	assert.Equal(t, []string{fieldName}, rateFilters[0].Keys)
 
 	for _, sibling := range []string{
-		cmdShowInterfaceBrief,
-		cmdShowInterfaceErrors,
-		cmdShowInterfaceRate,
 		cmdShowInterfaceScan,
 		cmdShowInterfacePPPoEClient,
 		cmdShowInterfaceDelegatedPrefix,
@@ -216,10 +230,10 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	badKeyLine, err := command.ReadDispatchLine("show interface | limit bogus eth0")
 	require.NoError(t, err)
 	require.Error(t, badKeyLine.ResidualRefusal())
-	badExtLine, err := command.ReadDispatchLine("show interface counters | extensive")
+	badExtLine, err := command.ReadDispatchLine("show interface rate | extensive")
 	require.NoError(t, err)
 	require.Error(t, badExtLine.ResidualRefusal())
-	badTypeLine, err := command.ReadDispatchLine("show interface counters | limit type bridge")
+	badTypeLine, err := command.ReadDispatchLine("show interface rate | limit type bridge")
 	require.NoError(t, err)
 	require.Error(t, badTypeLine.ResidualRefusal())
 
@@ -232,9 +246,12 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	bareResp, err := handleShowInterface(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, bareResp.Status)
-	all, ok := bareResp.Data.(plugin.Slice[iface.InterfaceInfo])
+	bareMap, ok := bareResp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Len(t, all, 2)
+	all, ok := bareMap[fieldInterfaces].([]iface.InterfaceInfo)
+	require.True(t, ok)
+	require.Len(t, all, 2)
+	assert.Nil(t, all[0].Stats, "bare show interface must omit nested stats")
 
 	nameExtResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{fieldName, "eth0"}},
@@ -242,9 +259,13 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, nameExtResp.Status)
-	one, ok := nameExtResp.Data.(*iface.InterfaceInfo)
+	nameExtMap, ok := nameExtResp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, "eth0", one.Name)
+	oneList, ok := nameExtMap[fieldInterfaces].([]iface.InterfaceInfo)
+	require.True(t, ok)
+	require.Len(t, oneList, 1)
+	assert.Equal(t, "eth0", oneList[0].Name)
+	require.NotNil(t, oneList[0].Stats, "| extensive must include stats")
 
 	typeResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyType, "bridge"}},
@@ -258,7 +279,9 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Len(t, bridges, 1)
 	assert.Equal(t, "br0", bridges[0].Name)
 
-	countersAllResp, err := handleShowInterfaceCounters(nil, commandtest.Args())
+	countersAllResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpCounters},
+	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, countersAllResp.Status)
 	countersAllMap, ok := countersAllResp.Data.(plugin.Map)
@@ -267,25 +290,32 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.True(t, ok)
 	assert.Len(t, counterRows, 2)
 
-	countersOneResp, err := handleShowInterfaceCounters(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+	countersOneResp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{fieldName, "eth0"}},
+		{Name: pipeOpCounters},
 	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, countersOneResp.Status)
 	countersOneMap, ok := countersOneResp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, "eth0", countersOneMap[fieldName])
+	counterOneRows, ok := countersOneMap[fieldInterfaces].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, counterOneRows, 1)
+	assert.Equal(t, "eth0", counterOneRows[0][fieldName])
 
-	retiredCountersResp, err := handleShowInterfaceCounters(nil, commandtest.Args("eth0"))
+	retiredCountersResp, err := handleShowInterface(nil, commandtest.Args("counters"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, retiredCountersResp.Status)
-	assert.Contains(t, retiredCountersResp.Error, "| limit name")
+	assert.Contains(t, retiredCountersResp.Error, "| counters")
 }
 
-// TestHandleShowInterfaceErrorsShape checks the errors view returns the wrapper
-// the table renderer unwraps, and that every row carries all four counters.
+// TestHandleShowInterfaceErrorsShape checks `show interface | errors` returns
+// the wrapper the table renderer unwraps, and that every row carries all four
+// counters.
 func TestHandleShowInterfaceErrorsShape(t *testing.T) {
-	resp, err := handleShowInterfaceErrors(nil, commandtest.Args())
+	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpErrors},
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	skipWithoutBackend(t, resp)
@@ -303,13 +333,15 @@ func TestHandleShowInterfaceErrorsShape(t *testing.T) {
 }
 
 // TestHandleShowInterfaceRateNamedFormUsesTheName drives the handler the
-// dispatcher registers for `ze-iface:show-interface-rate` with the named form, which
-// nothing exercised before: test/plugin/interface-rate-show.ci and
+// dispatcher registers for `ze-iface:show-interface-rate` with `| limit name`,
+// which nothing exercised before: test/plugin/interface-rate-show.ci and
 // test/plugin/iface-rate-json.ci both send the bare `show interface rate`.
 //
-// VALIDATES: `show interface rate <name>` reaches iface.GetRate with the name
-// the operator typed, and an unknown name is refused with a message naming it
-// rather than crashing or answering with the whole list.
+// VALIDATES: `show interface rate | limit name <name>` reaches iface.GetRate
+// with the name the operator typed, and an unknown name is refused with a
+// message naming it rather than crashing or answering with the whole list;
+// retired positional `show interface rate <name>` is refused pointing to
+// `| limit name`.
 // PREVENTS: the named form losing its argument. The bare form answers
 // "rate tracker not running" (or the full list once a tracker is up), so an
 // argument dropped anywhere between the wire method and handleShowInterfaceRate
@@ -328,10 +360,18 @@ func TestHandleShowInterfaceRateNamedFormUsesTheName(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusError, Error: "rate tracker not running"}
 	})
 
-	resp, err := handleShowInterfaceRateCmd(nil, commandtest.Args(name))
+	resp, err := handleShowInterfaceRateCmd(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{fieldName, name}},
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	assert.Equal(t, "interface not found: "+name, resp.Error)
 	assert.Nil(t, resp.Data, "a refused lookup must carry no rate payload")
+
+	strayResp, err := handleShowInterfaceRateCmd(nil, commandtest.Args(name))
+	require.NoError(t, err)
+	require.NotNil(t, strayResp)
+	require.Equal(t, plugin.StatusError, strayResp.Status)
+	assert.Contains(t, strayResp.Error, "| limit name")
 }

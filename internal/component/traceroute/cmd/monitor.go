@@ -100,7 +100,7 @@ func appendTracerouteRound(tb *textbuf.Buffer, round int, hops []map[string]any)
 	tb.Str("--- round ").Int(int64(round)).Str(" ---\n")
 	for _, hop := range hops {
 		ttl, _ := hop[fieldTTL].(int)
-		addr, _ := hop["addr"].(string)
+		addr, _ := hop[fieldAddr].(string)
 		tb.Str("  ").Int(int64(ttl)).Str("  ").Str(addr)
 		if rtt, ok := hop["rtt-ms"].(float64); ok {
 			tb.Str("  ").Str(strconv.FormatFloat(rtt, 'f', 3, 64)).Str(" ms")

@@ -18,7 +18,16 @@ func SetStorageManager(m *Manager) {
 	storageManagerPtr.Store(m)
 }
 
+const cmdShowStorageSmart = "show storage smart"
+
 func init() {
+	command.RegisterShape([]string{cmdShowStorageSmart}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowStorageSmart}, command.ColumnOrder{
+		"name", "transport", "healthy", "temp-celsius", "error-count",
+		"percent-used", "available-spare", "power-on-hours", "smart-enabled",
+		"unavailable", "last-checked", "last-short-test", "last-long-test",
+	})
+	command.RegisterAddressFields([]string{cmdShowStorageSmart})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-storage:show-smart",

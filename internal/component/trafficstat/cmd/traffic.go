@@ -6,20 +6,41 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/trafficstat"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/portname"
 	"github.com/ze-software/ze/internal/core/stats"
 )
 
+const (
+	cmdShowTrafficStat         = "show traffic stat"
+	cmdMonitorTrafficStat      = "monitor traffic stat"
+	pipeOpLimit                = "limit"
+	limitKeyName               = "name"
+	fixShowTrafficStatLimit    = "show traffic stat | limit name <interface>"
+	fixMonitorTrafficStatLimit = "monitor traffic stat | limit name <interface>"
+)
+
 func init() {
-	pluginserver.RegisterStreamingHandler("monitor traffic stat", pluginserver.OneShotSample, streamTraffic)
+	trafficStatCommands := []string{cmdShowTrafficStat, cmdMonitorTrafficStat}
+	command.RegisterShape(trafficStatCommands, command.ShapeDoc)
+	command.RegisterAddressFields(trafficStatCommands)
+	command.RegisterPipeFilters(trafficStatCommands, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Narrow traffic statistics to one interface",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyName},
+	})
+
+	pluginserver.RegisterStreamingHandler(cmdMonitorTrafficStat, pluginserver.OneShotSample, streamTraffic)
 	pluginserver.RegisterMonitorProvider(pluginserver.MonitorProvider{
-		Prefix:   "monitor traffic stat",
+		Prefix:   cmdMonitorTrafficStat,
 		CreateFn: createTrafficMonitorSession,
 	})
 	pluginserver.RegisterRPCs(
@@ -34,8 +55,53 @@ func init() {
 	)
 }
 
+func parseTrafficStatFilter(cmdPath, fix string, tokens []string, ops []command.PipeOperation) (string, *opererr.Error) {
+	if len(tokens) > 0 {
+		if strings.EqualFold(tokens[0], limitKeyName) {
+			return "", opererr.New(
+				cmdPath+" name <interface> is retired",
+				"narrow traffic statistics by interface through the limit pipe operation",
+				fix,
+			)
+		}
+		return "", opererr.New(
+			cmdPath+": unexpected positional argument",
+			cmdPath+" takes no positional arguments; narrow by interface with | limit name <interface>",
+			fix,
+		)
+	}
+	names := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
+	if len(names) > 1 {
+		return "", opererr.New(
+			cmdPath+": multiple limit name filters are not supported",
+			"specify one interface name with | limit name <interface>",
+			fix,
+		)
+	}
+	if len(names) == 1 {
+		return names[0], nil
+	}
+	return "", nil
+}
+
 func handleShowTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	return serveTrafficStat(cmdShowTrafficStat, fixShowTrafficStatLimit, validated)
+}
+
+// handleMonitorTraffic is the one-shot answer of the streaming command
+// (pluginserver.OneShotSample): one snapshot of the counters the stream
+// prints, from the same service, so a one-shot surface gets the traffic
+// rather than an echo of the request.
+func handleMonitorTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return serveTrafficStat(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, validated)
+}
+
+func serveTrafficStat(cmdPath, fix string, validated command.ValidatedArgs) (*plugin.Response, error) {
+	filterName, opErr := parseTrafficStatFilter(cmdPath, fix, validated.Tokens(), validated.PipeOperations())
+	if opErr != nil {
+		return plugin.OperatorErrorResponse(opErr), nil
+	}
+
 	svc := trafficstat.EnsureGlobal()
 	if svc == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: "trafficstat service not available"}, nil
@@ -46,26 +112,18 @@ func handleShowTraffic(_ *pluginserver.CommandContext, validated command.Validat
 
 	snap := svc.Snapshot()
 
-	var filterName string
-	if len(args) > 0 {
-		filterName = args[0]
-	}
-
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   snapshotToMap(snap, filterName),
 	}, nil
 }
 
-// handleMonitorTraffic is the one-shot answer of the streaming command
-// (pluginserver.OneShotSample): one snapshot of the counters the stream
-// prints, from the same service, so a one-shot surface gets the traffic
-// rather than an echo of the request.
-func handleMonitorTraffic(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return handleShowTraffic(ctx, validated)
-}
-
 func streamTraffic(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, args.Tokens(), args.PipeOperations())
+	if opErr != nil {
+		return opErr
+	}
+
 	svc := trafficstat.EnsureGlobal()
 	if svc == nil {
 		return nil
@@ -73,11 +131,6 @@ func streamTraffic(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ s
 
 	id := svc.Attach()
 	defer svc.Detach(id)
-
-	var filterName string
-	if tokens := args.Tokens(); len(tokens) > 0 {
-		filterName = tokens[0]
-	}
 
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

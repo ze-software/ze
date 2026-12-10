@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -48,19 +49,24 @@ func TestShowTrafficUsage(t *testing.T) {
 	activeMonitor.Store(m)
 	defer activeMonitor.Store(nil)
 
-	// No args -> list of interface maps.
+	// No pipes -> named {"interfaces": [...]} envelope of interface maps.
 	resp, err := handleShowTrafficUsage(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
-	list, ok := resp.Data.(plugin.Slice[plugin.Map])
-	require.True(t, ok, "data should be a slice of interface maps")
+	envelope, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "data should be a named object envelope")
+	list, ok := envelope[fieldInterfaces].([]plugin.Map)
+	require.True(t, ok, "interfaces field should be a slice of interface maps")
 	require.Len(t, list, 1)
 	assert.Equal(t, "eth0", list[0]["interface"])
 	assert.NotNil(t, list[0]["ingress-ports"])
 	assert.NotNil(t, list[0]["ingress-ips"]) // present because track-ip populated them
 
-	// name filter -> single interface map.
-	resp, err = handleShowTrafficUsage(nil, commandtest.Args("name", "eth0"))
+	// | limit name filter -> single interface map.
+	limitEth0 := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "eth0"}},
+	})
+	resp, err = handleShowTrafficUsage(nil, limitEth0)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	one, ok := resp.Data.(plugin.Map)
@@ -68,8 +74,17 @@ func TestShowTrafficUsage(t *testing.T) {
 	assert.Equal(t, "eth0", one["interface"])
 
 	// unknown interface -> error.
-	resp, _ = handleShowTrafficUsage(nil, commandtest.Args("name", "missing"))
+	limitMissing := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "missing"}},
+	})
+	resp, _ = handleShowTrafficUsage(nil, limitMissing)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+
+	// retired positional `name eth0` -> error pointing to pipe fix.
+	resp, err = handleShowTrafficUsage(nil, commandtest.Args("name", "eth0"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, fixShowTrafficUsageLimit)
 }
 
 // VALIDATES: AC-6 — show traffic usage renders canonical RFC 5952 IPv6
@@ -99,7 +114,10 @@ func TestShowTrafficUsageIPv6(t *testing.T) {
 	activeMonitor.Store(m)
 	defer activeMonitor.Store(nil)
 
-	resp, err := handleShowTrafficUsage(nil, commandtest.Args("name", "eth0"))
+	limitEth0 := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "eth0"}},
+	})
+	resp, err := handleShowTrafficUsage(nil, limitEth0)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 

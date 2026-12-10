@@ -15,9 +15,9 @@ func printPingResults(w io.Writer, results map[string]any) {
 	tb.Reset(256)
 
 	dest, _ := results["destination"].(string)
-	sent, _ := results["sent"].(int)
-	received, _ := results["received"].(int)
-	loss, _ := results["loss-percent"].(float64)
+	sent, _ := results[fieldSent].(int)
+	received, _ := results[fieldReceived].(int)
+	loss, _ := results[fieldLossPercent].(float64)
 
 	tb.Str("PING ").Str(dest).Str(": ").Int(int64(sent)).Str(" packets sent, ")
 	tb.Int(int64(received)).Str(" received, ")
@@ -29,7 +29,7 @@ func printPingResults(w io.Writer, results map[string]any) {
 			status, _ := r[fieldStatus].(string)
 			tb.Str("  seq=").Int(int64(seq))
 			if status == "ok" {
-				rtt, _ := r["rtt-ms"].(float64)
+				rtt, _ := r[fieldRTTMs].(float64)
 				tb.Str("  rtt=").Str(strconv.FormatFloat(rtt, 'f', 3, 64)).Str("ms\n")
 			} else {
 				tb.Str("  ").Str(status).Byte('\n')

@@ -2,14 +2,17 @@ module ze-iface-interface-cmd {
     namespace "urn:ze:iface:interface:cmd";
     prefix ifaceifcmd;
     import ze-extensions { prefix ze; }
-    // The show interface family holds interface, brief, scan, type, errors, rate,
-    // and name detail/counters. The iface component owns the module because every
+    // The show interface family holds interface (narrowed and projected by
+    // pipes: | limit name, | limit type, | summary, | status, | errors,
+    // | counters, | extensive, | recursive), scan, rate, pppoe-client, and
+    // delegated-prefix. The iface component owns the module because every
     // handler reads or resets interface state through the iface backend:
     // iface.ListInterfaces, GetInterface, DiscoverInterfaces, GetRate and
     // ClearCounters. The subtrees container-merge onto the show, monitor, and
     // clear verb roots. See ai/rules/plugin-self-containment.md.
     description "The show interface, monitor interface rate, and clear interface counters command tree.";
     // The model now states the grammar, and the generated usage line reads it.
+    revision 2026-12-09 { description "Retired show interface brief, errors, and counters onto | summary, | errors, and | counters pipes; moved show interface rate name narrowing onto | limit name."; }
     // The WAN side reports what its DHCPv6 lease delegated, and the LAN side the
     // /64 each unit derived from it, with the lifetimes that remain.
     revision 2026-11-08 { description "show interface pppoe-client reports delegated-prefixes; show interface delegated-prefix reports each LAN unit's derived /64 and its source."; }
@@ -35,29 +38,12 @@ module ze-iface-interface-cmd {
         container interface {
             config false;
             ze:command "ze-iface:show-interface";
-            description "Without arguments, returns all interfaces with full detail.
-Narrow with '| limit name <name>' or '| limit type <type>', and request full
-detail with '| extensive'. Subcommands: brief, counters, errors, rate [<name>],
-scan, pppoe-client, delegated-prefix.";
+            description "Without pipes, returns all interfaces in a named envelope.
+Narrow with '| limit name <name>' or '| limit type <type>', project compact
+views with '| summary', '| status', '| errors', or '| counters', and expand
+full detail with '| extensive' or '| recursive'. Subcommands: rate, scan,
+pppoe-client, delegated-prefix.";
             ze:help "Show network interfaces on this box.";
-
-            container brief {
-                config false;
-                ze:command "ze-iface:show-interface-brief";
-                description "It is the quick way to see what is up and what
-addresses are assigned.";
-                ze:help "One-line summary per interface: name, state, IP, and MTU.";
-            }
-
-            container counters {
-                config false;
-                ze:command "ze-iface:show-interface-counters";
-                description "Without a pipe filter, returns Rx and Tx statistics for every
-interface. Narrow to one interface with 'show interface counters | limit name <name>'.
-A backend that keeps no statistics for an interface answers no counters available rather
-than an error.";
-                ze:help "Show interface Rx and Tx counters.";
-            }
 
             container scan {
                 config false;
@@ -99,20 +85,12 @@ three carries a reason, and the last two name the delegated prefix.";
                 ze:help "Show the /64 each LAN unit takes from a delegated prefix, and its source.";
             }
 
-            container errors {
-                config false;
-                ze:command "ze-iface:show-interface-errors";
-                description "Filters to only interfaces with non-zero Rx/Tx error or
-drop counters. It is the quick way to find troubled links.";
-                ze:help "Show interfaces that have errors or drops.";
-            }
-
             container rate {
                 config false;
                 ze:command "ze-iface:show-interface-rate";
-                description "Returns rx/tx bytes and packets per second. Pass an
-interface name to narrow the output. Requires the rate tracker. For continuous
-monitoring, use 'monitor interface rate' instead.";
+                description "Returns rx/tx bytes and packets per second. Narrow to
+one interface with '| limit name <name>'. Requires the rate tracker. For
+continuous monitoring, use 'monitor interface rate' instead.";
                 ze:help "Show per-second traffic rates on your interfaces.";
             }
         }
@@ -133,7 +111,7 @@ it. show interface rate reads the same numbers once.";
                 ze:command "ze-iface:monitor-interface-rate";
                 ze:task-support required;
                 description "Shows rx/tx bytes and packets per second, updating
-every second. Optionally pass an interface name to watch just one link.";
+every second. Narrow to one interface with '| limit name <name>'.";
                 ze:help "Stream per-second traffic rates for your interfaces.";
             }
         }

@@ -12,16 +12,22 @@ import (
 )
 
 func TestDdosCmdSchemaOwnsShowDdos(t *testing.T) {
+	src := ZeDdosCmd.SourceText()
 	for _, want := range []string{
-		`ze:command "ze-ddos:show-status"`,
-		`ze:command "ze-ddos:show-incidents"`,
+		`ze:command "ze-ddos:show-ddos"`,
 		"container show",
 		"container ddos",
-		"container status",
-		"container incidents",
 	} {
-		if !strings.Contains(ZeDdosCmd.SourceText(), want) {
+		if !strings.Contains(src, want) {
 			t.Errorf("ze-ddos-cmd.yang must declare %q so removing the ddos-observe plugin removes the show ddos command surface", want)
+		}
+	}
+	for _, retired := range []string{
+		`ze:command "ze-ddos:show-status"`,
+		`ze:command "ze-ddos:show-incidents"`,
+	} {
+		if strings.Contains(src, retired) {
+			t.Errorf("ze-ddos-cmd.yang must not declare retired %q", retired)
 		}
 	}
 }

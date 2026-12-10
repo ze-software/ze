@@ -22,15 +22,8 @@ module ze-mpls-cmd {
                 ze:command "ze-mpls:show-forwarding";
                 description "Each entry shows the incoming label, swap/push/pop operation, and outgoing
 next-hop. Ze reads the data plane that 'interface backend' selects: the kernel MPLS
-table, or VPP MPLS table 0. Pass 'limit N' to cap large tables.";
+table, or VPP MPLS table 0. Use '| first <n>' to cap large tables.";
                 ze:help "Show MPLS forwarding entries installed in the data plane.";
-                leaf limit {
-                    type uint32;
-                    description "The value is a positive integer. Ze returns at most that many
-entries and sets truncated to true when the data plane holds more. Absent, the value
-is 100000.";
-                    ze:help "Maximum number of entries.";
-                }
             }
         }
     }

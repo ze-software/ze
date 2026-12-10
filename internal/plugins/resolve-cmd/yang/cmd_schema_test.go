@@ -33,7 +33,6 @@ func TestResolveCmdSchemaOwnsClearDNSCache(t *testing.T) {
 func TestResolveCmdSchemaOwnsShowDNS(t *testing.T) {
 	for _, want := range []string{
 		`ze:command "ze-resolve:show-dns-lookup"`,
-		`ze:command "ze-resolve:show-dns-cache-stats"`,
 		`ze:command "ze-resolve:show-dns-cache-list"`,
 		`ze:command "ze-resolve:show-dns-cache-record"`,
 		"container show",
@@ -41,6 +40,9 @@ func TestResolveCmdSchemaOwnsShowDNS(t *testing.T) {
 		if !strings.Contains(ZeResolveCmd.SourceText(), want) {
 			t.Errorf("ze-resolve-cmd.yang must declare %q so removing the resolve component removes the show dns surface", want)
 		}
+	}
+	if strings.Contains(ZeResolveCmd.SourceText(), `ze:command "ze-resolve:show-dns-cache-stats"`) {
+		t.Errorf("ze-resolve-cmd.yang must not declare retired ze-resolve:show-dns-cache-stats; use show dns cache list | statistics")
 	}
 }
 

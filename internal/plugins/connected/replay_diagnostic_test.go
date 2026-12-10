@@ -70,7 +70,7 @@ func TestConnectedReplayFailureReportsAndClears(t *testing.T) {
 				if raised.Action != rpc.ReportRaise || raised.Severity != rpc.ReportWarning || raised.Code != diagnostic.CodeDoctorPluginPanic {
 					t.Fatalf("replay report=%+v, want registered event-handler-failed warning", raised)
 				}
-				if raised.Subject != "route-change replay" || raised.Fix != "ze show log recent level warn component connected" {
+				if raised.Subject != "route-change replay" || raised.Fix != "ze show log recent | limit level warn | limit component connected" {
 					t.Fatalf("replay warning has no stable replay identity or operator command: %+v", raised)
 				}
 				for _, message := range []string{"192.0.2.0/24", "test engine refused connected replay"} {

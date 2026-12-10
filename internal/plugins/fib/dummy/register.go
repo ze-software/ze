@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,10 +38,13 @@ import (
 )
 
 const (
-	pluginName      = "fib-dummy"
-	configRoot      = "fib/dummy"
-	cmdShowRoutes   = "show fib dummy"
-	cmdShowCounters = "show fib dummy counters"
+	pluginName         = "fib-dummy"
+	configRoot         = "fib/dummy"
+	cmdShowRoutes      = "show fib dummy"
+	retiredCmdCounters = "show fib dummy counters"
+	pipeOpCounters     = "counters"
+	pipeArgNone        = "none"
+	fixShowCounters    = "ze show fib dummy | counters"
 )
 
 // fibDummyMetrics holds the Prometheus metrics exported by fib-dummy.
@@ -82,6 +86,7 @@ func init() {
 		Receives:                fibDummyReceives(),
 		RunEngine:               runFIBDummyPlugin,
 		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -166,17 +171,22 @@ func commandDecls() []sdk.CommandDecl {
 			ShortHelp: "Show the routes fib-dummy holds and programs nowhere.",
 			Description: "Lists every best route the system RIB selected and handed to fib-dummy. " +
 				"Each row is held in memory only and written to no forwarding table, so every row carries programmed=no. " +
+				"Use `| counters` to read held-route and label-refusal counters. " +
 				"Named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses are outside the system RIB and untouched.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"table", "prefix", "protocol", "route-type", "next-hop", "interface", "paths", "programmed"},
 			AddressFields: []string{"prefix", "next-hop"},
 		},
+	}
+}
+
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
 		{
-			Name:      cmdShowCounters,
-			ShortHelp: "Show the route and label counters fib-dummy holds and programs nowhere.",
-			Description: "Reports the count of routes fib-dummy holds in memory, the install, replace, removal, invalid-change and refused MPLS label totals since startup, " +
-				"and forwarding=none to confirm no route is written to any forwarding table.",
-			Shape: rpc.AnswerTypeDocument,
+			Command:     cmdShowRoutes,
+			Name:        pipeOpCounters,
+			Description: "Show the route and label counters fib-dummy holds and programs nowhere",
+			Argument:    pipeArgNone,
 		},
 	}
 }
@@ -187,6 +197,7 @@ func engineRegistration() *sdk.Registration {
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        fibDummySends(),
 		Receives:     fibDummyReceives(),
 	}
@@ -231,14 +242,14 @@ func runFIBDummyPlugin(conn net.Conn) int {
 
 	f := newDummyFIB(time.Now().UTC())
 	f.onInvalidChange = func(_ string) {
-		logger().Warn("fib-dummy: received a system-rib best-change entry with an invalid prefix, so it was counted and held nowhere; inspect with `ze show fib dummy counters`",
+		logger().Warn("fib-dummy: received a system-rib best-change entry with an invalid prefix, so it was counted and held nowhere; inspect with `ze show fib dummy | counters`",
 			"code", codeDoctorInvalidChange)
 		issue := sdk.Issue{
 			Severity: rpc.ReportWarning,
 			Code:     codeDoctorInvalidChange,
 			Subject:  "best-change",
 			Message:  "fib-dummy received a system-rib best-change entry with an invalid prefix, so it was counted in invalid-changes and held nowhere",
-			Fix:      "ze show fib dummy counters",
+			Fix:      fixShowCounters,
 		}
 		if err := p.RaiseIssue(ctx, issue); err != nil {
 			logger().Warn("fib-dummy: raise invalid-change warning failed",
@@ -339,19 +350,8 @@ func runFIBDummyPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		switch command {
-		case cmdShowRoutes:
-			return rpc.StatusDone, f.routeRows(), nil
-		case cmdShowCounters:
-			return rpc.StatusDone, f.counters(), nil
-		default:
-			return rpc.StatusError, "", opererr.New(
-				"Unknown fib-dummy command: "+command,
-				"fib-dummy serves show fib dummy and show fib dummy counters",
-				"ze show fib dummy",
-			)
-		}
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return handleFIBDummyCommand(f, command, args, pipe)
 	})
 
 	if err := p.Run(ctx, engineRegistration()); err != nil {
@@ -360,4 +360,59 @@ func runFIBDummyPlugin(conn net.Conn) int {
 	}
 
 	return 0
+}
+
+func handleFIBDummyCommand(f *dummyFIB, cmdName string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+	switch cmdName {
+	case cmdShowRoutes:
+		if len(args) > 0 {
+			if strings.EqualFold(args[0], pipeOpCounters) {
+				return rpc.StatusError, "", opererr.New(
+					"fib-dummy: show fib dummy counters is retired",
+					"read fib-dummy route and label counters through the counters pipe operation",
+					fixShowCounters,
+				)
+			}
+			return rpc.StatusError, "", opererr.New(
+				"fib-dummy: unexpected positional argument on show fib dummy",
+				"show fib dummy takes no positional arguments; read counters with | counters",
+				fixShowCounters,
+			)
+		}
+		wantCounters := false
+		for _, op := range pipe {
+			if strings.EqualFold(op.Name, pipeOpCounters) {
+				if len(op.Args) > 0 {
+					return rpc.StatusError, "", opererr.New(
+						"fib-dummy: counters takes no arguments",
+						"use | counters without extra arguments",
+						fixShowCounters,
+					)
+				}
+				wantCounters = true
+				continue
+			}
+			return rpc.StatusError, "", opererr.New(
+				"fib-dummy: unsupported pipe operation "+op.Name,
+				"only | counters is supported on show fib dummy",
+				fixShowCounters,
+			)
+		}
+		if wantCounters {
+			return rpc.StatusDone, f.counters(), nil
+		}
+		return rpc.StatusDone, f.routeRows(), nil
+	case retiredCmdCounters:
+		return rpc.StatusError, "", opererr.New(
+			"fib-dummy: show fib dummy counters is retired",
+			"read fib-dummy route and label counters through the counters pipe operation",
+			fixShowCounters,
+		)
+	default:
+		return rpc.StatusError, "", opererr.New(
+			"Unknown fib-dummy command: "+cmdName,
+			"fib-dummy serves show fib dummy (with | counters for route and label counters)",
+			"ze show fib dummy",
+		)
+	}
 }

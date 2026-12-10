@@ -24,8 +24,12 @@ import (
 
 const (
 	defaultDNSLookupTimeout = 5 * time.Second
+	cmdShowDNSLookup        = "show dns lookup"
+	cmdShowDNSCacheList     = "show dns cache list"
 	cmdShowDNSCacheRecord   = "show dns cache record"
 	pipeOpLimit             = "limit"
+	pipeOpStatistics        = "statistics"
+	fixShowDNSCacheStats    = "show dns cache list | statistics"
 	fixShowDNSCacheRecord   = "show dns cache record | limit name <name>"
 )
 
@@ -139,6 +143,23 @@ func lookupPTR(ctx context.Context, resolver *net.Resolver, name string) ([]stri
 }
 
 func init() {
+	command.RegisterShape([]string{cmdShowDNSLookup}, command.ShapeDoc)
+	command.RegisterAddressFields([]string{cmdShowDNSLookup})
+
+	dnsCacheColumns := command.ColumnOrder{keyName, keyType, "ttl-seconds", keyRecords}
+
+	command.RegisterShape([]string{cmdShowDNSCacheList}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowDNSCacheList}, dnsCacheColumns)
+	command.RegisterAddressFields([]string{cmdShowDNSCacheList})
+	command.RegisterPipeFilters([]string{cmdShowDNSCacheList}, command.PipeFilter{
+		Name:        pipeOpStatistics,
+		Description: "Show DNS cache hit, miss, eviction, expiry, and hit-rate counters",
+		Argument:    command.ArgNone,
+	})
+
+	command.RegisterShape([]string{cmdShowDNSCacheRecord}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowDNSCacheRecord}, dnsCacheColumns)
+	command.RegisterAddressFields([]string{cmdShowDNSCacheRecord})
 	command.RegisterPipeFilters([]string{cmdShowDNSCacheRecord}, command.PipeFilter{
 		Name:        pipeOpLimit,
 		Description: "Select one DNS cache record by exact cache key name",
@@ -148,30 +169,28 @@ func init() {
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-lookup", Handler: handleDNSLookup},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-stats", Handler: handleDNSCacheStats},
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-list", Handler: handleDNSCacheList},
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-record", Handler: handleDNSCacheRecord},
 	)
 }
 
-func handleDNSCacheStats(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) != 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"dns cache stats: unexpected arguments",
-			"show dns cache stats takes no arguments",
-			"show dns cache stats",
-		)), nil
-	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheStats())}, nil
-}
-
 func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) != 0 {
+	if tokens := validated.Tokens(); len(tokens) != 0 {
+		if strings.EqualFold(tokens[0], "stats") {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"dns cache list: unexpected arguments (show dns cache stats is retired)",
+				"view DNS cache hit, miss, eviction, expiry, and hit-rate counters through | statistics",
+				fixShowDNSCacheStats,
+			)), nil
+		}
 		return plugin.OperatorErrorResponse(opererr.New(
 			"dns cache list: unexpected arguments",
-			"show dns cache list takes no arguments",
-			"show dns cache list",
+			"show dns cache list takes no positional arguments",
+			cmdShowDNSCacheList,
 		)), nil
+	}
+	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
+		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheStats())}, nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(""))}, nil
 }

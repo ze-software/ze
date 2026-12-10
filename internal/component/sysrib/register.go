@@ -24,6 +24,16 @@ import (
 
 const configRootRIB = "rib"
 
+// Columns the route views declare in their column order and address fields.
+const (
+	columnFamily  = "family"
+	columnNextHop = "next-hop"
+	// columnPrefix is the route's prefix field. It shares its spelling with
+	// candidatesLimitPrefix, the `| limit prefix` key, and stays a separate
+	// name because a column and a limit key are different facts.
+	columnPrefix = "prefix"
+)
+
 func sysRIBSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventBestChange},
@@ -89,6 +99,7 @@ func init() {
 		Receives:                sysRIBReceives(),
 		RunEngine:               runSysRIBPlugin,
 		Commands:                commandDecls(),
+		Pipes:                   candidatesPipeDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -181,7 +192,7 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 		p.OnEvent(opened.HandleEvent)
 		p.OnExecuteCommand(routeViewCommandHandler(ctx, s, opened))
 		install = func(cfg routeViewConfiguration) error {
-			return opened.ApplyConfiguration(ctx, cfg.distances, cfg.permitted)
+			return opened.applyConfiguration(ctx, cfg.distances, cfg.permitted)
 		}
 		return nil
 	}
@@ -198,6 +209,7 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 		VerifyBudget: 1,
 		ApplyBudget:  int(routeViewConfigurationApplyBudget / time.Second),
 		Commands:     commandDecls(),
+		Pipes:        candidatesPipeDecls(),
 		DoctorChecks: routeViewDoctorDeclarations(),
 		Sends:        sysRIBSends(),
 		Receives:     sysRIBReceives(),
@@ -207,7 +219,7 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewClient) sdk.ExecuteCommandHandler {
 	const cmdDone = "done"
 	const cmdError = "error"
-	return func(_, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
+	return func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		case "show rib":
 			data, err := s.showRIB()
@@ -215,8 +227,8 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
-		case "show rib candidates":
-			data, err := client.Candidates(ctx, args)
+		case cmdShowRIBCandidates:
+			data, err := client.Candidates(ctx, args, pipes...)
 			if err != nil {
 				return cmdError, "", err
 			}
@@ -251,8 +263,11 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "show rib",
-			ShortHelp: "Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths.",
+			Name:          "show rib",
+			ShortHelp:     "Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{columnPrefix, columnNextHop, "protocol", "priority", columnFamily, "route-type", "ecmp-paths"},
+			AddressFields: []string{columnPrefix, columnNextHop},
 		},
 		{
 			Name:      "show rib candidates",
@@ -260,17 +275,24 @@ func commandDecls() []sdk.CommandDecl {
 			Description: "Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain " +
 				"hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries " +
 				"one, and for a hidden path the chain that hid it: `source` (the protocol's own `filter import`) or `central` " +
-				"(`rib filter import`). `prefix <prefix>` limits the answer to one prefix.",
-			// The selector is optional: with no argument every prefix is listed.
-			Args: []string{candidatesSelectorPrefix, "<prefix>"},
+				"(`rib filter import`). `| limit prefix <prefix>` narrows the answer to one prefix.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{columnPrefix, columnFamily, "paths"},
+			AddressFields: []string{columnPrefix, columnNextHop},
 		},
 		{
-			Name:      "show nexthop-table",
-			ShortHelp: "Show each next hop the resolver tracks and the direct next hop it resolves to.",
+			Name:          "show nexthop-table",
+			ShortHelp:     "Show each next hop the resolver tracks and the direct next hop it resolves to.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
+			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
 		},
 		{
-			Name:      "show ecmp-groups",
-			ShortHelp: "Show each prefix the system RIB holds equal-cost paths for, whether or not Ze programs them.",
+			Name:          "show ecmp-groups",
+			ShortHelp:     "Show each prefix the system RIB holds equal-cost paths for, whether or not Ze programs them.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{columnPrefix, columnFamily, "paths"},
+			AddressFields: []string{columnPrefix, columnNextHop},
 		},
 	}
 }

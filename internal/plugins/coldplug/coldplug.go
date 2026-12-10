@@ -65,7 +65,7 @@ type passReport struct {
 
 // fixKernelLog is the fix a failed load names: the kernel prints the module's
 // own reason (an unknown symbol, a version mismatch, a refused signature).
-const fixKernelLog = "read the module's own reason in the kernel log: show system kernel-log level warning"
+const fixKernelLog = "read the module's own reason in the kernel log: show system kernel-log | limit level warning"
 
 // rebuildCommands are the two commands that replace the image on a device, as
 // an operator types them on the build machine (docs/guide/appliance.md). The

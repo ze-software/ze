@@ -151,7 +151,7 @@ func sysctlKeyDiagnostic(root, key, full string, verdict procSysVerdict, err err
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.String(),
 			Path:     full,
-			Fix:      "ze show log recent level warn component sysctl",
+			Fix:      "ze show log recent | limit level warn | limit component sysctl",
 		}, true
 	}
 	tb.Str("sysctl: cannot determine whether ").Str(key).Str(" (").Str(full).Str(") is writable: unexpected probe verdict ").Str(verdict.String())
@@ -160,7 +160,7 @@ func sysctlKeyDiagnostic(root, key, full string, verdict procSysVerdict, err err
 		Severity: diagnostic.SeverityWarning,
 		Message:  tb.String(),
 		Path:     full,
-		Fix:      "ze show log recent level warn component sysctl",
+		Fix:      "ze show log recent | limit level warn | limit component sysctl",
 	}, true
 }
 

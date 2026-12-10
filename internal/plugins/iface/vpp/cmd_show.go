@@ -25,6 +25,14 @@ const (
 var validNodeName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 func init() {
+	vppShowCommands := []string{
+		"show vpp runtime",
+		"show vpp trace start",
+		"show vpp trace show",
+		"show vpp trace clear",
+	}
+	command.RegisterShape(vppShowCommands, command.ShapeDoc)
+	command.RegisterAddressFields(vppShowCommands)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-start", Handler: handleVPPTraceStart},
 		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-show", Handler: handleVPPTraceShow},

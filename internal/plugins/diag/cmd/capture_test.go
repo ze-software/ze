@@ -24,17 +24,21 @@ func TestDiagCapturePeerCannotSelectProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		args     []string
+		peer     string
 		selected string
 		excluded string
 	}{
-		{"named protocol", []string{"protocol", capL2TP, "peer", capBGP}, capL2TP, capBGP},
-		{"bare protocol", []string{capBGP, "peer", capL2TP}, capBGP, capL2TP},
-		{"peer alone", []string{"peer", capBGP}, "", capBGP},
+		{"named protocol", []string{"protocol", capL2TP}, capBGP, capL2TP, capBGP},
+		{"bare protocol", []string{capBGP}, capL2TP, capBGP, capL2TP},
+		{"peer alone", nil, capBGP, "", capBGP},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args, err := command.ValidateArgs(tc.args, defs, nil)
 			require.NoError(t, err)
-			resp, err := HandleShowCapture(nil, args)
+			args = args.WithPipeOperations([]command.PipeOperation{
+				{Name: pipeOpLimit, Args: []string{limitKeyPeer, tc.peer}},
+			})
+			resp, err := handleShowCapture(nil, args)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status)
 			data, ok := resp.Data.(plugin.Map)
