@@ -178,14 +178,14 @@ bgp { # open bgp
 // PREVENTS: Duplicate or stale schema stamps accumulating across commits.
 func TestSerializeSetCommentsDoNotDuplicateSchemaStamp(t *testing.T) {
 	schema := commentSchema()
-	input := "# ze-schema: 26.10.07\n# site A\n\nrouter-id 192.0.2.1 # primary\n"
+	input := "# ze-schema: 26.41.31\n# site A\n\nrouter-id 192.0.2.1 # primary\n"
 
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
 
 	stamped := FormatSchemaStamp() + SerializeSetWithMeta(tree, NewMetaTree(), schema)
 	require.Equal(t, version.Release(), ScanStampRelease([]byte(stamped)))
-	assert.NotContains(t, stamped, "26.10.07")
+	assert.NotContains(t, stamped, "26.41.31")
 	assert.Contains(t, stamped, "site A")
 
 	reparsed, _, err := NewSetParser(schema).ParseWithMeta(stamped)

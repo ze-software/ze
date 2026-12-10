@@ -61,7 +61,7 @@ func (su *selfUpdater) stageVersionDirectory(ctx context.Context, archivePath, e
 		problem.Str("signed update statement carries invalid release name ").Str(expectedRelease)
 		return "", opererr.New(
 			problem.String(),
-			"version directory names must satisfy Ze's YY.MM.DD or YY.MM.DD.N release grammar",
+			"version directory names must satisfy Ze's YY.WW.DR release grammar",
 			archiveFixRebuilt,
 		)
 	}
@@ -569,7 +569,7 @@ func defaultVerifyStagedBinary(ctx context.Context, binPath, expectedRelease str
 }
 
 // parseBinaryVersionOutput extracts the release token from `ze version` output
-// ("ze 26.05.20 (built ...)" or "ze 26.05.20 abcdef012345 (built ...)").
+// ("ze 26.21.31 (built ...)" or "ze 26.21.31 abcdef012345 (built ...)").
 func parseBinaryVersionOutput(output string) (string, bool) {
 	line := strings.TrimSpace(output)
 	if idx := strings.IndexByte(line, '\n'); idx >= 0 {

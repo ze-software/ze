@@ -59,8 +59,8 @@ func TestRenderRefusesMissingKernelFeature(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"all", func() error { _, err := engine.RenderAll("26.10.10"); return err }},
-		{"one", func() error { _, err := engine.RenderOne("term", "26.10.10"); return err }},
+		{"all", func() error { _, err := engine.RenderAll("26.41.61"); return err }},
+		{"one", func() error { _, err := engine.RenderOne("term", "26.41.61"); return err }},
 		// The renderer's validate mode runs ze-demo in containers too.
 		{"validate", func() error { _, err := engine.validationCheckAll(); return err }},
 	} {
@@ -94,7 +94,7 @@ func TestRenderRefusesMissingKernelFeature(t *testing.T) {
 func TestRenderChecksKernelWithTheDemoBinary(t *testing.T) {
 	fixture := newDemoFixture(t)
 	var output bytes.Buffer
-	if _, err := fixture.engine(&output).RenderOne("term", "26.10.10"); err != nil {
+	if _, err := fixture.engine(&output).RenderOne("term", "26.41.61"); err != nil {
 		t.Fatalf("render: %v\n%s", err, output.String())
 	}
 	want := filepath.Join(fixture.root, "tmp", "terminal-demos", "bin", "ze")

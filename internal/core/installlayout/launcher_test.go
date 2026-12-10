@@ -147,10 +147,10 @@ func writeReleaseTarball(t *testing.T, archivePath, release, markerText string) 
 
 // VALIDATES: spec-release-build AC-35. The POSIX sh launcher script and Go's
 // SelectVersion / version.CompareReleases pick the exact same latest release
-// across calendar dates, leap years, octal-trap months/days, and multi-digit
-// same-day counters.
-// PREVENTS: lexicographic sorting (where .2 beats .10), octal arithmetic errors
-// on 08/09, or shell/Go disagreement on valid release ordering.
+// across ISO weeks, week 53 of a 53-week year, the ISO new year, octal-trap
+// 08/09 fields, weekdays 1-7 within a week, and releases 0-9 within a day.
+// PREVENTS: a release, weekday or week compared in the wrong order, octal
+// arithmetic errors on 08/09, or shell/Go disagreement on valid release ordering.
 func TestLauncherAgreesWithReleaseOrder(t *testing.T) {
 	sets := []struct {
 		name     string
@@ -158,34 +158,34 @@ func TestLauncherAgreesWithReleaseOrder(t *testing.T) {
 		want     string
 	}{
 		{
-			name:     "same day counter numeric order",
-			releases: []string{"26.11.28", "26.11.28.1", "26.11.28.2", "26.11.28.10"},
-			want:     "26.11.28.10",
+			name:     "release order within a day",
+			releases: []string{"26.48.60", "26.48.61", "26.48.62", "26.48.69"},
+			want:     "26.48.69",
 		},
 		{
-			name:     "month beats same-day counter",
-			releases: []string{"26.11.28", "26.11.28.1", "26.11.28.2", "26.11.28.10", "26.12.03"},
-			want:     "26.12.03",
+			name:     "week beats weekday and release",
+			releases: []string{"26.48.61", "26.48.79", "26.49.10"},
+			want:     "26.49.10",
 		},
 		{
-			name:     "leap day and century bounds",
-			releases: []string{"00.01.01", "00.02.29", "28.02.29", "99.12.31"},
-			want:     "99.12.31",
+			name:     "ISO new year and century bounds",
+			releases: []string{"00.01.11", "00.52.79", "04.53.11", "26.53.11", "27.01.11", "99.52.11"},
+			want:     "99.52.11",
 		},
 		{
 			name:     "octal-trap 08 and 09 fields",
-			releases: []string{"08.08.08", "08.09.09", "09.08.08", "09.09.09", "09.09.09.9", "09.09.09.10"},
-			want:     "09.09.09.10",
+			releases: []string{"08.08.18", "08.09.19", "09.08.18", "09.09.18", "09.09.19"},
+			want:     "09.09.19",
 		},
 		{
-			name:     "leap year 2028 vs non-leap year 2026",
-			releases: []string{"26.02.28", "28.02.29"},
-			want:     "28.02.29",
+			name:     "week 53 of a 53-week ISO year",
+			releases: []string{"26.52.79", "26.53.11"},
+			want:     "26.53.11",
 		},
 		{
-			name:     "max counter 999 beats 100",
-			releases: []string{"26.11.28.99", "26.11.28.100", "26.11.28.999"},
-			want:     "26.11.28.999",
+			name:     "a later weekday beats every release of an earlier one",
+			releases: []string{"26.48.19", "26.48.20", "26.48.79"},
+			want:     "26.48.79",
 		},
 	}
 
@@ -230,33 +230,33 @@ func TestLauncherAgreesWithReleaseOrder(t *testing.T) {
 
 // VALIDATES: spec-release-build AC-35. Both the launcher and ListVersions ignore
 // dot-prefixed dirs, symlinks, dirs missing ze, non-executable ze, symlinked ze,
-// plain files, four-digit years, invalid calendar dates, and invalid counters.
+// plain files, four-digit years, weeks outside the ISO year, and invalid weekdays.
 // PREVENTS: a staging dir, symlink, or malformed entry from being executed.
 func TestLauncherIgnoresWhatIsNotAVersion(t *testing.T) {
 	prefix := filepath.Join(t.TempDir(), "usr", "local")
 	launcherPath, zeHome := placeLauncher(t, prefix)
 
-	valid := []string{"26.11.28", "26.11.28.1", "26.11.28.10", "26.12.03"}
+	valid := []string{"26.48.61", "26.48.62", "26.48.70", "26.49.11"}
 	for _, rel := range valid {
 		writeStubVersion(t, zeHome, rel, "")
 	}
 
 	// Dot-prefixed staging directory with a valid-looking executable.
-	writeStubVersion(t, zeHome, ".26.12.31", "")
+	writeStubVersion(t, zeHome, ".26.50.31", "")
 	writeStubVersion(t, zeHome, ".staging-99", "")
 
 	// Symlink directory named like a newer release.
-	if err := os.Symlink(filepath.Join(zeHome, "26.11.28"), filepath.Join(zeHome, "26.12.31")); err != nil {
+	if err := os.Symlink(filepath.Join(zeHome, "26.48.61"), filepath.Join(zeHome, "26.50.31")); err != nil {
 		t.Fatalf("create symlink dir: %v", err)
 	}
 
 	// Directory with no ze binary.
-	if err := os.MkdirAll(filepath.Join(zeHome, "26.12.30"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(zeHome, "26.50.30"), 0o750); err != nil {
 		t.Fatalf("create empty version dir: %v", err)
 	}
 
 	// Directory with non-executable ze.
-	nonExecDir := filepath.Join(zeHome, "26.12.29")
+	nonExecDir := filepath.Join(zeHome, "26.50.29")
 	if err := os.MkdirAll(nonExecDir, 0o750); err != nil {
 		t.Fatalf("create non-exec dir: %v", err)
 	}
@@ -265,21 +265,22 @@ func TestLauncherIgnoresWhatIsNotAVersion(t *testing.T) {
 	}
 
 	// Directory with symlinked ze binary.
-	symBinDir := filepath.Join(zeHome, "26.12.28")
+	symBinDir := filepath.Join(zeHome, "26.50.28")
 	if err := os.MkdirAll(symBinDir, 0o750); err != nil {
 		t.Fatalf("create symlink-bin dir: %v", err)
 	}
-	if err := os.Symlink(filepath.Join(zeHome, "26.11.28", "ze"), filepath.Join(symBinDir, "ze")); err != nil {
+	if err := os.Symlink(filepath.Join(zeHome, "26.48.61", "ze"), filepath.Join(symBinDir, "ze")); err != nil {
 		t.Fatalf("create symlink ze: %v", err)
 	}
 
 	// Plain file named "current".
-	if err := os.WriteFile(filepath.Join(zeHome, "current"), []byte("26.11.28\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(zeHome, "current"), []byte("26.48.61\n"), 0o600); err != nil {
 		t.Fatalf("write current file: %v", err)
 	}
 
-	// Four-digit year, invalid leap day, invalid counters.
-	for _, invalid := range []string{"2026.11.28", "26.02.29", "26.12.04.0", "26.12.04.01", "26.12.04.1000"} {
+	// Four-digit year, week 53 of a 52-week year, week 00, weekday 0, weekday 8,
+	// wrong widths, and the superseded YY.MM.DD.N form.
+	for _, invalid := range []string{"2026.48.61", "27.53.11", "26.00.11", "26.49.01", "26.49.81", "26.49.1", "26.49.011", "26.11.28.1"} {
 		writeStubVersion(t, zeHome, invalid, "")
 	}
 
@@ -292,34 +293,34 @@ func TestLauncherIgnoresWhatIsNotAVersion(t *testing.T) {
 	for _, e := range entries {
 		got = append(got, e.Release)
 	}
-	wantOrder := []string{"26.12.03", "26.11.28.10", "26.11.28.1", "26.11.28"}
+	wantOrder := []string{"26.49.11", "26.48.70", "26.48.62", "26.48.61"}
 	if !slices.Equal(got, wantOrder) {
 		t.Fatalf("ListVersions = %v, want %v", got, wantOrder)
 	}
 
-	// Launcher must choose 26.12.03.
+	// Launcher must choose 26.49.11.
 	res := runLauncher(t, launcherPath, nil, []string{"version"})
 	if res.exitCode != 0 {
 		t.Fatalf("launcher exit %d: %s", res.exitCode, res.stderr)
 	}
-	if !strings.Contains(res.stdout, "REL=26.12.03 ") {
-		t.Fatalf("launcher stdout = %q, want 26.12.03", res.stdout)
+	if !strings.Contains(res.stdout, "REL=26.49.11 ") {
+		t.Fatalf("launcher stdout = %q, want 26.49.11", res.stdout)
 	}
 
-	// Removing 26.12.03 makes the launcher choose 26.11.28.10.
-	if err := os.RemoveAll(filepath.Join(zeHome, "26.12.03")); err != nil {
-		t.Fatalf("remove 26.12.03: %v", err)
+	// Removing 26.49.11 makes the launcher choose 26.48.70.
+	if err := os.RemoveAll(filepath.Join(zeHome, "26.49.11")); err != nil {
+		t.Fatalf("remove 26.49.11: %v", err)
 	}
 	res = runLauncher(t, launcherPath, nil, []string{"version"})
 	if res.exitCode != 0 {
 		t.Fatalf("launcher exit after delete %d: %s", res.exitCode, res.stderr)
 	}
-	if !strings.Contains(res.stdout, "REL=26.11.28.10 ") {
-		t.Fatalf("launcher stdout after delete = %q, want 26.11.28.10", res.stdout)
+	if !strings.Contains(res.stdout, "REL=26.48.70 ") {
+		t.Fatalf("launcher stdout after delete = %q, want 26.48.70", res.stdout)
 	}
 }
 
-// VALIDATES: spec-release-build AC-36. Setting ZE_VERSION=26.11.28 runs 26.11.28
+// VALIDATES: spec-release-build AC-36. Setting ZE_VERSION=26.48.61 runs 26.48.61
 // and exports ZE_VERSION so a child invoking ze via PATH also runs 26.11.28.
 // PREVENTS: child plugins resolving a newer release installed after parent start.
 func TestLauncherVariable(t *testing.T) {
@@ -328,21 +329,21 @@ func TestLauncherVariable(t *testing.T) {
 
 	parentBody := "#!/bin/sh\n" +
 		"if [ \"${1:-}\" = \"child\" ]; then\n" +
-		"  printf 'CHILD=26.11.28 ENV=%s\\n' \"${ZE_VERSION:-}\"\n" +
+		"  printf 'CHILD=26.48.61 ENV=%s\\n' \"${ZE_VERSION:-}\"\n" +
 		"  exit 0\n" +
 		"fi\n" +
-		"printf 'PARENT=26.11.28 ENV=%s\\n' \"${ZE_VERSION:-}\"\n" +
+		"printf 'PARENT=26.48.61 ENV=%s\\n' \"${ZE_VERSION:-}\"\n" +
 		"ze child\n"
-	writeStubVersion(t, zeHome, "26.11.28", parentBody)
-	writeStubVersion(t, zeHome, "26.12.03", "#!/bin/sh\nprintf 'WRONG=26.12.03\\n'\n")
+	writeStubVersion(t, zeHome, "26.48.61", parentBody)
+	writeStubVersion(t, zeHome, "26.49.41", "#!/bin/sh\nprintf 'WRONG=26.49.41\\n'\n")
 
 	binDir := filepath.Dir(launcherPath)
 	pathEnv := "PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	res := runLauncher(t, launcherPath, []string{pathEnv, "ZE_VERSION=26.11.28"}, []string{"run"})
+	res := runLauncher(t, launcherPath, []string{pathEnv, "ZE_VERSION=26.48.61"}, []string{"run"})
 	if res.exitCode != 0 {
 		t.Fatalf("launcher exit %d: stderr=%s", res.exitCode, res.stderr)
 	}
-	want := "PARENT=26.11.28 ENV=26.11.28\nCHILD=26.11.28 ENV=26.11.28\n"
+	want := "PARENT=26.48.61 ENV=26.48.61\nCHILD=26.48.61 ENV=26.48.61\n"
 	if res.stdout != want {
 		t.Fatalf("stdout = %q, want %q", res.stdout, want)
 	}
@@ -357,17 +358,17 @@ func TestLauncherRefusals(t *testing.T) {
 	t.Run("missing requested ZE_VERSION", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
 		launcherPath, zeHome := placeLauncher(t, prefix)
-		writeStubVersion(t, zeHome, "26.11.28", "")
-		writeStubVersion(t, zeHome, "26.12.03", "")
+		writeStubVersion(t, zeHome, "26.48.61", "")
+		writeStubVersion(t, zeHome, "26.49.41", "")
 
-		res := runLauncher(t, launcherPath, []string{"ZE_VERSION=26.10.01"}, []string{"show", "version"})
+		res := runLauncher(t, launcherPath, []string{"ZE_VERSION=26.40.41"}, []string{"show", "version"})
 		if res.exitCode != 2 {
 			t.Fatalf("exit = %d, want 2; stderr=%s", res.exitCode, res.stderr)
 		}
 		if res.stdout != "" {
 			t.Fatalf("unexpected stdout: %q", res.stdout)
 		}
-		for _, want := range []string{"26.10.01", zeHome, "26.11.28", "26.12.03"} {
+		for _, want := range []string{"26.40.41", zeHome, "26.48.61", "26.49.41"} {
 			if !strings.Contains(res.stderr, want) {
 				t.Errorf("stderr missing %q:\n%s", want, res.stderr)
 			}
@@ -379,12 +380,12 @@ func TestLauncherRefusals(t *testing.T) {
 		}
 
 		// Go SelectVersion returns an opererr.Error naming the same facts.
-		_, err := installlayout.SelectVersion(zeHome, "26.10.01")
+		_, err := installlayout.SelectVersion(zeHome, "26.40.41")
 		opErr, ok := errors.AsType[*opererr.Error](err)
 		if !ok {
 			t.Fatalf("SelectVersion error = %T, want *opererr.Error", err)
 		}
-		for _, want := range []string{"26.10.01", zeHome, "26.11.28", "26.12.03"} {
+		for _, want := range []string{"26.40.41", zeHome, "26.48.61", "26.49.41"} {
 			if !strings.Contains(opErr.Error(), want) {
 				t.Errorf("SelectVersion error missing %q:\n%s", want, opErr.Error())
 			}
@@ -434,7 +435,7 @@ func TestLauncherRefusals(t *testing.T) {
 	t.Run("bare uninstall refused", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
 		launcherPath, zeHome := placeLauncher(t, prefix)
-		writeStubVersion(t, zeHome, "26.11.28", "")
+		writeStubVersion(t, zeHome, "26.48.61", "")
 
 		res := runLauncher(t, launcherPath, nil, []string{"uninstall"})
 		if res.exitCode != 1 {
@@ -454,7 +455,7 @@ func TestLauncherRefusals(t *testing.T) {
 // PREVENTS: future launcher changes breaking compatibility with the first
 // release's version directory contract.
 func TestLauncherRunsFirstReleaseLayout(t *testing.T) {
-	fixtureDir := filepath.Join("testdata", "first-release-layout", "26.11.28")
+	fixtureDir := filepath.Join("testdata", "first-release-layout", "26.48.61")
 	entries, err := os.ReadDir(fixtureDir)
 	if err != nil {
 		t.Fatalf("read first-release-layout fixture: %v", err)
@@ -471,7 +472,7 @@ func TestLauncherRunsFirstReleaseLayout(t *testing.T) {
 
 	prefix := filepath.Join(t.TempDir(), "usr", "local")
 	launcherPath, zeHome := placeLauncher(t, prefix)
-	dstDir := filepath.Join(zeHome, "26.11.28")
+	dstDir := filepath.Join(zeHome, "26.48.61")
 	if err := os.MkdirAll(dstDir, 0o750); err != nil {
 		t.Fatalf("mkdir dst: %v", err)
 	}
@@ -493,7 +494,7 @@ func TestLauncherRunsFirstReleaseLayout(t *testing.T) {
 	if res.exitCode != 0 {
 		t.Fatalf("launcher exit %d: stderr=%s", res.exitCode, res.stderr)
 	}
-	wantOut := "first-release 26.11.28 ZE_VERSION=26.11.28 args=version\n"
+	wantOut := "first-release 26.48.61 ZE_VERSION=26.48.61 args=version\n"
 	if res.stdout != wantOut {
 		t.Fatalf("stdout = %q, want %q", res.stdout, wantOut)
 	}
@@ -513,8 +514,8 @@ func TestLauncherChoosesByOrderOnly(t *testing.T) {
 
 	prefix := filepath.Join(t.TempDir(), "usr", "local")
 	launcherPath, zeHome := placeLauncher(t, prefix)
-	writeStubVersion(t, zeHome, "26.11.28", "")
-	writeStubVersion(t, zeHome, "26.12.03", "")
+	writeStubVersion(t, zeHome, "26.48.61", "")
+	writeStubVersion(t, zeHome, "26.49.41", "")
 
 	res := runLauncher(t, launcherPath, nil, []string{"show", "version"})
 	if res.exitCode != 0 {
@@ -523,8 +524,8 @@ func TestLauncherChoosesByOrderOnly(t *testing.T) {
 	if res.stderr != "" {
 		t.Fatalf("unexpected notice on stderr: %q", res.stderr)
 	}
-	if !strings.Contains(res.stdout, "REL=26.12.03 ") {
-		t.Fatalf("stdout = %q, want 26.12.03", res.stdout)
+	if !strings.Contains(res.stdout, "REL=26.49.41 ") {
+		t.Fatalf("stdout = %q, want 26.49.41", res.stdout)
 	}
 }
 
@@ -545,10 +546,10 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 			"  exit 1\n" +
 			"fi\n" +
 			"exit 0\n"
-		writeStubVersion(t, zeHome, "26.11.28", refusingStub)
+		writeStubVersion(t, zeHome, "26.48.61", refusingStub)
 
-		tarball := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
-		writeReleaseTarball(t, tarball, "26.12.03", "NEW=26.12.03")
+		tarball := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
+		writeReleaseTarball(t, tarball, "26.49.41", "NEW=26.49.41")
 
 		res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
 		if res.exitCode != 1 {
@@ -557,8 +558,8 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		if !strings.Contains(res.stderr, "signature check failed") {
 			t.Errorf("stderr = %q, want signature failure message", res.stderr)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.12.03")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("26.12.03 was placed despite failed verification: err=%v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("26.49.41 was placed despite failed verification: err=%v", err)
 		}
 	})
 
@@ -574,10 +575,10 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 			"  exit 0\n" +
 			"fi\n" +
 			"exit 0\n"
-		writeStubVersion(t, zeHome, "26.11.28", acceptingStub)
+		writeStubVersion(t, zeHome, "26.48.61", acceptingStub)
 
-		tarball := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
-		writeReleaseTarball(t, tarball, "26.12.03", "NEW=26.12.03")
+		tarball := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
+		writeReleaseTarball(t, tarball, "26.49.41", "NEW=26.49.41")
 
 		res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
 		if res.exitCode != 0 {
@@ -590,8 +591,8 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		if strings.TrimSpace(string(logged)) != tarball {
 			t.Fatalf("verify-release received %q, want %q", strings.TrimSpace(string(logged)), tarball)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.12.03", "ze")); err != nil {
-			t.Fatalf("extracted 26.12.03/ze missing: %v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "ze")); err != nil {
+			t.Fatalf("extracted 26.49.41/ze missing: %v", err)
 		}
 	})
 
@@ -600,15 +601,15 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		prefix := filepath.Join(root, "usr", "local")
 		launcherPath, zeHome := placeLauncher(t, prefix)
 
-		tarball := filepath.Join(t.TempDir(), "ze_26.11.28_linux_amd64.tar.gz")
-		writeReleaseTarball(t, tarball, "26.11.28", "FIRST=26.11.28")
+		tarball := filepath.Join(t.TempDir(), "ze_26.48.61_linux_amd64.tar.gz")
+		writeReleaseTarball(t, tarball, "26.48.61", "FIRST=26.48.61")
 
 		res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
 		if res.exitCode != 0 {
 			t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.11.28", "ze")); err != nil {
-			t.Fatalf("extracted 26.11.28/ze missing: %v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.48.61", "ze")); err != nil {
+			t.Fatalf("extracted 26.48.61/ze missing: %v", err)
 		}
 	})
 }
@@ -624,19 +625,19 @@ func TestVersionDeleteRemovesDirectory(t *testing.T) {
 
 		refusingStub := "#!/bin/sh\n" +
 			"if [ \"$1\" = \"uninstall\" ] && [ \"$2\" = \"check-version\" ]; then\n" +
-			"  echo 'ze: service is running 26.12.03' >&2\n" +
+			"  echo 'ze: service is running 26.49.41' >&2\n" +
 			"  exit 1\n" +
 			"fi\n" +
 			"exit 0\n"
-		writeStubVersion(t, zeHome, "26.11.28", refusingStub)
-		writeStubVersion(t, zeHome, "26.12.03", refusingStub)
+		writeStubVersion(t, zeHome, "26.48.61", refusingStub)
+		writeStubVersion(t, zeHome, "26.49.41", refusingStub)
 
-		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "version", "26.12.03"})
+		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "version", "26.49.41"})
 		if res.exitCode != 1 {
 			t.Fatalf("exit = %d, want 1; stderr=%s", res.exitCode, res.stderr)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.12.03", "ze")); err != nil {
-			t.Fatalf("26.12.03 was deleted despite refusal: %v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "ze")); err != nil {
+			t.Fatalf("26.49.41 was deleted despite refusal: %v", err)
 		}
 	})
 
@@ -645,22 +646,22 @@ func TestVersionDeleteRemovesDirectory(t *testing.T) {
 		launcherPath, zeHome := placeLauncher(t, prefix)
 
 		acceptingStub := "#!/bin/sh\n" +
-			"if [ \"$1\" = \"uninstall\" ] && [ \"$2\" = \"check-version\" ] && [ \"$3\" = \"26.12.03\" ]; then\n" +
+			"if [ \"$1\" = \"uninstall\" ] && [ \"$2\" = \"check-version\" ] && [ \"$3\" = \"26.49.41\" ]; then\n" +
 			"  exit 0\n" +
 			"fi\n" +
 			"exit 1\n"
-		writeStubVersion(t, zeHome, "26.11.28", acceptingStub)
-		writeStubVersion(t, zeHome, "26.12.03", acceptingStub)
+		writeStubVersion(t, zeHome, "26.48.61", acceptingStub)
+		writeStubVersion(t, zeHome, "26.49.41", acceptingStub)
 
-		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "version", "26.12.03"})
+		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "version", "26.49.41"})
 		if res.exitCode != 0 {
 			t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.12.03")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("26.12.03 still exists: err=%v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("26.49.41 still exists: err=%v", err)
 		}
-		if _, err := os.Stat(filepath.Join(zeHome, "26.11.28", "ze")); err != nil {
-			t.Fatalf("sibling 26.11.28 was unexpectedly affected: %v", err)
+		if _, err := os.Stat(filepath.Join(zeHome, "26.48.61", "ze")); err != nil {
+			t.Fatalf("sibling 26.48.61 was unexpectedly affected: %v", err)
 		}
 	})
 }
@@ -680,16 +681,16 @@ func TestUninstallRemovesEveryVersion(t *testing.T) {
 			"  exit 1\n" +
 			"fi\n" +
 			"exit 0\n"
-		writeStubVersion(t, zeHome, "26.11.28", refusingStub)
-		writeStubVersion(t, zeHome, "26.12.03", refusingStub)
+		writeStubVersion(t, zeHome, "26.48.61", refusingStub)
+		writeStubVersion(t, zeHome, "26.49.41", refusingStub)
 
 		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "all", "--yes"})
 		if res.exitCode != 1 {
 			t.Fatalf("exit = %d, want 1; stderr=%s", res.exitCode, res.stderr)
 		}
 		for _, p := range []string{
-			filepath.Join(zeHome, "26.11.28", "ze"),
-			filepath.Join(zeHome, "26.12.03", "ze"),
+			filepath.Join(zeHome, "26.48.61", "ze"),
+			filepath.Join(zeHome, "26.49.41", "ze"),
 			launcherPath,
 		} {
 			if _, err := os.Stat(p); err != nil {
@@ -709,8 +710,8 @@ func TestUninstallRemovesEveryVersion(t *testing.T) {
 			"  exit 0\n" +
 			"fi\n" +
 			"exit 1\n"
-		writeStubVersion(t, zeHome, "26.11.28", acceptingStub)
-		writeStubVersion(t, zeHome, "26.12.03", acceptingStub)
+		writeStubVersion(t, zeHome, "26.48.61", acceptingStub)
+		writeStubVersion(t, zeHome, "26.49.41", acceptingStub)
 
 		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "all", "--yes"})
 		if res.exitCode != 0 {
@@ -741,19 +742,19 @@ func TestPrefixFromBinary(t *testing.T) {
 		release string
 		ok      bool
 	}{
-		{path: "/usr/lib/ze/26.11.28/ze", prefix: "/usr", release: "26.11.28", ok: true},
-		{path: "/usr/local/lib/ze/26.11.28.1/ze", prefix: "/usr/local", release: "26.11.28.1", ok: true},
-		{path: "/opt/ze/lib/ze/26.12.03/ze", prefix: "/opt/ze", release: "26.12.03", ok: true},
-		{path: "/lib/ze/26.11.28/ze", prefix: "/", release: "26.11.28", ok: true},
-		{path: "/opt/homebrew/Cellar/ze/26.11.28/lib/ze/26.11.28/ze", prefix: "/opt/homebrew/Cellar/ze/26.11.28", release: "26.11.28", ok: true},
+		{path: "/usr/lib/ze/26.48.61/ze", prefix: "/usr", release: "26.48.61", ok: true},
+		{path: "/usr/local/lib/ze/26.48.62/ze", prefix: "/usr/local", release: "26.48.62", ok: true},
+		{path: "/opt/ze/lib/ze/26.49.41/ze", prefix: "/opt/ze", release: "26.49.41", ok: true},
+		{path: "/lib/ze/26.48.61/ze", prefix: "/", release: "26.48.61", ok: true},
+		{path: "/opt/homebrew/Cellar/ze/26.48.61/lib/ze/26.48.61/ze", prefix: "/opt/homebrew/Cellar/ze/26.48.61", release: "26.48.61", ok: true},
 		{path: "/usr/local/bin/ze", prefix: "/usr/local", release: "", ok: true},
 		{path: "/usr/bin/ze", prefix: "/usr", release: "", ok: true},
 		{path: "/bin/ze", prefix: "/", release: "", ok: true},
 		{path: "./bin/ze", prefix: ".", release: "", ok: true},
 		{path: "/usr/lib/ze/2026.11.28/ze", ok: false},
-		{path: "/usr/lib/ze/26.02.29/ze", ok: false},
-		{path: "/usr/lib/ze/26.11.28/other", ok: false},
-		{path: "/tmp/26.11.28/ze", ok: false},
+		{path: "/usr/lib/ze/27.53.11/ze", ok: false},
+		{path: "/usr/lib/ze/26.48.61/other", ok: false},
+		{path: "/tmp/26.48.61/ze", ok: false},
 		{path: "/user/ze", ok: false},
 		{path: "ze", ok: false},
 	}

@@ -6,8 +6,8 @@
 # Homebrew keg, and ze doctor compares the installed launcher against this file.
 #
 # Contract with a version directory (AC-41):
-#   1. A real (non-symlink) directory under <prefix>/lib/ze named YY.MM.DD or
-#      YY.MM.DD.N (matching internal/core/version.ParseRelease).
+#   1. A real (non-symlink) directory under <prefix>/lib/ze named YY.WW.DR
+#      (matching internal/core/version.ParseRelease).
 #   2. A regular, non-symlink, executable file named ze inside that directory.
 #   3. One environment variable, ZE_VERSION, exported with the chosen release.
 #
@@ -47,119 +47,52 @@ case "$ze_prefix" in
 *) ze_extract_root="/" ;;
 esac
 
-# True when $1 is a valid Ze release in YY.MM.DD or YY.MM.DD.N form, matching
-# internal/core/version.ParseRelease (calendar month/day bounds including 20YY
-# leap years, and same-day counter 1-999 with no leading zero).
+# True when $1 is a valid Ze release name YY.WW.DR, matching
+# internal/core/version.ParseRelease: exactly 8 characters, WW from 01 to the
+# last ISO 8601 week of ISO year 20YY (52 or 53), D the ISO weekday 1-7, R 0-9.
 is_valid_release() {
 	case "$1" in
-	[0-9][0-9].[0-9][0-9].[0-9][0-9])
-		ze_vr_date=$1
-		;;
-	[0-9][0-9].[0-9][0-9].[0-9][0-9].*)
-		ze_vr_cnt=${1#[0-9][0-9].[0-9][0-9].[0-9][0-9].}
-		case "$ze_vr_cnt" in
-		[1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;;
-		*) return 1 ;;
-		esac
-		ze_vr_date=${1%."$ze_vr_cnt"}
-		;;
-	*)
-		return 1
-		;;
-	esac
-
-	ze_vr_yy=${ze_vr_date%%.*}
-	ze_vr_md=${ze_vr_date#*.}
-	ze_vr_mm=${ze_vr_md%%.*}
-	ze_vr_dd=${ze_vr_md#*.}
-
-	case "$ze_vr_mm" in
-	0[1-9] | 1[0-2]) ;;
+	[0-9][0-9].[0-9][0-9].[0-9][0-9]) ;;
 	*) return 1 ;;
 	esac
 
-	case "$ze_vr_dd" in
-	0[1-9] | 1[0-9] | 2[0-8]) return 0 ;;
-	29)
-		[ "$ze_vr_mm" != "02" ] && return 0
-		ze_vr_yn=${ze_vr_yy#0}
-		ze_vr_full=$((2000 + ze_vr_yn))
-		if [ $((ze_vr_full % 400)) -eq 0 ]; then
-			return 0
-		fi
-		if [ $((ze_vr_full % 100)) -eq 0 ]; then
-			return 1
-		fi
-		[ $((ze_vr_full % 4)) -eq 0 ]
-		;;
-	30)
-		[ "$ze_vr_mm" != "02" ]
-		;;
-	31)
-		case "$ze_vr_mm" in
-		01 | 03 | 05 | 07 | 08 | 10 | 12) return 0 ;;
-		*) return 1 ;;
-		esac
-		;;
+	ze_vr_yy=${1%%.*}
+	ze_vr_rest=${1#*.}
+	ze_vr_ww=${ze_vr_rest%%.*}
+	ze_vr_nn=${ze_vr_rest#*.}
+
+	case "$ze_vr_nn" in
+	[1-7][0-9]) ;;
 	*) return 1 ;;
 	esac
+	case "$ze_vr_ww" in
+	0[1-9] | [1-4][0-9] | 5[0-2]) return 0 ;;
+	53) ;;
+	*) return 1 ;;
+	esac
+
+	# ISO year Y has 53 weeks when p(Y) is 4 or p(Y-1) is 3, where
+	# p(Y) = (Y + Y/4 - Y/100 + Y/400) mod 7: 1 January is then a Thursday,
+	# or a Wednesday of a leap year.
+	ze_vr_y=$((2000 + ${ze_vr_yy#0}))
+	ze_vr_p=$(((ze_vr_y + ze_vr_y / 4 - ze_vr_y / 100 + ze_vr_y / 400) % 7))
+	[ "$ze_vr_p" -ne 4 ] || return 0
+	ze_vr_y=$((ze_vr_y - 1))
+	ze_vr_p=$(((ze_vr_y + ze_vr_y / 4 - ze_vr_y / 100 + ze_vr_y / 400) % 7))
+	[ "$ze_vr_p" -eq 3 ]
 }
 
-# True when valid release $1 is strictly newer than valid release $2.
-# Strips leading zeros before numeric comparison to stay octal-safe in POSIX sh.
+# True when valid release $1 is strictly newer than valid release $2. Every
+# field has a fixed width, so the names with their dots removed compare as
+# decimal numbers; leading zeros are stripped to stay octal-safe in POSIX sh.
 release_gt() {
-	ze_a_yy=${1%%.*}
 	ze_a_rest=${1#*.}
-	ze_a_mm=${ze_a_rest%%.*}
-	ze_a_rest=${ze_a_rest#*.}
-	case "$ze_a_rest" in
-	*.*)
-		ze_a_dd=${ze_a_rest%%.*}
-		ze_a_cc=${ze_a_rest#*.}
-		;;
-	*)
-		ze_a_dd=$ze_a_rest
-		ze_a_cc=0
-		;;
-	esac
-
-	ze_b_yy=${2%%.*}
+	ze_a=${1%%.*}${ze_a_rest%%.*}${ze_a_rest#*.}
+	ze_a=${ze_a#"${ze_a%%[!0]*}"}
 	ze_b_rest=${2#*.}
-	ze_b_mm=${ze_b_rest%%.*}
-	ze_b_rest=${ze_b_rest#*.}
-	case "$ze_b_rest" in
-	*.*)
-		ze_b_dd=${ze_b_rest%%.*}
-		ze_b_cc=${ze_b_rest#*.}
-		;;
-	*)
-		ze_b_dd=$ze_b_rest
-		ze_b_cc=0
-		;;
-	esac
-
-	ze_a_y=${ze_a_yy#0}
-	ze_b_y=${ze_b_yy#0}
-	if [ "$ze_a_y" -ne "$ze_b_y" ]; then
-		[ "$ze_a_y" -gt "$ze_b_y" ]
-		return
-	fi
-
-	ze_a_m=${ze_a_mm#0}
-	ze_b_m=${ze_b_mm#0}
-	if [ "$ze_a_m" -ne "$ze_b_m" ]; then
-		[ "$ze_a_m" -gt "$ze_b_m" ]
-		return
-	fi
-
-	ze_a_d=${ze_a_dd#0}
-	ze_b_d=${ze_b_dd#0}
-	if [ "$ze_a_d" -ne "$ze_b_d" ]; then
-		[ "$ze_a_d" -gt "$ze_b_d" ]
-		return
-	fi
-
-	[ "$ze_a_cc" -gt "$ze_b_cc" ]
+	ze_b=${2%%.*}${ze_b_rest%%.*}${ze_b_rest#*.}
+	ze_b=${ze_b#"${ze_b%%[!0]*}"}
+	[ "${ze_a:-0}" -gt "${ze_b:-0}" ]
 }
 
 # True when $1 names a valid, runnable version directory under $ze_home.

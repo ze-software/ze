@@ -20,7 +20,7 @@ To run Ze as a service, in a container or as an appliance instead, see
 
 Every Linux and macOS release channel (whether built locally or downloaded from
 [GitHub Releases](https://github.com/ze-software/ze/releases) once the first
-version ships, using CalVer `YY.MM.DD` or `YY.MM.DD.N`) uses the same versioned
+version ships, named `YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day) uses the same versioned
 layout: a POSIX sh launcher at `<prefix>/bin/ze` and one directory per release
 under `<prefix>/lib/ze/<release>/ze`.
 

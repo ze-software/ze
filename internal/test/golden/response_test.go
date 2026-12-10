@@ -119,12 +119,12 @@ func TestVersionHeaderRequiresAVersion(t *testing.T) {
 	}{
 		{
 			name:   "release build",
-			header: "ze/26.04.05 (ac8f5391; go1.26; darwin/arm64)",
+			header: "ze/26.14.71 (ac8f5391; go1.26; darwin/arm64)",
 			want:   "header: X-Ze-Version: <VERSION>\n",
 		},
 		{
 			name:   "modified working tree",
-			header: "ze/26.04.05 (ac8f5391+; go1.26.1; linux/amd64)",
+			header: "ze/26.14.71 (ac8f5391+; go1.26.1; linux/amd64)",
 			want:   "header: X-Ze-Version: <VERSION>\n",
 		},
 		{
@@ -144,8 +144,8 @@ func TestVersionHeaderRequiresAVersion(t *testing.T) {
 		},
 		{
 			name:   "no build block",
-			header: "ze/26.04.05",
-			want:   "header: X-Ze-Version: ze/26.04.05\n",
+			header: "ze/26.14.71",
+			want:   "header: X-Ze-Version: ze/26.14.71\n",
 		},
 	}
 

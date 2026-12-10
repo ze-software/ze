@@ -1,8 +1,8 @@
 # Test: ze show version list displays installed releases and which one runs
-# QUESTION: when two real Ze releases (26.11.28 and 26.12.03) sit under a scratch
+# QUESTION: when two real Ze releases (26.48.61 and 26.49.41) sit under a scratch
 #   versioned root behind the POSIX sh launcher, does `ze show version list` report
-#   both rows with 26.12.03 marked latest and selected, does `ZE_VERSION=26.11.28`
-#   move selection to 26.11.28 while keeping 26.12.03 latest, do `| ze pipe json`
+#   both rows with 26.49.41 marked latest and selected, does `ZE_VERSION=26.48.61`
+#   move selection to 26.48.61 while keeping 26.49.41 latest, do `| ze pipe json`
 #   and `| ze pipe table` render the same rows without a vpp field, and does
 #   `ze version list` refuse with exit 1 naming `ze show version list`?
 # WHY NOT A UNIT TEST: proves the real compiled ze binary invoked through the
@@ -15,17 +15,17 @@
 option=timeout:value=60s
 option=env:var=ZE_VERSION:value=
 
-cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.11.28 26.12.03:exit=0
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.48.61 26.49.41:exit=0
 
 cmd=foreground:seq=2:exec=./usr/local/bin/ze show version list:exit=0
-expect=stdout:contains=26.12.03
-expect=stdout:contains=26.11.28
+expect=stdout:contains=26.49.41
+expect=stdout:contains=26.48.61
 expect=stdout:contains=daemon-running
 reject=stdout:contains="vpp"
 
-cmd=foreground:seq=3:exec=env ZE_VERSION=26.11.28 ./usr/local/bin/ze show version list:exit=0
-expect=stdout:contains=26.11.28
-expect=stdout:contains=26.12.03
+cmd=foreground:seq=3:exec=env ZE_VERSION=26.48.61 ./usr/local/bin/ze show version list:exit=0
+expect=stdout:contains=26.48.61
+expect=stdout:contains=26.49.41
 
 cmd=foreground:seq=4:exec=./usr/local/bin/ze version list:exit=1
 expect=stderr:contains=ze show version list

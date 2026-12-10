@@ -238,15 +238,15 @@ func TestUnitFileReloadRunsOnlyTheShell(t *testing.T) {
 // ProtectSystem=true blocking the ze user from installing updates in /usr/local/lib/ze.
 func TestUnitRunsLauncher(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.executablePath = "/usr/local/lib/ze/26.11.28/ze"
+	fake.executablePath = "/usr/local/lib/ze/26.48.61/ze"
 	fake.files["/usr/local/lib"] = ""
 	fake.files["/usr/local/lib/ze"] = ""
-	fake.files["/usr/local/lib/ze/26.11.28"] = ""
-	fake.files["/usr/local/lib/ze/26.11.28/ze"] = "binary"
+	fake.files["/usr/local/lib/ze/26.48.61"] = ""
+	fake.files["/usr/local/lib/ze/26.48.61/ze"] = "binary"
 	fake.statModes["/usr/local/lib"] = os.ModeDir | 0o755
 	fake.statModes["/usr/local/lib/ze"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.11.28"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.11.28/ze"] = 0o755
+	fake.statModes["/usr/local/lib/ze/26.48.61"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.48.61/ze"] = 0o755
 
 	rt, stdout, stderr := newTestRuntime(fake)
 	if code := rt.cmdInstall([]string{"--dry-run"}); code != 0 {
@@ -255,7 +255,7 @@ func TestUnitRunsLauncher(t *testing.T) {
 
 	unit := stdout.String()
 	assertContains(t, unit, `ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'`)
-	if strings.Contains(unit, "/usr/local/lib/ze/26.11.28/ze") {
+	if strings.Contains(unit, "/usr/local/lib/ze/26.48.61/ze") {
 		t.Fatalf("unit must run the launcher, not a pinned release binary:\n%s", unit)
 	}
 	assertContains(t, unit, "ProtectSystem=true\n")

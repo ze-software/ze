@@ -90,9 +90,9 @@ func TestProjectFleetInventory(t *testing.T) {
 			},
 		}
 
-		rep := ProjectFleetInventory(inv, "26.11.01", ts)
+		rep := ProjectFleetInventory(inv, "26.44.71", ts)
 		assert.Equal(t, "2026-11-26T12:00:00Z", rep.CollectedAt)
-		assert.Equal(t, "26.11.01", rep.SoftwareVersion)
+		assert.Equal(t, "26.44.71", rep.SoftwareVersion)
 		assert.Equal(t, fleet.InventoryCPU{
 			Available:   true,
 			LogicalCPUs: 16,
@@ -141,7 +141,7 @@ func TestProjectFleetInventory(t *testing.T) {
 				ECCCorrectableErrors:   5,
 				ECCUncorrectableErrors: 1,
 			},
-		}, "26.11.01", ts)
+		}, "26.44.71", ts)
 		assert.True(t, noECC.Memory.Available)
 		assert.Nil(t, noECC.Memory.ECC)
 
@@ -152,7 +152,7 @@ func TestProjectFleetInventory(t *testing.T) {
 				ECCCorrectableErrors:   7,
 				ECCUncorrectableErrors: 2,
 			},
-		}, "26.11.01", ts)
+		}, "26.44.71", ts)
 		require.NotNil(t, withECC.Memory.ECC)
 		assert.Equal(t, uint64(7), withECC.Memory.ECC.CorrectableErrors)
 		assert.Equal(t, uint64(2), withECC.Memory.ECC.UncorrectableErrors)

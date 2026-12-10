@@ -192,7 +192,7 @@ func storageRIRRestart(ctx context.Context, dir string) error {
 // envRunningVersion) and the release the history consumer runs as.
 const (
 	storageHistoryRunningVersionEnv = "ZE_TEST_UPDATE_RUNNING_VERSION"
-	storageHistoryRunningVersion    = "26.09.01"
+	storageHistoryRunningVersion    = "26.36.21"
 )
 
 func storageHistoryRestart(ctx context.Context, dir string) error {
@@ -202,13 +202,13 @@ func storageHistoryRestart(ctx context.Context, dir string) error {
 	}
 	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
 		Format:         updatesig.FormatBinary,
-		Version:        "99.12.31",
+		Version:        "99.53.41",
 		OS:             runtime.GOOS,
 		Arch:           runtime.GOARCH,
 		Flavor:         updatesig.FlavorDistro,
 		SHA256:         strings.Repeat("0", 64),
 		Size:           1024,
-		MinimumVersion: "99.12.30",
+		MinimumVersion: "99.53.31",
 		Issued:         time.Now().UTC(),
 	})
 	if err != nil {
@@ -279,7 +279,7 @@ func storageHistoryRestart(ctx context.Context, dir string) error {
 		return fmt.Errorf("updater did not record minimum-version refusal: %+v: %w", history, queryErr)
 	}
 	want := history.History[0]
-	if want.To != "99.12.31" {
+	if want.To != "99.53.41" {
 		return fmt.Errorf("unexpected updater event version: %+v", want)
 	}
 	if want.Timestamp == "" {

@@ -29,7 +29,7 @@ func runInstallLauncherFixture(_ context.Context, args []string) error {
 		return opererr.New(
 			"ui/install-launcher requires a subcommand, scratch root, and at least one release",
 			"functional launcher tests must specify which releases to stage under the scratch root",
-			"le test fixture ui/install-launcher setup . 26.11.28",
+			"le test fixture ui/install-launcher setup . 26.48.61",
 		)
 	}
 
@@ -46,7 +46,7 @@ func runInstallLauncherFixture(_ context.Context, args []string) error {
 		return opererr.New(
 			"unknown ui/install-launcher action "+action,
 			"expected setup, add-version, setup-real, or add-real-version",
-			"le test fixture ui/install-launcher setup . 26.11.28",
+			"le test fixture ui/install-launcher setup . 26.48.61",
 		)
 	}
 
@@ -78,8 +78,8 @@ func stageLauncherAndRealVersions(prefix, zeBinary string, releases []string) er
 		if !version.IsValidRelease(rel) {
 			return opererr.New(
 				"invalid release "+rel,
-				"each staged version directory must be a valid YY.MM.DD or YY.MM.DD.N release",
-				"use a valid release such as 26.11.28",
+				"each staged version directory must be a valid YY.WW.DR release",
+				"use a valid release such as 26.48.61",
 			)
 		}
 		verDir := installlayout.VersionDir(prefix, rel)
@@ -150,8 +150,8 @@ func stageLauncherAndVersions(prefix string, releases []string) error {
 		if !version.IsValidRelease(rel) {
 			return opererr.New(
 				"invalid release "+rel,
-				"each staged version directory must be a valid YY.MM.DD or YY.MM.DD.N release",
-				"use a valid release such as 26.11.28",
+				"each staged version directory must be a valid YY.WW.DR release",
+				"use a valid release such as 26.48.61",
 			)
 		}
 		if err := stageStubRelease(prefix, rel); err != nil {

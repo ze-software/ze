@@ -29,7 +29,7 @@ func TestSelfUpdateNeverPublishesTheURLUserinfo(t *testing.T) {
 	defer refusing.Close()
 
 	updater := newSelfUpdater(withUserinfo(refusing.URL+"/version.json"), 86400, SelfUpdateConfig{}, nil)
-	updater.running = "26.01.01"
+	updater.running = "26.01.41"
 
 	logged := captureStderr(t, func() { updater.check(context.Background()) })
 
@@ -49,7 +49,7 @@ func TestSelfUpdateStillNamesAURLWithNoUserinfo(t *testing.T) {
 	defer refusing.Close()
 
 	updater := newSelfUpdater(refusing.URL+"/version.json", 86400, SelfUpdateConfig{}, nil)
-	updater.running = "26.01.01"
+	updater.running = "26.01.41"
 
 	updater.check(context.Background())
 

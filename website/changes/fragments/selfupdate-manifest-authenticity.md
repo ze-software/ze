@@ -26,8 +26,8 @@ configure up to 16 `system update-check trusted-key` entries (replacing built-in
 release keys), see the verifying key fingerprint in `show system update`, and
 receive `doctor-update-no-trusted-key` and `doctor-update-signature-invalid`
 diagnostics when keys are absent or verification fails. Held binaries are
-re-hashed immediately before staging, release ordering supports `YY.MM.DD.N`
-day-counter versions, and `ze update serve` refuses to start without signed
+re-hashed immediately before staging, releases order by their `YY.WW.DR`
+names (ISO week-year, ISO week, ISO weekday, release within the day), and `ze update serve` refuses to start without signed
 `.statement` and `.statement.sig` sidecars.
 
 On appliances, `ze appliance init` creates a per-instance Ed25519 image signing

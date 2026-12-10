@@ -52,7 +52,7 @@ func demoFixture(t *testing.T) Paths {
 		"schema":   2,
 		"renderer": map[string]any{"name": "ze-demo", "version": "3", "image": "img", "platform": "linux/native"},
 		"demos": map[string]any{"launcher": map[string]any{
-			"release": "26.08.27",
+			"release": "26.35.41",
 			"assets": map[string]any{
 				"cast":       demoAssetRecord(t, media, "launcher.cast"),
 				"transcript": demoAssetRecord(t, media, "launcher.txt"),
@@ -110,7 +110,7 @@ func TestATerminalDemoMarkerBecomesAPlayer(t *testing.T) {
 		`data-rows="25"`,
 		`style="--demo-aspect: 60 / 33"`,
 		"<h3>Start Ze</h3>",
-		"<span>Ze 26.08.27</span><span>7 seconds</span><span>macOS and Linux</span><span>Terminal</span>",
+		"<span>Ze 26.35.41</span><span>7 seconds</span><span>macOS and Linux</span><span>Terminal</span>",
 		"Peer 192.0.2.1 established",
 	} {
 		if !strings.Contains(body, part) {
@@ -123,7 +123,7 @@ func TestATerminalDemoMarkerBecomesAPlayer(t *testing.T) {
 	for _, part := range []string{
 		"### Demo: Start Ze",
 		"[Download the asciicast recording](../../assets/demos/launcher.cast?v=",
-		"Recorded with Ze 26.08.27 on macOS and Linux using ze-demo. Duration: 7 seconds.",
+		"Recorded with Ze 26.35.41 on macOS and Linux using ze-demo. Duration: 7 seconds.",
 		"```console",
 	} {
 		if !strings.Contains(mirror, part) {

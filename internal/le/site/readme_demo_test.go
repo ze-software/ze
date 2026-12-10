@@ -235,7 +235,7 @@ func writeReadmeDemoManifest(t *testing.T, media string) {
 		"schema":   2,
 		"renderer": map[string]any{"name": "ze-demo", "version": "3", "image": "img", "platform": "linux/native"},
 		"demos": map[string]any{"cli-dashboard": map[string]any{
-			"release": "26.10.09",
+			"release": "26.41.51",
 			"assets": map[string]any{
 				"cast":       demoAssetRecord(t, media, "cli-dashboard.cast"),
 				"transcript": demoAssetRecord(t, media, "cli-dashboard.txt"),

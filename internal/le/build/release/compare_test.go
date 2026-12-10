@@ -56,7 +56,7 @@ func buildSyntheticRPM(leadBody, sigIndex, sigData, mainIndex, mainData, payload
 }
 
 func TestRPMHashSkipsSignatureHeader(t *testing.T) {
-	leadBody := []byte("ze-26.12.03-1.x86_64")
+	leadBody := []byte("ze-26.49.41-1.x86_64")
 	mainIndex := make([]byte, rpmHeaderIndexSize)
 	mainIndex[0] = 0x01
 	mainData := []byte("main-rpm-header-metadata-payload")
@@ -178,23 +178,23 @@ func TestRebuildHashListMatchesBuild(t *testing.T) {
 
 func TestCompareHashListsReportsEveryMismatch(t *testing.T) {
 	local := HashList{
-		Tag:       "26.12.03",
+		Tag:       "26.49.41",
 		Commit:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		GoVersion: "go1.26.0",
 		Hashes: map[string]string{
-			"ze_26.12.03_linux_amd64.tar.gz": "1111",
-			"ze_26.12.03_linux_arm64.tar.gz": "2222",
+			"ze_26.49.41_linux_amd64.tar.gz": "1111",
+			"ze_26.49.41_linux_arm64.tar.gz": "2222",
 			"local-only.deb":                 "3333",
 		},
 	}
 	ci := HashList{
-		Tag:       "26.12.04",
+		Tag:       "26.49.51",
 		Commit:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		GoVersion: "go1.26.1",
 		RunID:     "999",
 		Hashes: map[string]string{
-			"ze_26.12.03_linux_amd64.tar.gz": "1111",
-			"ze_26.12.03_linux_arm64.tar.gz": "9999",
+			"ze_26.49.41_linux_amd64.tar.gz": "1111",
+			"ze_26.49.41_linux_arm64.tar.gz": "9999",
 			"ci-only.rpm":                    "4444",
 		},
 	}
@@ -208,10 +208,10 @@ func TestCompareHashListsReportsEveryMismatch(t *testing.T) {
 	}
 	rendered := err.Error()
 	for _, want := range []string{
-		"tag: local=26.12.03 ci=26.12.04",
+		"tag: local=26.49.41 ci=26.49.51",
 		"commit: local=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ci=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		"go-version: local=go1.26.0 ci=go1.26.1",
-		"ze_26.12.03_linux_arm64.tar.gz: local=2222 ci=9999",
+		"ze_26.49.41_linux_arm64.tar.gz: local=2222 ci=9999",
 		"local-only.deb: local=3333 ci=<missing>",
 		"ci-only.rpm: local=<missing> ci=4444",
 	} {
@@ -219,7 +219,7 @@ func TestCompareHashListsReportsEveryMismatch(t *testing.T) {
 			t.Errorf("mismatch error missing %q:\n%s", want, rendered)
 		}
 	}
-	if strings.Contains(rendered, "ze_26.12.03_linux_amd64.tar.gz") {
+	if strings.Contains(rendered, "ze_26.49.41_linux_amd64.tar.gz") {
 		t.Errorf("matching artifact should not be listed as mismatch:\n%s", rendered)
 	}
 }

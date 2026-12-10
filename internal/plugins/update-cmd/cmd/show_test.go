@@ -65,12 +65,12 @@ func TestShowSystemUpdateSigningKeyFingerprint(t *testing.T) {
 		status: system.ExtendedUpdateStatus{
 			Backend: system.BackendZeSelfUpdate,
 			UpdateStatus: system.UpdateStatus{
-				RunningVersion:        "26.05.17",
-				RemoteVersion:         "26.05.20",
+				RunningVersion:        "26.20.71",
+				RemoteVersion:         "26.21.31",
 				UpdateAvailable:       true,
 				SigningKeyFingerprint: wantFP,
 			},
-			StagedVersion:  "26.05.20",
+			StagedVersion:  "26.21.31",
 			DownloadStatus: "staged",
 		},
 	})

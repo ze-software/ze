@@ -24,7 +24,6 @@ const (
 	verifyWorkflowFile   = "verify.yml"
 	fullSHALen           = 40
 	shortSHALen          = 12
-	calVerBaseYear       = 2000
 	chooseFreshOutputFix = "choose a fresh directory with 'output <dir>'"
 )
 
@@ -58,6 +57,15 @@ func CheckReleaseGate(
 	parsed, err := version.ParseRelease(tag)
 	if err != nil {
 		return TagMetadata{}, err
+	}
+	// Release digit 0 is the automated nightly of its day; a maintainer tag is a
+	// stable release and takes 1-9.
+	if parsed.Index() == 0 {
+		return TagMetadata{}, opererr.New(
+			"release tag "+tag+" uses release digit 0, which is reserved for the automated nightly of that day",
+			"A stable release of a day takes release digit 1 through 9; digit 0 names that day's nightly build.",
+			stableTagFix(parsed),
+		)
 	}
 	if outputDir != "" {
 		if err := CheckOutputDir(outputDir); err != nil {
@@ -129,19 +137,18 @@ func CheckReleaseGate(
 		nowFn = time.Now
 	}
 	nowUTC := nowFn().UTC()
-	todayUTC := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
-	tagDate := time.Date(calVerBaseYear+parsed.Year(), time.Month(parsed.Month()), parsed.Day(), 0, 0, 0, 0, time.UTC)
-	if tagDate.After(todayUTC) {
-		todayStr := todayUTC.Format("2006-01-02")
-		todayTag := todayUTC.Format("06.01.02")
+	today, err := version.DayRelease(nowUTC, 1)
+	if err != nil {
+		return TagMetadata{}, err
+	}
+	if parsed.CompareDay(today) > 0 {
 		var problem textbuf.Buffer
-		problem.Str("release tag ").Str(tag).Str(" is dated after today UTC (").Str(todayStr).Byte(')')
-		var fix textbuf.Buffer
-		fix.Str("git tag -s ").Str(todayTag).Str(` -m "Release `).Str(todayTag).Byte('"')
+		problem.Str("release tag ").Str(tag).Str(" names a day after today UTC (").
+			Str(nowUTC.Format(time.DateOnly)).Str(" is ").Str(today.String()[:7]).Byte(')')
 		return TagMetadata{}, opererr.New(
 			problem.String(),
-			"Future-dated CalVer release tags break numeric update ordering against real release dates.",
-			fix.String(),
+			"A release tag names the day it is released, so a later day would sort above releases not yet made and break update ordering.",
+			stableTagFix(today),
 		)
 	}
 
@@ -173,6 +180,16 @@ func CheckReleaseGate(
 	}
 
 	return meta, nil
+}
+
+// stableTagFix names the first stable release of the day of r: release digit
+// 0 belongs to that day's automated nightly, so a maintainer tag starts at 1.
+func stableTagFix(r version.ParsedRelease) string {
+	name := r.String()[:7] + "1"
+	var fix textbuf.Buffer
+	fix.Str("git tag -s ").Str(name).Str(` -m "Release `).Str(name).
+		Str(`" (use the next release digit 1-9 this day has not used yet)`)
+	return fix.String()
 }
 
 // ResolveTagMetadata validates tag syntax, checks that the tag exists in git,

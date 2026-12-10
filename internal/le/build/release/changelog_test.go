@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	testChangelogPrevTag = "26.11.01"
-	testChangelogTag     = "26.12.03"
+	testChangelogPrevTag = "26.44.71"
+	testChangelogTag     = "26.49.41"
 	testTopicBGP         = "BGP"
 
 	testTopicsJSON = `{
@@ -122,7 +122,7 @@ func TestChangelogGroupsFragmentsByTopic(t *testing.T) {
 	repo.tag(testChangelogPrevTag)
 	repo.tag("non-calver-tag") // non-CalVer tag must be ignored by PreviousReleaseTag
 
-	// Fragments added AFTER 26.11.01 and before 26.12.03.
+	// Fragments added AFTER 26.44.71 and before 26.12.03.
 	repo.writeFile(
 		commit.NewsFragmentDirectory+"installer-layout.md",
 		validFragmentBody("installer-layout", "Installer", "Versioned directory layout under /usr/local/lib/ze/."),

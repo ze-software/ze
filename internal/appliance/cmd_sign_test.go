@@ -48,11 +48,11 @@ func TestSignBinaryLocalKey(t *testing.T) {
 
 	code := runSign([]string{
 		"binary", binPath,
-		"version", "26.12.02",
+		"version", "26.49.31",
 		"os", "linux",
 		"arch", "amd64",
 		"flavor", "distro",
-		"minimum-version", "26.11.01",
+		"minimum-version", "26.44.71",
 		"key", keyPath,
 	})
 	if code != exitOK {
@@ -75,14 +75,14 @@ func TestSignBinaryLocalKey(t *testing.T) {
 
 	sum := sha256.Sum256(binBytes)
 	wantHash := hex.EncodeToString(sum[:])
-	if verified.Statement.Version != "26.12.02" {
-		t.Errorf("version = %q, want 26.12.02", verified.Statement.Version)
+	if verified.Statement.Version != "26.49.31" {
+		t.Errorf("version = %q, want 26.49.31", verified.Statement.Version)
 	}
 	if verified.Statement.OS != "linux" || verified.Statement.Arch != "amd64" || verified.Statement.Flavor != "distro" {
 		t.Errorf("target = %s/%s/%s, want linux/amd64/distro", verified.Statement.OS, verified.Statement.Arch, verified.Statement.Flavor)
 	}
-	if verified.Statement.MinimumVersion != "26.11.01" {
-		t.Errorf("minimum-version = %q, want 26.11.01", verified.Statement.MinimumVersion)
+	if verified.Statement.MinimumVersion != "26.44.71" {
+		t.Errorf("minimum-version = %q, want 26.44.71", verified.Statement.MinimumVersion)
 	}
 	if verified.Statement.SHA256 != wantHash || verified.Statement.Size != int64(len(binBytes)) {
 		t.Errorf("digest = (%s, %d), want (%s, %d)", verified.Statement.SHA256, verified.Statement.Size, wantHash, len(binBytes))
@@ -101,7 +101,7 @@ func TestSignBinaryLocalKey(t *testing.T) {
 	if err := os.WriteFile(mldsaKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mldsaDER}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := runSign([]string{"binary", binPath, "version", "26.12.03", "key", mldsaKeyPath}); code != exitOK {
+	if code := runSign([]string{"binary", binPath, "version", "26.49.41", "key", mldsaKeyPath}); code != exitOK {
 		t.Fatalf("sign binary with ML-DSA-87 key returned %d, want 0", code)
 	}
 	mldsaStmt, err := os.ReadFile(binPath + statementSuffix)
@@ -133,7 +133,7 @@ func TestSignBinaryLocalKey(t *testing.T) {
 	if err := os.WriteFile(edKeyPath, pem.EncodeToMemory(edBlock), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := runSign([]string{"binary", binPath, "version", "26.12.04", "key", edKeyPath}); code == exitOK {
+	if code := runSign([]string{"binary", binPath, "version", "26.49.51", "key", edKeyPath}); code == exitOK {
 		t.Fatal("sign binary unexpectedly accepted deprecated Ed25519 private key")
 	}
 }
@@ -190,7 +190,7 @@ func TestSignBinarySSHAgent(t *testing.T) {
 
 	code := runSign([]string{
 		"binary", binPath,
-		"version", "26.12.02.1",
+		"version", "26.49.32",
 		"agent", pub.Fingerprint(),
 	})
 	if code != exitOK {
@@ -212,8 +212,8 @@ func TestSignBinarySSHAgent(t *testing.T) {
 	if !verified.Signer.Equal(pub) {
 		t.Errorf("signer = %s, want %s", verified.Signer.Fingerprint(), pub.Fingerprint())
 	}
-	if verified.Statement.Version != "26.12.02.1" {
-		t.Errorf("version = %q, want 26.12.02.1", verified.Statement.Version)
+	if verified.Statement.Version != "26.49.32" {
+		t.Errorf("version = %q, want 26.49.32", verified.Statement.Version)
 	}
 
 	// Verify signing also works with PKCS#8 PEM ECDSA P-384 private key files.
@@ -225,7 +225,7 @@ func TestSignBinarySSHAgent(t *testing.T) {
 	if err := os.WriteFile(pkcs8KeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8DER}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := runSign([]string{"binary", binPath, "version", "26.12.02.2", "key", pkcs8KeyPath}); code != exitOK {
+	if code := runSign([]string{"binary", binPath, "version", "26.49.33", "key", pkcs8KeyPath}); code != exitOK {
 		t.Fatalf("sign binary with PKCS#8 PEM key returned %d", code)
 	}
 }
@@ -245,7 +245,7 @@ func TestSignImageCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code := runSign([]string{"image", "sign-img", imgPath, "version", "26.12.02"}); code != exitOK {
+	if code := runSign([]string{"image", "sign-img", imgPath, "version", "26.49.31"}); code != exitOK {
 		t.Fatalf("sign image returned %d, want 0", code)
 	}
 
@@ -259,8 +259,8 @@ func TestSignImageCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verifyImageStatement: %v", err)
 	}
-	if verified.Statement.Version != "26.12.02" {
-		t.Errorf("version = %q, want 26.12.02", verified.Statement.Version)
+	if verified.Statement.Version != "26.49.31" {
+		t.Errorf("version = %q, want 26.49.31", verified.Statement.Version)
 	}
 	if _, err := os.Stat(imgPath + sbomSuffix); err != nil {
 		t.Errorf("SBOM file missing after sign image: %v", err)
@@ -275,10 +275,10 @@ func TestSignRefusesInvalidCLIForms(t *testing.T) {
 	cases := [][]string{
 		{},
 		{"/tmp/ze", "binary"},
-		{"binary", "--version", "26.12.02"},
+		{"binary", "--version", "26.49.31"},
 		{"binary", "/tmp/ze"},
 		{"binary", "/tmp/ze", "version", "-bad"},
-		{"binary", "/tmp/ze", "version", "26.12.02", "key", "/tmp/k", "agent", "auto"},
+		{"binary", "/tmp/ze", "version", "26.49.31", "key", "/tmp/k", "agent", "auto"},
 		{"image", "-bad", "/tmp/img"},
 	}
 	for _, args := range cases {

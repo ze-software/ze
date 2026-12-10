@@ -11,9 +11,9 @@ import (
 )
 
 func TestScanStampRelease(t *testing.T) {
-	raw := []byte("# ze-schema: 26.05.26\nset bgp router-id 1.2.3.4\n")
-	if got := ScanStampRelease(raw); got != "26.05.26" {
-		t.Errorf("ScanStampRelease = %q, want %q", got, "26.05.26")
+	raw := []byte("# ze-schema: 26.22.21\nset bgp router-id 1.2.3.4\n")
+	if got := ScanStampRelease(raw); got != "26.22.21" {
+		t.Errorf("ScanStampRelease = %q, want %q", got, "26.22.21")
 	}
 }
 
@@ -38,7 +38,7 @@ func TestScanStampReleaseInvalid(t *testing.T) {
 		name  string
 		input string
 	}{
-		{"wrong prefix", "# ze-stamp: 26.05.26\nset bgp\n"},
+		{"wrong prefix", "# ze-stamp: 26.22.21\nset bgp\n"},
 		{"comment only", "# this is a comment\nset bgp\n"},
 	}
 	for _, tc := range cases {
@@ -67,14 +67,14 @@ func TestScanStampReleaseOldIntegerFormat(t *testing.T) {
 }
 
 func TestScanStampReleaseNoNewline(t *testing.T) {
-	raw := []byte("# ze-schema: 26.07.01")
-	if got := ScanStampRelease(raw); got != "26.07.01" {
-		t.Errorf("ScanStampRelease = %q, want %q", got, "26.07.01")
+	raw := []byte("# ze-schema: 26.27.31")
+	if got := ScanStampRelease(raw); got != "26.27.31" {
+		t.Errorf("ScanStampRelease = %q, want %q", got, "26.27.31")
 	}
 }
 
 func TestRecoverConfigFindsCompatibleRollback(t *testing.T) {
-	version.Stamp("26.05.26", "2026-05-26")
+	version.Stamp("26.22.21", "2026-05-26")
 	defer version.Stamp("dev", "unknown")
 
 	for _, reject := range []bool{false, true} {
@@ -90,11 +90,11 @@ func TestRecoverConfigFindsCompatibleRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer store.Close() //nolint:errcheck // test cleanup
-			futureConfig := "# ze-schema: 99.01.01\nset unknown-future-leaf value\n"
+			futureConfig := "# ze-schema: 99.01.41\nset unknown-future-leaf value\n"
 			if err := store.WriteFile(configPath, []byte(futureConfig), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			compatibleConfig := "# ze-schema: 26.05.26\nset bgp router-id 1.2.3.4\nset bgp session asn local 65000\n"
+			compatibleConfig := "# ze-schema: 26.22.21\nset bgp router-id 1.2.3.4\nset bgp session asn local 65000\n"
 			if err := store.WriteVersion(configPath, []byte(compatibleConfig), time.Date(2026, 5, 20, 12, 0, 0, 0, time.Local)); err != nil {
 				t.Fatal(err)
 			}
@@ -115,9 +115,9 @@ func TestRecoverConfigFindsCompatibleRollback(t *testing.T) {
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
-			wantRelease := "26.05.26"
+			wantRelease := "26.22.21"
 			if reject {
-				wantRelease = "99.01.01"
+				wantRelease = "99.01.41"
 			}
 			if got := ScanStampRelease(written); got != wantRelease {
 				t.Fatalf("published release=%q want %q", got, wantRelease)
@@ -157,8 +157,8 @@ func TestRecoverConfigFindsCompatibleRollback(t *testing.T) {
 // TestRecoverConfigFindsCompatibleRollback, so the two stamps differ and a
 // StampRelease scanned from the published bytes turns this red.
 func TestRecoverConfigAnswersTheRollbacksOwnStamp(t *testing.T) {
-	const binaryRelease = "26.05.26"
-	const rollbackRelease = "26.05.01"
+	const binaryRelease = "26.22.21"
+	const rollbackRelease = "26.18.51"
 	version.Stamp(binaryRelease, "2026-05-26")
 	defer version.Stamp("dev", "unknown")
 
@@ -170,7 +170,7 @@ func TestRecoverConfigAnswersTheRollbacksOwnStamp(t *testing.T) {
 	}
 	defer store.Close() //nolint:errcheck // test cleanup
 
-	future := []byte("# ze-schema: 99.01.01\nset unknown-future-leaf value\n")
+	future := []byte("# ze-schema: 99.01.41\nset unknown-future-leaf value\n")
 	if err := store.WriteFile(configPath, future, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestLoadConfigAnswersTheStampItParsed(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"stamped", "# ze-schema: 26.05.01\n" + body, "26.05.01"},
+		{"stamped", "# ze-schema: 26.18.51\n" + body, "26.18.51"},
 		{"unstamped", body, ""},
 	}
 	for _, loader := range loaders {
@@ -236,10 +236,10 @@ func TestLoadConfigAnswersTheStampItParsed(t *testing.T) {
 }
 
 func TestRecoverConfigSkipsWhenStampCompatible(t *testing.T) {
-	version.Stamp("26.05.26", "2026-05-26")
+	version.Stamp("26.22.21", "2026-05-26")
 	defer version.Stamp("dev", "unknown")
 
-	currentData := []byte("# ze-schema: 26.05.26\nset bgp router-id 1.2.3.4\n")
+	currentData := []byte("# ze-schema: 26.22.21\nset bgp router-id 1.2.3.4\n")
 	result, err := RecoverConfig(nil, "/nonexistent", currentData, nil, nil, nil)
 	if err != nil || result != nil {
 		t.Errorf("RecoverConfig should skip when stamp <= binary release: %v", err)
@@ -247,7 +247,7 @@ func TestRecoverConfigSkipsWhenStampCompatible(t *testing.T) {
 }
 
 func TestRecoverConfigNoStamp(t *testing.T) {
-	version.Stamp("26.05.26", "2026-05-26")
+	version.Stamp("26.22.21", "2026-05-26")
 	defer version.Stamp("dev", "unknown")
 
 	currentData := []byte("set bgp router-id 1.2.3.4\n")
@@ -258,32 +258,32 @@ func TestRecoverConfigNoStamp(t *testing.T) {
 }
 
 // TestRecoverConfigWithDevDatedAndCounterStamps verifies RecoverConfig handles
-// non-release dev-YY.MM.DD stamps and YY.MM.DD.N same-day counter stamps.
+// non-release dev-YY.WW.DR stamps and YY.WW.DR same-day release stamps.
 //
 // VALIDATES: spec-release-build AC-5, AC-6, and AC-7 (Q-9) in config recovery.
-// PREVENTS: a dev-YY.MM.DD config stamp triggering false recovery on a release
-// binary or a same-day counter config failing to compare numerically.
+// PREVENTS: a dev-YY.WW.DR config stamp triggering false recovery on a release
+// binary or a same-day release config failing to compare in order.
 func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
 	t.Cleanup(func() { version.Stamp("dev", "unknown") })
 
-	// Release binary accepts a config stamped by a non-release dev-YY.MM.DD build
+	// Release binary accepts a config stamped by a non-release dev-YY.WW.DR build
 	// without entering recovery (dev sorts oldest).
-	version.Stamp("26.09.29", "2026-09-29")
-	devStamped := []byte("# ze-schema: dev-26.12.03\nset bgp router-id 1.2.3.4\n")
+	version.Stamp("26.40.21", "2026-09-29")
+	devStamped := []byte("# ze-schema: dev-26.49.41\nset bgp router-id 1.2.3.4\n")
 	if res, err := RecoverConfig(nil, "/nonexistent", devStamped, nil, nil, nil); err != nil || res != nil {
-		t.Error("RecoverConfig should not trigger for a dev-YY.MM.DD stamped config on a release binary")
+		t.Error("RecoverConfig should not trigger for a dev-YY.WW.DR stamped config on a release binary")
 	}
 
-	// Same-day counter binary 26.09.28.10 accepts 26.09.28.2 without recovery.
-	version.Stamp("26.09.28.10", "2026-09-28")
-	olderCounter := []byte("# ze-schema: 26.09.28.2\nset bgp router-id 1.2.3.4\n")
+	// Release 9 binary 26.40.19 accepts release 2 config 26.40.12 of the same day without recovery.
+	version.Stamp("26.40.19", "2026-09-28")
+	olderCounter := []byte("# ze-schema: 26.40.12\nset bgp router-id 1.2.3.4\n")
 	if res, err := RecoverConfig(nil, "/nonexistent", olderCounter, nil, nil, nil); err != nil || res != nil {
-		t.Error("RecoverConfig should not trigger when stamp 26.09.28.2 < binary 26.09.28.10")
+		t.Error("RecoverConfig should not trigger when stamp 26.40.12 < binary 26.40.19")
 	}
 
 	// Dev-dated binary recovers an unstamped rollback when active config is a
 	// future release.
-	version.Stamp("dev-26.12.03", "2026-12-03")
+	version.Stamp("dev-26.49.41", "2026-12-03")
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
 	store, err := storage.Create(dir)
@@ -292,11 +292,11 @@ func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	futureConfig := []byte("# ze-schema: 99.12.31\nset unknown-future-leaf value\n")
+	futureConfig := []byte("# ze-schema: 99.53.41\nset unknown-future-leaf value\n")
 	if err := store.WriteFile(configPath, futureConfig, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	devRollback := []byte("# ze-schema: dev-26.12.03\nset bgp router-id 1.2.3.4\nset bgp session asn local 65000\n")
+	devRollback := []byte("# ze-schema: dev-26.49.41\nset bgp router-id 1.2.3.4\nset bgp session asn local 65000\n")
 	if err := store.WriteVersion(configPath, devRollback, time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
@@ -307,9 +307,9 @@ func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
 		return nil
 	})
 	if recoverErr != nil || res == nil {
-		t.Fatalf("dev-26.12.03 binary did not recover compatible dev-26.12.03 rollback: %v", recoverErr)
+		t.Fatalf("dev-26.49.41 binary did not recover compatible dev-26.49.41 rollback: %v", recoverErr)
 	}
-	if got := ScanStampRelease(published); got != "dev-26.12.03" {
-		t.Errorf("published stamp = %q, want dev-26.12.03", got)
+	if got := ScanStampRelease(published); got != "dev-26.49.41" {
+		t.Errorf("published stamp = %q, want dev-26.49.41", got)
 	}
 }

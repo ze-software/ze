@@ -1,10 +1,10 @@
 // VALIDATES: spec-release-build AC-8 — CheckReleaseGate refuses every
-// unreleasable condition (invalid CalVer tag, non-empty output directory,
-// dirty working tree, missing tag, unsigned/unverifiable tag, future-dated
-// tag, and commit whose GitHub verify.yml workflow did not pass) with an
+// unreleasable condition (invalid YY.WW.DR tag, non-empty output directory,
+// dirty working tree, missing tag, unsigned/unverifiable tag, a tag naming an
+// day after today UTC, a stable tag with nightly digit 0, and commit whose GitHub verify.yml workflow did not pass) with an
 // operator error naming the tag, commit (where resolved), and fix command.
 // PREVENTS: building a release from local uncommitted edits, an unsigned tag,
-// a future date, an unverified commit, or overwriting an existing dist/<T>/.
+// a later day, a nightly-reserved digit, an unverified commit, or overwriting an existing dist/<T>/.
 package buildrelease
 
 import (
@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	testGateTag    = "26.12.03"
+	testGateTag    = "26.49.41"
 	testGateCommit = "0123456789abcdef0123456789abcdef01234567"
 	testGateShort  = "0123456789ab"
 )
@@ -81,10 +81,10 @@ func TestBuildRefusesUnreleasableTag(t *testing.T) {
 		wantParts []string
 	}{
 		{
-			name:      "invalid CalVer tag",
+			name:      "invalid YY.WW.DR tag",
 			tag:       "v26.12.03",
 			outputDir: freshOut,
-			wantParts: []string{"v26.12.03", "YY.MM.DD", "fix: "},
+			wantParts: []string{"v26.12.03", "YY.WW.DR", "fix: "},
 		},
 		{
 			name:      "non-empty output directory",
@@ -126,10 +126,16 @@ func TestBuildRefusesUnreleasableTag(t *testing.T) {
 			wantParts: []string{testGateTag, "GPG verification", "git tag -v " + testGateTag, "fix: "},
 		},
 		{
-			name:      "tag dated after today UTC",
-			tag:       "26.12.04",
+			name:      "tag names a day after today UTC",
+			tag:       "26.49.51",
 			outputDir: freshOut,
-			wantParts: []string{"26.12.04", "dated after today UTC", "2026-12-03", "fix: "},
+			wantParts: []string{"26.49.51", "after today UTC", "2026-12-03 is 26.49.4", "git tag -s 26.49.41", "fix: "},
+		},
+		{
+			name:      "stable tag with the nightly release digit 0",
+			tag:       "26.49.40",
+			outputDir: freshOut,
+			wantParts: []string{"26.49.40", "reserved for the automated nightly", "git tag -s 26.49.41", "fix: "},
 		},
 		{
 			name:      "GitHub verify workflow did not succeed",
@@ -189,5 +195,36 @@ func TestResolveTagMetadataSkipsMaintainerSigningAndGH(t *testing.T) {
 	}
 	if meta.Commit != testGateShort {
 		t.Errorf("Commit = %q, want %q", meta.Commit, testGateShort)
+	}
+}
+
+// TestReleaseGateDayAcrossISONewYear checks the later-day refusal on the days
+// whose ISO week-year differs from their calendar year.
+//
+// VALIDATES: on Friday 2027-01-01 (ISO week 53 of 2026) a tag of that day,
+// 26.53.52, passes, and tags of the next day (26.53.61) or of week 27.01 are
+// refused with a fix naming 26.53.51.
+// PREVENTS: the gate reading the calendar year, which would refuse 26.53.52 or
+// accept 27.01.11 on the first days of January.
+func TestReleaseGateDayAcrossISONewYear(t *testing.T) {
+	ctx := t.Context()
+	repo := t.TempDir()
+	deps := passingGateDeps()
+	newYear := time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
+	deps.Now = func() time.Time { return newYear }
+
+	if _, err := CheckReleaseGate(ctx, repo, "26.53.52", "", deps); err != nil {
+		t.Fatalf("CheckReleaseGate(26.53.52) on 2027-01-01 unexpected error: %v", err)
+	}
+	for _, tag := range []string{"26.53.61", "27.01.11"} {
+		_, err := CheckReleaseGate(ctx, repo, tag, "", deps)
+		if err == nil {
+			t.Fatalf("CheckReleaseGate(%s) on 2027-01-01 succeeded, want refusal", tag)
+		}
+		for _, part := range []string{tag, "after today UTC", "git tag -s 26.53.51"} {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("refusal missing %q:\n%s", part, err.Error())
+			}
+		}
 	}
 }

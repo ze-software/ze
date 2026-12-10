@@ -248,8 +248,8 @@ func TestGoRunCarriesTheFullTagSet(t *testing.T) {
 }
 
 func TestTheLdflagsCarryBothStamps(t *testing.T) {
-	chain := Toolchain{Version: "26.08.26", BuildDate: "2026-08-26T09:00:00Z"}
-	want := "-X main.version=26.08.26 -X main.buildDate=2026-08-26T09:00:00Z"
+	chain := Toolchain{Version: "26.35.31", BuildDate: "2026-08-26T09:00:00Z"}
+	want := "-X main.version=26.35.31 -X main.buildDate=2026-08-26T09:00:00Z"
 	if got := chain.LDFlags(); got != want {
 		t.Errorf("LDFlags = %q, want %q", got, want)
 	}
@@ -1025,12 +1025,12 @@ func TestEnvironmentWithoutAGoAnswerRunsAndWarnsOnce(t *testing.T) {
 func TestReleaseToolchainStampsFromTag(t *testing.T) {
 	root := fixture(t, goodManifest, goodGoMod)
 
-	tc, err := NewRelease(root, "26.11.28", "0123456789ABCDEF0123456789abcdef01234567", "2026-11-28T14:30:00+02:00")
+	tc, err := NewRelease(root, "26.48.61", "0123456789ABCDEF0123456789abcdef01234567", "2026-11-28T14:30:00+02:00")
 	if err != nil {
 		t.Fatalf("NewRelease(valid) failed: %v", err)
 	}
-	if tc.Version != "26.11.28" {
-		t.Errorf("Version = %q, want 26.11.28", tc.Version)
+	if tc.Version != "26.48.61" {
+		t.Errorf("Version = %q, want 26.48.61", tc.Version)
 	}
 	if tc.Commit != "0123456789ab" {
 		t.Errorf("Commit = %q, want 0123456789ab", tc.Commit)
@@ -1038,7 +1038,7 @@ func TestReleaseToolchainStampsFromTag(t *testing.T) {
 	if tc.BuildDate != "2026-11-28T12:30:00Z" {
 		t.Errorf("BuildDate = %q, want 2026-11-28T12:30:00Z", tc.BuildDate)
 	}
-	wantLDFlags := "-X main.version=26.11.28 -X main.commit=0123456789ab -X main.buildDate=2026-11-28T12:30:00Z"
+	wantLDFlags := "-X main.version=26.48.61 -X main.commit=0123456789ab -X main.buildDate=2026-11-28T12:30:00Z"
 	if got := tc.LDFlags(); got != wantLDFlags {
 		t.Errorf("LDFlags() = %q, want %q", got, wantLDFlags)
 	}
@@ -1090,13 +1090,13 @@ func TestReleaseToolchainStampsFromTag(t *testing.T) {
 		t.Errorf("microarchitecture pins out of order after GOARCH: %v", overAllPins)
 	}
 
-	// Same-day counter tag is accepted.
-	tcCounter, err := NewRelease(root, "26.11.28.2", "abcdef012345", "2026-11-28T15:00:00Z")
+	// A second release of the same day is accepted.
+	tcCounter, err := NewRelease(root, "26.48.62", "abcdef012345", "2026-11-28T15:00:00Z")
 	if err != nil {
 		t.Fatalf("NewRelease(counter) failed: %v", err)
 	}
-	if tcCounter.Version != "26.11.28.2" {
-		t.Errorf("counter Version = %q, want 26.11.28.2", tcCounter.Version)
+	if tcCounter.Version != "26.48.62" {
+		t.Errorf("counter Version = %q, want 26.48.62", tcCounter.Version)
 	}
 
 	// Invalid tags, commits, and build dates are refused.
@@ -1107,12 +1107,12 @@ func TestReleaseToolchainStampsFromTag(t *testing.T) {
 		date    string
 		wantSub string
 	}{
-		{"four-digit year", "2026.11.28", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
-		{"non-leap feb 29", "26.02.29", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
-		{"dev stamp", "dev-26.11.28", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
-		{"short commit", "26.11.28", "abcdef", "2026-11-28T12:00:00Z", "12 hexadecimal"},
-		{"non-hex commit", "26.11.28", "zzzzzzzzzzzz", "2026-11-28T12:00:00Z", "non-hexadecimal"},
-		{"bad build date", "26.11.28", "abcdef012345", "not-a-date", "RFC3339"},
+		{"four-digit year", "2026.11.28", "abcdef012345", "2026-11-28T12:00:00Z", "YY.WW.DR"},
+		{"week 53 of a 52-week ISO year", "27.53.11", "abcdef012345", "2026-11-28T12:00:00Z", "YY.WW.DR"},
+		{"dev stamp", "dev-26.48.61", "abcdef012345", "2026-11-28T12:00:00Z", "YY.WW.DR"},
+		{"short commit", "26.48.61", "abcdef", "2026-11-28T12:00:00Z", "12 hexadecimal"},
+		{"non-hex commit", "26.48.61", "zzzzzzzzzzzz", "2026-11-28T12:00:00Z", "non-hexadecimal"},
+		{"bad build date", "26.48.61", "abcdef012345", "not-a-date", "RFC3339"},
 	}
 	for _, bc := range badCases {
 		t.Run(bc.name, func(t *testing.T) {
@@ -1128,7 +1128,7 @@ func TestReleaseToolchainStampsFromTag(t *testing.T) {
 }
 
 // TestDevToolchainStampIsNotARelease verifies Q-9 / AC-7: a non-release
-// development toolchain stamps dev-YY.MM.DD, which fails version.IsValidRelease
+// development toolchain stamps dev-YY.WW.DR, which fails version.IsValidRelease
 // and omits -X main.commit.
 //
 // VALIDATES: spec-release-build AC-7 (Q-9).

@@ -223,14 +223,14 @@ func TestTheOperatorSeesTheDaemonRenderingWhileItArrives(t *testing.T) {
 		{
 			name:    "the daemon rendering is printed unchanged",
 			command: "show version",
-			output:  "version  ze 26.08.18",
-			want:    "version  ze 26.08.18\n",
+			output:  "version  ze 26.34.21",
+			want:    "version  ze 26.34.21\n",
 		},
 		{
 			name:    "a trailing newline is not doubled",
 			command: "show version",
-			output:  "version  ze 26.08.18\n",
-			want:    "version  ze 26.08.18\n",
+			output:  "version  ze 26.34.21\n",
+			want:    "version  ze 26.34.21\n",
 		},
 		{
 			name:    "a table rendering keeps its interior newlines",
@@ -291,13 +291,13 @@ func TestTheTranscriptRecordsWhatTheOperatorSaw(t *testing.T) {
 	var transcript textbuf.Buffer
 	var got bytes.Buffer
 	out := newDaemonOutput(&got, io.Discard, "show version", &transcript)
-	for _, piece := range []string{"version ", " ze", " 26.08.18\n"} {
+	for _, piece := range []string{"version ", " ze", " 26.34.21\n"} {
 		if _, err := out.Write([]byte(piece)); err != nil {
 			t.Fatalf("Write: %v", err)
 		}
 	}
-	if recorded := out.Transcript(); recorded != "version  ze 26.08.18" {
-		t.Errorf("the transcript recorded %q, want %q", recorded, "version  ze 26.08.18")
+	if recorded := out.Transcript(); recorded != "version  ze 26.34.21" {
+		t.Errorf("the transcript recorded %q, want %q", recorded, "version  ze 26.34.21")
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 // PREVENTS: comments discarded before the parser can attach them, the defect
 // that made `ze config fmt -w` delete every comment.
 func TestTokenizerCommentTrivia(t *testing.T) {
-	commented := "# ze-schema: 26.10.07\n" +
+	commented := "# ze-schema: 26.41.31\n" +
 		"#head\n" +
 		"\n" +
 		"a 1 # trail a\r\n" +
@@ -51,7 +51,7 @@ func TestTokenizerCommentTrivia(t *testing.T) {
 	}
 
 	require.Equal(t, []comment{
-		{text: " ze-schema: 26.10.07", line: 1},
+		{text: " ze-schema: 26.41.31", line: 1},
 		{text: "head", line: 2},
 	}, trivia["WORD:a"])
 	require.True(t, blank["WORD:a"], "a blank line separates the header from a")

@@ -39,7 +39,8 @@ that is reused for different code without the binary exposing the source
 commit. Design must settle container commit stamping, tag identity and dirty
 or untagged source handling while preserving the host version contract.
 `git describe` is an option to evaluate, not a requirement to replace Ze's
-existing `YY.MM.DD` release format.
+existing `YY.WW.DR` release format (ISO week-year, ISO week, ISO weekday, release
+within the day, where `0` is the day's automated nightly).
 
 Owner decision before scheduling: retain this as optional container provenance
 work outside the first-release gate, or explicitly make these container recipes

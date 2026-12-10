@@ -17,7 +17,7 @@ pre-release software; start with an isolated lab.
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
 <!-- source: deploy/docker/compose.yaml -- named volume and bare start -->
 <!-- source: internal/le/test/qemu/install_iso.go -- executeISO -->
-<!-- source: internal/le/test/netlab/live.go -- RunLive -->
+<!-- source: internal/le/test/netlab/live.go -- runLive -->
 
 Completed deployment checks covered native systemd installation and removal,
 two-peer route exchange, and container configuration retention after recreation.
@@ -112,18 +112,18 @@ A standalone Linux installation uses a versioned directory layout under
 |------|---------|
 | `<prefix>/bin/ze` | POSIX `sh` launcher script (regular file, never a symlink) |
 | `<prefix>/lib/ze/` | Ze home holding one directory per installed release |
-| `<prefix>/lib/ze/<release>/ze` | Real `ze` binary for `<release>` (`YY.MM.DD` or `YY.MM.DD.N`) |
+| `<prefix>/lib/ze/<release>/ze` | Real `ze` binary for `<release>` (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day) |
 | `<prefix>/lib/ze/<release>/LICENSE`, `README.md` | Release licence and documentation pointer |
 | `<prefix>/share/ze/install-method` | Package marker (`deb`, `rpm`, or `homebrew`); absent on `/usr/local` installs |
 <!-- source: internal/core/installlayout/layout.go -- LauncherScript, ZeHome, VersionDir, LauncherPath -->
 
 No symlink or marker file records the selected version. The launcher always
-runs the latest installed release by numeric CalVer order unless `ZE_VERSION`
+runs the latest installed release by release-name order unless `ZE_VERSION`
 names another installed release:
 
 ```bash
 ze show version list
-ZE_VERSION=26.11.28 ze show version
+ZE_VERSION=26.48.61 ze show version
 ```
 
 If `ZE_VERSION` names a release that is not installed, the launcher refuses
@@ -136,7 +136,7 @@ Extract a release tarball at `/` to place the launcher and version directory,
 then run `sudo ze install` to initialize `/etc/ze` and configure `ze.service`:
 
 ```bash
-sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
+sudo tar -C / -xzf ze_26.48.61_linux_amd64.tar.gz
 sudo ze install
 ```
 
@@ -144,7 +144,7 @@ Once one release is installed, later release tarballs can be verified and
 installed through the launcher:
 
 ```bash
-sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 ```
 
 `ze install release` asks the installed `ze` (`ze install verify-release`) to
@@ -243,7 +243,7 @@ The default `ze install` command handles systemd setup. For an existing manual
 installation, `ze install systemd` remains available:
 
 ```bash
-sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
+sudo tar -C / -xzf ze_26.48.61_linux_amd64.tar.gz
 sudo ze init
 sudo ze install systemd --start
 ```
@@ -382,7 +382,7 @@ Install a newer release beside existing versions through the launcher or by
 extracting its tarball:
 
 ```bash
-sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 sudo systemctl restart ze.service
 ```
 
@@ -396,13 +396,13 @@ ze show version list
 ze show version list | ze pipe json
 ```
 
-To roll back from a bad latest release (`26.12.03`), stop the service, remove
+To roll back from a bad latest release (`26.50.31`), stop the service, remove
 that release directory, and start the service again (it automatically runs the
 previous version):
 
 ```bash
 sudo systemctl stop ze.service
-sudo ze uninstall version 26.12.03
+sudo ze uninstall version 26.50.31
 sudo systemctl start ze.service
 ```
 
@@ -456,7 +456,7 @@ and removing the entire `/usr/local` installation:
 
 ```bash
 # Remove one stopped release:
-sudo ze uninstall version 26.11.28
+sudo ze uninstall version 26.48.61
 
 # Remove every installed release, the launcher, and the systemd service (keeps /etc/ze):
 sudo systemctl stop ze.service
@@ -923,7 +923,7 @@ build actually running, `./bin/ze-host appliance build` bakes a manifest into th
 `/perm/ze/build.json`, which `ze version` reports:
 
 ```
-ze 26.06.17 (built …)
+ze 26.25.31 (built …)
   …
   image:    ze-20260617-160000.img (built 20260617-160000)
   appliance: prod

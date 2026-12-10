@@ -185,19 +185,19 @@ func writeHeroDemo(t *testing.T, root, output string) {
 		"schema":   2,
 		"renderer": map[string]any{"name": "ze-demo", "version": "3", "image": "img", "platform": "linux/native"},
 		"demos": map[string]any{siteterminaldemo.HeroDemo: map[string]any{
-			"release": "26.08.27",
+			"release": "26.35.41",
 			"assets": map[string]any{
 				"cast":       demoAssetRecord(t, media, siteterminaldemo.HeroDemo+".cast"),
 				"transcript": demoAssetRecord(t, media, siteterminaldemo.HeroDemo+".txt"),
 			},
 		}, homeTourDemo: map[string]any{
-			"release": "26.08.27",
+			"release": "26.35.41",
 			"assets": map[string]any{
 				"poster":     demoAssetRecord(t, media, homeTourDemo+".webp"),
 				"transcript": demoAssetRecord(t, media, homeTourDemo+".txt"),
 			},
 		}, "zefs-config": map[string]any{
-			"release": "26.08.27",
+			"release": "26.35.41",
 			"assets": map[string]any{
 				"cast":       demoAssetRecord(t, media, "zefs-config.cast"),
 				"transcript": demoAssetRecord(t, media, "zefs-config.txt"),

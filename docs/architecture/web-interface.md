@@ -1147,7 +1147,7 @@ X-Frame-Options: DENY
 X-Content-Type-Options: nosniff
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 Cache-Control: no-store
-X-Ze-Version: ze/26.04.05 (ac8f5391; go1.26; linux/amd64)
+X-Ze-Version: ze/26.14.71 (ac8f5391; go1.26; linux/amd64)
 ```
 
 No `unsafe-eval`. All scripts are external files. No inline `<script>` blocks.
@@ -1226,7 +1226,7 @@ The allowance also raises `doctor-web-cleanup-overdue` on the existing report
 bus, once per minute across concurrent shutdown callers. Its fixed subject is
 web shutdown; it holds no command, username or uploaded content. The daemon's
 doctor recent-events check reports it with
-`ze show log recent level err component web.server` as the next diagnostic
+`ze show log recent | limit level err | limit component web.server` as the next diagnostic
 command. Shared history read and publication failures use
 `doctor-cli-history-read` and `doctor-cli-history-write`, including a write that
 recovers before a browser polls its status. These events do not replace the
@@ -1235,7 +1235,7 @@ HTTP warning or the strict cleanup join.
 
 A network shutdown failure separately raises `doctor-web-network-cleanup`
 before history cleanup starts. Its fixed subject is `web-network-cleanup`,
-and its next command is `ze show log recent level err component web.server`.
+and its next command is `ze show log recent | limit level err | limit component web.server`.
 It uses the same minute bound. The returned shutdown error still includes
 both network and history failures. Startup cleanup relies on each failure's
 producer. Web-only shutdown returns failure if web cleanup or command-owned

@@ -1,6 +1,6 @@
 # Release build and packaging
 
-`./le build release` turns a signed CalVer tag (`YY.MM.DD` or `YY.MM.DD.N`)
+`./le build release` turns a signed release tag (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release `1-9` within that day)
 into reproducible per-target release archives, Debian (`.deb`) and GPG-signed
 RPM (`.rpm`) packages, per-target signed update statements, a Homebrew formula
 (`ze.rb`), a news-fragment `CHANGELOG.md`, and GPG-signed `checksums.txt`.
@@ -21,9 +21,10 @@ installed layout:
   `ZE_VERSION` names another installed release, and carrying the file-work
   hooks `ze install release <tarball>`, `ze uninstall version <release>`, and
   `ze uninstall all`.
-- `<prefix>/lib/ze/<release>/ze` -- real `ze` executable per CalVer release
-  (`YY.MM.DD` or `YY.MM.DD.N`, validated and ordered numerically by
-  `internal/core/version`). First-release directories carry `ze`, `LICENSE`,
+- `<prefix>/lib/ze/<release>/ze` -- real `ze` executable per release
+  (`YY.WW.DR`, validated by `internal/core/version`; every field has a fixed
+  width, so the launcher and Go order names field by field and that order
+  equals their text order). First-release directories carry `ze`, `LICENSE`,
   and `README.md` with no `vpp/` directory (VPP is post-release).
 - `<prefix>/share/ze/install-method` -- optional package-manager ownership
   marker (`deb`, `rpm`, or `homebrew`).
@@ -67,7 +68,9 @@ and package-managed auto-apply conflicts (`doctor-update-package-managed` when
 
 `internal/le/build/release/` implements `./le build release` with one
 authoritative target matrix (`targets.go`), pre-build gates (`gate.go`: clean
-tree, signed tag, UTC date <= today, green `verify.yml`, fresh output dir),
+tree, signed tag, a tag release digit of `1-9` (`0` belongs to the day's
+automated nightly), the tag's day not after the current UTC day, green
+`verify.yml`, fresh output dir),
 clean `git archive` compilation with `CGO_ENABLED=0`, `-trimpath`,
 `-buildvcs=false`, `feature-gates.txt` daemon tags, and pinned `GOAMD64`,
 `GOARM`, `GOARM64`, and `GO386` (`build.go`), deterministic USTAR `.tar.gz` /

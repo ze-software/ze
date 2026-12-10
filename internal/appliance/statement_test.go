@@ -42,7 +42,7 @@ func writeSignedFixtureImage(t *testing.T, dir, name, imgName, payload string) s
 	// same microsecond on hosts with coarse wall clocks; R-2 monotonic floor
 	// refusal is tested explicitly by TestSignerRefusesIssuedBelowLast.
 	os.Remove(filepath.Join(appDir, lastIssuedFile)) //nolint:errcheck // test helper
-	if _, err := writeImageStatement(appDir, name, archAMD64, imgPath, "26.12.02", sbom, signer); err != nil {
+	if _, err := writeImageStatement(appDir, name, archAMD64, imgPath, "26.49.31", sbom, signer); err != nil {
 		t.Fatalf("writeImageStatement: %v", err)
 	}
 	return imgPath
@@ -137,12 +137,12 @@ func TestSignerRefusesIssuedBelowLast(t *testing.T) {
 	imageSignNowFn = func() time.Time { return now }
 	t.Cleanup(func() { imageSignNowFn = origNow })
 
-	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.12.02", sbom, signer); err != nil {
+	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.49.31", sbom, signer); err != nil {
 		t.Fatalf("first sign failed: %v", err)
 	}
 
 	// Equal timestamp must be refused.
-	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.12.02", sbom, signer); err == nil {
+	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.49.31", sbom, signer); err == nil {
 		t.Fatal("writeImageStatement accepted equal issued timestamp")
 	} else if !strings.Contains(err.Error(), "clock") {
 		t.Errorf("equal timestamp error = %q, want clock explanation", err.Error())
@@ -150,7 +150,7 @@ func TestSignerRefusesIssuedBelowLast(t *testing.T) {
 
 	// Earlier timestamp must be refused.
 	now = baseTime.Add(-time.Minute)
-	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.12.02", sbom, signer); err == nil {
+	if _, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.49.31", sbom, signer); err == nil {
 		t.Fatal("writeImageStatement accepted earlier issued timestamp")
 	} else if !strings.Contains(err.Error(), "clock") {
 		t.Errorf("earlier timestamp error = %q, want clock explanation", err.Error())
@@ -158,7 +158,7 @@ func TestSignerRefusesIssuedBelowLast(t *testing.T) {
 
 	// Strictly newer timestamp must succeed.
 	now = baseTime.Add(time.Second)
-	stmt, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.12.02", sbom, signer)
+	stmt, err := writeImageStatement(appDir, "clock-guard", archAMD64, imgPath, "26.49.31", sbom, signer)
 	if err != nil {
 		t.Fatalf("strictly newer sign failed: %v", err)
 	}

@@ -375,7 +375,7 @@ func bootCARollbackConfig(dir, pid string, future bool) []byte {
 		config += fmt.Sprintf("set environment daemon pid %q\n", pid)
 	}
 	if future {
-		config = "# ze-schema: 99.01.01\n" + config + "set unknown-future-leaf value\n"
+		config = "# ze-schema: 99.01.41\n" + config + "set unknown-future-leaf value\n"
 	}
 	return []byte(config)
 }

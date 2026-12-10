@@ -36,7 +36,7 @@ func TestWriteBinarySBOMDeterministic(t *testing.T) {
 		t.Fatalf("fileSHA256Hex: %v", err)
 	}
 
-	const releaseVersion = "26.12.06"
+	const releaseVersion = "26.49.71"
 	createdAt := time.Date(2026, 12, 6, 14, 15, 16, 0, time.UTC)
 
 	outA := filepath.Join(t.TempDir(), "run-a", "ze_linux_amd64.spdx.json")
@@ -231,7 +231,7 @@ func TestWriteBinarySBOMRefusals(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := WriteBinarySBOM(tc.binPath, tc.outPath, "26.12.06", tc.createdAt); err == nil {
+			if _, err := WriteBinarySBOM(tc.binPath, tc.outPath, "26.49.71", tc.createdAt); err == nil {
 				t.Fatal("WriteBinarySBOM succeeded, want *opererr.Error refusal")
 			} else if _, ok := errors.AsType[*opererr.Error](err); !ok {
 				t.Errorf("error is %T, want *opererr.Error", err)

@@ -14,7 +14,7 @@ import (
 func TestArtifactCheckRefusesManifestPathDifferentFromPublishedName(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(fixture.artifacts, "term.cast"), filepath.Join(fixture.artifacts, "other.cast")); err != nil {

@@ -819,7 +819,7 @@ func (rt *versionRuntime) verifyRelease(args []string) error {
 	if !version.IsValidRelease(stmt.Version) {
 		return opererr.New(
 			"signed release statement carries invalid version '"+stmt.Version+"'",
-			"release versions must match YY.MM.DD or YY.MM.DD.N",
+			"release versions must match YY.WW.DR",
 			"download an official Ze release archive",
 		)
 	}

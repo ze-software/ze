@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -25,14 +26,15 @@ import (
 )
 
 const (
-	unknownValue  = "unknown"
-	commitLenMax  = 12
-	maxDayCounter = 999
-	baseYear      = 2000
+	unknownValue    = "unknown"
+	commitLenMax    = 12
+	baseYear        = 2000
+	releaseNameLen  = 8
+	releaseIndexMax = 9
 
-	releaseFormHint = "YY.MM.DD or YY.MM.DD.N"
-	releaseFormWhy  = "Ze releases use a two-digit year (00-99), two-digit calendar month (01-12), two-digit calendar day, and optional dot-separated same-day counter (1-999)"
-	releaseFormFix  = "use a valid calendar version in YY.MM.DD or YY.MM.DD.N form (for example 26.09.28 or 26.09.28.1)"
+	releaseFormHint = "YY.WW.DR"
+	releaseFormWhy  = "A Ze release is named by the two-digit ISO 8601 week-numbering year (00-99), the two-digit ISO week (01-52, or 01-53 in a 53-week year), the ISO weekday (1 Monday to 7 Sunday) and the release within that day (0-9, 0 first): always 8 characters and 2 dots"
+	releaseFormFix  = "use a release name in YY.WW.DR form, for example 26.50.30 for the first release of Wednesday of ISO week 50 of 2026"
 )
 
 var (
@@ -297,49 +299,60 @@ func ReadManifestFile(path string) (ImageInfo, bool) {
 	return m, true
 }
 
-// ParsedRelease is a validated Ze CalVer release in YY.MM.DD or YY.MM.DD.N form.
-// Its zero value is invalid; construct only through ParseRelease.
+// ParsedRelease is a validated Ze release named YY.WW.DR: the ISO 8601
+// week-numbering year minus 2000, the ISO week, the ISO weekday (1 Monday
+// through 7 Sunday) and the release's index within that day (0 is the first).
+// Its zero value is invalid; construct only through ParseRelease or DayRelease.
 type ParsedRelease struct {
 	year    int
-	month   int
-	day     int
-	counter int
+	week    int
+	weekday int
+	index   int
 }
 
-// Year returns the two-digit calendar year (0..99, representing 2000..2099).
+// Year returns the two-digit ISO 8601 week-numbering year (0..99, representing
+// 2000..2099). It is the year the ISO week belongs to, never the calendar year.
 func (r ParsedRelease) Year() int { return r.year }
 
-// Month returns the calendar month (1..12).
-func (r ParsedRelease) Month() int { return r.month }
+// Week returns the ISO 8601 week (1 through the last ISO week of the year, 52 or 53).
+func (r ParsedRelease) Week() int { return r.week }
 
-// Day returns the calendar day of the month (1..daysInMonth).
-func (r ParsedRelease) Day() int { return r.day }
+// Weekday returns the ISO 8601 weekday of the release, 1 (Monday) through 7 (Sunday).
+func (r ParsedRelease) Weekday() int { return r.weekday }
 
-// Counter returns the optional same-day counter (0 when absent, 1..999 when present).
-func (r ParsedRelease) Counter() int { return r.counter }
+// Index returns the release's position within its day, 0 (the first) through 9.
+func (r ParsedRelease) Index() int { return r.index }
 
-// Compare orders r against other numerically by year, month, day, then counter
-// (an absent counter sorts before .1).
+// Compare orders r against other by year, week, weekday, then index. Every
+// field has a fixed width in String, so this order equals the byte order of
+// the names, and both equal the order in time.
 func (r ParsedRelease) Compare(other ParsedRelease) int {
 	return cmp.Or(
 		cmp.Compare(r.year, other.year),
-		cmp.Compare(r.month, other.month),
-		cmp.Compare(r.day, other.day),
-		cmp.Compare(r.counter, other.counter),
+		cmp.Compare(r.week, other.week),
+		cmp.Compare(r.weekday, other.weekday),
+		cmp.Compare(r.index, other.index),
 	)
 }
 
-// String formats r as YY.MM.DD or YY.MM.DD.N.
+// CompareDay orders the day of r against the day of other (year, week,
+// weekday), ignoring both indexes.
+func (r ParsedRelease) CompareDay(other ParsedRelease) int {
+	return cmp.Or(
+		cmp.Compare(r.year, other.year),
+		cmp.Compare(r.week, other.week),
+		cmp.Compare(r.weekday, other.weekday),
+	)
+}
+
+// String formats r as YY.WW.DR, always eight characters.
 func (r ParsedRelease) String() string {
 	var tb textbuf.Buffer
 	writeTwoDigits(&tb, r.year)
 	tb.Byte('.')
-	writeTwoDigits(&tb, r.month)
+	writeTwoDigits(&tb, r.week)
 	tb.Byte('.')
-	writeTwoDigits(&tb, r.day)
-	if r.counter > 0 {
-		tb.Byte('.').Int(int64(r.counter))
-	}
+	tb.Byte(byte('0' + r.weekday)).Byte(byte('0' + r.index))
 	return tb.String()
 }
 
@@ -350,97 +363,108 @@ func writeTwoDigits(tb *textbuf.Buffer, n int) {
 	tb.Int(int64(n))
 }
 
-// ParseRelease parses a strict Ze CalVer release string in YY.MM.DD or
-// YY.MM.DD.N form, enforcing two-digit year (00-99, interpreted as 2000-2099),
-// calendar month (01-12), calendar day (01 through the actual last day of that
-// month including leap years), and an optional same-day counter (1-999 with no
-// leading zero). Invalid inputs return an operator error naming the expected form.
+// ParseRelease parses a strict Ze release name in YY.WW.DR form: exactly eight
+// characters, dots at index 2 and 5, ASCII digits elsewhere. YY is the ISO
+// 8601 week-numbering year minus 2000 (00-99), WW the ISO week (01 through the
+// last ISO week of that year, 52 or 53), D the ISO weekday (1 Monday through 7
+// Sunday) and R the release within that day (0-9, 0 first). Invalid inputs
+// return an operator error naming the expected form.
 func ParseRelease(v string) (ParsedRelease, error) {
-	if len(v) < 8 {
-		return ParsedRelease{}, invalidReleaseError(v, "")
+	if len(v) != releaseNameLen {
+		return ParsedRelease{}, invalidReleaseError(v, "a release name is exactly 8 characters")
 	}
 	if v[2] != '.' {
-		return ParsedRelease{}, invalidReleaseError(v, "")
+		return ParsedRelease{}, invalidReleaseError(v, "a dot must separate the year from the week")
 	}
 	if v[5] != '.' {
-		return ParsedRelease{}, invalidReleaseError(v, "")
+		return ParsedRelease{}, invalidReleaseError(v, "a dot must separate the week from the day and release")
 	}
 	year, ok := parseTwoDigits(v[0:2])
 	if !ok {
 		return ParsedRelease{}, invalidReleaseError(v, "year must be two ASCII digits 00-99")
 	}
-	month, ok := parseTwoDigits(v[3:5])
+	week, ok := parseTwoDigits(v[3:5])
 	if !ok {
-		return ParsedRelease{}, invalidReleaseError(v, "month must be two ASCII digits 01-12")
+		return ParsedRelease{}, invalidReleaseError(v, "week must be two ASCII digits")
 	}
-	if month < 1 {
-		return ParsedRelease{}, invalidReleaseError(v, "month must be 01-12")
+	weekMax := isoWeeksIn(baseYear + year)
+	if week < 1 {
+		return ParsedRelease{}, invalidReleaseError(v, "week must be 01-"+strconv.Itoa(weekMax)+" for that ISO year")
 	}
-	if month > 12 {
-		return ParsedRelease{}, invalidReleaseError(v, "month must be 01-12")
+	if week > weekMax {
+		return ParsedRelease{}, invalidReleaseError(v, "week must be 01-"+strconv.Itoa(weekMax)+" for that ISO year")
 	}
-	day, ok := parseTwoDigits(v[6:8])
-	if !ok {
-		return ParsedRelease{}, invalidReleaseError(v, "day must be two ASCII digits")
+	if v[6] < '1' {
+		return ParsedRelease{}, invalidReleaseError(v, "the day digit must be the ISO weekday 1 (Monday) to 7 (Sunday)")
 	}
-	maxDay := daysInMonth(baseYear+year, month)
-	if day < 1 {
-		return ParsedRelease{}, invalidReleaseError(v, "day must be 01-"+strconv.Itoa(maxDay)+" for that month")
+	if v[6] > '7' {
+		return ParsedRelease{}, invalidReleaseError(v, "the day digit must be the ISO weekday 1 (Monday) to 7 (Sunday)")
 	}
-	if day > maxDay {
-		return ParsedRelease{}, invalidReleaseError(v, "day must be 01-"+strconv.Itoa(maxDay)+" for that month")
+	if v[7] < '0' {
+		return ParsedRelease{}, invalidReleaseError(v, "the release digit must be 0-9")
 	}
-	if len(v) == 8 {
-		return ParsedRelease{year: year, month: month, day: day}, nil
+	if v[7] > '9' {
+		return ParsedRelease{}, invalidReleaseError(v, "the release digit must be 0-9")
 	}
-	if v[8] != '.' {
-		return ParsedRelease{}, invalidReleaseError(v, "")
+	return ParsedRelease{year: year, week: week, weekday: int(v[6] - '0'), index: int(v[7] - '0')}, nil
+}
+
+// DayRelease returns the release with index in the day that holds t in UTC:
+// DayRelease(2026-12-09, 0) is 26.50.30, the first release of Wednesday of ISO
+// week 50, and DayRelease(2027-01-01, 0) is 26.53.50, because that Friday
+// belongs to week 53 of ISO year 2026. It refuses an index outside 0-9 and a
+// date whose ISO week-year lies outside 2000-2099, which no name can carry.
+func DayRelease(t time.Time, index int) (ParsedRelease, error) {
+	utc := t.UTC()
+	isoYear, week := utc.ISOWeek()
+	if isoYear < baseYear {
+		return ParsedRelease{}, releaseDayRangeError(utc, isoYear)
 	}
-	counter, ok := parseDayCounter(v[9:])
-	if !ok {
-		return ParsedRelease{}, invalidReleaseError(v, "same-day counter must be 1-999 with no leading zero")
+	if isoYear > baseYear+99 {
+		return ParsedRelease{}, releaseDayRangeError(utc, isoYear)
 	}
-	return ParsedRelease{year: year, month: month, day: day, counter: counter}, nil
+	if index < 0 {
+		return ParsedRelease{}, releaseIndexError(index)
+	}
+	if index > releaseIndexMax {
+		return ParsedRelease{}, releaseIndexError(index)
+	}
+	weekday := int(utc.Weekday())
+	if weekday == 0 {
+		// time.Sunday is 0; ISO 8601 numbers Sunday 7.
+		weekday = 7
+	}
+	return ParsedRelease{year: isoYear - baseYear, week: week, weekday: weekday, index: index}, nil
+}
+
+func releaseDayRangeError(utc time.Time, isoYear int) *opererr.Error {
+	var tb textbuf.Buffer
+	tb.Str("cannot name a release for ").Str(utc.Format(time.DateOnly)).
+		Str(": its ISO week-year ").Int(int64(isoYear)).Str(" lies outside 2000-2099")
+	return opererr.New(tb.String(), releaseFormWhy, "set the system clock to the current UTC time, then check it with: date -u")
+}
+
+func releaseIndexError(index int) *opererr.Error {
+	var tb textbuf.Buffer
+	tb.Str("release index ").Int(int64(index)).Str(" is outside 0-9")
+	return opererr.New(tb.String(), releaseFormWhy, releaseFormFix)
+}
+
+// isoWeeksIn returns the number of ISO 8601 weeks of ISO year isoYear (52 or
+// 53): 28 December always lies in the last ISO week of its year.
+func isoWeeksIn(isoYear int) int {
+	_, week := time.Date(isoYear, time.December, 28, 0, 0, 0, 0, time.UTC).ISOWeek()
+	return week
 }
 
 func invalidReleaseError(v, reason string) *opererr.Error {
 	var tb textbuf.Buffer
-	tb.Str("invalid release version ").Str(strconv.Quote(v))
-	if reason == "" {
-		tb.Str(": expected ").Str(releaseFormHint)
-	} else {
-		tb.Str(": ").Str(reason).Str("; expected ").Str(releaseFormHint)
-	}
+	tb.Str("invalid release version ").Str(strconv.Quote(v)).
+		Str(": ").Str(reason).Str("; expected ").Str(releaseFormHint)
 	return opererr.New(tb.String(), releaseFormWhy, releaseFormFix)
 }
 
-func isLeapYear(fullYear int) bool {
-	if fullYear%400 == 0 {
-		return true
-	}
-	if fullYear%100 == 0 {
-		return false
-	}
-	return fullYear%4 == 0
-}
-
-func daysInMonth(fullYear, month int) int {
-	switch month {
-	case 1, 3, 5, 7, 8, 10, 12:
-		return 31
-	case 4, 6, 9, 11:
-		return 30
-	case 2:
-		if isLeapYear(fullYear) {
-			return 29
-		}
-		return 28
-	default:
-		return 0
-	}
-}
-
-// CompareReleases compares two Ze releases (YY.MM.DD or YY.MM.DD.N format).
+// CompareReleases compares two Ze releases in YY.WW.DR form.
 // Returns -1 if a < b, 0 if a == b, 1 if a > b.
 // Unparseable releases (e.g. "dev", "dev-26.12.03", "") sort as infinitely old
 // (-1 against any valid release).
@@ -467,8 +491,8 @@ func IsNewerRelease(candidate, base string) bool {
 	return CompareReleases(candidate, base) > 0
 }
 
-// IsValidRelease reports whether v is a valid Ze release in YY.MM.DD or
-// YY.MM.DD.N form with calendar date bounds and same-day counter 1-999.
+// IsValidRelease reports whether v is a valid Ze release name in YY.WW.DR
+// form, with the week bounded by its ISO year, the day 1-7 and the release 0-9.
 func IsValidRelease(v string) bool {
 	_, err := ParseRelease(v)
 	return err == nil
@@ -491,36 +515,6 @@ func parseTwoDigits(s string) (int, bool) {
 		return 0, false
 	}
 	return int(s[0]-'0')*10 + int(s[1]-'0'), true
-}
-
-func parseDayCounter(s string) (int, bool) {
-	if s == "" {
-		return 0, false
-	}
-	if len(s) > 3 {
-		return 0, false
-	}
-	if s[0] < '1' {
-		return 0, false
-	}
-	if s[0] > '9' {
-		return 0, false
-	}
-	counter := 0
-	for i := range len(s) {
-		b := s[i]
-		if b < '0' {
-			return 0, false
-		}
-		if b > '9' {
-			return 0, false
-		}
-		counter = counter*10 + int(b-'0')
-	}
-	if counter > maxDayCounter {
-		return 0, false
-	}
-	return counter, true
 }
 
 // HTTPHeader returns a compact version string for the X-Ze-Version HTTP header.

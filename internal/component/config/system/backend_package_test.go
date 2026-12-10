@@ -83,7 +83,7 @@ func TestNewBackendSelectsPackageManaged(t *testing.T) {
 		{
 			name:         "homebrew",
 			platform:     host.PlatformDarwin,
-			prefixRel:    filepath.Join("opt", "homebrew", "Cellar", "ze", "26.11.28"),
+			prefixRel:    filepath.Join("opt", "homebrew", "Cellar", "ze", "26.48.61"),
 			marker:       "homebrew\n",
 			wantMethod:   installlayout.InstallMethodHomebrew,
 			wantWhyParts: []string{"Homebrew"},
@@ -94,7 +94,7 @@ func TestNewBackendSelectsPackageManaged(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := filepath.Join(t.TempDir(), tc.prefixRel)
-			binPath := stageVersionedBinary(t, prefix, "26.11.28")
+			binPath := stageVersionedBinary(t, prefix, "26.48.61")
 			writeInstallMethodMarker(t, prefix, tc.marker)
 			withRunningBinary(t, binPath)
 
@@ -140,7 +140,7 @@ func TestNewBackendSelectsPackageManaged(t *testing.T) {
 
 	t.Run("absent-marker-selects-self-update", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		withRunningBinary(t, binPath)
 
 		backend, err := NewBackend(host.PlatformSystemd, UpdateCheckConfig{}, BackendOptions{})
@@ -150,7 +150,7 @@ func TestNewBackendSelectsPackageManaged(t *testing.T) {
 
 	t.Run("gokrazy-ignores-marker", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		writeInstallMethodMarker(t, prefix, "deb\n")
 		withRunningBinary(t, binPath)
 
@@ -169,7 +169,7 @@ func TestNewBackendSelectsPackageManaged(t *testing.T) {
 func TestPackageManagedRefusesUnknownMethod(t *testing.T) {
 	t.Run("unknown-value", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		markerPath := writeInstallMethodMarker(t, prefix, "snap\n")
 		withRunningBinary(t, binPath)
 
@@ -201,7 +201,7 @@ func TestPackageManagedRefusesUnknownMethod(t *testing.T) {
 
 	t.Run("unreadable-marker", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		// Placing a directory at the marker path guarantees os.ReadFile fails
 		// with EISDIR even when tests run as root.
 		markerPath := installlayout.InstallMethodPath(prefix)

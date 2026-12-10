@@ -292,7 +292,7 @@ func TestUninstallAllRefusesRunningService(t *testing.T) {
 func TestPackageOwnershipVersionedBinary(t *testing.T) {
 	prefix := filepath.Join(t.TempDir(), "usr")
 	marker := filepath.Join(prefix, "share", "ze", "install-method")
-	verBin := filepath.Join(prefix, "lib", "ze", "26.12.03", "ze")
+	verBin := filepath.Join(prefix, "lib", "ze", "26.49.41", "ze")
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		t.Fatal(err)
 	}

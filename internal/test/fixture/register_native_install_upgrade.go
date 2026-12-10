@@ -106,16 +106,16 @@ func nativeInstallUpgrade(ctx context.Context, args []string) (upgradeErr error)
 		return fmt.Errorf("ze already reports %s's release before the upgrade: %q", runner.UpgradeBinary, release)
 	}
 
-	// Stage the newer release directory beside 26.11.28; the launcher selects
+	// Stage the newer release directory beside 26.48.61; the launcher selects
 	// the newer release automatically, and re-running `ze install` keeps the store.
-	if err := stageLauncherAndRealVersions(first.prefix, upgrade, []string{"26.12.03"}); err != nil {
+	if err := stageLauncherAndRealVersions(first.prefix, upgrade, []string{"26.49.41"}); err != nil {
 		return err
 	}
 	upgraded := nativeInstallCommand(ctx, started, nil, "", first.binary, "install", "--prefix", first.prefix, "--no-service")
 	if upgraded.code != 0 {
 		return fmt.Errorf("upgrade to %s failed: %s%s", runner.UpgradeBinary, upgraded.stdout, upgraded.stderr)
 	}
-	if err := nativeInstalledIs(ctx, started, first, "26.12.03", upgradeDigest); err != nil {
+	if err := nativeInstalledIs(ctx, started, first, "26.49.41", upgradeDigest); err != nil {
 		return fmt.Errorf("after the upgrade: %w", err)
 	}
 	after := nativeInstallCommand(ctx, started, map[string]string{envConfigDir: first.configDir}, "", first.binary, "config", "cat", "native-edge.conf")
@@ -136,7 +136,7 @@ func nativeInstallUpgrade(ctx context.Context, args []string) (upgradeErr error)
 		return err
 	}
 	defer os.RemoveAll(second.prefix) //nolint:errcheck // Only this fixture's private installation is removed.
-	if err := stageLauncherAndRealVersions(second.prefix, upgrade, []string{"26.12.03"}); err != nil {
+	if err := stageLauncherAndRealVersions(second.prefix, upgrade, []string{"26.49.41"}); err != nil {
 		return err
 	}
 	fresh := "native-admin\nnative-fresh-secret\n127.0.0.1\n" + args[0] + "\nnative-edge\n"
@@ -144,7 +144,7 @@ func nativeInstallUpgrade(ctx context.Context, args []string) (upgradeErr error)
 	if bootstrapped.code != 0 {
 		return fmt.Errorf("fresh install of %s failed: %s%s", runner.UpgradeBinary, bootstrapped.stdout, bootstrapped.stderr)
 	}
-	if err := nativeInstalledIs(ctx, started, second, "26.12.03", upgradeDigest); err != nil {
+	if err := nativeInstalledIs(ctx, started, second, "26.49.41", upgradeDigest); err != nil {
 		return fmt.Errorf("after the fresh install: %w", err)
 	}
 	if err := nativeInstalledLogin(ctx, started, second.binary, nativeUpgradeRemote(second, args[0], "native-fresh-secret")); err != nil {

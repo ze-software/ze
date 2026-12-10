@@ -41,8 +41,8 @@ const (
 	// evolveStartRelease is the release evolveTestSetup stamps this binary
 	// with, and the release of the test evolution: a file stamped by it is
 	// current, and one stamped earlier is owed the evolution.
-	evolveStartRelease = "26.05.26"
-	evolveStartOld     = "26.05.01"
+	evolveStartRelease = "26.22.21"
+	evolveStartOld     = "26.18.51"
 	evolveStartName    = "test-start-log-level"
 	evolveStartNotice  = "wrote `environment log level error`; set `environment log level warn` to undo it"
 	evolveStartWarned  = "config evolution changed behavior"
@@ -210,7 +210,7 @@ func TestStartEvolvesARecoveredRollback(t *testing.T) {
 	registerStartEvolution(t)
 
 	configPath := filepath.Join(t.TempDir(), "config.conf")
-	future := []byte("# ze-schema: 99.01.01\nset unknown-future-leaf value\n")
+	future := []byte("# ze-schema: 99.01.41\nset unknown-future-leaf value\n")
 	require.NoError(t, os.WriteFile(configPath, future, 0o600))
 	store := newTestFileStore(t, configPath)
 	rollback := []byte("# ze-schema: " + evolveStartOld + "\n" + evolveStartBody)
@@ -284,7 +284,7 @@ func TestApplyEvolutionsSkipsWriteBackWhenSaveToStoreFalse(t *testing.T) {
 
 	t.Run("shape-only evolution without notice", func(t *testing.T) {
 		defer evolveTestSetup(t)()
-		defer registerTestEvolution(t, "26.06.01", "shape-excluded")()
+		defer registerTestEvolution(t, "26.23.11", "shape-excluded")()
 
 		configPath := filepath.Join(t.TempDir(), "config.conf")
 		original := []byte("# ze-schema: " + evolveStartOld + "\n" + evolveStartBody)

@@ -39,7 +39,7 @@ func testGet(t *testing.T, url string) *http.Response {
 	return resp
 }
 
-const testServeVersion = "26.05.20"
+const testServeVersion = "26.21.31"
 
 // setupSignedServeBinary creates a temporary binary together with valid
 // .statement and .statement.sig sidecars and points resolveUpdateServeBinary
@@ -646,7 +646,7 @@ func TestUpdateServeArchiveRefusesMissingOrTampered(t *testing.T) {
 	})
 
 	t.Run("missing sidecars for archive", func(t *testing.T) {
-		archivePath := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
+		archivePath := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
 		require.NoError(t, os.WriteFile(archivePath, []byte("unsigned archive"), 0o644))
 		_, err := newUpdateServeContentForArchive(archivePath)
 		require.Error(t, err)
@@ -657,7 +657,7 @@ func TestUpdateServeArchiveRefusesMissingOrTampered(t *testing.T) {
 	})
 
 	t.Run("tampered archive digest mismatch", func(t *testing.T) {
-		archivePath := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
+		archivePath := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
 		setupSignedServeArchive(t, archivePath, []byte("original signed archive"))
 		require.NoError(t, os.WriteFile(archivePath, []byte("tampered archive bytes"), 0o644))
 		_, err := newUpdateServeContentForArchive(archivePath)

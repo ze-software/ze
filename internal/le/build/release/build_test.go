@@ -29,7 +29,7 @@ import (
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
-const testBuildTag = "26.12.03"
+const testBuildTag = "26.49.41"
 
 func initTestGitRepo(t *testing.T) (repoDir, commitSHA string, commitTime time.Time) {
 	t.Helper()

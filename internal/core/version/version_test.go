@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -49,37 +50,6 @@ func TestHTTPHeader(t *testing.T) {
 	}
 	if !strings.Contains(got, runtime.GOOS+"/"+runtime.GOARCH) {
 		t.Errorf("HTTPHeader() should contain os/arch, got %q", got)
-	}
-}
-
-func TestCompareReleases(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"26.05.26", "26.05.26", 0},
-		{"26.05.25", "26.05.26", -1},
-		{"26.05.27", "26.05.26", 1},
-		{"26.04.30", "26.05.01", -1},
-		{"25.12.31", "26.01.01", -1},
-		{"27.01.01", "26.12.31", 1},
-	}
-	for _, tc := range cases {
-		if got := CompareReleases(tc.a, tc.b); got != tc.want {
-			t.Errorf("CompareReleases(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-		}
-	}
-}
-
-func TestCompareReleasesUnparseable(t *testing.T) {
-	if got := CompareReleases("dev", "26.05.26"); got != -1 {
-		t.Errorf("unparseable a is infinitely old, want -1, got %d", got)
-	}
-	if got := CompareReleases("26.05.26", "dev"); got != 1 {
-		t.Errorf("unparseable b is infinitely old, want 1, got %d", got)
-	}
-	if got := CompareReleases("dev", "dev"); got != 0 {
-		t.Errorf("both unparseable should be equal, got %d", got)
 	}
 }
 
@@ -244,72 +214,6 @@ func TestBuildIdentityFields(t *testing.T) {
 	})
 }
 
-// TestCompareReleasesDayCounter checks numerical ordering across YY.MM.DD and
-// YY.MM.DD.N same-day counter releases, including multi-digit counters.
-//
-// VALIDATES: CompareReleases orders YY.MM.DD < YY.MM.DD.1 < YY.MM.DD.2 <
-// YY.MM.DD.10 numerically rather than lexicographically.
-// PREVENTS: lexicographical ordering bugs where 26.11.28.10 sorts older than
-// 26.11.28.2 or same-day rebuilds fail downgrade checks.
-func TestCompareReleasesDayCounter(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"26.11.28", "26.11.28.1", -1},
-		{"26.11.28.1", "26.11.28", 1},
-		{"26.11.28.1", "26.11.28.1", 0},
-		{"26.11.28.1", "26.11.28.2", -1},
-		{"26.11.28.2", "26.11.28.10", -1},
-		{"26.11.28.10", "26.11.28.2", 1},
-		{"26.11.28.99", "26.11.29", -1},
-		{"26.11.29", "26.11.28.99", 1},
-		{"dev", "26.11.28.1", -1},
-		{"26.11.28.1", "dev", 1},
-		{"26.11.28.0", "26.11.28", -1},
-	}
-	for _, tc := range cases {
-		if got := CompareReleases(tc.a, tc.b); got != tc.want {
-			t.Errorf("CompareReleases(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-		}
-	}
-}
-
-// TestIsValidReleaseDayCounter checks acceptance and refusal of YY.MM.DD and
-// YY.MM.DD.N release strings.
-//
-// VALIDATES: IsValidRelease accepts YY.MM.DD and YY.MM.DD.N (N >= 1, no leading
-// zero) and refuses zero, leading zeros, empty suffixes, non-digits, 4-digit
-// years, and v-prefixed strings.
-// PREVENTS: malformed release strings entering update statements or sorting as
-// valid releases.
-func TestIsValidReleaseDayCounter(t *testing.T) {
-	cases := []struct {
-		v    string
-		want bool
-	}{
-		{"26.11.28", true},
-		{"26.11.28.1", true},
-		{"26.11.28.2", true},
-		{"26.11.28.10", true},
-		{"26.11.28.123", true},
-		{"26.11.28.0", false},
-		{"26.11.28.01", false},
-		{"26.11.28.", false},
-		{"26.11.28.1a", false},
-		{"26.11.28.1.2", false},
-		{"2026.11.28", false},
-		{"v26.11.28", false},
-		{"ab.cd.ef", false},
-		{"26.11.28.-1", false},
-	}
-	for _, tc := range cases {
-		if got := IsValidRelease(tc.v); got != tc.want {
-			t.Errorf("IsValidRelease(%q) = %v, want %v", tc.v, got, tc.want)
-		}
-	}
-}
-
 // TestFlavor checks that Flavor returns the build flavor matching the active
 // compile-time build tags ("distro", "appliance", or "dev").
 //
@@ -337,41 +241,37 @@ func TestFlavor(t *testing.T) {
 	}
 }
 
-// TestParseRelease validates strict CalVer parsing across AC-3, AC-4, and all
-// numeric boundary rows (year 00-99, month 01-12, calendar day including leap
-// years, and same-day counter 1-999 with no leading zero).
+// TestParseRelease validates strict YY.WW.DR parsing: fields, length, dots,
+// digits, the ISO week bound of each ISO year, the weekday 1-7 and the release
+// digit 0-9.
 //
-// VALIDATES: spec-release-build AC-3, AC-4, and Boundary Tests (year, month,
-// day, leap year 28.02.29 vs non-leap 26.02.29, counter 1-999).
-// PREVENTS: invalid calendar dates (99.99.99, 26.02.29, 26.13.01), counters
-// above 999 or with leading zeros, four-digit years, or dev stamps passing as
-// valid releases, or error messages omitting the expected form.
+// VALIDATES: a release name is exactly 8 characters with dots at index 2 and 5;
+// WW runs from 01 to the last ISO week of its ISO year (53 for 2026, 2020 and
+// 2004, 52 for 2027 and 2000); D is the ISO weekday 1 (Monday) to 7 (Sunday);
+// R is 0 (the day's nightly) to 9; String round-trips.
+// PREVENTS: week 00, week 53 of a 52-week year, weekday 0, 8 or 9, the
+// superseded YY.MM.DD.N form, a v prefix, a four-digit year, or a dev stamp
+// passing as a release, or an error that omits the expected form.
 func TestParseRelease(t *testing.T) {
 	valid := []struct {
 		input   string
 		year    int
-		month   int
-		day     int
-		counter int
+		week    int
+		weekday int
+		index   int
 	}{
-		// AC-3 examples.
-		{"26.09.28", 26, 9, 28, 0},
-		{"26.09.28.1", 26, 9, 28, 1},
-		{"26.09.28.12", 26, 9, 28, 12},
-		// Boundary: year 00 and 99.
-		{"00.01.01", 0, 1, 1, 0},
-		{"99.12.31", 99, 12, 31, 0},
-		// Boundary: month 01 and 12.
-		{"26.01.01", 26, 1, 1, 0},
-		{"26.12.31", 26, 12, 31, 0},
-		// Boundary: leap year vs non-leap February and 30-day months.
-		{"00.02.29", 0, 2, 29, 0},
-		{"28.02.29", 28, 2, 29, 0},
-		{"26.02.28", 26, 2, 28, 0},
-		{"26.04.30", 26, 4, 30, 0},
-		// Boundary: counter 1 and 999.
-		{"26.09.28.999", 26, 9, 28, 999},
-		{"99.12.31.999", 99, 12, 31, 999},
+		{"26.50.30", 26, 50, 3, 0},
+		{"26.50.31", 26, 50, 3, 1},
+		{"26.01.10", 26, 1, 1, 0},
+		{"26.01.79", 26, 1, 7, 9},
+		{"00.01.10", 0, 1, 1, 0},
+		{"00.52.79", 0, 52, 7, 9},
+		{"99.52.79", 99, 52, 7, 9},
+		// 53-week ISO years.
+		{"26.53.10", 26, 53, 1, 0},
+		{"20.53.47", 20, 53, 4, 7},
+		{"04.53.79", 4, 53, 7, 9},
+		{"27.52.11", 27, 52, 1, 1},
 	}
 	for _, tc := range valid {
 		t.Run("valid_"+tc.input, func(t *testing.T) {
@@ -379,10 +279,10 @@ func TestParseRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseRelease(%q) unexpected error: %v", tc.input, err)
 			}
-			if got.Year() != tc.year || got.Month() != tc.month || got.Day() != tc.day || got.Counter() != tc.counter {
+			if got.Year() != tc.year || got.Week() != tc.week || got.Weekday() != tc.weekday || got.Index() != tc.index {
 				t.Errorf("ParseRelease(%q) = (%d,%d,%d,%d), want (%d,%d,%d,%d)",
-					tc.input, got.Year(), got.Month(), got.Day(), got.Counter(),
-					tc.year, tc.month, tc.day, tc.counter)
+					tc.input, got.Year(), got.Week(), got.Weekday(), got.Index(),
+					tc.year, tc.week, tc.weekday, tc.index)
 			}
 			if got.String() != tc.input {
 				t.Errorf("ParseRelease(%q).String() = %q, want %q", tc.input, got.String(), tc.input)
@@ -394,39 +294,52 @@ func TestParseRelease(t *testing.T) {
 	}
 
 	invalid := []string{
-		// AC-4 required refusals.
-		"2026.09.28",
-		"26.9.28",
-		"26.09.28.0",
-		"26.09.28.01",
-		"26.13.01",
-		"26.02.30",
-		"v26.09.28",
-		"26.09.28-1",
-		// Boundary invalid below / above.
-		"100.01.01",
-		"26.00.01",
-		"26.01.00",
-		"26.02.29",
-		"26.04.31",
-		"26.01.32",
-		"99.99.99",
-		"00.00.01",
-		"26.09.28.1000",
-		// Non-release and malformed strings.
+		// Week 00, and week 53 of a 52-week ISO year.
+		"26.00.10",
+		"27.53.10",
+		"00.53.10",
+		"26.54.10",
+		"26.99.10",
+		// Weekday 0, 8 and 9.
+		"26.50.00",
+		"26.50.09",
+		"26.50.80",
+		"26.50.85",
+		"26.50.99",
+		// Wrong length: 7, 9 and 10 characters.
+		"26.50.3",
+		"26.5.30",
+		"126.50.30",
+		"26.50.300",
+		"26.50.30.1",
+		"2026.50.30",
+		// The superseded YY.MM.DD.N form, and a v prefix.
+		"26.09.28.1",
+		"26.11.28.10",
+		"v26.50.30",
+		// Misplaced dots and non-digits.
+		"26-50-30",
+		"2650.30.",
+		"ab.cd.ef",
+		"26.5a.30",
+		"26.50.3x",
+		"26.50.x0",
+		"2a.50.30",
+		"26.+5.30",
+		"26.50.-1",
+		// Non-release strings.
 		"",
 		"dev",
 		"dev-26.12.03",
-		"26.09.28.",
-		"26.09.28.1.2",
-		"26.09.28.1a",
 	}
 	for _, input := range invalid {
 		t.Run("invalid_"+input, func(t *testing.T) {
-			if _, err := ParseRelease(input); err == nil {
-				t.Errorf("ParseRelease(%q) succeeded, want refusal", input)
-			} else if !strings.Contains(err.Error(), "YY.MM.DD") {
-				t.Errorf("ParseRelease(%q) error %q does not name expected form YY.MM.DD", input, err.Error())
+			_, err := ParseRelease(input)
+			if err == nil {
+				t.Fatalf("ParseRelease(%q) succeeded, want refusal", input)
+			}
+			if !strings.Contains(err.Error(), "YY.WW.DR") {
+				t.Errorf("ParseRelease(%q) error %q does not name expected form YY.WW.DR", input, err.Error())
 			}
 			if IsValidRelease(input) {
 				t.Errorf("IsValidRelease(%q) = true, want false", input)
@@ -435,27 +348,34 @@ func TestParseRelease(t *testing.T) {
 	}
 }
 
-// TestCompareReleasesNumeric checks numeric ordering across year, month, day,
-// and same-day counter, plus AC-6 handling of older stamps and non-release strings.
+// TestCompareReleasesOrder checks field ordering, ordering across days and the
+// ISO new year, and that comparing the names as text gives the same order.
 //
-// VALIDATES: spec-release-build AC-5 and AC-6.
-// PREVENTS: lexicographic ordering mistakes (26.09.28.10 < 26.09.28.2),
-// misordered absent counters, or dev-YY.MM.DD sorting as a real release.
-func TestCompareReleasesNumeric(t *testing.T) {
+// VALIDATES: CompareReleases orders by ISO year, week, weekday, then release
+// digit; the last week of ISO year 2026 (which holds 2027-01-01) sorts before
+// week 01 of 2027; strings.Compare agrees with CompareReleases on every pair.
+// PREVENTS: a name ordered by calendar year, or a comparison that disagrees
+// with the text order operators and package managers see.
+func TestCompareReleasesOrder(t *testing.T) {
 	ordered := []string{
-		"00.01.01",
-		"26.02.28",
+		"00.01.10",
+		"00.52.79",
+		"04.53.10",
+		"26.01.10",
 		"26.09.28",
-		"26.09.28.1",
-		"26.09.28.2",
-		"26.09.28.10",
-		"26.09.28.999",
-		"26.09.29",
-		"26.09.30",
-		"26.10.01",
-		"28.02.29",
-		"99.12.31",
-		"99.12.31.999",
+		"26.50.10",
+		"26.50.19",
+		"26.50.20",
+		"26.50.30",
+		"26.50.31",
+		"26.50.39",
+		"26.50.79",
+		"26.51.10",
+		"26.53.10",
+		"26.53.79",
+		"27.01.10",
+		"27.52.79",
+		"99.52.79",
 	}
 	for i := range ordered {
 		if got := CompareReleases(ordered[i], ordered[i]); got != 0 {
@@ -470,17 +390,85 @@ func TestCompareReleasesNumeric(t *testing.T) {
 			}
 		}
 	}
-
-	// AC-6: dev, dev-YY.MM.DD, and unparseable strings sort oldest (-1).
-	for _, unparseable := range []string{"", "dev", "dev-26.12.03", "26.02.29", "26.09.28.1000"} {
-		if got := CompareReleases(unparseable, "00.01.01"); got != -1 {
-			t.Errorf("CompareReleases(%q, 00.01.01) = %d, want -1", unparseable, got)
+	for _, a := range ordered {
+		for _, b := range ordered {
+			if got, text := CompareReleases(a, b), strings.Compare(a, b); got != text {
+				t.Errorf("CompareReleases(%q, %q) = %d, text order %d", a, b, got, text)
+			}
 		}
-		if got := CompareReleases("00.01.01", unparseable); got != 1 {
-			t.Errorf("CompareReleases(00.01.01, %q) = %d, want 1", unparseable, got)
+	}
+}
+
+// TestCompareReleasesUnparseable checks that a dev stamp, an empty string and
+// a malformed name sort as infinitely old.
+//
+// VALIDATES: an unparseable release compares -1 against any valid release and
+// 0 against another unparseable one.
+// PREVENTS: a dev-YY.MM.DD stamp or the superseded YY.MM.DD.N form sorting as
+// a real release.
+func TestCompareReleasesUnparseable(t *testing.T) {
+	for _, unparseable := range []string{"", "dev", "dev-26.12.03", "26.09.28.1", "27.53.10", "26.50.00", "26.50.80"} {
+		if got := CompareReleases(unparseable, "00.01.10"); got != -1 {
+			t.Errorf("CompareReleases(%q, 00.01.10) = %d, want -1", unparseable, got)
+		}
+		if got := CompareReleases("00.01.10", unparseable); got != 1 {
+			t.Errorf("CompareReleases(00.01.10, %q) = %d, want 1", unparseable, got)
 		}
 		if got := CompareReleases(unparseable, "dev"); got != 0 {
 			t.Errorf("CompareReleases(%q, dev) = %d, want 0", unparseable, got)
+		}
+	}
+}
+
+// TestDayRelease checks that a date names the release of its UTC day.
+//
+// VALIDATES: DayRelease takes the ISO week-year, never the calendar year
+// (Friday 2027-01-01 is 26.53.5, Monday 2024-12-30 is 25.01.1), numbers Sunday
+// 7, reads t in UTC, and refuses a release digit outside 0-9 or an ISO
+// week-year outside 2000-2099.
+// PREVENTS: a release named from the calendar year, Sunday numbered 0, or a
+// local-time date that lands on the neighboring day.
+func TestDayRelease(t *testing.T) {
+	cases := []struct {
+		at    time.Time
+		index int
+		want  string
+	}{
+		{time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC), 0, "26.50.30"},
+		{time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC), 1, "26.50.31"},
+		{time.Date(2026, time.December, 28, 0, 0, 0, 0, time.UTC), 3, "26.53.13"},
+		{time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), 0, "26.53.50"},
+		{time.Date(2027, time.January, 3, 23, 59, 59, 0, time.UTC), 9, "26.53.79"},
+		{time.Date(2027, time.January, 4, 0, 0, 0, 0, time.UTC), 1, "27.01.11"},
+		{time.Date(2024, time.December, 30, 0, 0, 0, 0, time.UTC), 1, "25.01.11"},
+		// Sunday 23:30 at UTC-2 is Monday 01:30 UTC, the next ISO week.
+		{time.Date(2027, time.January, 3, 23, 30, 0, 0, time.FixedZone("UTC-2", -2*3600)), 1, "27.01.11"},
+	}
+	for _, tc := range cases {
+		got, err := DayRelease(tc.at, tc.index)
+		if err != nil {
+			t.Fatalf("DayRelease(%s, %d) unexpected error: %v", tc.at, tc.index, err)
+		}
+		if got.String() != tc.want {
+			t.Errorf("DayRelease(%s, %d) = %q, want %q", tc.at, tc.index, got.String(), tc.want)
+		}
+		if !IsValidRelease(got.String()) {
+			t.Errorf("DayRelease(%s, %d) = %q, which ParseRelease refuses", tc.at, tc.index, got.String())
+		}
+	}
+
+	refused := []struct {
+		at    time.Time
+		index int
+	}{
+		{time.Date(2026, time.December, 9, 0, 0, 0, 0, time.UTC), -1},
+		{time.Date(2026, time.December, 9, 0, 0, 0, 0, time.UTC), 10},
+		{time.Date(1999, time.December, 31, 0, 0, 0, 0, time.UTC), 1},
+		{time.Date(2100, time.January, 4, 0, 0, 0, 0, time.UTC), 1},
+	}
+	for _, tc := range refused {
+		if got, err := DayRelease(tc.at, tc.index); err == nil {
+			t.Errorf("DayRelease(%s, %d) = %q, want refusal", tc.at, tc.index, got.String())
 		}
 	}
 }

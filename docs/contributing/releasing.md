@@ -60,18 +60,35 @@ gh auth status
    `Formula/` directory on its default branch (`main`). `./le build release
    publish` writes `Formula/ze.rb` there through the GitHub Contents API.
 
-## CalVer Tagging Rules
+## Release Tagging Rules
 
-Ze releases use a two-digit calendar version:
+A Ze release is named `YY.WW.DR`, always 8 characters and 2 dots:
 
-- First release of a UTC day: `YY.MM.DD` (for example `26.12.03`)
-- Additional releases on the same UTC day: `YY.MM.DD.N` where `N` is `1`..`999`
-  with no leading zero (`26.12.03.1`, `26.12.03.2`, ...)
+- `YY`: the ISO 8601 week-numbering year minus 2000 (`00`-`99`). It is the
+  year the ISO week belongs to, never the calendar year: Friday 1 January 2027
+  lies in week 53 of ISO year 2026, so a release that day is `26.53.5R`.
+- `WW`: the ISO week, `01` through the last week of that ISO year (`52`, or
+  `53` in a 53-week year: 2026 has 53 weeks, 2027 has 52, so `27.53.11` is
+  refused).
+- `D`: the ISO weekday of the release, `1` (Monday) through `7` (Sunday).
+- `R`: the release within that day. `0` is the day's automated nightly, and
+  `1`-`9` are the releases a maintainer tags, so a day holds at most nine.
 
-Four-digit years (`2026.12.03`), leading `v` prefixes (`v26.12.03`), hyphens
-(`26.12.03-1`), zero counters (`26.12.03.0`), and invalid calendar dates are
-refused by `version.ParseRelease`.
-<!-- source: internal/core/version/version.go -- ParseRelease, IsValidRelease, CompareReleases -->
+To pick the next tag, take today's UTC date as `YY.WW.D` and append the lowest
+digit from `1` to `9` that no tag of today uses yet. On Wednesday 9 December
+2026 (ISO week 50) the nightly is `26.50.30`, the first release `26.50.31` and
+the second `26.50.32`. `date -u +%g.%V.%u` prints today's `YY.WW.D`. Because
+every field has a fixed width, comparing two names as text gives the same
+order as comparing them field by field, and both follow time. Four-digit years
+(`2026.50.31`), leading `v` prefixes (`v26.50.31`), the superseded day forms
+(`26.12.09`, `26.12.09.1`), week `00`, a weekday `0`, `8` or `9`, a week past
+the last of its ISO year, and any name that is not exactly 8 characters are
+refused by `version.ParseRelease`. `./le build release build` also refuses a
+tag whose release digit is `0`, because that name belongs to the nightly, and
+a tag that names a day after the current UTC day; the fix names the first
+release of today.
+<!-- source: internal/core/version/version.go -- ParseRelease, DayRelease, IsValidRelease, CompareReleases -->
+<!-- source: internal/le/build/release/gate.go -- CheckReleaseGate, stableTagFix -->
 
 Create a signed annotated tag on a clean `main` commit whose GitHub `verify.yml`
 workflow has already succeeded:
@@ -79,7 +96,7 @@ workflow has already succeeded:
 ```bash
 git fetch origin
 git status --short
-git tag -s 26.12.03 -m "Release 26.12.03"
+git tag -s 26.50.31 -m "Release 26.50.31"
 ```
 
 Do not push the tag until the local build succeeds and the draft release is
@@ -101,7 +118,7 @@ its recorded blocker).
 ### 2. Build and sign artifacts locally
 
 ```bash
-./le build release build tag 26.12.03
+./le build release build tag 26.50.31
 ```
 
 `CheckReleaseGate` (`internal/le/build/release/gate.go`) refuses before
@@ -109,9 +126,10 @@ compiling if:
 
 - the working tree is dirty,
 - the tag does not exist or its GPG signature does not verify,
-- the tag date is after today UTC,
+- the tag's release digit is `0` (the nightly's), or the tag names a day after
+  the current UTC day,
 - the tagged commit's GitHub `verify.yml` workflow did not succeed, or
-- the output directory (`dist/26.12.03/` by default) already contains files.
+- the output directory (`dist/26.50.31/` by default) already contains files.
 
 When all gates pass, `build` extracts a clean `git archive` of the tag,
 cross-compiles every supported target with `CGO_ENABLED=0`, `-trimpath`,
@@ -120,7 +138,7 @@ architecture levels (`GOAMD64`, `GOARM`, `GOARM64`, `GO386`), and explicit
 `-X main.version`, `-X main.commit`, and `-X main.buildDate` stamped from the
 tag and tagged commit's UTC committer time.
 
-`dist/26.12.03/` receives:
+`dist/26.50.31/` receives:
 
 - Per-target archives (`ze_<T>_<os>_<arch>.tar.gz`, or `.zip` for Windows when
   supported) carrying the final-path versioned layout (`usr/local/bin/ze`
@@ -155,11 +173,11 @@ tag and tagged commit's UTC committer time.
 ### 3. Upload the draft GitHub release
 
 ```bash
-./le build release draft tag 26.12.03
+./le build release draft tag 26.50.31
 ```
 
-`draft` creates a draft release on tag `26.12.03` with `CHANGELOG.md` as the
-release notes and uploads every asset from `dist/26.12.03/`. Re-running `draft`
+`draft` creates a draft release on tag `26.50.31` with `CHANGELOG.md` as the
+release notes and uploads every asset from `dist/26.50.31/`. Re-running `draft`
 replaces existing assets while the release is still a draft and refuses if the
 release is already published.
 
@@ -168,31 +186,31 @@ release is already published.
 Push the tag (explicit maintainer action — agents never push tags):
 
 ```bash
-git push origin 26.12.03
+git push origin 26.50.31
 ```
 
-Pushing a CalVer tag triggers `.github/workflows/release-rebuild.yml` with
+Pushing a release tag triggers `.github/workflows/release-rebuild.yml` with
 `contents: read` permissions and zero signing secrets. That workflow:
 
-1. Runs `./le build release rebuild tag 26.12.03`, producing unsigned artifacts
+1. Runs `./le build release rebuild tag 26.50.31`, producing unsigned artifacts
    and `hashes.json` (recording tag, commit, Go version, CI run ID, and the
    SHA-256 of every unsigned artifact, with `.rpm` files hashed past their
    OpenPGP signature header).
 2. Uploads `hashes.json` as a workflow artifact.
-3. Runs `./le build release smoke tag 26.12.03` on Debian 12 and Fedora 45
+3. Runs `./le build release smoke tag 26.50.31` on Debian 12 and Fedora 45
    (verifying package installation, `ze version`, locked `ze` user, `/etc/ze`
    preserved on removal, unsigned `.rpm` refusal on Fedora 45, and final-path
    tarball extraction).
 
-Wait for the `release-rebuild.yml` run on `26.12.03` to turn green.
+Wait for the `release-rebuild.yml` run on `26.50.31` to turn green.
 
 ### 5. Verify CI hashes and publish
 
 ```bash
-./le build release publish tag 26.12.03
+./le build release publish tag 26.50.31
 ```
 
-`publish` downloads the CI `hashes.json` artifact for tag `26.12.03` and checks:
+`publish` downloads the CI `hashes.json` artifact for tag `26.50.31` and checks:
 
 - tag, commit SHA, and Go toolchain version match the local build,
 - the artifact set matches `checksums.txt` with no missing or extra files, and
@@ -205,36 +223,38 @@ with both values, and leaves the GitHub release as a draft.
 When every hash matches, `publish`:
 
 1. Publishes the immutable GitHub release (leaving draft state).
-2. Pushes `dist/26.12.03/ze.rb` to `Formula/ze.rb` in
+2. Pushes `dist/26.50.31/ze.rb` to `Formula/ze.rb` in
    `ze-software/homebrew-tap` via the GitHub Contents API.
 
 If the release publishes cleanly but the tap push fails (network or auth
-error), fix the issue and re-run `./le build release publish tag 26.12.03`:
+error), fix the issue and re-run `./le build release publish tag 26.50.31`:
 when the release is already published and its hashes match, `publish` skips
 release publication and retries only the Homebrew tap update.
 
-## Same-Day Corrections and Rollback
+## Corrections and Rollback
 
 Because published releases are immutable, never delete or re-tag a published
-release. To fix a regression found on the same UTC day:
+release. To fix a regression:
 
 1. Land the fix commit on `main` and wait for `verify.yml` to pass.
-2. Tag the next same-day counter (`26.12.03.1`, then `26.12.03.2`, ...):
+2. Tag today's next unused release digit (`26.50.32` after `26.50.31` on the
+   same day; on Thursday of that week, `26.50.41`):
 
 ```bash
-git tag -s 26.12.03.1 -m "Release 26.12.03.1"
+git tag -s 26.50.32 -m "Release 26.50.32"
 ```
 
 3. Run `build`, `draft`, push the tag, wait for `release-rebuild.yml`, and run
    `publish`. Both `dpkg`, `rpm`, Homebrew, and Ze's `CompareReleases` order
-   `26.12.03` < `26.12.03.1` < `26.12.03.2` < `26.12.03.10`.
+   `26.50.30` < `26.50.31` < `26.50.32` < `26.50.41` < `26.51.11`, the same
+   order the names have as text.
 
 On hosts that already installed a bad direct (`/usr/local`) release, operators
 roll back without a separate rollback command:
 
 ```bash
 sudo systemctl stop ze.service
-sudo ze uninstall version 26.12.03
+sudo ze uninstall version 26.50.31
 sudo systemctl start ze.service
 ```
 

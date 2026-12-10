@@ -1136,10 +1136,11 @@ comment above it.
 ### Schema Stamp
 
 Committed config files carry a schema stamp as the first line, naming the Ze
-release that wrote them (`YY.MM.DD`, or `YY.MM.DD.N` with a same-day counter):
+release that wrote them (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday,
+release within that day, where `0` is the day's nightly):
 
 ```
-# ze-schema: 26.10.07
+# ze-schema: 26.41.31
 ```
 
 The stamp is a comment (ignored by all parsers). On the first line it is always
@@ -1151,8 +1152,8 @@ in the YANG tree. A writer of the hierarchical form goes through
 rather than adding a second one, so a file names one release, the one that
 wrote it. `ScanStampRelease` reads it back from the first line, and a
 file without a stamp yields an empty release. `version.CompareReleases` sorts
-an empty or unparseable release (such as a dev build's `dev` or `dev-YY.MM.DD`)
-as older than every dated one, so an unstamped file is never "newer" than the binary.
+an empty or unparseable release (such as a dev build's `dev` or `dev-YY.WW.D0`)
+as older than every release, so an unstamped file is never "newer" than the binary.
 
 <!-- source: internal/component/config/stamp.go -- FormatSchemaStamp, SerializeStamped, ScanStampRelease -->
 <!-- source: internal/core/version/version.go -- CompareReleases, IsNewerRelease -->
@@ -1770,7 +1771,7 @@ a listener attributes incoming connections by remote address, and removing a
 peer retains the socket until no possible claimant remains. Different addresses
 or listen ports need no interface lookup. The read failure appears in
 `ze doctor` under `doctor-bgp-transport-scope-unknown`; inspect the reported
-access failure and run `ze show interface brief`.
+access failure and run `ze show interface | summary`.
 <!-- source: internal/component/bgp/reactor/transport_scope.go -- sameTransportAddress, transportZoneIndex, listenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/register_transport_scope.go -- doctorTransportScopes, transportScopeDiagnostic -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimants, listenerPeerKey -->
@@ -2681,7 +2682,7 @@ list overrides the seed. The parse of no section is the initial declaration
 of the `sdk.ConfigTx` that `runRouteViewPlugin` registers, and both tables take
 one route through it: the boot install opens the routing-view client with them,
 and every later configure, apply and rollback hands the complete declaration to
-`ApplyConfiguration`, which queues it to the consumer worker. The worker's
+`applyConfiguration`, which queues it to the consumer worker. The worker's
 `configure` installs the permission set with `applyFIBImport` and flushes the
 sweep it owes as one ordered publication, the route every other forwarding
 change takes.
@@ -2689,7 +2690,7 @@ change takes.
 <!-- source: internal/component/sysrib/register.go -- runSysRIBPlugin, runRouteViewPlugin -->
 <!-- source: internal/component/sysrib/route_view_config.go -- parseRouteViewConfiguration -->
 <!-- source: internal/component/sysrib/fibimport.go -- parseFIBImportConfig, applyFIBImport -->
-<!-- source: internal/component/sysrib/route_view_worker_operations.go -- ApplyConfiguration, configure, flush -->
+<!-- source: internal/component/sysrib/route_view_worker_operations.go -- applyConfiguration, configure, flush -->
 
 ### Conntrack helper modules
 

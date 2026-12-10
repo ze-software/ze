@@ -1,33 +1,33 @@
 # Test: ze uninstall version removes a stopped release and refuses invalid or bare invocations
-# QUESTION: with two real releases (26.11.28 and 26.12.03) installed under a
+# QUESTION: with two real releases (26.48.61 and 26.49.41) installed under a
 #   scratch root, does bare `ze uninstall` refuse naming both explicit forms, does
-#   `ze uninstall version 26.10.01` refuse naming the installed releases and
-#   `ze show version list`, and does `ze uninstall version 26.12.03` remove the
-#   latest stopped release so the next command rolls back to 26.11.28?
+#   `ze uninstall version 26.40.41` refuse naming the installed releases and
+#   `ze show version list`, and does `ze uninstall version 26.49.41` remove the
+#   latest stopped release so the next command rolls back to 26.48.61?
 # WHY NOT A UNIT TEST: exercises the real POSIX sh launcher delegating validation
 #   to the real ze binary (`uninstall check-version`), then atomically hiding and
-#   deleting the version directory and switching subsequent commands to 26.11.28.
+#   deleting the version directory and switching subsequent commands to 26.48.61.
 # VALIDATES: spec-release-build AC-40, AC-42, AC-52, and Q-8 (a).
 # PREVENTS: bare `ze uninstall` deleting files, missing-version refusals losing
-#   their fix line, or removing the latest release failing to fall back to 26.11.28.
+#   their fix line, or removing the latest release failing to fall back to 26.48.61.
 
 option=timeout:value=60s
 option=env:var=ZE_VERSION:value=
 
-cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.11.28 26.12.03:exit=0
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.48.61 26.49.41:exit=0
 
 cmd=foreground:seq=2:exec=./usr/local/bin/ze uninstall:exit=1
 expect=stderr:contains=ze uninstall version
 expect=stderr:contains=ze uninstall all
 
-cmd=foreground:seq=3:exec=./usr/local/bin/ze uninstall version 26.10.01:exit=1
-expect=stderr:contains=26.10.01
-expect=stderr:contains=26.12.03
-expect=stderr:contains=26.11.28
+cmd=foreground:seq=3:exec=./usr/local/bin/ze uninstall version 26.40.41:exit=1
+expect=stderr:contains=26.40.41
+expect=stderr:contains=26.49.41
+expect=stderr:contains=26.48.61
 expect=stderr:contains=ze show version list
 
-cmd=foreground:seq=4:exec=./usr/local/bin/ze uninstall version 26.12.03:exit=0
+cmd=foreground:seq=4:exec=./usr/local/bin/ze uninstall version 26.49.41:exit=0
 
 cmd=foreground:seq=5:exec=./usr/local/bin/ze show version list:exit=0
-expect=stdout:contains=26.11.28
-reject=stdout:contains=26.12.03
+expect=stdout:contains=26.48.61
+reject=stdout:contains=26.49.41

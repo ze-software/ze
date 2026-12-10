@@ -30716,7 +30716,7 @@
             "type": "uint32"
           },
           {
-            "description": "One answer is {\"version\":\"26.05.17\"}. Ze compares that\nvalue against its own release version, in lexicographic\norder.",
+            "description": "One answer is {\"version\":\"26.20.71\"}. Ze compares that\nvalue against its own release version, in lexicographic\norder.",
             "kind": "leaf",
             "name": "url",
             "short-help": "HTTPS URL that serves a JSON object with a 'version' field.",

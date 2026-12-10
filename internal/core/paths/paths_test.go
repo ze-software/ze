@@ -144,32 +144,32 @@ func TestClassifyBinaryVersionDirectory(t *testing.T) {
 		wantData   string
 	}{
 		{
-			binary:     "/usr/lib/ze/26.11.28/ze",
+			binary:     "/usr/lib/ze/26.48.61/ze",
 			wantConfig: "/etc/ze",
 			wantData:   "/var/lib/ze",
 		},
 		{
-			binary:     "/usr/local/lib/ze/26.11.28/ze",
+			binary:     "/usr/local/lib/ze/26.48.61/ze",
 			wantConfig: "/etc/ze",
 			wantData:   "/var/lib/ze",
 		},
 		{
-			binary:     "/usr/local/lib/ze/26.11.28.1/ze",
+			binary:     "/usr/local/lib/ze/26.48.62/ze",
 			wantConfig: "/etc/ze",
 			wantData:   "/var/lib/ze",
 		},
 		{
-			binary:     "/opt/ze/lib/ze/26.11.28/ze",
+			binary:     "/opt/ze/lib/ze/26.48.61/ze",
 			wantConfig: "/opt/ze/etc/ze",
 			wantData:   "/opt/ze/var/lib/ze",
 		},
 		{
-			binary:     "/lib/ze/26.11.28/ze",
+			binary:     "/lib/ze/26.48.61/ze",
 			wantConfig: "/etc/ze",
 			wantData:   "/var/lib/ze",
 		},
 		{
-			binary:     "lib/ze/26.11.28/ze",
+			binary:     "lib/ze/26.48.61/ze",
 			wantConfig: "etc/ze",
 			wantData:   "var/lib/ze",
 		},
@@ -207,27 +207,27 @@ func TestConfigDirFromBinaryHomebrewCellar(t *testing.T) {
 		wantData   string
 	}{
 		{
-			binary:     "/opt/homebrew/Cellar/ze/26.11.28/bin/ze",
+			binary:     "/opt/homebrew/Cellar/ze/26.48.61/bin/ze",
 			wantConfig: "/opt/homebrew/etc/ze",
 			wantData:   "/opt/homebrew/var/lib/ze",
 		},
 		{
-			binary:     "/opt/homebrew/Cellar/ze/26.11.28/lib/ze/26.11.28/ze",
+			binary:     "/opt/homebrew/Cellar/ze/26.48.61/lib/ze/26.48.61/ze",
 			wantConfig: "/opt/homebrew/etc/ze",
 			wantData:   "/opt/homebrew/var/lib/ze",
 		},
 		{
-			binary:     "/usr/local/Cellar/ze/26.11.28/bin/ze",
+			binary:     "/usr/local/Cellar/ze/26.48.61/bin/ze",
 			wantConfig: "/usr/local/etc/ze",
 			wantData:   "/usr/local/var/lib/ze",
 		},
 		{
-			binary:     "/usr/local/Cellar/ze/26.11.28.1/lib/ze/26.11.28.1/ze",
+			binary:     "/usr/local/Cellar/ze/26.48.62/lib/ze/26.48.62/ze",
 			wantConfig: "/usr/local/etc/ze",
 			wantData:   "/usr/local/var/lib/ze",
 		},
 		{
-			binary:     "/home/linuxbrew/.linuxbrew/Cellar/ze/26.11.28/lib/ze/26.11.28/ze",
+			binary:     "/home/linuxbrew/.linuxbrew/Cellar/ze/26.48.61/lib/ze/26.48.61/ze",
 			wantConfig: "/home/linuxbrew/.linuxbrew/etc/ze",
 			wantData:   "/home/linuxbrew/.linuxbrew/var/lib/ze",
 		},

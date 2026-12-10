@@ -11,10 +11,10 @@ package runner
 // built beside ze, so a fixture execs it by bare name off the child PATH.
 const UpgradeBinary = "ze-upgrade"
 
-// UpgradeRelease is the release UpgradeBinary reports. It is a valid YY.MM.DD
+// UpgradeRelease is the release UpgradeBinary reports. It is a valid YY.WW.DR
 // release that neither the unstamped DUT ("dev") nor Build's stamp (the build
 // day) produces before 2099-12-31.
-const UpgradeRelease = "99.12.31"
+const UpgradeRelease = "99.53.41"
 
 // UpgradeLDFlags is the -ldflags value that stamps UpgradeRelease. Every
 // route that builds UpgradeBinary passes it, and no other build does.

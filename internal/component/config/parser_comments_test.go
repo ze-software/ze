@@ -56,7 +56,7 @@ func parseComments(t *testing.T, input string) *Tree {
 // blank line after it).
 // PREVENTS: a comment attached to the wrong statement, or to none.
 func TestParserAttachesComments(t *testing.T) {
-	tree := parseComments(t, `# ze-schema: 26.10.07
+	tree := parseComments(t, `# ze-schema: 26.41.31
 # header
 
 # lead router-id
@@ -83,7 +83,7 @@ inactive: local-as 65000
 `)
 
 	require.Equal(t, blockComments{
-		Head:    []string{" ze-schema: 26.10.07", " header"},
+		Head:    []string{" ze-schema: 26.41.31", " header"},
 		Closing: []string{" end of file"},
 	}, tree.commentsOfBlock())
 	require.Equal(t, statementComments{
@@ -118,8 +118,8 @@ inactive: local-as 65000
 	}, p2.commentsOfBlock())
 
 	t.Run("stamp is head without a blank line", func(t *testing.T) {
-		tree := parseComments(t, "# ze-schema: 26.10.07\n# lead\nrouter-id 192.0.2.1\n")
-		require.Equal(t, blockComments{Head: []string{" ze-schema: 26.10.07"}}, tree.commentsOfBlock())
+		tree := parseComments(t, "# ze-schema: 26.41.31\n# lead\nrouter-id 192.0.2.1\n")
+		require.Equal(t, blockComments{Head: []string{" ze-schema: 26.41.31"}}, tree.commentsOfBlock())
 		require.Equal(t, statementComments{Leading: []string{" lead"}}, tree.commentsOfLeaf("router-id"))
 	})
 	t.Run("no blank line, no head", func(t *testing.T) {

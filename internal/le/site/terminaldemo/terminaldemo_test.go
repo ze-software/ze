@@ -59,7 +59,7 @@ func TestBuildCommandsUseRendererEnvironment(t *testing.T) {
 	t.Setenv("GOROOT", tree)
 	toolchain := gotoolchain.Toolchain{
 		Root: root, Features: []string{"ze_alpha", "ze_beta"}, ExtraTags: []string{"ze_extra"},
-		GoToolchain: "go1.26.6", Version: "26.08.27", BuildDate: "2026-08-27T12:34:56Z",
+		GoToolchain: "go1.26.6", Version: "26.35.41", BuildDate: "2026-08-27T12:34:56Z",
 	}
 	ze, _ := buildCommand(root, toolchain, "arm64", demoTags(toolchain))
 	assertEnvironmentLast(t, ze.Env, "CGO_ENABLED", "0")
@@ -339,7 +339,7 @@ func TestRenderAllRunsValidationAndPublishesExactArtifacts(t *testing.T) {
 	mustWrite(t, filepath.Join(fixture.artifacts, "browser.png"), "superseded\n")
 	var output bytes.Buffer
 	engine := fixture.engine(&output)
-	report, err := engine.RenderAll("26.08.27")
+	report, err := engine.RenderAll("26.35.41")
 	if err != nil {
 		t.Fatalf("RenderAll: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestRenderAllRunsValidationAndPublishesExactArtifacts(t *testing.T) {
 		t.Errorf("validation received render release env: %v", validation)
 	}
 	render := fixture.commands[3].Args
-	assertSubsequence(t, render, []string{"--env", "ZE_DEMO_RELEASE=26.08.27", "--env", "ZE_DEMO_SPEEDUP=5", "fixture-renderer:3"})
+	assertSubsequence(t, render, []string{"--env", "ZE_DEMO_RELEASE=26.35.41", "--env", "ZE_DEMO_SPEEDUP=5", "fixture-renderer:3"})
 	browserRender := fixture.commands[4].Args
 	assertSubsequence(t, browserRender, []string{"docker", "run", "--rm", "--platform", "linux/amd64", "--privileged", "--network", "none"})
 	for _, command := range fixture.commands {
@@ -389,7 +389,7 @@ func TestRenderAllRunsValidationAndPublishesExactArtifacts(t *testing.T) {
 		t.Errorf("output = %q", output.String())
 	}
 	before := mustRead(t, filepath.Join(fixture.artifacts, "manifest.json"))
-	if _, err := engine.checkAll("26.08.27"); err != nil {
+	if _, err := engine.checkAll("26.35.41"); err != nil {
 		t.Fatalf("release check after render: %v", err)
 	}
 	after := mustRead(t, filepath.Join(fixture.artifacts, "manifest.json"))
@@ -403,12 +403,12 @@ func TestRenderAllRunsValidationAndPublishesExactArtifacts(t *testing.T) {
 func TestRenderOneRecordsTheNamedDemoAndKeepsTheRest(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatalf("RenderAll: %v", err)
 	}
 	fixture.commands = nil
 
-	report, err := engine.RenderOne("term", "26.08.28")
+	report, err := engine.RenderOne("term", "26.35.51")
 	if err != nil {
 		t.Fatalf("RenderOne: %v", err)
 	}
@@ -432,13 +432,13 @@ func TestRenderOneRecordsTheNamedDemoAndKeepsTheRest(t *testing.T) {
 	if err := readJSON(fixture.artifacts, &published); err != nil {
 		t.Fatalf("read published manifest: %v", err)
 	}
-	if published.Demos["term"].Release != "26.08.28" {
+	if published.Demos["term"].Release != "26.35.51" {
 		t.Errorf("term was published for release %q", published.Demos["term"].Release)
 	}
 	// The demo this run did not record keeps its entry and its release. A
 	// partial render that rewrote the manifest from its own selection would
 	// unpublish the rest of the gallery.
-	if published.Demos["browser"].Release != "26.08.27" {
+	if published.Demos["browser"].Release != "26.35.41" {
 		t.Errorf("browser was published for release %q, want the release of the run that recorded it",
 			published.Demos["browser"].Release)
 	}
@@ -455,7 +455,7 @@ func TestRenderOneRefusesAnIdTheManifestDoesNotDeclare(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
 
-	_, err := engine.RenderOne("termm", "26.08.27")
+	_, err := engine.RenderOne("termm", "26.35.41")
 	if err == nil {
 		t.Fatal("an unknown demo id was accepted")
 	}
@@ -497,9 +497,9 @@ func TestEveryModeFailsClosedOnTheManifestContract(t *testing.T) {
 		run  func(*Engine) error
 	}{
 		{"check", func(engine *Engine) error { _, err := engine.checkAll(""); return err }},
-		{"release-check", func(engine *Engine) error { _, err := engine.checkAll("26.08.27"); return err }},
+		{"release-check", func(engine *Engine) error { _, err := engine.checkAll("26.35.41"); return err }},
 		{"validation", func(engine *Engine) error { _, err := engine.validationCheckAll(); return err }},
-		{"render", func(engine *Engine) error { _, err := engine.RenderAll("26.08.27"); return err }},
+		{"render", func(engine *Engine) error { _, err := engine.RenderAll("26.35.41"); return err }},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			fixture := newDemoFixture(t)
@@ -550,7 +550,7 @@ func TestAPrivilegedDemoWithoutAReasonIsRefused(t *testing.T) {
 			manifest.Demos[1].Privileged = tc.privileged
 			manifest.Demos[1].PrivilegedReason = tc.reason
 			writeJSON(t, path, manifest)
-			_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27")
+			_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41")
 			if err == nil {
 				t.Fatal("the manifest was accepted")
 			}
@@ -589,7 +589,7 @@ func TestANetSysctlDemoRunsWithoutPrivilege(t *testing.T) {
 	t.Run("granted", func(t *testing.T) {
 		fixture := newDemoFixture(t)
 		setNetSysctl(t, fixture, false)
-		if _, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27"); err != nil {
+		if _, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41"); err != nil {
 			t.Fatalf("RenderAll: %v", err)
 		}
 		runs := 0
@@ -613,7 +613,7 @@ func TestANetSysctlDemoRunsWithoutPrivilege(t *testing.T) {
 		fixture := newDemoFixture(t)
 		setNetSysctl(t, fixture, false)
 		fixture.netSysctlRefusal = errors.New("load it with: sudo apparmor_parser -r ze-lab-net-sysctl")
-		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27")
+		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41")
 		if err == nil {
 			t.Fatal("a net-sysctl demo ran on a host that cannot confine its writes")
 		}
@@ -635,7 +635,7 @@ func TestANetSysctlDemoRunsWithoutPrivilege(t *testing.T) {
 		fixture := newDemoFixture(t)
 		setNetSysctl(t, fixture, false)
 		fixture.appArmorUnapplied = true
-		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27")
+		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41")
 		if err == nil {
 			t.Fatal("a demo whose profile the daemon could not apply was accepted")
 		}
@@ -655,7 +655,7 @@ func TestANetSysctlDemoRunsWithoutPrivilege(t *testing.T) {
 	t.Run("both grants", func(t *testing.T) {
 		fixture := newDemoFixture(t)
 		setNetSysctl(t, fixture, true)
-		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27")
+		_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41")
 		if err == nil {
 			t.Fatal("a demo stating --privileged and net-sysctl was accepted")
 		}
@@ -673,10 +673,10 @@ func TestANetSysctlDemoRunsWithoutPrivilege(t *testing.T) {
 func TestCheckRejectsReleaseAndSourceDrift(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatalf("render fixture: %v", err)
 	}
-	if _, err := engine.checkAll("26.08.28"); err == nil || !strings.Contains(err.Error(), "rendered for '26.08.27', expected '26.08.28'") {
+	if _, err := engine.checkAll("26.35.51"); err == nil || !strings.Contains(err.Error(), "rendered for '26.35.41', expected '26.35.51'") {
 		t.Fatalf("release drift error = %v", err)
 	}
 	mustWrite(t, filepath.Join(fixture.root, "demos", "terminal", "term", "demo.tape"), "Source common.tape\nSleep 6s\nType show term\n")
@@ -760,7 +760,7 @@ func TestRenderRefusesAnUnbuiltRendererImage(t *testing.T) {
 	fixture := newDemoFixture(t)
 	fixture.missingImage = 1
 	var output bytes.Buffer
-	_, err := fixture.engine(&output).RenderAll("26.08.30")
+	_, err := fixture.engine(&output).RenderAll("26.35.71")
 	if err == nil {
 		t.Fatal("a render with no renderer image was accepted")
 	}
@@ -801,7 +801,7 @@ func TestRenderRefusesARendererImageBuiltFromOtherPins(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newDemoFixture(t)
 			fixture.staleLabels = tc.labels
-			_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.10.30")
+			_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.44.51")
 			if err == nil {
 				t.Fatal("a render with a stale renderer image was accepted")
 			}
@@ -825,7 +825,7 @@ func TestRenderRefusesARendererImageBuiltFromOtherPins(t *testing.T) {
 func TestRenderReportsAnImageCheckTheDaemonDidNotAnswer(t *testing.T) {
 	fixture := newDemoFixture(t)
 	fixture.daemonDown = true
-	_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.10.19")
+	_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.43.11")
 	if err == nil {
 		t.Fatal("a render whose image check failed was accepted")
 	}
@@ -845,7 +845,7 @@ func TestRenderReportsAnImageCheckTheDaemonDidNotAnswer(t *testing.T) {
 func TestTranscriptRefusalMovesTheRecordingOutOfPublishedArtifacts(t *testing.T) {
 	fixture := newDemoFixture(t)
 	fixture.wrongTranscript = true
-	_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.08.27")
+	_, err := fixture.engine(&bytes.Buffer{}).RenderAll("26.35.41")
 	if err == nil || !strings.Contains(err.Error(), "the recording does not show") {
 		t.Fatalf("error = %v", err)
 	}
@@ -868,7 +868,7 @@ func TestTranscriptRefusalMovesTheRecordingOutOfPublishedArtifacts(t *testing.T)
 func TestCheckRejectsArtifactDigestDrift(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatalf("render fixture: %v", err)
 	}
 	mustWrite(t, filepath.Join(fixture.artifacts, "term.cast"), "modified\n")
@@ -1142,7 +1142,7 @@ func TestSourceDigestFollowsSourcedTapes(t *testing.T) {
 	showcase := Demo{ID: "showcase", Kind: "terminal", Source: "showcase/demo.tape"}
 
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatalf("render fixture: %v", err)
 	}
 	digests := func() []string {

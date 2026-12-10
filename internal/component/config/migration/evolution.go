@@ -15,12 +15,12 @@ import (
 )
 
 var (
-	errInvalidRelease  = errors.New("invalid evolution release format (want YY.MM.DD or YY.MM.DD.N)")
+	errInvalidRelease  = errors.New("invalid evolution release: a Ze release is YY.WW.DR (ISO week-year, ISO week 01-53, ISO weekday 1-7, release 0-9 within the day); tag the evolution with the release that introduces it, for example 26.50.31")
 	errDuplicateEvolve = errors.New("duplicate evolution registration")
 )
 
 // Evolution defines a single Ze-to-Ze schema change.
-// Each evolution is tagged with the Ze release (YY.MM.DD or YY.MM.DD.N) that introduced the change.
+// Each evolution is tagged with the Ze release (YY.WW.DR) that introduced the change.
 // On startup, evolutions with Release > the stamp's release are applied in order.
 type Evolution struct {
 	Release     string
@@ -129,7 +129,7 @@ func Evolve(tree *config.Tree, stampRelease string) (*EvolveResult, error) {
 }
 
 // applicableEvolutions returns evolutions newer than stampRelease, sorted.
-// When stampRelease is empty or unparseable (e.g. "dev" or "dev-YY.MM.DD"), every
+// When stampRelease is empty or unparseable (e.g. "dev" or "dev-YY.WW.DR"), every
 // evolution applies except a StampedOnly one, which needs a dated stamp to know
 // the file is old.
 func applicableEvolutions(stampRelease string) []Evolution {

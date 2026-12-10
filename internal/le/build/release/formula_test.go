@@ -19,7 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-const testFormulaTag = "26.12.03"
+const testFormulaTag = "26.49.41"
 
 func sampleFormulaHashes(tag string, targets []Target) map[string]string {
 	hashes := make(map[string]string, len(targets))

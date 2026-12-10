@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	pkgManagedRelease    = "26.11.28"
+	pkgManagedRelease    = "26.48.61"
 	pkgManagedMethod     = "deb"
 	pkgManagedUpgradeFix = "sudo apt install ./ze_<version>_<arch>.deb"
 	pkgManagedCmdCheck   = "update system firmware check"

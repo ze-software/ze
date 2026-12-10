@@ -38,9 +38,9 @@ import (
 )
 
 const (
-	selfUpdateSignedVersion        = "99.12.31"
-	selfUpdateRunningOld           = "26.01.01"
-	selfUpdateRunningMid           = "26.05.01"
+	selfUpdateSignedVersion        = "99.53.41"
+	selfUpdateRunningOld           = "26.01.41"
+	selfUpdateRunningMid           = "26.18.51"
 	selfUpdateResultFailedSig      = "failed-signature"
 	selfUpdateCmdShow              = "show system update"
 	selfUpdateCmdShowHistory       = "show system update history"
@@ -671,11 +671,11 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 }
 
 // selfUpdateInstallVersionDirectory proves AC-23, Q-6 (a), AC-47, and Story 8
-// end-to-end: a daemon running from <prefix>/lib/ze/26.01.01/ze downloads a
+// end-to-end: a daemon running from <prefix>/lib/ze/26.01.41/ze downloads a
 // signed release archive from a fixture server, installs
-// <prefix>/lib/ze/99.12.31/{ze,LICENSE,README.md} beside the running version,
+// <prefix>/lib/ze/99.53.41/{ze,LICENSE,README.md} beside the running version,
 // leaves both the running version and <prefix>/bin/ze launcher byte-identical,
-// leaves no .prev file, makes `<prefix>/bin/ze version` run 99.12.31, and
+// leaves no .prev file, makes `<prefix>/bin/ze version` run 99.53.41, and
 // refuses `update system firmware rollback` with the three rollback commands.
 func selfUpdateInstallVersionDirectory(ctx context.Context, dir string) error {
 	zeBin, err := uiZEBinary()
@@ -884,7 +884,7 @@ func selfUpdateUnsignedRefused(ctx context.Context, dir string) error {
 	}
 
 	var binaryReqs atomic.Int64
-	unsignedBody := []byte(`{"version":"99.12.31","sha256":"` + strings.Repeat("0", 64) + `","size":1024}`)
+	unsignedBody := []byte(`{"version":"99.53.41","sha256":"` + strings.Repeat("0", 64) + `","size":1024}`)
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", selfUpdateLoopbackColon+"0")
 	if err != nil {
@@ -1112,7 +1112,7 @@ func selfUpdateWrongKeyRefused(ctx context.Context, dir string) error {
 }
 
 // selfUpdateDowngradeRefused proves AC-8 end-to-end: a validly signed manifest
-// offering an older version (26.01.01) while running 26.05.01 is refused naming
+// offering an older version (26.01.41) while running 26.18.51 is refused naming
 // "not newer" and "update system firmware rollback" with zero binary downloads.
 func selfUpdateDowngradeRefused(ctx context.Context, dir string) error {
 	zeBin, err := uiZEBinary()

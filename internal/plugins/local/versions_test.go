@@ -100,12 +100,12 @@ func newTestVersionRuntime(prefix, runningRel string) *versionRuntime {
 // PREVENTS: missing or guessed daemon-running status, wrong selection flag,
 // leaking a post-release vpp column, or table/JSON divergence.
 func TestVersionListRows(t *testing.T) {
-	prefix, _ := stageVersionedPrefix(t, "26.11.28", "26.12.03")
-	rt := newTestVersionRuntime(prefix, "26.12.03")
+	prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
+	rt := newTestVersionRuntime(prefix, "26.49.41")
 	rt.service = &stubVersionService{
 		available: true,
 		running:   true,
-		activeExe: filepath.Join(installlayout.VersionDir(prefix, "26.12.03"), "ze"),
+		activeExe: filepath.Join(installlayout.VersionDir(prefix, "26.49.41"), "ze"),
 	}
 	rt.acquireLock = func(string) (io.Closer, error) { return nil, storage.ErrBusy }
 
@@ -117,27 +117,27 @@ func TestVersionListRows(t *testing.T) {
 		t.Fatalf("len(rows) = %d, want 2", len(rows))
 	}
 
-	if rows[0].Release != "26.12.03" || !rows[0].Latest || !rows[0].Selected || rows[0].DaemonRunning != show.DaemonRunningYes {
-		t.Errorf("row[0] = %+v, want 26.12.03 latest=true selected=true daemon-running=yes", rows[0])
+	if rows[0].Release != "26.49.41" || !rows[0].Latest || !rows[0].Selected || rows[0].DaemonRunning != show.DaemonRunningYes {
+		t.Errorf("row[0] = %+v, want 26.49.41 latest=true selected=true daemon-running=yes", rows[0])
 	}
-	if rows[1].Release != "26.11.28" || rows[1].Latest || rows[1].Selected || rows[1].DaemonRunning != show.DaemonRunningNo {
-		t.Errorf("row[1] = %+v, want 26.11.28 latest=false selected=false daemon-running=no", rows[1])
+	if rows[1].Release != "26.48.61" || rows[1].Latest || rows[1].Selected || rows[1].DaemonRunning != show.DaemonRunningNo {
+		t.Errorf("row[1] = %+v, want 26.48.61 latest=false selected=false daemon-running=no", rows[1])
 	}
-	if rows[0].Owner != "ze" || rows[0].Path != installlayout.VersionDir(prefix, "26.12.03") {
+	if rows[0].Owner != "ze" || rows[0].Path != installlayout.VersionDir(prefix, "26.49.41") {
 		t.Errorf("row[0] owner/path = %q / %q", rows[0].Owner, rows[0].Path)
 	}
 
 	// Verify ZE_VERSION moves selected=true without changing latest=true.
-	rt.envVersion = func() string { return "26.11.28" }
+	rt.envVersion = func() string { return "26.48.61" }
 	rows, err = rt.listVersions(false)
 	if err != nil {
 		t.Fatalf("listVersions with ZE_VERSION: %v", err)
 	}
 	if !rows[0].Latest || rows[0].Selected {
-		t.Errorf("with ZE_VERSION=26.11.28: row[0] = %+v, want latest=true selected=false", rows[0])
+		t.Errorf("with ZE_VERSION=26.48.61: row[0] = %+v, want latest=true selected=false", rows[0])
 	}
 	if rows[1].Latest || !rows[1].Selected {
-		t.Errorf("with ZE_VERSION=26.11.28: row[1] = %+v, want latest=false selected=true", rows[1])
+		t.Errorf("with ZE_VERSION=26.48.61: row[1] = %+v, want latest=false selected=true", rows[1])
 	}
 
 	// Verify unreadable ActiveExecutable yields "unknown" (never a guess).
@@ -176,7 +176,7 @@ func TestVersionListRows(t *testing.T) {
 	}
 	jsonOut := jsonFmt(string(rawJSON))
 	tableOut := tableFmt(string(rawJSON))
-	for _, want := range []string{"26.12.03", "26.11.28", "unknown", "ze"} {
+	for _, want := range []string{"26.49.41", "26.48.61", "unknown", "ze"} {
 		if !strings.Contains(jsonOut, want) {
 			t.Errorf("| json output missing %q:\n%s", want, jsonOut)
 		}
@@ -199,7 +199,7 @@ func TestVersionListRows(t *testing.T) {
 func TestVersionListPackageAndAppliance(t *testing.T) {
 	for _, method := range []string{installlayout.InstallMethodDeb, installlayout.InstallMethodRPM, installlayout.InstallMethodHomebrew} {
 		t.Run("package-"+method, func(t *testing.T) {
-			prefix, _ := stageVersionedPrefix(t, "26.12.03")
+			prefix, _ := stageVersionedPrefix(t, "26.49.41")
 			marker := installlayout.InstallMethodPath(prefix)
 			if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 				t.Fatal(err)
@@ -207,7 +207,7 @@ func TestVersionListPackageAndAppliance(t *testing.T) {
 			if err := os.WriteFile(marker, []byte(method+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			rt := newTestVersionRuntime(prefix, "26.12.03")
+			rt := newTestVersionRuntime(prefix, "26.49.41")
 			rows, err := rt.listVersions(false)
 			if err != nil {
 				t.Fatalf("listVersions(%s): %v", method, err)
@@ -215,7 +215,7 @@ func TestVersionListPackageAndAppliance(t *testing.T) {
 			if len(rows) != 1 {
 				t.Fatalf("len(rows) = %d, want 1", len(rows))
 			}
-			if rows[0].Release != "26.12.03" || !rows[0].Latest || !rows[0].Selected {
+			if rows[0].Release != "26.49.41" || !rows[0].Latest || !rows[0].Selected {
 				t.Errorf("row = %+v", rows[0])
 			}
 		})
@@ -227,7 +227,7 @@ func TestVersionListPackageAndAppliance(t *testing.T) {
 			evalSymlinks:   func(p string) (string, error) { return p, nil },
 			detectPlatform: func() (*host.PlatformInfo, error) { return &host.PlatformInfo{Type: host.PlatformGokrazy}, nil },
 			envVersion:     func() string { return "" },
-			runningRelease: func() string { return "26.12.03" },
+			runningRelease: func() string { return "26.49.41" },
 			ownerName:      func(string) string { return "root" },
 		}
 		rows, err := rt.listVersions(true)
@@ -237,7 +237,7 @@ func TestVersionListPackageAndAppliance(t *testing.T) {
 		if len(rows) != 1 {
 			t.Fatalf("appliance len(rows) = %d, want 1", len(rows))
 		}
-		if rows[0].Release != "26.12.03" || !rows[0].Latest || !rows[0].Selected || rows[0].DaemonRunning != show.DaemonRunningYes || rows[0].Path != "/user/ze" {
+		if rows[0].Release != "26.49.41" || !rows[0].Latest || !rows[0].Selected || rows[0].DaemonRunning != show.DaemonRunningYes || rows[0].Path != "/user/ze" {
 			t.Errorf("appliance row = %+v", rows[0])
 		}
 	})
@@ -253,10 +253,10 @@ func TestVersionListPackageAndAppliance(t *testing.T) {
 // the latest stopped version, or omitting the exact fix on the last line.
 func TestVersionDeleteRefusals(t *testing.T) {
 	t.Run("appliance refused", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
+		prefix, _ := stageVersionedPrefix(t, "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
 		rt.detectPlatform = func() (*host.PlatformInfo, error) { return &host.PlatformInfo{Type: host.PlatformGokrazy}, nil }
-		_, err := rt.checkUninstallVersion([]string{"26.12.03"})
+		_, err := rt.checkUninstallVersion([]string{"26.49.41"})
 		assertOperErrFix(t, err, appliancePushFix, "appliance")
 	})
 
@@ -266,7 +266,7 @@ func TestVersionDeleteRefusals(t *testing.T) {
 		installlayout.InstallMethodHomebrew: "brew uninstall ze",
 	} {
 		t.Run("package-"+method, func(t *testing.T) {
-			prefix, _ := stageVersionedPrefix(t, "26.12.03")
+			prefix, _ := stageVersionedPrefix(t, "26.49.41")
 			marker := installlayout.InstallMethodPath(prefix)
 			if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 				t.Fatal(err)
@@ -274,86 +274,86 @@ func TestVersionDeleteRefusals(t *testing.T) {
 			if err := os.WriteFile(marker, []byte(method+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			rt := newTestVersionRuntime(prefix, "26.12.03")
-			_, err := rt.checkUninstallVersion([]string{"26.12.03"})
+			rt := newTestVersionRuntime(prefix, "26.49.41")
+			_, err := rt.checkUninstallVersion([]string{"26.49.41"})
 			assertOperErrFix(t, err, wantFix, method)
 		})
 	}
 
 	t.Run("no version named", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.11.28", "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
+		prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
 		_, err := rt.checkUninstallVersion(nil)
-		assertOperErrFix(t, err, "ze uninstall version 26.12.03", "no release version")
+		assertOperErrFix(t, err, "ze uninstall version 26.49.41", "no release version")
 	})
 
 	t.Run("no such version", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.11.28", "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
-		_, err := rt.checkUninstallVersion([]string{"26.10.01"})
-		assertOperErrFix(t, err, versionListFix, "26.10.01")
-		if !strings.Contains(err.Error(), "26.12.03") || !strings.Contains(err.Error(), "26.11.28") {
+		prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
+		_, err := rt.checkUninstallVersion([]string{"26.40.41"})
+		assertOperErrFix(t, err, versionListFix, "26.40.41")
+		if !strings.Contains(err.Error(), "26.49.41") || !strings.Contains(err.Error(), "26.48.61") {
 			t.Errorf("refusal did not list installed versions: %v", err)
 		}
 	})
 
 	t.Run("daemon runs from target version", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.11.28", "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
+		prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
 		rt.service = &stubVersionService{
 			available: true,
 			running:   true,
-			activeExe: filepath.Join(installlayout.VersionDir(prefix, "26.12.03"), "ze"),
+			activeExe: filepath.Join(installlayout.VersionDir(prefix, "26.49.41"), "ze"),
 		}
 		rt.acquireLock = func(string) (io.Closer, error) { return nil, storage.ErrBusy }
 
-		_, err := rt.checkUninstallVersion([]string{"26.12.03"})
-		assertOperErrFix(t, err, serviceStopFix, "26.12.03")
-		if !strings.Contains(err.Error(), "ze uninstall version 26.12.03") || !strings.Contains(err.Error(), serviceStartCommand) {
+		_, err := rt.checkUninstallVersion([]string{"26.49.41"})
+		assertOperErrFix(t, err, serviceStopFix, "26.49.41")
+		if !strings.Contains(err.Error(), "ze uninstall version 26.49.41") || !strings.Contains(err.Error(), serviceStartCommand) {
 			t.Errorf("refusal must name the next two commands (removal + start): %v", err)
 		}
 
-		// Removing the OTHER (unused) version while daemon runs 26.12.03 is allowed.
-		if _, err := rt.checkUninstallVersion([]string{"26.11.28"}); err != nil {
-			t.Fatalf("removing unused 26.11.28 refused: %v", err)
+		// Removing the OTHER (unused) version while daemon runs 26.49.41 is allowed.
+		if _, err := rt.checkUninstallVersion([]string{"26.48.61"}); err != nil {
+			t.Fatalf("removing unused 26.48.61 refused: %v", err)
 		}
 	})
 
 	t.Run("manual daemon unknown version", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.11.28", "26.12.03")
+		prefix, _ := stageVersionedPrefix(t, "26.48.61", "26.49.41")
 		configDir := filepath.Join(prefix, "etc", "ze")
 		if err := os.MkdirAll(filepath.Join(configDir, storage.TreeName), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		rt := newTestVersionRuntime(prefix, "26.12.03")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
 		rt.service = &stubVersionService{available: false}
 		rt.acquireLock = func(string) (io.Closer, error) { return nil, storage.ErrBusy }
 
-		_, err := rt.checkUninstallVersion([]string{"26.12.03"})
+		_, err := rt.checkUninstallVersion([]string{"26.49.41"})
 		assertOperErrFix(t, err, manualDaemonStopFix, configDir)
 	})
 
 	t.Run("caller cannot write directory", func(t *testing.T) {
-		prefix, _ := stageVersionedPrefix(t, "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
+		prefix, _ := stageVersionedPrefix(t, "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
 		rt.ownerName = func(string) string { return "root" }
 		rt.checkWritable = func(string) error { return os.ErrPermission }
 
-		_, err := rt.checkUninstallVersion([]string{"26.12.03"})
-		assertOperErrFix(t, err, "sudo ze uninstall version 26.12.03", "root")
+		_, err := rt.checkUninstallVersion([]string{"26.49.41"})
+		assertOperErrFix(t, err, "sudo ze uninstall version 26.49.41", "root")
 	})
 
 	t.Run("removing latest and only version when stopped is allowed", func(t *testing.T) {
-		prefix, zeHome := stageVersionedPrefix(t, "26.12.03")
-		rt := newTestVersionRuntime(prefix, "26.12.03")
-		plan, err := rt.checkUninstallVersion([]string{"26.12.03"})
+		prefix, zeHome := stageVersionedPrefix(t, "26.49.41")
+		rt := newTestVersionRuntime(prefix, "26.49.41")
+		plan, err := rt.checkUninstallVersion([]string{"26.49.41"})
 		if err != nil {
 			t.Fatalf("removing stopped latest version refused: %v", err)
 		}
 		if err := removeVersionDir(plan.zeHome, plan.release); err != nil {
 			t.Fatalf("removeVersionDir: %v", err)
 		}
-		if _, statErr := os.Stat(filepath.Join(zeHome, "26.12.03")); !errors.Is(statErr, os.ErrNotExist) {
+		if _, statErr := os.Stat(filepath.Join(zeHome, "26.49.41")); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("version directory still exists: %v", statErr)
 		}
 	})
@@ -387,8 +387,8 @@ func TestVerifyReleaseTarball(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix, _ := stageVersionedPrefix(t, "26.11.28")
-	rt := newTestVersionRuntime(prefix, "26.11.28")
+	prefix, _ := stageVersionedPrefix(t, "26.48.61")
+	rt := newTestVersionRuntime(prefix, "26.48.61")
 	rt.trustedKeys = func() []updatesig.PublicKey { return []updatesig.PublicKey{pub} }
 
 	makeSignedTarball := func(t *testing.T, rel string, members []tarMember) string {
@@ -430,18 +430,18 @@ func TestVerifyReleaseTarball(t *testing.T) {
 
 	validMembers := []tarMember{
 		{name: "usr/local/bin/ze", data: installlayout.LauncherScript, mode: 0o755, typeflag: tar.TypeReg},
-		{name: "usr/local/lib/ze/26.12.03/ze", data: []byte("#!/bin/sh\n"), mode: 0o755, typeflag: tar.TypeReg},
+		{name: "usr/local/lib/ze/26.49.41/ze", data: []byte("#!/bin/sh\n"), mode: 0o755, typeflag: tar.TypeReg},
 	}
 
 	t.Run("accepts valid signed tarball", func(t *testing.T) {
-		tarPath := makeSignedTarball(t, "26.12.03", validMembers)
+		tarPath := makeSignedTarball(t, "26.49.41", validMembers)
 		if err := rt.verifyRelease([]string{tarPath}); err != nil {
 			t.Fatalf("valid tarball refused: %v", err)
 		}
 	})
 
 	t.Run("refuses tampered tarball bytes", func(t *testing.T) {
-		tarPath := makeSignedTarball(t, "26.12.03", validMembers)
+		tarPath := makeSignedTarball(t, "26.49.41", validMembers)
 		f, err := os.OpenFile(tarPath, os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			t.Fatal(err)
@@ -455,8 +455,8 @@ func TestVerifyReleaseTarball(t *testing.T) {
 
 	t.Run("refuses path traversal member", func(t *testing.T) {
 		bad := append([]tarMember{}, validMembers...)
-		bad = append(bad, tarMember{name: "usr/local/lib/ze/26.12.03/../../../etc/evil", data: []byte("bad"), mode: 0o644, typeflag: tar.TypeReg})
-		tarPath := makeSignedTarball(t, "26.12.03", bad)
+		bad = append(bad, tarMember{name: "usr/local/lib/ze/26.49.41/../../../etc/evil", data: []byte("bad"), mode: 0o644, typeflag: tar.TypeReg})
+		tarPath := makeSignedTarball(t, "26.49.41", bad)
 		if err := rt.verifyRelease([]string{tarPath}); err == nil {
 			t.Fatal("path traversal accepted")
 		}
@@ -464,8 +464,8 @@ func TestVerifyReleaseTarball(t *testing.T) {
 
 	t.Run("refuses symlink member", func(t *testing.T) {
 		bad := append([]tarMember{}, validMembers...)
-		bad = append(bad, tarMember{name: "usr/local/lib/ze/26.12.03/link", linkname: "/etc/passwd", mode: 0o777, typeflag: tar.TypeSymlink})
-		tarPath := makeSignedTarball(t, "26.12.03", bad)
+		bad = append(bad, tarMember{name: "usr/local/lib/ze/26.49.41/link", linkname: "/etc/passwd", mode: 0o777, typeflag: tar.TypeSymlink})
+		tarPath := makeSignedTarball(t, "26.49.41", bad)
 		if err := rt.verifyRelease([]string{tarPath}); err == nil {
 			t.Fatal("symlink member accepted")
 		}
@@ -474,9 +474,9 @@ func TestVerifyReleaseTarball(t *testing.T) {
 	t.Run("refuses setuid member", func(t *testing.T) {
 		bad := []tarMember{
 			{name: "usr/local/bin/ze", data: installlayout.LauncherScript, mode: 0o755, typeflag: tar.TypeReg},
-			{name: "usr/local/lib/ze/26.12.03/ze", data: []byte("#!/bin/sh\n"), mode: 0o4755, typeflag: tar.TypeReg},
+			{name: "usr/local/lib/ze/26.49.41/ze", data: []byte("#!/bin/sh\n"), mode: 0o4755, typeflag: tar.TypeReg},
 		}
-		tarPath := makeSignedTarball(t, "26.12.03", bad)
+		tarPath := makeSignedTarball(t, "26.49.41", bad)
 		if err := rt.verifyRelease([]string{tarPath}); err == nil {
 			t.Fatal("setuid member accepted")
 		}

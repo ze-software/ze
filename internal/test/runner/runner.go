@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/version"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	"github.com/ze-software/ze/internal/test/sessionpath"
 )
@@ -431,11 +432,17 @@ func (r *Runner) Build(ctx context.Context) error {
 
 	r.display.buildStatus(true, nil)
 
-	// Build ze with a non-release development stamp (dev-YY.MM.DD) so a test
-	// build is never mistaken for a release of the same day.
+	// Build ze with a non-release development stamp (dev-YY.WW.DR, today's
+	// nightly name behind a dev- prefix) so a test build is never mistaken for
+	// a release of the same day.
 	now := time.Now()
+	day, err := version.DayRelease(now, 0)
+	if err != nil {
+		r.display.buildStatus(false, err)
+		return fmt.Errorf("build ze: %w", err)
+	}
 	var tb textbuf.Buffer
-	ldflags := tb.Str("-X main.version=dev-").Str(now.Format("06.01.02")).Str(" -X main.buildDate=").Str(now.UTC().Format("2006-01-02T15:04:05Z")).String()
+	ldflags := tb.Str("-X main.version=dev-").Str(day.String()).Str(" -X main.buildDate=").Str(now.UTC().Format("2006-01-02T15:04:05Z")).String()
 	zeTags, err := TestBuildTags()
 	if err != nil {
 		r.display.buildStatus(false, err)

@@ -251,14 +251,21 @@ func New(root string) (Toolchain, error) {
 		return Toolchain{}, err
 	}
 
+	// A development build carries today's nightly name behind a dev- prefix
+	// (dev-YY.WW.DR), which no release parser accepts, so it is never
+	// mistaken for a release of the same day.
 	now := time.Now()
+	day, err := version.DayRelease(now, 0)
+	if err != nil {
+		return Toolchain{}, err
+	}
 	return Toolchain{
 		Root:         root,
 		Features:     features,
 		GoToolchain:  pin,
 		Procs:        testProcs(),
 		Timeout:      timeoutFromEnv(),
-		Version:      "dev-" + now.Format("06.01.02"),
+		Version:      "dev-" + day.String(),
 		BuildDate:    now.UTC().Format("2006-01-02T15:04:05Z"),
 		LintMemLimit: lintMemLimit(),
 		LintJobs:     lintJobs,
@@ -297,7 +304,7 @@ func lintJobsRefused(named string) error {
 // NewRelease returns a Toolchain configured for a reproducible release build
 // stamped from explicit tag metadata rather than the host clock.
 //
-// releaseVersion must parse as a strict YY.MM.DD or YY.MM.DD.N release, commit
+// releaseVersion must parse as a strict YY.WW.DR release, commit
 // must carry at least 12 hexadecimal characters (normalized to 12 lowercase
 // characters), and buildDate must be an RFC3339 timestamp (normalized to UTC).
 func NewRelease(root, releaseVersion, commit, buildDate string) (Toolchain, error) {

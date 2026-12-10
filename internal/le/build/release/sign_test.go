@@ -85,7 +85,7 @@ func (f *fakeUpdateSigner) SignStatement(_ context.Context, statementBytes []byt
 func TestSignChecksumsFakeSignerAndRefusals(t *testing.T) {
 	dir := t.TempDir()
 	checksumsPath := filepath.Join(dir, ChecksumsFile)
-	if err := os.WriteFile(checksumsPath, []byte("abcd  ze_26.12.03_linux_amd64.tar.gz\n"), 0o600); err != nil {
+	if err := os.WriteFile(checksumsPath, []byte("abcd  ze_26.49.41_linux_amd64.tar.gz\n"), 0o600); err != nil {
 		t.Fatalf("write checksums: %v", err)
 	}
 
@@ -142,7 +142,7 @@ func TestSignAndVerifyChecksumsWithRealGPG(t *testing.T) {
 
 	dir := t.TempDir()
 	checksumsPath := filepath.Join(dir, ChecksumsFile)
-	if err := os.WriteFile(checksumsPath, []byte("0000  ze_26.12.03_linux_amd64.tar.gz\n"), 0o600); err != nil {
+	if err := os.WriteFile(checksumsPath, []byte("0000  ze_26.49.41_linux_amd64.tar.gz\n"), 0o600); err != nil {
 		t.Fatalf("write checksums: %v", err)
 	}
 

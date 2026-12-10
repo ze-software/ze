@@ -155,16 +155,16 @@ func TestNativeServicePreflightKernelModulePreStep(t *testing.T) {
 		fake.files["/usr/bin/ze"] = "#!/bin/sh\n"
 		fake.files["/usr/lib"] = ""
 		fake.files["/usr/lib/ze"] = ""
-		fake.files["/usr/lib/ze/26.12.03"] = ""
-		fake.files["/usr/lib/ze/26.12.03/ze"] = "binary"
+		fake.files["/usr/lib/ze/26.49.41"] = ""
+		fake.files["/usr/lib/ze/26.49.41/ze"] = "binary"
 		fake.statModes["/usr/bin"] = os.ModeDir | 0o755
 		fake.statModes["/usr/bin/ze"] = 0o755
 		fake.statModes["/usr/lib"] = os.ModeDir | 0o755
 		fake.statModes["/usr/lib/ze"] = os.ModeDir | 0o755
-		fake.statModes["/usr/lib/ze/26.12.03"] = os.ModeDir | 0o755
-		fake.statModes["/usr/lib/ze/26.12.03/ze"] = 0o755
+		fake.statModes["/usr/lib/ze/26.49.41"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze/26.49.41/ze"] = 0o755
 		fake.directories["/usr/lib/ze"] = []os.DirEntry{
-			trustDirEntry{name: "26.12.03", isDir: true},
+			trustDirEntry{name: "26.49.41", isDir: true},
 		}
 		fake.outputs["systemctl show --property=LoadState --property=FragmentPath --property=DropInPaths ze.service"] =
 			"LoadState=loaded\nFragmentPath=" + defaultUnitPath + "\nDropInPaths=\n"
@@ -186,7 +186,7 @@ func TestNativeServicePreflightKernelModulePreStep(t *testing.T) {
 
 	t.Run("refuses /usr package unit when version dir is ze-owned", func(t *testing.T) {
 		fake := newUsrPackageFixture()
-		fake.statUIDs["/usr/lib/ze/26.12.03"] = 999
+		fake.statUIDs["/usr/lib/ze/26.49.41"] = 999
 		rt, _, _ := newTestRuntime(fake)
 		err := (nativeService{rt: rt}).Preflight("/usr/bin/ze", "/etc/ze")
 		if err == nil {

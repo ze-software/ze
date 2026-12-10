@@ -18,7 +18,7 @@ import (
 func evolveTestSetup(t *testing.T) func() {
 	t.Helper()
 	isolateBaseLogLevel(t)
-	version.Stamp("26.05.26", "2026-05-26")
+	version.Stamp("26.22.21", "2026-05-26")
 	return func() { version.Stamp("dev", "unknown") }
 }
 
@@ -51,11 +51,11 @@ func resetEvolutions(t *testing.T) {
 func TestApplyEvolutionsBackupCreated(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerTestEvolution(t, "26.06.01", "backup-test")()
+	defer registerTestEvolution(t, "26.23.11", "backup-test")()
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestApplyEvolutionsBackupCreated(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.05.01", true)
+	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.18.51", true)
 	if evolveErr != nil {
 		t.Fatal(evolveErr)
 	}
@@ -85,7 +85,7 @@ func TestApplyEvolutionsBackupCreated(t *testing.T) {
 		if rErr != nil {
 			continue
 		}
-		if zeconfig.ScanStampRelease(backupData) == "26.05.01" {
+		if zeconfig.ScanStampRelease(backupData) == "26.18.51" {
 			foundBackup = true
 			break
 		}
@@ -98,11 +98,11 @@ func TestApplyEvolutionsBackupCreated(t *testing.T) {
 func TestApplyEvolutionsDataUpdated(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerTestEvolution(t, "26.06.01", "data-update")()
+	defer registerTestEvolution(t, "26.23.11", "data-update")()
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestApplyEvolutionsDataUpdated(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.05.01", true)
+	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.18.51", true)
 	if evolveErr != nil {
 		t.Fatal(evolveErr)
 	}
@@ -123,17 +123,17 @@ func TestApplyEvolutionsDataUpdated(t *testing.T) {
 		t.Error("data should be updated to evolved bytes, got original")
 	}
 	stampedRelease := zeconfig.ScanStampRelease(outcome.data)
-	if stampedRelease != "26.05.26" {
-		t.Errorf("evolved data stamp = %q, want %q", stampedRelease, "26.05.26")
+	if stampedRelease != "26.22.21" {
+		t.Errorf("evolved data stamp = %q, want %q", stampedRelease, "26.22.21")
 	}
 }
 
 func TestApplyEvolutionsNoEvolutionsNeeded(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerTestEvolution(t, "26.04.01", "old-change")()
+	defer registerTestEvolution(t, "26.14.31", "old-change")()
 
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestApplyEvolutionsNoEvolutionsNeeded(t *testing.T) {
 
 	store := newTestStore(t)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	outcome, evolveErr := applyEvolutions(logger, store, "", originalData, tree, "26.05.01", true)
+	outcome, evolveErr := applyEvolutions(logger, store, "", originalData, tree, "26.18.51", true)
 	if evolveErr != nil {
 		t.Fatal(evolveErr)
 	}
@@ -156,9 +156,9 @@ func TestApplyEvolutionsNoEvolutionsNeeded(t *testing.T) {
 func TestApplyEvolutionsStdinConfig(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerTestEvolution(t, "26.06.01", "stdin-test")()
+	defer registerTestEvolution(t, "26.23.11", "stdin-test")()
 
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestApplyEvolutionsStdinConfig(t *testing.T) {
 
 	store := newTestStore(t)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	outcome, evolveErr := applyEvolutions(logger, store, "-", originalData, tree, "26.05.01", true)
+	outcome, evolveErr := applyEvolutions(logger, store, "-", originalData, tree, "26.18.51", true)
 	if evolveErr != nil {
 		t.Fatal(evolveErr)
 	}
@@ -181,11 +181,11 @@ func TestApplyEvolutionsStdinConfig(t *testing.T) {
 func TestApplyEvolutionsWriteBackMatchesDisk(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerTestEvolution(t, "26.06.01", "disk-match")()
+	defer registerTestEvolution(t, "26.23.11", "disk-match")()
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestApplyEvolutionsWriteBackMatchesDisk(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.05.01", true)
+	outcome, evolveErr := applyEvolutions(logger, store, configPath, originalData, tree, "26.18.51", true)
 	if evolveErr != nil {
 		t.Fatal(evolveErr)
 	}

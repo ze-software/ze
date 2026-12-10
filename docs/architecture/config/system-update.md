@@ -95,11 +95,16 @@ report bus with its fix.
 `signing-key-fingerprint`) all surface it with no extra wiring.
 
 **Version comparison uses `version.IsValidRelease` and `version.CompareReleases`.**
-Ze releases are `YY.MM.DD` or `YY.MM.DD.N` (strict calendar dates with two-digit
-year `00-99`, month `01-12`, real days per month including leap years, and
-optional same-day counter `1-999` with no leading zero), compared numerically
-part by part with an absent counter sorting before `.1`. Unparseable versions on
-either side, such as `dev`, `dev-YY.MM.DD`, or `unknown` on a development or
+Ze releases are named `YY.WW.DR`, exactly 8 characters: the two-digit ISO 8601
+week-numbering year `00-99`, the two-digit ISO week `01` through the last week
+of that ISO year (`52` or `53`), the ISO weekday `D` (`1` for Monday through
+`7` for Sunday), and the release `R` within that day. `R` is `0` for the day's
+automated nightly and `1-9` for the releases a maintainer tags, so Wednesday
+9 December 2026 has the nightly `26.50.30` and the releases `26.50.31` and
+`26.50.32`. Every field has a fixed width, so `CompareReleases`, which orders
+by year, week, weekday and release, gives the same order as comparing the
+names as text, and both follow time. Unparseable versions on
+either side, such as `dev`, `dev-YY.WW.D0`, or `unknown` on a development or
 test build, short-circuit to "not newer" via `version.IsValidRelease`. Without
 that guard every comparison in a development or test build would fail.
 
@@ -168,4 +173,4 @@ redirect otherwise (`docs/architecture/appliance/self-update.md`).
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| A Ze release is named by calendar version with a two-digit year, YY.MM.DD, and a day counter is added to it when a day has more than one release (YY.MM.DD.N). Go's module version rules do not constrain the name. In Thomas's words (voice-transcribed): "I thought we had settled on a Calver but adding effectively the day counter", "We want only two characters for the year."; on Go's module version rules: "Ze is not a library, it does not matter." This reverses the four-digit year, YYYY.MM.DD, that he chose on 2026-09-28 | A four-digit year, a v prefix or a semantic version in a release name. A second release of one day named by anything other than the day counter | plan/release/delivery/spec-release-build.md | 2026-11-28 |
+| A Ze release is named YY.WW.DR: the two-digit ISO 8601 week-numbering year, the two-digit ISO week, the ISO weekday D (1 for Monday through 7 for Sunday), and the release R within that day, always exactly 8 characters and 2 dots. R is 0 for the day's automated nightly and 1 to 9 for the day's releases (Wednesday 9 December 2026 gives the nightly 26.50.30, then releases 26.50.31 and 26.50.32). The year is the ISO week's own year, so Friday 1 January 2027 is 26.53.5R, and names sort in date order as plain text. Go's module version rules do not constrain the name. In Thomas's words (voice-transcribed): "our version number is going to be YYYY.WW.<release in the week> and not based on the month and day. it keeps the time base but make sure we can always express it with 8 chars and 2 dots", read back as YY.WW.NN because a four-digit year cannot fit in 8 characters and he had ruled "We want only two characters for the year."; his answer: "LGTM". This replaces YY.MM.DD with its YY.MM.DD.N day counter, ruled on 2026-11-28 | A month or a day of the month in a release name, a four-digit year, a v prefix, a semantic version, a weekday outside 1-7, an eleventh release in one day, or a release name of any length other than 8 characters. A calendar year in place of the ISO week-year. A maintainer release tagged with R 0, which belongs to the nightly | plan/records/ruling-release-name-iso-week.md | 2026-12-09 |

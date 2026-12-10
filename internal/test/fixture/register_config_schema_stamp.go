@@ -29,7 +29,7 @@ const schemaStampCompatible = "environment {\n\tcli {\n\t\tformat {\n\t\t\tdefau
 // schemaStampNewer is the active config a newer release wrote. Its body does
 // not parse under this release, which is what sends startup into recovery
 // (cmd/ze/hub/main.go, the LoadConfig failure branch).
-const schemaStampNewer = "# ze-schema: 99.12.31\nenvironment {\n\tleaf-from-a-newer-release on;\n}\n"
+const schemaStampNewer = "# ze-schema: 99.53.41\nenvironment {\n\tleaf-from-a-newer-release on;\n}\n"
 
 // schemaStampSeed writes the store a newer release would leave behind: an
 // older compatible version in history, then the newer-stamped config promoted

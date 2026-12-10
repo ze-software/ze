@@ -75,7 +75,7 @@ func TestRendererPeerPinChangeInvalidatesArtifact(t *testing.T) {
 			pin := filepath.Join(fixture.root, rendererKeepalivedPin)
 			mustWrite(t, pin, "ARG KEEPALIVED_VERSION=7.8.9\nARG KEEPALIVED_SHA256="+strings.Repeat("ab", 32)+"\n")
 			engine := fixture.engine(&bytes.Buffer{})
-			if _, err := engine.RenderAll("26.08.27"); err != nil {
+			if _, err := engine.RenderAll("26.35.41"); err != nil {
 				t.Fatalf("render fixture: %v", err)
 			}
 			if _, err := engine.checkAll(""); err != nil {

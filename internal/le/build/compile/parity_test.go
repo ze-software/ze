@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	parityVersion   = "26.08.27"
+	parityVersion   = "26.35.41"
 	parityBuildDate = "2026-08-27T10:11:12Z"
 	parityPin       = "go1.26.6"
 )
@@ -75,7 +75,7 @@ func TestHostPlanUsesExactTagsVersionFlagsAndRootOutput(t *testing.T) {
 	want := []string{
 		"go", "build",
 		"-tags", "ze_core ze_setup",
-		"-ldflags", "-X main.version=26.08.27 -X main.buildDate=2026-08-27T10:11:12Z",
+		"-ldflags", "-X main.version=26.35.41 -X main.buildDate=2026-08-27T10:11:12Z",
 		"-o", output,
 		"./cmd/ze",
 	}

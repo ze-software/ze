@@ -30,7 +30,7 @@ const (
 	applianceSignedSPDXVersion  = "SPDX-2.3"
 	applianceSignedSBOMSuffix   = ".spdx.json"
 	applianceSignedSSHPrincipal = "ze-test"
-	applianceSignedTestVersion  = "26.12.02"
+	applianceSignedTestVersion  = "26.49.31"
 )
 
 // runApplianceBuildSignedStatement proves AC-15, AC-22, and AC-25 through the

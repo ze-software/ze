@@ -1,7 +1,7 @@
 # Test: ZE_VERSION selects an older installed release and refuses a missing release with exit 2
-# QUESTION: when two releases (26.11.28 and 26.12.03) are installed under a scratch
-#   root, does ZE_VERSION=26.11.28 run 26.11.28 with ZE_VERSION exported, and does
-#   ZE_VERSION=26.10.01 refuse with exit 2 naming the requested value, the Ze home,
+# QUESTION: when two releases (26.48.61 and 26.49.41) are installed under a scratch
+#   root, does ZE_VERSION=26.48.61 run 26.48.61 with ZE_VERSION exported, and does
+#   ZE_VERSION=26.40.41 refuse with exit 2 naming the requested value, the Ze home,
 #   the installed versions, and the fix command without running either release?
 # WHY NOT A UNIT TEST: proves the operator workflow of setting ZE_VERSION in front
 #   of the launcher binary end-to-end through the functional runner.
@@ -11,18 +11,18 @@
 
 option=timeout:value=60s
 
-cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup . 26.11.28 26.12.03:exit=0
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup . 26.48.61 26.49.41:exit=0
 
-cmd=foreground:seq=2:exec=env ZE_VERSION=26.11.28 ./usr/local/bin/ze version:exit=0
-expect=stdout:contains=ze 26.11.28
-expect=stdout:contains=ZE_VERSION=26.11.28
-reject=stdout:contains=ze 26.12.03
+cmd=foreground:seq=2:exec=env ZE_VERSION=26.48.61 ./usr/local/bin/ze version:exit=0
+expect=stdout:contains=ze 26.48.61
+expect=stdout:contains=ZE_VERSION=26.48.61
+reject=stdout:contains=ze 26.49.41
 
-cmd=foreground:seq=3:exec=env ZE_VERSION=26.10.01 ./usr/local/bin/ze version:exit=2
-expect=stderr:contains=26.10.01
+cmd=foreground:seq=3:exec=env ZE_VERSION=26.40.41 ./usr/local/bin/ze version:exit=2
+expect=stderr:contains=26.40.41
 expect=stderr:contains=lib/ze
-expect=stderr:contains=26.11.28
-expect=stderr:contains=26.12.03
+expect=stderr:contains=26.48.61
+expect=stderr:contains=26.49.41
 expect=stderr:contains=env -u ZE_VERSION ze version
-reject=stdout:contains=ze 26.11.28
-reject=stdout:contains=ze 26.12.03
+reject=stdout:contains=ze 26.48.61
+reject=stdout:contains=ze 26.49.41

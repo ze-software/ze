@@ -105,7 +105,7 @@ func TestUpdateCheckNeverPublishesTheURLUserinfo(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			checker := newUpdateChecker(tc.rawURL, 86400, nil)
-			checker.running = "26.01.01"
+			checker.running = "26.01.41"
 
 			logged := captureStderr(t, func() { checker.check(context.Background()) })
 
@@ -129,7 +129,7 @@ func TestUpdateCheckStillNamesAURLWithNoUserinfo(t *testing.T) {
 	defer refusing.Close()
 
 	checker := newUpdateChecker(refusing.URL+"/version.json", 86400, nil)
-	checker.running = "26.01.01"
+	checker.running = "26.01.41"
 
 	logged := captureStderr(t, func() { checker.check(context.Background()) })
 

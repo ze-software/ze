@@ -25,7 +25,7 @@ func buildValidEnvelopeFixture(t *testing.T) (dir string, meta TagMetadata, arti
 	dir = t.TempDir()
 	commitTime := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	meta = TagMetadata{
-		Tag:        "26.12.06",
+		Tag:        "26.49.71",
 		Commit:     "0123456789ab",
 		CommitFull: "0123456789abcdef0123456789abcdef01234567",
 		CommitTime: commitTime,
@@ -39,14 +39,14 @@ func buildValidEnvelopeFixture(t *testing.T) (dir string, meta TagMetadata, arti
 		body []byte
 	}{
 		{
-			name: "ze_26.12.06_linux_amd64.tar.gz",
+			name: "ze_26.49.71_linux_amd64.tar.gz",
 			kind: artifactKindArchive,
 			os:   osLinux,
 			arch: archAMD64,
 			body: []byte("archive-payload-linux-amd64\n"),
 		},
 		{
-			name: "ze_26.12.06_linux_amd64.spdx.json",
+			name: "ze_26.49.71_linux_amd64.spdx.json",
 			kind: artifactKindSBOM,
 			os:   osLinux,
 			arch: archAMD64,
@@ -55,7 +55,7 @@ func buildValidEnvelopeFixture(t *testing.T) (dir string, meta TagMetadata, arti
 		{
 			name: ChangelogFile,
 			kind: artifactKindChangelog,
-			body: []byte("# Release 26.12.06\n"),
+			body: []byte("# Release 26.49.71\n"),
 		},
 	}
 

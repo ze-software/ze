@@ -141,7 +141,7 @@ func FuzzFormatRoundTrip(f *testing.F) {
 	if err != nil {
 		f.Fatalf("YANG schema: %v", err)
 	}
-	f.Add("# ze-schema: 26.10.07\n# head\n\nbgp { # open\n\t# lead\n\trouter-id 192.0.2.1 # trail\n\t# closing\n} # after\n# end\n")
+	f.Add("# ze-schema: 26.41.31\n# head\n\nbgp { # open\n\t# lead\n\trouter-id 192.0.2.1 # trail\n\t# closing\n} # after\n# end\n")
 	f.Add("bgp {\n\trouter-id 192.0.2.1 # one\n\trouter-id 192.0.2.2 # two\n}\n")
 	f.Add("# \r\x00\xff\nbgp { router-id 192.0.2.1 }\n")
 	// Key-only entries, and a container whose one statement is such an entry

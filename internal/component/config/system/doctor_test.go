@@ -332,7 +332,7 @@ func TestDoctorReportsInstallMethod(t *testing.T) {
 	for _, tc := range known {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := filepath.Join(t.TempDir(), "usr")
-			binPath := stageVersionedBinary(t, prefix, "26.11.28")
+			binPath := stageVersionedBinary(t, prefix, "26.48.61")
 			if tc.marker != "" {
 				writeInstallMethodMarker(t, prefix, tc.marker)
 			}
@@ -351,7 +351,7 @@ func TestDoctorReportsInstallMethod(t *testing.T) {
 
 	t.Run("unknown-value", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		markerPath := writeInstallMethodMarker(t, prefix, "flatpak\n")
 		withRunningBinary(t, binPath)
 
@@ -369,7 +369,7 @@ func TestDoctorReportsInstallMethod(t *testing.T) {
 
 	t.Run("unreadable-marker", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		markerPath := installlayout.InstallMethodPath(prefix)
 		require.NoError(t, os.MkdirAll(markerPath, 0o755))
 		withRunningBinary(t, binPath)
@@ -387,7 +387,7 @@ func TestDoctorReportsInstallMethod(t *testing.T) {
 
 	t.Run("gokrazy-skipped", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		writeInstallMethodMarker(t, prefix, "bogus\n")
 		withRunningBinary(t, binPath)
 
@@ -408,7 +408,7 @@ func TestDoctorReportsInstallMethod(t *testing.T) {
 func TestDoctorReportsUnwritableHome(t *testing.T) {
 	t.Run("unwritable-with-ze-user", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		zeHome := installlayout.ZeHome(prefix)
 		withRunningBinary(t, binPath)
 
@@ -434,7 +434,7 @@ func TestDoctorReportsUnwritableHome(t *testing.T) {
 
 	t.Run("unwritable-before-systemd-install", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		zeHome := installlayout.ZeHome(prefix)
 		withRunningBinary(t, binPath)
 
@@ -458,7 +458,7 @@ func TestDoctorReportsUnwritableHome(t *testing.T) {
 
 	t.Run("writable-is-silent", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		withRunningBinary(t, binPath)
 
 		prevProbe := probeZeHomeWritable
@@ -474,7 +474,7 @@ func TestDoctorReportsUnwritableHome(t *testing.T) {
 
 	t.Run("real-readonly-home-detected", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		zeHome := installlayout.ZeHome(prefix)
 		require.NoError(t, os.Chmod(zeHome, 0o555))
 		t.Cleanup(func() { _ = os.Chmod(zeHome, 0o755) })
@@ -492,7 +492,7 @@ func TestDoctorReportsUnwritableHome(t *testing.T) {
 
 	t.Run("skipped-on-gokrazy-and-package-managed", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		binPath := stageVersionedBinary(t, prefix, "26.48.61")
 		writeInstallMethodMarker(t, prefix, "deb\n")
 		withRunningBinary(t, binPath)
 
@@ -522,7 +522,7 @@ func TestDoctorReportsUnwritableHome(t *testing.T) {
 func TestDoctorReportsOlderLauncher(t *testing.T) {
 	t.Run("older-launcher-warns", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		binPath := stageVersionedBinary(t, prefix, "26.49.41")
 		launcherPath := installlayout.LauncherPath(prefix)
 		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
 		require.NoError(t, os.WriteFile(launcherPath, []byte("#!/bin/sh\n# old launcher\n"), 0o755))
@@ -536,12 +536,12 @@ func TestDoctorReportsOlderLauncher(t *testing.T) {
 		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
 		assert.Equal(t, launcherPath, diags[0].Path)
 		assert.Contains(t, diags[0].Message, launcherPath)
-		assert.Contains(t, diags[0].Fix, "sudo ze install release ze_26.12.03_")
+		assert.Contains(t, diags[0].Fix, "sudo ze install release ze_26.49.41_")
 	})
 
 	t.Run("matching-launcher-is-silent", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		binPath := stageVersionedBinary(t, prefix, "26.49.41")
 		launcherPath := installlayout.LauncherPath(prefix)
 		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
 		require.NoError(t, os.WriteFile(launcherPath, installlayout.LauncherScript, 0o755))
@@ -554,7 +554,7 @@ func TestDoctorReportsOlderLauncher(t *testing.T) {
 
 	t.Run("gokrazy-and-non-versioned-skipped", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		binPath := stageVersionedBinary(t, prefix, "26.49.41")
 		launcherPath := installlayout.LauncherPath(prefix)
 		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
 		require.NoError(t, os.WriteFile(launcherPath, []byte("#!/bin/sh\n# old\n"), 0o755))
@@ -612,7 +612,7 @@ func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
 		{
 			name:        "homebrew",
 			platform:    host.PlatformDarwin,
-			prefixRel:   filepath.Join("opt", "homebrew", "Cellar", "ze", "26.12.06"),
+			prefixRel:   filepath.Join("opt", "homebrew", "Cellar", "ze", "26.49.71"),
 			marker:      "homebrew\n",
 			wantUpgrade: fixUpgradeHomebrew,
 		},
@@ -621,7 +621,7 @@ func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
 	for _, tc := range packageCases {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := filepath.Join(t.TempDir(), tc.prefixRel)
-			binPath := stageVersionedBinary(t, prefix, "26.12.06")
+			binPath := stageVersionedBinary(t, prefix, "26.49.71")
 			writeInstallMethodMarker(t, prefix, tc.marker)
 			withRunningBinary(t, binPath)
 
@@ -651,7 +651,7 @@ func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
 
 	t.Run("fail-closed-unknown-marker-warns", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		binPath := stageVersionedBinary(t, prefix, "26.49.71")
 		writeInstallMethodMarker(t, prefix, "unknown-pkg\n")
 		withRunningBinary(t, binPath)
 
@@ -667,7 +667,7 @@ func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
 
 	t.Run("direct-install-auto-apply-is-silent", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr", "local")
-		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		binPath := stageVersionedBinary(t, prefix, "26.49.71")
 		withRunningBinary(t, binPath)
 
 		assert.Empty(t, checkUpdateBackendConfig(diagnostic.DoctorCheckContext{
@@ -678,7 +678,7 @@ func TestDoctorUpdatePackageManagedWiring(t *testing.T) {
 
 	t.Run("gokrazy-preserves-platform-mismatch", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), "usr")
-		binPath := stageVersionedBinary(t, prefix, "26.12.06")
+		binPath := stageVersionedBinary(t, prefix, "26.49.71")
 		writeInstallMethodMarker(t, prefix, "deb\n")
 		withRunningBinary(t, binPath)
 

@@ -199,7 +199,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 	t.Run("sends after config-fetch and repeats on interval", func(t *testing.T) {
 		addr, admitted := fetchHub(t)
 		cfg, _, _ := fetchClient(t, addr)
-		payload := sampleInventoryBytes(t, "26.11.01")
+		payload := sampleInventoryBytes(t, "26.44.71")
 		cfg.reportProducersFn = func() []fleet.ReportProducer {
 			return []fleet.ReportProducer{{
 				Name:     "inventory",
@@ -218,7 +218,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 		require.Equal(t, fleet.VerbInventoryReport, first.Method)
 		inv1, err := fleet.DecodeInventoryReport(first.Params)
 		require.NoError(t, err)
-		assert.Equal(t, "26.11.01", inv1.SoftwareVersion)
+		assert.Equal(t, "26.44.71", inv1.SoftwareVersion)
 		assert.True(t, inv1.CPU.Available)
 		assert.Equal(t, 8, inv1.CPU.LogicalCPUs)
 		require.NoError(t, hub.SendOK(t.Context(), first.ID))
@@ -234,7 +234,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 		addr, admitted := fetchHub(t)
 		store := holdDevice(t, holdDeviceConfig, holdEarlierConfig)
 		cfg, _, applied := holdClient(addr, NewBaselineAccess(store))
-		payload := sampleInventoryBytes(t, "26.11.02")
+		payload := sampleInventoryBytes(t, "26.45.11")
 		cfg.reportProducersFn = func() []fleet.ReportProducer {
 			return []fleet.ReportProducer{{
 				Name:     "inventory",
@@ -263,7 +263,7 @@ func TestClientSendsInventoryReport(t *testing.T) {
 			case fleet.VerbInventoryReport:
 				inv, err := fleet.DecodeInventoryReport(req.Params)
 				require.NoError(t, err)
-				assert.Equal(t, "26.11.02", inv.SoftwareVersion)
+				assert.Equal(t, "26.45.11", inv.SoftwareVersion)
 				require.NoError(t, hub.SendOK(t.Context(), req.ID))
 				gotInventory = true
 			default:
@@ -342,7 +342,7 @@ func TestReportUnknownMethodAndTimeout(t *testing.T) {
 		report.ResetForTest()
 		addr, admitted := fetchHub(t)
 		cfg, _, _ := fetchClient(t, addr)
-		invPayload := sampleInventoryBytes(t, "26.11.01")
+		invPayload := sampleInventoryBytes(t, "26.44.71")
 		healthPayload := sampleHealthBytes(t, fleet.HealthStatusHealthy, "")
 		cfg.reportProducersFn = func() []fleet.ReportProducer {
 			return []fleet.ReportProducer{
@@ -414,7 +414,7 @@ func TestReportUnknownMethodAndTimeout(t *testing.T) {
 		addr, admitted := fetchHub(t)
 		cfg, _, _ := fetchClient(t, addr)
 		cfg.reportTimeout = 250 * time.Millisecond
-		invPayload := sampleInventoryBytes(t, "26.11.01")
+		invPayload := sampleInventoryBytes(t, "26.44.71")
 		cfg.reportProducersFn = func() []fleet.ReportProducer {
 			return []fleet.ReportProducer{{
 				Name:     "inventory",
@@ -538,7 +538,7 @@ func TestReportUnknownMethodAndTimeout(t *testing.T) {
 		hubMux := rpc.NewMuxConn(rpc.NewConn(hubEnd, hubEnd))
 		t.Cleanup(func() { _ = hubMux.Close() })
 
-		invPayload := sampleInventoryBytes(t, "26.11.01")
+		invPayload := sampleInventoryBytes(t, "26.44.71")
 		cfg := &ClientConfig{
 			Name:          "edge-stop",
 			reportTimeout: 30 * time.Second,

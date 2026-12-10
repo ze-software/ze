@@ -26,7 +26,7 @@ func TestReleasePlanFlagsAndPinnedEnv(t *testing.T) {
 
 	tc := gotoolchain.Toolchain{
 		Root:      srcDir,
-		Version:   "26.12.03",
+		Version:   "26.49.41",
 		Commit:    "0123456789ab",
 		BuildDate: "2026-12-03T10:00:00Z",
 	}

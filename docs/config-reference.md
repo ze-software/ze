@@ -696,7 +696,7 @@ system {
 
 The `update-check` block configures periodic version checking against a remote manifest.
 Ze fetches the URL and compares the remote version against its own release version
-(numeric part-by-part comparison matching Ze's `YY.MM.DD` and `YY.MM.DD.N` calendar versioning, where an absent same-day counter sorts before `.1` and non-release development stamps never self-upgrade).
+(comparison of Ze's `YY.WW.DR` release names by ISO week-year, ISO week, ISO weekday, then release within the day, where `0` is the nightly, the same order as comparing the 8-character names as text; non-release development stamps never self-upgrade).
 
 Each request includes an `X-Ze-Arch` header (e.g., `linux/arm64`) so the server can
 reject requests from incompatible architectures.
@@ -704,7 +704,7 @@ reject requests from incompatible architectures.
 The remote endpoint must serve a JSON object with a `version` field:
 
 ```json
-{"version": "26.05.17"}
+{"version": "26.20.71"}
 ```
 
 | Leaf | Default | Description |
@@ -730,7 +730,7 @@ and start the service. See [guide/self-update.md](guide/self-update.md) for the 
 Ze includes a built-in command to serve a signed version manifest and release archive from build/release infrastructure:
 
 ```
-ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
+ze update serve --archive /path/to/ze_26.49.41_linux_amd64.tar.gz --listen :8080
 ```
 
 This starts a minimal HTTP server with three endpoints:

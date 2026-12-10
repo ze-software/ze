@@ -35,15 +35,15 @@ func versionedTrustFixture() *fakeServiceOps {
 	fake.files["/usr/local/bin/ze"] = "#!/bin/sh\n"
 	fake.files["/usr/local/lib"] = ""
 	fake.files["/usr/local/lib/ze"] = ""
-	fake.files["/usr/local/lib/ze/26.12.03"] = ""
-	fake.files["/usr/local/lib/ze/26.12.03/ze"] = "binary"
+	fake.files["/usr/local/lib/ze/26.49.41"] = ""
+	fake.files["/usr/local/lib/ze/26.49.41/ze"] = "binary"
 	fake.statModes["/usr/local/bin/ze"] = 0o755
 	fake.statModes["/usr/local/lib"] = os.ModeDir | 0o755
 	fake.statModes["/usr/local/lib/ze"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.12.03"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.12.03/ze"] = 0o755
+	fake.statModes["/usr/local/lib/ze/26.49.41"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.49.41/ze"] = 0o755
 	fake.directories["/usr/local/lib/ze"] = []os.DirEntry{
-		trustDirEntry{name: "26.12.03", isDir: true},
+		trustDirEntry{name: "26.49.41", isDir: true},
 	}
 	return fake
 }
@@ -72,8 +72,8 @@ func TestTrustedExecutableVersionDirectory(t *testing.T) {
 	t.Run("accepts ze-owned Ze home and version directory", func(t *testing.T) {
 		fake := versionedTrustFixture()
 		fake.statUIDs["/usr/local/lib/ze"] = zeUID
-		fake.statUIDs["/usr/local/lib/ze/26.12.03"] = zeUID
-		fake.statUIDs["/usr/local/lib/ze/26.12.03/ze"] = zeUID
+		fake.statUIDs["/usr/local/lib/ze/26.49.41"] = zeUID
+		fake.statUIDs["/usr/local/lib/ze/26.49.41/ze"] = zeUID
 		rt, _, _ := newTestRuntime(fake)
 		if err := (nativeService{rt: rt}).trustedExecutable("/usr/local/bin/ze"); err != nil {
 			t.Fatalf("ze-owned version directory refused: %v", err)
@@ -89,26 +89,26 @@ func TestTrustedExecutableVersionDirectory(t *testing.T) {
 		{
 			name: "other user owns version directory",
 			mutate: func(f *fakeServiceOps) {
-				f.statUIDs["/usr/local/lib/ze/26.12.03"] = otherUID
+				f.statUIDs["/usr/local/lib/ze/26.49.41"] = otherUID
 			},
-			wantPath: "/usr/local/lib/ze/26.12.03",
+			wantPath: "/usr/local/lib/ze/26.49.41",
 			wantText: "1000",
 		},
 		{
 			name: "other user owns version binary",
 			mutate: func(f *fakeServiceOps) {
-				f.statUIDs["/usr/local/lib/ze/26.12.03/ze"] = otherUID
+				f.statUIDs["/usr/local/lib/ze/26.49.41/ze"] = otherUID
 			},
-			wantPath: "/usr/local/lib/ze/26.12.03/ze",
+			wantPath: "/usr/local/lib/ze/26.49.41/ze",
 			wantText: "1000",
 		},
 		{
 			name: "group-writable version directory",
 			mutate: func(f *fakeServiceOps) {
-				f.statUIDs["/usr/local/lib/ze/26.12.03"] = zeUID
-				f.statModes["/usr/local/lib/ze/26.12.03"] = os.ModeDir | 0o775
+				f.statUIDs["/usr/local/lib/ze/26.49.41"] = zeUID
+				f.statModes["/usr/local/lib/ze/26.49.41"] = os.ModeDir | 0o775
 			},
-			wantPath: "/usr/local/lib/ze/26.12.03",
+			wantPath: "/usr/local/lib/ze/26.49.41",
 			wantText: "writable",
 		},
 		{
@@ -123,9 +123,9 @@ func TestTrustedExecutableVersionDirectory(t *testing.T) {
 		{
 			name: "symlink version directory",
 			mutate: func(f *fakeServiceOps) {
-				f.statModes["/usr/local/lib/ze/26.12.03"] = os.ModeSymlink | 0o777
+				f.statModes["/usr/local/lib/ze/26.49.41"] = os.ModeSymlink | 0o777
 			},
-			wantPath: "/usr/local/lib/ze/26.12.03",
+			wantPath: "/usr/local/lib/ze/26.49.41",
 			wantText: "symbolic link",
 		},
 		{

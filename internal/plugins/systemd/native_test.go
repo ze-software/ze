@@ -102,17 +102,17 @@ func TestNativeServiceFailureRecoveryRestartsOnlyPriorActiveService(t *testing.T
 // /usr/local/lib/ze so the ze service user cannot install updates.
 func TestInstallSystemdGivesHomeToZe(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.executablePath = "/usr/local/lib/ze/26.11.28/ze"
+	fake.executablePath = "/usr/local/lib/ze/26.48.61/ze"
 	fake.files["/usr/local/bin/ze"] = "#!/bin/sh\n"
 	fake.files["/usr/local/lib"] = ""
 	fake.files["/usr/local/lib/ze"] = ""
-	fake.files["/usr/local/lib/ze/26.11.28"] = ""
-	fake.files["/usr/local/lib/ze/26.11.28/ze"] = "binary"
+	fake.files["/usr/local/lib/ze/26.48.61"] = ""
+	fake.files["/usr/local/lib/ze/26.48.61/ze"] = "binary"
 	fake.statModes["/usr/local/bin/ze"] = 0o755
 	fake.statModes["/usr/local/lib"] = os.ModeDir | 0o755
 	fake.statModes["/usr/local/lib/ze"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.11.28"] = os.ModeDir | 0o755
-	fake.statModes["/usr/local/lib/ze/26.11.28/ze"] = 0o755
+	fake.statModes["/usr/local/lib/ze/26.48.61"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.48.61/ze"] = 0o755
 
 	rt, _, stderr := newTestRuntime(fake)
 	if code := rt.cmdInstall(nil); code != 0 {
@@ -126,19 +126,19 @@ func TestInstallSystemdGivesHomeToZe(t *testing.T) {
 
 	// A package install under /usr must NOT hand /usr/lib/ze to ze:ze or add ReadWritePaths.
 	pkgFake := newFakeServiceOps()
-	pkgFake.executablePath = "/usr/lib/ze/26.11.28/ze"
+	pkgFake.executablePath = "/usr/lib/ze/26.48.61/ze"
 	pkgFake.files["/usr/bin"] = ""
 	pkgFake.files["/usr/bin/ze"] = "#!/bin/sh\n"
 	pkgFake.files["/usr/lib"] = ""
 	pkgFake.files["/usr/lib/ze"] = ""
-	pkgFake.files["/usr/lib/ze/26.11.28"] = ""
-	pkgFake.files["/usr/lib/ze/26.11.28/ze"] = "binary"
+	pkgFake.files["/usr/lib/ze/26.48.61"] = ""
+	pkgFake.files["/usr/lib/ze/26.48.61/ze"] = "binary"
 	pkgFake.statModes["/usr/bin"] = os.ModeDir | 0o755
 	pkgFake.statModes["/usr/bin/ze"] = 0o755
 	pkgFake.statModes["/usr/lib"] = os.ModeDir | 0o755
 	pkgFake.statModes["/usr/lib/ze"] = os.ModeDir | 0o755
-	pkgFake.statModes["/usr/lib/ze/26.11.28"] = os.ModeDir | 0o755
-	pkgFake.statModes["/usr/lib/ze/26.11.28/ze"] = 0o755
+	pkgFake.statModes["/usr/lib/ze/26.48.61"] = os.ModeDir | 0o755
+	pkgFake.statModes["/usr/lib/ze/26.48.61/ze"] = 0o755
 
 	pkgRT, _, pkgStderr := newTestRuntime(pkgFake)
 	if code := pkgRT.cmdInstall(nil); code != 0 {
@@ -164,7 +164,7 @@ func TestNativeServiceRunningAndActiveExecutable(t *testing.T) {
 	fake.statModes["/run/systemd/system"] = os.ModeDir | 0o755
 	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "active\n"
 	fake.outputs["systemctl show --property=ActiveState --property=MainPID --value ze.service"] = "active\n4321\n"
-	fake.readlinks["/proc/4321/exe"] = "/usr/local/lib/ze/26.12.03/ze"
+	fake.readlinks["/proc/4321/exe"] = "/usr/local/lib/ze/26.49.41/ze"
 
 	rt, _, _ := newTestRuntime(fake)
 	svc := nativeService{rt: rt}
@@ -181,8 +181,8 @@ func TestNativeServiceRunningAndActiveExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActiveExecutable: %v", err)
 	}
-	if exe != "/usr/local/lib/ze/26.12.03/ze" {
-		t.Fatalf("ActiveExecutable = %q, want /usr/local/lib/ze/26.12.03/ze", exe)
+	if exe != "/usr/local/lib/ze/26.49.41/ze" {
+		t.Fatalf("ActiveExecutable = %q, want /usr/local/lib/ze/26.49.41/ze", exe)
 	}
 
 	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "inactive\n"

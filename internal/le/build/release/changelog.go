@@ -37,7 +37,7 @@ type ChangelogOptions struct {
 	PrevTagResolved bool
 }
 
-// PreviousReleaseTag inspects git tags in repoRoot, filters to strict CalVer
+// PreviousReleaseTag inspects git tags in repoRoot, filters to strict YY.WW.DR
 // release tags (version.IsValidRelease), and returns the greatest release tag
 // strictly older than currentTag, or "" when currentTag is the first release.
 func PreviousReleaseTag(ctx context.Context, repoRoot, currentTag string) (string, error) {

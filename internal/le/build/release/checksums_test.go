@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	testAssetLinuxAMD64  = "ze_26.12.03_linux_amd64.tar.gz"
-	testAssetDarwinARM64 = "ze_26.12.03_darwin_arm64.tar.gz"
-	testAssetLinuxARM64  = "ze_26.12.03_linux_arm64.tar.gz"
+	testAssetLinuxAMD64  = "ze_26.49.41_linux_amd64.tar.gz"
+	testAssetDarwinARM64 = "ze_26.49.41_darwin_arm64.tar.gz"
+	testAssetLinuxARM64  = "ze_26.49.41_linux_arm64.tar.gz"
 )
 
 func TestChecksumsCoverEveryAsset(t *testing.T) {

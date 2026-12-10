@@ -55,11 +55,11 @@ func defaultLevelLogger(buf *bytes.Buffer) *slog.Logger {
 func TestApplyEvolutionsWarnsANoticeForAFile(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerNoticeEvolution(t, "26.06.01", "old-default", testNotice, true)()
+	defer registerNoticeEvolution(t, "26.23.11", "old-default", testNotice, true)()
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestApplyEvolutionsWarnsANoticeForAFile(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if _, err := applyEvolutions(defaultLevelLogger(&buf), store, configPath, originalData, tree, "26.05.01", true); err != nil {
+	if _, err := applyEvolutions(defaultLevelLogger(&buf), store, configPath, originalData, tree, "26.18.51", true); err != nil {
 		t.Fatal(err)
 	}
 	logged := buf.String()
@@ -89,16 +89,16 @@ func TestApplyEvolutionsWarnsANoticeForAFile(t *testing.T) {
 func TestApplyEvolutionsWarnsANoticeForStdin(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerNoticeEvolution(t, "26.06.01", "old-default", testNotice, true)()
+	defer registerNoticeEvolution(t, "26.23.11", "old-default", testNotice, true)()
 
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var buf bytes.Buffer
-	if _, err := applyEvolutions(defaultLevelLogger(&buf), newTestStore(t), "-", originalData, tree, "26.05.01", true); err != nil {
+	if _, err := applyEvolutions(defaultLevelLogger(&buf), newTestStore(t), "-", originalData, tree, "26.18.51", true); err != nil {
 		t.Fatal(err)
 	}
 	logged := buf.String()
@@ -114,16 +114,16 @@ func TestApplyEvolutionsWarnsANoticeForStdin(t *testing.T) {
 func TestApplyEvolutionsKeepsAShapeChangeQuiet(t *testing.T) {
 	cleanup := evolveTestSetup(t)
 	defer cleanup()
-	defer registerNoticeEvolution(t, "26.06.01", "shape", "", false)()
+	defer registerNoticeEvolution(t, "26.23.11", "shape", "", false)()
 
-	originalData := []byte("# ze-schema: 26.05.01\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var buf bytes.Buffer
-	outcome, err := applyEvolutions(defaultLevelLogger(&buf), newTestStore(t), "-", originalData, tree, "26.05.01", true)
+	outcome, err := applyEvolutions(defaultLevelLogger(&buf), newTestStore(t), "-", originalData, tree, "26.18.51", true)
 	if err != nil {
 		t.Fatal(err)
 	}

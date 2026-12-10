@@ -101,7 +101,7 @@ func TestVersionRootRefusesUnknownWord(t *testing.T) {
 		t.Fatalf("PrintVersion calls = %v, want [false true]", calls)
 	}
 
-	for _, bad := range [][]string{{"list"}, {"uninstall", "26.11.28"}, {"--unknown"}} {
+	for _, bad := range [][]string{{"list"}, {"uninstall", "26.48.61"}, {"--unknown"}} {
 		stdout.Reset()
 		stderr.Reset()
 		before := len(calls)

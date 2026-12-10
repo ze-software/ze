@@ -1,9 +1,9 @@
 # Test: signed archive self-update installs a version directory beside the running version
-# Question: Does a running `ze` daemon in a versioned prefix (`<prefix>/lib/ze/26.01.01/ze`)
+# Question: Does a running `ze` daemon in a versioned prefix (`<prefix>/lib/ze/26.01.41/ze`)
 #   download and verify a signed release `.tar.gz` archive from a fixture server, install
-#   `<prefix>/lib/ze/99.12.31/{ze,LICENSE,README.md}` beside the running version, leave both
+#   `<prefix>/lib/ze/99.53.41/{ze,LICENSE,README.md}` beside the running version, leave both
 #   the running version and `<prefix>/bin/ze` launcher untouched, create no `.prev` file,
-#   make `<prefix>/bin/ze version` run `99.12.31`, and refuse `update system firmware rollback`
+#   make `<prefix>/bin/ze version` run `99.53.41`, and refuse `update system firmware rollback`
 #   with the three rollback commands?
 # Why not a unit test: proves real daemon startup from a versioned directory, HTTP manifest
 #   and archive download, SSHSIG verification, live archive unpacking, launcher selection of
@@ -16,4 +16,4 @@ option=timeout:value=60s
 cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario install-version-directory:timeout=55s
 expect=exit:code=0
 expect=stderr:contains=OK: selfupdate-installs-version-directory
-expect=stderr:contains=launcher_version=ze 99.12.31
+expect=stderr:contains=launcher_version=ze 99.53.41

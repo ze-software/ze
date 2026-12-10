@@ -571,9 +571,9 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 	// 2. Fresh DEB install (sysusers/tmpfiles, ze init --automatic, enable+start, cleanup).
 	t.Run("fresh deb install", func(t *testing.T) {
 		sb := newScriptSandbox(t, true)
-		sb.mustRun("preinstall", "install", "", "26.12.06")
+		sb.mustRun("preinstall", "install", "", "26.49.71")
 		st := sb.readState()
-		if st.Schema != 1 || st.Manager != "deb" || st.Action != "install" || st.NewVersion != "26.12.06" || st.Stage != "preinst" {
+		if st.Schema != 1 || st.Manager != "deb" || st.Action != "install" || st.NewVersion != "26.49.71" || st.Stage != "preinst" {
 			t.Fatalf("unexpected preinst state: %+v", st)
 		}
 		info, err := os.Stat(sb.statePath())
@@ -802,9 +802,9 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 		}
 
 		// Simulate DEB upgrade crashing inside postinstall after preinst + postrm upgrade.
-		sb.mustRun("preremove", "upgrade", "26.12.06")
-		sb.mustRun("preinstall", "upgrade", "26.12.03", "26.12.06")
-		sb.mustRun("postremove", "upgrade", "26.12.06")
+		sb.mustRun("preremove", "upgrade", "26.49.71")
+		sb.mustRun("preinstall", "upgrade", "26.49.41", "26.49.71")
+		sb.mustRun("postremove", "upgrade", "26.49.71")
 		if _, err := os.Stat(sb.statePath()); err != nil {
 			t.Fatalf("postremove upgrade wrongly deleted transaction.json: %v", err)
 		}
@@ -813,11 +813,11 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(sb.mockState, "fail-systemctl"), []byte("1\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sb.run("postinstall", "configure", "26.12.03"); err == nil {
+		if _, err := sb.run("postinstall", "configure", "26.49.41"); err == nil {
 			t.Fatal("expected postinstall failure when systemctl fails")
 		}
 		st := sb.readState()
-		if st.Schema != 1 || st.Action != "upgrade" || st.PriorActive != "active" || st.OldVersion != "26.12.03" {
+		if st.Schema != 1 || st.Action != "upgrade" || st.PriorActive != "active" || st.OldVersion != "26.49.41" {
 			t.Fatalf("unexpected state kept after crash: %+v", st)
 		}
 
@@ -829,12 +829,12 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 			t.Fatal(err)
 		}
 		sb.clearCalls()
-		sb.mustRun("preinstall", "upgrade", "26.12.03", "26.12.06")
+		sb.mustRun("preinstall", "upgrade", "26.49.41", "26.49.71")
 		stRetry := sb.readState()
 		if stRetry.PriorActive != "active" || stRetry.Action != "upgrade" {
 			t.Fatalf("retry overwrote prior snapshot: %+v", stRetry)
 		}
-		sb.mustRun("postinstall", "configure", "26.12.03")
+		sb.mustRun("postinstall", "configure", "26.49.41")
 
 		calls := sb.calls()
 		if strings.Contains(calls, "ze init --automatic") {
@@ -853,11 +853,11 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 
 		// Inactive prior state on RPM upgrade must NOT start ze.service.
 		sbInactive := newScriptSandbox(t, true)
-		if err := os.WriteFile(filepath.Join(sbInactive.mockState, "rpm-old-version"), []byte("26.12.03\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(sbInactive.mockState, "rpm-old-version"), []byte("26.49.41\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		sbInactive.mustRun("preinstall", "2")
-		if st := sbInactive.readState(); st.OldVersion != "26.12.03" || st.PriorActive != "inactive" {
+		if st := sbInactive.readState(); st.OldVersion != "26.49.41" || st.PriorActive != "inactive" {
 			t.Fatalf("unexpected RPM upgrade state: %+v", st)
 		}
 		sbInactive.mustRun("postinstall", "2")
@@ -914,8 +914,8 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 		}
 
 		// Simulate DEB abort-upgrade cleans leftover transaction.json.
-		sb.mustRun("preinstall", "upgrade", "26.12.03", "26.12.06")
-		sb.mustRun("postremove", "abort-upgrade", "26.12.03")
+		sb.mustRun("preinstall", "upgrade", "26.49.41", "26.49.71")
+		sb.mustRun("postremove", "abort-upgrade", "26.49.41")
 		if _, err := os.Stat(sb.statePath()); !os.IsNotExist(err) {
 			t.Errorf("abort-upgrade did not clean transaction.json")
 		}

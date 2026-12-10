@@ -99,20 +99,20 @@ bgp { # open bgp
 // VALIDATES: AC-5: ScanStampRelease reads the same release from the output.
 // PREVENTS: fmt turning a stamped file into an unstamped one.
 func TestSerializeKeepsStampFirst(t *testing.T) {
-	input := `# ze-schema: 26.10.07
+	input := `# ze-schema: 26.41.31
 bgp {
 	description x
 }
 router-id 192.0.2.1
 `
-	want := `# ze-schema: 26.10.07
+	want := `# ze-schema: 26.41.31
 
 router-id 192.0.2.1
 bgp description x
 `
 	output := formatComments(t, commentSchema(), input)
 	require.Equal(t, want, output)
-	require.Equal(t, "26.10.07", ScanStampRelease([]byte(output)))
+	require.Equal(t, "26.41.31", ScanStampRelease([]byte(output)))
 }
 
 // TestSerializeStampedReplacesStamp checks that a writer stamping the
@@ -125,8 +125,8 @@ bgp description x
 func TestSerializeStampedReplacesStamp(t *testing.T) {
 	stamp := FormatSchemaStamp()
 	for _, tc := range []struct{ name, input, want string }{
-		{"stamp only", "# ze-schema: 26.10.07\nrouter-id 192.0.2.1\n", stamp + "router-id 192.0.2.1\n"},
-		{"stamp and head", "# ze-schema: 26.10.07\n# site A\n\nrouter-id 192.0.2.1\n", stamp + "# site A\n\nrouter-id 192.0.2.1\n"},
+		{"stamp only", "# ze-schema: 26.41.31\nrouter-id 192.0.2.1\n", stamp + "router-id 192.0.2.1\n"},
+		{"stamp and head", "# ze-schema: 26.41.31\n# site A\n\nrouter-id 192.0.2.1\n", stamp + "# site A\n\nrouter-id 192.0.2.1\n"},
 		{"no stamp", "router-id 192.0.2.1\n", stamp + "router-id 192.0.2.1\n"},
 	} {
 		tree, err := NewParser(commentSchema()).Parse(tc.input)

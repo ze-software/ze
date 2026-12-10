@@ -13,7 +13,7 @@ import (
 func TestArtifactCheckRefusesEscapingMedia(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatal(err)
 	}
 	cast := filepath.Join(fixture.artifacts, "term.cast")
@@ -34,7 +34,7 @@ func TestArtifactCheckRefusesEscapingMedia(t *testing.T) {
 func TestRejectedRenderKeepsPreviousPublication(t *testing.T) {
 	fixture := newDemoFixture(t)
 	engine := fixture.engine(&bytes.Buffer{})
-	if _, err := engine.RenderAll("26.08.27"); err != nil {
+	if _, err := engine.RenderAll("26.35.41"); err != nil {
 		t.Fatal(err)
 	}
 	previous := make(map[string][]byte)
@@ -46,7 +46,7 @@ func TestRejectedRenderKeepsPreviousPublication(t *testing.T) {
 		previous[name] = content
 	}
 	fixture.wrongTranscript = true
-	if _, err := engine.RenderOne("term", "26.08.27"); err == nil {
+	if _, err := engine.RenderOne("term", "26.35.41"); err == nil {
 		t.Fatal("render accepted a recording that does not show its transcript")
 	}
 	for name, want := range previous {

@@ -49,7 +49,7 @@ if printf '%s\n' "$out" | grep -q "doctor-update-package-managed"; then
 fi
 EOF_CHECK
 
-cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.12.06:exit=0
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.49.71:exit=0
 
 cmd=foreground:seq=2:exec=./usr/local/bin/ze doctor --json config auto-apply.conf:exit=0
 expect=stdout:contains=doctor-update-package-managed

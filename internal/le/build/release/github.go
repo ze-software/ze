@@ -436,6 +436,22 @@ type DraftResult struct {
 	Assets  []string `json:"assets"`
 }
 
+// correctionTagFix names the tag that corrects the published release r: the
+// next release digit of r's day, or a later day once r's day used digit 9.
+func correctionTagFix(r version.ParsedRelease) string {
+	var fix textbuf.Buffer
+	if r.Index() >= 9 {
+		fix.Str("day ").Str(r.String()[:7]).
+			Str(" has used release digits 1-9; tag the correction today with its first unused digit from 1, for example: git tag -s <YY.WW.D1>")
+		return fix.String()
+	}
+	var name textbuf.Buffer
+	name.Str(r.String()[:7]).Int(int64(r.Index() + 1))
+	fix.Str("git tag -s ").Str(name.String()).Str(` -m "Release `).Str(name.String()).
+		Str(`" (a correction takes the next unused release digit of the current day)`)
+	return fix.String()
+}
+
 // Draft creates or updates a draft GitHub release on opts.Tag using
 // CHANGELOG.md as notes and uploads every built asset with `--clobber`
 // (AC-26, R-7, R-10). It refuses if the release is already published.
@@ -489,7 +505,7 @@ func Draft(ctx context.Context, opts *DraftOptions) (DraftResult, error) {
 		return DraftResult{}, opererr.New(
 			"GitHub release "+tag+" in "+repo+" is already published",
 			"Published GitHub releases are immutable; draft refuses to modify a published release (AC-26).",
-			"create a same-day correction tag such as "+tag+".1",
+			correctionTagFix(parsed),
 		)
 	}
 

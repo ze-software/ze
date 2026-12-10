@@ -353,7 +353,7 @@ func TestUptimeSecondsFormats(t *testing.T) {
 func TestTransformStatusFields(t *testing.T) {
 	// VALIDATES: birdwatcher status field mapping from the four engine answers.
 	// PREVENTS: wrong field names or values in API response.
-	bw := transformStatus("1.2.3.4", "26.03.30", "2026-01-01T00:00:00Z", "2026-03-01T12:00:00Z")
+	bw := transformStatus("1.2.3.4", "26.14.11", "2026-01-01T00:00:00Z", "2026-03-01T12:00:00Z")
 
 	status, ok := bw["status"].(map[string]any)
 	if !ok {
@@ -365,7 +365,7 @@ func TestTransformStatusFields(t *testing.T) {
 		"last_reboot":   "2026-01-01T00:00:00Z",
 		"last_reconfig": "2026-03-01T12:00:00Z",
 		"message":       "Ze BGP daemon",
-		"version":       "26.03.30",
+		"version":       "26.14.11",
 	}
 	for key, want := range checks {
 		got, _ := status[key].(string)
@@ -1070,7 +1070,7 @@ func lgCountsDispatch() CommandDispatcher {
 				`{"address":"192.0.2.3","name":"no-counts","remote-as":65003,"state":"established"},` +
 				`{"address":"192.0.2.4","name":"text-counts","remote-as":65004,"state":"established",` +
 				`"routes-received":"60","routes-accepted":"60","routes-sent":"50"}]}`
-		case "show bmp peers":
+		case "show bmp | peers":
 			out = `{"peers":[{"router":"r1","rib-peer":"r1:10.0.0.9","peer-bgp-id":"10.0.0.1","peer-as":65001,"up":true}]}`
 		default:
 			out = `{"error":"unknown command"}`

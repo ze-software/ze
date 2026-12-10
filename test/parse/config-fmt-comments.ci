@@ -11,7 +11,7 @@
 #   one beside a statement it does not describe.
 
 tmpfs=commented.conf:terminator=EOF_CONF
-# ze-schema: 26.10.07
+# ze-schema: 26.41.31
 # Edge router configuration.
 # Owned by the network team.
 
@@ -88,7 +88,7 @@ reject=stdout:contains=needs formatting
 # The parse suite asserts streams, not files. seq=2 proved the written file is
 # byte-identical to its own fmt output, so printing that output shows the file.
 cmd=foreground:seq=3:exec=ze config fmt commented.conf:exit=0
-expect=stdout:pattern=^# ze-schema: 26\.10\.07\n# Edge router configuration\.\n# Owned by the network team\.\n\nbgp \{
+expect=stdout:pattern=^# ze-schema: 26\.41\.31\n# Edge router configuration\.\n# Owned by the network team\.\n\nbgp \{
 expect=stdout:pattern=\n\t# identifies this router\n\trouter-id 203\.0\.113\.1\n
 expect=stdout:pattern=\n\t# The peer facing the transit provider\.\n\tpeer p1 \{ # opening comment\n
 expect=stdout:pattern=\n\t\t\tasn \{\n\t\t\t\tremote 65001 # transit ASN\n\t\t\t\}\n

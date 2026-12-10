@@ -57,7 +57,7 @@ func TestARefusedPipeChainExitsNonZero(t *testing.T) {
 // decision: an answer that is not a refusal is unchanged by the reading, and
 // an answer shorter than the refusal prefix still arrives.
 func TestAStreamedAnswerStillReachesStdout(t *testing.T) {
-	for _, answer := range []string{"3", "ze 26.09.20"} {
+	for _, answer := range []string{"3", "ze 26.38.71"} {
 		t.Run(answer, func(t *testing.T) {
 			client := &cliClient{stream: func(_ sshclient.Credentials, _ string, body io.Writer) (sshclient.Answer, error) {
 				_, err := io.WriteString(body, answer)

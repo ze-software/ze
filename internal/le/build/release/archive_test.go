@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	testArchiveTag = "26.12.03"
+	testArchiveTag = "26.49.41"
 	testLibPrefix  = "usr/local/lib/ze/"
 	testLicense    = "Apache-2.0 License Text\n"
 	testReadme     = "# Ze Network OS\n"

@@ -177,7 +177,7 @@ name and a `device` field with the device that asked for it.
 
 | Log message | The `fix` it names |
 |-------------|--------------------|
-| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel-log level warning` |
+| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel-log \| limit level warning` |
 | `a kernel driver module was not loaded because a module it needs did not load` | The same. The `needs` field names the module that failed first |
 | `a present device needs a kernel module the module index does not hold, so the device has no driver` | `on the build machine, rebuild the appliance image so its /lib/modules tree is whole and push it: ./bin/ze-host appliance build <name> then ./bin/ze-host appliance push <name>` |
 | `the kernel module index cannot be read, so no driver module is loaded for the devices present` | The same rebuild |
@@ -187,7 +187,7 @@ For the first two, run this on the appliance. The kernel prints why it refused
 the module:
 
 ```
-show system kernel-log level warning
+show system kernel-log | limit level warning
 ```
 
 For the others, rebuild the image on the build machine and push it:
@@ -197,7 +197,7 @@ For the others, rebuild the image on the build machine and push it:
 ./bin/ze-host appliance push <name>
 ```
 <!-- source: internal/plugins/coldplug/coldplug.go -- coldplug, planner.add, runPlan, fixKernelLog, fixRebuild, fixUncompressed -->
-<!-- source: internal/plugins/host-cmd/yang/ze-host-cmd.yang -- show system kernel-log, leaf level -->
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log.go -- registerKernelLogMetadata, the limit level pipe -->
 <!-- source: internal/appliance/register.go -- the appliance root command -->
 
 **A `ze` installed on a distribution Linux loads no driver.** Only the appliance
@@ -883,7 +883,7 @@ subsequent pushes are verified on the device.
 ./bin/ze-host appliance key generate --rotate lab
 ./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
 ./bin/ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
-./bin/ze-host appliance sign binary ./ze version 26.12.02 os linux arch amd64 flavor distro key ./id_ed25519
+./bin/ze-host appliance sign binary ./ze version 26.49.31 os linux arch amd64 flavor distro key ./id_ed25519
 ```
 
 **Back up your signing keys.** `./bin/ze-host appliance export` carries
