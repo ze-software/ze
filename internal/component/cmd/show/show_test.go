@@ -58,7 +58,12 @@ func TestHandleShowAuditFilters(t *testing.T) {
 	})
 	t.Cleanup(func() { RegisterAuditProvider(nil) })
 
-	resp, err := handleShowAudit(nil, commandtest.Args("action", audit.ActionConfigCommit, "since", since.Format(time.RFC3339), "until", until.Format(time.RFC3339), "count", "5"))
+	resp, err := handleShowAudit(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyAction, audit.ActionConfigCommit}},
+		{Name: pipeOpLimit, Args: []string{limitKeySince, since.Format(time.RFC3339)}},
+		{Name: pipeOpLimit, Args: []string{limitKeyUntil, until.Format(time.RFC3339)}},
+		{Name: pipeOpFirst, Args: []string{"5"}},
+	}))
 
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -224,13 +229,17 @@ func TestWarningsFilterBySource(t *testing.T) {
 	report.RaiseWarning("l2tp", "echo-loss", "user1", "high loss", nil)
 	report.RaiseWarning("bgp", "prefix-stale", "10.0.0.2", "stale", nil)
 
-	resp, err := handleShowWarnings(nil, commandtest.Args("source", "bgp"))
+	resp, err := handleShowWarnings(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySource, "bgp"}},
+	}))
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	assert.Equal(t, 2, data["count"])
 
-	resp2, err := handleShowWarnings(nil, commandtest.Args("source", "l2tp"))
+	resp2, err := handleShowWarnings(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySource, "l2tp"}},
+	}))
 	require.NoError(t, err)
 	data2, ok := resp2.Data.(plugin.Map)
 	require.True(t, ok)
@@ -260,7 +269,10 @@ func TestErrorsFilterBySource(t *testing.T) {
 	report.RaiseError("bgp", "hold-timer", "10.0.0.2", "expired", nil)
 	report.RaiseError("l2tp", "session-fail", "peer2", "cdn received", nil)
 
-	resp, err := handleShowErrors(nil, commandtest.Args("source", "l2tp", "count", "1"))
+	resp, err := handleShowErrors(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeySource, "l2tp"}},
+		{Name: pipeOpFirst, Args: []string{"1"}},
+	}))
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)

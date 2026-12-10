@@ -6,16 +6,25 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/plugins/crashes"
 )
+
+// cmdShowCrashes is the command path the display metadata below declares.
+const cmdShowCrashes = "show crashes"
 
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-crashes:show-crashes",
 			Handler: func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-				args := validated.Tokens()
-				return handleShowCrashes(args)
+				return handleShowCrashes(validated)
 			},
 		},
+	)
+	command.RegisterShape([]string{cmdShowCrashes}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowCrashes}, command.ColumnOrder{"crashes", "count", "dir", "readiness", "message", "content"})
+	command.RegisterPipeFilters([]string{cmdShowCrashes},
+		command.PipeFilter{Name: crashes.PipeOpLatest, Description: "Read the newest stored crash report", Argument: command.ArgNone},
+		command.PipeFilter{Name: crashes.PipeOpLimit, Description: "Read one stored crash report by its file name", Argument: command.ArgText, Keys: []string{crashes.LimitKeyName}},
 	)
 }

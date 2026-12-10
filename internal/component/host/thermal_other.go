@@ -4,7 +4,7 @@
 
 package host
 
-// detectThermal on non-Linux platforms returns ErrUnsupported.
-func (d *Detector) detectThermal() (*ThermalInfo, error) {
+// DetectThermal on non-Linux platforms returns ErrUnsupported.
+func (d *Detector) DetectThermal() (*ThermalInfo, error) {
 	return nil, ErrUnsupported
 }

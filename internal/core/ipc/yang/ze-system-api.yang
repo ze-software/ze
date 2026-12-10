@@ -8,6 +8,10 @@ module ze-system-api {
     // The RPCs answer version queries, shutdown, and command introspection.
     description "System-level API operations for Ze.";
 
+    revision 2026-12-09 {
+        description "Remove the subsystem-list RPC: system subsystem list was retired, and show system subsystem list is the one subsystem listing.";
+    }
+
     revision 2026-02-01 {
         description "Initial revision";
     }
@@ -136,31 +140,6 @@ subsystem that failed appears here too, because the request was made.";
                 description "Each entry names one subsystem whose drain returned an error or
 did not finish in time. The list is absent when every drain succeeded.";
                 ze:help "Subsystems that failed or timed out";
-            }
-        }
-    }
-
-    rpc subsystem-list {
-        description "Each row carries the subsystem name, its stage, whether it runs, and how
-many commands it registered. The command count is read from the dispatcher registry.";
-        ze:help "List the subsystems registered in the daemon.";
-        output {
-            list subsystem {
-                description "One row for each plugin process the process manager holds, whatever
-its stage. A daemon with no process manager answers an empty list and a count of zero.";
-                ze:help "One row per plugin process.";
-                leaf name {
-                    type string;
-                    description "The process name of the plugin, as the configuration names
-it. It is the key the command registry counts commands under.";
-                    ze:help "Subsystem name";
-                }
-                leaf description {
-                    type string;
-                    description "A text about the subsystem. The daemon fills no such field
-today, so a reader sees the name, stage, running flag and command count alone.";
-                    ze:help "Subsystem description";
-                }
             }
         }
     }

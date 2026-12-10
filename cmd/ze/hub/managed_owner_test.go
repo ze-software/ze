@@ -347,7 +347,7 @@ func TestOwnerFlagAndClientAgree(t *testing.T) {
 //
 // VALIDATES: state answers at once with Stopping while the stop joins, and
 // the zero state once the client returned.
-// PREVENTS: `show fleet status` blocked behind a `request fleet disable`
+// PREVENTS: `show fleet` blocked behind a `request fleet disable`
 // that waits for a push to be applied.
 func TestOwnerStateAnswersWhileStopWaits(t *testing.T) {
 	release := make(chan struct{})

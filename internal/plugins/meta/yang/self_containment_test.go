@@ -8,7 +8,6 @@ import (
 func TestCommandMetaCmdSchemaOwnsMetaCommands(t *testing.T) {
 	for _, want := range []string{
 		`ze:command "ze-meta:bgp-help"`,
-		`ze:command "ze-meta:bgp-command-list"`,
 		`ze:command "ze-meta:bgp-command-help"`,
 		`ze:command "ze-meta:bgp-command-complete"`,
 		`ze:command "ze-meta:bgp-event-list"`,

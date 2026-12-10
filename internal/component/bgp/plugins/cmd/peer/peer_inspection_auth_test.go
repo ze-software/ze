@@ -89,7 +89,7 @@ func setupShowPeerServer(
 		require.NoError(t, pm.AddProcess(name, proc))
 		procs[name] = proc
 	}
-	srv.SetProcessManager(pm)
+	srv.SetProcessManagerForTest(pm)
 	srv.SetBusConfig(busCfg)
 	require.NoError(t, srv.SetDeliveryGraph("bgp", liveDelivery))
 	return srv, procs

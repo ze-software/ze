@@ -243,7 +243,7 @@ type Server struct {
 	readPreviewCompiles atomic.Uint64
 
 	// reloadGen is the monotonic "reload processed" fence surfaced by
-	// `show system reload status`. Advanced by MarkReloadProcessed once a whole
+	// `show system reload | status`. Advanced by MarkReloadProcessed once a whole
 	// reload sequence completes, applied or rejected. See reload_generation.go.
 	reloadGen reloadGeneration
 
@@ -704,9 +704,9 @@ func (s *Server) ProcessManager() *process.ProcessManager {
 	return s.procManager.Load()
 }
 
-// SetProcessManager installs a process manager on s. Used by tests that wire
+// SetProcessManagerForTest installs a process manager on s. Used by tests that wire
 // process registrations without running the full startup coordinator.
-func (s *Server) SetProcessManager(pm *process.ProcessManager) {
+func (s *Server) SetProcessManagerForTest(pm *process.ProcessManager) {
 	s.procManager.Store(pm)
 }
 
@@ -1463,9 +1463,9 @@ func (s *Server) PluginsWithPerPeerOpenPolicy(selectors ...string) []string {
 	return names
 }
 
-// AllPluginCapabilities returns all stored capabilities (global + all per-peer).
+// allPluginCapabilities returns all stored capabilities (global + all per-peer).
 // Used by the restart handler to compute max restart-time for the GR marker.
-func (s *Server) AllPluginCapabilities() []plugin.InjectedCapability {
+func (s *Server) allPluginCapabilities() []plugin.InjectedCapability {
 	if s.capInjector == nil {
 		return nil
 	}

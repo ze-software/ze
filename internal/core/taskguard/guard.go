@@ -47,9 +47,13 @@ const metricHelp = "Panics recovered at a network-input task boundary; each ende
 // guard writes.
 const showCrashesCommand = "ze show crashes"
 
+// showCrashFileFilter selects one crash record by file name: the record is
+// picked through the limit pipe filter, never a positional argument.
+const showCrashFileFilter = " | limit name "
+
 // fallbackFixCommand is the report-bus fix command used when no crash record
 // could be written, so the fix never points at a nonexistent crash file.
-const fallbackFixCommand = "ze show log recent level err"
+const fallbackFixCommand = "ze show log recent | limit level err"
 
 // unknownField substitutes for an empty report-bus source or subject so
 // report.RaiseErrorFix never drops a recovered panic for a missing identity.
@@ -230,8 +234,8 @@ func (g *Guard) record(restart string, p *Panic) {
 	if err == nil {
 		p.Report = name
 		detail["crash-report"] = name
-		fix = boundReportField(showCrashesCommand+" name "+name, report.FixMax, showCrashesCommand)
-		attrs = append(attrs, slog.String("next", showCrashesCommand+" name "+name))
+		fix = boundReportField(showCrashesCommand+showCrashFileFilter+name, report.FixMax, showCrashesCommand)
+		attrs = append(attrs, slog.String("next", showCrashesCommand+showCrashFileFilter+name))
 	} else {
 		attrs = append(attrs,
 			slog.String("crash-record-error", err.Error()),

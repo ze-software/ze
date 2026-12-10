@@ -194,17 +194,20 @@ func TestShowConfigRunningImplied(t *testing.T) {
 		assert.NotEqual(t, config.FormatSetMeta, config.DetectFormat(textOut), "rendered implied text must never look like FormatSetMeta")
 	}
 
-	// | implied | match <pat> and | implied | text | match <pat> filter rendered lines.
-	for _, line := range []string{
-		"show config running | implied | match acme-agent",
-		"show config running | implied | text | match acme-agent",
-	} {
-		_, fmtMatch, msg := command.ProcessPipesDefaultFormatChecked(line, "text")
-		require.Empty(t, msg, line)
-		matchOut := fmtMatch(rawJSON)
-		assert.Contains(t, matchOut, "acme-agent", line)
-		assert.NotContains(t, matchOut, "response-level alert", line)
-	}
+	// show config running declares ShapeDoc (register_running_rpc.go), so a
+	// line operator straight after | implied is refused with the fix that
+	// renders the lines first, as for show config source and dump.
+	_, _, refusal := command.ProcessPipesDefaultFormatChecked("show config running | implied | match acme-agent", "text")
+	assert.Equal(t, "match cannot apply here: this command answers one document, and match acts on rows; "+
+		"to act on the rendered lines instead, use | text | match acme-agent", refusal)
+
+	// | implied | text | match <pat> filters the rendered lines.
+	line := "show config running | implied | text | match acme-agent"
+	_, fmtMatch, msg := command.ProcessPipesDefaultFormatChecked(line, "text")
+	require.Empty(t, msg, line)
+	matchOut := fmtMatch(rawJSON)
+	assert.Contains(t, matchOut, "acme-agent", line)
+	assert.NotContains(t, matchOut, "response-level alert", line)
 }
 
 // TestImpliedReceptionPrintsAsWrittenBlock verifies AC-38: an implied bus

@@ -208,12 +208,25 @@ func MustRegisterLocalData(path string, handler LocalDataHandler, meta registry.
 	panic("BUG: command.MustRegisterLocalData")
 }
 
-// LookupLocalData answers the data handler for a command path, by longest
-// registered prefix, with the words that follow it as its arguments. The
-// caller MUST judge those arguments (ValidateModelArgs, with the registered
-// path) and MUST invoke the handler only with the value that judgment
-// returned.
-func LookupLocalData(words []string) (LocalDataHandler, []string) {
+// DeclaredCommandSource reports whether path is a declared command node in the
+// YANG command tree (carrying a ze:command wire method). LookupLocalData checks
+// it so a local-data handler registered on a parent path (such as `show fleet`)
+// does not shadow declared daemon-only child commands (`show fleet devices`,
+// `show fleet alarm`, etc.), matching LookupLocal's child-command guard.
+type DeclaredCommandSource func(path string) (bool, error)
+
+var declaredCommandSource DeclaredCommandSource
+
+// RegisterDeclaredCommandSource installs the source LookupLocalData consults
+// when trailing words follow a matched local-data prefix. Called from init();
+// not safe for concurrent use with any route.
+func RegisterDeclaredCommandSource(source DeclaredCommandSource) {
+	declaredCommandSource = source
+}
+
+// longestLocalDataPrefix returns the data handler registered at the longest
+// prefix of words and how many words that prefix consumed.
+func longestLocalDataPrefix(words []string) (LocalDataHandler, int) {
 	localData.RLock()
 	defer localData.RUnlock()
 	for i := len(words); i > 0; i-- {
@@ -222,10 +235,42 @@ func LookupLocalData(words []string) (LocalDataHandler, []string) {
 			if !invocationMatchesPathPrefix(words[:i], path) {
 				continue
 			}
-			return handler, words[i:]
+			return handler, i
 		}
 	}
-	return nil, nil
+	return nil, 0
+}
+
+// LookupLocalData answers the data handler for a command path, by longest
+// registered prefix, with the words that follow it as its arguments. The
+// caller MUST judge those arguments (ValidateModelArgs, with the registered
+// path) and MUST invoke the handler only with the value that judgment
+// returned.
+//
+// As in LookupLocal, a match is refused when trailing words reach a declared
+// command further down the YANG command tree, so a local-data handler on a
+// parent subject (`show fleet`) never shadows daemon-only child commands
+// (`show fleet devices`, `show fleet alarm`, `show fleet audit`).
+func LookupLocalData(words []string) (LocalDataHandler, []string) {
+	handler, matched := longestLocalDataPrefix(words)
+	if handler == nil {
+		return nil, nil
+	}
+	// Evaluated outside localData.RLock to avoid lock ordering against schema
+	// loading.
+	if matched < len(words) && declaredCommandSource != nil {
+		for i := matched + 1; i <= len(words); i++ {
+			isDeclared, err := declaredCommandSource(textbuf.Join(words[:i], " "))
+			if err != nil {
+				// refuse-by-default: guards ServeLocal -- when the command model cannot be read, do not shadow a potential declared child command
+				return nil, nil
+			}
+			if isDeclared {
+				return nil, nil
+			}
+		}
+	}
+	return handler, words[matched:]
 }
 
 // AddLocalDataForTest registers handler under path for one test and answers
@@ -437,7 +482,7 @@ var argDefSource ArgDefSource
 // RegisterArgDefSource installs the source every route outside the daemon
 // dispatcher reads argument definitions from (ValidateModelArgs), which the
 // `ze <verb>` routes reach through InvokeLocal and the offline-fallback route
-// through InvokeOfflineFallback. One call covers every route, so none can be
+// through ServeOfflineDataWithOptions. One call covers every route, so none can be
 // left unvalidated. Called from init();
 // not safe for concurrent use with any route.
 func RegisterArgDefSource(source ArgDefSource) {
@@ -474,7 +519,7 @@ func validateLocalArgs(words, args []string) (ValidatedArgs, error) {
 // look the same to the operator.
 //
 // A local command at an offline root is judged by the leaves of the YANG path
-// its registration declares as its daemon form (ModelPath), since no node can
+// its registration declares as its daemon form (modelPath), since no node can
 // sit at the root itself.
 //
 // A line refused with an *ArgumentFaults (several faults, one value its leaf
@@ -493,7 +538,7 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	if argDefSource == nil {
 		return ValidatedArgs{}, errNoArgDefSource
 	}
-	defs, err := argDefSource(ModelPath(path))
+	defs, err := argDefSource(modelPath(path))
 	if err != nil {
 		return ValidatedArgs{}, fmt.Errorf("argument definitions of %q: %w", path, err)
 	}
@@ -504,7 +549,7 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	// The fix starts at the path: a route here binds any selector out of band
 	// (preMatched), so no value sits inside it, and the `ze <verb>` prefix of
 	// invocation would put the pipe in the operator's shell.
-	if err := RefusePipeOperationWords(path, path, args); err != nil {
+	if err := RefusePipeOperationWords(path, strings.Fields(path), args); err != nil {
 		return ValidatedArgs{}, err
 	}
 	validated, err := ValidateArgs(args, defs, preMatched)

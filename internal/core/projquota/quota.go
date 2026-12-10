@@ -62,7 +62,7 @@ const (
 	StateUnknown
 )
 
-// String answers the state's word in `show host storage`.
+// String answers the state's word in `show host | storage`.
 func (s State) String() string {
 	switch s {
 	case StateEnforced:

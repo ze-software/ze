@@ -31,7 +31,7 @@ func handleShowSystemSockets(_ *pluginserver.CommandContext, validated command.V
 		switch args[i] {
 		case protoTCP, "udp":
 			proto = args[i]
-		case "state":
+		case keyState:
 			if i+1 < len(args) {
 				i++
 				state = strings.ToUpper(args[i])
@@ -73,7 +73,11 @@ func handleShowSystemSockets(_ *pluginserver.CommandContext, validated command.V
 	var filtered []map[string]any
 	for _, s := range sockets {
 		if state != "" {
-			if st, ok := s["state"].(string); !ok || st != state {
+			st, ok := s[keyState].(string)
+			if !ok {
+				continue
+			}
+			if st != state {
 				continue
 			}
 		}
@@ -133,12 +137,12 @@ func parseProcNetLine(line, proto string) map[string]any {
 	}
 
 	entry := map[string]any{
-		"protocol":    proto,
-		"local-addr":  procfs.ParseHexAddr(localParts[0]),
-		"local-port":  procfs.ParseHexPort(localParts[1]),
-		"remote-addr": procfs.ParseHexAddr(remoteParts[0]),
-		"remote-port": procfs.ParseHexPort(remoteParts[1]),
-		"state":       procfs.TCPStateString(int(stateInt)),
+		limitKeyProtocol: proto,
+		"local-addr":     procfs.ParseHexAddr(localParts[0]),
+		"local-port":     procfs.ParseHexPort(localParts[1]),
+		keyRemoteAddr:    procfs.ParseHexAddr(remoteParts[0]),
+		"remote-port":    procfs.ParseHexPort(remoteParts[1]),
+		keyState:         procfs.TCPStateString(int(stateInt)),
 	}
 
 	if len(fields) >= 5 {

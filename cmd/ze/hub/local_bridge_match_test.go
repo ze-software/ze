@@ -469,7 +469,7 @@ func matchArtifactFile(t *testing.T, input, destination string, location any) {
 }
 
 // matchArtifactKey fails unless location is a key the daemon's store holds,
-// read back the way a remote caller is told to: `show data cat <key>`.
+// read back the way a remote caller is told to: `show data cat | limit key <key>`.
 func matchArtifactKey(t *testing.T, d *pluginserver.Dispatcher, input string, location any) {
 	t.Helper()
 	key, isString := location.(string)
@@ -477,7 +477,7 @@ func matchArtifactKey(t *testing.T, d *pluginserver.Dispatcher, input string, lo
 		t.Errorf("%q: the daemon answer names no store key: %#v", input, location)
 		return
 	}
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show data cat "+key)
+	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show data cat | limit key "+key)
 	if err != nil {
 		t.Errorf("%q: the daemon answer names %s, which show data cat refuses: %v", input, key, err)
 		return

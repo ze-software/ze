@@ -83,8 +83,8 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 		}
 	})
 
-	t.Run("CommandListResponse streams builtins and plugin commands", func(t *testing.T) {
-		resp, err := CommandListResponse(ctx, commandtest.Args("verbose"))
+	t.Run("commandListResponse streams builtins and plugin commands", func(t *testing.T) {
+		resp, err := commandListResponse(ctx, commandtest.Args("verbose"))
 		require.NoError(t, err)
 		records, ok := resp.Data.(plugin.Records)
 		require.True(t, ok)

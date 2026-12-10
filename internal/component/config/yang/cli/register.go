@@ -19,6 +19,9 @@ const (
 	subTree       = "tree"
 	subCompletion = "completion"
 	subDoc        = "doc"
+
+	cmdShowYangTree       = "show yang tree"
+	cmdShowYangCompletion = "show yang completion"
 )
 
 // modeOffline marks a command that answers from the compiled-in YANG modules
@@ -50,11 +53,11 @@ func init() {
 	// tree and completion answer with DATA, so their answers reach the pipe
 	// layer. Both printed text and returned an exit code, while YANG declared a
 	// wire method for each that no daemon handler implements.
-	command.MustRegisterLocalData("show yang tree", dataTree, registry.Meta{
+	command.MustRegisterLocalData(cmdShowYangTree, dataTree, registry.Meta{
 		ShortHelp: "The unified config and command tree. Narrow it with --commands or --config.",
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
-	command.MustRegisterLocalData("show yang completion", dataCompletion, registry.Meta{
+	command.MustRegisterLocalData(cmdShowYangCompletion, dataCompletion, registry.Meta{
 		ShortHelp: "Prefix collisions in the config and command trees.",
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
@@ -72,7 +75,10 @@ func init() {
 	// that a tree is one document; running it showed formatTreeJSON emits a
 	// top-level array, and a declaration that disagrees with the answer would
 	// publish a refusal the product does not make.
-	command.RegisterShape([]string{"show yang tree", "show yang completion"}, command.ShapeTab)
-	command.RegisterColumns([]string{"show yang tree"},
+	command.RegisterShape([]string{cmdShowYangTree, cmdShowYangCompletion}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowYangTree},
 		command.ColumnOrder{"name", "kind", "source", "description"})
+	command.RegisterColumns([]string{cmdShowYangCompletion},
+		command.ColumnOrder{"prefix", "path", "min-chars", "max-chars", "siblings"},
+		command.ColumnOrder{"name", "source", "type", "description"})
 }

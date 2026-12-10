@@ -61,7 +61,7 @@ func describeWrite() taskguard.Context {
 func writeEndedByPanic(p *taskguard.Panic) error {
 	next := "run 'ze show crashes' on the router and attach the newest record to a bug report"
 	if p.Report != "" {
-		next = "run 'ze show crashes name " + p.Report + "' on the router and attach it to a bug report"
+		next = "run 'ze show crashes | limit name " + p.Report + "' on the router and attach it to a bug report"
 	}
 	return errors.New("an internal Ze defect ended this config write, which may be " +
 		"partly applied: compare the running configuration with what you wrote before writing " +

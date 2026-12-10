@@ -10,18 +10,19 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/flightrec"
 )
 
 // TestHandleSystemTraceSnapshotAndFetch exercises request system trace snapshot,
-// show system trace, show system trace id <id>, and operator-error refusals when
+// show system trace, show system trace | limit id <id>, and operator-error refusals when
 // the flight recorder is stopped or an unknown snapshot ID is requested.
 //
 // VALIDATES: AC-3 -- live flight-recorder capture returns snapshot metadata,
-// show system trace lists metadata without raw trace bytes, show system trace
-// id <id> returns go-trace-base64 payload, and stopped/unknown-ID calls return
+// show system trace lists metadata without raw trace bytes, show system trace |
+// limit id <id> returns go-trace-base64 payload, and stopped/unknown-ID calls return
 // StatusError refusals.
 // PREVENTS: broken YANG handler wiring, raw trace blobs leaking into list
 // responses, or silent success on stopped recorder / missing snapshot IDs.
@@ -74,7 +75,7 @@ func TestHandleSystemTraceSnapshotAndFetch(t *testing.T) {
 	}
 	assert.True(t, found, "show system trace must list snapshot %q", snapID)
 
-	fetchResp, err := handleShowSystemTrace(nil, commandtest.Args("id", snapID))
+	fetchResp, err := handleShowSystemTrace(nil, traceLimitID(snapID))
 	require.NoError(t, err)
 	require.NotNil(t, fetchResp)
 	require.Equal(t, plugin.StatusDone, fetchResp.Status, "error=%s", fetchResp.Error)
@@ -89,10 +90,42 @@ func TestHandleSystemTraceSnapshotAndFetch(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, rawTrace)
 
-	missingResp, err := handleShowSystemTrace(nil, commandtest.Args("id", "trace-nonexistent"))
+	missingResp, err := handleShowSystemTrace(nil, traceLimitID("trace-nonexistent"))
 	require.NoError(t, err)
 	require.NotNil(t, missingResp)
 	assert.Equal(t, plugin.StatusError, missingResp.Status)
 	assert.NotEmpty(t, missingResp.Error)
 	assert.Contains(t, missingResp.Error, "fix: ze show system trace")
+}
+
+// traceLimitID builds the arguments of `show system trace | limit id <id>`.
+func traceLimitID(id string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyID, id}},
+	})
+}
+
+// VALIDATES: a positional word after `show system trace` (the retired `id
+// <id>` form) is refused with the `| limit id <id>` pipe form as its fix.
+// PREVENTS: the handler reading an identifier from words the model never
+// declares, so the usage line shows nothing to type and the validator judges
+// nothing.
+func TestShowSystemTraceRefusesPositionalID(t *testing.T) {
+	flightrec.ResetForTest()
+	t.Cleanup(flightrec.ResetForTest)
+	require.NoError(t, flightrec.Start())
+
+	snapResp, err := handleRequestSystemTraceSnapshot(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, snapResp.Status, "error=%s", snapResp.Error)
+	snapData, ok := snapResp.Data.(plugin.Map)
+	require.True(t, ok, "snapshot response data is %T, want plugin.Map", snapResp.Data)
+	snapID, ok := snapData["id"].(string)
+	require.True(t, ok, "snapshot id is %T, want string", snapData["id"])
+
+	resp, err := handleShowSystemTrace(nil, commandtest.Args("id", snapID))
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status, "a positional id must be refused, got data %v", resp.Data)
+	assert.Contains(t, resp.Error, "fix: ze show system trace | limit id <id>")
 }

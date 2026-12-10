@@ -44,7 +44,7 @@ func TestDoctorRecordsCutPluginChosenStrings(t *testing.T) {
 
 	proc.RecordSubscriptionDrop(SubscriptionDrop{Cause: SubscriptionDropUnknownNamespace, Namespace: namespace, Detail: reason})
 	proc.RecordCommandRefusal(CommandRefusal{Command: command, Reason: reason})
-	proc.SetPostStartup(PostStartupUndelivered, errors.New(reason))
+	proc.setPostStartup(PostStartupUndelivered, errors.New(reason))
 	proc.RecordConfigCommit("tx-1", errors.New(reason))
 	proc.recordProjectionErr(errors.New(reason))
 	proc.noteBatch(time.Millisecond, 1, errors.New(reason), true)

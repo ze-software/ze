@@ -16,7 +16,7 @@ import (
 func TestReloadStatusBeforeFirstReload(t *testing.T) {
 	s := &Server{}
 
-	gen, outcome, at := s.ReloadStatus()
+	gen, outcome, at, _ := s.ReloadStatusWithOp()
 	if gen != 0 {
 		t.Errorf("generation = %d, want 0 before any reload", gen)
 	}
@@ -50,11 +50,11 @@ func TestReloadStatusAdvancesOnRejectedReload(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &Server{}
-			before, _, _ := s.ReloadStatus()
+			before, _, _, _ := s.ReloadStatusWithOp()
 
 			s.MarkReloadProcessed(tt.applied)
 
-			after, outcome, at := s.ReloadStatus()
+			after, outcome, at, _ := s.ReloadStatusWithOp()
 			if after != before+1 {
 				t.Errorf("generation = %d, want %d (must advance regardless of outcome)", after, before+1)
 			}
@@ -82,13 +82,13 @@ func TestReloadStatusIsMonotonic(t *testing.T) {
 	outcomes := []bool{true, false, false, true, false}
 	for i, applied := range outcomes {
 		s.MarkReloadProcessed(applied)
-		gen, _, _ := s.ReloadStatus()
+		gen, _, _, _ := s.ReloadStatusWithOp()
 		if want := uint64(i + 1); gen != want {
 			t.Fatalf("after %d reloads: generation = %d, want %d", i+1, gen, want)
 		}
 	}
 
-	_, outcome, _ := s.ReloadStatus()
+	_, outcome, _, _ := s.ReloadStatusWithOp()
 	if outcome != ReloadOutcomeFailed {
 		t.Errorf("outcome = %q, want %q (the last reload failed)", outcome, ReloadOutcomeFailed)
 	}
@@ -96,7 +96,7 @@ func TestReloadStatusIsMonotonic(t *testing.T) {
 
 // TestReloadStatusConcurrent verifies the counter is race-free.
 //
-// VALIDATES: AC-2 -- the observer polls ReloadStatus from a command handler
+// VALIDATES: AC-2 -- the observer polls ReloadStatusWithOp from a command handler
 // goroutine while the SIGHUP worker calls MarkReloadProcessed. Those genuinely
 // race in the daemon.
 // PREVENTS: a lost update or a torn (generation, outcome) pair under -race,
@@ -119,7 +119,7 @@ func TestReloadStatusConcurrent(t *testing.T) {
 				case <-stop:
 					return
 				default:
-					s.ReloadStatus()
+					s.ReloadStatusWithOp()
 				}
 			}
 		})
@@ -135,7 +135,7 @@ func TestReloadStatusConcurrent(t *testing.T) {
 
 	// Wait for writers by checking the final count, then release readers.
 	for {
-		gen, _, _ := s.ReloadStatus()
+		gen, _, _, _ := s.ReloadStatusWithOp()
 		if gen == writers*perWriter {
 			break
 		}
@@ -144,7 +144,7 @@ func TestReloadStatusConcurrent(t *testing.T) {
 	close(stop)
 	wg.Wait()
 
-	gen, _, _ := s.ReloadStatus()
+	gen, _, _, _ := s.ReloadStatusWithOp()
 	if want := uint64(writers * perWriter); gen != want {
 		t.Errorf("generation = %d, want %d (lost update)", gen, want)
 	}

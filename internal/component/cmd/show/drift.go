@@ -14,35 +14,26 @@ import (
 )
 
 const (
-	pipeOpSubsystem  = "subsystem"
-	driftPipeExample = "ze show system drift | subsystem <name>"
+	driftPipeExample = "ze show system drift | limit subsystem <name>"
 	keyDriftedCount  = "drifted-count"
 )
 
-// subsystemPipeFilter declares the command-owned `| subsystem <name>` pipe
-// operation on `show system drift`.
-var subsystemPipeFilter = command.PipeFilter{
-	Name:        pipeOpSubsystem,
-	Description: "Filter drift check to one registered subsystem",
+// subsystemLimitPipeFilter declares the command-owned `| limit subsystem
+// <name>` pipe operation on `show system drift`.
+var subsystemLimitPipeFilter = command.PipeFilter{
+	Name:        pipeOpLimit,
+	Description: "Narrow the drift check to one registered subsystem",
 	Argument:    command.ArgText,
+	Keys:        []string{limitKeySubsystem},
 }
 
 func extractSubsystemPipeTarget(validated command.ValidatedArgs) (name string, present bool, refusal *plugin.Response) {
-	return extractSingleTextPipeTarget(
-		validated,
-		pipeOpSubsystem,
-		"duplicate | subsystem pipe operation",
-		"only one | subsystem filter may be given on a command line",
-		"| subsystem requires a subsystem name",
-		"a registered subsystem name must follow | subsystem",
-		"| subsystem takes exactly one subsystem name",
-		"only one subsystem name may follow | subsystem",
-		driftPipeExample,
-	)
+	return extractLimitKeyValue(validated.PipeOperations(), limitKeySubsystem, driftPipeExample)
 }
 
 // handleShowSystemDrift runs read-only dataplane drift checks across every
-// registered subsystem, or one subsystem when narrowed with `| subsystem <name>`.
+// registered subsystem, or one subsystem when narrowed with `| limit
+// subsystem <name>`.
 func handleShowSystemDrift(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	subsystem, hasSubsystem, refusal := extractSubsystemPipeTarget(validated)
 	if refusal != nil {

@@ -15,7 +15,7 @@ import (
 // what the client last reported of a fetch answer and answers it in the
 // client's state, the way it relays the connection and the hold.
 //
-// VALIDATES: spec-fleet-7 AC-21: `show fleet status` on the daemon route
+// VALIDATES: spec-fleet-7 AC-21: `show fleet` on the daemon route
 // reads held-by-hub and revert-offered from the client through its owner;
 // before the client reports one, the state carries the zero HubAnswer, which
 // says no fetch was answered.

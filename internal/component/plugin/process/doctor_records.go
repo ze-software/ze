@@ -98,8 +98,8 @@ const DeliveryWindow = 5 * time.Minute
 // an overwritten one would still be inside the window.
 const deliveryProblemMax = 64
 
-// DeliverySlow reports whether a batch that took elapsed to deliver is slow.
-func DeliverySlow(elapsed time.Duration) bool {
+// isDeliverySlow reports whether a batch that took elapsed to deliver is slow.
+func isDeliverySlow(elapsed time.Duration) bool {
 	return elapsed > DeliverySlowThreshold
 }
 
@@ -173,9 +173,9 @@ const (
 	PostStartupUndelivered
 )
 
-// DeliveryProblem is one batch that failed with no caller waiting for it, or
+// deliveryProblem is one batch that failed with no caller waiting for it, or
 // that took longer than DeliverySlowThreshold.
-type DeliveryProblem struct {
+type deliveryProblem struct {
 	Time    time.Time
 	Failed  bool
 	Elapsed time.Duration
@@ -231,7 +231,7 @@ type doctorRecords struct {
 	postStartup              PostStartupOutcome
 	postStartupErr           string
 	projectionErr            string
-	problems                 [deliveryProblemMax]DeliveryProblem
+	problems                 [deliveryProblemMax]deliveryProblem
 	problemNext              int
 	problemCount             int
 	// overwrittenNewest is the time of the newest problem the ring
@@ -280,10 +280,10 @@ func (p *Process) RecordSubscriptionDrop(drop SubscriptionDrop) {
 	r.subscriptionDrops = append(r.subscriptionDrops, drop)
 }
 
-// SetPostStartup records where the post-startup callback stands; err is the
+// setPostStartup records where the post-startup callback stands; err is the
 // cause of PostStartupUndelivered and is ignored otherwise. Its text can
 // carry the plugin's answer, so it is kept bounded (boundDoctorError).
-func (p *Process) SetPostStartup(outcome PostStartupOutcome, err error) {
+func (p *Process) setPostStartup(outcome PostStartupOutcome, err error) {
 	r := &p.doctor
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -292,6 +292,13 @@ func (p *Process) SetPostStartup(outcome PostStartupOutcome, err error) {
 	if outcome == PostStartupUndelivered && err != nil {
 		r.postStartupErr = boundDoctorError(err)
 	}
+}
+
+// SetPostStartupForTest records the post-startup outcome as setPostStartup
+// does, for a test in another package that stages a process's doctor record
+// without running the post-startup callback.
+func (p *Process) SetPostStartupForTest(outcome PostStartupOutcome, err error) {
+	p.setPostStartup(outcome, err)
 }
 
 // RecordConfigCommit records the outcome of the config-committed callback for
@@ -335,7 +342,7 @@ func (p *Process) recordProjectionErr(err error) {
 // error went to a waiting caller is kept as slow, with no error. The text can
 // carry the plugin's answer, so it is kept bounded (boundDoctorError).
 func (p *Process) noteBatch(elapsed time.Duration, events int, err error, unwaited bool) {
-	slow := DeliverySlow(elapsed)
+	slow := isDeliverySlow(elapsed)
 	failed := err != nil && unwaited
 	if slow {
 		logger().Warn("event delivery batch slow",
@@ -351,7 +358,7 @@ func (p *Process) noteBatch(elapsed time.Duration, events int, err error, unwait
 	if !slow && !failed {
 		return
 	}
-	problem := DeliveryProblem{Time: time.Now(), Failed: failed, Elapsed: elapsed, Events: events}
+	problem := deliveryProblem{Time: time.Now(), Failed: failed, Elapsed: elapsed, Events: events}
 	if failed {
 		problem.Error = boundDoctorError(err)
 	}
@@ -396,13 +403,13 @@ func (p *Process) noteBackpressureWait() {
 // runs in the daemon: no command ends a goroutine, and the full dump
 // (show system goroutines, ze-cli-show-cmd.yang) prints every stack, the
 // unfinished engine's or delivery loop's included.
-const restartOverlapGoroutinesFix = "ze show system goroutines full"
+const restartOverlapGoroutinesFix = "ze show system goroutines | limit mode full"
 
 // restartOverlapRelayLogFix is the fix of an overlap whose previous process
 // was forked: no ze command ends a process, and the stderr relay logs under
 // the plugin.relay component (stderrLogger, ze-log-cmd.yang `show log recent`)
 // what the previous process still writes while ze reads its stderr.
-const restartOverlapRelayLogFix = "ze show log recent component plugin.relay"
+const restartOverlapRelayLogFix = "ze show log recent | limit component plugin.relay"
 
 // recordRestartOverlap logs and raises a respawn whose join of the process it
 // replaces expired after bound, so the replacement started before ze finished
@@ -583,7 +590,7 @@ func (p *Process) DoctorRecord(now time.Time) DoctorRecord {
 		if problem.Failed {
 			record.Delivery.Failures++
 		}
-		if DeliverySlow(problem.Elapsed) {
+		if isDeliverySlow(problem.Elapsed) {
 			record.Delivery.Slow++
 			record.Delivery.Slowest = max(record.Delivery.Slowest, problem.Elapsed)
 		}

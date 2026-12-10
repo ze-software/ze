@@ -31,7 +31,6 @@ const (
 	profileTypeAllocs         = "allocs"
 	profileTypeMutex          = "mutex"
 	profileTypeBlock          = "block"
-	pipeOpSummary             = "summary"
 	profileFormatPprofBase64  = "pprof-base64"
 	keyFormat                 = "format"
 	keyData                   = "data"
@@ -51,6 +50,8 @@ func init() {
 			HandlerTimeout: profileHandlerTimeout,
 		},
 	)
+	// One document: the captured profile, its format and its parameters.
+	command.RegisterShape([]string{"show system profile"}, command.ShapeDoc)
 	command.RegisterPipeFilters(
 		[]string{"show system profile"},
 		command.PipeFilter{
@@ -58,7 +59,7 @@ func init() {
 			Description: "Summarize top functions from the captured pprof profile",
 			Argument:    command.ArgNone,
 		},
-		pluginPipeFilter,
+		pluginLimitPipeFilter,
 	)
 }
 
@@ -104,7 +105,7 @@ func handleShowSystemProfile(ctx *pluginserver.CommandContext, validated command
 		}
 	}
 
-	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system profile type heap | plugin <name>")
+	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system profile type heap | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
 	}

@@ -369,8 +369,10 @@ func heldCommandArgDefs() map[string][]command.ArgDef {
 func rebuildCommandArgDefs(schema *Resolved) {
 	modelArgDefsMu.Lock()
 	defer modelArgDefsMu.Unlock()
-	if modelArgDefs == nil {
-		return
+	if modelArgDefs != nil {
+		modelArgDefs = PathToArgDefs(schema)
 	}
-	modelArgDefs = PathToArgDefs(schema)
+	if modelDeclaredCommands != nil {
+		modelDeclaredCommands = declaredCommandPaths(schema)
+	}
 }

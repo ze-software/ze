@@ -63,7 +63,7 @@ func declaredCommandPaths(t testing.TB) []string {
 // test saw it. Interop scenarios 05, 13 and 35 were red on the `show bgp rib
 // status` row alone.
 //
-// This drives ResolveCommand rather than IsValidCommand: a test that strips the
+// This drives resolveCommand rather than isValidCommand: a test that strips the
 // verb itself would encode the correct alignment and pass against the defect.
 func TestDeclaredCommandsResolveFromArgv(t *testing.T) {
 	paths := declaredCommandPaths(t)
@@ -81,7 +81,7 @@ func TestDeclaredCommandsResolveFromArgv(t *testing.T) {
 
 		res, ok := resolveForTest(t, argv, verb)
 		if !ok {
-			t.Errorf("ResolveCommand(%q) refused to resolve", path)
+			t.Errorf("resolveCommand(%q) refused to resolve", path)
 			continue
 		}
 		if !res.Valid {
@@ -118,10 +118,9 @@ func TestDeclaredCommandsResolveFromArgv(t *testing.T) {
 			continue
 		}
 		// A second registration may declare `show <path>` outright, which then
-		// occupies the same node of the show tree. `system subsystem list`
-		// (ze-plugin:system-subsystem-list) and `show system subsystem list`
-		// (ze-cmd:show-system-subsystem-list) are the live pair. Dispatching to the
-		// declared show-rooted command is right there; prefixing `show` onto a
+		// occupies the same node of the show tree, as `show system subsystem list`
+		// did beside `system subsystem list` until the latter was retired.
+		// Dispatching to the declared show-rooted command is right there; prefixing `show` onto a
 		// path nothing declares is the inversion this walk exists to catch.
 		if declared[got] && got == "show "+path {
 			continue
@@ -222,7 +221,7 @@ func TestTrailingValueCommandsResolveFromArgv(t *testing.T) {
 // `send bgp <selector> raw <encoding> <data>` is that shape. The walk used to
 // lift the selector and stop, which left `hex` and the data in the path, so the
 // client answered `unknown command` for a line the daemon accepts. Reaching the
-// daemon at all is what this asserts, so it drives ResolveCommand rather than a
+// daemon at all is what this asserts, so it drives resolveCommand rather than a
 // helper: the client refuses before any dispatch, and no daemon-side test can
 // see that refusal.
 //
@@ -269,7 +268,7 @@ const valueCommandFloor = 90
 // key of `ze help command --json`).
 //
 // THE SAMPLE AND THE SUBJECT KEY ON DIFFERENT PRODUCERS, which is what makes
-// the test worth running. ExtractValues ends a path where endsDeclaredCommand
+// the test worth running. extractDeclaredValues ends a path where endsDeclaredCommand
 // says it ends, and that asks cli.AbsoluteVerbPath, the RPC registration. The
 // sample asks command.Usage, the YANG grammar. Neither can excuse the other.
 //
@@ -330,12 +329,12 @@ func takesPositionalValue(path []string, node *cli.Command) bool {
 // VALIDATES: a command whose generated invocation form declares a positional
 // value accepts that value from a shell argv, and dispatches on the declared
 // path with the value behind it.
-// PREVENTS: ExtractValues deciding where a path ends by a rule the daemon does
+// PREVENTS: extractDeclaredValues deciding where a path ends by a rule the daemon does
 // not use. matchCommandTokens (internal/component/plugin/server/command.go)
 // matches a registered key as a PREFIX and hands tokens[inIdx:] to the handler,
-// consulting no ArgDefs to find the boundary. ExtractValues consulted ArgDefs,
+// consulting no ArgDefs to find the boundary. extractDeclaredValues consulted ArgDefs,
 // which are derived from ze:command LEAVES, so the 30 declared commands whose
-// YANG declares no leaf lost their value to treeWords: IsValidCommand then
+// YANG declares no leaf lost their value to treeWords: isValidCommand then
 // rejected the path and the operator got `unknown command` for a line
 // `ze cli -c` ran. handleRouteLookup (internal/component/iface/cmd/
 // show_route_lookup.go) reads args[0] while `container lookup`
@@ -394,7 +393,7 @@ type verbForm struct {
 //
 // A single-word path yields no form. `announce` is one word and takes its
 // family as a value, so it has no verb-relative remainder at all and
-// `ze announce ...` never enters ResolveCommand. `withdraw` was the same until
+// `ze announce ...` never enters resolveCommand. `withdraw` was the same until
 // it became three commands, one per form, and `withdraw tag` now has one.
 //
 // The reachability test is FindNode over the base path, which walks tree
@@ -660,7 +659,7 @@ func TestSyntheticOfflineFallbackBeatsGroupingContainer(t *testing.T) {
 		t.Fatalf("`%s` is dispatchable with no fallback registered", joined)
 	}
 
-	cmd.MustRegisterOfflineFallback(joined, func(cmd.ValidatedArgs, cmd.DaemonUnanswered) int { return 0 })
+	cmd.MustRegisterOfflineDataFallback(joined, func(cmd.ValidatedArgs, cmd.DaemonUnanswered) cmd.LocalAnswer { return cmd.LocalAnswer{} })
 	if !res.dispatchable() {
 		t.Errorf("`%s` is not dispatchable with an offline fallback registered: RunCommand will print its subcommands and exit 1 instead of serving it", joined)
 	}
@@ -716,8 +715,8 @@ func undeclaredGroupingContainer(t *testing.T) ([]string, Resolution) {
 
 // VALIDATES: a local handler registered at a path whose last word is a format
 // keyword is still reached.
-// PREVENTS: ResolveCommand's `every word was the format keyword` early return
-// shadowing the local registry. ResolveCommand answers ok=false there, and
+// PREVENTS: resolveCommand's `every word was the format keyword` early return
+// shadowing the local registry. resolveCommand answers ok=false there, and
 // RunCommand consults matchLocalHandler BEFORE that verdict for exactly this
 // case; checking ok first would answer `unknown show command: json`.
 func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
@@ -923,7 +922,7 @@ func TestDescribeCommand(t *testing.T) {
 	}
 }
 
-// VALIDATES: SuggestFromTree returns suggestions for typos.
+// VALIDATES: suggestFromTree returns suggestions for typos.
 // PREVENTS: missing "did you mean?" hints for unknown commands.
 func TestSuggestFromTree(t *testing.T) {
 	tree := &cli.Command{
@@ -934,15 +933,15 @@ func TestSuggestFromTree(t *testing.T) {
 	}
 
 	// Close match should suggest.
-	got := SuggestFromTree("pear", tree)
+	got := suggestFromTree("pear", tree)
 	if got != "peer" {
-		t.Errorf("SuggestFromTree(pear) = %q, want %q", got, "peer")
+		t.Errorf("suggestFromTree(pear) = %q, want %q", got, "peer")
 	}
 
 	// Nil tree children.
-	got = SuggestFromTree("anything", &cli.Command{})
+	got = suggestFromTree("anything", &cli.Command{})
 	if got != "" {
-		t.Errorf("SuggestFromTree(nil children) = %q, want empty", got)
+		t.Errorf("suggestFromTree(nil children) = %q, want empty", got)
 	}
 }
 

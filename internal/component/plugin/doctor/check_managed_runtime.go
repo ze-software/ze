@@ -488,7 +488,7 @@ func managedChainDriftRows(entries []server.ManagedChainDoctorEntry) []diagnosti
 		}
 		message.Str("; the device keeps running its previous configuration until resync succeeds")
 		var fix textbuf.Buffer
-		fix.Str("run ze show fleet status on ").Str(entry.Client).
+		fix.Str("run ze show fleet on ").Str(entry.Client).
 			Str(" and ze show fleet alarm on the hub, resolve the reported cause, then let the client resync or reconnect")
 		rows = append(rows, diagnostic.Diagnostic{
 			Code:     server.CodeDoctorManagedChainDrift,

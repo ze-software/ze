@@ -44,7 +44,6 @@ func init() {
 		RPCRegistration{WireMethod: "ze-plugin:system-daemon-quit", Handler: handleDaemonQuit},
 		RPCRegistration{WireMethod: "ze-plugin:system-daemon-status", Handler: handleDaemonStatus},
 		RPCRegistration{WireMethod: "ze-plugin:system-daemon-reload", Handler: handleDaemonReload, AuditAction: audit.ActionDaemonReload},
-		RPCRegistration{WireMethod: "ze-plugin:system-subsystem-list", Handler: handleSystemSubsystemList},
 		RPCRegistration{WireMethod: "ze-plugin:system-command-list", Handler: handleSystemCommandList},
 		RPCRegistration{WireMethod: "ze-plugin:system-command-help", Handler: handleSystemCommandHelp},
 		RPCRegistration{WireMethod: "ze-plugin:system-command-complete", Handler: handleSystemCommandComplete},
@@ -374,15 +373,10 @@ func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 	}, nil
 }
 
-// handleSystemSubsystemList returns available subsystems with their state.
-func handleSystemSubsystemList(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return SystemSubsystemListResponse(ctx), nil
-}
-
 // SystemSubsystemListResponse returns every registered subsystem with its
 // stage, running flag, registered command count, and process mode ("internal"
 // or "external"). A forked external process also carries its live OS PID.
-// Shared by `system subsystem list` and `show system subsystem list`.
+// Used by `show system subsystem list`.
 func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
 	if ctx == nil {
 		return &plugin.Response{
@@ -435,13 +429,12 @@ func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
 
 // handleSystemCommandList returns all commands (builtin + plugin).
 func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return CommandListResponse(ctx, validated)
+	return commandListResponse(ctx, validated)
 }
 
-// CommandListResponse returns every builtin and plugin command as a lazy row
+// commandListResponse returns every builtin and plugin command as a lazy row
 // generator (`plugin.Records`), carrying hidden, description, completable, and
-// optional source on `verbose`. Shared by `system command list` and
-// `show command list`.
+// optional source on `verbose`. Used by `system command list`.
 //
 // It answers with a row generator rather than a built collection, because this
 // is the longest answer the daemon has: every builtin command and every command
@@ -449,7 +442,7 @@ func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArg
 // through `| first 10` or `| match bgp` pays for the rows it keeps, and one that
 // wants the whole list still receives the document it always received
 // (rpc.CollapseRecords, pkg/plugin/rpc/collapse.go).
-func CommandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func commandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	verbose := len(args) > 0 && args[0] == argVerbose
 	var dispatcher *Dispatcher

@@ -18,10 +18,10 @@ func TestOfflineFallbackJudgesArguments(t *testing.T) {
 	const path = "request plugin conformance"
 	var got []string
 	ran := false
-	if err := command.RegisterOfflineFallback(path, func(validated command.ValidatedArgs, _ command.DaemonUnanswered) int {
+	if err := command.RegisterOfflineDataFallback(path, func(validated command.ValidatedArgs, _ command.DaemonUnanswered) command.LocalAnswer {
 		args := validated.Tokens()
 		ran, got = true, args
-		return 0
+		return command.LocalAnswer{}
 	}); err != nil {
 		t.Fatal(err)
 	}

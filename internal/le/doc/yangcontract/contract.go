@@ -562,12 +562,19 @@ func scanLocalHandlers(root string) (map[string]string, error) {
 // and `ze cli -c` render through one path (localRegistrar). Omitting those names reported twelve
 // YANG commands as having no handler on the day they were converted, when
 // every one of them had gained one.
+//
+// The path is read from a string literal or from a string constant the same
+// file declares (registeredPath). Any other first argument REFUSES the scan
+// and names the line: skipping it, as this reader once did, reported the
+// command as having no handler while its owner registered one, and counted a
+// population the scan did not know (ai/rules/evidence.md).
 func collectLocalHandlersFromFile(path string, paths map[string]string) error {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, 0)
 	if err != nil {
 		return err
 	}
+	constants := fileStringConstants(file)
 	var unquoteErr error
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
@@ -581,13 +588,9 @@ func collectLocalHandlersFromFile(path string, paths map[string]string) error {
 		if !localRegistrar(selector) {
 			return true
 		}
-		literal, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || literal.Kind != token.STRING {
-			return true
-		}
-		cmdPath, err := strconv.Unquote(literal.Value)
-		if err != nil {
-			unquoteErr = err
+		cmdPath, ok := registeredPath(call.Args[0], constants)
+		if !ok {
+			unquoteErr = fmt.Errorf("%s: %w", fset.Position(call.Pos()), errUnreadablePath)
 			return false
 		}
 		daemonPath, err := declaredDaemonPath(call.Args[1:])
@@ -601,6 +604,61 @@ func collectLocalHandlersFromFile(path string, paths map[string]string) error {
 		return true
 	})
 	return unquoteErr
+}
+
+// errUnreadablePath is collectLocalHandlersFromFile refusing a registration
+// whose path it cannot read from source.
+var errUnreadablePath = errors.New("registers a local command under a path that is neither a " +
+	"string literal nor a string constant this file declares, so the yang contract cannot read " +
+	"it from source: declare the path constant in the registration file, or write it as a literal")
+
+// registeredPath answers the command path a registration's first argument
+// spells: a string literal, a concatenation of them, or the name of a string
+// constant in constants.
+func registeredPath(expr ast.Expr, constants map[string]string) (string, bool) {
+	if name, ok := expr.(*ast.Ident); ok {
+		value, found := constants[name.Name]
+		return value, found
+	}
+	return stringLiteral(expr)
+}
+
+// fileStringConstants answers every constant the file declares at top level
+// whose value is a string literal, by name.
+//
+// The scope is the FILE, not the package: the frozen tree the
+// ui/le-docvalid-answers fixture runs this contract over holds the
+// registration files alone (LocalCommandRegistrySource), so a constant read
+// from a sibling file would resolve in the checkout and refuse in the fixture.
+// A constant declared beside the registration that uses it is readable on both.
+func fileStringConstants(file *ast.File) map[string]string {
+	constants := map[string]string{}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		if gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range value.Names {
+				if i >= len(value.Values) {
+					break
+				}
+				text, ok := stringLiteral(value.Values[i])
+				if !ok {
+					continue
+				}
+				constants[name.Name] = text
+			}
+		}
+	}
+	return constants
 }
 
 // daemonPathField is the registry.Meta field naming a local command's daemon

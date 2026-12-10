@@ -16,10 +16,10 @@ type capabilityPublication struct {
 	accepted []plugin.InjectedCapability
 }
 
-// SetCapabilityRestartPreparation installs the initial restart policy before
+// setCapabilityRestartPreparation installs the initial restart policy before
 // management commands become available. A callback runs under lifecycleMu and
 // must not reenter server lifecycle methods.
-func (s *Server) SetCapabilityRestartPreparation(reserve func([]plugin.InjectedCapability), prepare func(context.Context, []plugin.InjectedCapability, string) error) {
+func (s *Server) setCapabilityRestartPreparation(reserve func([]plugin.InjectedCapability), prepare func(context.Context, []plugin.InjectedCapability, string) error) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	s.setCapabilityRestartPreparationLocked(reserve, prepare)
@@ -44,7 +44,7 @@ func (s *Server) SetCapabilityRestartLifecycle(
 
 func (s *Server) setCapabilityRestartPreparationLocked(reserve func([]plugin.InjectedCapability), prepare func(context.Context, []plugin.InjectedCapability, string) error) {
 	publication := &s.capabilityPublication
-	publication.accepted = s.AllPluginCapabilities()
+	publication.accepted = s.allPluginCapabilities()
 	publication.reserve = reserve
 	reserve(publication.accepted)
 	s.restartPreparation = func(ctx context.Context, recoveryID string) error {
@@ -70,7 +70,7 @@ func (s *Server) publishCapabilities(names []string) {
 			accepted = append(accepted, capability)
 		}
 	}
-	for _, capability := range s.AllPluginCapabilities() {
+	for _, capability := range s.allPluginCapabilities() {
 		if slices.Contains(names, capability.Plugin) {
 			accepted = append(accepted, capability)
 		}

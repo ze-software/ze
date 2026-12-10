@@ -17,4 +17,8 @@ func init() {
 			"fix. Pass the code you read in a log line or an error message.",
 		Mode: "offline",
 	}, render)
+	command.RegisterShape([]string{"show diagnostic"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show diagnostic"}, command.ColumnOrder{
+		"code", "severity", "summary", "cause", "fix", "examples",
+	})
 }

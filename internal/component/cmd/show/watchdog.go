@@ -37,11 +37,11 @@ func handleShowSystemWatchdog(ctx *pluginserver.CommandContext, _ command.Valida
 	}
 
 	data := plugin.Map{
-		"running":            st.Running,
+		triageKeyRunning:     st.Running,
 		"interval-ms":        st.IntervalMS,
 		"stall-threshold-ms": st.StallThresholdMS,
 		"ticks":              st.Ticks,
-		"stall-count":        st.StallCount,
+		keyStallCount:        st.StallCount,
 		"probes":             probes,
 		"hung-handlers":      hung,
 		"recent-stalls":      stalls,

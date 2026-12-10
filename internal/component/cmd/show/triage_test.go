@@ -476,7 +476,7 @@ func TestHandleShowSystemTriageSurfacesTaskguardPanic(t *testing.T) {
 		if errs[i].Code == report.CodeInternalDefect && errs[i].Source == "bgp" {
 			foundErr = true
 			assert.Contains(t, errs[i].Message, "triage taskguard boom")
-			assert.Equal(t, "ze show crashes name "+caught.Report, errs[i].Fix)
+			assert.Equal(t, "ze show crashes | limit name "+caught.Report, errs[i].Fix)
 			break
 		}
 	}

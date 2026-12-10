@@ -1,8 +1,8 @@
 // Register the offline fallback for `show host` with the command registry.
-// `show host [section]` is a daemon command (host-cmd plugin); this fallback
-// serves the same hardware inventory in-process (host.DetectSection) when no
-// daemon is reachable, so an operator can read it before the daemon is up.
-// Blank-imported by internal/component/plugin/all for its side effects: the
+// `show host` is a daemon command (host-cmd plugin); this fallback serves the
+// same lazy structured hardware inventory tree and pipe pipeline in-process
+// when no daemon is reachable, so an operator can read it before the daemon is
+// up. Blank-imported by internal/component/plugin/all for its side effects: the
 // generated composition root names every package that registers a command.
 
 package host
@@ -12,20 +12,15 @@ import (
 )
 
 func init() {
-	// Offline fallback only: consulted solely when the daemon did not answer,
-	// so it never shadows the daemon `show host` command. RunShow takes the
-	// section as its first arg, matching the tokens after `show host`.
-	command.MustRegisterOfflineFallback("show host", runShowOffline)
+	// Offline data fallback only: consulted solely when the daemon did not
+	// answer, so it never shadows the daemon `show host` command. Returning
+	// structured data lets the full pipe chain (`| cpu`, `| nics`, `| json`,
+	// `| table`, `| status`, `| summary`, `| recursive`, etc.) run identically
+	// online and offline.
+	command.MustRegisterOfflineDataFallback("show host", runShowOfflineData)
 	// show host trend is not an inventory section: its state lives only in
 	// the daemon, so its fallback says the daemon is needed and why the daemon
-	// did not answer (trend_offline.go).
-	command.MustRegisterOfflineFallback("show host trend", runShowTrendOffline)
-}
-
-// runShowOffline answers show host from this process. The inventory is read
-// from this host whoever asks, so the answer needs nothing from the cause: the
-// route that ran the fallback tells the operator the answer is this process's
-// and why the daemon gave none (command.InvokeOfflineFallback).
-func runShowOffline(validated command.ValidatedArgs, _ command.DaemonUnanswered) int {
-	return RunShow(validated)
+	// did not answer (trend_offline.go). It is a data fallback like every
+	// other, so a pipe chain typed after it is judged by the same route.
+	command.MustRegisterOfflineDataFallback("show host trend", runShowTrendOffline)
 }

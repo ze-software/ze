@@ -1,10 +1,12 @@
 // Design: docs/architecture/api/commands.md -- show verb RPC registration
 // Overview: doc.go -- show verb package registration
 // Related: show.go -- the other process-global show handlers (health, warnings, uptime)
+// Related: reload_history.go -- the | history view of show system reload
 
 package show
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -13,7 +15,14 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// `show system reload status` stays in the CENTRAL show package on purpose. The
+const (
+	cmdShowSystemReload  = "show system reload"
+	reloadKeyStatus      = "status"
+	reloadKeyHistory     = "history"
+	reloadCommandExample = "ze show system reload | status"
+)
+
+// `show system reload` stays in the CENTRAL show package on purpose. The
 // reload generation counter is process-global daemon state with no removable
 // owner -- the same class as `show warnings` and `show health` -- so it does
 // not belong to any plugin's subtree (ai/rules/plugins.md). In particular it is
@@ -23,15 +32,88 @@ import (
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
-			WireMethod: "ze-cmd:show-system-reload-status",
-			Handler:    handleShowReloadStatus,
+			WireMethod: "ze-cmd:show-system-reload",
+			Handler:    handleShowSystemReload,
+		},
+	)
+	command.RegisterShape([]string{cmdShowSystemReload}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowSystemReload}, command.ColumnOrder{reloadKeyStatus, reloadKeyHistory})
+	command.RegisterPipeFilters([]string{cmdShowSystemReload},
+		command.PipeFilter{
+			Name:        pipeOpStatus,
+			Description: "Show the reload generation, last outcome, its time, and last operation ID alone",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpHistory,
+			Description: "Show the reload transaction history alone, newest first",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Narrow the reload history to one transaction by operation ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyOperation},
+		},
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Limit the reload history to the newest N transactions (1-32)",
+			Argument:    command.ArgCount,
 		},
 	)
 }
 
-// handleShowReloadStatus returns the reload generation counter, the outcome of
-// the most recent reload, when it finished, and the last operation ID when
-// recorded.
+// handleShowSystemReload answers `show system reload`: the reload status and
+// the reload history side by side, `| status` for the status alone and
+// `| history` for the history alone. `| limit operation <id>` and `| first <n>`
+// narrow the history.
+func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if args := validated.Tokens(); len(args) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show system reload: unknown option "+strconv.Quote(args[0]),
+			"show system reload takes no argument; it is narrowed by pipes",
+			reloadCommandExample,
+		)), nil
+	}
+	ops := validated.PipeOperations()
+	opID, _, refusal := extractLimitOperationTarget(validated, reloadHistoryOpExample)
+	if refusal != nil {
+		return refusal, nil
+	}
+	limit, refusal := extractFirstPipeCount(ops, defaultReloadHistoryLimit, maxReloadHistoryLimit, cmdShowSystemReload, reloadHistoryExample)
+	if refusal != nil {
+		return refusal, nil
+	}
+
+	wantStatus := command.HasPipeOperation(ops, pipeOpStatus)
+	wantHistory := command.HasPipeOperation(ops, pipeOpHistory)
+	if wantHistory {
+		if !wantStatus {
+			return &plugin.Response{Status: plugin.StatusDone, Data: reloadHistoryData(ctx, limit, opID)}, nil
+		}
+	}
+	status, refusal := reloadStatusData(ctx)
+	if refusal != nil {
+		return refusal, nil
+	}
+	if wantStatus {
+		if !wantHistory {
+			return &plugin.Response{Status: plugin.StatusDone, Data: status}, nil
+		}
+	}
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			reloadKeyStatus:  status,
+			reloadKeyHistory: reloadHistoryData(ctx, limit, opID),
+		},
+	}, nil
+}
+
+// reloadStatusData returns the reload generation counter, the outcome of the
+// most recent reload, when it finished, and the last operation ID when
+// recorded. With no daemon it refuses: a generation is only meaningful from
+// the running daemon.
 //
 // The counter advances on every PROCESSED reload, applied or rejected, which is
 // what makes it usable as a fence. A reload that rejects a change (l2tp
@@ -40,20 +122,12 @@ func init() {
 // correctly left this alone" has nothing else to wait on. It reads the
 // generation, triggers the reload, polls until the generation advances, then
 // asserts. See internal/component/plugin/server/reload_generation.go.
-func handleShowReloadStatus(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func reloadStatusData(ctx *pluginserver.CommandContext) (plugin.Map, *plugin.Response) {
 	if ctx == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			msgDaemonNotRunning,
-			"reload status is only available from a running ze daemon",
-			"ze start <config-file>",
-		)), nil
+		return nil, reloadDaemonRefusal()
 	}
 	if ctx.Server == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			msgDaemonNotRunning,
-			"reload status is only available from a running ze daemon",
-			"ze start <config-file>",
-		)), nil
+		return nil, reloadDaemonRefusal()
 	}
 
 	generation, outcome, at, opID := ctx.Server.ReloadStatusWithOp()
@@ -72,6 +146,13 @@ func handleShowReloadStatus(ctx *pluginserver.CommandContext, _ command.Validate
 	if opID != "" {
 		data["last-operation-id"] = opID
 	}
+	return data, nil
+}
 
-	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
+func reloadDaemonRefusal() *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		msgDaemonNotRunning,
+		"reload status is only available from a running ze daemon",
+		"ze start <config-file>",
+	))
 }

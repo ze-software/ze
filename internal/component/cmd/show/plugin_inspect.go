@@ -1,8 +1,8 @@
-// Design: docs/architecture/diagnostics/procfs-diagnostics.md -- command-owned | plugin <name> pipe filter and inspection response builders
-// Related: goroutines.go -- show system goroutines | plugin <name>
-// Related: profile.go -- show system profile | plugin <name> [| summary]
-// Related: system.go -- show runtime memory | plugin <name>
-// Related: memory_map_linux.go -- show system memory | plugin <name>
+// Design: docs/architecture/diagnostics/procfs-diagnostics.md -- command-owned | limit plugin <name> pipe filter and inspection response builders
+// Related: goroutines.go -- show system goroutines | limit plugin <name>
+// Related: profile.go -- show system profile | limit plugin <name> [| summary]
+// Related: system.go -- show runtime memory | limit plugin <name>
+// Related: memory_map_linux.go -- show system memory | limit plugin <name>
 
 package show
 
@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	pipeOpPlugin           = "plugin"
 	keyPlugin              = "plugin"
 	keyProcessMode         = "process-mode"
 	keyPID                 = "pid"
@@ -37,20 +36,34 @@ const (
 	keySys                 = "sys"
 	keyHeapAlloc           = "heap-alloc"
 	keyHeapInUse           = "heap-in-use"
+	keyAlloc               = "alloc"
+	keyHeapObjects         = "heap-objects"
+	keyGCCPUPct            = "gc-cpu-pct"
+	keyGoVersion           = "go-version"
+	keyLine                = "line"
 	keyNumGC               = "num-gc"
 	keyNumGoroutines       = "num-goroutines"
 	keyNumCPU              = "num-cpu"
 	keyMaxProcs            = "max-procs"
+	keyTotalAlloc          = "total-alloc"
+	keyStackInUse          = "stack-in-use"
+	keyVersion             = "version"
+	keyMessage             = "message"
+	keyRemoteAddr          = "remote-addr"
+	keyTimestamp           = "timestamp"
+	keyStallCount          = "stall-count"
+	keySubject             = "subject"
 )
 
-// pluginPipeFilter declares the command-owned `| plugin <name>` pipe operation
-// shared by show system goroutines, show system profile, show runtime memory,
-// and show system memory. profile.go registers it alongside `| summary` in a
-// single RegisterPipeFilters call for "show system profile".
-var pluginPipeFilter = command.PipeFilter{
-	Name:        pipeOpPlugin,
+// pluginLimitPipeFilter declares the command-owned `| limit plugin <name>` pipe
+// operation shared by show system profile, show runtime memory, and show system
+// memory. show system goroutines declares its own `| limit` with keys
+// `["plugin", "mode"]`.
+var pluginLimitPipeFilter = command.PipeFilter{
+	Name:        pipeOpLimit,
 	Description: "Inspect a running plugin process by endpoint name instead of the daemon",
 	Argument:    command.ArgText,
+	Keys:        []string{limitKeyPlugin},
 }
 
 // inspectPluginFunc routes runtime inspection through Server.InspectPlugin.
@@ -74,17 +87,7 @@ var inspectPluginHostFunc = func(s *pluginserver.Server, name string) (*pluginse
 }
 
 func extractPluginPipeTarget(validated command.ValidatedArgs, example string) (name string, present bool, refusal *plugin.Response) {
-	return extractSingleTextPipeTarget(
-		validated,
-		pipeOpPlugin,
-		"duplicate | plugin pipe operation",
-		"only one | plugin selector may be given on a command line",
-		"| plugin requires a plugin name",
-		"an endpoint name must follow | plugin",
-		"| plugin takes exactly one plugin name",
-		"only one endpoint name may follow | plugin",
-		example,
-	)
+	return extractLimitKeyValue(validated.PipeOperations(), limitKeyPlugin, example)
 }
 
 func pluginServerUnavailableResponse() *plugin.Response {
@@ -115,7 +118,7 @@ func pluginInspectFallbackResponse(res *pluginserver.PluginInspectResult, extra 
 	data[keyFallbackReason] = res.FallbackReason
 	data[keyRPCError] = res.RPCError
 	if res.Host != nil {
-		data["running"] = res.Host.Running
+		data[triageKeyRunning] = res.Host.Running
 		data["stage"] = res.Host.Stage
 		stderrTail := res.Host.StderrTail
 		if stderrTail == nil {
@@ -189,7 +192,7 @@ func inspectPluginProfile(
 				err,
 				"cannot decode "+profileType+" profile from plugin "+strconv.Quote(pluginName),
 				"the plugin returned malformed base64 profile data",
-				"ze show system profile type "+profileType+" | plugin "+pluginName,
+				"ze show system profile type "+profileType+" | limit plugin "+pluginName,
 			)), nil //nolint:nilerr // operator error in Response
 		}
 		summary, err := summarizePprof(profileType, rawBytes)
@@ -198,7 +201,7 @@ func inspectPluginProfile(
 				err,
 				"cannot summarize "+profileType+" profile from plugin "+strconv.Quote(pluginName),
 				"the captured pprof data could not be decoded",
-				"ze show system profile type "+profileType+" | plugin "+pluginName,
+				"ze show system profile type "+profileType+" | limit plugin "+pluginName,
 			)), nil //nolint:nilerr // operator error in Response
 		}
 		if profileType == profileTypeCPU {
@@ -257,20 +260,20 @@ func inspectPluginRuntimeMemory(ctx *pluginserver.CommandContext, pluginName str
 
 	st := res.Output.RuntimeStats
 	data := map[string]any{
-		"alloc":          st.Alloc,
-		"total-alloc":    st.TotalAlloc,
+		keyAlloc:         st.Alloc,
+		keyTotalAlloc:    st.TotalAlloc,
 		keySys:           st.Sys,
 		keyHeapAlloc:     st.HeapAlloc,
 		"heap-sys":       st.HeapSys,
 		keyHeapInUse:     st.HeapInuse,
-		"heap-objects":   st.HeapObjects,
-		"stack-in-use":   st.StackInuse,
+		keyHeapObjects:   st.HeapObjects,
+		keyStackInUse:    st.StackInuse,
 		keyNumGC:         st.NumGC,
-		"gc-cpu-pct":     st.GCCPUPct,
+		keyGCCPUPct:      st.GCCPUPct,
 		keyNumGoroutines: st.NumGoroutines,
 		keyNumCPU:        st.NumCPU,
 		keyMaxProcs:      st.MaxProcs,
-		"go-version":     st.GoVersion,
+		keyGoVersion:     st.GoVersion,
 		keyPlugin:        res.Plugin,
 		keyProcessMode:   res.ProcessMode,
 		keyPID:           res.PID,

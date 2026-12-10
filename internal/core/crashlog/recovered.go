@@ -36,7 +36,7 @@ var ErrNoCrashDir = errors.New("no crash directory: set ze.crash.dir to a writab
 // report carries origin, the panic value, the stack and the recent log, and is
 // listed by `show crashes` with KindRecovered.
 //
-// It returns the file name `show crashes name <file>` reads, or an error when no
+// It returns the file name `show crashes | limit name <file>` reads, or an error when no
 // record could be written. The caller MUST report that error, because a missing
 // report is otherwise invisible to the operator who goes looking for it.
 //

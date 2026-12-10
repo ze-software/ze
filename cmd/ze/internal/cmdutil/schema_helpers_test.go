@@ -14,9 +14,9 @@ import (
 
 func resolveForTest(t testing.TB, args []string, verb string) (Resolution, bool) {
 	t.Helper()
-	res, ok, err := ResolveCommand(args, verb)
+	res, ok, err := resolveCommand(args, verb)
 	if err != nil {
-		t.Fatalf("ResolveCommand(%q, %q): %v", args, verb, err)
+		t.Fatalf("resolveCommand(%q, %q): %v", args, verb, err)
 	}
 	return res, ok
 }

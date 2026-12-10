@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -91,11 +93,24 @@ func (c *countingScopeAuth) Authorize(string, string, string, bool) bool {
 	return false
 }
 
-func (c *countingScopeAuth) AuthorizeLocalScope(_, _ string, args []string, _ bool) bool {
-	device := ""
-	if len(args) >= 2 {
-		device = args[1]
+// fleetScopeDevice reads the device name from the argument tokens the fleet
+// visibility projection evaluates, which aaa.FleetDeviceReadTokens declares:
+// every token but the last is fixed, and the last is the device. Tokens of
+// any other shape name no device.
+func fleetScopeDevice(args []string) (string, bool) {
+	_, shape := aaa.FleetDeviceReadTokens("")
+	if len(args) != len(shape) {
+		return "", false
 	}
+	last := len(shape) - 1
+	if !slices.Equal(args[:last], shape[:last]) {
+		return "", false
+	}
+	return args[last], true
+}
+
+func (c *countingScopeAuth) AuthorizeLocalScope(_, _ string, args []string, _ bool) bool {
+	device, _ := fleetScopeDevice(args)
 	c.mu.Lock()
 	c.calls[device]++
 	ok := c.allowed[device]

@@ -13,6 +13,7 @@ import (
 
 func init() {
 	command.RegisterArgDefSource(commandArgDefs)
+	command.RegisterDeclaredCommandSource(commandDeclared)
 }
 
 var compiledModules []*model.Module

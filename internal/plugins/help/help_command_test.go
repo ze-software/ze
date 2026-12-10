@@ -401,10 +401,11 @@ func TestHelpCommandDerivesEveryDeclarationFromOneReader(t *testing.T) {
 
 // VALIDATES: a plugin's declared argument reaches the published usage line as a
 // PLACEHOLDER an operator fills in, not as a keyword an operator types.
-// PREVENTS: the catalog publishing `show sysctl key key` and
-// `show sysctl profile name`. help.PluginUsage concatenates the declared tokens
-// verbatim, which is right, so a bare identifier in the declaration is a wrong
-// invocation form on the website and in `show command help`.
+// PREVENTS: the catalog publishing `set sysctl key value` (as it once published
+// `show sysctl key key`, a path now retired onto `show sysctl keys | limit key`).
+// help.PluginUsage concatenates the declared tokens verbatim, which is right,
+// so a bare identifier in the declaration is a wrong invocation form on the
+// website and in `show command help`.
 func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 	var out bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
@@ -418,9 +419,7 @@ func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 	}
 
 	for path, want := range map[string]string{
-		"show sysctl key":     "show sysctl key <key>",
-		"show sysctl profile": "show sysctl profile <name>",
-		"set sysctl":          "set sysctl <key> <value>",
+		"set sysctl": "set sysctl <key> <value>",
 	} {
 		line, found := usage[path]
 		require.True(t, found, "the catalog names no %q", path)

@@ -24,7 +24,7 @@ const (
 	maxActiveHungHandlers   = 8
 	maxActiveHungPerCommand = 4
 	txLockStallThreshold    = 45 * time.Second
-	hungHandlerFix          = "ze show system goroutines mode blocked"
+	hungHandlerFix          = "ze show system goroutines | limit mode blocked"
 )
 
 // HungHandlerRecord describes a builtin command handler invocation that

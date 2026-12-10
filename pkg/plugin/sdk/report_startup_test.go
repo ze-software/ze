@@ -82,7 +82,7 @@ func TestReportDuringHandshakeSentAfterReady(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	held := Issue{Severity: rpc.ReportWarning, Code: "doctor-bfd-send-failed", Subject: "peer 198.51.100.9", Message: "send failed", Fix: "ze show bfd session address 198.51.100.9"}
+	held := Issue{Severity: rpc.ReportWarning, Code: "doctor-bfd-send-failed", Subject: "peer 198.51.100.9", Message: "send failed", Fix: "ze show bfd | limit address 198.51.100.9"}
 	raised := make(chan error, 1)
 	cleared := make(chan error, 1)
 	p.OnConfigure(func([]ConfigSection) error {
@@ -109,7 +109,7 @@ func TestReportDuringHandshakeSentAfterReady(t *testing.T) {
 	req, got := readReport(t, ctx, engine)
 	assert.Equal(t, map[string]any{
 		"action": "raise", "severity": "warning", "code": "doctor-bfd-send-failed",
-		"subject": "peer 198.51.100.9", "message": "send failed", "fix": "ze show bfd session address 198.51.100.9",
+		"subject": "peer 198.51.100.9", "message": "send failed", "fix": "ze show bfd | limit address 198.51.100.9",
 	}, got, "the held raise is sent first, with its fields")
 	requireNoAnswer(t, raised, "the raise is on the wire and the engine has not answered")
 	require.NoError(t, engine.mux.SendError(ctx, req.ID, "refused for the test: past the raise budget"))

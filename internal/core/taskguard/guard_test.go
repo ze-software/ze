@@ -108,7 +108,7 @@ func TestGuardRecordsPanic(t *testing.T) {
 		"message-type": "UPDATE",
 		"panic":        "boom",
 		"restart":      testRestart,
-		"next":         "ze show crashes name " + p.Report,
+		"next":         "ze show crashes | limit name " + p.Report,
 	}
 	for key, value := range want {
 		if line[key] != value {
@@ -290,7 +290,7 @@ func TestGuardRaisesReportErrorAndLogsDoctorCode(t *testing.T) {
 	if issue.Severity != report.SeverityError {
 		t.Errorf("issue.Severity = %v, want %v", issue.Severity, report.SeverityError)
 	}
-	wantFix := "ze show crashes name " + p.Report
+	wantFix := "ze show crashes | limit name " + p.Report
 	if issue.Fix != wantFix {
 		t.Errorf("issue.Fix = %q, want %q", issue.Fix, wantFix)
 	}
@@ -314,7 +314,7 @@ func TestGuardRaisesReportErrorAndLogsDoctorCode(t *testing.T) {
 // a nonexistent crash record.
 //
 // VALIDATES: AC-5 -- when crashDir is empty, report.Errors(0) contains one
-// doctor-internal-defect issue with Fix == "ze show log recent level err"
+// doctor-internal-defect issue with Fix == "ze show log recent | limit level err"
 // and no "crash-report" detail key.
 // PREVENTS: a report-bus fix command directing operators to a crash file that
 // was never written.

@@ -5,12 +5,15 @@ package show
 
 import (
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // enumeration: gated by TestGoroutineModesMatchTheModel
@@ -34,23 +37,36 @@ func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-cmd:show-system-goroutines", Handler: handleShowSystemGoroutines},
 	)
-	command.RegisterPipeFilters(
-		[]string{"show system goroutines", "show runtime memory", "show system memory"},
-		pluginPipeFilter,
+	// One document: the total, the count per state, and the blocked or full
+	// stacks the mode asks for.
+	command.RegisterShape([]string{"show system goroutines"}, command.ShapeDoc)
+	command.RegisterPipeFilters([]string{"show system goroutines"},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Select the goroutine view by mode (summary, blocked, full), or inspect a running plugin process by endpoint name",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyPlugin, limitKeyMode},
+		},
+		command.PipeFilter{
+			Name:        pipeOpSummary,
+			Description: "Show the goroutine total and the count per state (the default)",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpRecursive,
+			Description: "Dump every goroutine stack, up to 16 MB (same as | limit mode full)",
+			Argument:    command.ArgNone,
+		},
 	)
 }
 
 func handleShowSystemGoroutines(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	mode := goroutineModeSummary
-	for _, a := range args {
-		switch a {
-		case goroutineModeSummary, goroutineModeBlocked, goroutineModeFull:
-			mode = a
-		}
+	mode, refusal := goroutineMode(validated)
+	if refusal != nil {
+		return refusal, nil
 	}
 
-	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system goroutines | plugin <name>")
+	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system goroutines | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -158,8 +174,8 @@ func buildGoroutinesMap(mode, stacks string) map[string]any {
 	}
 
 	result := map[string]any{
-		"total":    len(goroutines),
-		"by-state": counts,
+		triageKeyTotal: len(goroutines),
+		"by-state":     counts,
 	}
 	if onlyBlocked {
 		result[keyMode] = goroutineModeBlocked
@@ -215,3 +231,70 @@ func parseGoroutineHeader(header string) (id, state string) {
 
 // keyStacks is the answer key that holds the goroutine stack dump.
 const keyStacks = "stacks"
+
+// goroutineModes is the closed set of words `| limit mode` accepts on
+// `show system goroutines`, each one an arm of handleShowSystemGoroutines.
+var goroutineModes = []string{goroutineModeBlocked, goroutineModeFull, goroutineModeSummary}
+
+// goroutineMode reads the view `show system goroutines` answers: `| limit mode
+// <word>`, `| recursive` (the full dump) or `| summary`, and the summary when
+// none is given. A word outside goroutineModes, a typed argument, or two
+// views that disagree are refused rather than answered as the summary.
+func goroutineMode(validated command.ValidatedArgs) (string, *plugin.Response) {
+	const example = "ze show system goroutines | limit mode blocked"
+	if args := validated.Tokens(); len(args) > 0 {
+		return "", plugin.OperatorErrorResponse(opererr.New(
+			"show system goroutines: unknown option "+strconv.Quote(args[0]),
+			"the goroutine view is chosen by | limit mode, | summary or | recursive",
+			example,
+		))
+	}
+	ops := validated.PipeOperations()
+	mode, present, refusal := extractLimitKeyValue(ops, limitKeyMode, example)
+	if refusal != nil {
+		return "", refusal
+	}
+	if present {
+		if !slices.Contains(goroutineModes, mode) {
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				"show system goroutines: unknown mode "+strconv.Quote(mode),
+				"| limit mode accepts "+strings.Join(goroutineModes, ", "),
+				example,
+			))
+		}
+	}
+	recursive := command.HasPipeOperation(ops, pipeOpRecursive)
+	if command.HasPipeOperation(ops, pipeOpSummary) {
+		if recursive {
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				"show system goroutines: | summary conflicts with | recursive",
+				"| summary answers the counts alone and | recursive the full stack dump; give one",
+				"ze show system goroutines | summary",
+			))
+		}
+		if present && mode != goroutineModeSummary {
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				"show system goroutines: | summary conflicts with | limit mode "+mode,
+				"| summary is the counts view, the same view as | limit mode summary",
+				"ze show system goroutines | limit mode "+mode,
+			))
+		}
+		return goroutineModeSummary, nil
+	}
+	if recursive {
+		if present && mode != goroutineModeFull {
+			return "", plugin.OperatorErrorResponse(opererr.New(
+				"show system goroutines: | recursive conflicts with | limit mode "+mode,
+				"| recursive is the full stack dump, the same view as | limit mode full",
+				example,
+			))
+		}
+		mode = goroutineModeFull
+	}
+	if !present {
+		if mode == "" {
+			mode = goroutineModeSummary
+		}
+	}
+	return mode, nil
+}

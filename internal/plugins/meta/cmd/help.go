@@ -28,7 +28,6 @@ const (
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-help", Handler: handleBgpHelp},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-command-list", Handler: handleBgpCommandList},
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-command-help", Handler: handleBgpCommandHelp},
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-command-complete", Handler: handleBgpCommandComplete},
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-event-list", Handler: handleBgpEventList},
@@ -38,10 +37,20 @@ func init() {
 	// the command asked about; without the declaration `| count` would count
 	// the pipe operations of a record that holds one list.
 	command.RegisterShape([]string{cmdShowCommandHelp}, command.ShapeDoc)
+	command.RegisterShape([]string{cmdShowCommandComplete}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowCommandComplete}, command.ColumnOrder{"value", "short-help"})
+	command.RegisterShape([]string{cmdShowEventList}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowEventList}, command.ColumnOrder{"events"})
 }
 
-// cmdShowCommandHelp is the command path of ze-meta:bgp-command-help.
-const cmdShowCommandHelp = "show command help"
+const (
+	// cmdShowCommandHelp is the command path of ze-meta:bgp-command-help.
+	cmdShowCommandHelp = "show command help"
+	// cmdShowCommandComplete is the command path of ze-meta:bgp-command-complete.
+	cmdShowCommandComplete = "show command complete"
+	// cmdShowEventList is the command path of ze-meta:bgp-event-list.
+	cmdShowEventList = "show event list"
+)
 
 func bgpEventTypes() []string {
 	names := events.ValidEventNames(bgpevents.Namespace)
@@ -53,10 +62,6 @@ func bgpEventTypes() []string {
 
 func handleBgpHelp(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.HelpResponse(ctx)
-}
-
-func handleBgpCommandList(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return pluginserver.CommandListResponse(ctx, validated)
 }
 
 func handleBgpCommandHelp(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

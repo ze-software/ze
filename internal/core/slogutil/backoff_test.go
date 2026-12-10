@@ -448,7 +448,7 @@ func TestBackoffHandlerWithoutBackoffContext(t *testing.T) {
 // operations with different operation IDs do not suppress each other.
 //
 // VALIDATES: opid.From(ctx) is included in the backoff key.
-// PREVENTS: a second operator command losing its log entry under show log recent | operation <id>.
+// PREVENTS: a second operator command losing its log entry under show log recent | limit operation <id>.
 func TestBackoffHandlerDistinctOpIDsNotCollapsed(t *testing.T) {
 	clk := newFakeClock(time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC))
 	var buf bytes.Buffer

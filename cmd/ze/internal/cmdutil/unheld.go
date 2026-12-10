@@ -110,7 +110,7 @@ func (r unheldRoute) refuseUnknown(res Resolution, args []string, cmdName, messa
 	if message != "" && message != pluginserver.ErrUnknownCommand.Error() {
 		text.Str("hint: the running ze answered: ").Str(message).Byte('\n')
 	}
-	if suggestion := SuggestFromTree(res.Relative[0], res.Tree); suggestion != "" {
+	if suggestion := suggestFromTree(res.Relative[0], res.Tree); suggestion != "" {
 		text.Str("hint: did you mean 'ze ").Str(cmdName).Byte(' ').Str(suggestion).Str("'?\n")
 	}
 	text.Str("hint: run 'ze ").Str(cmdName).Str(" help' for available commands\n")

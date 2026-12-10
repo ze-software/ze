@@ -116,7 +116,7 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 	// Non-matching or multi-token commands MUST be ignored.
 	require.NoError(t, d.RegisterWithOptions("show fleet source", noop, "No owner", RegisterOptions{Hidden: true}))
 	require.NoError(t, d.RegisterWithOptions("show fleet source host extra", noop, "Multi-token", RegisterOptions{Hidden: true}))
-	require.NoError(t, d.RegisterWithOptions("show fleet status", noop, "Status", RegisterOptions{ReadOnly: true}))
+	require.NoError(t, d.RegisterWithOptions("show fleet", noop, "Fleet status", RegisterOptions{ReadOnly: true}))
 
 	// Running plugin registering the same proxy command (dedup) and a standalone plugin source.
 	startMockSourcePlugin(t, d, "iface", "show fleet source iface", func(context.Context, *rpc.ExecuteCommandInput) []byte {

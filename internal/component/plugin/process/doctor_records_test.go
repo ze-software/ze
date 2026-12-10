@@ -17,10 +17,10 @@ import (
 // through the predicate and through the record noteBatch keeps.
 // PREVENTS: a threshold written >= that reports every batch at the limit.
 func TestDeliverySlowBoundary(t *testing.T) {
-	if DeliverySlow(500 * time.Millisecond) {
+	if isDeliverySlow(500 * time.Millisecond) {
 		t.Fatal("a 500 ms batch is at the threshold, not over it")
 	}
-	if !DeliverySlow(501 * time.Millisecond) {
+	if !isDeliverySlow(501 * time.Millisecond) {
 		t.Fatal("a 501 ms batch is over the threshold")
 	}
 
@@ -130,7 +130,7 @@ func TestDoctorRecordsBoundedAndCopied(t *testing.T) {
 		p.RecordCommandRefusal(CommandRefusal{Command: "show thing", Owner: "other", Reason: "owned"})
 		p.RecordSubscriptionDrop(SubscriptionDrop{Cause: SubscriptionDropUnknownNamespace, Namespace: "nope"})
 	}
-	p.SetPostStartup(PostStartupUndelivered, errors.New("connection closed"))
+	p.setPostStartup(PostStartupUndelivered, errors.New("connection closed"))
 	p.RecordConfigCommit("tx-7", errors.New("deadline exceeded"))
 
 	record := p.DoctorRecord(time.Now())

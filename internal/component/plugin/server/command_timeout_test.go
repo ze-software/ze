@@ -114,7 +114,7 @@ func TestDispatcherHandlerTimeoutWedgedOperatorHandler(t *testing.T) {
 	if !strings.Contains(resp.Error, "operation-id: "+opID) {
 		t.Errorf("error %q missing operation-id %q", resp.Error, opID)
 	}
-	if !strings.Contains(resp.Error, "ze show system goroutines mode blocked") {
+	if !strings.Contains(resp.Error, "ze show system goroutines | limit mode blocked") {
 		t.Errorf("error %q missing goroutines fix", resp.Error)
 	}
 
@@ -293,7 +293,7 @@ func TestDispatcherHungCapDoesNotLockOutHealthyDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dispatch wedged capped err = %v", err)
 	}
-	if refused == nil || refused.Status != plugin.StatusError || !strings.Contains(refused.Error, "ze show system goroutines mode blocked") {
+	if refused == nil || refused.Status != plugin.StatusError || !strings.Contains(refused.Error, "ze show system goroutines | limit mode blocked") {
 		t.Fatalf("capped refusal = %+v, want operator error naming fix", refused)
 	}
 	if time.Since(start) > 100*time.Millisecond {

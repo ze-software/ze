@@ -342,7 +342,7 @@ func TestMetaCmdModule(t *testing.T) {
 	require.NotNil(t, entry)
 
 	assert.Equal(t, "ze-meta:bgp-help", GetCommandExtension(entry.Root("help")))
-	assert.Equal(t, "ze-meta:bgp-command-list", GetCommandExtension(entry.Root("show").Child("command").Child("list")))
+	assert.Equal(t, "ze-meta:bgp-command-help", GetCommandExtension(entry.Root("show").Child("command").Child("help")))
 	assert.Equal(t, "ze-meta:bgp-event-list", GetCommandExtension(entry.Root("show").Child("event").Child("list")))
 	assert.Equal(t, "ze-meta:bgp-plugin-encoding", GetCommandExtension(entry.Root("plugin").Child("encoding")))
 }
@@ -777,7 +777,6 @@ func TestPluginCmdModuleLoads(t *testing.T) {
 	// command subgroup
 	cmd := plugin.Child("command")
 	require.NotNil(t, cmd)
-	assert.Equal(t, "ze-plugin:command-list", GetCommandExtension(cmd.Child("list")))
 	assert.Equal(t, "ze-plugin:command-help", GetCommandExtension(cmd.Child("help")))
 	assert.Equal(t, "ze-plugin:command-complete", GetCommandExtension(cmd.Child("complete")))
 
@@ -1313,29 +1312,29 @@ func TestArgDefsPopulated(t *testing.T) {
 
 	// Commands that should have ArgDefs (from the Typed Argument Catalog).
 	wantArgDefs := map[string]int{
-		"show system goroutines":       1, // mode
-		"show system file-descriptors": 1, // mode
+		"show system goroutines":       0, // mode moved to | limit mode
+		"show system file-descriptors": 0, // mode moved to | limit mode
 		"show system sockets":          3, // protocol, state, port
-		"show system kernel-log":       2, // level, count
+		"show system kernel-log":       0, // level and count moved to | limit level and | first
 		"show system profile":          2, // type, duration
-		"show audit":                   6, // action, actor, surface, since, until, count
+		"show audit":                   0, // action, actor, surface, since, until moved to | limit; count to | first
 		"show ping":                    5, // dest, count, size, timeout, do-not-fragment
-		"show mtu":                     3, // host, search, view
+		"show mtu":                     2, // host, search (view moved to | recursive)
 		"show traceroute":              5, // dest, max-hops, timeout, probes, do-not-fragment
 		"show tcp-check":               4, // host, port, source, timeout
 		"show probe-round":             4, // dest, probes, max-hops, timeout
 		"show dns lookup":              2, // hostname, type
 		"show dns cache record":        0, // name moved to | limit name <name>
 		"clear dns cache record":       2, // name, type
-		"show capture":                 4, // protocol, tunnel-id, count, peer
-		"show capture raw":             4, // action, protocol, format, count
-		"show capture interface":       6, // iface, count, duration, snap-len, format, protocol
-		"show route":                   2, // prefix, limit
-		"show neighbor":                1, // family
-		"show crashes":                 1, // name
+		"show capture":                 2, // protocol, tunnel-id (count and peer moved to pipes)
+		"show capture raw":             3, // action, protocol, format (count moved to | first)
+		"show capture interface":       5, // iface, duration, snap-len, format, protocol (count moved to | first)
+		"show route":                   0, // prefix and limit moved to | limit prefix and | first
+		"show neighbor":                0, // family moved to | limit family
+		"show crashes":                 0, // name moved to | limit name
 		"set system file-descriptors":  1, // limit
 		"request log level":            2, // logger, level
-		"show log recent":              3, // level, component, count
+		"show log recent":              0, // level, component, count moved to pipes
 	}
 
 	for path, wantCount := range wantArgDefs {
@@ -1350,18 +1349,32 @@ func TestArgDefsPopulated(t *testing.T) {
 	}
 
 	// A count of zero no longer proves the node is a command, which a leaf
-	// inside ze:command did, so the command whose leaf moved to the pipe is
-	// asserted by the handler it still dispatches to.
-	const (
-		recordPath   = "show dns cache record"
-		recordMethod = "ze-resolve:show-dns-cache-record"
-	)
-	recordNode := navigateTree(tree, recordPath)
-	if recordNode == nil {
-		t.Fatalf("command %q not found in tree", recordPath)
-	}
-	if recordNode.WireMethod != recordMethod {
-		t.Errorf("command %q: want WireMethod %q, got %q", recordPath, recordMethod, recordNode.WireMethod)
+	// inside ze:command did, so commands whose leaves moved to pipes are
+	// asserted by the handlers they still dispatch to.
+	for _, tc := range []struct {
+		path   string
+		method string
+	}{
+		{"show dns cache record", "ze-resolve:show-dns-cache-record"},
+		{"show system kernel-log", "ze-host:show-system-kernel-log"},
+		{"show route", "ze-iface:show-route"},
+		{"show neighbor", "ze-iface:show-neighbor"},
+		{"show system goroutines", "ze-cmd:show-system-goroutines"},
+		{"show system file-descriptors", "ze-cmd:show-system-file-descriptors"},
+		{"show audit", "ze-cmd:show-audit"},
+		{"show crashes", "ze-crashes:show-crashes"},
+		{"show capture", "ze-diag:show-capture"},
+		{"show capture raw", "ze-diag:show-capture-raw"},
+		{"show capture interface", "ze-diag:show-capture-interface"},
+		{"show log recent", "ze-log:bgp-log-recent"},
+	} {
+		node := navigateTree(tree, tc.path)
+		if node == nil {
+			t.Fatalf("command %q not found in tree", tc.path)
+		}
+		if node.WireMethod != tc.method {
+			t.Errorf("command %q: want WireMethod %q, got %q", tc.path, tc.method, node.WireMethod)
+		}
 	}
 
 	// The count above cannot tell one leaf from another, so the leaf the DF
@@ -1392,10 +1405,10 @@ func TestArgDefsPopulated(t *testing.T) {
 	}
 }
 
-// TestShowMTUArgDefsByName asserts the three leaves of the mtu feature module by
+// TestShowMTUArgDefsByName asserts the leaves of the mtu feature module by
 // name, because the count in TestArgDefsPopulated cannot tell one leaf from
-// another: host is the typed address, and search and view are the enumerations
-// whose one value each is the bare word the grammar offers.
+// another: host is the typed address, search is the enumeration whose value is
+// exhaustive, and view has been retired onto | recursive.
 func TestShowMTUArgDefsByName(t *testing.T) {
 	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddCoreSources())
@@ -1412,12 +1425,12 @@ func TestShowMTUArgDefsByName(t *testing.T) {
 	host, ok := byName["host"]
 	require.True(t, ok, "no ArgDef named host: %v", node.ArgDefs)
 	assert.NotEqual(t, command.ArgEnum, host.Kind(), "host is a typed address, not an enumeration")
-	for name, want := range map[string]string{"search": "exhaustive", "view": "detail"} {
-		def, ok := byName[name]
-		require.True(t, ok, "no ArgDef named %s: %v", name, node.ArgDefs)
-		assert.Equal(t, command.ArgEnum, def.Kind(), "%s kind", name)
-		assert.Equal(t, []string{want}, slices.Collect(def.EnumValues()), "%s values", name)
-	}
+	search, ok := byName["search"]
+	require.True(t, ok, "no ArgDef named search: %v", node.ArgDefs)
+	assert.Equal(t, command.ArgEnum, search.Kind(), "search kind")
+	assert.Equal(t, []string{"exhaustive"}, slices.Collect(search.EnumValues()), "search values")
+	_, hasView := byName["view"]
+	assert.False(t, hasView, "retired view leaf must not be declared on show mtu")
 }
 
 // navigateTree walks a command tree by space-separated path.

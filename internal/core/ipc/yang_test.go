@@ -117,8 +117,10 @@ func TestYANGIPCTypedefs(t *testing.T) {
 
 // TestYANGBGPAPIRPCs verifies BGP API module contains expected RPCs.
 //
-// VALIDATES: Key RPCs (peer-list, peer-teardown, update, subscribe) are defined.
-// PREVENTS: Missing RPC definitions breaking IPC method dispatch.
+// VALIDATES: Key RPCs (peer-teardown, update, subscribe) are defined, and the
+// retired command-list and peer-list are not.
+// PREVENTS: Missing RPC definitions breaking IPC method dispatch, and a retired
+// RPC left published with no command node or handler behind it.
 func TestYANGBGPAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
@@ -126,15 +128,18 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 	require.True(t, held)
 
 	expectedRPCs := []string{
-		"help", "command-list", "command-help", "command-complete",
+		"help", "command-help", "command-complete",
 		"plugin-encoding", "plugin-format", "plugin-ack",
 		"overview", "peer-clear-soft",
-		"peer-list", "peer-create", "peer-delete", "peer-teardown",
+		"peer-create", "peer-delete", "peer-teardown",
 		"peer-update",
 		"peer-borr", "peer-eorr", "peer-raw",
 		"cache", "commit",
 		"subscribe", "unsubscribe", "event-list",
 	}
+	// show command list (command-list) and the peer listing (peer-list) were
+	// retired with their command nodes, so their declarations are gone too.
+	retiredRPCs := []string{"command-list", "peer-list"}
 
 	rpcNames := make(map[string]bool)
 	for _, r := range mod.RPCs {
@@ -144,6 +149,11 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 	for _, name := range expectedRPCs {
 		t.Run(name, func(t *testing.T) {
 			assert.True(t, rpcNames[name], "RPC %q should exist in ze-bgp-api", name)
+		})
+	}
+	for _, name := range retiredRPCs {
+		t.Run("retired-"+name, func(t *testing.T) {
+			assert.False(t, rpcNames[name], "retired RPC %q should not exist in ze-bgp-api", name)
 		})
 	}
 }
@@ -182,8 +192,10 @@ func TestYANGBGPAPINotifications(t *testing.T) {
 
 // TestYANGSystemAPIRPCs verifies system API module contains expected RPCs.
 //
-// VALIDATES: System RPCs (version, shutdown, command-list, command-complete) exist.
-// PREVENTS: Missing system introspection RPCs.
+// VALIDATES: System RPCs (version, shutdown, command-list, command-complete)
+// exist, and the retired subsystem-list does not.
+// PREVENTS: Missing system introspection RPCs, and a retired RPC left
+// published with no command node or handler behind it.
 func TestYANGSystemAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
@@ -193,9 +205,11 @@ func TestYANGSystemAPIRPCs(t *testing.T) {
 	expectedRPCs := []string{
 		"help", "version-software", "version-api",
 		"daemon-shutdown", "daemon-quit", "daemon-status", "daemon-reload",
-		"subsystem-list",
 		"command-list", "command-help", "command-complete",
 	}
+	// system subsystem list was retired: show system subsystem list is the one
+	// subsystem listing, and it carries no rpc of this module.
+	retiredRPCs := []string{"subsystem-list"}
 
 	rpcNames := make(map[string]bool)
 	for _, r := range mod.RPCs {
@@ -207,12 +221,19 @@ func TestYANGSystemAPIRPCs(t *testing.T) {
 			assert.True(t, rpcNames[name], "RPC %q should exist in ze-system-api", name)
 		})
 	}
+	for _, name := range retiredRPCs {
+		t.Run("retired-"+name, func(t *testing.T) {
+			assert.False(t, rpcNames[name], "retired RPC %q should not exist in ze-system-api", name)
+		})
+	}
 }
 
 // TestYANGRibAPIRPCs verifies RIB API module contains expected RPCs.
 //
-// VALIDATES: RIB RPCs (show, clear-in, clear-out) are defined.
-// PREVENTS: Missing RPC definitions breaking RIB query dispatch.
+// VALIDATES: RIB RPCs (show, clear-in, clear-out) are defined, and the
+// retired best, best-status and status are not.
+// PREVENTS: Missing RPC definitions breaking RIB query dispatch, and a retired
+// RPC left published with no command node or handler behind it.
 func TestYANGRibAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
@@ -220,8 +241,12 @@ func TestYANGRibAPIRPCs(t *testing.T) {
 	require.True(t, held)
 
 	expectedRPCs := []string{
-		"show", "best", "best-status", "clear-in", "clear-out", "status",
+		"show", "clear-in", "clear-out",
 	}
+	// show bgp rib folded its best, best-status and status views into the
+	// show rpc as the | best and | status pipe operations, so their standalone
+	// declarations are gone.
+	retiredRPCs := []string{"best", "best-status", "status"}
 
 	rpcNames := make(map[string]bool)
 	for _, r := range mod.RPCs {
@@ -231,6 +256,11 @@ func TestYANGRibAPIRPCs(t *testing.T) {
 	for _, name := range expectedRPCs {
 		t.Run(name, func(t *testing.T) {
 			assert.True(t, rpcNames[name], "RPC %q should exist in ze-rib-api", name)
+		})
+	}
+	for _, name := range retiredRPCs {
+		t.Run("retired-"+name, func(t *testing.T) {
+			assert.False(t, rpcNames[name], "retired RPC %q should not exist in ze-rib-api", name)
 		})
 	}
 }
@@ -272,9 +302,12 @@ func TestYANGPluginAPIRPCs(t *testing.T) {
 	require.True(t, held)
 
 	expectedRPCs := []string{
-		"help", "command-list", "command-help", "command-complete",
+		"help", "command-help", "command-complete",
 		"session-ready", "session-peer-ready", "session-ping", "session-bye",
 	}
+	// plugin command list was retired: system command list is the one command
+	// listing, so this module no longer declares a command-list rpc.
+	retiredRPCs := []string{"command-list"}
 
 	rpcNames := make(map[string]bool)
 	for _, r := range mod.RPCs {
@@ -284,6 +317,11 @@ func TestYANGPluginAPIRPCs(t *testing.T) {
 	for _, name := range expectedRPCs {
 		t.Run(name, func(t *testing.T) {
 			assert.True(t, rpcNames[name], "RPC %q should exist in ze-plugin-api", name)
+		})
+	}
+	for _, name := range retiredRPCs {
+		t.Run("retired-"+name, func(t *testing.T) {
+			assert.False(t, rpcNames[name], "retired RPC %q should not exist in ze-plugin-api", name)
 		})
 	}
 }

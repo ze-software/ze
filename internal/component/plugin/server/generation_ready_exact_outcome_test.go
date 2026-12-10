@@ -139,7 +139,7 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			_, err = replacement.Conn().SendCurrentSelection(ctx, input)
 			require.NoError(t, err, "the exact successful replacement must serve useful runtime after release")
 			require.Equal(t, uint64(2), calls.Load())
-			require.False(t, replacement.BeginPostStartup(), "the replacement callback remains single-delivery")
+			require.False(t, replacement.BeginPostStartupForTest(), "the replacement callback remains single-delivery")
 		})
 	}
 }

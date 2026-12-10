@@ -73,7 +73,7 @@ func TestWebNetworkCleanupFailureReportsDoctorEvent(t *testing.T) {
 	require.Equal(t, "web-network-cleanup", event.Subject)
 	require.Equal(t, "doctor-web-network-cleanup", event.Code)
 	require.Contains(t, event.Message, "network cleanup")
-	require.Equal(t, "ze show log recent level err component web.server", event.Fix)
+	require.Equal(t, "ze show log recent | limit level err | limit component web.server", event.Fix)
 	require.Empty(t, event.Detail)
 	diagnostic.RegisterBuiltinCodes()
 	require.NotNil(t, diagnostic.Lookup(event.Code))

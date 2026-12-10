@@ -5,6 +5,7 @@ module ze-command-meta-cmd {
     description "Command discovery, help, completion, event listing, and plugin session configuration. Owned by the command component because these handlers read the cross-plugin command registry and event registry through the command/pluginserver layer. See ai/rules/plugin-self-containment.md.";
     revision 2026-06-06 { description "Relocated help/command/event/plugin out of the central meta schema (plugin self-containment)."; }
     revision 2026-07-02 { description "Verb-first: event list -> show event list, command list/help/complete -> show command list/help/complete. plugin encoding/format/ack stay noun-first (plugin-session namespace; set plugin collides with the config-tree plugin node)."; }
+    revision 2026-12-09 { description "Retired show command list: system command list is the one command listing. show command help and show command complete stay."; }
 
     container help {
         config false;
@@ -41,15 +42,6 @@ events are available before subscribing.";
                          absent here is one the build did not include, and not one an operator
                          misspelled.";
             ze:help "Command discovery and completion.";
-
-            container list {
-                config false;
-                ze:command "ze-meta:bgp-command-list";
-                ze:rpc "ze-bgp-api:command-list";
-                description "Returns dispatch key and description for each. Useful for scripting or
-discovering commands not shown in the top-level help.";
-                ze:help "List every command the daemon knows about.";
-            }
 
             container help {
                 config false;

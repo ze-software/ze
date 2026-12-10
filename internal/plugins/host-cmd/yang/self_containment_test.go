@@ -6,7 +6,17 @@ import (
 )
 
 func TestHostCmdSchemaOwnsShowHost(t *testing.T) {
+	src := ZeHostCmd.SourceText()
 	for _, want := range []string{
+		`ze:command "ze-host:show-all"`,
+		"container host",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("ze-host-cmd.yang must declare %q so removing host removes the surface", want)
+		}
+	}
+
+	for _, retired := range []string{
 		`ze:command "ze-host:show-cpu"`,
 		`ze:command "ze-host:show-nic"`,
 		`ze:command "ze-host:show-dmi"`,
@@ -15,36 +25,32 @@ func TestHostCmdSchemaOwnsShowHost(t *testing.T) {
 		`ze:command "ze-host:show-storage"`,
 		`ze:command "ze-host:show-kernel"`,
 		`ze:command "ze-host:show-platform"`,
-		`ze:command "ze-host:show-all"`,
-		"container host",
 		"container cpu",
 		"container nic",
 		"container dmi",
+		"container memory",
 		"container thermal",
 		"container storage",
+		"container kernel {",
+		"container platform",
 		"container all",
 	} {
-		if !strings.Contains(ZeHostCmd.SourceText(), want) {
-			t.Errorf("ze-host-cmd.yang must declare %q so removing host removes the surface", want)
+		if strings.Contains(src, retired) {
+			t.Errorf("ze-host-cmd.yang must NOT declare retired %q (sections moved to pipes on show host)", retired)
 		}
 	}
 }
 
-// TestHostCmdSchemaDeclaresBareShowHost pins the bare `show host` path as an
-// alias of `show host all`.
+// TestHostCmdSchemaDeclaresBareShowHost pins the bare `show host` path as the
+// single hardware inventory command (retiring the duplicate `show host all`).
 //
-// VALIDATES: `container host` carries ze:command, so a wire method serves the
-// bare path and the daemon answers it.
-// REGRESSION: the container declared no ze:command, so nothing was keyed on
-// `show host`. The offline fallback in internal/plugins/host/register.go made
-// the path dispatchable, which took it past the grouping-container branch in
-// cmdutil.RunCommand and sent it to a daemon with no handler for it. The
-// command therefore succeeded with the daemon DOWN and answered `unknown
-// command` with it UP (test/ui/cli-verb-daemon-dispatch.ci, checks 5 and 7).
+// VALIDATES: `container host` carries the lone `ze:command "ze-host:show-all"`
+// declaration so bare `show host` serves the structured tree and `show host all`
+// is deleted rather than hidden.
 func TestHostCmdSchemaDeclaresBareShowHost(t *testing.T) {
 	const decl = `ze:command "ze-host:show-all"`
-	if got := strings.Count(ZeHostCmd.SourceText(), decl); got != 2 {
-		t.Errorf("ze-host-cmd.yang has %d %s declarations, want 2 (container host and container all)", got, decl)
+	if got := strings.Count(ZeHostCmd.SourceText(), decl); got != 1 {
+		t.Errorf("ze-host-cmd.yang has %d %s declarations, want 1 (container host alone; container all retired)", got, decl)
 	}
 }
 

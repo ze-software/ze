@@ -126,7 +126,7 @@ func TestCommandHelpAnswersTheKeywordForm(t *testing.T) {
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "an unknown plugin command is an operator error: %v", err)
 		assert.Equal(t, "unknown plugin command: nothing", refusal.Problem())
-		assert.Equal(t, cmdPluginCommandList, refusal.Fix())
+		assert.Equal(t, cmdSystemCommandList, refusal.Fix())
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Equal(t, refusal.Error(), resp.Error, "the answer carries what, why and fix")
 	})

@@ -36,6 +36,9 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-restore-full", Handler: artifactRestoreFull},
 	)
 	command.RegisterShape([]string{"show config artifact list"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show config artifact list"}, command.ColumnOrder{
+		artifactFieldID, "label", artifactFieldBytes, "names", "digest",
+	})
 	command.RegisterShape([]string{"show config artifact source"}, command.ShapeBlob)
 	command.RegisterShape([]string{"show config artifact info", "show config artifact transfer read",
 		"request config artifact system snapshot",
@@ -44,6 +47,8 @@ func init() {
 		"request config artifact source begin", "request config artifact validate", "request config artifact review",
 		"request config artifact save", "delete config artifact"}, command.ShapeDoc)
 	command.RegisterShape([]string{"show config artifact config list", "show config artifact history"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show config artifact config list"}, command.ColumnOrder{keySource, keyPath})
+	command.RegisterColumns([]string{"show config artifact history"}, command.ColumnOrder{keyRevision, "timestamp", keyPath, "state"})
 	command.RegisterShape([]string{"show config artifact diff", "request config artifact set", "request config artifact activate",
 		"request config artifact deactivate", "request config artifact replace", "request config artifact rollback",
 		"request config artifact restore full"}, command.ShapeDoc)

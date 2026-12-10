@@ -17,7 +17,7 @@ const (
 	webCleanupEventSubject        = "web-shutdown"
 	webNetworkCleanupEventSubject = "web-network-cleanup"
 	webCleanupEventWindow         = time.Minute
-	webCleanupEventFix            = "ze show log recent level err component web.server"
+	webCleanupEventFix            = "ze show log recent | limit level err | limit component web.server"
 )
 
 func init() {

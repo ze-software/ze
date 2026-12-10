@@ -54,14 +54,25 @@ func TestSelectedOutputRPCsPublishTheirProtocolMethods(t *testing.T) {
 
 	// A real operator command stays in the command publication. Protocol
 	// classification must not provide an escape from command-handler checks.
-	operator := false
+	// show bgp is that command: its ze:command node publishes ze-bgp:overview
+	// and points its ze:rpc at ze-bgp-api:overview, the same shape the retired
+	// peer listing had.
+	operator := 0
 	for _, command := range publication.Commands {
-		if command.WireMethod == "ze-bgp:peer-list" {
-			operator = true
+		if command.WireMethod != "ze-bgp:overview" {
+			continue
 		}
+		operator++
+		require.Equal(t, "ze-bgp-api", command.Module, "show bgp documents its input in ze-bgp-api")
+		require.Equal(t, "overview", command.Name, "show bgp points at the overview rpc")
 	}
-	require.True(t, operator, "the peer-list operator command remains published")
+	require.Equal(t, 1, operator, "the show bgp operator command remains published once")
 	for _, operation := range publication.Protocol {
-		require.NotEqual(t, "ze-bgp:peer-list", operation.WireMethod)
+		require.NotEqual(t, "ze-bgp:overview", operation.WireMethod)
+	}
+	for _, operation := range publication.Unnamed {
+		if operation.Module == "ze-bgp-api" {
+			require.NotEqual(t, "overview", operation.Name, "show bgp's rpc is published under its command")
+		}
 	}
 }

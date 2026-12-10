@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // modelArgDefs holds PathToArgDefs over the default model once it has been
@@ -25,8 +26,9 @@ import (
 // (PublishExternalModules, rebuildCommandArgDefs), and when none were built
 // the first use reads the set DefaultLoader answers then.
 var (
-	modelArgDefsMu sync.Mutex
-	modelArgDefs   map[string][]command.ArgDef
+	modelArgDefsMu        sync.Mutex
+	modelArgDefs          map[string][]command.ArgDef
+	modelDeclaredCommands map[string]bool
 )
 
 // SeedCommandArgDefs installs defs as the argument definitions every
@@ -58,9 +60,16 @@ func SeedCommandArgDefs(defs map[string][]command.ArgDef) {
 func ResetCommandArgDefsForTest() (restore func()) {
 	modelArgDefsMu.Lock()
 	saved := modelArgDefs
+	savedDeclared := modelDeclaredCommands
 	modelArgDefs = nil
+	modelDeclaredCommands = nil
 	modelArgDefsMu.Unlock()
-	return func() { SeedCommandArgDefs(saved) }
+	return func() {
+		modelArgDefsMu.Lock()
+		defer modelArgDefsMu.Unlock()
+		modelArgDefs = saved
+		modelDeclaredCommands = savedDeclared
+	}
 }
 
 // commandArgDefs is the command.ArgDefSource every dispatch route reads: the
@@ -78,4 +87,45 @@ func commandArgDefs(path string) ([]command.ArgDef, error) {
 		modelArgDefs = PathToArgDefs(schema)
 	}
 	return modelArgDefs[path], nil
+}
+
+// commandDeclared is the command.DeclaredCommandSource LookupLocalData reads:
+// true when path is a declared ze:command node in the default model.
+// Safe for concurrent use.
+func commandDeclared(path string) (bool, error) {
+	modelArgDefsMu.Lock()
+	defer modelArgDefsMu.Unlock()
+	if modelDeclaredCommands == nil {
+		schema, err := DefaultLoader()
+		if err != nil {
+			return false, err
+		}
+		modelDeclaredCommands = declaredCommandPaths(schema)
+	}
+	return modelDeclaredCommands[path], nil
+}
+
+// declaredCommandPaths walks all -cmd YANG modules of schema and returns the
+// set of CLI command paths carrying a ze:command wire method.
+func declaredCommandPaths(schema *Resolved) map[string]bool {
+	result := make(map[string]bool)
+	collectDeclaredCommands(BuildCommandTree(schema), "", result)
+	return result
+}
+
+func collectDeclaredCommands(node *command.Node, prefix string, result map[string]bool) {
+	if node == nil {
+		return
+	}
+	for name, child := range node.Children {
+		path := name
+		if prefix != "" {
+			var tb textbuf.Buffer
+			path = tb.Str(prefix).Byte(' ').Str(name).String()
+		}
+		if child.WireMethod != "" {
+			result[path] = true
+		}
+		collectDeclaredCommands(child, path, result)
+	}
 }

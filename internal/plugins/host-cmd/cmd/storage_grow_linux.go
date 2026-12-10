@@ -39,5 +39,5 @@ func handleStorageGrow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) 
 	return plugin.OperatorErrorResponse(opererr.Wrap(errStorageGrowNotWired,
 		"request system storage grow cannot grow the persistent storage in this version of Ze",
 		"the command is registered and its work is not written yet, so no disk and no filesystem was changed",
-		"show host storage")), nil
+		"show host | storage")), nil
 }

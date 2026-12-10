@@ -25,8 +25,8 @@ import (
 // read only that bus, list none of them. The daemon's recent log lists them,
 // as long as its buffer still holds them.
 const (
-	fixLoggedWarnings = "ze show log recent level warn component " + server.LogSubsystem
-	fixLoggedErrors   = "ze show log recent level err component " + server.LogSubsystem
+	fixLoggedWarnings = "ze show log recent | limit level warn | limit component " + server.LogSubsystem
+	fixLoggedErrors   = "ze show log recent | limit level err | limit component " + server.LogSubsystem
 )
 
 // loggedPastBound closes the message of a row that counts entries past a

@@ -49,6 +49,10 @@ func init() {
 			Handler:    handleShowPolicyList,
 		},
 	)
+	// One document holding three lists of different rows (filter types,
+	// statements, match lists) beside their count, so no one column order
+	// fits it.
+	command.RegisterShape([]string{"show policy list"}, command.ShapeDoc)
 }
 
 func handleShowPolicyList(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

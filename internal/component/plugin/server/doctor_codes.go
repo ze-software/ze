@@ -158,7 +158,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Command handler timed out",
 		Description: "A builtin command handler did not return before its execution deadline, so the dispatcher returned a timeout error to the caller instead of wedging the session. " +
 			"The event names the command and operation ID. Inspect blocked goroutines and watchdog output to find what the handler is waiting on.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show system goroutines mode blocked", "ze show system watchdog", "ze show diagnostic doctor-command-handler-hung"},
+		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show system goroutines | limit mode blocked", "ze show system watchdog", "ze show diagnostic doctor-command-handler-hung"},
 	},
 	{
 		Code:  CodeDoctorConfigReloadRefused,
@@ -338,8 +338,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Managed configuration hash chain did not converge",
 		Description: "A managed client and its hub disagreed on their configuration SHA-1 hash chain, and both diff-based resync and full configuration replay failed to make them agree. " +
 			"The client keeps running its last committed configuration instead of the hub's latest configuration until the cause is fixed and a later resync or reconnect succeeds. " +
-			"Run `ze show fleet status` and `ze show doctor` to inspect the reported chain hashes, sync state, and failure cause.",
-		Examples:     []string{exampleShowDoctor, "ze show fleet status", "ze show diagnostic doctor-managed-chain-drift"},
+			"Run `ze show fleet` and `ze show doctor` to inspect the reported chain hashes, sync state, and failure cause.",
+		Examples:     []string{exampleShowDoctor, "ze show fleet", "ze show diagnostic doctor-managed-chain-drift"},
 		RelatedCodes: []string{CodeDoctorManagedChainUnreadable, CodeDoctorManagedClientRejected},
 	},
 	{

@@ -1,19 +1,20 @@
 package host
 
 import (
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 )
 
-// VALIDATES: AC-19 — `ze host show bogus` exits 1 and lists the valid
-// sections in the error message.
+// VALIDATES: AC-19 & Choice C-3(a) -- `ze show host <positional>` (unknown or
+// retired section words such as bogus, cpu, all, platform) exits 1 rather than
+// accepting positional section arguments.
 func TestRunShow_RejectsUnknownSection(t *testing.T) {
-	code := RunShow(commandtest.Args("bogus"))
-	if code == 0 {
-		t.Errorf("RunShow bogus exit = 0, want non-zero")
+	for _, arg := range []string{"bogus", "cpu", "all", "platform"} {
+		code := RunShow(commandtest.Args(arg))
+		if code == 0 {
+			t.Errorf("RunShow(%q) exit = 0, want non-zero", arg)
+		}
 	}
 }
 
@@ -26,16 +27,5 @@ func TestRunShow_DefaultsToAll(t *testing.T) {
 	code := RunShow(commandtest.Args())
 	if code != 0 {
 		t.Errorf("RunShow [] exit = %d, want 0", code)
-	}
-}
-
-// VALIDATES: sectionList is stable, sorted, and contains every
-// registered section.
-func TestSectionList(t *testing.T) {
-	out := sectionList()
-	parts := strings.Split(out, ", ")
-	want := []string{"all", "cpu", "dmi", "kernel", "memory", "nic", "platform", "storage", "thermal"}
-	if !slices.Equal(parts, want) {
-		t.Errorf("sectionList = %v, want %v", parts, want)
 	}
 }

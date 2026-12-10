@@ -108,7 +108,7 @@ func TestHeldPostStartupMakesNoSingleDelivery(t *testing.T) {
 
 	proc := s.procManager.Load().GetProcess(name)
 	require.NotNil(t, proc)
-	require.True(t, proc.BeginPostStartup(),
+	require.True(t, proc.BeginPostStartupForTest(),
 		"the plugin's delivery must still be unreserved: the release makes it, not a single delivery")
 }
 

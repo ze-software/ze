@@ -17,7 +17,7 @@ func registerDoctorCodes() {
 		Title: "Daemon liveness watchdog detected a stall",
 		Description: "The always-on daemon liveness watchdog detected scheduler wake-up drift exceeding its threshold or a registered subsystem probe reporting a stall (such as a long-held configuration transaction lock or active hung command handlers). " +
 			"It captured a bounded goroutine stack snapshot and triggered an automatic flight-recorder trace capture under its cooldown window. " +
-			"Run `ze show system watchdog` and `ze show system goroutines mode blocked` to inspect the captured stall record and blocked goroutines.",
+			"Run `ze show system watchdog` and `ze show system goroutines | limit mode blocked` to inspect the captured stall record and blocked goroutines.",
 		Examples: []string{
 			"ze show doctor",
 			"ze show errors",

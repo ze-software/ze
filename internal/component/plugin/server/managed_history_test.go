@@ -75,8 +75,9 @@ type allowSetScopeAuth struct {
 }
 
 func (a allowSetScopeAuth) AuthorizeLocalScope(_, _ string, args []string, _ bool) bool {
-	if len(args) == 2 && args[0] == "name" {
-		return a.allowed[args[1]]
+	device, named := fleetScopeDevice(args)
+	if named {
+		return a.allowed[device]
 	}
 	return false
 }

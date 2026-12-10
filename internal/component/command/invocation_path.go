@@ -85,7 +85,7 @@ func invocationReachesCommandPath(words []string, path string, segments []string
 	if argDefSource == nil {
 		return false
 	}
-	defs, err := argDefSource(ModelPath(path))
+	defs, err := argDefSource(modelPath(path))
 	// refuse-by-default: guards commandRegistry.lookupPathWords -- a model that cannot answer keeps the positional prefix match alone
 	if err != nil {
 		return false

@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/procfs"
 )
 
@@ -23,12 +24,25 @@ func init() {
 }
 
 func handleShowSystemFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	const detailMode = "detail"
-	mode := "summary"
-	for _, a := range args {
-		if a == detailMode {
-			mode = detailMode
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show system file-descriptors: unexpected positional argument",
+			"the per-descriptor rows are a pipe view, not a command argument",
+			"ze show system file-descriptors | recursive",
+		)), nil
+	}
+	// `| recursive` adds one row per open descriptor beside the totals;
+	// `| summary` and the bare command answer the totals alone, so the two
+	// views together contradict each other and are refused.
+	ops := validated.PipeOperations()
+	perDescriptor := command.HasPipeOperation(ops, pipeOpRecursive)
+	if perDescriptor {
+		if command.HasPipeOperation(ops, pipeOpSummary) {
+			return plugin.OperatorErrorResponse(opererr.New(
+				"show system file-descriptors: | summary conflicts with | recursive",
+				"| summary answers the totals alone and | recursive adds one row per descriptor; give one",
+				"ze show system file-descriptors | recursive",
+			)), nil
 		}
 	}
 
@@ -46,13 +60,13 @@ func handleShowSystemFD(_ *pluginserver.CommandContext, validated command.Valida
 	softLimit, hardLimit := readFDLimits()
 
 	result := map[string]any{
-		"total":      len(fds),
-		"by-type":    counts,
-		"soft-limit": softLimit,
-		"hard-limit": hardLimit,
+		triageKeyTotal: len(fds),
+		"by-type":      counts,
+		"soft-limit":   softLimit,
+		"hard-limit":   hardLimit,
 	}
 
-	if mode == detailMode {
+	if perDescriptor {
 		details := make([]map[string]any, 0, len(fds))
 		for _, fd := range fds {
 			details = append(details, map[string]any{

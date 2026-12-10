@@ -21,17 +21,18 @@ warnings' reads that same bus for every subsystem.";
     ze:help "Show active prefix warnings (stale data, threshold exceeded).";
   }
   rpc traffic {
-    description "Give an interface name to read the qdisc type, the class count and
-the default class of that one interface. With no name, Ze reads every
+    description "Pipe through '| limit name <interface>' to read the qdisc type, the class
+count and the default class of that one interface. With no pipe, Ze reads every
 interface. A platform with no traffic control backend fails with 'traffic
 control not available on this platform'.";
     ze:help "Show traffic control state per interface.";
   }
   rpc event-recent {
     description "Each row carries the timestamp, the namespace and the event type,
-and it does not carry the payload. 'namespace <name>' reads one namespace and
-'count <N>' caps the rows. The ring holds a bounded history, so an event that
-aged out is gone.";
+and it does not carry the payload. Pipe through '| limit namespace <name>' to
+read one namespace, '| limit operation <id>' to read one operation's events,
+and '| first <N>' to cap the rows. The ring holds a bounded history, so an
+event that aged out is gone.";
     ze:help "Show recent events from global event ring.";
   }
   rpc event-namespaces {

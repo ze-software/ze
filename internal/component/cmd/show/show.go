@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,16 +30,7 @@ import (
 	zeversion "github.com/ze-software/ze/internal/core/version"
 )
 
-// The CLI argument keywords this package reads. argCount takes a positive
-// integer limit on the number of returned entries.
-const (
-	argCount     = "count"
-	argNamespace = "namespace"
-)
-
-// The response payload keys. They hold the same text as the argument keywords
-// above and name something else: one is what an operator types, the other is
-// what the JSON carries.
+// The response payload keys.
 const (
 	keyCount      = "count"
 	keySubsystems = "subsystems"
@@ -103,10 +93,6 @@ func init() {
 			Handler:    handleShowSystemSubsystemList,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod: "ze-cmd:show-system-platform",
-			Handler:    handleShowSystemPlatform,
-		},
-		pluginserver.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-triage",
 			Handler:    handleShowSystemTriage,
 		},
@@ -117,10 +103,6 @@ func init() {
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-cmd:request-system-trace-snapshot",
 			Handler:    handleRequestSystemTraceSnapshot,
-		},
-		pluginserver.RPCRegistration{
-			WireMethod: "ze-cmd:show-system-reload-history",
-			Handler:    handleShowSystemReloadHistory,
 		},
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-watchdog",
@@ -155,19 +137,111 @@ func init() {
 			Handler:    handleShowHealth,
 		},
 	)
-	command.RegisterPipeFilters(
-		[]string{"show event recent", "show errors", "show audit", "show system reload history"},
-		operationPipeFilter,
+	registerShowMetadata()
+	registerShowVersionList()
+}
+
+// Command paths that registerShowMetadata declares metadata for and that the
+// handlers name in their refusals.
+const (
+	cmdShowWarnings              = "show warnings"
+	cmdShowErrors                = "show errors"
+	cmdShowAudit                 = "show audit"
+	cmdShowEventRecent           = "show event recent"
+	cmdShowRuntimeMemory         = "show runtime memory"
+	cmdShowSystemDrift           = "show system drift"
+	cmdShowSystemBadPackets      = "show system bad-packets"
+	cmdShowSystemSockets         = "show system sockets"
+	cmdShowSystemFileDescriptors = "show system file-descriptors"
+	cmdShowSystemTrace           = "show system trace"
+)
+
+func registerShowMetadata() {
+	// Version, uptime, health.
+	command.RegisterChildBoundary("show version", nil)
+	command.RegisterShape([]string{"show version"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show version"}, command.ColumnOrder{keyVersion})
+	command.RegisterShape([]string{"show uptime"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show uptime"}, command.ColumnOrder{"uptime", "start-time", "hardware"})
+	command.RegisterShape([]string{"show health"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show health"}, command.ColumnOrder{limitKeyName, triageKeyStatus, "reason"})
+
+	// Warnings, errors, audit.
+	command.RegisterShape([]string{cmdShowWarnings}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowWarnings}, command.ColumnOrder{
+		"raised", "updated", "severity", "source", "code", keySubject, keyMessage, "fix", keyOperationID,
+	})
+	command.RegisterPipeFilters([]string{cmdShowWarnings}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Filter active warnings by source subsystem",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeySource},
+	})
+
+	command.RegisterShape([]string{cmdShowErrors}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowErrors}, command.ColumnOrder{
+		"raised", "severity", "source", "code", keySubject, keyMessage, "fix", keyOperationID,
+	})
+	command.RegisterPipeFilters([]string{cmdShowErrors},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Filter errors by source subsystem or operation ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeySource, limitKeyOperation},
+		},
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Limit returned errors to the newest N entries",
+			Argument:    command.ArgCount,
+		},
 	)
-	command.RegisterPipeFilters(
-		[]string{"show system drift"},
-		subsystemPipeFilter,
+
+	command.RegisterShape([]string{cmdShowAudit}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowAudit}, command.ColumnOrder{
+		keyTimestamp, "action", "actor", "surface", "outcome", keyRemoteAddr, keyOperationID, "detail",
+	})
+	command.RegisterAddressFields([]string{cmdShowAudit}, keyRemoteAddr)
+	command.RegisterPipeFilters([]string{cmdShowAudit},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Filter audit entries by action, actor, surface, since, until, or operation ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyAction, limitKeyActor, limitKeySurface, limitKeySince, limitKeyUntil, limitKeyOperation},
+		},
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Limit returned audit entries to the first N matching records",
+			Argument:    command.ArgCount,
+		},
 	)
-	command.RegisterPipeFilters(
-		[]string{"show system bad-packets"},
-		protocolPipeFilter,
+
+	// Event commands.
+	command.RegisterShape([]string{cmdShowEventRecent}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowEventRecent}, command.ColumnOrder{
+		keyTimestamp, keyNamespace, "event-type", keySource, keySubject, "direction", keyOperationID,
+	})
+	command.RegisterPipeFilters([]string{cmdShowEventRecent},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Filter recent events by namespace or operation ID",
+			Argument:    command.ArgText,
+			Keys:        []string{limitKeyNamespace, limitKeyOperation},
+		},
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Limit returned events to the newest N records",
+			Argument:    command.ArgCount,
+		},
 	)
+	command.RegisterShape([]string{"show event namespaces"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show event namespaces"}, command.ColumnOrder{keyNamespace, keyCount})
+	command.RegisterShape([]string{"show event delivery"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show event delivery"}, command.ColumnOrder{"edges", "peers", keyCount})
+
+	// Metrics.
 	command.RegisterChildBoundary(cmdShowMetrics, nil)
+	command.RegisterShape([]string{cmdShowMetrics, cmdShowMetricsLabel}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowMetrics, cmdShowMetricsLabel}, command.ColumnOrder{keyLine})
 	command.RegisterPipeFilters(
 		[]string{cmdShowMetrics, cmdShowMetricsLabel},
 		command.PipeFilter{
@@ -177,7 +251,91 @@ func init() {
 			Keys:        []string{limitKeyName},
 		},
 	)
-	registerShowVersionList()
+
+	// Runtime and system diagnostics.
+	command.RegisterShape([]string{cmdShowRuntimeMemory}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowRuntimeMemory}, command.ColumnOrder{
+		keyAlloc, keyHeapInUse, keyHeapAlloc, keySys, keyTotalAlloc, keyHeapObjects, keyStackInUse, keyNumGC, keyGCCPUPct,
+	})
+	// show system memory declares ShapeDoc without RegisterColumns so its OS
+	// procfs map keeps alphabetical key order (verified by
+	// ui_fixture_show_column_order_absent_unchanged).
+	command.RegisterShape([]string{"show system memory"}, command.ShapeDoc)
+	command.RegisterPipeFilters([]string{cmdShowRuntimeMemory, "show system memory"}, pluginLimitPipeFilter)
+
+	command.RegisterShape([]string{"show system cpu"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system cpu"}, command.ColumnOrder{
+		keyNumCPU, keyNumGoroutines, keyMaxProcs, keyGoVersion, "hardware",
+	})
+	command.RegisterShape([]string{"show system date"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system date"}, command.ColumnOrder{
+		"time", "timezone", "utc-offset-secs", "unix", "unix-nano",
+	})
+	command.RegisterShape([]string{"show system subsystem list"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show system subsystem list"}, command.ColumnOrder{
+		limitKeyName, "stage", triageKeyRunning, "command-count", keyProcessMode, keyPID,
+	})
+	command.RegisterShape([]string{"show system triage"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system triage"}, command.ColumnOrder{
+		keyVersion, "health", "doctor", triageKeyErrors, triageKeyWarnings, triageKeyCrashes, "plugins", "reload", "recent-logs", "runtime",
+	})
+	command.RegisterShape([]string{"show system watchdog"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system watchdog"}, command.ColumnOrder{
+		triageKeyRunning, "ticks", keyStallCount, "interval-ms", "stall-threshold-ms", "last-tick-at", "probes", "hung-handlers", "recent-stalls",
+	})
+	command.RegisterShape([]string{cmdShowSystemDrift}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowSystemDrift}, command.ColumnOrder{
+		"subsystem", triageKeyStatus, "checked", "drifted", triageKeyTruncated, "findings", triageKeyError,
+	})
+	command.RegisterPipeFilters([]string{cmdShowSystemDrift}, subsystemLimitPipeFilter)
+
+	command.RegisterShape([]string{cmdShowSystemBadPackets}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowSystemBadPackets}, command.ColumnOrder{
+		"id", "captured-at", limitKeyProtocol, "peer", "message-type", "action", "reason", "length", triageKeyTruncated, "hex",
+	})
+	command.RegisterAddressFields([]string{cmdShowSystemBadPackets}, "peer")
+	command.RegisterPipeFilters([]string{cmdShowSystemBadPackets},
+		protocolLimitPipeFilter,
+		command.PipeFilter{
+			Name:        pipeOpFirst,
+			Description: "Limit returned bad packet records to the newest N entries (1-16)",
+			Argument:    command.ArgCount,
+		},
+	)
+
+	command.RegisterShape([]string{cmdShowSystemSockets}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowSystemSockets}, command.ColumnOrder{
+		limitKeyProtocol, keyState, "local-addr", "local-port", keyRemoteAddr, "remote-port", "tx-queue", "rx-queue",
+	})
+	command.RegisterAddressFields([]string{cmdShowSystemSockets}, "local-addr", keyRemoteAddr)
+
+	command.RegisterShape([]string{cmdShowSystemFileDescriptors}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowSystemFileDescriptors}, command.ColumnOrder{
+		triageKeyTotal, "by-type", "soft-limit", "hard-limit", "fds",
+	})
+	command.RegisterPipeFilters([]string{cmdShowSystemFileDescriptors},
+		command.PipeFilter{
+			Name:        pipeOpSummary,
+			Description: "Show file descriptor totals by type and soft/hard limits",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpRecursive,
+			Description: "Include one row per open file descriptor beside the totals",
+			Argument:    command.ArgNone,
+		},
+	)
+
+	command.RegisterShape([]string{cmdShowSystemTrace}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowSystemTrace}, command.ColumnOrder{
+		"enabled", "min-age", "max-bytes", "snapshot-count", "max-snapshots", "auto-capture-errors", "snapshots",
+	})
+	command.RegisterPipeFilters([]string{cmdShowSystemTrace}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Fetch one flight-recorder trace snapshot by ID",
+		Argument:    command.ArgText,
+		Keys:        []string{limitKeyID},
+	})
 }
 
 // handleShowEventDelivery returns the multi-namespace, origin-annotated bus
@@ -207,11 +365,21 @@ func handleShowEventDelivery(ctx *pluginserver.CommandContext, _ command.Validat
 }
 
 // handleShowWarnings returns the snapshot of all active warnings on the report bus.
-// Optional args: "source <name>" filters by source.
+// Narrow by source with `| limit source <name>`.
 func handleShowWarnings(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show warnings: unexpected positional argument",
+			"narrow warnings by subsystem through | limit source <name> instead of a command argument",
+			"ze show warnings | limit source <name>",
+		)), nil
+	}
+	source, hasSource, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeySource, "ze show warnings | limit source <name>")
+	if refusal != nil {
+		return refusal, nil
+	}
 	issues := report.Warnings()
-	if source := extractSourceFilter(args); source != "" {
+	if hasSource {
 		issues = filterIssuesBySource(issues, source)
 	}
 	return &plugin.Response{
@@ -224,22 +392,37 @@ func handleShowWarnings(_ *pluginserver.CommandContext, validated command.Valida
 }
 
 // handleShowErrors returns the most-recent error events on the report bus,
-// newest first. Optional args: "source <name>" filters by source,
-// "count <N>" limits results, and "| operation <id>" filters by operation ID.
+// newest first. Narrow with `| limit source <name>`, `| limit operation <id>`,
+// and `| first <N>`.
 func handleShowErrors(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	opID, hasOp, refusal := extractOperationPipeTarget(validated, "ze show errors | operation <id>")
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show errors: unexpected positional argument",
+			"narrow errors through pipes instead of command arguments",
+			"ze show errors | limit source <name> | first 20",
+		)), nil
+	}
+	ops := validated.PipeOperations()
+	opID, hasOp, refusal := extractLimitOperationTarget(validated, "ze show errors | limit operation <id>")
 	if refusal != nil {
 		return refusal, nil
 	}
-	args := validated.Tokens()
+	source, hasSource, sourceRefusal := extractLimitKeyValue(ops, limitKeySource, "ze show errors | limit source <name>")
+	if sourceRefusal != nil {
+		return sourceRefusal, nil
+	}
+	limit, limitRefusal := extractFirstPipeCount(ops, 0, 0, cmdShowErrors, "ze show errors | first 20")
+	if limitRefusal != nil {
+		return limitRefusal, nil
+	}
 	issues := report.Errors(0)
-	if source := extractSourceFilter(args); source != "" {
+	if hasSource {
 		issues = filterIssuesBySource(issues, source)
 	}
 	if hasOp {
 		issues = filterIssuesByOpID(issues, opID)
 	}
-	if limit := extractCountFilter(args); limit > 0 && limit < len(issues) {
+	if limit > 0 && limit < len(issues) {
 		issues = issues[:limit]
 	}
 	return &plugin.Response{
@@ -249,36 +432,6 @@ func handleShowErrors(_ *pluginserver.CommandContext, validated command.Validate
 			keyCount: len(issues),
 		},
 	}, nil
-}
-
-func extractSourceFilter(args []string) string {
-	for i, a := range args {
-		if a == "source" && i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return ""
-}
-
-func extractNamespaceFilter(args []string) string {
-	for i, a := range args {
-		if a == argNamespace && i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return ""
-}
-
-func extractCountFilter(args []string) int {
-	for i, a := range args {
-		if a == argCount && i+1 < len(args) {
-			n, err := strconv.Atoi(args[i+1])
-			if err == nil && n > 0 {
-				return n
-			}
-		}
-	}
-	return 0
 }
 
 func filterIssuesBySource(issues []report.Issue, source string) []report.Issue {
@@ -307,8 +460,6 @@ func filterIssuesByOpID(issues []report.Issue, opID string) []report.Issue {
 const (
 	cmdShowMetrics      = "show metrics"
 	cmdShowMetricsLabel = "show metrics label"
-	pipeOpLimit         = "limit"
-	limitKeyName        = "name"
 	argLabel            = "label"
 	// metricsQueryForm is the line an operator types, and every error below
 	// states it, so the reader sees what to type next.
@@ -476,7 +627,7 @@ func filterMetricLines(text, name string, labelFilters []string) []map[string]an
 		if !hasEveryLabel(line, labelFilters) {
 			continue
 		}
-		results = append(results, map[string]any{"line": line})
+		results = append(results, map[string]any{keyLine: line})
 	}
 	if results == nil {
 		results = []map[string]any{}
@@ -499,11 +650,26 @@ func hasEveryLabel(line string, labelFilters []string) bool {
 }
 
 func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	opID, _, refusal := extractOperationPipeTarget(validated, "ze show event recent | operation <id>")
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show event recent: unexpected positional argument",
+			"narrow recent events through pipes instead of command arguments",
+			"ze show event recent | limit namespace <name> | first 20",
+		)), nil
+	}
+	ops := validated.PipeOperations()
+	opID, _, refusal := extractLimitOperationTarget(validated, "ze show event recent | limit operation <id>")
 	if refusal != nil {
 		return refusal, nil
 	}
-	args := validated.Tokens()
+	namespace, _, nsRefusal := extractLimitKeyValue(ops, limitKeyNamespace, "ze show event recent | limit namespace <name>")
+	if nsRefusal != nil {
+		return nsRefusal, nil
+	}
+	limit, limitRefusal := extractFirstPipeCount(ops, 0, 0, cmdShowEventRecent, "ze show event recent | first 20")
+	if limitRefusal != nil {
+		return limitRefusal, nil
+	}
 	if ctx == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			msgEventRingUnavailable,
@@ -526,13 +692,11 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 			"ze show system triage",
 		)), nil
 	}
-	namespace := extractNamespaceFilter(args)
-	limit := extractCountFilter(args)
 	records := ring.SnapshotWithOp(limit, namespace, opID)
 	out := make([]map[string]any, 0, len(records))
 	for i := range records {
 		row := map[string]any{
-			"timestamp":  records[i].Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			keyTimestamp: records[i].Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
 			keyNamespace: records[i].Namespace,
 			"event-type": records[i].EventType,
 		}
@@ -540,7 +704,7 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 			row[keySource] = records[i].Source
 		}
 		if records[i].Subject != "" {
-			row["subject"] = records[i].Subject
+			row[keySubject] = records[i].Subject
 		}
 		if records[i].Direction != "" {
 			row["direction"] = records[i].Direction
@@ -589,8 +753,8 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	for i := range report.Components {
 		c := &report.Components[i]
 		m := map[string]any{
-			"name":   c.Name,
-			"status": string(c.Status),
+			limitKeyName:    c.Name,
+			triageKeyStatus: string(c.Status),
 		}
 		if c.Reason != "" {
 			m["reason"] = c.Reason
@@ -600,10 +764,10 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"status":     string(report.Status),
-			"components": components,
-			keyCount:     len(components),
-			"checked-at": report.CheckedAt,
+			triageKeyStatus: string(report.Status),
+			"components":    components,
+			keyCount:        len(components),
+			"checked-at":    report.CheckedAt,
 		},
 	}, nil
 }
@@ -615,7 +779,7 @@ func handleShowVersion(_ *pluginserver.CommandContext, validated command.Validat
 	extended := slices.Contains(validated.Tokens(), "--extended")
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{"version": zeversion.Answer(extended)},
+		Data:   plugin.Map{keyVersion: zeversion.Answer(extended)},
 	}, nil
 }
 

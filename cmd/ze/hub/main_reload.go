@@ -647,7 +647,7 @@ func doReload(s *pluginserver.Server, cp *zeconfig.Provider, store storage.Stora
 }
 
 // doReloadContext performs a single config reload and records the "reload
-// processed" fence that `show system reload status` surfaces. source states who
+// processed" fence that `show system reload | status` surfaces. source states who
 // authored the candidate: reloadSourceSignal from signalReload (SIGHUP and
 // `request reload`), reloadSourceCommit from every daemon-authored commit.
 //

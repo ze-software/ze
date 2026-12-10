@@ -19,7 +19,7 @@ import (
 func TestAcceptedCapabilitiesObserveBootAndCommit(t *testing.T) {
 	s := &Server{capInjector: plugin.NewCapabilityInjector(), engineSubscribers: newEngineEventSubscribers()}
 	var observed [][]byte
-	s.SetCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
+	s.setCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
 		var gr []byte
 		for _, c := range caps {
 			if c.Code == 64 {
@@ -63,7 +63,7 @@ func TestGRCapabilityReservationOrdersRestart(t *testing.T) {
 	release := make(chan struct{})
 	blockedAdmission := make(chan bool, 1)
 	failure := errors.New("reserved marker could not be prepared")
-	server.SetCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
+	server.setCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
 		if len(caps) == 0 {
 			return
 		}

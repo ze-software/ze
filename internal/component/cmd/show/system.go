@@ -27,7 +27,7 @@ import (
 // physical memory sizes and ECC counters from host inventory (Linux only;
 // omitted entirely on platforms where inventory returns ErrUnsupported).
 func handleShowSystemMemory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show runtime memory | plugin <name>")
+	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show runtime memory | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -38,16 +38,16 @@ func handleShowSystemMemory(ctx *pluginserver.CommandContext, validated command.
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	data := map[string]any{
-		"alloc":        m.Alloc,
-		"total-alloc":  m.TotalAlloc,
+		keyAlloc:       m.Alloc,
+		keyTotalAlloc:  m.TotalAlloc,
 		keySys:         m.Sys,
 		keyHeapAlloc:   m.HeapAlloc,
 		"heap-sys":     m.HeapSys,
 		keyHeapInUse:   m.HeapInuse,
-		"heap-objects": m.HeapObjects,
-		"stack-in-use": m.StackInuse,
+		keyHeapObjects: m.HeapObjects,
+		keyStackInUse:  m.StackInuse,
 		keyNumGC:       m.NumGC,
-		"gc-cpu-pct":   m.GCCPUFraction * 100,
+		keyGCCPUPct:    m.GCCPUFraction * 100,
 	}
 	if hw, err := host.DetectMemory(); err == nil && hw != nil {
 		data["hardware"] = hw
@@ -67,7 +67,7 @@ func handleShowSystemCPU(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 		keyNumCPU:        runtime.NumCPU(),
 		keyNumGoroutines: runtime.NumGoroutine(),
 		keyMaxProcs:      runtime.GOMAXPROCS(0),
-		"go-version":     runtime.Version(),
+		keyGoVersion:     runtime.Version(),
 	}
 	if hw, err := host.DetectCPU(); err == nil && hw != nil {
 		data["hardware"] = hw
@@ -80,19 +80,6 @@ func handleShowSystemCPU(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 // handleShowSystemSubsystemList returns available subsystems with their state.
 func handleShowSystemSubsystemList(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.SystemSubsystemListResponse(ctx), nil
-}
-
-// handleShowSystemPlatform reports the runtime platform type and capabilities.
-func handleShowSystemPlatform(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	p, err := host.DetectPlatform()
-	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
-	}
-	b, jsonErr := json.Marshal(p)
-	if jsonErr != nil {
-		return nil, jsonErr
-	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.RawJSON(b)}, nil
 }
 
 // handleShowSystemDate reports the daemon's current wall-clock view in

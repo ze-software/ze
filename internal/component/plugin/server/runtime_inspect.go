@@ -45,7 +45,7 @@ type PluginInspectResult struct {
 }
 
 // PluginHostInspectResult holds the host-side process mode and OS snapshot
-// returned by Server.InspectPluginHost for show system memory | plugin <name>.
+// returned by Server.InspectPluginHost for show system memory | limit plugin <name>.
 type PluginHostInspectResult struct {
 	Plugin      string
 	ProcessMode string

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// VALIDATES: AC-9 — `show host kernel` returns release, version,
+// VALIDATES: AC-9 — `show host | kernel` returns release, version,
 // cmdline, microcode-revision, boot-time.
 func TestDetectKernel_Basics(t *testing.T) {
 	d := &Detector{Root: "testdata/n100-4x-igc"}

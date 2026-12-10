@@ -98,14 +98,6 @@ different timezone than you are.";
                 ze:help "Show the daemon's current wall-clock time and timezone.";
             }
 
-            container platform {
-                config false;
-                ze:command "ze-cmd:show-system-platform";
-                description "Reports whether this is gokrazy, systemd, container, plain-linux, or
-darwin, along with platform-specific capabilities.";
-                ze:help "Show what kind of platform the daemon is running on.";
-            }
-
             container triage {
                 config false;
                 ze:command "ze-cmd:show-system-triage";
@@ -182,39 +174,22 @@ list is not filtered.";
             container goroutines {
                 config false;
                 ze:command "ze-cmd:show-system-goroutines";
-                description "Modes: summary (groups by state), blocked (only lock/channel waiters),
-full (all stacks). Default: summary. Share the output with support
-when the daemon stops responding.";
+                description "Returns the goroutine total and a count per state by default (same as
+'| summary'). Pipe through '| limit mode blocked' to list waiting goroutines,
+'| recursive' to dump every goroutine stack (up to 16 MB), or '| limit plugin <name>'
+to inspect a running plugin process. Share the output with support when the daemon
+stops responding.";
                 ze:help "Dump goroutine stacks for debugging hangs or deadlocks.";
-                leaf mode {
-                    type enumeration {
-                        enum summary { ze:help "Report the goroutine total and a count for each state."; }
-                        enum blocked { ze:help "List the goroutines waiting on a channel, a lock or I/O."; }
-                        enum full { ze:help "Dump every goroutine stack as the Go runtime prints it."; }
-                    }
-                    description "The word is optional and the default is summary. The blocked list carries
-each waiting goroutine with its id, its state and its stack, after the same totals. A
-full dump is one text block of up to 16 MB, so keep it for a hang.";
-                    ze:help "Display mode.";
-                }
             }
 
             container file-descriptors {
                 config false;
                 ze:command "ze-cmd:show-system-file-descriptors";
-                description "Summary mode: totals by type (socket, pipe, file). Detail mode: every
-fd with its path and type. Linux only (reads /proc/self/fd). Check
-this when you suspect fd exhaustion.";
+                description "Returns totals by type (socket, pipe, file) and soft/hard limits by default
+(same as '| summary'). Pipe through '| recursive' to append one row per open descriptor
+with its number, target, and type. Linux only (reads /proc/self/fd). Check this when
+you suspect fd exhaustion.";
                 ze:help "Show how many file descriptors the daemon has open.";
-                leaf mode {
-                    type enumeration {
-                        enum summary { ze:help "Report the total, a count per type, and the soft and hard limits."; }
-                        enum detail { ze:help "Add one row per descriptor with its number, target and type."; }
-                    }
-                    description "The word is optional and the default is summary. Detail keeps the totals
-and appends the descriptor rows, so the output grows with the number of open files.";
-                    ze:help "Display mode.";
-                }
             }
 
             container profile {
@@ -253,52 +228,21 @@ is 10s. Only a cpu profile reads it. A second cpu profile is refused while one r
                 config false;
                 ze:command "ze-cmd:show-system-trace";
                 description "Inspect the always-on Go execution flight recorder and its in-memory
-snapshot ring. Without an id, returns recorder status and snapshot metadata
-without raw trace bytes. With 'id <id>', returns one snapshot with base64
-Go execution trace bytes for 'go tool trace'.";
+snapshot ring. Bare output returns recorder status and snapshot metadata
+without raw trace bytes. Pipe through '| limit id <id>' to fetch one snapshot
+with base64 Go execution trace bytes for 'go tool trace'.";
                 ze:help "Inspect flight-recorder status or fetch a trace snapshot.";
-                leaf id {
-                    type string {
-                        length "1..64";
-                    }
-                    description "Snapshot identifier returned by 'show system trace' or
-'request system trace snapshot'. When present, returns that snapshot's
-metadata and base64-encoded Go trace payload.";
-                    ze:help "Snapshot identifier to fetch.";
-                }
             }
 
             container reload {
                 config false;
-                description "Reload status and transaction history for the running daemon.";
-                ze:help "Configuration reload status and history.";
-
-                container status {
-                    config false;
-                    ze:command "ze-cmd:show-system-reload-status";
-                    description "Returns a generation counter, the outcome of the most recent reload
-(applied or failed), when it finished, and the last operation ID when recorded.
-The counter advances on every processed reload, including one that rejected or
-changed nothing, so you can confirm a SIGHUP was acted on even when it
-deliberately left the running config alone.";
-                    ze:help "Show how many config reloads the daemon has processed.";
-                }
-
-                container history {
-                    config false;
-                    ze:command "ze-cmd:show-system-reload-history";
-                    description "Returns the bounded circular history of recent configuration reload
-transactions (newest first, up to 32 entries), including generation, operation
-ID, trigger, outcome, duration, changed roots, transaction state, per-plugin
-verify/apply/rollback timings, and errors. Pipe through '| operation <id>' to
-filter to one operation.";
-                    ze:help "Show recent configuration reload transactions and per-plugin timings.";
-                    leaf count {
-                        type uint32;
-                        description "Maximum number of reload history entries to return (1 to 32, default 32).";
-                        ze:help "Limit number of reload history entries.";
-                    }
-                }
+                ze:command "ze-cmd:show-system-reload";
+                description "Returns reload generation status alongside the bounded circular history of
+recent configuration reload transactions (newest first, up to 32 entries). Pipe through
+'| status' for generation, last outcome, timestamp, and last operation ID alone; pipe
+through '| history' for transaction history with per-plugin verify/apply/rollback
+timings; narrow history with '| limit operation <id>' and '| first <1..32>'.";
+                ze:help "Show configuration reload status and transaction history.";
             }
 
             container watchdog {
@@ -315,7 +259,7 @@ recent automatically captured stall records with bounded goroutine stacks.";
                 ze:command "ze-cmd:show-system-drift";
                 description "Runs read-only dataplane drift checks comparing Ze's intended state against
 live programmed kernel or VPP state across every registered subsystem. Pipe
-through '| subsystem <name>' to inspect one registered subsystem.";
+through '| limit subsystem <name>' to inspect one registered subsystem.";
                 ze:help "Check intended state against live dataplane state for drift.";
             }
 
@@ -325,15 +269,8 @@ through '| subsystem <name>' to inspect one registered subsystem.";
                 description "Returns the bounded in-memory ring of recent offending wire frames captured
 on malformed-message, RFC 7606, and task-panic recovery paths (newest first,
 up to 16 records, each payload capped at 4096 bytes). Pipe through
-'| protocol <name>' to filter to one protocol.";
+'| limit protocol <name>' to filter to one protocol and '| first <1..16>' to limit count.";
                 ze:help "Show recently captured malformed or offending wire packets.";
-                leaf count {
-                    type uint8 {
-                        range "1..16";
-                    }
-                    description "Maximum number of bad packet records to return (1 to 16, default 16).";
-                    ze:help "Maximum number of bad packet records to return (1-16).";
-                }
             }
 
         }
@@ -352,8 +289,8 @@ up to 16 records, each payload capped at 4096 bytes). Pipe through
             ze:command "ze-cmd:show-warnings";
             ze:rpc "ze-cli-show-api:bgp-warnings";
             description "Displays any conditions that need your attention (degraded peers,
-resource limits approaching, etc.). Use 'source <name>' to filter
-to a single subsystem.";
+resource limits approaching, etc.). Pipe through '| limit source <name>' to
+narrow to a single subsystem.";
             ze:help "Show active warnings across all subsystems.";
         }
 
@@ -368,54 +305,18 @@ to a single subsystem.";
             config false;
             ze:command "ze-cmd:show-audit";
             description "Returns audit log entries with timestamps, actors, and actions.
-Filters (all optional, combinable): action <type>, actor <name>,
-surface <name> (cli, web, api), since/until <RFC3339>, count <N>.
-Actions include config-commit, login, peer-teardown, and more.";
+Narrow with '| limit action <type>', '| limit actor <name>', '| limit surface <name>',
+'| limit since <RFC3339>', '| limit until <RFC3339>', '| limit operation <id>', and
+'| first <N>'. Actions include config-commit, login, peer-teardown, and more.";
             ze:help "Show who did what and when on this box.";
-            leaf action {
-                type string;
-                description "The value is an action name as the action column reports it, such as
-config-commit or login, compared as text. Absent, entries of every action are shown.";
-                ze:help "Filter by action type";
-            }
-            leaf actor {
-                type string;
-                description "The value is the name of the user or process that acted, compared as text
-with the actor column. Absent, entries of every actor are shown.";
-                ze:help "Filter by actor name";
-            }
-            leaf surface {
-                type string;
-                description "The value is the surface the action came through: cli, web or api,
-compared as text. Absent, entries of every surface are shown.";
-                ze:help "Filter by surface name";
-            }
-            leaf since {
-                type string;
-                description "The value is an RFC 3339 timestamp such as 2026-09-15T08:00:00Z, and any other
-form is refused. Entries recorded before it are left out.";
-                ze:help "Start time (RFC3339)";
-            }
-            leaf until {
-                type string;
-                description "The value is an RFC 3339 timestamp such as 2026-09-15T18:00:00Z, and any other
-form is refused. Entries recorded after it are left out.";
-                ze:help "End time (RFC3339)";
-            }
-            leaf count {
-                type uint32;
-                description "The value is a whole number of 1 or more. The query stops after that many
-matching entries, oldest first. Absent, every matching entry is shown.";
-                ze:help "Maximum number of entries";
-            }
         }
 
         container errors {
             config false;
             ze:command "ze-cmd:show-errors";
-            description "This is the first place to look when something goes wrong. Filter
-with source <name> to narrow to one subsystem, count <N> to limit
-output.";
+            description "This is the first place to look when something goes wrong. Narrow
+with '| limit source <name>' or '| limit operation <id>', and bound output with
+'| first <N>'.";
             ze:help "Show recent errors across all subsystems, newest first.";
         }
 
@@ -484,9 +385,9 @@ line, so it MUST be spelled the way the exporter wrote it.";
                 ze:command "ze-cmd:show-event-recent";
                 ze:rpc "ze-cli-show-api:event-recent";
                 description "Each event includes timestamp, namespace, and event-type, plus source,
-subject, and direction when present. Filter with namespace <name> to focus
-on one area, count <N> to limit output. Useful for reconstructing what
-happened before an incident.";
+subject, and direction when present. Narrow with '| limit namespace <name>' or
+'| limit operation <id>', and bound output with '| first <N>'. Useful for
+reconstructing what happened before an incident.";
                 ze:help "Show recent events, newest first.";
             }
 
@@ -592,7 +493,7 @@ configuration.";
                     ze:command "ze-cmd:request-system-trace-snapshot";
                     description "Captures an execution trace snapshot from the daemon's rolling Go
 flight recorder into the in-memory snapshot ring and returns its identifier
-and metadata. Fetch the trace bytes with 'show system trace id <id>'.";
+and metadata. Fetch the trace bytes with 'show system trace | limit id <id>'.";
                     ze:help "Capture an execution trace snapshot from the flight recorder now.";
                 }
             }

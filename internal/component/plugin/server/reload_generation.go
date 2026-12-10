@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md -- show system reload status observability surface
+// Design: docs/architecture/api/commands.md -- show system reload | status observability surface
 // Related: reload.go -- Server.reloadConfig, the plugin-server half of a reload
 // Related: reload_history.go -- ReloadRecord and ReloadTrace types stored under reloadGen.mu
 
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Reload outcome strings reported by ReloadStatus. A reload that ran to
+// Reload outcome strings reported by ReloadStatusWithOp. A reload that ran to
 // completion is "applied"; one that returned an error is "failed". Both
 // advance the generation counter: the counter answers "was a reload
 // PROCESSED", not "did it change anything".
@@ -160,20 +160,14 @@ func (s *Server) MarkReloadProcessedWithRecord(rec ReloadRecord) uint64 {
 	return s.reloadGen.markWithRecord(rec)
 }
 
-// ReloadStatus returns the number of reloads processed since daemon start, the
-// outcome of the most recent one, and when it finished. Before the first
-// reload: (0, ReloadOutcomeNone, zero time).
+// ReloadStatusWithOp returns the number of reloads processed since daemon
+// start, the outcome of the most recent one, when it finished, and its
+// operation-id, under the leaf reloadGen.mu lock. Before the first reload:
+// (0, ReloadOutcomeNone, zero time, "").
 //
 // An observer fences on the generation: read it, trigger a reload, then poll
 // until it advances. At that point every reload step has run, so the resulting
 // state (or the deliberate absence of a change) is safe to assert.
-func (s *Server) ReloadStatus() (generation uint64, outcome string, at time.Time) {
-	generation, outcome, at, _ = s.reloadGen.statusWithOp()
-	return generation, outcome, at
-}
-
-// ReloadStatusWithOp returns the latest reload generation, outcome, timestamp,
-// and operation-id under the leaf reloadGen.mu lock.
 func (s *Server) ReloadStatusWithOp() (generation uint64, outcome string, at time.Time, opID string) {
 	return s.reloadGen.statusWithOp()
 }

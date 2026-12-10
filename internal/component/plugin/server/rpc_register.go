@@ -330,8 +330,8 @@ func takesValueAfterPeer(defs []command.ArgDef) bool {
 }
 
 // isBGPPeerNode reports whether a `peer` container under these two ancestors is
-// a BGP one. `show vpn ipsec peer` and `show policy chain peer` are the peer
-// containers of other subsystems, and no BGP peer name stands in their slots.
+// a BGP one. `clear vpn ipsec sa peer` is the peer container of another
+// subsystem, and no BGP peer name stands in its slot.
 //
 // An empty parent is the tree root, where `peer` is the top-level verb root.
 func isBGPPeerNode(parent, grandparent string) bool {

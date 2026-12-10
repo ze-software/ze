@@ -709,7 +709,7 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 			// A leaf named like the command's own last path word already
 			// has its keyword typed: MatchInvocationPath binds the word after
 			// that path word to the leaf. Offering the keyword again builds
-			// `show vpn ipsec peer name name`, which runs with the keyword
+			// `delete interface name name`, which runs with the keyword
 			// itself as the value.
 			if valueFollowsPathWord(node, def) {
 				continue

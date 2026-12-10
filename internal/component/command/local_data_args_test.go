@@ -52,7 +52,8 @@ func withLocalArgDefs(t *testing.T) {
 // returned, on both routes that run it: ServeLocal (R2) and the plain local
 // handler RegisterLocalData builds (R3), the lone positional token bound to
 // its leaf included. A local handler receives the value InvokeLocal judged
-// (R6), and an offline fallback the value InvokeOfflineFallback judged (R7).
+// (R6), and an offline fallback the value ServeOfflineDataWithOptions judged
+// (R7).
 // PREVENTS: a handler that takes a token slice, which any route can hand it
 // without calling the validator.
 // Method: register one handler, run it through each route, read what it got.
@@ -99,8 +100,8 @@ func TestHandlerTypesTakeValidatedArguments(t *testing.T) {
 		if err := RegisterLocal(localDataArgsPath, handler); err != nil {
 			t.Fatal(err)
 		}
-		offline := func(args ValidatedArgs, _ DaemonUnanswered) int { return handler(args) }
-		if err := RegisterOfflineFallback(localDataArgsPath, offline); err != nil {
+		offline := func(args ValidatedArgs, _ DaemonUnanswered) LocalAnswer { return LocalAnswer{Code: handler(args)} }
+		if err := RegisterOfflineDataFallback(localDataArgsPath, offline); err != nil {
 			t.Fatal(err)
 		}
 		words := []string{"show", "test", "local", "data", "args", "abcd"}
@@ -117,13 +118,11 @@ func TestHandlerTypesTakeValidatedArguments(t *testing.T) {
 		}
 		assertReceivedName(t, "local handler", received, "abcd")
 
-		fallback, args := LookupOfflineFallback(words)
-		if fallback == nil {
-			t.Fatal("LookupOfflineFallback answered no handler")
+		unanswered := func() DaemonUnanswered {
+			return NewDaemonUnanswered("no ze listens at 127.0.0.1:1 (connection refused)", "ze start")
 		}
-		unanswered := NewDaemonUnanswered("no ze listens at 127.0.0.1:1 (connection refused)", "ze start")
-		if code := InvokeOfflineFallback(localDataArgsPath, fallback, args, unanswered); code != 0 {
-			t.Fatalf("offline fallback: exit %d, want 0", code)
+		if _, code, served := ServeOfflineDataWithOptions(localDataArgsPath+" abcd", "", RenderOptions{}, unanswered); !served || code != 0 {
+			t.Fatalf("offline fallback: served %v exit %d, want true 0", served, code)
 		}
 		assertReceivedName(t, "offline fallback", received, "abcd")
 

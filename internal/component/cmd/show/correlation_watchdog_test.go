@@ -1,6 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- correlation pipes, reload history, watchdog, and lock-free wedge survival tests
-// Related: op_pipe.go -- | operation <id> pipe filter
-// Related: reload_history.go -- show system reload history handler
+// Related: op_pipe.go -- | limit operation <id> pipe filter
+// Related: reload_history.go -- show system reload | history handler
 // Related: watchdog.go -- show system watchdog handler
 // Related: profile.go -- profileHandlerTimeout
 
@@ -9,6 +9,7 @@ package show
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,23 +27,23 @@ import (
 )
 
 // TestOperationPipeFilterRegistrations verifies every show command supporting
-// | operation <id> declares it once with command.ArgText.
+// | limit operation <id> declares it once with command.ArgText.
 //
 // VALIDATES: AC-2 -- show event recent, show errors, show audit, and show
-// system reload history register the command-owned operation pipe filter.
-// PREVENTS: a missing pipe declaration breaking CLI/MCP | operation filtering.
+// system reload | history register the command-owned operation pipe filter.
+// PREVENTS: a missing pipe declaration breaking CLI/MCP | limit operation filtering.
 func TestOperationPipeFilterRegistrations(t *testing.T) {
 	paths := []string{
 		"show event recent",
 		"show errors",
 		"show audit",
-		"show system reload history",
+		"show system reload",
 	}
 	for _, path := range paths {
 		filters := command.PipeFiltersForCommand(path)
 		found := false
 		for _, f := range filters {
-			if f.Name == pipeOpOperation && f.Argument == command.ArgText {
+			if f.Name == pipeOpLimit && f.Argument == command.ArgText && slices.Contains(f.Keys, limitKeyOperation) {
 				found = true
 				break
 			}
@@ -51,11 +52,11 @@ func TestOperationPipeFilterRegistrations(t *testing.T) {
 	}
 }
 
-// TestShowEventRecentOperationPipe verifies | operation <id> narrows event
+// TestShowEventRecentOperationPipe verifies | limit operation <id> narrows event
 // rows, includes operation-id when present, and refuses malformed pipe usage.
 //
-// VALIDATES: AC-2 -- show event recent | operation <id> returns only matching
-// events and refuses duplicate/blank | operation with structured opererr.
+// VALIDATES: AC-2 -- show event recent | limit operation <id> returns only matching
+// events and refuses duplicate/blank | limit operation with structured opererr.
 // PREVENTS: cross-operation event noise or silent acceptance of invalid pipes.
 func TestShowEventRecentOperationPipe(t *testing.T) {
 	srv, err := pluginserver.NewServer(nil, nil)
@@ -71,7 +72,7 @@ func TestShowEventRecentOperationPipe(t *testing.T) {
 	srv.EventRing().AppendWithMeta("bgp", "peer-up", "bgp", "192.0.2.1", "out")
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpOperation, Args: []string{"op-ev-1"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-ev-1"}},
 	})
 	resp, err := handleShowEventRecent(ctx, args)
 	require.NoError(t, err)
@@ -105,10 +106,10 @@ func TestShowEventRecentOperationPipe(t *testing.T) {
 	})
 }
 
-// TestShowErrorsOperationPipe verifies | operation <id> filters report-bus
+// TestShowErrorsOperationPipe verifies | limit operation <id> filters report-bus
 // errors before count truncation and refuses malformed pipe usage.
 //
-// VALIDATES: AC-2 -- show errors | operation <id> narrows to matching issues
+// VALIDATES: AC-2 -- show errors | limit operation <id> narrows to matching issues
 // and applies count after filtering.
 // PREVENTS: count truncation hiding correlated errors behind newer unrelated
 // faults.
@@ -123,8 +124,8 @@ func TestShowErrorsOperationPipe(t *testing.T) {
 	report.RaiseErrorContext(ctxB, "bgp", "session-reset", "peer-3", "other operation error", "ze show errors")
 	report.RaiseError("bgp", "untagged-err", "peer-4", "untagged error")
 
-	args := commandtest.Args(argCount, "1").WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpOperation, Args: []string{"op-err-a"}},
+	args := withPipes(countFirstArgs("count", "1"), []command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-err-a"}},
 	})
 	resp, err := handleShowErrors(nil, args)
 	require.NoError(t, err)
@@ -144,12 +145,12 @@ func TestShowErrorsOperationPipe(t *testing.T) {
 	})
 }
 
-// TestShowAuditOperationPipe verifies | operation <id> propagates OpID into
-// audit.Filter and refuses duplicate/blank | operation pipes.
+// TestShowAuditOperationPipe verifies | limit operation <id> propagates OpID into
+// audit.Filter and refuses duplicate/blank | limit operation pipes.
 //
-// VALIDATES: AC-2 -- show audit | operation <id> filters audit entries by
+// VALIDATES: AC-2 -- show audit | limit operation <id> filters audit entries by
 // operation-id.
-// PREVENTS: show audit ignoring | operation <id> or dropping Filter.OpID.
+// PREVENTS: show audit ignoring | limit operation <id> or dropping Filter.OpID.
 func TestShowAuditOperationPipe(t *testing.T) {
 	auditLog, err := zeaudit.NewMemory(zeaudit.MinMaxEntries)
 	require.NoError(t, err)
@@ -176,7 +177,7 @@ func TestShowAuditOperationPipe(t *testing.T) {
 	t.Cleanup(func() { RegisterAuditProvider(nil) })
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpOperation, Args: []string{"op-aud-2"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-aud-2"}},
 	})
 	resp, err := handleShowAudit(nil, args)
 	require.NoError(t, err)
@@ -198,17 +199,17 @@ func TestShowAuditOperationPipe(t *testing.T) {
 }
 
 // TestShowSystemReloadHistoryAndStatus verifies newest-first ordering, count
-// bounds, | operation <id> filtering, nil-server degradation, and
-// last-operation-id on show system reload status.
+// bounds, | limit operation <id> filtering, nil-server degradation, and
+// last-operation-id on show system reload | status.
 //
-// VALIDATES: AC-3 -- show system reload history returns newest-first bounded
-// reload records with count and | operation filtering, and show system reload
+// VALIDATES: AC-3 -- show system reload | history returns newest-first bounded
+// reload records with count and | limit operation filtering, and show system reload
 // status exposes last-operation-id when present.
 // PREVENTS: out-of-range counts being accepted or reload history returning
 // stale/reversed ordering.
 func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	// Nil context returns empty history cleanly without panicking.
-	nilResp, err := handleShowSystemReloadHistory(nil, commandtest.Args())
+	nilResp, err := reloadHistoryView(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, nilResp.Status)
 	nilData, ok := nilResp.Data.(plugin.Map)
@@ -252,7 +253,7 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	})
 
 	// Newest-first full list.
-	resp, err := handleShowSystemReloadHistory(ctx, commandtest.Args())
+	resp, err := reloadHistoryView(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	data, ok := resp.Data.(plugin.Map)
@@ -269,7 +270,7 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	assert.Equal(t, "op-rel-1", entries[2].OpID)
 
 	// count 2 narrows to the two newest entries.
-	countResp, err := handleShowSystemReloadHistory(ctx, commandtest.Args(argCount, "2"))
+	countResp, err := reloadHistoryView(ctx, countFirstArgs("count", "2"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, countResp.Status)
 	countData, ok := countResp.Data.(plugin.Map)
@@ -280,11 +281,11 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	assert.Equal(t, uint64(3), countEntries[0].Generation)
 	assert.Equal(t, uint64(2), countEntries[1].Generation)
 
-	// | operation op-rel-2 narrows to the failed record.
+	// | limit operation op-rel-2 narrows to the failed record.
 	opArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpOperation, Args: []string{"op-rel-2"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-rel-2"}},
 	})
-	opResp, err := handleShowSystemReloadHistory(ctx, opArgs)
+	opResp, err := reloadHistoryView(ctx, opArgs)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, opResp.Status)
 	opData, ok := opResp.Data.(plugin.Map)
@@ -297,24 +298,24 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 
 	// Invalid count bounds and unknown options return structured StatusError.
 	for _, badArgs := range [][]string{
-		{argCount},
-		{argCount, "0"},
-		{argCount, "-1"},
-		{argCount, "33"},
-		{argCount, "abc"},
+		{"count"},
+		{"count", "0"},
+		{"count", "-1"},
+		{"count", "33"},
+		{"count", "abc"},
 		{"bogus"},
 	} {
-		badResp, badErr := handleShowSystemReloadHistory(ctx, commandtest.Args(badArgs...))
+		badResp, badErr := reloadHistoryView(ctx, countFirstArgs(badArgs...))
 		require.NoError(t, badErr)
 		assert.Equal(t, plugin.StatusError, badResp.Status, "args %v should be refused", badArgs)
 	}
 
 	assertOperationPipeRefusals(t, func(ops []command.PipeOperation) (*plugin.Response, error) {
-		return handleShowSystemReloadHistory(ctx, commandtest.Args().WithPipeOperations(ops))
+		return reloadHistoryView(ctx, commandtest.Args().WithPipeOperations(ops))
 	})
 
-	// show system reload status reports generation 3 and last-operation-id.
-	statusResp, err := handleShowReloadStatus(ctx, commandtest.Args())
+	// show system reload | status reports generation 3 and last-operation-id.
+	statusResp, err := reloadStatusView(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, statusResp.Status)
 	statusData, ok := statusResp.Data.(plugin.Map)
@@ -484,8 +485,8 @@ func TestDiagnosticsSurviveHeldTxLock(t *testing.T) {
 		{name: "show event recent", handler: handleShowEventRecent, args: commandtest.Args()},
 		{name: "show errors", handler: handleShowErrors, args: commandtest.Args()},
 		{name: "show warnings", handler: handleShowWarnings, args: commandtest.Args()},
-		{name: "show system reload status", handler: handleShowReloadStatus, args: commandtest.Args()},
-		{name: "show system reload history", handler: handleShowSystemReloadHistory, args: commandtest.Args()},
+		{name: "show system reload | status", handler: reloadStatusView, args: commandtest.Args()},
+		{name: "show system reload | history", handler: reloadHistoryView, args: commandtest.Args()},
 		{name: "show system watchdog", handler: handleShowSystemWatchdog, args: commandtest.Args()},
 	}
 
@@ -524,31 +525,31 @@ func assertOperationPipeRefusals(t *testing.T, invoke func([]command.PipeOperati
 		{
 			name: "duplicate",
 			ops: []command.PipeOperation{
-				{Name: pipeOpOperation, Args: []string{"op-1"}},
-				{Name: pipeOpOperation, Args: []string{"op-2"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-1"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-2"}},
 			},
-			wantSub: "duplicate | operation",
+			wantSub: "duplicate | limit operation",
 		},
 		{
 			name: "blank",
 			ops: []command.PipeOperation{
-				{Name: pipeOpOperation, Args: []string{"   "}},
+				{Name: pipeOpLimit, Args: []string{limitKeyOperation, "   "}},
 			},
-			wantSub: "| operation requires an operation ID",
+			wantSub: "| limit operation requires a value",
 		},
 		{
 			name: "missing",
 			ops: []command.PipeOperation{
-				{Name: pipeOpOperation},
+				{Name: pipeOpLimit, Args: []string{limitKeyOperation}},
 			},
-			wantSub: "| operation requires an operation ID",
+			wantSub: "| limit operation requires a value",
 		},
 		{
 			name: "extra-args",
 			ops: []command.PipeOperation{
-				{Name: pipeOpOperation, Args: []string{"op-1", "op-2"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyOperation, "op-1", "op-2"}},
 			},
-			wantSub: "| operation takes exactly one operation ID",
+			wantSub: "| limit operation takes exactly one value",
 		},
 	}
 	for _, tc := range cases {

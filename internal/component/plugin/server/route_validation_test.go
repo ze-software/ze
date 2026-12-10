@@ -14,10 +14,10 @@ import (
 )
 
 // modelPath is a command the registered model declares one argument for:
-// leaf `name`, `length "1..128"`, mandatory (ze-telemetry-cmd). The routes that
+// leaf `name`, `length "1..128"`, mandatory (ze-plugin-show-cmd). The routes that
 // read the model's definitions (R4, R8, R9) are judged against it, so these
 // tests use the real model rather than a substitute source.
-const modelPath = "show metrics name"
+const modelPath = "request plugin conformance"
 
 var (
 	nameAtBound  = strings.Repeat("m", 128)

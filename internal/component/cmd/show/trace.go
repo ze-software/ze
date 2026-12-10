@@ -21,11 +21,26 @@ const (
 	keyTraceDetail      = "detail"
 	keyTraceBytes       = "bytes"
 	traceFormatGoBase64 = "go-trace-base64"
+	tracePipeExample    = "ze show system trace | limit id <id>"
 )
 
-func handleShowSystemTrace(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	id := extractTraceID(ctx, validated)
-	if id != "" {
+// handleShowSystemTrace answers the flight-recorder status and snapshot
+// metadata, or one snapshot's trace bytes when narrowed with `| limit id <id>`.
+// The model declares no leaf, so a positional word is refused with the pipe
+// form as its fix rather than read as an identifier.
+func handleShowSystemTrace(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if len(validated.Tokens()) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show system trace: unexpected positional argument",
+			"a trace snapshot is selected through | limit id <id>, not a command argument",
+			tracePipeExample,
+		)), nil
+	}
+	id, hasID, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeyID, tracePipeExample)
+	if refusal != nil {
+		return refusal, nil
+	}
+	if hasID {
 		return showSystemTraceSnapshot(id)
 	}
 
@@ -112,19 +127,4 @@ func handleRequestSystemTraceSnapshot(_ *pluginserver.CommandContext, _ command.
 		Status: plugin.StatusDone,
 		Data:   data,
 	}, nil
-}
-
-func extractTraceID(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) string {
-	if ctx != nil {
-		if id := ctx.Selector(argTraceID); id != "" {
-			return id
-		}
-	}
-	args := validated.Tokens()
-	for i := range args {
-		if args[i] == argTraceID && i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return ""
 }

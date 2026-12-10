@@ -67,9 +67,9 @@ func (p *Process) RequireRuntimeRestoration() error {
 	return nil
 }
 
-// BeginPostStartup reserves the callback on the current connection. The
+// BeginPostStartupForTest reserves the callback on the current connection. The
 // server must check output admission before making this reservation.
-func (p *Process) BeginPostStartup() bool {
+func (p *Process) BeginPostStartupForTest() bool {
 	return p.BeginPostStartupOn(p.Conn())
 }
 
@@ -103,6 +103,6 @@ func (p *Process) SetPostStartupOn(conn *ipc.PluginConn, outcome PostStartupOutc
 	if p.postStartupStarted && p.postStartupConn != conn {
 		return false
 	}
-	p.SetPostStartup(outcome, err)
+	p.setPostStartup(outcome, err)
 	return true
 }

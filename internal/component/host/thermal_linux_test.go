@@ -12,9 +12,9 @@ import (
 // label (device), temp-mc and alarm; and per-CPU throttle counters.
 func TestDetectThermal_HwmonScan(t *testing.T) {
 	d := &Detector{Root: "testdata/n100-4x-igc"}
-	th, err := d.detectThermal()
+	th, err := d.DetectThermal()
 	if err != nil {
-		t.Fatalf("detectThermal: %v", err)
+		t.Fatalf("DetectThermal: %v", err)
 	}
 	// Fixture: 1 acpitz + 1 nvme + 4 coretemp = 6 sensors.
 	if got, want := len(th.Sensors), 6; got != want {
@@ -45,9 +45,9 @@ func TestDetectThermal_HwmonScan(t *testing.T) {
 // /sys/devices/system/cpu/cpu*/thermal_throttle/.
 func TestDetectThermal_ThrottleCounters(t *testing.T) {
 	d := &Detector{Root: "testdata/n100-4x-igc"}
-	th, err := d.detectThermal()
+	th, err := d.DetectThermal()
 	if err != nil {
-		t.Fatalf("detectThermal: %v", err)
+		t.Fatalf("DetectThermal: %v", err)
 	}
 	if got, want := len(th.Throttle), 4; got != want {
 		t.Fatalf("len(Throttle) = %d, want %d", got, want)
@@ -114,9 +114,9 @@ func TestDetectThermal_ZeroReadingIsAReading(t *testing.T) {
 		}
 	}
 
-	th, err := (&Detector{Root: root}).detectThermal()
+	th, err := (&Detector{Root: root}).DetectThermal()
 	if err != nil {
-		t.Fatalf("detectThermal: %v", err)
+		t.Fatalf("DetectThermal: %v", err)
 	}
 	if got, want := len(th.Sensors), 1; got != want {
 		t.Fatalf("len(Sensors) = %d, want %d (the 0 degC channel only): %+v", got, want, th.Sensors)
@@ -152,9 +152,9 @@ func TestDetectThermal_UnlistableNodeIsAReadFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(node, 0o755) })
 
-	th, err := (&Detector{Root: root}).detectThermal()
+	th, err := (&Detector{Root: root}).DetectThermal()
 	if err != nil {
-		t.Fatalf("detectThermal: %v", err)
+		t.Fatalf("DetectThermal: %v", err)
 	}
 	if len(th.Errors) != 1 || th.Errors[0].Path != node {
 		t.Fatalf("Errors = %+v, want one entry for %s", th.Errors, node)

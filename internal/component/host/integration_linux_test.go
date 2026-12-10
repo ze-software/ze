@@ -67,30 +67,44 @@ func TestIntegration_DetectPopulatesInventory(t *testing.T) {
 	}
 }
 
+// VALIDATES: the package-level Detect, which the old `all` section answered
+// with, populates at least one section on a real Linux kernel.
+// PREVENTS: the default-detector entry point returning an empty inventory.
 func TestIntegration_DetectSectionAll(t *testing.T) {
-	result, err := DetectSection("all")
+	inv, err := Detect()
 	if err != nil {
-		t.Fatalf("DetectSection(all): %v", err)
+		t.Fatalf("Detect: %v", err)
 	}
-	inv, ok := result.(*Inventory)
-	if !ok {
-		t.Fatalf("DetectSection(all) returned %T, want *Inventory", result)
+	if inv == nil {
+		t.Fatal("Detect returned a nil inventory")
 	}
 	if inv.CPU == nil && inv.Memory == nil && inv.Kernel == nil {
-		t.Error("DetectSection(all) returned an inventory with no populated sections")
+		t.Error("Detect returned an inventory with no populated sections")
 	}
 }
 
+// VALIDATES: each section the lazy `show host` tree reads through
+// DefaultSectionDetector answers on a real Linux kernel.
+// PREVENTS: a section reader that returns nil or an error on real hardware.
 func TestIntegration_IndividualSections(t *testing.T) {
-	sections := []string{"cpu", "memory", "kernel", "platform"}
-	for _, name := range sections {
-		t.Run(name, func(t *testing.T) {
-			result, err := DetectSection(name)
+	det := DefaultSectionDetector()
+	sections := []struct {
+		name   string
+		detect func() (bool, error)
+	}{
+		{sectionCPU, func() (bool, error) { v, err := det.DetectCPU(); return v != nil, err }},
+		{sectionMemory, func() (bool, error) { v, err := det.DetectMemory(); return v != nil, err }},
+		{sectionKernel, func() (bool, error) { v, err := det.DetectKernel(); return v != nil, err }},
+		{sectionPlatform, func() (bool, error) { v, err := det.DetectPlatform(); return v != nil, err }},
+	}
+	for _, section := range sections {
+		t.Run(section.name, func(t *testing.T) {
+			present, err := section.detect()
 			if err != nil {
-				t.Fatalf("DetectSection(%s): %v", name, err)
+				t.Fatalf("detect %s: %v", section.name, err)
 			}
-			if result == nil {
-				t.Errorf("DetectSection(%s) returned nil", name)
+			if !present {
+				t.Errorf("detect %s returned nil", section.name)
 			}
 		})
 	}

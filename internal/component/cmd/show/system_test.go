@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	_ "github.com/ze-software/ze/internal/core/ipc/yang" // Register ze-system-cmd.yang so `system subsystem list` dispatches.
+	_ "github.com/ze-software/ze/internal/core/ipc/yang" // Register ze-system-cmd.yang, the module that once served `system subsystem list`, so its refusal is judged against the live model.
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -167,16 +167,18 @@ func indexSubsystemRowsByName(t *testing.T, resp *plugin.Response) (map[string]m
 	return byName, count
 }
 
-// TestShowSystemSubsystemListMatchesSystemSubsystemList verifies that
-// `show system subsystem list` and `system subsystem list` return identical
-// subsystem rows, including process-mode and pid, from the shared builder.
+// TestShowSystemSubsystemListIsTheOnlySubsystemList verifies that
+// `show system subsystem list` returns the subsystem rows of the shared
+// builder, including process-mode and pid, and that the retired noun-first
+// `system subsystem list` is refused rather than served as a second spelling.
 //
 // VALIDATES: spec-plugin-smoke-run AC-20 -- dispatching `show system subsystem
-// list` and `system subsystem list` returns rows matching
-// pluginserver.SystemSubsystemListResponse.
-// PREVENTS: show and system subsystem list routes diverging on row shape or
-// process-mode/pid fields.
-func TestShowSystemSubsystemListMatchesSystemSubsystemList(t *testing.T) {
+// list` returns rows matching pluginserver.SystemSubsystemListResponse;
+// spec-cli-command-rationalization-families Choice C-1(a) -- `system subsystem
+// list` is refused.
+// PREVENTS: the show route diverging from the shared builder on row shape or
+// process-mode/pid fields, and the retired route coming back as a duplicate.
+func TestShowSystemSubsystemListIsTheOnlySubsystemList(t *testing.T) {
 	const forkedPID = 51515
 
 	srv, err := pluginserver.NewServer(nil, nil)
@@ -195,24 +197,23 @@ func TestShowSystemSubsystemListMatchesSystemSubsystemList(t *testing.T) {
 	extProc.SetStage(plugin.StageRunning)
 	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
 
-	srv.SetProcessManager(pm)
+	srv.SetProcessManagerForTest(pm)
 	ctx := &pluginserver.CommandContext{Server: srv}
 
 	showResp, err := srv.Dispatcher().Dispatch(ctx, "show system subsystem list")
 	require.NoError(t, err)
 	directResp := pluginserver.SystemSubsystemListResponse(ctx)
-	sysResp, err := srv.Dispatcher().Dispatch(ctx, "system subsystem list")
-	require.NoError(t, err)
+	// The noun-first path was retired for the verb-first one (Choice C-1(a)):
+	// it is refused, never served as a second spelling of the same answer.
+	_, sysErr := srv.Dispatcher().Dispatch(ctx, "system subsystem list")
+	require.Error(t, sysErr, "the retired system subsystem list path must be refused")
 
 	showRows, showCount := indexSubsystemRowsByName(t, showResp)
 	directRows, directCount := indexSubsystemRowsByName(t, directResp)
-	sysRows, sysCount := indexSubsystemRowsByName(t, sysResp)
 
 	assert.Equal(t, 2, showCount)
 	assert.Equal(t, directCount, showCount)
-	assert.Equal(t, sysCount, showCount)
 	assert.Equal(t, directRows, showRows)
-	assert.Equal(t, sysRows, showRows)
 
 	assert.Equal(t, "internal", showRows["in-daemon-sub"]["process-mode"])
 	_, hasInPID := showRows["in-daemon-sub"]["pid"]

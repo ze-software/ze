@@ -19,7 +19,7 @@ func TestRaiseContextOpID(t *testing.T) {
 	errDetail := map[string]any{"peer": "192.0.2.1"}
 	warnDetail := map[string]any{"family": "ipv4/unicast"}
 
-	RaiseErrorContext(ctx, "command", "doctor-command-handler-hung", "show bgp", "handler hung", "ze show system goroutines mode blocked", errDetail)
+	RaiseErrorContext(ctx, "command", "doctor-command-handler-hung", "show bgp", "handler hung", "ze show system goroutines | limit mode blocked", errDetail)
 	RaiseWarningContext(ctx, "bgp", "prefix-threshold", "192.0.2.1", "prefix count high", "ze show bgp summary", warnDetail)
 
 	if _, mutated := errDetail["operation-id"]; mutated {
@@ -36,7 +36,7 @@ func TestRaiseContextOpID(t *testing.T) {
 	if errs[0].OpID != "op-101" {
 		t.Errorf("error Issue.OpID = %q, want op-101", errs[0].OpID)
 	}
-	if errs[0].Fix != "ze show system goroutines mode blocked" {
+	if errs[0].Fix != "ze show system goroutines | limit mode blocked" {
 		t.Errorf("error Issue.Fix = %q", errs[0].Fix)
 	}
 

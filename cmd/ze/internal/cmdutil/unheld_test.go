@@ -24,7 +24,7 @@ func unheldResolution(t *testing.T, args []string) Resolution {
 	t.Helper()
 	res, ok := resolveForTest(t, args, "show")
 	if !ok {
-		t.Fatalf("ResolveCommand(%q) answered no path", args)
+		t.Fatalf("resolveCommand(%q) answered no path", args)
 	}
 	if res.Valid || res.dispatchable() {
 		t.Fatalf("%q is held by this binary's tree: the fixture must name a path it does not hold", args)
@@ -79,7 +79,7 @@ func unreachedRoute(t *testing.T, step sshclient.ReachStep, plugins []string, re
 // that uses it fails if the tree starts suggesting a word for the fixture.
 func todayUnknown(t *testing.T, res Resolution, args []string) string {
 	t.Helper()
-	if suggestion := SuggestFromTree(res.Relative[0], res.Tree); suggestion != "" {
+	if suggestion := suggestFromTree(res.Relative[0], res.Tree); suggestion != "" {
 		t.Fatalf("the tree suggests %q for %q: pick a word it suggests nothing for", suggestion, res.Relative[0])
 	}
 	return "error: unknown command: " + strings.Join(args, " ") + "\n" +

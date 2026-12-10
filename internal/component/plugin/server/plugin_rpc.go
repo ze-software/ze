@@ -12,10 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// cmdPluginCommandList is the command that lists every plugin command, the fix
-// an unknown plugin command name points the operator at.
-const cmdPluginCommandList = "plugin command list"
-
 var (
 	errMissingCommandName  = errors.New("missing command name")
 	errMissingPartialInput = errors.New("missing partial input")
@@ -59,7 +55,6 @@ const (
 func init() {
 	RegisterRPCs(
 		RPCRegistration{WireMethod: "ze-plugin:help", Handler: handlePluginHelp},
-		RPCRegistration{WireMethod: "ze-plugin:command-list", Handler: handlePluginCommandList},
 		RPCRegistration{WireMethod: "ze-plugin:command-help", Handler: handlePluginCommandHelp},
 		RPCRegistration{WireMethod: "ze-plugin:command-complete", Handler: handlePluginCommandComplete},
 	)
@@ -71,27 +66,6 @@ func handlePluginHelp(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Respo
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			"subcommands": []string{"session", fieldCommand},
-		},
-	}, nil
-}
-
-// handlePluginCommandList returns plugin-registered commands (not builtins).
-func handlePluginCommandList(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	var commands []map[string]any
-
-	if ctx.Dispatcher() != nil {
-		for _, cmd := range ctx.Dispatcher().Registry().All() {
-			commands = append(commands, map[string]any{
-				"name":         cmd.Name,
-				fieldShortHelp: cmd.ShortHelp,
-			})
-		}
-	}
-
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldCommands: commands,
 		},
 	}, nil
 }
@@ -126,7 +100,7 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 	problem.Str("unknown plugin command: ").Str(name)
 	refusal := opererr.New(problem.String(),
 		"No plugin registered a command with this name, so the daemon has no help to show for it.",
-		cmdPluginCommandList)
+		cmdSystemCommandList)
 	return plugin.OperatorErrorResponse(refusal), refusal
 }
 

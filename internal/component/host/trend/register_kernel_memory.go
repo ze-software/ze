@@ -61,7 +61,7 @@ func init() {
 		Code:        CodeKernelMemoryGrowth,
 		Title:       "Kernel memory that cannot be reclaimed keeps growing",
 		Description: "The kernel memory that cannot be reclaimed (SUnreclaim in /proc/meminfo) rose every hour for six hours, by at least 1% of the box's memory, and at that rate the box runs out of memory within seven days. That is the pattern of a kernel memory leak: a kernel update fixes it, and a reboot frees the memory until it grows again. The warning clears after the growth stops for three hours.",
-		Examples:    []string{trendFix, "show host memory"},
+		Examples:    []string{trendFix, "show host | memory"},
 		HostVerdict: true,
 	}); err != nil {
 		panic("BUG: host trend kernel-memory code registration: " + err.Error())

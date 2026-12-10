@@ -14,30 +14,42 @@ func noListenerCause() DaemonUnanswered {
 	return NewDaemonUnanswered("no ze listens at 127.0.0.1:1 (connection refused)", "ze start")
 }
 
+// serveOfflineCause runs line through the offline route with cause, and
+// answers the exit code and whether a fallback covered the line.
+func serveOfflineCause(line string, cause DaemonUnanswered) (code int, served bool) {
+	_, code, served = ServeOfflineDataWithOptions(line, "", RenderOptions{}, func() DaemonUnanswered { return cause })
+	return code, served
+}
+
+// mustRegisterOffline registers handler as the fallback of offlineCausePath.
+func mustRegisterOffline(t *testing.T, handler OfflineDataHandler) {
+	t.Helper()
+	if err := RegisterOfflineDataFallback(offlineCausePath, handler); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // VALIDATES: an offline fallback receives the cause the route learned, whole:
 // why the daemon did not answer and the command that gets its answer.
 // PREVENTS: a fallback that words the cause itself, which is how show host
 // trend came to print "no daemon answered" and `ze start` for every failure.
-// Method: register a fallback, run it through InvokeOfflineFallback with a
-// cause, read what it was handed.
+// Method: register a fallback, serve a line it covers with a cause, read what
+// it was handed.
 func TestOfflineFallbackReceivesTheCause(t *testing.T) {
 	withLocalArgDefs(t)
 	var received DaemonUnanswered
-	if err := RegisterOfflineFallback(offlineCausePath, func(_ ValidatedArgs, unanswered DaemonUnanswered) int {
+	mustRegisterOffline(t, func(_ ValidatedArgs, unanswered DaemonUnanswered) LocalAnswer {
 		received = unanswered
-		return 1
-	}); err != nil {
-		t.Fatal(err)
-	}
-	handler, args := LookupOfflineFallback([]string{"show", "test", "local", "data", "args", "abcd"})
-	if handler == nil {
-		t.Fatal("LookupOfflineFallback answered no handler")
+		return LocalRefusal(1, "")
+	})
+	if path, covered := OfflineFallbackPath([]string{"show", "test", "local", "data", "args", "abcd"}); !covered || path != offlineCausePath {
+		t.Fatalf("OfflineFallbackPath = %q %v, want %q true", path, covered, offlineCausePath)
 	}
 	cause := NewDaemonUnanswered(
 		"a ze listens at 127.0.0.1:2222, but this account has no credentials to log in to it (no stored username)",
 		`ze cli --user <name> -c "show test local data args abcd"`)
-	if code := InvokeOfflineFallback(offlineCausePath, handler, args, cause); code != 1 {
-		t.Fatalf("exit = %d, want the fallback's own 1", code)
+	if code, served := serveOfflineCause(offlineCausePath+" abcd", cause); !served || code != 1 {
+		t.Fatalf("exit = %d served %v, want the fallback's own 1", code, served)
 	}
 	if received.Why() != cause.Why() || received.Fix() != cause.Fix() {
 		t.Errorf("fallback was handed %q / %q, want %q / %q", received.Why(), received.Fix(), cause.Why(), cause.Fix())
@@ -49,13 +61,16 @@ func TestOfflineFallbackReceivesTheCause(t *testing.T) {
 // gave none, and the command that gets the daemon's, on a fix line of its own.
 // PREVENTS: a local answer read as the daemon's while a daemon runs and this
 // account cannot reach it.
-// Method: a fallback that exits 0, run with a cause, with stderr captured.
+// Method: a fallback that answers with code 0, served with a cause, with
+// stderr captured.
 func TestOfflineFallbackAnswerIsMarkedAsThisProcess(t *testing.T) {
 	withLocalArgDefs(t)
-	answered := func(ValidatedArgs, DaemonUnanswered) int { return 0 }
+	mustRegisterOffline(t, func(ValidatedArgs, DaemonUnanswered) LocalAnswer {
+		return LocalAnswer{Payload: map[string]any{"ok": true}}
+	})
 	var code int
 	stderr := captureStderr(t, func() {
-		code = InvokeOfflineFallback(offlineCausePath, answered, []string{"abcd"}, noListenerCause())
+		code, _ = serveOfflineCause(offlineCausePath+" abcd", noListenerCause())
 	})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
@@ -71,25 +86,28 @@ func TestOfflineFallbackAnswerIsMarkedAsThisProcess(t *testing.T) {
 // VALIDATES: a fallback that refused (a non-zero exit) gets no note: it
 // answered nothing, and its own refusal names the cause.
 // PREVENTS: "this ze process answered ..." printed under a refusal.
-// Method: a fallback that exits 1 and one whose arguments the model refuses,
-// each run with stderr captured.
+// Method: a fallback that refuses and one whose arguments the model refuses,
+// each served with stderr captured.
 func TestOfflineFallbackRefusalGetsNoNote(t *testing.T) {
 	withLocalArgDefs(t)
 	ran := 0
-	refused := func(ValidatedArgs, DaemonUnanswered) int {
+	mustRegisterOffline(t, func(ValidatedArgs, DaemonUnanswered) LocalAnswer {
 		ran++
-		return 1
-	}
+		return LocalRefusal(1, "error: refused\n")
+	})
 	stderr := captureStderr(t, func() {
-		if code := InvokeOfflineFallback(offlineCausePath, refused, []string{"abcd"}, noListenerCause()); code != 1 {
+		if code, _ := serveOfflineCause(offlineCausePath+" abcd", noListenerCause()); code != 1 {
 			t.Errorf("refusing fallback: exit %d, want 1", code)
 		}
 	})
 	if strings.Contains(stderr, "note:") {
 		t.Errorf("a refusal was followed by an answer note: %q", stderr)
 	}
+	if !strings.Contains(stderr, "error: refused") {
+		t.Errorf("the fallback's refusal was not printed: %q", stderr)
+	}
 	stderr = captureStderr(t, func() {
-		if code := InvokeOfflineFallback(offlineCausePath, refused, []string{"abcde"}, noListenerCause()); code != 1 {
+		if code, _ := serveOfflineCause(offlineCausePath+" abcde", noListenerCause()); code != 1 {
 			t.Errorf("over-long argument: exit %d, want 1", code)
 		}
 	})
@@ -118,12 +136,12 @@ func TestOfflineFallbackRefusesAMissingCause(t *testing.T) {
 		}()
 		fn()
 	}
-	never := func(ValidatedArgs, DaemonUnanswered) int {
+	mustRegisterOffline(t, func(ValidatedArgs, DaemonUnanswered) LocalAnswer {
 		t.Error("the fallback ran with no cause")
-		return 0
-	}
-	mustPanic("InvokeOfflineFallback with the zero cause", func() {
-		InvokeOfflineFallback(offlineCausePath, never, []string{"abcd"}, DaemonUnanswered{})
+		return LocalAnswer{}
+	})
+	mustPanic("ServeOfflineDataWithOptions with the zero cause", func() {
+		serveOfflineCause(offlineCausePath+" abcd", DaemonUnanswered{})
 	})
 	mustPanic("NewDaemonUnanswered with an empty why", func() { NewDaemonUnanswered("", "ze start") })
 	mustPanic("NewDaemonUnanswered with an empty fix", func() { NewDaemonUnanswered("no ze listens", "") })

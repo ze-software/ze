@@ -136,7 +136,7 @@ func TestLocalHandlersCoverEveryRegistrationSpelling(t *testing.T) {
 			"\tcommand.RegisterLocalMeta(\"show four\", nil)\n"+
 			"\tcommand.MustRegisterLocalData(\"show five\", nil)\n"+
 			"\tcommand.RegisterLocalData(\"show six\", nil)\n"+
-			"\tcommand.MustRegisterOfflineFallback(\"show ten\", nil)\n"+
+			"\tcommand.MustRegisterOfflineDataFallback(\"show ten\", nil)\n"+
 			"\tcommand.MustRegisterLocal(\"show seven\", nil)\n"+
 			"\tregistry.RegisterSomethingElse(\"show eight\", nil)\n"+
 			"\tregistry.MustRegisterLocal(\"show eleven\", nil)\n"+

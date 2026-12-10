@@ -27,5 +27,5 @@ func handleStorageGrow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) 
 	return plugin.OperatorErrorResponse(opererr.New(
 		"cannot grow the persistent storage: this system is not a Ze appliance",
 		"only an appliance has a persistent partition that Ze manages, and an appliance runs Linux",
-		"show host storage")), nil
+		"show host | storage")), nil
 }

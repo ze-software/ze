@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -75,7 +74,7 @@ func TestGoroutineSingleflight(t *testing.T) {
 }
 
 func TestShowSystemGoroutines_Wiring(t *testing.T) {
-	resp, err := handleShowSystemGoroutines(nil, commandtest.Args("summary"))
+	resp, err := handleShowSystemGoroutines(nil, goroutineModeArgs("summary"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,7 @@ func TestGoroutinesBufferGrowth(t *testing.T) {
 }
 
 func TestGoroutinesBlockedMode(t *testing.T) {
-	resp, err := handleShowSystemGoroutines(nil, commandtest.Args(goroutineModeBlocked))
+	resp, err := handleShowSystemGoroutines(nil, goroutineModeArgs(goroutineModeBlocked))
 	if err != nil {
 		t.Fatal(err)
 	}

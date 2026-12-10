@@ -111,5 +111,5 @@ func (p *Plugin) answerAsyncCallback(loopCtx context.Context, id uint64, deadlin
 	}
 	slog.Warn("could not send async callback answer to engine; the engine is left waiting for the callback receipt",
 		"plugin", p.name, "request-id", id, "error", err,
-		"fix", "ze show log recent component plugin.relay")
+		"fix", "ze show log recent | limit component plugin.relay")
 }

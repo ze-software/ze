@@ -97,7 +97,7 @@ func TestOnMessageSentDirectBridgeAvoidsSentScratchAlloc(t *testing.T) {
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
-	srv.SetProcessManager(process.NewProcessManager(nil))
+	srv.SetProcessManagerForTest(process.NewProcessManager(nil))
 	require.NoError(t, srv.StartWithContext(t.Context()))
 	t.Cleanup(func() { srv.Stop() })
 	var delivered atomic.Int64

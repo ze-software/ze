@@ -6,11 +6,8 @@ package host
 
 import (
 	"errors"
-	"fmt"
-	"slices"
 
 	"github.com/ze-software/ze/internal/core/smart"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // ErrUnsupported is returned by detectors on platforms that cannot
@@ -26,8 +23,9 @@ const strUnknown = "unknown"
 // sysfs directory name `cpuN`, and the diff event subject built from it.
 const cpuNamePrefix = "cpu"
 
-// The inventory section names. sectionDetectors keys the map with them, and a
-// DetectError names the section that failed.
+// The inventory section names. A DetectError names the section that failed,
+// and the `show host` tree (show_tree.go) names its branches and the retired
+// section words with them.
 const (
 	sectionAll      = "all"
 	sectionCPU      = "cpu"
@@ -499,81 +497,6 @@ func Detect() (*Inventory, error) {
 	return defaultDetector.Detect()
 }
 
-// ErrUnknownSection is returned by DetectSection when the caller
-// asks for a name that is not registered. Consumers may compare via
-// errors.Is to surface a consistent error message.
-var ErrUnknownSection = errors.New("host: unknown section")
-
-// sectionDetectors is the SINGLE SOURCE OF TRUTH for the set of
-// sections exposed by `ze host show` (offline) and the online
-// `show host *` RPCs. Adding a new section means one entry here; all
-// consumers — the online dispatcher, the offline CLI, the usage
-// banners, the error messages — DERIVE from this map via
-// SectionNames() and DetectSection().
-//
-// See rules/derive-not-hardcode.md: the anti-pattern this map
-// replaces was a second parallel `validSections` table in
-// cmd/ze/host/host.go that had to be kept in sync by hand.
-var sectionDetectors = map[string]func(*Detector) (any, error){
-	sectionCPU:      func(d *Detector) (any, error) { return d.DetectCPU() },
-	sectionNIC:      func(d *Detector) (any, error) { return d.DetectNICs() },
-	sectionDMI:      func(d *Detector) (any, error) { return d.DetectDMI() },
-	sectionMemory:   func(d *Detector) (any, error) { return d.DetectMemory() },
-	sectionThermal:  func(d *Detector) (any, error) { return d.detectThermal() },
-	sectionStorage:  func(d *Detector) (any, error) { return d.DetectStorage() },
-	sectionKernel:   func(d *Detector) (any, error) { return d.DetectKernel() },
-	sectionPlatform: func(d *Detector) (any, error) { return d.DetectPlatform() },
-	sectionAll:      func(_ *Detector) (any, error) { return Detect() },
-}
-
-// SectionNames returns the sorted list of valid section names. The
-// slice is freshly allocated on every call so callers can mutate it
-// safely (e.g. for display formatting) without affecting the registry.
-func SectionNames() []string {
-	names := make([]string, 0, len(sectionDetectors))
-	for k := range sectionDetectors {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names
-}
-
-// SectionList returns the sorted section names joined with ", ". Used
-// by help text, error messages, and Meta.Subs strings — one function
-// means one canonical string shape across the codebase.
-func SectionList() string {
-	return textbuf.Join(SectionNames(), ", ")
-}
-
-// maxNameInError bounds the length of the `name` echoed in an
-// ErrUnknownSection message. Without a cap, a 1 MiB argv or a
-// misbehaving caller would produce a 1 MiB error string that lands
-// in logs and responses. 256 bytes is enough to surface the typo an
-// operator actually typed while keeping the error string small.
-const maxNameInError = 256
-
-// DetectSection dispatches to the detector for the named section and
-// returns its result. Unknown names produce an ErrUnknownSection wrap
-// with the valid-list hint appended; the caller's name is truncated
-// to maxNameInError bytes to keep the error string bounded.
-func (d *Detector) DetectSection(name string) (any, error) {
-	fn, ok := sectionDetectors[name]
-	if !ok {
-		echoed := name
-		if len(echoed) > maxNameInError {
-			echoed = echoed[:maxNameInError] + "...(truncated)"
-		}
-		return nil, fmt.Errorf("%w: %s (valid: %s)", ErrUnknownSection, echoed, SectionList())
-	}
-	return fn(d)
-}
-
-// DetectSection on the default Detector — convenience for callers that
-// do not need to inject a Root.
-func DetectSection(name string) (any, error) {
-	return defaultDetector.DetectSection(name)
-}
-
 // DetectCPU returns the CPU section using the default Detector.
 func DetectCPU() (*CPUInfo, error) { return defaultDetector.DetectCPU() }
 
@@ -585,6 +508,9 @@ func DetectHost() (*HostInfo, error) { return defaultDetector.DetectHost() }
 
 // DetectPlatform returns the platform section using the default Detector.
 func DetectPlatform() (*PlatformInfo, error) { return defaultDetector.DetectPlatform() }
+
+// DefaultSectionDetector returns the default filesystem-backed SectionDetector.
+func DefaultSectionDetector() SectionDetector { return defaultDetector }
 
 // Detect assembles the full Inventory.
 func (d *Detector) Detect() (*Inventory, error) {
@@ -614,7 +540,7 @@ func (d *Detector) Detect() (*Inventory, error) {
 		inv.Errors = append(inv.Errors, DetectError{Path: sectionMemory, Err: err.Error()})
 	}
 
-	if t, err := d.detectThermal(); err == nil {
+	if t, err := d.DetectThermal(); err == nil {
 		inv.Thermal = t
 	} else if !errors.Is(err, ErrUnsupported) {
 		inv.Errors = append(inv.Errors, DetectError{Path: sectionThermal, Err: err.Error()})

@@ -456,7 +456,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp"}},
 	})
 	require.NoError(t, pm.AddProcess("scoped-plugin", proc))
-	srv.SetProcessManager(pm)
+	srv.SetProcessManagerForTest(pm)
 
 	busCfg := plugin.BusConfig{
 		Endpoints: map[string]plugin.BusBlock{

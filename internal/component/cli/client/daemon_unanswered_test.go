@@ -38,10 +38,10 @@ type handedCause struct {
 func recordFallback(t *testing.T) *handedCause {
 	t.Helper()
 	handed := &handedCause{}
-	if err := command.RegisterOfflineFallback(fallbackProbePath, func(_ command.ValidatedArgs, cause command.DaemonUnanswered) int {
+	if err := command.RegisterOfflineDataFallback(fallbackProbePath, func(_ command.ValidatedArgs, cause command.DaemonUnanswered) command.LocalAnswer {
 		handed.ran++
 		handed.cause = cause
-		return 1
+		return command.LocalRefusal(1, "")
 	}); err != nil {
 		t.Fatal(err)
 	}

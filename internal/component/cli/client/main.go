@@ -304,11 +304,16 @@ func runInteractiveSession(creds sshclient.Credentials, remote string) int {
 
 // runOfflineFallback serves a read-only command in-process after the local
 // daemon did not answer it, if an offline fallback was registered for that
-// command path (via cmd.RegisterOfflineFallback). Returns the command's exit
+// command path (via cmd.RegisterOfflineDataFallback). Returns the command's exit
 // code and true when it handled the command; false lets the caller print its
 // own refusal. The fallback registry is separate from the local command
 // registry, so a fallback is reached only through this route and never shadows
 // the daemon command while the daemon answers.
+//
+// The whole line, pipe chain included, goes to cmd.ServeOfflineDataWithOptions
+// (route R7): it judges the arguments against the model as the daemon would,
+// hands the fallback the pipe operations its command declares, and renders the
+// answer through the rest of the chain.
 //
 // unanswered answers why the daemon did not answer. It is a function because
 // learning the cause probes the daemon's listener, which a command with no
@@ -325,15 +330,11 @@ func runOfflineFallback(command, remote string, unanswered func() cmd.DaemonUnan
 	if remote != "" {
 		return 0, false
 	}
-	words := strings.Fields(command)
-	handler, fallbackArgs := cmd.LookupOfflineFallback(words)
-	if handler == nil {
+	answer, code, served := cmd.ServeOfflineDataWithOptions(command, "", localRenderOptions(), unanswered)
+	if !served {
 		return 0, false
 	}
-	// Route R7: the fallback runs on the value the model's leaves judged, as
-	// the daemon would have.
-	path := strings.Join(words[:len(words)-len(fallbackArgs)], " ")
-	return cmd.InvokeOfflineFallback(path, handler, fallbackArgs, unanswered()), true
+	return emitLocalResult(command, answer, code, nil), true
 }
 
 // runBGP runs the BGP CLI using the unified cli.Model.
@@ -387,7 +388,7 @@ func runBGP(args []string) int {
 		// data stays readable, and the fallback is handed where the walk to
 		// the daemon stops: nothing listens, or a daemon listens and this
 		// account holds no credentials for it.
-		if code, served := runOfflineFallback(*runCmd, *remote, func() cmd.DaemonUnanswered {
+		if code, served := runOfflineFallback(commandWithFormat(*runCmd, *format), *remote, func() cmd.DaemonUnanswered {
 			return unansweredWithoutCredentials(*runCmd, err)
 		}); served {
 			return code
@@ -411,7 +412,7 @@ func runBGP(args []string) int {
 	// version` must not send the operator to the offline fallback with
 	// "cannot reach the daemon".
 	if _, err := client.SendCommand("show version"); err != nil {
-		if code, ended := endFailedAsk(*runCmd, *remote, creds, err); ended {
+		if code, ended := endFailedAsk(commandWithFormat(*runCmd, *format), *remote, creds, err); ended {
 			return code
 		}
 	}

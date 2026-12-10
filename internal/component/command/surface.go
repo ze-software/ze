@@ -126,10 +126,9 @@ type CommandRegistration struct {
 	// Set only on a local or local-data registration.
 	DaemonPath string
 	// Modeled says a plugin command's path is a node of the shipped YANG
-	// schema although no `ze:command` sits on it (`show vrrp interface`,
-	// whose command node is `name` below it). Shell completion walks that
-	// schema with no daemon, so it offers the path. Set only on a plugin
-	// registration.
+	// schema although no `ze:command` sits on it: the command node is a
+	// child below it. Shell completion walks that schema with no daemon, so it
+	// offers the path. Set only on a plugin registration.
 	Modeled bool
 	// DaemonOnly says a builtin command belongs to a grammar-exempt daemon or
 	// wire-protocol namespace (such as `plugin *`, `system *`, `help`) that

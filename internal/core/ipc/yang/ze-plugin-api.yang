@@ -8,6 +8,10 @@ module ze-plugin-api {
         "Plugin lifecycle API operations for Ze.
          RPCs for plugin session management and health checking.";
 
+    revision 2026-12-09 {
+        description "Remove the command-list RPC: plugin command list was retired, and system command list is the one command listing.";
+    }
+
     // The session leaf was declared on the copy of session-peer-ready in
     // ze-bgp-cmd-peer-api.yang, which published a method no handler answers.
     revision 2026-10-08 {
@@ -34,33 +38,6 @@ and command. It reads no registry.";
         }
     }
 
-    rpc command-list {
-        description "The list holds what a plugin registered and it holds no
-built-in command. Each entry carries a name and a description, and the
-description is the one-line summary. Read the long explanation with 'plugin
-command help <name>'.";
-        ze:help "List every command a plugin registered, with its summary.";
-        output {
-            list command {
-                description "The rows are read from the plugin command registry, in the order
-it holds them. A daemon with no dispatcher answers an empty list.";
-                ze:help "One row per plugin command.";
-                leaf name {
-                    type string;
-                    description "The name the owning plugin declared at Stage 1, as the
-dispatcher registered it.";
-                    ze:help "Command name";
-                }
-                leaf description {
-                    type string;
-                    description "The one-line summary the plugin declared as its short help.
-The long explanation is not in this list.";
-                    ze:help "Command description";
-                }
-            }
-        }
-    }
-
     rpc command-help {
         description "The answer carries command, short-help, description, args and
 source. The source names the plugin process that registered the command. An
@@ -70,7 +47,7 @@ unknown name fails with 'unknown plugin command: <name>'.";
             leaf name {
                 type string;
                 mandatory true;
-                description "The full command name, as command-list prints it. The lookup
+                description "The full command name, as system command list prints it. The lookup
 reads the plugin registry alone, so a built-in name is unknown here.";
                 ze:help "Command name";
             }

@@ -26,7 +26,7 @@ holds the configuration and the state across an update.";
                     description "Extends the persistent partition to the end of its disk and grows its
 filesystem to the partition, with no reboot. The answer carries the sizes before
 and after. A system whose storage already uses the whole disk gets that answer
-and nothing is written. Read the current sizes with 'show host storage'.";
+and nothing is written. Read the current sizes with 'show host | storage'.";
                     ze:help "Grow the persistent storage to the size of its disk.";
                 }
             }

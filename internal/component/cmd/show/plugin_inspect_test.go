@@ -13,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,7 +63,7 @@ func TestPluginPipeFiltersRegisteredOnShowCommands(t *testing.T) {
 		filters := command.PipeFiltersForCommand(cmdPath)
 		foundPlugin := false
 		for _, f := range filters {
-			if f.Name == pipeOpPlugin && f.Argument == command.ArgText {
+			if f.Name == pipeOpLimit && f.Argument == command.ArgText && slices.Contains(f.Keys, limitKeyPlugin) {
 				foundPlugin = true
 				break
 			}
@@ -79,7 +80,7 @@ func TestPluginPipeFiltersRegisteredOnShowCommands(t *testing.T) {
 			break
 		}
 	}
-	assert.True(t, foundSummary, "show system profile missing | summary filter alongside | plugin")
+	assert.True(t, foundSummary, "show system profile missing | summary filter alongside | limit plugin")
 }
 
 func TestPluginPipeRefusals(t *testing.T) {
@@ -92,7 +93,7 @@ func TestPluginPipeRefusals(t *testing.T) {
 		handler pluginserver.Handler
 		args    []string
 	}{
-		{"goroutines", handleShowSystemGoroutines, []string{"summary"}},
+		{"goroutines", handleShowSystemGoroutines, nil},
 		{"profile", handleShowSystemProfile, []string{"type", "heap"}},
 		{"runtime-memory", handleShowSystemMemory, nil},
 	}
@@ -107,41 +108,41 @@ func TestPluginPipeRefusals(t *testing.T) {
 	for _, h := range handlers {
 		t.Run(h.name+"/duplicate-plugin", func(t *testing.T) {
 			args := commandtest.Args(h.args...).WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpPlugin, Args: []string{"a"}},
-				{Name: pipeOpPlugin, Args: []string{"b"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "a"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "b"}},
 			})
 			resp, err := h.handler(liveCtx, args)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, resp.Error, "duplicate | plugin")
+			assert.Contains(t, resp.Error, "duplicate | limit plugin")
 		})
 
 		t.Run(h.name+"/blank-plugin", func(t *testing.T) {
 			args := commandtest.Args(h.args...).WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpPlugin, Args: []string{"   "}},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "   "}},
 			})
 			resp, err := h.handler(liveCtx, args)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, resp.Error, "| plugin requires a plugin name")
+			assert.Contains(t, resp.Error, "| limit plugin requires a value")
 		})
 
 		t.Run(h.name+"/missing-arg-plugin", func(t *testing.T) {
 			args := commandtest.Args(h.args...).WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpPlugin},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin}},
 			})
 			resp, err := h.handler(liveCtx, args)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, resp.Error, "| plugin requires a plugin name")
+			assert.Contains(t, resp.Error, "| limit plugin requires a value")
 		})
 
 		t.Run(h.name+"/nil-server", func(t *testing.T) {
 			args := commandtest.Args(h.args...).WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 			})
 			resp, err := h.handler(nil, args)
 			require.NoError(t, err)
@@ -152,7 +153,7 @@ func TestPluginPipeRefusals(t *testing.T) {
 
 		t.Run(h.name+"/unknown-plugin", func(t *testing.T) {
 			args := commandtest.Args(h.args...).WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpPlugin, Args: []string{"no-such-plugin"}},
+				{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "no-such-plugin"}},
 			})
 			resp, err := h.handler(liveCtx, args)
 			require.NoError(t, err)
@@ -186,10 +187,10 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 		}, nil
 	})
 
-	pipe := []command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"my-ddos"}}}
+	pipe := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}}}
 
 	t.Run("summary", func(t *testing.T) {
-		resp, err := handleShowSystemGoroutines(cmdCtx, commandtest.Args("summary").WithPipeOperations(pipe))
+		resp, err := handleShowSystemGoroutines(cmdCtx, withPipes(goroutineModeArgs("summary"), pipe))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
 		data, ok := resp.Data.(plugin.Map)
@@ -203,7 +204,7 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 	})
 
 	t.Run("blocked", func(t *testing.T) {
-		resp, err := handleShowSystemGoroutines(cmdCtx, commandtest.Args("blocked").WithPipeOperations(pipe))
+		resp, err := handleShowSystemGoroutines(cmdCtx, withPipes(goroutineModeArgs("blocked"), pipe))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
 		data, ok := resp.Data.(plugin.Map)
@@ -214,7 +215,7 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 	})
 
 	t.Run("full", func(t *testing.T) {
-		resp, err := handleShowSystemGoroutines(cmdCtx, commandtest.Args("full").WithPipeOperations(pipe))
+		resp, err := handleShowSystemGoroutines(cmdCtx, withPipes(goroutineModeArgs("full"), pipe))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
 		data, ok := resp.Data.(plugin.Map)
@@ -250,7 +251,7 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := handleShowSystemGoroutines(cmdCtx, commandtest.Args("blocked").WithPipeOperations(pipe))
+		resp, err := handleShowSystemGoroutines(cmdCtx, withPipes(goroutineModeArgs("blocked"), pipe))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
 		data, ok := resp.Data.(plugin.Map)
@@ -301,7 +302,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 
 	t.Run("bare-mutex-preserves-sampling-rate", func(t *testing.T) {
 		args := commandtest.Args("type", "mutex").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
 		require.NoError(t, err)
@@ -320,7 +321,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 
 	t.Run("composed-plugin-then-summary", func(t *testing.T) {
 		args := commandtest.Args("type", "heap").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 			{Name: pipeOpSummary},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
@@ -338,7 +339,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 	t.Run("composed-summary-then-plugin-and-sampling-rate", func(t *testing.T) {
 		args := commandtest.Args("type", "mutex").WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpSummary},
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
 		require.NoError(t, err)
@@ -352,7 +353,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 
 	t.Run("cpu-duration-propagated", func(t *testing.T) {
 		args := commandtest.Args("type", "cpu", "duration", "2s").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 			{Name: pipeOpSummary},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
@@ -367,7 +368,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 
 	t.Run("truncated-flag-propagated", func(t *testing.T) {
 		args := commandtest.Args("type", "allocs").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"my-ddos"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
 		require.NoError(t, err)
@@ -396,7 +397,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 			}, nil
 		})
 		args := commandtest.Args("type", "heap").WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpPlugin, Args: []string{"ext-py"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "ext-py"}},
 			{Name: pipeOpSummary},
 		})
 		resp, err := handleShowSystemProfile(cmdCtx, args)
@@ -414,7 +415,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 func TestShowRuntimeMemoryPluginPipe(t *testing.T) {
 	srv := &pluginserver.Server{}
 	cmdCtx := &pluginserver.CommandContext{Server: srv}
-	pipe := []command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"my-ddos"}}}
+	pipe := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}}}
 
 	t.Run("rpc-success", func(t *testing.T) {
 		withStubInspectPlugin(t, func(_ context.Context, name string, input rpc.RuntimeInspectInput) (*pluginserver.PluginInspectResult, *opererr.Error) {
@@ -508,7 +509,7 @@ func TestShowSystemMemoryMapPluginPipe(t *testing.T) {
 			}, nil
 		})
 
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"bgp-rib"}}})
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "bgp-rib"}}})
 		resp, err := handleShowSystemMemoryMap(cmdCtx, args)
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
@@ -547,7 +548,7 @@ func TestShowSystemMemoryMapPluginPipe(t *testing.T) {
 			}, nil
 		})
 
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"my-ddos"}}})
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}}})
 		resp, err := handleShowSystemMemoryMap(cmdCtx, args)
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusDone, resp.Status)
@@ -573,7 +574,7 @@ func TestShowSystemMemoryMapPluginPipe(t *testing.T) {
 			}, nil
 		})
 
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"dead-ext"}}})
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "dead-ext"}}})
 		resp, err := handleShowSystemMemoryMap(cmdCtx, args)
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
@@ -589,7 +590,7 @@ func TestShowSystemMemoryMapPluginPipe(t *testing.T) {
 			}, nil
 		})
 
-		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpPlugin, Args: []string{"gone-ext"}}})
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "gone-ext"}}})
 		resp, err := handleShowSystemMemoryMap(cmdCtx, args)
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)

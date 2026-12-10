@@ -93,42 +93,29 @@ func (v ValidatedArgs) WithPipeOperations(operations []PipeOperation) ValidatedA
 // argument words.
 //
 // path is the registered command path the args follow, which the refusal
-// names. invocation is the command as the operator typed it before args, a
-// selector value inside the path included (`show bgp peer edge1 rib`), and the
-// fix line starts with it: a fix written from the path would drop that value,
-// and the operator could not type it. A command that declares no operation
-// refuses nothing. Generic operators and aliases are not judged here: only an
-// operation the command itself runs can be typed as an argument of that
-// command by mistake.
-// IsDeclaredPipeOperation reports whether word names a declared pipe operation
-// of path.
-func IsDeclaredPipeOperation(path, word string) bool {
-	set, declared := lookupPipeFilters(path)
-	if !declared || len(set.filters) == 0 {
-		return false
-	}
-	_, operation := set.byName[strings.ToLower(word)]
-	return operation
-}
-
-func RefusePipeOperationWords(path, invocation string, args []string) error {
-	set, declared := lookupPipeFilters(path)
+// names. head is the command as the operator typed it before args, word by
+// word, a selector value inside the path included (`show bgp peer edge1 rib`),
+// and the fix line starts with it: a fix written from the path would drop that
+// value, and the operator could not type it. A command that declares no
+// operation refuses nothing. Generic operators and aliases are not judged here:
+// only an operation the command itself runs can be typed as an argument of that
+// command by mistake. Which words are operations is pipeOperationWordAt's
+// answer, the same for a command whose model declares arguments and one whose
+// handler reads its words itself.
+func RefusePipeOperationWords(path string, head, args []string) error {
+	declared, found := lookupPipeFilters(path)
 	// refuse-by-default: guards validateModelArgsAs -- a command without declared pipe filters has no pipe words to refuse
-	if !declared {
+	if !found {
 		return nil
 	}
-	if len(set.filters) == 0 {
+	if len(declared.filters) == 0 {
 		return nil
 	}
 	first := -1
-	for i, word := range args {
-		if op, operation := set.byName[strings.ToLower(word)]; operation {
-			if op.Argument == ArgNone && i+1 < len(args) {
-				if _, nextIsOp := set.byName[strings.ToLower(args[i+1])]; !nextIsOp {
-					continue
-				}
-			}
-			first = i
+	var set pipeFilterSet
+	for i := range args {
+		if scoped, operation := pipeOperationWordAt(declared, head, args, i); operation {
+			first, set = i, scoped
 			break
 		}
 	}
@@ -136,7 +123,12 @@ func RefusePipeOperationWords(path, invocation string, args []string) error {
 		return nil
 	}
 	var fix textbuf.Buffer
-	fix.Str(invocation)
+	for i, word := range head {
+		if i > 0 {
+			fix.Byte(' ')
+		}
+		WriteInvocationValue(&fix, word)
+	}
 	for i, word := range args {
 		if i >= first {
 			if _, operation := set.byName[strings.ToLower(word)]; operation {
@@ -152,6 +144,48 @@ func RefusePipeOperationWords(path, invocation string, args []string) error {
 	// The fix repeats the operator's arguments, so a secret among them is
 	// masked as every echo of a line is (redact.Command).
 	return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+}
+
+// pipeOperationWordAt reports whether args[at] is typed where it is a pipe
+// operation, and answers the operations it belongs to. declared is what the
+// matched path declares; only a word it holds is a candidate.
+//
+// The words before the candidate (head, then args before it) resolve its
+// operations as the pipe partition resolves the command part of a line
+// (partitionPipeChainWords), so the refusal's fix pipes the word exactly where
+// the partition would take it. Past a child boundary those words name another
+// subject, which declares nothing of the parent's: `show bgp peer history`
+// names the retired `show bgp peer` (`peer` sits below the boundary of
+// `show bgp`), the handler refuses it with its replacement, and the fix
+// `show bgp peer | history` would name an operation nobody runs.
+//
+// An operation that takes no argument and is followed by a word that is not
+// an operation is the handler's own keyword with its value (the retired
+// `show bgp summary ipv4`), not an operation typed as an argument.
+func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (pipeFilterSet, bool) {
+	name := strings.ToLower(args[at])
+	if _, candidate := declared.byName[name]; !candidate {
+		return pipeFilterSet{}, false
+	}
+	typed := make([]string, 0, len(head)+at)
+	typed = append(typed, head...)
+	typed = append(typed, args[:at]...)
+	scoped, found := lookupPipeFiltersWords(typed)
+	if !found {
+		return pipeFilterSet{}, false
+	}
+	op, operation := scoped.byName[name]
+	if !operation {
+		return pipeFilterSet{}, false
+	}
+	if op.Argument == ArgNone {
+		if at+1 < len(args) {
+			if _, nextIsOp := scoped.byName[strings.ToLower(args[at+1])]; !nextIsOp {
+				return pipeFilterSet{}, false
+			}
+		}
+	}
+	return scoped, true
 }
 
 // PipeOperation is one operation of the typed pipe chain that the command

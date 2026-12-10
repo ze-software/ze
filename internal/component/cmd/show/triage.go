@@ -41,6 +41,7 @@ const (
 	triageKeyName       = "name"
 	triageKeyError      = "error"
 	triageKeyErrors     = "errors"
+	triageKeyCrashes    = "crashes"
 	triageKeyWarnings   = "warnings"
 	triageKeyEntries    = "entries"
 	triageKeyTotal      = "total"
@@ -55,12 +56,12 @@ func handleShowSystemTriage(ctx *pluginserver.CommandContext, _ command.Validate
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"version":         triageVersion(),
+			keyVersion:        triageVersion(),
 			"health":          triageHealth(),
 			"doctor":          triageDoctor(ctx),
 			triageKeyErrors:   triageErrors(),
 			triageKeyWarnings: triageWarnings(),
-			"crashes":         triageCrashes(),
+			triageKeyCrashes:  triageCrashes(),
 			"plugins":         triagePlugins(),
 			"reload":          triageReload(ctx),
 			"recent-logs":     triageRecentLogs(),
@@ -196,7 +197,7 @@ func triageCrashes() map[string]any {
 		capped = []map[string]any{}
 	}
 	out := map[string]any{
-		"crashes":           capped,
+		triageKeyCrashes:    capped,
 		keyCount:            len(capped),
 		triageKeyTotalCount: total,
 		triageKeyTruncated:  total > len(capped),
@@ -436,10 +437,10 @@ func triageRecentLogs() map[string]any {
 			continue
 		}
 		row := map[string]any{
-			"timestamp": rec.Timestamp.UTC().Format(time.RFC3339),
-			"level":     rec.Level,
-			"component": rec.Component,
-			"message":   rec.Message,
+			keyTimestamp: rec.Timestamp.UTC().Format(time.RFC3339),
+			"level":      rec.Level,
+			"component":  rec.Component,
+			keyMessage:   rec.Message,
 		}
 		attrs, err := rec.Attributes()
 		if err != nil {
@@ -486,7 +487,7 @@ func triageRuntime(ctx *pluginserver.CommandContext) map[string]any {
 		keySys:               m.Sys,
 		keyNumGC:             m.NumGC,
 		"watchdog-running":   st.Running,
-		"stall-count":        st.StallCount,
+		keyStallCount:        st.StallCount,
 		"hung-handler-count": hungCount,
 		"bad-packet-count":   badpacket.Count(),
 	}

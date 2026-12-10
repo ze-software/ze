@@ -21,6 +21,10 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-values", Handler: handleMetricsValues},
 		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-list", Handler: handleMetricsList},
 	)
+	command.RegisterShape([]string{"show metrics values"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show metrics values"}, command.ColumnOrder{"metrics"})
+	command.RegisterShape([]string{"show metrics list"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show metrics list"}, command.ColumnOrder{"names", "count"})
 }
 
 // getPrometheusRegistry retrieves the registry that owns both metric

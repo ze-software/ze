@@ -1,6 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- show system bad-packets handler
 // Related: show.go -- ze-cmd:show-system-bad-packets registration and pipe filter declaration
-// Related: op_pipe.go -- shared single-text pipe filter extractor
+// Related: op_pipe.go -- shared keyed | limit and | first extractors
 
 package show
 
@@ -15,45 +15,43 @@ import (
 )
 
 const (
-	pipeOpProtocol         = "protocol"
-	badPacketsCountExample = "ze show system bad-packets count 16"
-	badPacketsPipeExample  = "ze show system bad-packets | protocol bgp"
+	badPacketsCountExample = "ze show system bad-packets | first 16"
+	badPacketsPipeExample  = "ze show system bad-packets | limit protocol bgp"
 )
 
-// protocolPipeFilter declares the command-owned `| protocol <name>` pipe
-// operation on `show system bad-packets`.
-var protocolPipeFilter = command.PipeFilter{
-	Name:        pipeOpProtocol,
-	Description: "Filter captured bad packets to one protocol",
+// protocolLimitPipeFilter declares the command-owned `| limit protocol <name>`
+// pipe operation on `show system bad-packets`.
+var protocolLimitPipeFilter = command.PipeFilter{
+	Name:        pipeOpLimit,
+	Description: "Narrow captured bad packets to one protocol",
 	Argument:    command.ArgText,
+	Keys:        []string{limitKeyProtocol},
 }
 
 func extractProtocolPipeTarget(validated command.ValidatedArgs) (protocol string, present bool, refusal *plugin.Response) {
-	return extractSingleTextPipeTarget(
-		validated,
-		pipeOpProtocol,
-		"duplicate | protocol pipe operation",
-		"only one | protocol filter may be given on a command line",
-		"| protocol requires a protocol name",
-		"a protocol name must follow | protocol",
-		"| protocol takes exactly one protocol name",
-		"only one protocol name may follow | protocol",
-		badPacketsPipeExample,
-	)
+	return extractLimitKeyValue(validated.PipeOperations(), limitKeyProtocol, badPacketsPipeExample)
 }
 
 // handleShowSystemBadPackets returns the bounded circular ring of captured
-// offending wire frames, newest first, optionally limited by `count <1..16>`
-// and filtered by `| protocol <name>`.
+// offending wire frames, newest first, optionally limited by `| first <1..16>`
+// and narrowed by `| limit protocol <name>`.
 func handleShowSystemBadPackets(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if args := validated.Tokens(); len(args) > 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			"show system bad-packets: unknown option "+strconv.Quote(args[0]),
+			"show system bad-packets takes no argument; it is narrowed by | limit protocol and | first",
+			badPacketsCountExample,
+		)), nil
+	}
 	protocol, _, refusal := extractProtocolPipeTarget(validated)
 	if refusal != nil {
 		return refusal, nil
 	}
 
-	limit, countRefusal := parseBadPacketsLimit(validated)
-	if countRefusal != nil {
-		return countRefusal, nil
+	limit, refusal := extractFirstPipeCount(validated.PipeOperations(), badpacket.MaxRecords, badpacket.MaxRecords,
+		cmdShowSystemBadPackets, badPacketsCountExample)
+	if refusal != nil {
+		return refusal, nil
 	}
 
 	records := badpacket.Snapshot(limit, protocol)
@@ -66,61 +64,4 @@ func handleShowSystemBadPackets(_ *pluginserver.CommandContext, validated comman
 			"capacity":       badpacket.MaxRecords,
 		},
 	}, nil
-}
-
-func parseBadPacketsLimit(validated command.ValidatedArgs) (int, *plugin.Response) {
-	if raw, ok := validated.Keyed(argCount); ok {
-		return parseBadPacketsCountValue(raw)
-	}
-	args := validated.Tokens()
-	limit := badpacket.MaxRecords
-	for i := 0; i < len(args); i++ {
-		if args[i] != argCount {
-			return 0, plugin.OperatorErrorResponse(opererr.New(
-				"show system bad-packets: unknown option "+strconv.Quote(args[i]),
-				"only the optional count filter is accepted on this command",
-				badPacketsCountExample,
-			))
-		}
-		if i+1 >= len(args) {
-			return 0, plugin.OperatorErrorResponse(opererr.New(
-				"show system bad-packets: count requires a value",
-				"provide an integer between 1 and 16 after count",
-				badPacketsCountExample,
-			))
-		}
-		i++
-		n, refusal := parseBadPacketsCountValue(args[i])
-		if refusal != nil {
-			return 0, refusal
-		}
-		limit = n
-	}
-	return limit, nil
-}
-
-func parseBadPacketsCountValue(raw string) (int, *plugin.Response) {
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, plugin.OperatorErrorResponse(opererr.New(
-			"show system bad-packets: invalid count "+strconv.Quote(raw),
-			"count must be an integer between 1 and 16",
-			badPacketsCountExample,
-		))
-	}
-	if n < 1 {
-		return 0, plugin.OperatorErrorResponse(opererr.New(
-			"show system bad-packets: count "+strconv.Itoa(n)+" is below 1",
-			"count must be an integer between 1 and 16",
-			badPacketsCountExample,
-		))
-	}
-	if n > badpacket.MaxRecords {
-		return 0, plugin.OperatorErrorResponse(opererr.New(
-			"show system bad-packets: count "+strconv.Itoa(n)+" exceeds 16",
-			"count must be an integer between 1 and 16",
-			badPacketsCountExample,
-		))
-	}
-	return n, nil
 }

@@ -196,7 +196,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		pending := s.ProcessManager().GetProcess(name)
 		require.NotNil(t, pending)
 		require.Error(t, pending.RequirePeerDeclarations())
-		require.False(t, pending.BeginPostStartup(), "held restoration cannot spend post-startup")
+		require.False(t, pending.BeginPostStartupForTest(), "held restoration cannot spend post-startup")
 		locked = false
 		started = true
 		go func() { s.txLock.release(); ended <- nil }()
@@ -232,7 +232,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 	require.NoError(t, replacement.RequirePeerDeclarations())
 	require.Equal(t, int64(1), reconciled.Load())
 	require.Equal(t, int32(1), runtimeCalls.Load(), "runtime readers serve the held restoration on either transport")
-	require.False(t, replacement.BeginPostStartup(), "racing fan-out cannot spend the delivery before the ready join")
+	require.False(t, replacement.BeginPostStartupForTest(), "racing fan-out cannot spend the delivery before the ready join")
 	s.sendPostStartupTo(replacement)
 	unblock()
 	var result error
@@ -256,7 +256,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		owner, captured := replacement.SelectedOwnerForCleanup()
 		require.True(t, captured)
 		require.Error(t, owner.Current())
-		require.False(t, replacement.BeginPostStartup(), "failure leaves restoration held")
+		require.False(t, replacement.BeginPostStartupForTest(), "failure leaves restoration held")
 		select {
 		case generation := <-posts:
 			t.Fatalf("failed replacement received post-startup generation %d", generation)
@@ -272,6 +272,6 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 	case <-ctx.Done():
 		t.Fatal("restored replacement never received post-startup")
 	}
-	require.False(t, replacement.BeginPostStartup(), "completed delivery remains single-owner")
+	require.False(t, replacement.BeginPostStartupForTest(), "completed delivery remains single-owner")
 	s.sendPostStartupTo(replacement)
 }

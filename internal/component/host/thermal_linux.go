@@ -15,10 +15,10 @@ import (
 	"strings"
 )
 
-// detectThermal aggregates hwmon temperature readings and per-CPU
+// DetectThermal aggregates hwmon temperature readings and per-CPU
 // thermal_throttle counters. Sensors with no temp*_input file are
 // skipped (some hwmon nodes only expose fan RPM or voltage).
-func (d *Detector) detectThermal() (*ThermalInfo, error) {
+func (d *Detector) DetectThermal() (*ThermalInfo, error) {
 	info := &ThermalInfo{}
 	sensors, err := d.readHwmonSensors(&info.Errors)
 	if err != nil && !errors.Is(err, ErrUnsupported) {

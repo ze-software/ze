@@ -104,17 +104,20 @@ type Resolution struct {
 // (internal/plugins/host/host.go) was unreachable through `ze show host`.
 //
 // The fallback lookup is longest-prefix, matching cmd.LookupLocal: a
-// fallback at `show host` also answers `show host cpu`, which is what lets an
-// operator read hardware inventory with no daemon running.
+// fallback at `show host` also covers `show host cpu`, a path no command
+// declares, so the retired word reaches the handler and is refused there with
+// its pipe form, `show host | cpu`. The pipe chain is no part of the path, so
+// `show host | cpu` is the `show host` fallback answering, which is what lets
+// an operator read hardware inventory with no daemon running.
 func (r Resolution) dispatchable() bool {
 	if r.Declared {
 		return true
 	}
-	handler, _ := cmd.LookupOfflineFallback(r.Path)
-	return handler != nil
+	_, covered := cmd.OfflineFallbackPath(r.Path)
+	return covered
 }
 
-// ResolveCommand matches argv -- verb first, exactly as a shell hands it to
+// resolveCommand matches argv -- verb first, exactly as a shell hands it to
 // `ze` -- against that verb's command tree.
 //
 // argv carries the verb (`show bgp rib status`) while cli.BuildVerbCommandTree
@@ -128,7 +131,7 @@ func (r Resolution) dispatchable() bool {
 // test drives with a real argv to prove a declared verb still resolves.
 // ok is false when the verb was typed with nothing after it. The error is the
 // YANG loader's refusal of the schema, which leaves no tree to resolve against.
-func ResolveCommand(args []string, cmdName string) (Resolution, bool, error) {
+func resolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 	if len(args) == 0 {
 		return Resolution{}, false, nil
 	}
@@ -162,7 +165,7 @@ func ResolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 	if len(verbWords) == 0 {
 		return res, false, nil // every word was the format keyword
 	}
-	res.Relative, res.Values, res.InlineAt, err = ExtractValues(verbWords, res.Tree, cmdName)
+	res.Relative, res.Values, res.InlineAt, err = extractDeclaredValues(verbWords, res.Tree, cmdName)
 	if err != nil {
 		return Resolution{}, false, err
 	}
@@ -170,7 +173,7 @@ func ResolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 	if err != nil {
 		return Resolution{}, false, err
 	}
-	res.Valid = IsValidCommand(res.Relative, res.Tree)
+	res.Valid = isValidCommand(res.Relative, res.Tree)
 	return res, true, nil
 }
 
@@ -228,7 +231,7 @@ func (r Resolution) dispatchString() string {
 // so, and a path outside the tree never reaches this function with Valid set.
 // A readOnly parameter was carried here until 2026-08-08 and rejected nothing.
 func RunCommand(args []string, cmdName string) int {
-	res, ok, err := ResolveCommand(args, cmdName)
+	res, ok, err := resolveCommand(args, cmdName)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // one-shot error to stderr
@@ -240,7 +243,7 @@ func RunCommand(args []string, cmdName string) int {
 	// handler "show bgp decode" with remaining args ["update", "hex"].
 	//
 	// This runs BEFORE the resolution verdict on purpose. res.Local keeps the
-	// output-format keyword, and ResolveCommand answers ok=false when every word
+	// output-format keyword, and resolveCommand answers ok=false when every word
 	// after the verb was one, so a handler registered at a path ending in
 	// `json`, `yaml` or `table` is reachable only from here.
 	//
@@ -312,8 +315,8 @@ func extractOutputFormat(words []string) ([]string, string) {
 	return words, ""
 }
 
-// IsValidCommand checks if the command words match a path in the given tree.
-func IsValidCommand(words []string, tree *cli.Command) bool {
+// isValidCommand checks if the command words match a path in the given tree.
+func isValidCommand(words []string, tree *cli.Command) bool {
 	if len(words) == 0 {
 		return false
 	}
@@ -333,8 +336,8 @@ func IsValidCommand(words []string, tree *cli.Command) bool {
 	return current.ShortHelp != "" || len(current.Children) > 0
 }
 
-// SuggestFromTree returns a "did you mean?" suggestion for the first command word.
-func SuggestFromTree(word string, tree *cli.Command) string {
+// suggestFromTree returns a "did you mean?" suggestion for the first command word.
+func suggestFromTree(word string, tree *cli.Command) string {
 	if tree.Children == nil {
 		return ""
 	}
@@ -374,7 +377,7 @@ func commandList(tree *cli.Command) []CommandEntry {
 	return entries
 }
 
-// ExtractValues splits command words into the words that name a node in the
+// extractDeclaredValues splits command words into the words that name a node in the
 // tree and the positional values typed with them.
 //
 // THE RULE IS THE DAEMON'S, TRANSPLANTED, NOT A HEURISTIC OF ITS OWN.
@@ -409,12 +412,12 @@ func commandList(tree *cli.Command) []CommandEntry {
 //
 // Taking every remaining word in the trailing shape, rather than one, is what
 // keeps a multi-value grammar (`show bgp irr check <peer> <prefix>`) and a
-// keyword-value tail (`show log recent count 5`) intact: DispatchString then
+// keyword-value tail (`show system sockets port 179`) intact: DispatchString then
 // rebuilds exactly the typed line.
 //
 // THE TRADE, unchanged in kind by the widening: under a node that takes values,
 // a mistyped subcommand (`show capture rwa`) becomes a value and reaches the
-// daemon's positional matcher instead of SuggestFromTree, so the operator gets
+// daemon's positional matcher instead of suggestFromTree, so the operator gets
 // an empty result rather than "did you mean". The daemon answers the same argv
 // the same way, so this is the two resolvers agreeing rather than a client-side
 // loss, and the alternative -- refusing a value because it could have been a
@@ -422,7 +425,7 @@ func commandList(tree *cli.Command) []CommandEntry {
 //
 // The error is the YANG loader's refusal of the schema, met while asking where
 // a declared command ends. The split is then unprovable and is not returned.
-func ExtractValues(words []string, tree *cli.Command, verb string) (treeWords, values []string, inlineAt int, err error) {
+func extractDeclaredValues(words []string, tree *cli.Command, verb string) (treeWords, values []string, inlineAt int, err error) {
 	var declaredErr error
 	treeWords, values, inlineAt = extractValues(words, tree, func(prefix []string) bool {
 		declared, err := endsDeclaredCommand(verb, prefix)
@@ -445,12 +448,15 @@ func ExtractValues(words []string, tree *cli.Command, verb string) (treeWords, v
 // cmd.LookupLocal already does a longest-prefix match over the words it is
 // handed and returns the rest as the handler's arguments, so the TRAILING split
 // is done, by the registry that owns those keys. Doing it here as well cuts the
-// path short: `ze show debug profile name default` is served by runShowProfile,
-// registered at `show debug profile` (internal/plugins/debug/register.go), while
-// `show debug` is a declared ze:command and `profile` is no node of the show
-// TREE. The daemon's boundary therefore ends the path at `show debug`, which no
-// local handler holds, and the command went to the daemon and answered `no
-// credentials` (test/ui/debug-enable-show.ci).
+// path short wherever a local handler sits below a declared ze:command at a
+// path the show TREE does not hold. `ze show debug profile` was that case while
+// `profile` was no node of the show TREE: runShowProfile is registered at
+// `show debug profile` (internal/plugins/debug/register.go), `show debug` is a
+// declared ze:command, and the daemon's boundary ended the path at
+// `show debug`, which no local handler holds, so the command went to the daemon
+// and answered `no credentials` (test/ui/debug-enable-show.ci).
+// ze-debug-cmd.yang now declares `show debug profile` as a node of its own, and
+// the profile is named with `| limit name <name>`.
 //
 // The INLINE shape still applies here, because it REORDERS rather than trims: a
 // handler registered at `update bgp peer prefix` would not be reachable from the words

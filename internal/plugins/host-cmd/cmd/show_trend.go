@@ -24,7 +24,19 @@ const (
 		"The daemon starts the monitor when it starts, so a restart starts it again"
 )
 
+const cmdShowHostTrend = "show host trend"
+
 func registerShowTrend() {
+	command.RegisterShape([]string{cmdShowHostTrend}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowHostTrend},
+		command.ColumnOrder{
+			"name", "state", "level", "limit", "unit",
+			"growth", "exhaustion-seconds", "observed-seconds", "growth-window-seconds",
+			"warning", "failure-source", "failure-cause",
+		},
+	)
+	command.RegisterAddressFields([]string{cmdShowHostTrend})
+	command.RegisterPipeFilters([]string{cmdShowHostTrend})
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-host:show-trend",

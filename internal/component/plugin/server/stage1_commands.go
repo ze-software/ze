@@ -44,8 +44,8 @@ const unservedCommandWhy = "ze sends a command of a plugin's module to the plugi
 //
 // The converse is not refused, because a compiled-in plugin is not held to it:
 // a declared command needs no ze:command node of its own (the kind "Plugin
-// command (Stage 1 declaration)" of docs/architecture/api/commands.md, as
-// `show vrrp interface`, whose node is `show vrrp interface name`).
+// command (Stage 1 declaration)" of docs/architecture/api/commands.md), and
+// its path may be a schema node whose ze:command sits on a child below it.
 //
 // A plugin compiled into ze, and a plugin that brought no module, are not
 // judged here. A module set the join refuses answers the join's own refusal,

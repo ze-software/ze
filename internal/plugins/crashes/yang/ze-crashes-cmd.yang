@@ -14,21 +14,14 @@ module ze-crashes-cmd {
         container crashes {
             config false;
             ze:command "ze-crashes:show-crashes";
-            description "Without arguments, lists every stored report with its kind: 'panic' for a Go
-panic this daemon caught, 'kernel' for a kernel fault recovered from the
-reserved region on the following boot. The listing also carries a readiness
-block, which reports configured and armed separately because the reservation
-is a kernel boot argument and a commit alone does not arm it. Use 'latest' to
-see the newest report or 'name <filename>' to print one. Send the output to
-support when reporting a crash.";
+            description "Lists every stored report with its kind: 'panic' for a Go panic this daemon
+caught, 'kernel' for a kernel fault recovered from the reserved region on the
+following boot. The listing also carries a readiness block, which reports
+configured and armed separately because the reservation is a kernel boot
+argument and a commit alone does not arm it. Pipe through '| latest' to read
+the newest report or '| limit name <filename>' to print one. Send the output
+to support when reporting a crash.";
             ze:help "View saved crash reports, and whether kernel capture is armed.";
-            leaf name {
-                type string;
-                description "The file name of one stored report, as the listing prints it. Ze reads
-that file from the crash directory and prints it. A name holding a slash or '..' is
-refused.";
-                ze:help "Crash report name (used with 'name <filename>').";
-            }
         }
     }
 }

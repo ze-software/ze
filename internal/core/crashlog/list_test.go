@@ -85,7 +85,7 @@ func TestCrashListFieldsCarryKebabKeys(t *testing.T) {
 }
 
 func TestReadCrashReadsAKernelArtifact(t *testing.T) {
-	// AC-5: `show crashes name <kernel artifact>` prints the report in full.
+	// AC-5: `show crashes | limit name <kernel artifact>` prints the report in full.
 	// The name check in ReadCrash is prefix and suffix based, so a kernel
 	// artifact has to pass it as well as a Go panic report.
 	name := "crash-20260905-110000-dmesg-ramoops-0-kernel.log"

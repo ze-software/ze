@@ -142,7 +142,7 @@ func TestRestartCommandClearsDoctorRecords(t *testing.T) {
 		{
 			name: "AC-17 post-startup undelivered",
 			set: func(_ *testing.T, _ string, proc *process.Process) {
-				proc.SetPostStartup(process.PostStartupUndelivered, errors.New("connection closed"))
+				proc.SetPostStartupForTest(process.PostStartupUndelivered, errors.New("connection closed"))
 			},
 			cleared: func(state *PluginDoctorState) bool {
 				return state.Records.PostStartup != process.PostStartupUndelivered

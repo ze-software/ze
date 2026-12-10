@@ -30,6 +30,7 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-commit", Handler: artifactHandler(artifactSessionOperation("commit"))},
 	)
 	command.RegisterShape([]string{"show config artifact key list"}, command.ShapeTab)
+	command.RegisterColumns([]string{"show config artifact key list"}, command.ColumnOrder{artifactFieldKey})
 	command.RegisterShape([]string{"request config artifact bytes begin", "request config artifact key read",
 		"request config artifact key write", "request config artifact key delete", "show config artifact check", "request config artifact repair"}, command.ShapeDoc)
 	command.RegisterShape([]string{"request config artifact session resume", "request config artifact session diff",

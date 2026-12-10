@@ -1,8 +1,6 @@
 package host
 
 import (
-	"io"
-	"os"
 	"strings"
 	"testing"
 
@@ -17,12 +15,12 @@ import (
 // unreachable; the show host fallback would answer it with "trend" left over
 // as its section argument.
 func TestShowHostTrendOfflineHasItsOwnFallback(t *testing.T) {
-	handler, rest := command.LookupOfflineFallback([]string{"show", "host", "trend"})
-	if handler == nil {
+	path, covered := command.OfflineFallbackPath([]string{"show", "host", "trend"})
+	if !covered {
 		t.Fatal("no offline fallback answers show host trend")
 	}
-	if len(rest) != 0 {
-		t.Errorf("show host trend matched a shorter fallback, leaving %q as its arguments", rest)
+	if path != "show host trend" {
+		t.Errorf("show host trend matched the fallback of %q, leaving the rest as its arguments", path)
 	}
 }
 
@@ -93,34 +91,23 @@ func TestShowHostTrendOfflineRefusalBlamesTheRealCause(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-32 -- the fallback prints that refusal and exits 1, so the
-// route adds no "answered in this process" note to a command that was not
-// answered.
-// Method: the registered handler, run with a cause, with stderr captured.
+// VALIDATES: AC-32 -- the fallback refuses with that refusal as the line the
+// route prints on stderr, carries no answer and exits 1, so the route adds no
+// "answered in this process" note to a command that was not answered.
+// Method: the registered handler, run with a cause, its answer read back.
 func TestShowHostTrendOfflinePrintsTheCauseItWasHanded(t *testing.T) {
 	credentials := command.NewDaemonUnanswered(
 		"a ze listens at 127.0.0.1:2222, but this account has no credentials to log in to it (no stored username)",
 		`ze cli --user <name> -c "show host trend"`)
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	answer := runShowTrendOffline(commandtest.Args(), credentials)
+	if answer.Code != 1 {
+		t.Errorf("exit = %d, want 1: the trend was not answered", answer.Code)
 	}
-	saved := os.Stderr
-	os.Stderr = writer
-	code := runShowTrendOffline(commandtest.Args(), credentials)
-	os.Stderr = saved
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	printed, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != 1 {
-		t.Errorf("exit = %d, want 1: the trend was not answered", code)
+	if answer.Payload != nil {
+		t.Errorf("the refusal carries an answer: %v", answer.Payload)
 	}
 	want := "error: " + trendOfflineRefusal(credentials).Error() + "\n"
-	if string(printed) != want {
-		t.Errorf("stderr = %q, want %q", printed, want)
+	if answer.Diagnostic != want {
+		t.Errorf("stderr = %q, want %q", answer.Diagnostic, want)
 	}
 }

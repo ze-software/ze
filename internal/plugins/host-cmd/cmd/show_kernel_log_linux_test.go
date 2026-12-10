@@ -1,7 +1,9 @@
 // VALIDATES: parseLevelArg maps kmsg level names and 0..7 numerics to their level
-// index and falls back to 7 (debug) for anything else, parseKernelLogArgs honors
-// the count/level bounds, drainKmsg terminates on BOTH of its exits, and isEAGAIN
-// unwraps wrapped syscall.EAGAIN errors.
+// index and refuses anything else with the eight names and a fix,
+// parseKernelLogPipeOps accepts a `| first` count from 1 to 10000 and refuses
+// any other count, a missing count and an unknown level,
+// drainKmsg terminates on BOTH of its exits, and isEAGAIN unwraps wrapped
+// syscall.EAGAIN errors.
 // PREVENTS: a mis-parsed kernel-log level filter (silently widening/narrowing the
 // output), an out-of-range count reaching the reader, or a missed EAGAIN causing a
 // non-blocking read to be treated as fatal.
@@ -13,9 +15,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/component/command"
 )
 
 func TestParseLevelArg(t *testing.T) {
@@ -30,14 +35,64 @@ func TestParseLevelArg(t *testing.T) {
 		{"0", 0},
 		{"5", 5},
 		{"7", 7},
-		{"8", 7},     // numeric out of range → fallback
-		{"-1", 7},    // negative → fallback
-		{"bogus", 7}, // unknown name → fallback
-		{"", 7},
 	} {
-		if got := parseLevelArg(tc.in); got != tc.want {
+		got, refusal := parseLevelArg(tc.in)
+		if refusal != nil {
+			t.Errorf("parseLevelArg(%q) refused: %v", tc.in, refusal)
+			continue
+		}
+		if got != tc.want {
 			t.Errorf("parseLevelArg(%q) = %d, want %d", tc.in, got, tc.want)
 		}
+	}
+
+	// A level the kernel does not define is refused, never widened to debug.
+	for _, in := range []string{
+		"8",     // numeric out of range
+		"-1",    // negative
+		"bogus", // unknown name
+		"",
+	} {
+		_, refusal := parseLevelArg(in)
+		if refusal == nil {
+			t.Errorf("parseLevelArg(%q) accepted, want a refusal", in)
+			continue
+		}
+		assertKernelLevelRefusal(t, in, refusal.Error())
+	}
+}
+
+// assertKernelLevelRefusal holds an unknown-level refusal to its contract: it
+// names the word typed, lists every kernel level name, and gives a pasteable
+// fix.
+func assertKernelLevelRefusal(t *testing.T, typed, refusal string) {
+	t.Helper()
+	if !strings.Contains(refusal, "unknown kernel log level") {
+		t.Errorf("refusal for %q does not name the problem: %q", typed, refusal)
+	}
+	for _, name := range kmsgLevelNames {
+		if !strings.Contains(refusal, name) {
+			t.Errorf("refusal for %q does not list level %q: %q", typed, name, refusal)
+		}
+	}
+	if !strings.Contains(refusal, "show system kernel-log | limit level err") {
+		t.Errorf("refusal for %q does not carry the fix: %q", typed, refusal)
+	}
+}
+
+// assertKernelFirstRefusal holds a `| first` refusal to its contract: it names
+// the count typed (when one was typed), states the accepted range, and gives
+// the default count as a pasteable fix.
+func assertKernelFirstRefusal(t *testing.T, typed, refusal string) {
+	t.Helper()
+	if typed != "" && !strings.Contains(refusal, `"`+typed+`"`) {
+		t.Errorf("refusal for %q does not name the count typed: %q", typed, refusal)
+	}
+	if !strings.Contains(refusal, "from 1 to 10000") {
+		t.Errorf("refusal for %q does not state the accepted range: %q", typed, refusal)
+	}
+	if !strings.Contains(refusal, "show system kernel-log | first 50") {
+		t.Errorf("refusal for %q does not carry the fix: %q", typed, refusal)
 	}
 }
 
@@ -54,34 +109,136 @@ func recordPair(t *testing.T) (r, w int) {
 	return fds[0], fds[1]
 }
 
-// parseKernelLogArgs must clamp `count` to 1..maxKernelLogCount and reject
-// anything non-numeric, because the value sizes the slice the handler returns to
-// an operator over the wire.
+// parseKernelLogPipeOps must accept `| first` only in 1..maxKernelLogCount and
+// refuse anything else, because the value sizes the slice the handler returns to
+// an operator over the wire and a silent fallback to the default would answer a
+// typo with a count nobody asked for, and retired positional path args must be
+// refused.
 func TestParseKernelLogArgsBounds(t *testing.T) {
+	firstOp := func(args ...string) command.PipeOperation {
+		return command.PipeOperation{Name: kernelLogPipeFirst, Args: args}
+	}
+	levelOp := func(lvl string) command.PipeOperation {
+		return command.PipeOperation{Name: kernelLogPipeLimit, Args: []string{kernelLogLimitKeyLvl, lvl}}
+	}
+
 	for _, tc := range []struct {
 		name      string
-		args      []string
+		ops       []command.PipeOperation
 		wantCount int
 		wantLevel int
 	}{
 		{"no args", nil, defaultKernelLogCount, 7},
-		{"lower bound", []string{"count", "1"}, 1, 7},
-		{"below lower bound", []string{"count", "0"}, defaultKernelLogCount, 7},
-		{"negative", []string{"count", "-1"}, defaultKernelLogCount, 7},
-		{"upper bound", []string{"count", "10000"}, maxKernelLogCount, 7},
-		{"above upper bound", []string{"count", "10001"}, defaultKernelLogCount, 7},
-		{"non-numeric", []string{"count", "many"}, defaultKernelLogCount, 7},
-		{"count with no value", []string{"count"}, defaultKernelLogCount, 7},
-		{"level name", []string{"level", "err"}, defaultKernelLogCount, 3},
-		{"count and level", []string{"count", "5", "level", "warning"}, 5, 4},
+		{"lower bound", []command.PipeOperation{firstOp("1")}, 1, 7},
+		{"upper bound", []command.PipeOperation{firstOp("10000")}, maxKernelLogCount, 7},
+		{"smallest count wins", []command.PipeOperation{firstOp("20"), firstOp("5")}, 5, 7},
+		{"level name", []command.PipeOperation{levelOp("err")}, defaultKernelLogCount, 3},
+		{"count and level", []command.PipeOperation{firstOp("5"), levelOp("warning")}, 5, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			count, level := parseKernelLogArgs(tc.args)
+			count, level, refusal := parseKernelLogPipeOps(tc.ops)
+			if refusal != nil {
+				t.Fatalf("parseKernelLogPipeOps refused: %v", refusal)
+			}
 			if count != tc.wantCount {
 				t.Errorf("count = %d, want %d", count, tc.wantCount)
 			}
 			if level != tc.wantLevel {
 				t.Errorf("maxLevel = %d, want %d", level, tc.wantLevel)
+			}
+		})
+	}
+
+	// `| limit level <word>` with a word the kernel does not define is refused,
+	// including after a valid `| first`.
+	for _, tc := range []struct {
+		name  string
+		ops   []command.PipeOperation
+		typed string
+	}{
+		{"unknown level word", []command.PipeOperation{levelOp("warn")}, "warn"},
+		{"level number above range", []command.PipeOperation{firstOp("5"), levelOp("8")}, "8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, refusal := parseKernelLogPipeOps(tc.ops)
+			if refusal == nil {
+				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
+			}
+			assertKernelLevelRefusal(t, tc.typed, refusal.Error())
+		})
+	}
+
+	// `| first` with a count that is missing, not a number, or outside
+	// 1..maxKernelLogCount is refused, never read as the default count,
+	// including beside a valid `| first` or `| limit level`.
+	for _, tc := range []struct {
+		name  string
+		ops   []command.PipeOperation
+		typed string
+	}{
+		{"below lower bound", []command.PipeOperation{firstOp("0")}, "0"},
+		{"zero after a valid count", []command.PipeOperation{firstOp("5"), firstOp("0")}, "0"},
+		{"negative", []command.PipeOperation{firstOp("-1")}, "-1"},
+		{"above upper bound", []command.PipeOperation{firstOp("10001")}, "10001"},
+		{"non-numeric", []command.PipeOperation{firstOp("many")}, "many"},
+		{"non-numeric beside a level", []command.PipeOperation{levelOp("err"), firstOp("5x")}, "5x"},
+		{"count with no value", []command.PipeOperation{firstOp()}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, refusal := parseKernelLogPipeOps(tc.ops)
+			if refusal == nil {
+				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
+			}
+			assertKernelFirstRefusal(t, tc.typed, refusal.Error())
+		})
+	}
+
+	// `| limit` with other than one key and one value, or with a key other
+	// than level, is refused by the command itself, never skipped.
+	limitOp := func(args ...string) command.PipeOperation {
+		return command.PipeOperation{Name: kernelLogPipeLimit, Args: args}
+	}
+	for _, tc := range []struct {
+		name        string
+		ops         []command.PipeOperation
+		wantProblem string
+	}{
+		{"limit with no words", []command.PipeOperation{limitOp()}, "| limit on show system kernel-log needs one key and one value"},
+		{"limit with one word", []command.PipeOperation{limitOp("level")}, "| limit on show system kernel-log needs one key and one value"},
+		{"limit with three words", []command.PipeOperation{limitOp("level", "err", "warning")}, "| limit on show system kernel-log needs one key and one value"},
+		{"limit with an unknown key", []command.PipeOperation{firstOp("5"), limitOp("facility", "kern")}, `unknown | limit key "facility" for show system kernel-log`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, refusal := parseKernelLogPipeOps(tc.ops)
+			if refusal == nil {
+				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
+			}
+			if !strings.Contains(refusal.Error(), tc.wantProblem) {
+				t.Errorf("refusal %q does not name the problem %q", refusal.Error(), tc.wantProblem)
+			}
+			if !strings.Contains(refusal.Error(), "show system kernel-log | limit level err") {
+				t.Errorf("refusal %q does not carry the fix", refusal.Error())
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		wantFix string
+	}{
+		{"retired count arg", []string{"count", "5"}, "show system kernel-log | first 5"},
+		{"retired level arg", []string{"level", "err"}, "show system kernel-log | limit level err"},
+		{"retired count and level", []string{"count", "5", "level", "warning"}, "show system kernel-log | first 5"},
+		{"unexpected positional arg", []string{"bogus"}, "show system kernel-log | limit level warning | first 50"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refusal := refuseKernelLogPositionalArgs(tc.args)
+			if refusal == nil {
+				t.Fatalf("refuseKernelLogPositionalArgs(%v) = nil, want refusal", tc.args)
+			}
+			if !strings.Contains(refusal.Error(), tc.wantFix) {
+				t.Errorf("refusal %q does not contain fix %q", refusal.Error(), tc.wantFix)
 			}
 		})
 	}

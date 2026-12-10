@@ -29,10 +29,9 @@ func trendOfflineRefusal(unanswered command.DaemonUnanswered) *opererr.Error {
 
 // runShowTrendOffline answers show host trend when the daemon did not answer.
 // It exists because the offline fallback of show host matches the longest
-// prefix: without it, show host trend would reach RunShow, which would refuse
-// trend as an unknown inventory section and list the sections instead.
-func runShowTrendOffline(_ command.ValidatedArgs, unanswered command.DaemonUnanswered) int {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(trendOfflineRefusal(unanswered).Error()).Byte('\n').StdErr() //nolint:errcheck // CLI error
-	return 1
+// prefix: without it, show host trend would reach the inventory handler of
+// show host (runShowOfflineData), which would refuse trend as an unknown
+// inventory section and list the sections instead.
+func runShowTrendOffline(_ command.ValidatedArgs, unanswered command.DaemonUnanswered) command.LocalAnswer {
+	return command.LocalRefusal(1, command.LocalErrorLine(trendOfflineRefusal(unanswered)))
 }

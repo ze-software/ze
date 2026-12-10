@@ -99,8 +99,10 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		{path: "show env get", want: "show env get", limitKeys: []string{"name"}},
 		{path: "show firewall ruleset", want: "show firewall ruleset", limitKeys: []string{"name"}},
 		{path: "show interface", want: "show interface", limitKeys: []string{"name", "type"}},
-		{path: "show interface counters", want: "show interface counters", limitKeys: []string{"name"}},
+		{path: "show interface rate", want: "show interface rate", limitKeys: []string{"name"}},
+		{path: "show route", want: "show route", limitKeys: []string{"prefix"}},
 		{path: "show route lookup", want: "show route lookup <ip>"},
+		{path: "show neighbor", want: "show neighbor", limitKeys: []string{"family"}},
 		// The three origination forms are three commands, one line each, since
 		// 2026-08-30. Each answers under `send bgp <selector>`, and the selector
 		// sits in the line because the model declares it on the bgp container.
@@ -327,9 +329,30 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"type", "ethernet"}}},
 		},
 		{
+			path:      "show interface rate",
+			input:     "show interface rate | limit name eth0",
+			args:      []string{},
+			limitKeys: []string{"name"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "eth0"}}},
+		},
+		{
+			path:      "show route",
+			input:     "show route | limit prefix 10.0.0.0/8",
+			args:      []string{},
+			limitKeys: []string{"prefix"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"prefix", "10.0.0.0/8"}}},
+		},
+		{
 			path:  "show route lookup",
 			input: "show route lookup 192.0.2.1",
 			args:  []string{"192.0.2.1"},
+		},
+		{
+			path:      "show neighbor",
+			input:     "show neighbor | limit family ipv4",
+			args:      []string{},
+			limitKeys: []string{"family"},
+			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"family", "ipv4"}}},
 		},
 		{
 			path:             "send bgp unicast",

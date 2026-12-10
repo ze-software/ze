@@ -24,8 +24,8 @@ import (
 // report bus, so `ze show warnings` and `ze show errors` show none of them.
 func TestBoundedRecordsNameWhatTheyDropped(t *testing.T) {
 	const (
-		loggedWarnings = "ze show log recent level warn component plugin.server"
-		loggedErrors   = "ze show log recent level err component plugin.server"
+		loggedWarnings = "ze show log recent | limit level warn | limit component plugin.server"
+		loggedErrors   = "ze show log recent | limit level err | limit component plugin.server"
 	)
 	t.Run("enrichers", func(t *testing.T) {
 		state := server.PluginDoctorState{Name: "rich", Configured: true, EnrichersDropped: 3}

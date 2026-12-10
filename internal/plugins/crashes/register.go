@@ -4,11 +4,12 @@ package crashes
 
 import (
 	"net"
-	"os"
 
 	"github.com/ze-software/ze/internal/component/command"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -22,12 +23,14 @@ const componentName = "crashes"
 const doctorConfigLoaded = "config-loaded"
 
 func init() {
-	// `show crashes [latest | name <file>]` is a daemon command (crashes-cmd).
+	// `show crashes [| latest] [| limit name <file>]` is a daemon command (crashes-cmd).
 	// When no daemon is reachable -- which is exactly when you inspect a crash,
 	// since the daemon has died -- serve the same crash files in-process.
 	// Registered as an offline fallback (never a plain local) so it does not
-	// shadow the daemon command while the daemon is up.
-	command.MustRegisterOfflineFallback("show crashes", offlineShowCrashes)
+	// shadow the daemon command while the daemon is up. It answers with data,
+	// so the route hands it the declared pipe operations (`| latest`, `| limit
+	// name`) and renders its answer through the same pipe layer as the daemon.
+	command.MustRegisterOfflineDataFallback("show crashes", offlineShowCrashes)
 
 	// Crash capture owns three runtime dependencies, so it owns three checks,
 	// three diagnostic codes, and the test that proves each one fires
@@ -102,22 +105,27 @@ func registerDoctorCheck(check diagnostic.DoctorCheck) {
 	}
 }
 
-// offlineShowCrashes adapts the daemon grammar (`show crashes [latest | name
-// <file>]`) to RunShow, which takes the bare selector: `name <file>` selects one
-// report, `latest` the newest, and no argument lists all.
+// offlineShowCrashes answers `show crashes [| latest] [| limit name <file>]`
+// with the daemon's answer (ShowAnswer), read from this host's crash files. The
+// selection comes from the declared pipe operations the route attached
+// (CrashSelection): no selector lists every report, `| latest` reads the
+// newest and `| limit name <file>` the named one. A selection that names no
+// stored report answers the daemon's message and exits 1.
 //
 // The crash files are read from this host whoever asks, so the answer needs
 // nothing from the cause: the route that ran the fallback tells the operator
 // the answer is this process's and why the daemon gave none
-// (command.InvokeOfflineFallback).
-func offlineShowCrashes(validated command.ValidatedArgs, _ command.DaemonUnanswered) int {
-	args := validated.Tokens()
-	if len(args) > 0 && args[0] == "name" {
-		if len(args) < 2 {
-			os.Stderr.WriteString("error: 'show crashes name' requires a filename\n") //nolint:errcheck // CLI error
-			return 1
-		}
-		return RunShow([]string{args[1]})
+// (command.ServeOfflineDataWithOptions).
+func offlineShowCrashes(validated command.ValidatedArgs, _ command.DaemonUnanswered) command.LocalAnswer {
+	selection, refusal := CrashSelection(validated)
+	if refusal != "" {
+		problem := opererr.New("show crashes: "+refusal, "the listing names each stored report by its file name", SelectExample)
+		return command.LocalRefusal(1, command.LocalErrorLine(problem))
 	}
-	return RunShow(args)
+	crashlog.Init()
+	answer, found := ShowAnswer(selection)
+	if !found {
+		return command.LocalAnswer{Payload: answer, Code: 1}
+	}
+	return command.LocalAnswer{Payload: answer}
 }

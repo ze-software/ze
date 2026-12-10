@@ -61,7 +61,7 @@ func TestWebServiceOverdueHistoryReportsOneDoctorEvent(t *testing.T) {
 		require.Equal(t, "web-shutdown", event.Subject)
 		require.Equal(t, "doctor-web-cleanup-overdue", event.Code)
 		require.Equal(t, report.SeverityError, event.Severity)
-		require.Equal(t, "ze show log recent level err component web.server", event.Fix)
+		require.Equal(t, "ze show log recent | limit level err | limit component web.server", event.Fix)
 		require.Contains(t, event.Message, "configuration store")
 		require.NotContains(t, event.Message, "private-input-never-report")
 		require.LessOrEqual(t, len(event.Message), report.MessageMax)

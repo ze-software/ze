@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -14,12 +15,12 @@ import (
 // TestHandleShowReloadStatusNilServer verifies the handler degrades to an error
 // response rather than panicking when no daemon is wired.
 //
-// VALIDATES: `show system reload status` against a context with no server
+// VALIDATES: `show system reload | status` against a context with no server
 // returns a StatusError response, exit 0 for the handler itself.
 // PREVENTS: a nil-pointer panic taking down the command dispatcher when the
 // command is invoked offline, the same guard handleShowUptime carries.
 func TestHandleShowReloadStatusNilServer(t *testing.T) {
-	resp, err := handleShowReloadStatus(nil, commandtest.Args())
+	resp, err := reloadStatusView(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -37,7 +38,7 @@ func TestHandleShowReloadStatusBeforeReload(t *testing.T) {
 	srv := &pluginserver.Server{}
 	ctx := &pluginserver.CommandContext{Server: srv}
 
-	resp, err := handleShowReloadStatus(ctx, commandtest.Args())
+	resp, err := reloadStatusView(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -78,7 +79,7 @@ func TestHandleShowReloadStatusReportsRejectedReload(t *testing.T) {
 
 			srv.MarkReloadProcessed(tt.applied)
 
-			resp, err := handleShowReloadStatus(ctx, commandtest.Args())
+			resp, err := reloadStatusView(ctx, commandtest.Args())
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -106,10 +107,28 @@ func TestHandleShowReloadStatusTracksMultipleReloads(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		srv.MarkReloadProcessed(false)
 
-		resp, err := handleShowReloadStatus(ctx, commandtest.Args())
+		resp, err := reloadStatusView(ctx, commandtest.Args())
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
 		assert.Equal(t, uint64(i), data["generation"], "generation must track each processed reload")
 	}
+}
+
+// reloadStatusView drives `show system reload | status`, the view the
+// retired `show system reload status` path answered, so the status tests keep
+// proving the same answer through the consolidated handler.
+func reloadStatusView(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	return handleShowSystemReload(ctx, withPipes(args, []command.PipeOperation{{Name: pipeOpStatus}}))
+}
+
+// reloadHistoryView drives `show system reload | history`, the
+// view the retired `show system reload history` path answered.
+func reloadHistoryView(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	return handleShowSystemReload(ctx, withPipes(args, []command.PipeOperation{{Name: pipeOpHistory}}))
+}
+
+// withPipes appends ops after the pipe operations args already carries.
+func withPipes(args command.ValidatedArgs, ops []command.PipeOperation) command.ValidatedArgs {
+	return args.WithPipeOperations(append(args.PipeOperations(), ops...))
 }

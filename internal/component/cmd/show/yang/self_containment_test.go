@@ -27,7 +27,7 @@ func TestShowSchemaHasNoBGPPluginCommands(t *testing.T) {
 		`"ze-bgp:peer-`:        "BGP peer state -> internal/component/bgp/plugins/cmd/peer/yang",
 		`"ze-bgp:show-decode"`: "offline BGP decode -> internal/component/bgp/cli/yang",
 		`"ze-bgp:show-encode"`: "offline BGP encode -> internal/component/bgp/cli/yang",
-		`"ze-bgp:show-bmp-`:    "BMP monitoring -> internal/component/bgp/plugins/bmp/yang",
+		`"ze-bgp:show-bmp`:     "BMP monitoring -> internal/component/bgp/plugins/bmp/yang",
 		`"ze-bgp:show-rr-`:     "BGP route reflector -> internal/component/bgp/plugins/rr/yang",
 		`"ze-bgp:show-health"`: "BGP health overview -> internal/component/bgp/plugins/cmd/peer/yang",
 	}

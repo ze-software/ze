@@ -618,9 +618,9 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 		if baseline.Recorded() {
 			t.Error("baseline was persisted despite cache write failure")
 		}
-		_, present, err := managed.ReadChainState(store)
+		_, present, err := managed.NewChainAccess(store).Read()
 		if err != nil {
-			t.Fatalf("ReadChainState: %v", err)
+			t.Fatalf("NewChainAccess.Read: %v", err)
 		}
 		if present {
 			t.Error("chain state was persisted despite cache write failure")
@@ -681,9 +681,9 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 			t.Fatalf("cacheFirstConfig: %v", err)
 		}
 
-		st, present, err := managed.ReadChainState(store)
+		st, present, err := managed.NewChainAccess(store).Read()
 		if err != nil {
-			t.Fatalf("ReadChainState: %v", err)
+			t.Fatalf("NewChainAccess.Read: %v", err)
 		}
 		if !present {
 			t.Fatal("cacheFirstConfig did not persist meta/managed/chain-state")

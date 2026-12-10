@@ -24,7 +24,7 @@ module ze-system-cmd {
 
     container system {
         config false;
-        description "The subcommands are help, dispatch, version, subsystem and command. This
+        description "The subcommands are help, dispatch, version and command. This
 container carries none of them itself, and each subcommand below reads the
 daemon rather than the config.";
         ze:help "Daemon introspection and command dispatch.";
@@ -74,25 +74,6 @@ reports the same pair after a restart.";
                 description "The answer carries one version key. It holds the IPC protocol number that the
 daemon and its clients agree on, and it is not the ze software version.";
                 ze:help "Show the IPC protocol version.";
-            }
-        }
-
-        container subsystem {
-            config false;
-            description "One command sits here, list. A subsystem is a plugin process the daemon
-started, and the process manager owns that set.";
-            ze:help "Inspect the registered subsystems.";
-
-            container list {
-                config false;
-                ze:command "ze-plugin:system-subsystem-list";
-                ze:rpc "ze-system-api:subsystem-list";
-                description "Each row carries the process name, its stage, a running flag, a command
-count, and process-mode ('internal' for in-daemon plugins or 'external' for
-forked processes). Forked processes with a live OS process also carry pid.
-In-daemon rows omit pid. The command count comes from the dispatcher
-registry, which is what counts the commands the process actually registered.";
-                ze:help "List the subsystems registered in the daemon.";
             }
         }
 

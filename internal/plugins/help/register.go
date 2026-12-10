@@ -57,6 +57,9 @@ func init() {
 	// The shape belongs to the answer, so it is declared on both paths that
 	// return it: the local root and the daemon path.
 	command.RegisterShape([]string{cmdHelpCommand, "show command catalog"}, command.ShapeMap)
+	command.RegisterColumns([]string{cmdHelpCommand, "show command catalog"}, command.ColumnOrder{
+		"path", "short-help", "mode", "usage", "description",
+	})
 	command.RegisterShape([]string{"help ai", "show command reference"}, command.ShapeBlob)
 	command.RegisterExamples(
 		[]string{cmdHelpCommand},

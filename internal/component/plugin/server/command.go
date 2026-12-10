@@ -192,7 +192,7 @@ func loadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 // legacyReadRoots are the noun-first tree roots that answer a read and are not
 // canonical verbs. They predate the verb-first grammar and still root commands,
 // so authorization must still call them reads. `event` and `command` were
-// migrated to `show event list` / `show command list`, so neither is here.
+// migrated to `show event list` / `system command list`, so neither is here.
 //
 // This is not a verb list and it MUST NOT grow one: a new read command is
 // rooted at a read verb, which command.IsReadOnlyVerb already answers for
@@ -1641,12 +1641,12 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 		// after a pipe and reaches the handler in its declared list, so no
 		// line carries one as an argument. The fix starts with the command
 		// as typed, so a selector value inside the path stays where the
-		// operator put it.
+		// operator put it. The words typed before an operation decide whether
+		// it is one there, for a command with a model and one without: past a
+		// child boundary (`show bgp peer history`) they name another subject,
+		// and the handler answers that line itself.
 		var validated command.ValidatedArgs
-		var argErr error
-		if len(matchedCmd.ArgDefs) > 0 || (len(args) > 0 && command.IsDeclaredPipeOperation(matchedCmd.Name, args[0])) {
-			argErr = command.RefusePipeOperationWords(matchedCmd.Name, typedCommandHead(tokens, args), args)
-		}
+		argErr := command.RefusePipeOperationWords(matchedCmd.Name, tokens[:len(tokens)-len(args)], args)
 		if argErr == nil {
 			validated, argErr = command.ValidateArgs(args, matchedCmd.ArgDefs, selectors)
 		}

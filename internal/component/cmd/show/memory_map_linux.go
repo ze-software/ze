@@ -25,7 +25,7 @@ func init() {
 }
 
 func handleShowSystemMemoryMap(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system memory | plugin <name>")
+	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system memory | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
 	}

@@ -77,7 +77,7 @@ func (d *Detector) readMeminfo() (*MemoryInfo, error) {
 // kernelMemoryFields maps the /proc/meminfo keys the kernel-memory trend rule
 // reads to the KernelMemory setter. All three are kB lines, converted to bytes
 // as meminfoFields converts them. They are kept apart from meminfoFields so the
-// answer of `show host memory` keeps its shape: SUnreclaim is not one of its
+// answer of `show host | memory` keeps its shape: SUnreclaim is not one of its
 // keys.
 var kernelMemoryFields = map[string]func(*KernelMemory, uint64){
 	meminfoKeyTotal:     func(m *KernelMemory, v uint64) { m.TotalBytes = v },

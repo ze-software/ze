@@ -112,26 +112,20 @@ func TestOfflineShowCrashesListsKernelKind(t *testing.T) {
 	}
 }
 
-// captureShowList runs the offline listing and decodes what it printed.
+// captureShowList answers the listing both routes answer with and decodes it
+// as the pipe layer reads it, after the JSON encoding every route makes.
 func captureShowList(t *testing.T) map[string]any {
 	t.Helper()
-	reader, writer, err := os.Pipe()
+	answer, found := ShowAnswer("")
+	if !found {
+		t.Fatal("the listing answered that no report was found")
+	}
+	encoded, err := json.Marshal(answer)
 	if err != nil {
-		t.Fatalf("pipe: %v", err)
+		t.Fatalf("encode payload: %v", err)
 	}
-	previous := os.Stdout
-	os.Stdout = writer
-	code := showList()
-	os.Stdout = previous
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close writer: %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("showList = %d, want 0", code)
-	}
-
 	var payload map[string]any
-	if err := json.NewDecoder(reader).Decode(&payload); err != nil {
+	if err := json.Unmarshal(encoded, &payload); err != nil {
 		t.Fatalf("decode payload: %v", err)
 	}
 	return payload

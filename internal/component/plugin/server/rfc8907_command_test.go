@@ -1355,7 +1355,7 @@ func TestDispatcherArgValidation(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show system goroutines", handler, "Show goroutines", RegisterOptions{
+	if err := d.RegisterWithOptions("test arg validation", handler, "Show goroutines", RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewEnumArg("mode", []string{"blocked", "full", "summary"}, command.ArgOptions{})),
@@ -1366,14 +1366,14 @@ func TestDispatcherArgValidation(t *testing.T) {
 
 	// Valid enum arg.
 	called = false
-	resp, err := d.Dispatch(nil, "show system goroutines summary")
+	resp, err := d.Dispatch(nil, "test arg validation summary")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 	assert.True(t, called)
 
 	// Invalid enum arg.
 	called = false
-	resp, err = d.Dispatch(nil, "show system goroutines invalid")
+	resp, err = d.Dispatch(nil, "test arg validation invalid")
 	require.Error(t, err)
 	assert.False(t, called)
 	assert.Contains(t, resp.Error, "invalid")

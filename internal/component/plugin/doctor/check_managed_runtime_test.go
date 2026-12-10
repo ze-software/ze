@@ -253,7 +253,7 @@ func TestCheckManagedChainDrift(t *testing.T) {
 	require.Contains(t, rows[0].Message, "0123456789abcdef0123456789abcdef01234567")
 	require.Contains(t, rows[0].Message, "fedcba9876543210fedcba9876543210fedcba98")
 	require.Contains(t, rows[0].Message, "confirmed commit window open")
-	require.Contains(t, rows[0].Fix, "ze show fleet status")
+	require.Contains(t, rows[0].Fix, "ze show fleet on edge-01")
 	require.Contains(t, rows[0].Fix, "ze show fleet alarm")
 
 	var registered bool

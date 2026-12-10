@@ -119,7 +119,7 @@ func TestNotifyOneMessageSentDoesNotParseSentReceipt(t *testing.T) {
 // DirectionSent when r.eventDispatcher is installed as messageReceiver.
 func TestNotifyOneMessageSentDirectEventDispatcherDeliversToMonitors(t *testing.T) {
 	srv := newHotpathTestServer(t)
-	srv.SetProcessManager(process.NewProcessManager(nil))
+	srv.SetProcessManagerForTest(process.NewProcessManager(nil))
 	dispatcher := bgpserver.NewEventDispatcher(srv)
 
 	peerAddr := netip.MustParseAddr("192.0.2.83")

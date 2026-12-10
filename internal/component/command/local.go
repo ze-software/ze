@@ -8,10 +8,12 @@
 package command
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
@@ -34,7 +36,7 @@ type LocalHandler func(args ValidatedArgs) int
 // words its own answer with it and never guesses the cause.
 //
 // Build it with NewDaemonUnanswered. The zero value names no cause and is not
-// a valid one: InvokeOfflineFallback refuses it.
+// a valid one: ServeOfflineDataWithOptions refuses it.
 type DaemonUnanswered struct {
 	why string
 	fix string
@@ -64,15 +66,25 @@ func (u DaemonUnanswered) Why() string { return u.why }
 // Fix answers the command that gets the daemon's answer, without a label.
 func (u DaemonUnanswered) Fix() string { return u.fix }
 
-// OfflineHandler answers a command in this process after the daemon did not
-// answer it, and answers the process exit code. args is the judged value a
-// LocalHandler takes. unanswered is why the daemon did not answer: a fallback
-// that holds the answer in this process (hardware inventory, crash files)
-// prints it and exits 0, and InvokeOfflineFallback then tells the operator the
-// answer is this process's and why. A fallback whose answer only the daemon
-// holds refuses, and its refusal MUST name unanswered.Why and end on
+// OfflineDataHandler answers a command with structured DATA in this process
+// after the daemon did not answer it, so its answer runs through the full pipe
+// layer (declared pipe operations, aliases, generic row/tree operators, and
+// rendering formats) identically to the daemon dispatcher. args is the judged
+// value a LocalDataHandler takes, with the pipe operations the command
+// declares attached (ValidatedArgs.PipeOperations), as the daemon hands them.
+//
+// unanswered is why the daemon did not answer: a fallback that holds the
+// answer in this process (hardware inventory, crash files) answers it with
+// code 0, and ServeOfflineDataWithOptions then tells the operator the answer
+// is this process's and why. A fallback whose answer only the daemon holds
+// refuses (LocalRefusal), and its refusal MUST name unanswered.Why and end on
 // unanswered.Fix, never a cause of its own.
-type OfflineHandler func(args ValidatedArgs, unanswered DaemonUnanswered) int
+//
+// As with LocalDataHandler, an OfflineDataHandler MUST NOT write to stdout or
+// stderr; it returns its structured payload, exit code, and optional diagnostic
+// in LocalAnswer. When the handler exits 0, ServeOfflineDataWithOptions prints
+// the rendered answer on stdout and then writes the offlineAnswerNote to stderr.
+type OfflineDataHandler func(args ValidatedArgs, unanswered DaemonUnanswered) LocalAnswer
 
 // LocalCommandEntry pairs a registered local-command path with its metadata.
 type LocalCommandEntry struct {
@@ -88,11 +100,11 @@ var local = struct {
 	sync.RWMutex
 	handlers  map[string]LocalHandler
 	meta      map[string]registry.Meta
-	fallbacks map[string]OfflineHandler
+	fallbacks map[string]OfflineDataHandler
 }{
 	handlers:  make(map[string]LocalHandler),
 	meta:      make(map[string]registry.Meta),
-	fallbacks: make(map[string]OfflineHandler),
+	fallbacks: make(map[string]OfflineDataHandler),
 }
 
 // errRegisterLocalEmptyPath is the refusal of a local handler or offline
@@ -163,9 +175,9 @@ func MustRegisterLocalMeta(path string, handler LocalHandler, meta registry.Meta
 // (internal/component/iface/cli/register.go) and declares seven children in
 // ze-iface-interface-cmd.yang; every one of them landed on that handler, which
 // reads its first argument as an interface NAME, so `ze show interface brief`
-// looked for an interface called "brief". A handler still keeps every trailing
-// word that names no declared command, which is how `ze show interface eth0`
-// and `ze show debug profile name default` reach theirs.
+// looked for an interface called "brief". Every trailing word that names no
+// declared command stays an argument of the handler, and InvokeLocal judges it
+// against the leaves the model declares for the path before the handler runs.
 //
 // declared answers whether an absolute path is a registered ze:command; pass
 // cli.IsDeclaredCommand. A nil declared makes every match unprovable, so none is
@@ -174,10 +186,11 @@ func MustRegisterLocalMeta(path string, handler LocalHandler, meta registry.Meta
 // For the same reason an error from declared refuses the match, and is returned
 // so the caller reports why no handler was served.
 //
-// LookupOfflineFallback keeps plain longest-prefix on purpose. A fallback is
+// The offline fallbacks keep plain longest-prefix on purpose. A fallback is
 // consulted only after the daemon is unreachable, so covering a declared child
-// is the point rather than a collision: `show host` serves `show host cpu` with
-// no daemon running.
+// is the point rather than a collision: `show host` answers hardware inventory
+// with no daemon running, while `show host trend` registers its own longer
+// fallback to report that trend history needs the daemon.
 func LookupLocal(words []string, declared func(path string) (bool, error)) (LocalHandler, []string, error) {
 	if declared == nil {
 		return nil, nil, nil
@@ -224,8 +237,8 @@ func longestLocalPrefix(words []string) (LocalHandler, int) {
 // refusal is written to stderr and exits 1 without reaching the handler. Every
 // route that runs a handler LookupLocal answered MUST call this with the path
 // it matched and every token it will pass: the `ze <verb>` routes (R6). The
-// daemon-down fallback (R7) calls InvokeOfflineFallback, which judges the same
-// way.
+// daemon-down fallback (R7) is served by ServeOfflineDataWithOptions, which
+// judges the same way.
 func InvokeLocal(path string, handler LocalHandler, args []string) int {
 	validated, judged := judgeLocalArgs(path, args)
 	if !judged {
@@ -247,33 +260,7 @@ func judgeLocalArgs(path string, args []string) (validated ValidatedArgs, judged
 	return validated, true
 }
 
-// InvokeOfflineFallback runs an offline fallback (route R7): it judges args as
-// InvokeLocal does, then runs handler with why the daemon did not answer.
-// Every route that runs a handler LookupOfflineFallback answered MUST call
-// this with the path it matched, every token it will pass, and the cause it
-// learned from its own failed ask of the daemon.
-//
-// A fallback that exits 0 answered from this process. The operator is then
-// told so on stderr, with why the daemon did not answer and the command that
-// gets the daemon's answer, so a local answer is never read as the daemon's.
-// A fallback that exits non-zero printed its own refusal, which names the
-// cause itself (OfflineHandler).
-func InvokeOfflineFallback(path string, handler OfflineHandler, args []string, unanswered DaemonUnanswered) int {
-	if unanswered.why == "" {
-		panic("BUG: command.InvokeOfflineFallback called with no cause for: " + path)
-	}
-	validated, judged := judgeLocalArgs(path, args)
-	if !judged {
-		return 1
-	}
-	code := handler(validated, unanswered)
-	if code == 0 {
-		os.Stderr.WriteString(offlineAnswerNote(path, unanswered).Error() + "\n") //nolint:errcheck // CLI diagnostic
-	}
-	return code
-}
-
-// offlineAnswerNote is the text InvokeOfflineFallback writes after a fallback
+// offlineAnswerNote is the text ServeOfflineDataWithOptions writes after a fallback
 // answered from this process: whose answer it is, why the daemon did not give
 // one, and the command that gets the daemon's.
 func offlineAnswerNote(path string, unanswered DaemonUnanswered) *opererr.Error {
@@ -283,22 +270,29 @@ func offlineAnswerNote(path string, unanswered DaemonUnanswered) *opererr.Error 
 	return opererr.New(problem.String(), why.String(), unanswered.fix)
 }
 
-// RegisterOfflineFallback registers an in-process handler for a read-only
+// RegisterOfflineDataFallback registers an in-process handler for a read-only
 // command path (for example "show crashes" or "show host") that is served ONLY
 // when the daemon did not answer. Unlike RegisterLocal, a fallback is never
 // consulted while the daemon answers, so it does not shadow the daemon command:
 // the CLI asks the daemon first and calls the fallback only after that ask
-// failed, handing it why (OfflineHandler, DaemonUnanswered). Intended for
+// failed, handing it why (OfflineDataHandler, DaemonUnanswered). Intended for
 // host-local read-only data (crash files, hardware inventory) an operator must
 // still be able to read with no daemon running. A path below such a fallback
 // whose answer only the daemon holds registers a fallback of its own, which
 // refuses with the cause it was handed.
-func RegisterOfflineFallback(path string, handler OfflineHandler) error {
+//
+// The handler answers data, so the pipe chain the operator typed (`| latest`,
+// `| limit name <file>`, `| cpu`, `| where ...`, `| json`, `| table`) runs over
+// its answer identically to the daemon (ServeOfflineDataWithOptions). This is
+// the only offline route: one that ran a handler on the command words alone
+// dropped the chain, and answered `show crashes | limit name <file>` with the
+// whole listing.
+func RegisterOfflineDataFallback(path string, handler OfflineDataHandler) error {
 	if path == "" {
 		return errRegisterLocalEmptyPath
 	}
 	if handler == nil {
-		return fmt.Errorf("command.RegisterOfflineFallback: nil handler for %q", path)
+		return fmt.Errorf("command.RegisterOfflineDataFallback: nil handler for %q", path)
 	}
 	local.Lock()
 	local.fallbacks[path] = handler
@@ -306,31 +300,126 @@ func RegisterOfflineFallback(path string, handler OfflineHandler) error {
 	return nil
 }
 
-// MustRegisterOfflineFallback is the panicking variant, intended for init().
-// The path and handler are fixed at each call site, so a failure is a
-// programming bug; the offending call site is evident from the panic stack.
-func MustRegisterOfflineFallback(path string, handler OfflineHandler) {
-	if err := RegisterOfflineFallback(path, handler); err != nil {
-		panic("BUG: command.MustRegisterOfflineFallback: " + err.Error())
+// MustRegisterOfflineDataFallback is RegisterOfflineDataFallback, panicking on
+// a programming defect at init().
+func MustRegisterOfflineDataFallback(path string, handler OfflineDataHandler) {
+	if err := RegisterOfflineDataFallback(path, handler); err != nil {
+		panic("BUG: command.MustRegisterOfflineDataFallback: " + err.Error())
 	}
 }
 
-// LookupOfflineFallback finds the longest prefix of words matching a registered
-// offline fallback handler, returning the handler and remaining words as args.
-// Returns a nil handler if no fallback is registered. Same longest-prefix
-// semantics as LookupLocal, but a separate registry so fallbacks are only
-// reachable through the daemon-unreachable path. The caller MUST run the
-// handler through InvokeOfflineFallback.
-func LookupOfflineFallback(words []string) (OfflineHandler, []string) {
+// longestOfflineFallback returns the handler registered at the longest prefix
+// of words, so `show host trend` beats `show host`, and how many words that
+// prefix consumed. matched is 0 when no prefix is registered, and the handler
+// is then nil.
+func longestOfflineFallback(words []string) (handler OfflineDataHandler, matched int) {
 	local.RLock()
 	defer local.RUnlock()
 	for i := len(words); i > 0; i-- {
-		path := textbuf.Join(words[:i], " ")
-		if handler, ok := local.fallbacks[path]; ok {
-			return handler, append([]string(nil), words[i:]...)
+		if handler, ok := local.fallbacks[textbuf.Join(words[:i], " ")]; ok {
+			return handler, i
 		}
 	}
-	return nil, nil
+	return nil, 0
+}
+
+// ServeOfflineDataWithOptions serves an offline data fallback (route R7) over
+// a full operator command line (including any `| ...` pipe chain), matching
+// ServeLocalWithOptions's return contract. It returns (rendered, exitCode, true)
+// when a registered OfflineDataHandler owns the longest matching fallback
+// prefix, or ("", 0, false) when no fallback covers the command.
+//
+// The handler receives the pipe operations its command declares
+// (ValidatedArgs.PipeOperations) and the residual chain renders its answer, so
+// no part of the chain the operator typed is dropped on the way.
+func ServeOfflineDataWithOptions(input, sessionFormat string, opts RenderOptions, unanswered func() DaemonUnanswered) (answer string, code int, served bool) {
+	words, _, scanErr := ScanExecution(input)
+	if scanErr != nil {
+		// A malformed line still belongs to its registered fallback prefix: the
+		// raw words only attribute the refusal and reach no handler.
+		cmdPart, _ := ReadCommandPart(input)
+		handler, _ := longestOfflineFallback(strings.Fields(cmdPart))
+		if handler == nil {
+			return "", 0, false
+		}
+		return pipeError(scanErr.Error()), 1, true
+	}
+
+	dataHandler, matchedLen := longestOfflineFallback(words)
+	if dataHandler == nil {
+		return "", 0, false
+	}
+
+	path := textbuf.Join(words[:matchedLen], " ")
+	args := append([]string(nil), words[matchedLen:]...)
+
+	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, true, opts)
+	if problem != "" {
+		return pipeError(problem), 1, true
+	}
+
+	validated, argErr := validateLocalArgs(words, args)
+	// The refusal is the one judgeLocalArgs writes for the plain `ze <verb>`
+	// route: the same writer, so both local routes word it alike.
+	// refuse-by-default: guards writeLocalRefusal -- argument refusal is written to stderr and exit code 1 reports failure
+	if argErr != nil {
+		writeLocalRefusal(path, argErr)
+		return "", 1, true
+	}
+
+	cause := unanswered()
+	if cause.why == "" {
+		panic("BUG: command.ServeOfflineDataWithOptions called with no cause for: " + path)
+	}
+
+	result := dataHandler(validated.WithPipeOperations(plan.declared).onRoute(RouteLocal), cause)
+	writeLocalDiagnostic(result.Diagnostic)
+	if result.Payload == nil {
+		if result.Code == 0 {
+			os.Stderr.WriteString(offlineAnswerNote(path, cause).Error() + "\n") //nolint:errcheck // CLI diagnostic
+		}
+		return "", result.Code, true
+	}
+
+	encoded, err := json.Marshal(result.Payload)
+	if err != nil {
+		var tb textbuf.Buffer
+		return pipeError(tb.Str("the answer could not be encoded: ").Str(err.Error()).String()), 1, true
+	}
+
+	outcome := AnswerDone
+	if result.Code != 0 {
+		outcome = AnswerFailed
+	}
+	if shapeErr := CheckOverrideAnswer(path, plan.declared, outcome, string(encoded)); shapeErr != nil {
+		return pipeError(shapeErr.Error()), 1, true
+	}
+
+	rendered, failure := applyPipesStyled(string(encoded), plan.ops, plan.meta, plan.style)
+	if failure != "" {
+		return pipeError(failure), 1, true
+	}
+
+	if result.Code == 0 {
+		os.Stderr.WriteString(offlineAnswerNote(path, cause).Error() + "\n") //nolint:errcheck // CLI diagnostic
+	}
+	return rendered, result.Code, true
+}
+
+// OfflineFallbackPath answers the registered offline fallback path that covers
+// words: the longest registered prefix, the same longest-prefix semantics as
+// LookupLocal, but a separate registry so fallbacks are only reachable through
+// the daemon-unreachable path. covered is false when no fallback covers words.
+//
+// It answers the path and never the handler: the one route that runs a
+// fallback is ServeOfflineDataWithOptions, which judges the arguments and
+// hands the handler the pipe operations its command declares.
+func OfflineFallbackPath(words []string) (path string, covered bool) {
+	handler, matched := longestOfflineFallback(words)
+	if handler == nil {
+		return "", false
+	}
+	return textbuf.Join(words[:matched], " "), true
 }
 
 // ListLocal returns every registered local command sorted by path. Handlers
@@ -346,12 +435,12 @@ func ListLocal() []LocalCommandEntry {
 	return out
 }
 
-// ModelPath answers the YANG path whose leaves judge the arguments of path:
+// modelPath answers the YANG path whose leaves judge the arguments of path:
 // the registration's DaemonPath for a local command at an offline root
 // (registry.Meta.DaemonPath), path itself for every other command. Every
 // route that validates a local command reads it, so `ze doctor` is judged by
 // the leaves of `show doctor`, the node that answers it on the daemon.
-func ModelPath(path string) string {
+func modelPath(path string) string {
 	local.RLock()
 	meta, ok := local.meta[path]
 	local.RUnlock()
@@ -376,5 +465,5 @@ func ResetLocalForTest() {
 	defer local.Unlock()
 	local.handlers = make(map[string]LocalHandler)
 	local.meta = make(map[string]registry.Meta)
-	local.fallbacks = make(map[string]OfflineHandler)
+	local.fallbacks = make(map[string]OfflineDataHandler)
 }
