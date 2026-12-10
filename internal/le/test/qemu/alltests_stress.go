@@ -190,13 +190,9 @@ func (a *allTestsRun) selectedStressPhase(suite vmSuite, environ []string) Phase
 		phase.Code, phase.Reason = 1, err.Error()
 		return phase
 	}
-	executable := filepath.Join(a.BinDir, leName)
-	if suite.Namespace == perTest {
-		executable = filepath.Join(netnsCapDir, leName)
-	}
 	request := teststressrepro.SelectedRequest{
 		Suite: suite.Name, Runner: slices.Clone(suite.Args), Selector: suite.Only,
-		Executable: executable, Environment: a.suiteEnvironment(suite, environ),
+		Executable: a.suiteExecutable(suite), Environment: a.suiteEnvironment(suite, environ),
 		Iterations: a.Stress.iterations, Parallel: a.Stress.parallel,
 		Timeout: timeout, Budget: budget, Count: selectedStressCount,
 	}

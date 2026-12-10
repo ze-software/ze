@@ -1131,9 +1131,11 @@ func (a *allTestsRun) suite(suite vmSuite, environ []string) PhaseResult {
 // suiteCommand is the command line one suite runs under.
 //
 // suiteCode supplies the native deadline and owns the suite's process group.
+// The le it runs is suiteExecutable's: a per-test namespace suite runs the
+// capability copy, because the runner starts every `le` child with its own file.
 func (a *allTestsRun) suiteCommand(suite vmSuite) []string {
 	argv := make([]string, 0, len(suite.Args)+5)
-	argv = append(argv, filepath.Join(a.BinDir, leName), leTestWord)
+	argv = append(argv, a.suiteExecutable(suite), leTestWord)
 	argv = append(argv, suite.Args...)
 
 	switch suite.Concurrency {

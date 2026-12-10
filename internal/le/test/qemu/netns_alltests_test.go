@@ -3,6 +3,7 @@ package testqemu
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,49 @@ func TestASuiteInTheGuestNamespaceIsToldNothingAboutNamespaces(t *testing.T) {
 	}
 	if got := valueOf(plain, zeBinKey); strings.HasPrefix(got, netnsCapDir) {
 		t.Errorf("the encode child was pointed at the capability copy %q", got)
+	}
+}
+
+// VALIDATES: a suite in the per-test namespace runs the le copy in
+// netnsCapDir, and a guest-root suite runs the shim link in BinDir.
+// PREVENTS: a routed suite's runner started from the shim link, which resolves
+// into the checkout. The runner execs `le test peer` and every `le` exec head
+// with its own file, as the dropped user, and on a Mac the checkout's root is
+// 0700 over 9p, so every BGP test of the plugin suite failed at the peer's
+// start with "fork/exec /workspace/tmp/qemu/linux-arm64/le: permission denied".
+func TestARoutedSuiteRunsTheLeCopyTheDroppedUserCanExec(t *testing.T) {
+	run := vmFixture(t)
+	rec := &recorder{}
+	run.Run = rec.run
+	run.Execute()
+
+	copied := filepath.Join(netnsCapDir, leName)
+	if got := commandOfSuite(t, rec, "firewall")[0]; got != copied {
+		t.Errorf("the firewall suite runs %q, want the capability copy %q", got, copied)
+	}
+	shim := filepath.Join(run.BinDir, leName)
+	if got := commandOfSuite(t, rec, "encode")[0]; got != shim {
+		t.Errorf("the encode suite runs %q, want the shim link %q", got, shim)
+	}
+}
+
+// VALIDATES: one selected draft of a per-test namespace suite, the route of
+// `./le test qemu ci test test/draft/plugin/interface-errors-show.ci`, runs
+// the le copy too.
+// PREVENTS: the one-test route keeping the shim link while the whole run is
+// fixed, which is where the permission-denied peer start was met.
+func TestOneSelectedRoutedTestRunsTheLeCopy(t *testing.T) {
+	run := vmFixture(t)
+	run.Test = "test/draft/plugin/interface-errors-show.ci"
+	writeFile(t, run.Workspace, run.Test, "cmd=foreground:seq=1:exec=ze doctor\n")
+	rec := &recorder{}
+	run.Run = rec.run
+	if report, code := run.Execute(); code != 0 {
+		t.Fatalf("a one-test run whose child answered 0 exited %d: %v", code, report.Failed)
+	}
+	argv := rec.calls[len(rec.calls)-1]
+	if want := filepath.Join(netnsCapDir, leName); argv[0] != want {
+		t.Errorf("the selected plugin test runs %q, want the capability copy %q", argv[0], want)
 	}
 }
 
@@ -382,6 +426,18 @@ func environmentOfSuite(t *testing.T, rec *recorder, suite string) []string {
 	return nil
 }
 
+// commandOfSuite answers the command line of the child that ran one suite.
+func commandOfSuite(t *testing.T, rec *recorder, suite string) []string {
+	t.Helper()
+	for _, call := range rec.calls {
+		if slices.Contains(call, suite) {
+			return call
+		}
+	}
+	t.Fatalf("no child ran for suite %q", suite)
+	return nil
+}
+
 // valueOf answers one variable of an environment block, or the empty string.
 func valueOf(environ []string, key string) string {
 	prefix := key + "="
@@ -411,6 +467,6 @@ func TestTheShimDirectoryIsTraversableByTheDroppedUser(t *testing.T) {
 	}
 	if info.Mode().Perm()&0o005 != 0o005 {
 		t.Errorf("the shim directory is %v, want it readable and traversable by every user:"+
-			" a suite in a per-test namespace execs `le test` through it as uid %s", info.Mode().Perm(), netnsUID)
+			" a suite in a per-test namespace execs the daemon copies in it as uid %s", info.Mode().Perm(), netnsUID)
 	}
 }

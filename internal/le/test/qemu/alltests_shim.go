@@ -36,7 +36,10 @@ import (
 // exec with `/bin/sh: le test: Permission denied`. The plugin then never
 // starts and the test times out on a symptom that names neither the directory
 // nor the user: measured on 2026-09-05, 18 test/ospf tests timed out that way.
-// What the directory holds is the read-only checkout's binaries, so a wider
+// A routed suite now runs the le copy in netnsCapDir (suiteExecutable), so the
+// le its children exec comes from there, but the dropped user still execs the
+// copies held here (ze-stripped-flow, ze-fakefilter, ze-upgrade,
+// ze-containerprobe) off the inherited PATH. What the directory holds is the read-only checkout's binaries, so a wider
 // directory exposes nothing the guest does not already share.
 func (a *allTestsRun) shim() error {
 	if err := os.MkdirAll(a.BinDir, 0o755); err != nil { //nolint:gosec // see the comment above: the dropped user must exec through it

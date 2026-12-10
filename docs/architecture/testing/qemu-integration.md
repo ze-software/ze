@@ -547,6 +547,18 @@ capability on a `nosuid` mount and gokrazy, the init of Ze's own image, mounts
 an ipsec daemon's XFRM install answered `operation not permitted`. The
 preparation refuses a `nosuid` mount it finds on `/tmp/zebin`.
 
+A routed suite itself runs the `le` copy, never the shim link
+(`suiteExecutable`). The `.ci` runner starts `le test peer`, every `le` exec
+head and its own PATH shim with its own file, as uid 1000, so a runner started
+from the link into the checkout could start none of them. On the Mac, whose
+checkout root and `tmp/` are 0700, every BGP test of the plugin suite failed
+that way at the peer's start, with `fork/exec
+/workspace/tmp/qemu/linux-arm64/le: permission denied`
+(`interface-errors-show`); a Linux checkout that every user may traverse hid
+it. The whole run, one selected test, the selected stress run and
+`test qemu netns` all start the same copy.
+<!-- test: internal/le/test/qemu/netns_alltests_test.go -- TestARoutedSuiteRunsTheLeCopyTheDroppedUserCanExec, TestOneSelectedRoutedTestRunsTheLeCopy -->
+
 Both `test qemu all` and `test qemu netns` also make `/dev/ppp` and
 `/dev/net/tun` mode 0666 (`netnsDevNodes`, `netnsDevNodesScript`). devtmpfs
 creates each 0600 root, because neither driver declares a mode, and the
@@ -894,7 +906,7 @@ own, outside any test deadline (`docs/architecture/appliance/build-artifacts.md`
 The appliance image proofs of this package spawn `ze appliance build`, which
 would build a missing runtime kernel: `Installer.buildImage` and
 `Installer.prepareISOImageInputs` (the installer, ISO, OTA, Ventoy and
-config-push proofs), `Hugepages.buildImage`, `CrashCapture.buildImage` and
+config-push proofs), `Hugepages.buildImage`, `crashCapture.buildImage` and
 `buildSeededImage` (MPLS boot and hostname). Each first asks the cache through
 `requireCachedRuntimeKernel`, under the key `ze appliance build` run from the
 checkout resolves for the image's arch, and on a cold cache refuses before
@@ -1619,13 +1631,13 @@ and a writable `/perm/ze/crash`. Each then reboots the machine its own way.
 | `crash-capture-ota-unaffected` | A POST to gokrazy's `/reboot` over a forwarded port 80, the kexec reboot `gok update` ends with, authenticated with the password gok resolved at build time | Is armed again and lists no kernel artifact |
 
 A new boot is told from the old one by `boot-time-unix` in
-`show host kernel | json`. Both actions are amd64 only, because an unknown NMI
+`show host | kernel | json`. Both actions are amd64 only, because an unknown NMI
 panics only on x86 and gokrazy kexecs only on amd64; another architecture
 answers SKIP. The functional wrappers are
 `test/appliance/crash-capture-panic-harvest-qemu.ci` and
 `test/appliance/crash-capture-ota-unaffected-qemu.ci`.
 
-<!-- source: internal/le/test/qemu/crashcapture.go -- CrashCapture, injectNMI, otaReboot, gokrazyPassword -->
+<!-- source: internal/le/test/qemu/crashcapture.go -- crashCapture, injectNMI, otaReboot, gokrazyPassword -->
 
 ## Writing Integration Tests
 
@@ -2082,7 +2094,7 @@ Retained failure artifacts live in the guest and last for that guest's lifetime.
 | `QS-2` | Ze dies, keepalived promotes within the master-down band and sends a gratuitous ARP; Ze returns and preempts. |
 | `QS-3` | The skew-time term of the master-down interval is honored. |
 | `tracked-uplink-hands-the-vip-to-keepalived` | Ze at priority 200 tracks a veth worth a decrement of 150. The veth goes down, Ze advertises 50, and keepalived at 100 takes the VIP; the veth returns and Ze preempts. keepalived's own notify script is the assertion, so ANOTHER implementation acts on the decremented priority. |
-| `v2-owner-keeps-the-address` | Ze is the VRRPv2 address owner of `192.0.2.254` (VRID 20). keepalived claims the same VRID and address at priority 255 and advertises by unicast from `192.0.2.252`, above Ze's source `192.0.2.251`, so only the owner discard of RFC 3768 Section 7.1 keeps Ze Master. Ze must keep the `/32` on its virtual-MAC interface for 8 seconds, log no state change, and count at least 3 `owner` discards in `show vrrp statistics`, read through Ze's own CLI. With the discard removed, Ze loses the address. |
+| `v2-owner-keeps-the-address` | Ze is the VRRPv2 address owner of `192.0.2.254` (VRID 20). keepalived claims the same VRID and address at priority 255 and advertises by unicast from `192.0.2.252`, above Ze's source `192.0.2.251`, so only the owner discard of RFC 3768 Section 7.1 keeps Ze Master. Ze must keep the `/32` on its virtual-MAC interface for 8 seconds, log no state change, and count at least 3 `owner` discards in `show vrrp \| statistics`, read through Ze's own CLI. With the discard removed, Ze loses the address. |
 
 The first three names predate the rule that an interop scenario is NAMED rather
 than numbered (`ai/rules/interop-and-goal-validation.md`). Renaming them is not

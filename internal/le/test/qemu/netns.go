@@ -115,6 +115,10 @@ func netnsDevNodesScript() string {
 // an exec under that user receives. NetnsFixtureSetcap additionally grants
 // CAP_KILL for owned privileged children and CAP_SYS_PTRACE for direct procfs
 // identity reads independent of guest account names.
+//
+// The copy is also what the suite runs (suiteExecutable): the .ci runner
+// execs `le test peer` and every `le` exec head with its own file, as
+// netnsUID, so a runner started from the checkout could start none of them.
 func netnsHarnessSource() (string, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -238,10 +242,12 @@ func (a *allTestsRun) usesPerTestNamespace(suites []vmSuite) bool {
 // filesystem that keeps an extended attribute, a state directory the
 // dropped user owns, and the device nodes that user opens widened to it (netnsDevNodesScript).
 //
-// le is copied for the reason netnsHarnessSource gives: the runner puts
+// le is copied for the reasons netnsHarnessSource gives: the runner puts
 // netnsCapDir on the daemon's PATH (it is ZE_BIN's directory), and without a
 // copy there the dropped daemon's `le test fixture` plugin found only the shim
-// link into the 0700 checkout and never started.
+// link into the 0700 checkout and never started. The suite itself runs that
+// copy too (suiteExecutable), so the peer and every `le` head it starts as
+// the dropped user are the copy rather than the checkout's file.
 //
 // It is the same preparation ./le test qemu netns performs
 // (prepareNetnsBinaries and prepareNetnsState, netns_linux.go). It runs as one
@@ -321,4 +327,26 @@ func (a *allTestsRun) suiteEnvironment(suite vmSuite, environ []string) []string
 	suiteEnv = setEnv(suiteEnv, netnsConfigKey, netnsStateDir)
 	suiteEnv = setEnv(suiteEnv, zeBinKey, filepath.Join(netnsCapDir, zeName))
 	return setEnv(suiteEnv, strippedBinKey, filepath.Join(netnsCapDir, zeStrippedName))
+}
+
+// suiteExecutable is the le one suite's child runs: for a suite in the
+// per-test namespace, the capability copy prepareNamespace made in
+// netnsCapDir, and for any other suite, the shim link in BinDir.
+//
+// The choice reaches every le the suite starts, not only its first process.
+// The .ci runner execs `le test peer`, every `le` exec head and its own PATH
+// shim with its own file (ownExecutable, internal/test/runner/harness_exec.go),
+// and in this namespace those children run as netnsUID. The shim link resolves
+// into the checkout, whose root keeps the host owner's 0700 mode over 9p on a
+// Mac, so a runner started through it failed every BGP test of the plugin
+// suite at the peer's start with "fork/exec /workspace/tmp/qemu/linux-arm64/le:
+// permission denied" (interface-errors-show). The suite's ZE_BIN and
+// ZE_STRIPPED_BIN name netnsCapDir for the same reason (suiteEnvironment), and
+// both the selected stress run and `test qemu netns` (runNetnsSuite) start the
+// same copy.
+func (a *allTestsRun) suiteExecutable(suite vmSuite) string {
+	if suite.Namespace == perTest {
+		return filepath.Join(netnsCapDir, leName)
+	}
+	return filepath.Join(a.BinDir, leName)
 }
