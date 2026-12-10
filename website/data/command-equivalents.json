@@ -427,10 +427,10 @@
       "category": "BGP",
       "intent": "BMP collector, peer, and session visibility",
       "ze": [
-        "show bmp sessions",
-        "show bmp peers",
-        "show bmp collectors",
-        "show bmp rib"
+        "show bmp | sessions",
+        "show bmp | peers",
+        "show bmp | collectors",
+        "show bmp | rib"
       ],
       "vendors": {
         "junos-mx": [],
@@ -564,7 +564,7 @@
       "category": "Interfaces",
       "intent": "Interface list and brief status",
       "ze": [
-        "show interface brief"
+        "show interface | summary"
       ],
       "vendors": {
         "junos-mx": [],
@@ -611,8 +611,8 @@
       "category": "Interfaces",
       "intent": "Interface counters and error counters",
       "ze": [
-        "show interface counters",
-        "show interface errors"
+        "show interface | counters",
+        "show interface | errors"
       ],
       "vendors": {
         "junos-mx": [],
@@ -738,8 +738,8 @@
       "category": "VPN and access",
       "intent": "IPsec security associations",
       "ze": [
-        "show vpn ipsec sa",
-        "show vpn ipsec status"
+        "show vpn ipsec",
+        "show vpn ipsec | status"
       ],
       "vendors": {
         "junos-mx": [],
@@ -753,8 +753,8 @@
       "category": "VPN and access",
       "intent": "L2TP tunnel and session state",
       "ze": [
-        "show l2tp tunnels",
-        "show l2tp sessions",
+        "show l2tp tunnel",
+        "show l2tp session",
         "clear l2tp tunnel id",
         "clear l2tp session id"
       ],
@@ -771,7 +771,7 @@
       "intent": "PPPoE subscriber sessions",
       "ze": [
         "show pppoe sessions",
-        "show pppoe statistics"
+        "show pppoe | statistics"
       ],
       "vendors": {
         "junos-mx": [],
@@ -882,8 +882,8 @@
       "category": "Routing protocols",
       "intent": "BFD session state",
       "ze": [
-        "show bfd sessions",
-        "show bfd session address"
+        "show bfd",
+        "show bfd | limit address <peer>"
       ],
       "vendors": {
         "junos-mx": [],
@@ -923,7 +923,7 @@
       "ze": [
         "show system cpu",
         "show system memory",
-        "show system platform"
+        "show host | platform"
       ],
       "vendors": {
         "junos-mx": [],
@@ -1104,7 +1104,7 @@
       "ze": [
         "show dns cache list",
         "show dns cache record",
-        "show dns cache stats",
+        "show dns cache list | statistics",
         "show dns lookup",
         "resolve dns a",
         "resolve dns aaaa",

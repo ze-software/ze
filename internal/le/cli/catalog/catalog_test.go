@@ -220,33 +220,35 @@ func TestWikiCatalogReportsAPluginDeclaredAlias(t *testing.T) {
 // ze:help under `short-help` and its description under `description`, read
 // off command.ArgDef, and that the wiki page prints both beside the argument.
 //
-// The subject is the `component` leaf of `show log recent`
-// (internal/plugins/log/yang/ze-log-cmd.yang), which declares both texts.
+// The subject is the `logger` leaf of `request log level`
+// (internal/plugins/log/yang/ze-log-cmd.yang), which declares both texts, its
+// description over two source lines with quotes and full stops in it.
 func TestCatalogArgCarriesBothTexts(t *testing.T) {
+	const subjectPath = "request log level"
 	var subject *Entry
 	for _, entry := range collectForTest(t) {
-		if entry.Path == "show log recent" {
+		if entry.Path == subjectPath {
 			subject = &entry
 			break
 		}
 	}
 	if subject == nil {
-		t.Fatal("show log recent is not in the catalog")
+		t.Fatalf("%s is not in the catalog", subjectPath)
 	}
-	var component *Argument
+	var logger *Argument
 	for i := range subject.Args {
-		if subject.Args[i].Name == "component" {
-			component = &subject.Args[i]
+		if subject.Args[i].Name == "logger" {
+			logger = &subject.Args[i]
 		}
 	}
-	if component == nil {
-		t.Fatalf("show log recent publishes no component argument: %+v", subject.Args)
+	if logger == nil {
+		t.Fatalf("%s publishes no logger argument: %+v", subjectPath, subject.Args)
 	}
-	if component.ShortHelp != "Filter by component name" {
-		t.Errorf("short-help = %q, want the leaf's ze:help", component.ShortHelp)
+	if logger.ShortHelp != "Logger/subsystem name" {
+		t.Errorf("short-help = %q, want the leaf's ze:help", logger.ShortHelp)
 	}
-	if !strings.HasPrefix(component.Description, "Keeps the entries whose component name equals this value exactly.") {
-		t.Errorf("description = %q, want the leaf's description", component.Description)
+	if !strings.HasPrefix(logger.Description, "The name of a registered logger, as 'show log levels' lists it.") {
+		t.Errorf("description = %q, want the leaf's description", logger.Description)
 	}
 
 	rendered, err := Render([]Entry{*subject})
@@ -258,7 +260,7 @@ func TestCatalogArgCarriesBothTexts(t *testing.T) {
 		t.Errorf("the wiki argument table names no Summary and Description column:\n%s", page)
 	}
 	// The wiki leaves ordinary prose punctuation unescaped and joins the description's lines.
-	if !strings.Contains(page, `| Filter by component name | Keeps the entries whose component name equals this value exactly. Without it every component is shown. |`) {
+	if !strings.Contains(page, `| Logger/subsystem name | The name of a registered logger, as 'show log levels' lists it. A name no logger registered is refused. |`) {
 		t.Errorf("the wiki argument row carries neither text:\n%s", page)
 	}
 }

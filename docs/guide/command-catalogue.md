@@ -11,13 +11,13 @@
 - [doctor](#doctor) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (8)
-- [plugin](#plugin) (10)
+- [plugin](#plugin) (9)
 - [request](#request) (113)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (355)
-- [system](#system) (8)
+- [show](#show) (295)
+- [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (23)
 
@@ -1286,9 +1286,12 @@ highlight as they happen. Ctrl-C to stop.
 
 Mode: read-only | Wire: `ze-bgp:monitor`
 Usage: `monitor bgp`
+Answer shape: `map`
+Address fields: `address`, `next-hop`
+Column orders: `type`, `bgp`
 **Task support:** required
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `monitor event`
 
@@ -1297,20 +1300,27 @@ exclude \<pattern\> to focus on what matters. Patterns match event type names.
 
 Mode: read-only | Wire: `ze-meta:event-monitor`
 Usage: `monitor event`
+Answer shape: `map`
+Column orders: `type`, `bgp`
 **Task support:** required
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `monitor interface rate`
 
 Shows rx/tx bytes and packets per second, updating
-every second. Optionally pass an interface name to watch just one link.
+every second. Narrow to one interface with '\| limit name \<name\>'.
 
 Mode: read-only | Wire: `ze-iface:monitor-interface-rate`
 Usage: `monitor interface rate`
+Answer shape: `tab`
+Column orders: `name`, `rx-bps`, `tx-bps`, `rx-pps`, `tx-pps`
 **Task support:** required
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Stream traffic rates for one interface
 
 ### `monitor ping`
 
@@ -1321,6 +1331,7 @@ Mode: read-only, offline | Wire: `ze-ping:monitor-ping`
 Usage: `monitor ping <destination> [interval <interval>] [timeout <timeout>] [count <count>] [size <size>]`
 Answer shape: `tab`
 Address fields: `target`
+Column orders: `seq`, `status`, `rtt-ms`, `target`, `next-hop-mtu`
 **Task support:** required
 
 **Arguments:**
@@ -1343,9 +1354,12 @@ all.
 
 Mode: read-only | Wire: `ze-iface:monitor-system-netlink`
 Usage: `monitor system netlink`
+Answer shape: `tab`
+Address fields: `prefix`, `gateway`, `address`
+Column orders: `timestamp`, `type`, `action`, `interface`, `prefix`, `gateway`, `address`, `state`, `mtu`, `mac`, `table`, `protocol`, `scope`, `priority`, `interface-index`, `loopback`
 **Task support:** required
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `monitor traceroute`
 
@@ -1356,6 +1370,7 @@ Mode: read-only, offline | Wire: `ze-traceroute:monitor-traceroute`
 Usage: `monitor traceroute <destination> [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
 Answer shape: `tab`
 Address fields: `addr`
+Column orders: `ttl`, `addr`, `rtt-ms`
 **Task support:** required
 
 **Arguments:**
@@ -1372,19 +1387,17 @@ Address fields: `addr`
 
 ### `monitor traffic stat`
 
-Without arguments, shows all interfaces. With
-'name \<interface\>', filters to one interface.
+Streams per-second traffic snapshots for all interfaces. Narrow to
+one interface with '\| limit name \<interface\>'.
 
 Mode: read-only | Wire: `ze-trafficstat:monitor-traffic-stat`
-Usage: `monitor traffic stat [name <name>]`
+Usage: `monitor traffic stat`
+Answer shape: `doc`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Interface name filter | The name of one interface, matched exactly against the interface names in each snapshot. Every other interface is left out of the stream. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow traffic statistics to one interface
 
 ### `monitor vpn ipsec`
 
@@ -1393,9 +1406,12 @@ child-rekey events. Use it to debug a tunnel flap or a rekey problem.
 
 Mode: read-only | Wire: `ze-ike:monitor-vpn-ipsec`
 Usage: `monitor vpn ipsec`
+Answer shape: `tab`
+Address fields: `remote-address`
+Column orders: `timestamp`, `type`, `peer-name`, `initiator-spi`, `responder-spi`, `remote-address`, `auth-method`, `inbound-spi`, `outbound-spi`, `if-id`
 **Task support:** required
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ## plugin
 
@@ -1404,7 +1420,6 @@ Usage: `monitor vpn ipsec`
 | `plugin ack` | read-only | Choose sync or async event delivery. |
 | `plugin command complete` | read-only | List the completion candidates for a partial plugin command. |
 | `plugin command help` | read-only | Show one plugin command's summary, explanation, arguments, and source plugin. |
-| `plugin command list` | read-only | List every command a plugin registered, with its summary. |
 | `plugin encoding` | read-only | Choose json or text encoding for plugin events. |
 | `plugin format` | read-only | Choose how BGP message bytes appear in events. |
 | `plugin help` | read-only | List the subcommands the plugin verb accepts. |
@@ -1452,17 +1467,7 @@ Usage: `plugin command help <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Plugin command name | The full command name, as plugin command list prints it. A name no plugin registered fails with unknown plugin command. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `plugin command list`
-
-Each row carries the command name and its summary, and nothing
-else. Use plugin command help for the explanation, the argument form and the source plugin.
-
-Mode: read-only | Wire: `ze-plugin:command-list`
-Usage: `plugin command list`
+| `name` | `string` | yes |  | Plugin command name | The full command name, as system command list prints it. A name no plugin registered fails with unknown plugin command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3361,7 +3366,7 @@ Usage: `request support archive [module <module>] [exclude <exclude>] [since <si
 Extends the persistent partition to the end of its disk and grows its
 filesystem to the partition, with no reboot. The answer carries the sizes before
 and after. A system whose storage already uses the whole disk gets that answer
-and nothing is written. Read the current sizes with 'show host storage'.
+and nothing is written. Read the current sizes with 'show host \| storage'.
 
 Mode: daemon | Wire: `ze-host:request-system-storage-grow`
 Usage: `request system storage grow`
@@ -3372,7 +3377,7 @@ Usage: `request system storage grow`
 
 Captures an execution trace snapshot from the daemon's rolling Go
 flight recorder into the in-memory snapshot ring and returns its identifier
-and metadata. Fetch the trace bytes with 'show system trace id \<id\>'.
+and metadata. Fetch the trace bytes with 'show system trace \| limit id \<id\>'.
 
 Mode: daemon | Wire: `ze-cmd:request-system-trace-snapshot`
 Usage: `request system trace snapshot`
@@ -3890,12 +3895,11 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show anomaly detect` | read-only | Show the recent behavioral anomaly incidents. |
 | `show anomaly observe` | read-only | Show the behavioral anomaly incident lifecycle, newest first. |
 | `show anomaly shape` | read-only | Show the shadow-first anomaly responder status. |
-| `show arp` | read-only | Show the IPv4 ARP table (shortcut for 'show neighbor ipv4'). |
+| `show arp` | read-only | Show the IPv4 ARP table (shortcut for 'show neighbor \| limit family ipv4'). |
 | `show as112` | read-only | AS112 node status. |
 | `show audit` | read-only | Show who did what and when on this box. |
+| `show bfd` | read-only | Show BFD session state and timer configuration. |
 | `show bfd profile` | read-only | Show BFD timer profiles with effective values. |
-| `show bfd session address` | read-only | Show full detail for one BFD session. |
-| `show bfd sessions` | read-only | List all active BFD sessions. |
 | `show bgp` | read-only | BGP peers, sessions, RIB, and protocol tools. |
 | `show bgp decode` | read-only, offline | Decode a hex-encoded BGP message into readable JSON. |
 | `show bgp encode` | read-only, offline | Turn a route announcement into wire-format hex. |
@@ -3909,10 +3913,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show bgp rpki` | read-only | Show RPKI validation counters, actions, and RTR cache servers |
 | `show bgp rs` | read-only | Show route server status and peer states |
 | `show bgp update-delay` | read-only | Show the startup convergence hold and what it waits for. |
-| `show bmp collectors` | read-only | Show BMP collector connection status. |
-| `show bmp peers` | read-only | Show BGP peers as seen through BMP monitoring. |
-| `show bmp rib` | read-only | Show routes received via BMP monitoring sessions. |
-| `show bmp sessions` | read-only | Show active BMP receiver sessions. |
+| `show bmp` | read-only | BMP sessions, monitored peers, collectors, and routes. |
 | `show cache` | read-only | List the cached BGP UPDATE message IDs. |
 | `show capture` | read-only | Show captured control-plane messages. |
 | `show capture interface` | read-only | Capture live packets on an interface (like tcpdump). |
@@ -3921,7 +3922,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show command catalog` | read-only | List every command this binary carries with its summary. |
 | `show command complete` | read-only | Get tab-completion candidates for a partial command. |
 | `show command help` | read-only | Show usage and arguments for a specific command. |
-| `show command list` | read-only | List every command the daemon knows about. |
 | `show command reference` | read-only | Print the agent reference this binary builds from its own registries. |
 | `show config activate` | read-only, offline | Return a detached file transformed by one activate command. |
 | `show config artifact check` | read-only | Check a private artifact or binary source. |
@@ -3972,16 +3972,14 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show data encode` | read-only, offline | Encode supplied bytes as a ZeFS frame, header or checksum. |
 | `show data list` | read-only, offline | List the keys in the selected store. |
 | `show data registered` | read-only, offline | List the key patterns registered by all subsystems. |
+| `show ddos` | read-only | Show DDoS observation status and recent incidents. |
 | `show ddos flowspec` | read-only | Show the upstream FlowSpec and RTBH DDoS mitigation status. |
-| `show ddos incidents` | read-only | Show the recent DDoS incident ring (newest first). |
 | `show ddos local` | read-only | Show the on-host DDoS mitigation status. |
-| `show ddos status` | read-only | Show the DDoS observation status. |
 | `show debug` | read-only | Show live debug state from the running daemon. |
-| `show debug profile` | read-only, offline | Show stored debug profiles, one by name, or one filtered to a module subtree. |
+| `show debug profile` | read-only, offline | Show stored debug profiles, one by name (\| limit name \<name\>), or filtered by module subtree. |
 | `show diagnostic` | read-only, offline | Explain one diagnostic code Ze printed. |
 | `show dns cache list` | read-only | List all non-expired DNS cache entries, sorted by shortest TTL first. |
 | `show dns cache record` | read-only | Show DNS cache entries for one record name. |
-| `show dns cache stats` | read-only | Show the DNS cache hit, miss, eviction, expiry, and hit-rate counters. |
 | `show dns lookup` | read-only | Look up a DNS name from the router. |
 | `show dns resolver` | read-only | LAN DNS resolver status, cache and counters. |
 | `show doctor` | read-only | Check if this box is ready to run Ze. |
@@ -3997,7 +3995,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show exabgp migration config` | read-only, offline | Convert supplied ExaBGP configuration to Ze configuration. |
 | `show exabgp migration environment` | read-only, offline | Convert supplied ExaBGP INI environment to Ze configuration. |
 | `show fib dummy` | read-only | Show the routes fib-dummy holds and programs nowhere. |
-| `show fib dummy counters` | read-only | Show the route and label counters fib-dummy holds and programs nowhere. |
 | `show fib kernel` | read-only | Show the routes this backend programmed into the Linux forwarding table. |
 | `show fib p4` | read-only | Show the routes this backend programmed into the P4 forwarding pipeline. |
 | `show fib vpp` | read-only | Show the routes this backend programmed into the VPP forwarding table. |
@@ -4007,6 +4004,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for configured references. |
 | `show firewall ruleset` | read-only | Show live firewall rulesets with per-term counters. |
 | `show firewall trace` | read-only | Trace a synthetic packet through applied firewall rules. |
+| `show fleet` | read-only, offline | Whether this device follows a hub and matches its last configuration. |
 | `show fleet alarm` | read-only | Show open hub-derived fleet alarms. |
 | `show fleet alarm history` | read-only | Show retained alarm history for one managed device (use \| limit name \<name\>). |
 | `show fleet audit` | read-only | Show centralized fleet audit log entries. |
@@ -4020,59 +4018,41 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show fleet sample latest` | read-only | Show the latest metric observations reported by managed devices. |
 | `show fleet sample series` | read-only | Show metric history time series for managed devices. |
 | `show fleet sample storage` | read-only | Show hub metric history storage usage and retention. |
-| `show fleet status` | read-only, offline | Whether this device follows a hub and matches its last configuration. |
 | `show flow export` | read-only | Show flow export (NetFlow/IPFIX) collector status. |
 | `show flow recent` | read-only | Show recent conntrack flow records from the bounded recent-flow ring. |
 | `show geodns` | read-only | Show the GeoDNS server status. |
 | `show gnmi` | read-only | Show whether the gNMI server is running and how it is configured. |
 | `show health` | read-only | Show the health of every component and the overall status of this box. |
 | `show host` | read-only | Hardware inventory for this box. |
-| `show host all` | read-only | Show the full hardware inventory in one shot. |
-| `show host cpu` | read-only | Show what CPUs are in this box. |
-| `show host dmi` | read-only | Show the box's identity from SMBIOS/DMI. |
-| `show host kernel` | read-only | Show the running kernel version and boot parameters. |
-| `show host memory` | read-only | Show installed memory and ECC health. |
-| `show host nic` | read-only | Show physical NICs installed in this box. |
-| `show host platform` | read-only | Show platform capabilities and constraints. |
-| `show host storage` | read-only | Show storage devices attached to this box. |
-| `show host thermal` | read-only | Show temperature sensors and thermal throttle events. |
 | `show host trend` | read-only | Show host resources heading for exhaustion. |
 | `show interface` | read-only, offline | Show network interfaces on this box. |
-| `show interface brief` | read-only | One-line summary per interface: name, state, IP, and MTU. |
-| `show interface counters` | read-only | Show interface Rx and Tx counters. |
 | `show interface delegated-prefix` | read-only | Show the /64 each LAN unit takes from a delegated prefix, and its source. |
-| `show interface errors` | read-only | Show interfaces that have errors or drops. |
 | `show interface pppoe-client` | read-only | Show PPPoE client sessions, the DNS servers they learned and their delegated prefixes. |
 | `show interface rate` | read-only | Show per-second traffic rates on your interfaces. |
 | `show interface scan` | read-only | Discover and classify all OS interfaces. |
 | `show irr` | read-only | Show the stored IRR datasets and their refresh schedule. |
+| `show isis` | read-only | Show IS-IS speaker overview and status. |
 | `show isis database` | read-only | Show the IS-IS link-state database. |
-| `show isis database detail` | read-only | Show the IS-IS link-state database with TLV detail. |
 | `show isis hostname` | read-only | Show the IS-IS dynamic-hostname mapping (RFC 5301). |
 | `show isis interface` | read-only | Show IS-IS-enabled circuits. |
 | `show isis neighbor` | read-only | Show IS-IS adjacencies. |
 | `show isis route` | read-only | Show IS-IS-computed routes. |
-| `show isis route ipv6` | read-only | Show IS-IS-computed IPv6 routes (RFC 5308). |
 | `show isis spf-log` | read-only | Show recent IS-IS SPF runs. |
 | `show l2tp` | read-only | L2TP tunnel, session, and subscriber state. |
 | `show l2tp config` | read-only | Show the resolved L2TP configuration. |
-| `show l2tp cqm` | read-only | Show subscriber line quality (CQM latency buckets). |
-| `show l2tp echo` | read-only | Show LCP echo health for a subscriber session. |
+| `show l2tp cqm` | read-only | Show subscriber line quality (CQM latency buckets; narrow with \| limit login \<login\>). |
+| `show l2tp echo` | read-only | Show LCP echo health for one subscriber (narrow with \| limit login \<login\>). |
 | `show l2tp health` | read-only | Find your worst L2TP sessions at a glance. |
 | `show l2tp listeners` | read-only | Show which UDP sockets are listening for L2TP. |
 | `show l2tp observer` | read-only | Show recent events for a session (narrow with \| limit id \<id\>). |
-| `show l2tp observer all` | read-only | Summarize all current event rings. |
 | `show l2tp pool` | read-only | Show the IPv4 and IPv6 subscriber address pools and what each has allocated. |
-| `show l2tp reliable` | read-only | Show the reliable transport window for a tunnel. |
-| `show l2tp session` | read-only | Show full detail for one L2TP session (narrow with \| limit id \<id\>). |
+| `show l2tp reliable` | read-only | Show the reliable transport window for one L2TP tunnel (narrow with \| limit id \<id\>). |
+| `show l2tp session` | read-only | List L2TP sessions (narrow to one with \| limit id \<id\>). |
 | `show l2tp session history` | read-only | Show state transitions for one L2TP session (narrow with \| limit id \<id\>). |
 | `show l2tp session traffic` | read-only | Show traffic counters for subscriber PPP interfaces (narrow with \| limit id \<id\>). |
-| `show l2tp sessions` | read-only | List all active L2TP sessions. |
 | `show l2tp shaper` | read-only | Show each shaped subscriber session with its download and upload rate. |
-| `show l2tp statistics` | read-only | Show aggregate L2TP protocol counters. |
-| `show l2tp tunnel` | read-only | Show full detail for one L2TP tunnel (narrow with \| limit id \<id\>). |
-| `show l2tp tunnel history` | read-only | Show state transitions for a tunnel over time. |
-| `show l2tp tunnels` | read-only | List all active L2TP tunnels. |
+| `show l2tp tunnel` | read-only | List L2TP tunnels (narrow to one with \| limit id \<id\>). |
+| `show l2tp tunnel history` | read-only | Show state transitions for one L2TP tunnel (narrow with \| limit id \<id\>). |
 | `show ldp binding` | read-only | Show LDP FEC-to-label bindings. |
 | `show ldp neighbor` | read-only | Show LDP neighbors and their session state. |
 | `show log levels` | read-only | Show what log level each subsystem is using. |
@@ -4088,51 +4068,26 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |
-| `show ospf database asbr-summary` | read-only | Show only ASBR-Summary-LSAs (Type 4). |
-| `show ospf database external` | read-only | Show only AS-external-LSAs (Type 5). |
-| `show ospf database network` | read-only | Show only Network-LSAs (Type 2). |
-| `show ospf database nssa-external` | read-only | Show only NSSA-external-LSAs (Type 7, RFC 3101). |
-| `show ospf database opaque-area` | read-only | Show only area-scope opaque-LSAs (Type 10, RFC 5250). |
-| `show ospf database opaque-area detail` | read-only | Decode each area-scope opaque LSA body (RFC 5250). |
-| `show ospf database opaque-as` | read-only | Show only AS-scope opaque-LSAs (Type 11, RFC 5250). |
-| `show ospf database opaque-as detail` | read-only | Decode each AS-scope opaque LSA body (RFC 5250). |
-| `show ospf database opaque-link` | read-only | Show only link-local opaque-LSAs (Type 9, RFC 5250). |
-| `show ospf database opaque-link detail` | read-only | Decode each link-local opaque LSA body (RFC 5250). |
-| `show ospf database router` | read-only | Show only Router-LSAs (Type 1). |
 | `show ospf database router-information` | read-only | Show the Router Information LSAs (RFC 7770) for both address families. |
-| `show ospf database summary` | read-only | Show only Summary-LSAs (Type 3, inter-area network). |
 | `show ospf graceful-restart` | read-only | Show OSPFv2 (IPv4) Graceful Restart state (RFC 3623). |
 | `show ospf instance` | read-only | Show the configured OSPFv2 instances (RFC 6549 Multi-Instance). |
 | `show ospf interface` | read-only | Show OSPF-enabled interfaces. |
-| `show ospf interface detail` | read-only | Show the full per-interface state (spec-ospf-ext-14). |
 | `show ospf ipv6` | read-only | Show the OSPFv3 (IPv6) address-family instances (RFC 5838). |
-| `show ospf ipv6 database` | read-only | Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340). |
-| `show ospf ipv6 database detail` | read-only | Decode every OSPFv3 LSA body with its scope-aware header (RFC 5340 section A.4.2.1). |
-| `show ospf ipv6 database extended` | read-only | Show the extended OSPFv3 LSAs (RFC 8362). |
-| `show ospf ipv6 database router detail` | read-only | Decode each OSPFv3 Router-LSA body. |
+| `show ospf ipv6 database` | read-only | Show the OSPFv3 (IPv6) link-state database; \| recursive decodes each LSA (RFC 5340). |
 | `show ospf ipv6 database router-information` | read-only | Show the OSPFv3 Router Information LSAs (RFC 7770). |
-| `show ospf ipv6 database scope area` | read-only | Show only area-scope (S2/S1 = 01) LSAs. |
-| `show ospf ipv6 database scope as` | read-only | Show only AS-scope (S2/S1 = 10) LSAs. |
-| `show ospf ipv6 database scope link` | read-only | Show only link-local (S2/S1 = 00) LSAs, including the per-interface Link-LSA store. |
-| `show ospf ipv6 database segment-routing` | read-only | Summarise the OSPFv3 Segment Routing content (RFC 8666) carried in the RI and extended LSAs. |
 | `show ospf ipv6 graceful-restart` | read-only | Show OSPFv3 (IPv6) Graceful Restart state (RFC 5187). |
 | `show ospf ipv6 instance` | read-only | Enumerate the active OSPFv3 address-family instances (RFC 5838 section 2). |
 | `show ospf ipv6 interface` | read-only | Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status. |
-| `show ospf ipv6 interface detail` | read-only | Show the full per-interface OSPFv3 state (spec-ospf-ext-14). |
 | `show ospf ipv6 neighbor` | read-only | Show the OSPFv3 (IPv6) neighbors. |
-| `show ospf ipv6 neighbor detail` | read-only | Show the full per-neighbor OSPFv3 state (spec-ospf-ext-14). |
 | `show ospf ipv6 route` | read-only | Show the OSPFv3-computed routes of every address family (RFC 5838). |
 | `show ospf ipv6 segment-routing` | read-only | Show OSPFv3 (IPv6) Segment Routing state (RFC 8666). |
 | `show ospf ipv6 spf` | read-only | Show the OSPFv3 (IPv6) per-area SPF run history. |
-| `show ospf ipv6 spf detail` | read-only | Explain why each OSPFv3 route won (spec-ospf-ext-14), AF/Instance-ID tagged. |
 | `show ospf ldp-sync` | read-only | Show OSPF LDP-IGP synchronization state (RFC 5443, RFC 6138). |
 | `show ospf neighbor` | read-only | Show OSPF neighbors. |
-| `show ospf neighbor detail` | read-only | Show the full per-neighbor state (spec-ospf-ext-14). |
 | `show ospf route` | read-only | Show OSPF-computed routes. |
 | `show ospf route fast-reroute` | read-only | Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286). |
 | `show ospf segment-routing` | read-only | Show OSPFv2 (IPv4) Segment Routing state (RFC 8665). |
 | `show ospf spf` | read-only | Show recent OSPF SPF runs. |
-| `show ospf spf detail` | read-only | Explain why each route won the SPF calculation (spec-ospf-ext-14). |
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392). |
 | `show ospf virtual-links` | read-only | Show OSPF virtual links (RFC 2328 section 15). |
 | `show ping` | read-only, offline | Ping a target from the router itself. |
@@ -4154,19 +4109,17 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show pppoe interfaces` | read-only | Show which interfaces are accepting PPPoE sessions. |
 | `show pppoe session` | read-only | Show full detail for one PPPoE session (narrow with \| limit id \<id\>). |
 | `show pppoe sessions` | read-only | List all active PPPoE sessions. |
-| `show pppoe statistics` | read-only | Show PPPoE protocol message counters. |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
 | `show rib` | read-only | Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths. |
 | `show rib candidates` | read-only | Show every path each protocol offered the Loc-RIB, hidden ones included, with the import chain that hid each. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
+| `show rr` | read-only | Route reflector status and client peers. |
 | `show rr peers` | read-only | Show route reflector client peers. |
-| `show rr status` | read-only | Show whether the route reflector is active. |
 | `show rsvp-te fast-reroute` | read-only | Show RSVP-TE Fast Reroute (RFC 4090) protection state. |
 | `show rsvp-te interface` | read-only | Show RSVP-TE bandwidth allocation per interface. |
 | `show rsvp-te lsp` | read-only | Show RSVP-TE label-switched paths. |
-| `show rsvp-te session` | read-only | Show each signaling session with its LSP state, role, bandwidth and labels. |
 | `show rsvp-te tunnel` | read-only | Show configured RSVP-TE tunnels and their current state. |
 | `show runtime memory` | read-only | Show the Go runtime allocator memory stats. |
 | `show schema events` | read-only, offline | List all notification types defined in YANG API modules. |
@@ -4183,10 +4136,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show storage smart` | read-only | Show disk health via SMART data. |
 | `show subscriber` | read-only | Show subscriber sessions (narrow with \| limit id \<id\>, full detail with \| extensive). |
 | `show sysctl` | read-only | Show all active sysctl keys with source and persistence |
-| `show sysctl key` | read-only | Show detail for one sysctl key |
-| `show sysctl keys` | read-only | List all known sysctl keys with descriptions |
-| `show sysctl profile` | read-only | Show detail for one sysctl profile |
-| `show sysctl profiles` | read-only | List all registered sysctl profiles |
+| `show sysctl keys` | read-only | List all known sysctl keys with descriptions (one key's detail: \| limit key \<key\>) |
+| `show sysctl profiles` | read-only | List all registered sysctl profiles (one profile's detail: \| limit profile \<name\>) |
 | `show system bad-packets` | read-only | Show recently captured malformed or offending wire packets. |
 | `show system conntrack` | read-only | Show the kernel connection tracking table. |
 | `show system cpu` | read-only | Show CPU utilization context for the daemon. |
@@ -4199,10 +4150,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show system memory` | read-only | Show how much memory the daemon is using, from the OS's view. |
 | `show system ntp` | read-only | NTP clock synchronization status. |
 | `show system ntp peers` | read-only | Show NTP peers with offset, RTT, stratum, and reachability. |
-| `show system platform` | read-only | Show what kind of platform the daemon is running on. |
 | `show system profile` | read-only | Capture a runtime profile for performance analysis. |
-| `show system reload history` | read-only | Show recent configuration reload transactions and per-plugin timings. |
-| `show system reload status` | read-only | Show how many config reloads the daemon has processed. |
+| `show system reload` | read-only | Show configuration reload status and transaction history. |
 | `show system sockets` | read-only | Show open TCP and UDP sockets on this box. |
 | `show system subsystem list` | read-only | List every registered subsystem and whether it is running. |
 | `show system trace` | read-only | Inspect flight-recorder status or fetch a trace snapshot. |
@@ -4221,19 +4170,15 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show uptime` | read-only | Show how long the daemon has been running. |
 | `show version` | read-only, offline | Show the running Ze version and build date. |
 | `show version list` | read-only, offline | List installed Ze releases and which one runs. |
+| `show vpn ipsec` | read-only | Show IPsec IKE and Child Security Associations. |
 | `show vpn ipsec dataplane drift` | read-only | Compare what the IKE engine believes against what the kernel holds. |
 | `show vpn ipsec dataplane policy` | read-only | Show the Security Policy Database the kernel holds. |
 | `show vpn ipsec dataplane sa` | read-only | Show the Security Association Database the kernel holds. |
-| `show vpn ipsec peer` | read-only | Show IPsec peer detail. |
-| `show vpn ipsec sa` | read-only | Show all IKE and Child Security Associations. |
-| `show vpn ipsec status` | read-only | Quick IPsec health check. |
 | `show vpp runtime` | read-only | Show VPP graph node processing statistics. |
 | `show vpp trace clear` | read-only | Discard the captured VPP trace buffer. |
 | `show vpp trace show` | read-only | Retrieve packets captured since the last trace start. |
 | `show vpp trace start` | read-only | Start capturing packets in the VPP dataplane. |
-| `show vrrp` | read-only | Show every VRRP virtual router. |
-| `show vrrp interface` | read-only | Show the VRRP virtual routers hosted on one parent interface. |
-| `show vrrp statistics` | read-only | Show per-virtual-router counters. |
+| `show vrrp` | read-only | Show VRRP virtual routers and counters. |
 | `show warnings` | read-only | Show active warnings across all subsystems. |
 | `show yang completion` | read-only, offline | Show YANG paths available for tab completion. |
 | `show yang doc` | read-only, offline | Generate command reference docs from YANG schemas. |
@@ -4246,8 +4191,9 @@ due to server unreachability.
 
 Mode: read-only | Wire: `ze-aaa:show-accounting`
 Usage: `show aaa accounting`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show agent context`
 
@@ -4257,8 +4203,10 @@ and that the caller reached the daemon.
 
 Mode: read-only, offline | Wire: `ze-skills:show-agent-context`
 Usage: `show agent context`
+Answer shape: `doc`
+Column orders: `version`, `daemon`, `config-directory`, `skill`, `guide-command`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show agent skill`
 
@@ -4269,6 +4217,8 @@ answers the stub a remote agent places, since the daemon cannot see the caller's
 
 Mode: read-only, offline | Wire: `ze-skills:show-agent-skill`
 Usage: `show agent <claude|codex|opencode|pi> skill`
+Answer shape: `doc`
+Column orders: `note`, `rows`; `agent`, `item`, `harness`, `state`, `path`, `note`, `content`
 
 **Arguments:**
 
@@ -4276,7 +4226,7 @@ Usage: `show agent <claude|codex|opencode|pi> skill`
 |------|------|----------|--------|---------|-------------|
 | `agent` | `enum` |  | `claude`, `codex`, `opencode`, `pi` | Agent harness. | The one harness to act on. Without it create acts on every harness whose configuration directory exists, and show reports every harness Ze knows. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show announcements`
 
@@ -4286,6 +4236,8 @@ with for.
 
 Mode: read-only | Wire: `ze-bgp:show-announcements`
 Usage: `show announcements [tag <tag>] [selector <selector>] [family <family>]`
+Answer shape: `tab`
+Column orders: `id`, `family`, `selector`, `tag-key`, `tag-value`, `source`, `created`, `expires`
 
 **Arguments:**
 
@@ -4295,7 +4247,7 @@ Usage: `show announcements [tag <tag>] [selector <selector>] [family <family>]`
 | `selector` | `string` |  |  | Show only announcements whose peer selector matches this pattern | The value is compared as text with the selector the announcement was made with, so it MUST be spelled the way that announcement spelled it. Absent, announcements to every selector are listed. |
 | `family` | `string` |  |  | Show only announcements of this address family | The value is an address family as the family column reports it, such as ipv4/unicast. Absent, announcements of every family are listed. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show anomaly detect`
 
@@ -4306,8 +4258,11 @@ report.
 
 Mode: read-only | Wire: `ze-anomaly:show-anomaly`
 Usage: `show anomaly detect`
+Answer shape: `tab`
+Address fields: `entity`
+Column orders: `entity`, `entity-kind`, `cohort`, `score`, `severity`, `at`, `fired-features`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show anomaly observe`
 
@@ -4318,8 +4273,11 @@ finished incident's duration, which \`show anomaly detect\` cannot.
 
 Mode: read-only | Wire: `ze-anomaly:show-observe`
 Usage: `show anomaly observe`
+Answer shape: `tab`
+Address fields: `entity`
+Column orders: `id`, `entity`, `score`, `active`, `start-time`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show anomaly shape`
 
@@ -4329,19 +4287,25 @@ actions.
 
 Mode: read-only | Wire: `ze-anomaly:show-shape`
 Usage: `show anomaly shape`
+Answer shape: `doc`
+Address fields: `armed`
+Column orders: `enabled`, `armed`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show arp`
 
 Lists IPv4 ARP entries with MAC address and state. ARP is
-IPv4-only. Use 'show neighbor' for both families or 'show neighbor ipv6' for
-the IPv6 ND table.
+IPv4-only. Use 'show neighbor' for both families or 'show neighbor \| limit family ipv6'
+for the IPv6 ND table.
 
 Mode: read-only | Wire: `ze-iface:show-arp`
 Usage: `show arp`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `address`, `mac-address`, `device`, `family`, `state`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show as112`
 
@@ -4350,34 +4314,51 @@ served zone count, and the current SOA serial.
 
 Mode: read-only | Wire: `ze-as112:show-as112`
 Usage: `show as112`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show audit`
 
 Returns audit log entries with timestamps, actors, and actions.
-Filters (all optional, combinable): action \<type\>, actor \<name\>,
-surface \<name\> (cli, web, api), since/until \<RFC3339\>, count \<N\>.
-Actions include config-commit, login, peer-teardown, and more.
+Narrow with '\| limit action \<type\>', '\| limit actor \<name\>', '\| limit surface \<name\>',
+'\| limit since \<RFC3339\>', '\| limit until \<RFC3339\>', '\| limit operation \<id\>', and
+'\| first \<N\>'. Actions include config-commit, login, peer-teardown, and more.
 
 Mode: read-only | Wire: `ze-cmd:show-audit`
-Usage: `show audit [action <action>] [actor <actor>] [surface <surface>] [since <since>] [until <until>] [count <count>]`
+Usage: `show audit`
+Answer shape: `tab`
+Address fields: `remote-addr`
+Column orders: `timestamp`, `action`, `actor`, `surface`, `outcome`, `remote-addr`, `operation-id`, `detail`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `action` | `string` |  |  | Filter by action type | The value is an action name as the action column reports it, such as config-commit or login, compared as text. Absent, entries of every action are shown. |
-| `actor` | `string` |  |  | Filter by actor name | The value is the name of the user or process that acted, compared as text with the actor column. Absent, entries of every actor are shown. |
-| `surface` | `string` |  |  | Filter by surface name | The value is the surface the action came through: cli, web or api, compared as text. Absent, entries of every surface are shown. |
-| `since` | `string` |  |  | Start time (RFC3339) | The value is an RFC 3339 timestamp such as 2026-09-15T08:00:00Z, and any other form is refused. Entries recorded before it are left out. |
-| `until` | `string` |  |  | End time (RFC3339) | The value is an RFC 3339 timestamp such as 2026-09-15T18:00:00Z, and any other form is refused. Entries recorded after it are left out. |
-| `count` | `uint` |  |  | Maximum number of entries | The value is a whole number of 1 or more. The query stops after that many matching entries, oldest first. Absent, every matching entry is shown. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `operation` `<value>` -- Filter entries by operation correlation ID
+- `first` `<value>` -- Limit returned audit entries to the first N matching records
+- `limit` `<action|actor|surface|since|until|operation>` `<value>` -- Filter audit entries by action, actor, surface, since, until, or operation ID
+
+### `show bfd`
+
+List live BFD sessions with peer address, state, negotiated
+timers, detect multiplier, and packet counters. The timers reported are the
+negotiated ones and not the configured ones; BFD takes the slower of the two
+peers' intervals. Narrow to one peer with '\| limit address \<peer\>', or project
+views with '\| status' or '\| summary'. Subcommand: profile.
+
+Mode: read-only | Wire: `ze-bfd:show-bfd`
+Usage: `show bfd`
+Answer shape: `tab`
+Address fields: `peer`
+Column orders: `peer`, `state`, `mode`, `vrf`, `diag`, `detect-multiplier`, `tx-interval`, `rx-interval`, `detection-interval`, `tx-packets`, `rx-packets`, `local-discriminator`, `remote-discriminator`, `refcount`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show BFD session operational status summary
+- `summary` -- Show compact one-line summary per BFD session
+- `limit` `address` `<value>` -- Narrow BFD sessions by peer address
+
+**Subcommands:** `profile`
 
 ### `show bfd profile`
 
@@ -4387,37 +4368,13 @@ inheritance. Use 'show bfd profile' for every profile or 'show bfd profile
 
 Mode: read-only | Wire: `ze-bfd:show-profile`
 Usage: `show bfd profile`
+Answer shape: `tab`
+Column orders: `name`, `detect-multiplier`, `desired-min-tx-us`, `required-min-rx-us`, `passive`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Narrow BFD profiles by profile name
-
-### `show bfd session address`
-
-Pass the peer address. Returns local/remote
-discriminators, negotiated timers, detection time, and packet counters.
-
-Mode: read-only | Wire: `ze-bfd:show-session`
-Usage: `show bfd session address <address>`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address` | `string` | yes |  | Peer address | An IPv4 or IPv6 address in its usual text form. A value that does not parse fails with bfd: invalid peer address before any lookup. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show bfd sessions`
-
-One line per session: peer address, state, negotiated
-tx/rx intervals, and detect multiplier.
-
-Mode: read-only | Wire: `ze-bfd:show-sessions`
-Usage: `show bfd sessions`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show bgp`
 
@@ -4434,7 +4391,7 @@ Mode: read-only | Wire: `ze-bgp:overview`
 Usage: `show bgp`
 Answer shape: `tab`
 Address fields: `address`, `local-ip`
-Column orders: `address`, `peer`, `remote-as`, `peer-type`, `state`, `peer-state`, `state-reason`, `administrative-down`, `up-down`, `bgp-version`, `local-as`, `uptime`, `description`, `group`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `connections-established`, `connections-dropped`, `connect`, `accept`, `timers`, `messages`, `capabilities`, `statistics`; `router-id`, `local-as`, `uptime`, `peers-configured`, `peers-established`, `peers-not-established`, `peers`
+Column orders: `address`, `peer`, `remote-as`, `peer-type`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `administrative-down`, `family-negotiated`, `up-down`, `established-at`, `bgp-version`, `local-as`, `router-id`, `uptime`, `hostname`, `domain`, `description`, `group`, `state-changed`, `last-error`, `messages-received`, `messages-sent`, `session-messages-received`, `session-messages-sent`, `incoming-queue-updates`, `outgoing-queue-work-items`, `outgoing-buffer-bytes`, `accepted-prefixes`, `sent-prefixes`, `routes-received`, `routes-accepted`, `routes-sent`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `connections-established`, `connections-dropped`, `flap-count`, `connect-retry-counter`, `connect`, `accept`, `timers`, `messages`, `capabilities`, `statistics`; `router-id`, `local-as`, `uptime`, `peers-configured`, `peers-established`, `peers-not-established`, `family`, `peers-in-family`, `table-version`, `rib-entries`, `rib-record-bytes`, `peer-record-bytes`, `peer-outgoing-buffer-bytes`, `peers`; `address`, `peer`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `negotiation-complete`, `negotiated`; `address`, `peer`, `remote-as`, `state`, `peer-state`, `state-reason`, `reason-detail`, `next-retry`, `uptime`, `updates-received`, `updates-sent`, `keepalives-received`, `keepalives-sent`, `eor-received`, `eor-sent`, `rate-updates-received`, `rate-updates-sent`, `rate-keepalives-received`, `rate-keepalives-sent`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4766,45 +4723,38 @@ Column orders: `configured`, `holding`, `released`, `reason`, `expected-peers`, 
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show bmp collectors`
+### `show bmp`
 
-Lists configured collectors with connection state, sent message
-counts, and error statistics. Check here if your collector is
-not receiving data.
+BMP is an outbound feed to a collector, so a session here is Ze reporting to a
+station and never a routing peer. Without a pipe, lists the receiver sessions, the peers
+they report and the collectors this router feeds, beside their totals. Select one branch
+with '\| sessions', '\| peers', '\| collectors' or '\| rib' (the BMP-monitored routes), or a
+view with '\| status' (whether every collector is connected) or '\| summary'.
 
-Mode: read-only | Wire: `ze-bgp:show-bmp-collectors`
-Usage: `show bmp collectors`
+Mode: read-only | Wire: `ze-bgp:show-bmp`
+Usage: `show bmp`
+Answer shape: `tab`
+Address fields: `remote`, `router`, `address`
+Column orders: `remote`, `router`, `name`, `rib-peer`, `address`, `sys-name`, `peer-as`, `port`, `peer-bgp-id`, `up`, `connected`, `sys-descr`, `ipv6`, `since`, `initiation-strings`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show bmp peers`
+Named chains:
+- `collectors` -- Show BMP collector connections (`get collectors`)
+- `peers` -- Show the peers BMP sessions report (`get peers`)
+- `rib` -- Show the routes BMP sessions report (`get rib`)
+- `sessions` -- Show BMP receiver sessions (`get sessions`)
 
-Lists peers reported via BMP with their state and route statistics.
+Command-specific:
+- `status` -- Show BMP totals and whether every collector is connected
+- `summary` -- Show compact BMP totals without rows
+- `get` `<value>` -- Select one branch: sessions, peers, collectors or rib
 
-Mode: read-only | Wire: `ze-bgp:show-bmp-peers`
-Usage: `show bmp peers`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show bmp rib`
-
-Returns the BMP RIB content. Use this to verify what your
-collector is seeing from remote peers.
-
-Mode: read-only | Wire: `ze-bgp:show-bmp-rib`
-Usage: `show bmp rib`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show bmp sessions`
-
-Lists each session with connection state and message counters.
-Check here to confirm your BMP collector is receiving data.
-
-Mode: read-only | Wire: `ze-bgp:show-bmp-sessions`
-Usage: `show bmp sessions`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Examples:**
+- `show bmp` -- Show BMP sessions, monitored peers and collectors
+- `show bmp | status` -- Show whether every BMP collector is connected
+- `show bmp | peers` -- Show the peers BMP sessions report
+- `show bmp | rib` -- Show the routes BMP sessions report
 
 ### `show cache`
 
@@ -4814,17 +4764,19 @@ retain flag and no consumer state beside them.
 
 Mode: read-only | Wire: `ze-bgp:cache-list`
 Usage: `show cache`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show capture`
 
 Returns protocol messages you previously enabled capture for. Without a
-protocol keyword, shows all protocols. Use this to debug session establishment
-issues.
+protocol keyword, shows all protocols. Narrow with '\| limit peer \<addr\>' and
+'\| first \<N\>'. Use this to debug session establishment issues.
 
 Mode: read-only | Wire: `ze-diag:show-capture`
-Usage: `show capture [protocol <l2tp|bgp>] [tunnel-id <tunnel-id>] [count <count>] [peer <peer>]`
+Usage: `show capture [protocol <l2tp|bgp>] [tunnel-id <tunnel-id>]`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -4832,42 +4784,49 @@ Usage: `show capture [protocol <l2tp|bgp>] [tunnel-id <tunnel-id>] [count <count
 |------|------|----------|--------|---------|-------------|
 | `protocol` | `enum` |  | `l2tp`, `bgp` | Protocol filter. | Restricts the answer to one protocol key. Absent, the answer carries an l2tp key and a bgp key, each holding its messages or 'capture not enabled'. |
 | `tunnel-id` | `string` |  |  | L2TP tunnel ID filter. | Keeps only the L2TP messages of the tunnel with this local tunnel ID. The BGP messages are not affected. |
-| `count` | `uint` |  |  | Maximum number of messages. | At most this many messages are returned for each protocol. Absent or 0, every buffered message is returned. |
-| `peer` | `string` |  |  | Peer address filter. | Keeps only the messages exchanged with this peer address, for L2TP and BGP alike. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `first`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `first` `<value>` -- Limit the captured messages to the first N
+- `limit` `peer` `<value>` -- Keep only the messages exchanged with one peer address
 
 **Subcommands:** `interface`, `raw`
 
 ### `show capture interface`
 
-Uses AF\_PACKET for zero-copy capture. Filter by protocol and port. Limit with
-count or duration. Output as pcap (for Wireshark) or text. Snap-len controls
-how many bytes per packet are captured.
+Uses AF\_PACKET for zero-copy capture. Filter by protocol and port. Limit
+packets with '\| first \<1..10000\>' or duration. Output as pcap (for Wireshark) or
+text. Snap-len controls how many bytes per packet are captured.
 
 Mode: read-only | Wire: `ze-diag:show-capture-interface`
-Usage: `show capture interface [iface <iface>] [count <count>] [duration <duration>] [snap-len <snap-len>] [format <pcap|text>] [protocol <protocol>]`
+Usage: `show capture interface [iface <iface>] [duration <duration>] [snap-len <snap-len>] [format <pcap|text>] [protocol <protocol>]`
+Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `iface` | `string` |  |  | Interface name. | The interface name as the configuration spells it. Ze resolves it to the kernel device before it opens the socket. One capture at a time runs per interface, and a second call on the same name is refused. |
-| `count` | `uint` |  |  | Packet count. | The capture ends when this many packets have been read or when the duration has elapsed, whichever comes first. The default is 100. |
 | `duration` | `string` |  |  | Capture duration. | The time the socket stays open, from 1s to 60s. The default is 10s. The capture ends earlier when the packet count is reached. |
 | `snap-len` | `uint` |  |  | Snap length in bytes. | The number of bytes kept from the start of each packet. The default is 65535, which keeps whole packets. The value is written into the pcap file header. |
 | `format` | `enum` |  | `pcap`, `text` | Output format. | The default is pcap. Both forms carry a packets count with the data. |
 | `protocol` | `string` |  |  | Protocol filter. | A pcap-filter word such as tcp or udp. Ze joins it to every other word after the interface name and compiles the whole expression to a BPF program on the socket. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `first`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `first` `<value>` -- Limit the captured messages to the first N
 
 ### `show capture raw`
 
 Actions: start (begin capturing), stop (halt), dump (retrieve).
-Protocols: l2tp, bgp, bfd. Output formats: pcap (for Wireshark), json. Limit with count \<N\>.
+Protocols: l2tp, bgp, bfd. Output formats: pcap (for Wireshark), json. Limit dump
+entries with '\| first \<N\>'.
 
 Mode: read-only | Wire: `ze-diag:show-capture-raw`
-Usage: `show capture raw [action <start|stop|dump>] [protocol <l2tp|bgp|bfd>] [format <pcap|json>] [count <count>]`
+Usage: `show capture raw [action <start|stop|dump>] [protocol <l2tp|bgp|bfd>] [format <pcap|json>]`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -4876,16 +4835,20 @@ Usage: `show capture raw [action <start|stop|dump>] [protocol <l2tp|bgp|bfd>] [f
 | `action` | `enum` |  | `start`, `stop`, `dump` | Capture action. | The verb the command performs. It is required, and a call without one is refused with the usage line. |
 | `protocol` | `enum` |  | `l2tp`, `bgp`, `bfd` | Protocol to capture. | Narrows the action to one protocol. Absent, the action applies to every protocol with a raw capture, and the answer carries one key for each. |
 | `format` | `enum` |  | `pcap`, `json` | Output format. | Read by dump alone. The default is json. With pcap the answer carries a \<protocol\>-pcap key holding the base64 file and a \<protocol\>-packets count. |
-| `count` | `uint` |  |  | Maximum number of messages. | Read by dump alone. At most this many messages are returned for each protocol. Absent or 0, every captured message is returned. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `first`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `first` `<value>` -- Limit the captured messages to the first N
 
 ### `show class-of-service`
 
 Mode: read-only
 Usage: `show class-of-service`
+Answer shape: `tab`
+Column orders: `name`, `ingress`, `egress`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show command catalog`
 
@@ -4895,6 +4858,7 @@ per command with its summary.
 Mode: read-only | Wire: `ze-help:show-command-catalog`
 Usage: `show command catalog [filter <filter>]`
 Answer shape: `map`
+Column orders: `path`, `short-help`, `mode`, `usage`, `description`
 
 **Arguments:**
 
@@ -4911,8 +4875,10 @@ editor, but also callable for scripting.
 
 Mode: read-only | Wire: `ze-meta:bgp-command-complete`
 Usage: `show command complete`
+Answer shape: `tab`
+Column orders: `value`, `short-help`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show command help`
 
@@ -4924,16 +4890,6 @@ Usage: `show command help`
 Answer shape: `doc`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show command list`
-
-Returns dispatch key and description for each. Useful for scripting or
-discovering commands not shown in the top-level help.
-
-Mode: read-only | Wire: `ze-meta:bgp-command-list`
-Usage: `show command list`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show command reference`
 
@@ -4999,6 +4955,7 @@ List stored active and draft configuration records through the native configurat
 Mode: read-only | Wire: `ze-config:artifact-configs`
 Usage: `show config artifact <artifact> config list`
 Answer shape: `tab`
+Column orders: `source`, `path`
 
 **Arguments:**
 
@@ -5068,6 +5025,7 @@ List literal-prefix raw keys from the existing native store inventory. This priv
 Mode: read-only | Wire: `ze-config:artifact-key-list`
 Usage: `show config artifact <artifact> key list [prefix <prefix>]`
 Answer shape: `tab`
+Column orders: `key`
 
 **Arguments:**
 
@@ -5085,6 +5043,7 @@ List private uploaded artifacts. The private owner checks the authenticated acco
 Mode: read-only | Wire: `ze-config:artifact-list`
 Usage: `show config artifact list`
 Answer shape: `tab`
+Column orders: `artifact`, `label`, `bytes`, `names`, `digest`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5331,8 +5290,9 @@ are replaced with a placeholder.
 
 Mode: read-only | Wire: `ze-config:show-config-running`
 Usage: `show config running`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `implied` -- Include registered defaults and implied configuration beside written config
@@ -5706,24 +5666,24 @@ Column orders: `instance`, `name`, `size`, `used`, `state`
 
 ### `show crashes`
 
-Without arguments, lists every stored report with its kind: 'panic' for a Go
-panic this daemon caught, 'kernel' for a kernel fault recovered from the
-reserved region on the following boot. The listing also carries a readiness
-block, which reports configured and armed separately because the reservation
-is a kernel boot argument and a commit alone does not arm it. Use 'latest' to
-see the newest report or 'name \<filename\>' to print one. Send the output to
-support when reporting a crash.
+Lists every stored report with its kind: 'panic' for a Go panic this daemon
+caught, 'kernel' for a kernel fault recovered from the reserved region on the
+following boot. The listing also carries a readiness block, which reports
+configured and armed separately because the reservation is a kernel boot
+argument and a commit alone does not arm it. Pipe through '\| latest' to read
+the newest report or '\| limit name \<filename\>' to print one. Send the output
+to support when reporting a crash.
 
 Mode: read-only | Wire: `ze-crashes:show-crashes`
-Usage: `show crashes [name <name>]`
+Usage: `show crashes`
+Answer shape: `doc`
+Column orders: `crashes`, `count`, `dir`, `readiness`, `message`, `content`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Crash report name (used with 'name \<filename\>'). | The file name of one stored report, as the listing prints it. Ze reads that file from the crash directory and prints it. A name holding a slash or '..' is refused. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `latest` -- Read the newest stored crash report
+- `limit` `name` `<value>` -- Read one stored crash report by its file name
 
 ### `show data cat`
 
@@ -5808,6 +5768,31 @@ Column orders: `pattern`, `description`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show ddos`
+
+Reports DDoS observation status (enabled, active-attacks, incidents-count)
+and the recent incident ring newest-first. Detection and mitigation are
+separate: a detected attack is reported even when no mitigation is armed. Use
+'\| status' or '\| summary' for compact status counts, or '\| incidents'
+('\| get incidents') for the incident ring alone.
+
+Mode: read-only | Wire: `ze-ddos:show-ddos`
+Usage: `show ddos`
+Answer shape: `doc`
+Column orders: `enabled`, `active-attacks`, `incidents-count`, `incidents`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Named chains:
+- `incidents` -- Show the recent DDoS incident ring (newest first) (`get incidents`)
+
+Command-specific:
+- `status` -- Show DDoS observation health and active attack counts
+- `summary` -- Show compact DDoS observation summary
+- `get` `<value>` -- Extract a field or the recent incident ring from the DDoS overview
+
+**Subcommands:** `flowspec`, `local`
+
 ### `show ddos flowspec`
 
 The status names whether a rule is announced now, the
@@ -5815,18 +5800,10 @@ target vector that rule covers, and whether the leak-probe is running.
 
 Mode: read-only | Wire: `ze-ddos:show-flowspec`
 Usage: `show ddos flowspec`
+Answer shape: `doc`
+Column orders: `enabled`, `active`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ddos incidents`
-
-Per incident: the target vector (prefix/proto/port), attack family, top
-source addresses, peak pps/bps, start/end time, and whether it is still active.
-
-Mode: read-only | Wire: `ze-ddos:show-incidents`
-Usage: `show ddos incidents`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ddos local`
 
@@ -5835,18 +5812,10 @@ now, and the target vector it covers: prefix, protocol, or port.
 
 Mode: read-only | Wire: `ze-ddos:show-local`
 Usage: `show ddos local`
+Answer shape: `doc`
+Column orders: `enabled`, `active`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ddos status`
-
-Returns whether the incident store is running, the number of active
-attacks, and the number of incidents the ring retains.
-
-Mode: read-only | Wire: `ze-ddos:show-status`
-Usage: `show ddos status`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show debug`
 
@@ -5856,29 +5825,29 @@ this reflects actual runtime state.
 
 Mode: read-only | Wire: `ze-debug:debug-state`
 Usage: `show debug`
+Answer shape: `tab`
+Column orders: `name`, `level`, `flags`, `scopes`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Subcommands:** `profile`
 
 ### `show debug profile`
 
-Reads debug.zefs and asks no daemon. With no argument it lists the
-profile names. name \<name\> prints that profile as a table of module, level, flags and
-scopes, and module \<prefix\> then keeps the rows under one subsystem subtree. Any other
-trailing word is refused rather than ignored.
+Reads debug.zefs and asks no daemon. With no pipe it lists the
+profile names. \| limit name \<name\> prints that profile as a table of module, level, flags and
+scopes, and \| limit module \<prefix\> then keeps the rows under one subsystem subtree. Any
+positional word is refused rather than ignored.
 
 Mode: read-only, offline | Wire: `ze-debug:show-profile`
-Usage: `show debug profile [name <name>] [module <module>]`
+Usage: `show debug profile`
+Answer shape: `tab`
+Column orders: `module`, `level`, `flags`, `scopes`; `debug-profiles`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Profile name. | The stored profile to print. Absent, the command lists the profile names. |
-| `module` | `string` |  |  | Subsystem subtree to keep. | A subsystem prefix. Only the rows at or under that subtree are printed, and the keyword is read only after name. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `<name|module>` `<value>` -- Select one stored debug profile by name or filter modules by subtree prefix
 
 ### `show diagnostic`
 
@@ -5887,6 +5856,8 @@ fix. It is read from the diagnostic catalog this binary carries and asks no daem
 
 Mode: read-only, offline | Wire: `ze-explain:show-diagnostic`
 Usage: `show diagnostic <code>`
+Answer shape: `doc`
+Column orders: `code`, `severity`, `summary`, `cause`, `fix`, `examples`
 
 **Arguments:**
 
@@ -5894,17 +5865,23 @@ Usage: `show diagnostic <code>`
 |------|------|----------|--------|---------|-------------|
 | `code` | `string` | yes |  | Diagnostic code. | A diagnostic code as a log line or an error message printed it. An unknown code is refused. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show dns cache list`
 
 An entry whose TTL has run out is left out rather than reported
-as expired. The count beside the list is the number of entries reported.
+as expired. The count beside the list is the number of entries reported. Use
+'\| statistics' to read cache hit, miss, eviction, expiry, and hit-rate counters.
 
 Mode: read-only | Wire: `ze-resolve:show-dns-cache-list`
 Usage: `show dns cache list`
+Answer shape: `tab`
+Column orders: `name`, `type`, `ttl-seconds`, `records`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `statistics` -- Show DNS cache hit, miss, eviction, expiry, and hit-rate counters
 
 ### `show dns cache record`
 
@@ -5914,21 +5891,13 @@ or ip6.arpa name. A name that is not cached answers an empty list and a count of
 
 Mode: read-only | Wire: `ze-resolve:show-dns-cache-record`
 Usage: `show dns cache record`
+Answer shape: `tab`
+Column orders: `name`, `type`, `ttl-seconds`, `records`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one DNS cache record by exact cache key name
-
-### `show dns cache stats`
-
-It reads the counters and does not change the
-cache contents.
-
-Mode: read-only | Wire: `ze-resolve:show-dns-cache-stats`
-Usage: `show dns cache stats`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show dns lookup`
 
@@ -5938,6 +5907,7 @@ records, TTL, and query time. Supports A, AAAA, MX, NS, TXT, CNAME, and PTR.
 
 Mode: read-only | Wire: `ze-resolve:show-dns-lookup`
 Usage: `show dns lookup <hostname> [type <A|AAAA|MX|NS|TXT|CNAME|PTR>]`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -5946,7 +5916,7 @@ Usage: `show dns lookup <hostname> [type <A|AAAA|MX|NS|TXT|CNAME|PTR>]`
 | `hostname` | `string` | yes |  | Hostname to resolve. | A DNS name of at most 253 characters. The first word that is not the type keyword is taken as the name, and a call with no name is refused. |
 | `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` | DNS record type. | The record type to query, written after the type keyword. The default is A. Ze upper-cases the value, and a type outside this list is refused with the list of accepted ones. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show dns resolver`
 
@@ -5956,8 +5926,9 @@ refused (by reason), rate-limited and dropped, and the upstream exchanges by res
 
 Mode: read-only | Wire: `ze-dnsresolver:show-dns-resolver`
 Usage: `show dns resolver`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show doctor`
 
@@ -5968,6 +5939,8 @@ first start or after changing the platform setup.
 
 Mode: read-only | Wire: `ze-doctor:show-doctor`
 Usage: `show doctor [config <config>] [kernel-capabilities]`
+Answer shape: `doc`
+Column orders: `ready`, `schema-version`, `diagnostics`; `severity`, `code`, `message`, `fix`
 
 **Arguments:**
 
@@ -5976,14 +5949,17 @@ Usage: `show doctor [config <config>] [kernel-capabilities]`
 | `config` | `string` |  |  | Config file to check instead of the active config. | Check this config file instead of the active config in the store. On the daemon the file must lie in a config directory of the daemon's host. |
 | `kernel-capabilities` | `flag` |  |  | Probe every kernel feature Ze enrolls. | Probe every kernel feature Ze enrolls, whatever the configuration uses. The answer is ready only when every feature is present. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ecmp-groups`
 
 Mode: read-only
 Usage: `show ecmp-groups`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `family`, `paths`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show env get`
 
@@ -6025,17 +6001,20 @@ Column orders: `key`, `type`, `default`, `current`, `description`
 
 ### `show errors`
 
-This is the first place to look when something goes wrong. Filter
-with source \<name\> to narrow to one subsystem, count \<N\> to limit
-output.
+This is the first place to look when something goes wrong. Narrow
+with '\| limit source \<name\>' or '\| limit operation \<id\>', and bound output with
+'\| first \<N\>'.
 
 Mode: read-only | Wire: `ze-cmd:show-errors`
 Usage: `show errors`
+Answer shape: `tab`
+Column orders: `raised`, `severity`, `source`, `code`, `subject`, `message`, `fix`, `operation-id`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `operation` `<value>` -- Filter entries by operation correlation ID
+- `first` `<value>` -- Limit returned errors to the newest N entries
+- `limit` `<source|operation>` `<value>` -- Filter errors by source subsystem or operation ID
 
 ### `show event delivery`
 
@@ -6047,8 +6026,10 @@ see nothing from this peer'.
 
 Mode: read-only | Wire: `ze-cmd:show-event-delivery`
 Usage: `show event delivery`
+Answer shape: `doc`
+Column orders: `edges`, `peers`, `count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show event list`
 
@@ -6057,8 +6038,10 @@ events are available before subscribing.
 
 Mode: read-only | Wire: `ze-meta:bgp-event-list`
 Usage: `show event list`
+Answer shape: `doc`
+Column orders: `events`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show event namespaces`
 
@@ -6067,23 +6050,28 @@ they are.
 
 Mode: read-only | Wire: `ze-cmd:show-event-namespaces`
 Usage: `show event namespaces`
+Answer shape: `tab`
+Column orders: `namespace`, `count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show event recent`
 
 Each event includes timestamp, namespace, and event-type, plus source,
-subject, and direction when present. Filter with namespace \<name\> to focus
-on one area, count \<N\> to limit output. Useful for reconstructing what
-happened before an incident.
+subject, and direction when present. Narrow with '\| limit namespace \<name\>' or
+'\| limit operation \<id\>', and bound output with '\| first \<N\>'. Useful for
+reconstructing what happened before an incident.
 
 Mode: read-only | Wire: `ze-cmd:show-event-recent`
 Usage: `show event recent`
+Answer shape: `tab`
+Column orders: `timestamp`, `namespace`, `event-type`, `source`, `subject`, `direction`, `operation-id`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `operation` `<value>` -- Filter entries by operation correlation ID
+- `first` `<value>` -- Limit returned events to the newest N records
+- `limit` `<namespace|operation>` `<value>` -- Filter recent events by namespace or operation ID
 
 ### `show exabgp migration config`
 
@@ -6126,7 +6114,7 @@ Answer shape: `blob`
 
 ### `show fib dummy`
 
-Lists every best route the system RIB selected and handed to fib-dummy. Each row is held in memory only and written to no forwarding table, so every row carries programmed=no. Named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses are outside the system RIB and untouched.
+Lists every best route the system RIB selected and handed to fib-dummy. Each row is held in memory only and written to no forwarding table, so every row carries programmed=no. Use \`\| counters\` to read held-route and label-refusal counters. Named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses are outside the system RIB and untouched.
 
 Mode: read-only
 Usage: `show fib dummy`
@@ -6136,66 +6124,74 @@ Column orders: `table`, `prefix`, `protocol`, `route-type`, `next-hop`, `interfa
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show fib dummy counters`
-
-Reports the count of routes fib-dummy holds in memory, the install, replace, removal, invalid-change and refused MPLS label totals since startup, and forwarding=none to confirm no route is written to any forwarding table.
-
-Mode: read-only
-Usage: `show fib dummy counters`
-Answer shape: `doc`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `counters` -- Show the route and label counters fib-dummy holds and programs nowhere
 
 ### `show fib kernel`
 
 Mode: read-only
 Usage: `show fib kernel`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show fib p4`
 
 Mode: read-only
 Usage: `show fib p4`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show fib vpp`
 
 Mode: read-only
 Usage: `show fib vpp`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`, `table-id`, `mpls`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show firewall domain-group`
 
 Lists each group with its names, the addresses Ze is enforcing for
 them, when each name last resolved, and what the last answer said.
-Read this before a commit to confirm a group has data.
+Read this before a commit to confirm a group has data. Narrow to one
+group with '\| limit name \<group\>'.
 
 Mode: read-only | Wire: `ze-firewall:show-domain-group-status`
-Usage: `show firewall domain-group [name <name>]`
+Usage: `show firewall domain-group`
+Answer shape: `tab`
+Address fields: `addresses`
+Column orders: `name`, `ipv4-count`, `ipv6-count`, `ttl-floor-seconds`, `ipv4-set`, `ipv6-set`, `names`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Group name; omit to list every group | A group from the firewall configuration. A name no group carries is an error that lists the groups present. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow domain groups by configured group name
 
 ### `show firewall group`
 
-Without arguments, lists all known groups. With a name,
-shows the set elements. Reads from the last applied config, not the
-kernel.
+Bare output lists all known groups. Pipe through
+'\| limit name \<group\>' to show the set elements of one group. Reads from the
+last applied config, not the kernel.
 
 Mode: read-only | Wire: `ze-firewall:show-group`
 Usage: `show firewall group`
+Answer shape: `tab`
+Column orders: `name`, `tables`, `members`
 
 **Requires backend:** `kernel`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Show the set elements of one firewall group
 
 ### `show firewall irr`
 
@@ -6206,8 +6202,10 @@ are stored and current before committing firewall config.
 
 Mode: read-only | Wire: `ze-firewall:show-irr-status`
 Usage: `show firewall irr`
+Answer shape: `tab`
+Column orders: `name`, `type`, `status`, `ipv4-count`, `ipv6-count`, `as-set`, `server`, `generation`, `refreshed-at`, `data-age-seconds`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Subcommands:** `prefix`
 
@@ -6219,8 +6217,11 @@ firewall enforces for every configured reference. Narrow to one ASN or AS-SET wi
 
 Mode: read-only | Wire: `ze-firewall:show-irr-prefix`
 Usage: `show firewall irr prefix`
+Answer shape: `tab`
+Address fields: `ipv4`, `ipv6`
+Column orders: `name`, `as-set`, `ipv4`, `ipv6`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Narrow enforced prefixes by ASN or AS-SET name
@@ -6234,10 +6235,12 @@ name without the ze\_ backend prefix).
 
 Mode: read-only | Wire: `ze-firewall:show-ruleset`
 Usage: `show firewall ruleset`
+Answer shape: `tab`
+Column orders: `table`, `family`, `chains`, `sets`
 
 **Requires backend:** `kernel`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Narrow firewall rulesets by table name
@@ -6250,6 +6253,8 @@ all firewall backends and returns per-term match steps, actions, and final verdi
 
 Mode: read-only | Wire: `ze-firewall:show-trace`
 Usage: `show firewall trace <table> [chain <chain>] [protocol <tcp|udp|icmp|icmpv6>] [source-address <source-address>] [destination-address <destination-address>] [source-port <source-port>] [destination-port <destination-port>] [input-interface <input-interface>] [output-interface <output-interface>] [connection-state <new|established|related|invalid>]`
+Answer shape: `doc`
+Column orders: `table`, `family`, `chain`, `verdict`, `matched-chain`, `matched-term`, `default-policy`, `incomplete`, `steps`
 
 **Arguments:**
 
@@ -6266,11 +6271,34 @@ Usage: `show firewall trace <table> [chain <chain>] [protocol <tcp|udp|icmp|icmp
 | `output-interface` | `string` |  |  | Packet output interface name. | Output interface name of the synthetic packet. |
 | `connection-state` | `enum` |  | `new`, `established`, `related`, `invalid` | Packet connection tracking state. | Connection tracking state of the synthetic packet. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show fleet`
+
+Reports whether this device is managed and frozen, the hub its
+configuration declares, the hash of the last configuration the hub
+gave it (the baseline), the hash of the configuration it runs, and
+whether the two differ. It reads the store and changes nothing, so
+ze show fleet answers with no daemon too, and the answer says
+whether a running daemon gave it. Use \| status for the full status
+document or \| summary for a compact overview.
+
+Mode: read-only, offline | Wire: `ze-managed:show-fleet`
+Usage: `show fleet`
+Answer shape: `doc`
+Column orders: `managed`, `frozen`, `hub-declared`, `hub-name`, `hub-address`, `baseline-recorded`, `baseline-hash`, `active-recorded`, `active-hash`, `diverged`, `daemon-answered`, `client`, `connection`, `holding`, `held-by-hub`, `revert-offered`, `chain-hash`, `chain-state`, `last-resync`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show full local fleet status document
+- `summary` -- Show compact local fleet status overview
+
+**Subcommands:** `alarm`, `audit`, `device`, `devices`, `divergence`, `health`, `sample`
 
 ### `show fleet alarm`
 
-Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with \| severity, \| kind, \| device, \| hidden, \| cursor, and \| first \<N\>.
+Show open hub-derived fleet alarms across authorized managed devices, including occurrence identity, severity, subject, opening time, authorized totals, and continuation paging. Narrow or page with \| limit severity/kind/device/hidden/cursor and \| first \<N\>.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-alarm`
 Usage: `show fleet alarm`
@@ -6281,17 +6309,13 @@ Column orders: `total`, `counts`, `has-more`, `cursor`, `snapshot-id`, `degraded
 
 Command-specific:
 - `first` `<value>` -- Limit open alarms returned per page (1 to 1024)
-- `cursor` `<value>` -- Continue an open-alarm listing from a prior page cursor
-- `device` `<value>` -- Filter open alarms by managed device name
-- `hidden` `<value>` -- Filter open alarms by hidden state: true or false
-- `kind` `<value>` -- Filter open alarms by registered alarm kind
-- `severity` `<value>` -- Filter open alarms by severity: critical, warning, or informational
+- `limit` `<cursor|device|hidden|kind|severity>` `<value>` -- Narrow open alarms by cursor, device, hidden, kind, or severity
 
 **Subcommands:** `history`
 
 ### `show fleet alarm history`
 
-Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging. Select the device with \| limit name \<name\> and page with \| first \<N\> and \| cursor \<token\>.
+Show one managed device's retained alarm openings and clearings over the hub retention period, with earliest retained time, truncation status, and continuation paging. Select the device with \| limit name \<name\> and page with \| first \<N\> and \| limit cursor \<token\>.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-alarm-history`
 Usage: `show fleet alarm history`
@@ -6302,12 +6326,11 @@ Column orders: `device`, `total`, `has-more`, `cursor`, `snapshot-id`, `retained
 
 Command-specific:
 - `first` `<value>` -- Limit history events returned per page (1 to 512)
-- `cursor` `<value>` -- Continue alarm history from a prior page cursor
-- `limit` `name` `<value>` -- Select one managed device by name
+- `limit` `<name|cursor>` `<value>` -- Select one managed device by name or continue from a page cursor
 
 ### `show fleet audit`
 
-Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with command-specific pipe filters: device, type, since, and until.
+Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with \| limit device/type/since/until.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-audit`
 Usage: `show fleet audit`
@@ -6317,10 +6340,7 @@ Column orders: `seq`, `event-time`, `receipt-time`, `type`, `device`, `actor`, `
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `device` `<value>` -- Select fleet audit entries for one managed device
-- `since` `<value>` -- Select fleet audit entries at or after an RFC 3339 timestamp
-- `type` `<value>` -- Select fleet audit entries by dot-separated event type
-- `until` `<value>` -- Select fleet audit entries at or before an RFC 3339 timestamp
+- `limit` `<device|since|type|until>` `<value>` -- Narrow fleet audit entries by device, since, type, or until
 
 ### `show fleet device`
 
@@ -6329,6 +6349,7 @@ Show one managed device's connection and configuration history on this hub. Narr
 Mode: read-only | Wire: `ze-managed:fleet-device`
 Usage: `show fleet device`
 Answer shape: `doc`
+Address fields: `source-address`
 Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`, `first-connected`, `last-ack`, `ack-version`, `ack-result`, `ack-error`, `last-fetch-error`, `persisted`, `unreadable`, `removed-at`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -6373,12 +6394,13 @@ List the devices this hub declares or remembers.
 Mode: read-only | Wire: `ze-managed:fleet-devices`
 Usage: `show fleet devices`
 Answer shape: `tab`
+Address fields: `source-address`
 Column orders: `name`, `connected`, `config-state`, `labels`, `hub-version`, `device-version`, `last-fetch`, `last-fetch-result`, `connected-since`, `last-seen`, `source-address`, `ever-connected`, `diverged`, `removed`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `label` `<value>` -- Select devices with this key=value label
+- `limit` `label` `<value>` -- Select devices with a key=value label
 
 ### `show fleet divergence`
 
@@ -6426,7 +6448,7 @@ Column orders: `total`, `healthy`, `degraded`, `down`, `unreported`, `devices`
 
 ### `show fleet sample latest`
 
-Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with command-specific pipe filters such as device, label, figure, reduce, and rank.
+Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with \| limit device/label/figure/rank and \| reduce.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-sample-latest`
 Usage: `show fleet sample latest`
@@ -6436,15 +6458,12 @@ Column orders: `device`, `status`, `connected`, `declared`, `has-report`, `recei
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `device` `<value>` -- Select one managed device by exact registry name
-- `figure` `<value>` -- Select one registered sample figure
-- `label` `<value>` -- Select managed devices with this key=value label
-- `rank` `<value>` -- Sort measured devices descending by one figure
+- `limit` `<device|figure|label|rank>` `<value>` -- Narrow or rank latest observations by device, figure, label, or rank
 - `reduce` -- Fold selected observations across matching devices
 
 ### `show fleet sample series`
 
-Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with command-specific pipe filters such as device, label, figure, from, until, reduce, and points.
+Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with \| limit device/label/figure/from/until, \| reduce, and \| points.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-sample-series`
 Usage: `show fleet sample series`
@@ -6454,13 +6473,9 @@ Column orders: `device`, `figure`, `unit`, `resolution`, `start`, `end`, `value`
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `device` `<value>` -- Select one managed device by exact registry name
-- `figure` `<value>` -- Select one registered sample figure
-- `from` `<value>` -- Set series start time as an RFC 3339 UTC instant
-- `label` `<value>` -- Select managed devices with this key=value label
+- `limit` `<device|figure|from|label|until>` `<value>` -- Narrow series observations by device, figure, from, label, or until
 - `points` `<value>` -- Limit each series to at most N points (1 to 2112)
 - `reduce` -- Fold matching devices per figure and UTC slot
-- `until` `<value>` -- Set series end time as an RFC 3339 UTC instant
 
 ### `show fleet sample storage`
 
@@ -6473,57 +6488,40 @@ Column orders: `interval-seconds`, `configured-retention-days`, `effective-reten
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show fleet status`
-
-Reports whether this device is managed and frozen, the hub its
-configuration declares, the hash of the last configuration the hub
-gave it (the baseline), the hash of the configuration it runs, and
-whether the two differ. It reads the store and changes nothing, so
-ze show fleet status answers with no daemon too, and the answer
-says whether a running daemon gave it.
-
-Mode: read-only, offline | Wire: `ze-managed:show-fleet-status`
-Usage: `show fleet status`
-Answer shape: `doc`
-Column orders: `managed`, `frozen`, `hub-declared`, `hub-name`, `hub-address`, `baseline-recorded`, `baseline-hash`, `active-recorded`, `active-hash`, `diverged`, `daemon-answered`, `client`, `connection`, `holding`, `held-by-hub`, `revert-offered`, `chain-hash`, `chain-state`, `last-resync`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show flow export`
 
-Without arguments, lists all configured collectors. With 'name \<name\>', shows
-details for that collector including protocol stats and errors. Returns
-not-configured when no exporter is active.
+Lists configured collectors wrapped in a collectors array. Narrow to one
+collector with '\| limit name \<name\>'. Returns not-configured when no exporter is active.
 
 Mode: read-only | Wire: `ze-flowexport:show-flow-export`
-Usage: `show flow export [name <name>]`
+Usage: `show flow export`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `name`, `protocol`, `address`, `port`, `datagrams-sent`, `bytes-sent`, `errors`, `sequence`, `last-export-time`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Collector name (used with 'name \<name\>'). | The value is the key of a configured collector. Ze returns that one collector with its protocol counters and errors, and answers 'collector not found' for any other value. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow flow-export collectors by collector name
 
 ### `show flow recent`
 
-Without arguments, returns every ring record (oldest to newest, up to the
-configured recent-flow-ring capacity). With 'dst \<prefix\>', filters to flows
-whose destination is inside that prefix. The ring is fed only while conntrack
-export is enabled; the filter is by destination prefix (conntrack is
-host-global and carries no ingress interface).
+Returns recent conntrack flow records from the bounded recent-flow ring
+wrapped in a flows array (oldest to newest, up to the configured recent-flow-ring
+capacity). Narrow by destination prefix or address with '\| limit dst \<prefix\>'.
+The ring is fed only while conntrack export is enabled; the filter is by
+destination prefix (conntrack is host-global and carries no ingress interface).
 
 Mode: read-only | Wire: `ze-flowexport:show-flow-recent`
-Usage: `show flow recent [dst <dst>]`
+Usage: `show flow recent`
+Answer shape: `tab`
+Address fields: `src-addr`, `dst-addr`
+Column orders: `src-addr`, `dst-addr`, `protocol`, `src-port`, `dst-port`, `packets`, `bytes`, `tcp-state`, `src-as`, `dst-as`, `first-ms`, `last-ms`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `dst` | `string` |  |  | Destination prefix or address to filter by (used with 'dst \<prefix\>'). | The value is an IPv4 or IPv6 prefix in CIDR form, or a bare address, which Ze reads as a /32 or a /128. Ze keeps only the ring records whose destination is inside that prefix. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `dst` `<value>` -- Narrow recent flows by destination prefix or address
 
 ### `show geodns`
 
@@ -6533,8 +6531,9 @@ host-set and source counts, and the current SOA serial.
 
 Mode: read-only | Wire: `ze-geodns:show-geodns`
 Usage: `show geodns`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show gnmi`
 
@@ -6543,8 +6542,9 @@ active streaming subscribers.
 
 Mode: read-only | Wire: `ze-gnmi:show-gnmi`
 Usage: `show gnmi`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show health`
 
@@ -6557,117 +6557,40 @@ outcome each plugin recorded once, before main(), when it set itself up.
 
 Mode: read-only | Wire: `ze-cmd:show-health`
 Usage: `show health`
+Answer shape: `tab`
+Column orders: `name`, `status`, `reason`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show host`
 
-Sections: cpu, nic, dmi, memory, thermal, storage, kernel, platform. Use a
-subcommand for one section, or 'show host all' for everything. The bare 'show
-host' is an alias of 'show host all'. 'show host trend' lists the host
-resources the daemon watches for growth that ends in exhaustion.
+Returns the host hardware inventory as one structured tree. Bare 'show host' returns the fast overview (host, platform, kernel, cpu, memory); use '\| recursive' or '\| depth 2' to expand every section, '\| status' or '\| summary' for compact views, or a branch pipe ('\| cpu', '\| nics', '\| memory', '\| storage', '\| thermal', '\| dmi', '\| kernel', '\| platform', '\| get \<section\>') to collect one section lazily. 'show host trend' lists the host resources the daemon watches for growth that ends in exhaustion.
 
 Mode: read-only | Wire: `ze-host:show-all`
 Usage: `show host`
+Answer shape: `doc`
+Column orders: `host`, `platform`, `kernel`, `cpu`, `memory`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `all`, `cpu`, `dmi`, `kernel`, `memory`, `nic`, `platform`, `storage`, `thermal`, `trend`
+Named chains:
+- `cpu` -- Show CPU topology, frequencies, and flags (`get cpu`)
+- `dmi` -- Show SMBIOS/DMI system, board, and BIOS identity (`get dmi`)
+- `kernel` -- Show running kernel release, cmdline, and flags (`get kernel`)
+- `memory` -- Show installed memory, hugepages, and ECC health (`get memory`)
+- `nics` -- Show physical NICs, drivers, and link speed (`get nics`)
+- `platform` -- Show runtime platform type and capabilities (`get platform`)
+- `storage` -- Show block devices, transport, and SMART status (`get storage`)
+- `thermal` -- Show temperature sensors and throttle counters (`get thermal`)
 
-### `show host all`
+Command-specific:
+- `status` -- Show host health, platform, and memory status
+- `summary` -- Show compact host overview
+- `get` `<value>` -- Extract a single hardware section or nested field lazily
+- `depth` `<value>` -- Expand hardware inventory sections up to depth N
+- `recursive` -- Collect and expand every hardware inventory section
 
-Returns every section (cpu, nic, dmi, memory, thermal, storage, kernel,
-platform) as a single JSON response. Ideal for support bundles or automated
-inventory collection.
-
-Mode: read-only | Wire: `ze-host:show-all`
-Usage: `show host all`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host cpu`
-
-Returns vendor, model, core/thread topology, hybrid layout, scaling driver,
-current/min/max frequencies, and throttle counts.
-
-Mode: read-only | Wire: `ze-host:show-cpu`
-Usage: `show host cpu`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host dmi`
-
-Returns system vendor, board name, BIOS version, and chassis type. Useful for
-inventory or confirming which hardware model you are on.
-
-Mode: read-only | Wire: `ze-host:show-dmi`
-Usage: `show host dmi`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host kernel`
-
-Returns kernel release, command line, CPU microcode revision, boot time, and
-security-relevant CPU flags (spectre mitigations, etc.).
-
-Mode: read-only | Wire: `ze-host:show-kernel`
-Usage: `show host kernel`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host memory`
-
-Returns DIMM sizes and, when the edac driver is present, correctable and
-uncorrectable error counters. Non-zero ECC counts mean you should plan a DIMM
-replacement.
-
-Mode: read-only | Wire: `ze-host:show-memory`
-Usage: `show host memory`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host nic`
-
-Returns driver, PCI vendor/device IDs, link speed, queue counts, and firmware
-version. Virtual interfaces are excluded. Use this to confirm NIC firmware
-before an upgrade.
-
-Mode: read-only | Wire: `ze-host:show-nic`
-Usage: `show host nic`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host platform`
-
-Reports read-only root, privilege level, systemd presence, gokrazy update
-socket, reboot-allowed flag, persistent-storage writability, and fd limits.
-Helps you understand what operations are possible on this particular
-deployment.
-
-Mode: read-only | Wire: `ze-host:show-platform`
-Usage: `show host platform`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host storage`
-
-Returns size, model, transport type (nvme, sata, mmc, virtio), rotational
-flag, and NVMe firmware version where applicable.
-
-Mode: read-only | Wire: `ze-host:show-storage`
-Usage: `show host storage`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show host thermal`
-
-Returns hwmon sensor readings and per-CPU throttle counters. Non-zero throttle
-counts mean the box has been running hot enough to slow down.
-
-Mode: read-only | Wire: `ze-host:show-thermal`
-Usage: `show host thermal`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Subcommands:** `trend`
 
 ### `show host trend`
 
@@ -6677,55 +6600,41 @@ quiet, confirming, active or unreadable), its level and limit with their unit,
 how long it has been observed, the growth over the window it judged, and the
 projected time to exhaustion when one exists. An active rule also carries the
 warning it raised. The trend monitor runs only inside the daemon, so this
-command needs a running daemon. It is not part of 'show host all'.
+command needs a running daemon. It is not part of 'show host'.
 
 Mode: read-only | Wire: `ze-host:show-trend`
 Usage: `show host trend`
+Answer shape: `tab`
+Column orders: `name`, `state`, `level`, `limit`, `unit`, `growth`, `exhaustion-seconds`, `observed-seconds`, `growth-window-seconds`, `warning`, `failure-source`, `failure-cause`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show interface`
 
-Without arguments, returns all interfaces with full detail.
-Narrow with '\| limit name \<name\>' or '\| limit type \<type\>', and request full
-detail with '\| extensive'. Subcommands: brief, counters, errors, rate \[\<name\>\],
-scan, pppoe-client, delegated-prefix.
+Without pipes, returns all interfaces in a named envelope.
+Narrow with '\| limit name \<name\>' or '\| limit type \<type\>', project compact
+views with '\| summary', '\| status', '\| errors', or '\| counters', and expand
+full detail with '\| extensive' or '\| recursive'. Subcommands: rate, scan,
+pppoe-client, delegated-prefix.
 
 Mode: read-only, offline | Wire: `ze-iface:show-interface`
 Usage: `show interface`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `name`, `state`, `type`, `mtu`, `mac-address`, `addresses`, `alias`, `index`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `extensive` -- Show full detail for matched interfaces
+- `status` -- Show interface operational status summary
+- `summary` -- Show compact one-line summary per interface
+- `recursive` -- Expand all nested interface fields without depth limit
+- `counters` -- Show interface Rx and Tx counters
+- `errors` -- Show interfaces with non-zero error or drop counters
+- `extensive` -- Show full detail including stats and QoS maps
 - `limit` `<name|type>` `<value>` -- Narrow interfaces by name or type
 
-**Subcommands:** `brief`, `counters`, `delegated-prefix`, `errors`, `pppoe-client`, `rate`, `scan`
-
-### `show interface brief`
-
-It is the quick way to see what is up and what
-addresses are assigned.
-
-Mode: read-only | Wire: `ze-iface:show-interface-brief`
-Usage: `show interface brief`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show interface counters`
-
-Without a pipe filter, returns Rx and Tx statistics for every
-interface. Narrow to one interface with 'show interface counters \| limit name \<name\>'.
-A backend that keeps no statistics for an interface answers no counters available rather
-than an error.
-
-Mode: read-only | Wire: `ze-iface:show-interface-counters`
-Usage: `show interface counters`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `limit` `name` `<value>` -- Narrow interface counters by interface name
+**Subcommands:** `delegated-prefix`, `pppoe-client`, `rate`, `scan`
 
 ### `show interface delegated-prefix`
 
@@ -6742,18 +6651,11 @@ three carries a reason, and the last two name the delegated prefix.
 
 Mode: read-only | Wire: `ze-iface:show-interface-delegated-prefix`
 Usage: `show interface delegated-prefix`
+Answer shape: `tab`
+Address fields: `address`, `prefix`, `delegated`
+Column orders: `interface`, `unit`, `source`, `subnet-id`, `state`, `device`, `address`, `prefix`, `delegated`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show interface errors`
-
-Filters to only interfaces with non-zero Rx/Tx error or
-drop counters. It is the quick way to find troubled links.
-
-Mode: read-only | Wire: `ze-iface:show-interface-errors`
-Usage: `show interface errors`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show interface pppoe-client`
 
@@ -6769,19 +6671,27 @@ is empty when no prefix is delegated.
 
 Mode: read-only | Wire: `ze-iface:show-interface-pppoe-client`
 Usage: `show interface pppoe-client`
+Answer shape: `tab`
+Address fields: `local-ip`, `peer-ip`
+Column orders: `name`, `state`, `source-interface`, `ppp-interface`, `session-id`, `local-ip`, `peer-ip`, `uptime`, `dns-servers`, `delegated-prefixes`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show interface rate`
 
-Returns rx/tx bytes and packets per second. Pass an
-interface name to narrow the output. Requires the rate tracker. For continuous
-monitoring, use 'monitor interface rate' instead.
+Returns rx/tx bytes and packets per second. Narrow to
+one interface with '\| limit name \<name\>'. Requires the rate tracker. For
+continuous monitoring, use 'monitor interface rate' instead.
 
 Mode: read-only | Wire: `ze-iface:show-interface-rate`
 Usage: `show interface rate`
+Answer shape: `tab`
+Column orders: `name`, `rx-bps`, `tx-bps`, `rx-pps`, `tx-pps`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Narrow interface rates by interface name
 
 ### `show interface scan`
 
@@ -6791,8 +6701,10 @@ views. Use it during initial setup to see what the box has.
 
 Mode: read-only | Wire: `ze-iface:show-interface-scan`
 Usage: `show interface scan`
+Answer shape: `tab`
+Column orders: `name`, `type`, `mac-address`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show irr`
 
@@ -6807,29 +6719,56 @@ Column orders: `as-set`, `server`, `status`, `ipv4-count`, `ipv6-count`, `refres
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show isis`
+
+Returns an IS-IS speaker overview (System ID, level, NETs, overload state,
+and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use \| status
+or \| summary for focused views, or the subcommands for neighbors, database,
+routes, interfaces, hostnames, and SPF history.
+
+Mode: read-only | Wire: `ze-isis:show-isis`
+Usage: `show isis`
+Answer shape: `doc`
+Column orders: `configured`, `system-id`, `hostname`, `level`, `metric-style`, `overload`, `draining`, `interfaces-total`, `interfaces-active`, `adjacencies-total`, `adjacencies-up`, `lsps-l1`, `lsps-l2`, `routes-ipv4`, `routes-ipv6`, `spf-runs`, `nets`, `lsp-lifetime`, `lsp-refresh-interval`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show IS-IS health and operational status
+- `summary` -- Show compact IS-IS overview and totals
+
+**Examples:**
+- `show isis` -- Show IS-IS speaker overview
+- `show isis | status` -- Show IS-IS operational health
+- `show isis | summary` -- Show compact IS-IS totals
+
+**Subcommands:** `database`, `hostname`, `interface`, `neighbor`, `route`, `spf-log`
+
 ### `show isis database`
 
 Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,
 and overload bit, across Level-1 and Level-2. The own field is true on the
 LSPs this node originated and false on the LSPs it learned from a neighbor.
+Use \| depth 2 or \| recursive to expand decoded TLVs.
 
 Mode: read-only | Wire: `ze-isis:show-database`
 Usage: `show isis database`
+Answer shape: `tab`
+Column orders: `lsp-id`, `level`, `sequence`, `lifetime`, `checksum`, `overload`, `own`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
+Command-specific:
+- `status` -- Show LSDB health rollups and LSP rows
+- `summary` -- Show compact LSDB counts by level and state
+- `depth` `<value>` -- Expand LSP decoded TLVs at depth 2 or greater
+- `recursive` -- Expand all LSPs with decoded TLVs
 
-### `show isis database detail`
-
-Expands each LSP into its decoded TLVs (type, length, value) so you can read
-exactly what each node advertises. It carries the same fields as the summary
-view, the own field included.
-
-Mode: read-only | Wire: `ze-isis:show-database-detail`
-Usage: `show isis database detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Examples:**
+- `show isis database` -- Show IS-IS link-state database headers
+- `show isis database | depth 2` -- Show IS-IS LSPs with decoded TLVs
+- `show isis database | recursive` -- Show full IS-IS LSPs and decoded TLVs
+- `show isis database | summary` -- Show LSDB counts by level and state
 
 ### `show isis hostname`
 
@@ -6837,8 +6776,18 @@ Maps each System ID to the hostname it advertises in TLV 137.
 
 Mode: read-only | Wire: `ze-isis:show-hostname`
 Usage: `show isis hostname`
+Answer shape: `tab`
+Column orders: `system-id`, `hostname`, `level`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show dynamic hostname counts and rows
+- `summary` -- Show compact dynamic hostname counts
+
+**Examples:**
+- `show isis hostname` -- Show System ID to hostname mappings
+- `show isis hostname | summary` -- Show dynamic hostname counts
 
 ### `show isis interface`
 
@@ -6847,8 +6796,18 @@ flag, DIS state, and the count of Up adjacencies per circuit.
 
 Mode: read-only | Wire: `ze-isis:show-interface`
 Usage: `show isis interface`
+Answer shape: `tab`
+Column orders: `name`, `level`, `circuit-type`, `metric`, `adjacencies-up`, `passive`, `hello-interval`, `hold-multiplier`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show IS-IS circuit health rollups and rows
+- `summary` -- Show compact IS-IS circuit counts
+
+**Examples:**
+- `show isis interface` -- Show all IS-IS-enabled circuits
+- `show isis interface | summary` -- Show IS-IS circuit totals
 
 ### `show isis neighbor`
 
@@ -6857,30 +6816,45 @@ time for each IS-IS neighbor.
 
 Mode: read-only | Wire: `ze-isis:show-neighbor`
 Usage: `show isis neighbor`
+Answer shape: `tab`
+Address fields: `ipv4`, `ipv6`
+Column orders: `system-id`, `interface`, `level`, `state`, `ipv4`, `ipv6`, `hold-time`, `hold-expiry-unix`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show IS-IS neighbor health rollups and rows
+- `summary` -- Show IS-IS neighbor counts by level and state
+
+**Examples:**
+- `show isis neighbor` -- Show all IS-IS neighbor adjacencies
+- `show isis neighbor | status` -- Show neighbor health rollups and rows
+- `show isis neighbor | summary` -- Show neighbor counts
 
 ### `show isis route`
 
-Lists each prefix the SPF installed with its metric, level, up/down bit, and
-next-hops (address and outgoing interface).
+Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
+level, up/down bit, and next-hops (address and outgoing interface). Narrow by
+address family with \| limit family ipv4 or \| limit family ipv6.
 
 Mode: read-only | Wire: `ze-isis:show-route`
 Usage: `show isis route`
+Answer shape: `tab`
+Address fields: `next-hop`
+Column orders: `prefix`, `family`, `level`, `metric`, `next-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `ipv6`
+Command-specific:
+- `status` -- Show IS-IS route rollups and rows
+- `summary` -- Show compact IS-IS route counts by family and level
+- `limit` `family` `<value>` -- Narrow IS-IS routes by address family (ipv4 or ipv6)
 
-### `show isis route ipv6`
-
-Lists each IPv6 prefix the SPF installed with its metric, level, and next-hops
-(link-local address and outgoing interface).
-
-Mode: read-only | Wire: `ze-isis:show-route-ipv6`
-Usage: `show isis route ipv6`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Examples:**
+- `show isis route` -- Show all IPv4 and IPv6 IS-IS routes
+- `show isis route | limit family ipv4` -- Show IPv4 IS-IS routes
+- `show isis route | limit family ipv6` -- Show IPv6 IS-IS routes
+- `show isis route | summary` -- Show IS-IS route counts by family and level
 
 ### `show isis spf-log`
 
@@ -6889,20 +6863,35 @@ duration, and node count.
 
 Mode: read-only | Wire: `ze-isis:show-spf-log`
 Usage: `show isis spf-log`
+Answer shape: `tab`
+Column orders: `time-unix`, `level`, `trigger`, `nodes`, `duration-seconds`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show SPF run totals and log entries
+- `summary` -- Show compact SPF run counts by level
+
+**Examples:**
+- `show isis spf-log` -- Show recent IS-IS SPF runs
+- `show isis spf-log | summary` -- Show SPF run totals by level
 
 ### `show l2tp`
 
 Without a subcommand, shows a summary of tunnels and
-sessions.
+sessions. Pipe to '\| statistics' for aggregate L2TP protocol counters.
 
 Mode: read-only | Wire: `ze-l2tp:summary`
 Usage: `show l2tp`
+Answer shape: `doc`
+Column orders: `tunnel-count`, `session-count`, `listener-count`, `captured-at`, `tunnels-active`, `sessions-active`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `config`, `cqm`, `echo`, `health`, `listeners`, `observer`, `reliable`, `session`, `sessions`, `statistics`, `tunnel`, `tunnels`
+Command-specific:
+- `statistics` -- Show aggregate L2TP protocol counters
+
+**Subcommands:** `config`, `cqm`, `echo`, `health`, `listeners`, `observer`, `reliable`, `session`, `tunnel`
 
 ### `show l2tp config`
 
@@ -6911,28 +6900,43 @@ overrides. Confirms what the daemon uses.
 
 Mode: read-only | Wire: `ze-l2tp:config`
 Usage: `show l2tp config`
+Answer shape: `doc`
+Address fields: `listeners`
+Column orders: `enabled`, `max-tunnels`, `max-sessions`, `auth-method`, `mru`, `authentication-allow`, `allow-no-auth`, `hello-interval`, `hello-retries`, `shared-secret`, `listeners`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp cqm`
 
-Pass a login name for one subscriber or 'summary' for
-an overview. Use it to diagnose a poor subscriber experience.
+Without a pipe, summarizes every tracked login. Narrow with
+'\| limit login \<login\>' for the latency buckets of one subscriber. Use it to
+diagnose a poor subscriber experience.
 
 Mode: read-only | Wire: `ze-l2tp:cqm`
 Usage: `show l2tp cqm`
+Answer shape: `tab`
+Column orders: `login`, `last-state`, `echo-count`, `avg-rtt-ms`, `bucket-count`, `start`, `state`, `min-rtt-ms`, `max-rtt-ms`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `login` `<value>` -- Narrow L2TP line-quality output by subscriber login
 
 ### `show l2tp echo`
 
 Returns echo request and reply counters and round-trip
-times. Rising loss or high RTT indicates a degraded line.
+times for the subscriber selected with '\| limit login \<login\>'. Rising loss or
+high RTT indicates a degraded line.
 
 Mode: read-only | Wire: `ze-l2tp:echo`
 Usage: `show l2tp echo`
+Answer shape: `doc`
+Column orders: `login`, `bucket-state`, `last-rtt-ms`, `echo-interval`, `loss-ratio`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `login` `<value>` -- Narrow L2TP line-quality output by subscriber login
 
 ### `show l2tp health`
 
@@ -6942,8 +6946,10 @@ Reports how many sessions are degraded.
 
 Mode: read-only | Wire: `ze-l2tp:show-health`
 Usage: `show l2tp health`
+Answer shape: `tab`
+Column orders: `login`, `last-state`, `echo-count`, `avg-rtt-ms`, `bucket-count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp listeners`
 
@@ -6952,8 +6958,11 @@ tunnels on it.
 
 Mode: read-only | Wire: `ze-l2tp:listeners`
 Usage: `show l2tp listeners`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `name`, `address`, `port`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp observer`
 
@@ -6963,6 +6972,8 @@ and optional tunnel-id/listener qualifiers.
 
 Mode: read-only | Wire: `ze-l2tp:observer`
 Usage: `show l2tp observer [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Answer shape: `tab`
+Column orders: `session-id`, `tunnel-id`, `subscriber-id`, `event-count`, `last-event-type`, `last-event-time`, `timestamp`, `type`, `rtt-ms`, `actor`, `reason`, `cause`
 
 **Arguments:**
 
@@ -6972,48 +6983,50 @@ Usage: `show l2tp observer [expected-id <expected-id>] [listener <listener>] [tu
 | `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
-
-**Subcommands:** `all`
-
-### `show l2tp observer all`
-
-Return the summary of every current event ring with its original identity.
-
-Mode: read-only | Wire: `ze-l2tp:observer`
-Usage: `show l2tp observer all`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp pool`
 
 Mode: read-only
 Usage: `show l2tp pool`
+Answer shape: `doc`
+Address fields: `gateway`, `range-start`, `range-end`, `dns-primary`, `dns-secondary`, `address`, `block`
+Column orders: `gateway`, `range-start`, `range-end`, `total`, `allocated`, `available`, `dns-primary`, `dns-secondary`, `sessions`, `ipv6-pd`, `named-pools`, `named-ipv6-pools`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp reliable`
 
 Returns send and receive sequence numbers, window size,
-and retransmit queue depth. Check here when tunnel control messages stop
-moving.
+and retransmit queue depth for the tunnel selected with '\| limit id \<id\>'.
+Check here when tunnel control messages stop moving.
 
 Mode: read-only | Wire: `ze-l2tp:reliable`
 Usage: `show l2tp reliable`
+Answer shape: `doc`
+Column orders: `tunnel-id`, `ns`, `nr`, `peer-nr`, `outstanding`, `retransmit-count`, `cwnd`, `ssthresh`, `peer-rws`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
 ### `show l2tp session`
 
-Capture one original by session ID with '\| limit id \<id\>', adding
-tunnel-id, listener, or expected-id qualifiers when the ID is shared. Returns
-its PPP state and assigned addresses. List all sessions with show l2tp sessions.
+Without a pipe, one row per session, flattened across tunnels:
+local/remote ID, parent tunnel, subscriber login, and uptime. Capture one
+original by session ID with '\| limit id \<id\>', adding tunnel-id, listener, or
+expected-id qualifiers when the ID is shared, for its PPP state and assigned
+addresses.
 
 Mode: read-only | Wire: `ze-l2tp:session`
 Usage: `show l2tp session [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Answer shape: `tab`
+Address fields: `assigned-addr`, `listener`
+Column orders: `local-sid`, `remote-sid`, `tunnel-local-tid`, `state`, `username`, `assigned-addr`, `family`, `mru`, `mtu`, `auth-method`, `proxy-lcp`, `listener`, `subscriber-id`, `created-at`
 
 **Arguments:**
 
@@ -7023,7 +7036,7 @@ Usage: `show l2tp session [expected-id <expected-id>] [listener <listener>] [tun
 | `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
@@ -7038,6 +7051,9 @@ tunnel-id and listener.
 
 Mode: read-only | Wire: `ze-l2tp:session-history`
 Usage: `show l2tp session history [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Answer shape: `tab`
+Address fields: `assigned-addr`, `listener`
+Column orders: `timestamp`, `from`, `to`, `trigger`
 
 **Arguments:**
 
@@ -7047,7 +7063,7 @@ Usage: `show l2tp session history [expected-id <expected-id>] [listener <listene
 | `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
@@ -7060,6 +7076,9 @@ narrowed with '\| limit id \<id\>' and optional tunnel-id/listener qualifiers.
 
 Mode: read-only | Wire: `ze-l2tp:session-traffic`
 Usage: `show l2tp session traffic [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Answer shape: `tab`
+Address fields: `listener`
+Column orders: `session-id`, `tunnel-id`, `ppp-interface`, `rx-bytes`, `tx-bytes`, `rx-packets`, `tx-packets`, `rx-errors`, `tx-errors`, `rx-dropped`, `tx-dropped`, `subscriber-id`, `listener`
 
 **Arguments:**
 
@@ -7069,50 +7088,35 @@ Usage: `show l2tp session traffic [expected-id <expected-id>] [listener <listene
 | `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
-
-### `show l2tp sessions`
-
-One line per session: local/remote ID, parent tunnel,
-subscriber login, and uptime.
-
-Mode: read-only | Wire: `ze-l2tp:sessions`
-Usage: `show l2tp sessions`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp shaper`
 
 Mode: read-only
 Usage: `show l2tp shaper`
+Answer shape: `tab`
+Column orders: `subscriber-id`, `access-type`, `interface`, `download-rate-bps`, `upload-rate-bps`, `tunnel-id`, `session-id`, `applied-at`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show l2tp statistics`
-
-Tunnels and sessions established, control messages
-sent and received, retransmits, and errors. It is the first command to run for
-L2TP health.
-
-Mode: read-only | Wire: `ze-l2tp:statistics`
-Usage: `show l2tp statistics`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show l2tp tunnel`
 
-Narrow by local tunnel ID with '\| limit id \<id\>'. Returns control channel
-state, peer endpoint, hello interval, and all assigned sessions. Zero is refused
-because RFC 2661 reserves it, and an unknown ID is refused with 'no tunnel with
-local-tid'.
+Without a pipe, one row per tunnel: local/remote ID, peer address,
+session count, and uptime. Narrow by local tunnel ID with '\| limit id \<id\>' for
+its control channel state, peer endpoint, hello interval, and all assigned
+sessions. Zero is refused because RFC 2661 reserves it, and an unknown ID is
+refused with 'no tunnel with local-tid'.
 
 Mode: read-only | Wire: `ze-l2tp:tunnel`
 Usage: `show l2tp tunnel`
+Answer shape: `tab`
+Address fields: `peer`
+Column orders: `local-tid`, `remote-tid`, `peer`, `peer-hostname`, `state`, `session-count`, `max-sessions`, `peer-framing`, `peer-bearer`, `peer-recv-window`, `created-at`, `last-activity`, `sessions`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
@@ -7122,23 +7126,18 @@ Command-specific:
 ### `show l2tp tunnel history`
 
 Timestamped FSM entries showing how the tunnel
-reached its current state. Use this to diagnose a tunnel establishment
-failure.
+selected with '\| limit id \<id\>' reached its current state. Use this to diagnose
+a tunnel establishment failure.
 
 Mode: read-only | Wire: `ze-l2tp:tunnel-history`
 Usage: `show l2tp tunnel history`
+Answer shape: `tab`
+Column orders: `timestamp`, `from`, `to`, `trigger`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show l2tp tunnels`
-
-One line per tunnel: local/remote ID, peer address,
-session count, and uptime.
-
-Mode: read-only | Wire: `ze-l2tp:tunnels`
-Usage: `show l2tp tunnels`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `id` `<value>` -- Narrow L2TP display output by local tunnel or session ID
 
 ### `show ldp binding`
 
@@ -7147,8 +7146,11 @@ verify label distribution is working.
 
 Mode: read-only | Wire: `ze-ldp:show-binding`
 Usage: `show ldp binding`
+Answer shape: `tab`
+Address fields: `fec`, `peer-address`
+Column orders: `fec`, `label`, `direction`, `peer-address`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ldp neighbor`
 
@@ -7157,8 +7159,11 @@ LDP neighbor.
 
 Mode: read-only | Wire: `ze-ldp:show-neighbor`
 Usage: `show ldp neighbor`
+Answer shape: `tab`
+Address fields: `transport-address`
+Column orders: `lsr-id`, `transport-address`, `state`, `hold-time`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show log levels`
 
@@ -7167,30 +7172,28 @@ to change a level at runtime without restarting.
 
 Mode: read-only | Wire: `ze-log:bgp-log-levels`
 Usage: `show log levels`
+Answer shape: `doc`
+Column orders: `levels`, `count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show log recent`
 
-Filters (all optional): level \<lvl\>, component \<name\>, count \<N\>. Newest
-entries first. Useful when you cannot access the log file directly.
+Returns newest log entries first from the in-memory ring. Narrow with
+'\| limit level \<lvl\>', '\| limit component \<name\>', '\| limit plugin \<name\>',
+'\| limit operation \<id\>', and '\| first \<N\>'. Useful when you cannot access
+the log file directly.
 
 Mode: read-only | Wire: `ze-log:bgp-log-recent`
-Usage: `show log recent [level <disabled|debug|info|warn|err>] [component <component>] [count <count>]`
+Usage: `show log recent`
+Answer shape: `tab`
+Column orders: `timestamp`, `level`, `component`, `message`, `operation-id`, `attributes`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `level` | `enum` |  | `disabled`, `debug`, `info`, `warn`, `err` | Filter by log level | Keeps the entries whose level equals this value, and no other level. Without it every level is shown. |
-| `component` | `string` |  |  | Filter by component name | Keeps the entries whose component name equals this value exactly. Without it every component is shown. |
-| `count` | `uint` |  |  | Maximum number of entries | Stops the answer after this many entries, newest first. It MUST be 1 or more, and without it every buffered entry is shown. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `operation` `<value>` -- Filter entries by operation correlation ID
-- `plugin` `<value>` -- Inspect recent logs from a running plugin process by endpoint name instead of the daemon
+- `first` `<value>` -- Limit returned log entries to the newest N
+- `limit` `<level|component|plugin|operation>` `<value>` -- Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID
 
 ### `show metrics`
 
@@ -7200,8 +7203,10 @@ label \<key\> \<value\> clauses (multiple label filters are ANDed).
 
 Mode: read-only | Wire: `ze-cmd:show-metrics-query`
 Usage: `show metrics [label <key> <value> ...]`
+Answer shape: `tab`
+Column orders: `line`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Filter Prometheus metrics to one metric by name
@@ -7214,8 +7219,10 @@ Useful for discovering what metrics exist before querying them.
 
 Mode: read-only | Wire: `ze-cmd:bgp-metrics-list`
 Usage: `show metrics list`
+Answer shape: `doc`
+Column orders: `names`, `count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show metrics pool`
 
@@ -7225,8 +7232,10 @@ memory pooling is saving you.
 
 Mode: read-only | Wire: `ze-bgp:pool-stats`
 Usage: `show metrics pool`
+Answer shape: `tab`
+Column orders: `name`, `live-slots`, `dead-slots`, `live-bytes`, `dead-bytes`, `intern`, `hits`, `dedup-rate`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show metrics values`
 
@@ -7235,25 +7244,27 @@ for feeding into Prometheus, Grafana, or curl-based monitoring.
 
 Mode: read-only | Wire: `ze-cmd:bgp-metrics-values`
 Usage: `show metrics values`
+Answer shape: `doc`
+Column orders: `metrics`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show mpls forwarding`
 
 Each entry shows the incoming label, swap/push/pop operation, and outgoing
 next-hop. Ze reads the data plane that 'interface backend' selects: the kernel MPLS
-table, or VPP MPLS table 0. Pass 'limit N' to cap large tables.
+table, or VPP MPLS table 0. Use '\| first \<n\>' to cap large tables.
 
 Mode: read-only | Wire: `ze-mpls:show-forwarding`
-Usage: `show mpls forwarding [limit <limit>]`
+Usage: `show mpls forwarding`
+Answer shape: `tab`
+Address fields: `fec`, `next-hop`
+Column orders: `in-label`, `fec`, `operation`, `out-labels`, `next-hop`, `device`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `limit` | `uint` |  |  | Maximum number of entries. | The value is a positive integer. Ze returns at most that many entries and sets truncated to true when the data plane holds more. Absent, the value is 100000. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `first` `<value>` -- Cap the number of MPLS forwarding entries read
 
 ### `show mtu`
 
@@ -7262,10 +7273,11 @@ tunnel endpoint and to the reference address. It derives each tunnel ceiling
 from live encapsulation state. It reports each tunnel interface as oversized,
 tight, under-utilized, or correct, with the commands that fix it. The run
 changes nothing on the router. With host \<address\>, Ze measures one address
-instead of the tunnels.
+instead of the tunnels. Use '\| recursive' to include every probe sent and
+every reply received per target.
 
 Mode: read-only | Wire: `ze-mtu:show-mtu`
-Usage: `show mtu [host <host>] [search <exhaustive>] [view <detail>]`
+Usage: `show mtu [host <host>] [search <exhaustive>]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -7274,33 +7286,39 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `host` | `union` |  |  | Measure one address instead of the tunnel endpoints. | The value follows the host keyword and names one IPv4 or IPv6 address. Ze measures the path MTU to that address alone and skips all tunnels and the reference address. Ze refuses a hostname because probes go to the typed address. |
 | `search` | `enum` |  | `exhaustive` | exhaustive: a slower run that probes every size and discards the cached and reported path MTU. | The bare word exhaustive makes the run slower and its figure comes from probing every size on the wire: the path MTU the kernel remembered and the value a router reported are both discarded, so a stale or poisoned cache value cannot reach the answer. |
-| `view` | `enum` |  | `detail` | detail: report every probe sent and every reply received. | The bare word detail adds, per target, the size of every probe sent and the answer each one received, so an operator can follow how the value was found. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `recursive` -- Report every probe size tried and every reply received per target
 
 ### `show neighbor`
 
 Lists IPv4 ARP and IPv6 ND entries with MAC addresses and
-states. Pass ipv4 or ipv6 to filter by address family. No argument shows both.
-For the IPv4-only view, 'show arp' is a shortcut.
+states. Narrow by address family with '\| limit family \<ipv4\|ipv6\|any\|all\>'.
+Without a pipe, shows both families. For the IPv4-only view, 'show arp' is a
+shortcut.
 
 Mode: read-only | Wire: `ze-iface:show-neighbor`
-Usage: `show neighbor [family <ipv4|ipv6|any|all>]`
+Usage: `show neighbor`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `address`, `mac-address`, `device`, `family`, `state`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `family` | `enum` |  | `ipv4`, `ipv6`, `any`, `all` | Address family filter | Selects the address family the answer carries. The default when it is absent is both families. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `family` `<value>` -- Narrow neighbors by address family (ipv4, ipv6, any, all)
 
 ### `show nexthop-table`
 
 Mode: read-only
 Usage: `show nexthop-table`
+Answer shape: `tab`
+Address fields: `next-hop`, `direct-nh`, `dependents`
+Column orders: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf`
 
@@ -7309,8 +7327,14 @@ stub-router (max-metric) state.
 
 Mode: read-only | Wire: `ze-ospf:show-ospf`
 Usage: `show ospf`
+Answer shape: `tab`
+Column orders: `area-id`, `type`, `interface-count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show OSPFv2 health, role, and neighbor rollups
+- `summary` -- Show compact OSPFv2 process summary counts
 
 **Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `route`, `segment-routing`, `spf`, `te-database`, `virtual-links`
 
@@ -7320,186 +7344,46 @@ Lists each reachable ABR/ASBR with its router-id, cost, next-hops, and area.
 
 Mode: read-only | Wire: `ze-ospf:show-border-routers`
 Usage: `show ospf border-routers`
+Answer shape: `tab`
+Column orders: `router-id`, `kind`, `area`, `metric`, `next-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf database`
 
 Lists each LSA with its LS Type, Link State ID, Advertising Router, sequence
-number, age, and checksum.
+number, age, and checksum. Narrow by LSA type with \| limit type \<type\>
+(router, network, summary, asbr-summary, external, nssa-external, opaque-link,
+opaque-area, opaque-as) and decode opaque LSA bodies with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-database`
 Usage: `show ospf database`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `asbr-summary`, `external`, `network`, `nssa-external`, `opaque-area`, `opaque-as`, `opaque-link`, `router`, `router-information`, `summary`
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
+- `limit` `type` `<value>` -- Narrow OSPFv2 LSAs by LSA type
 
-### `show ospf database asbr-summary`
-
-RFC 2328 Section 12.4.3 states that a Type 4 Summary-LSA describes a route
-to an AS boundary router. A Type 3 describes a route to a network instead.
-Both come from an area border router, and both are flooded through one area.
-
-Mode: read-only | Wire: `ze-ospf:show-database-asbr-summary`
-Usage: `show ospf database asbr-summary`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database external`
-
-RFC 2328 Section 12.4.4 states that an AS boundary router originates an
-AS-external-LSA. The LSA describes a route to a destination in another
-Autonomous System, and it is flooded throughout the AS. Ze reads the AS-wide
-store for it, so no area appears in the answer.
-
-Mode: read-only | Wire: `ze-ospf:show-database-external`
-Usage: `show ospf database external`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database network`
-
-RFC 2328 Section 12.4.2 states that the Designated Router originates a
-Network-LSA for a broadcast or NBMA network. The LSA lists the routers
-connected to that network. It is flooded throughout a single area only. A
-point-to-point link has no Designated Router, so it produces none.
-
-Mode: read-only | Wire: `ze-ospf:show-database-network`
-Usage: `show ospf database network`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database nssa-external`
-
-RFC 3101 Section 2.3 states that a Type 7 LSA is advertised only within a
-single NSSA. A border router does not flood it into the backbone. It
-translates selected Type 7 LSAs into Type 5 instead, so a translated route
-appears under the AS-external view and not here.
-
-Mode: read-only | Wire: `ze-ospf:show-database-nssa-external`
-Usage: `show ospf database nssa-external`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database opaque-area`
-
-RFC 5250 Section 3 gives link-state type-10 an area-local scope: a
-type-10 opaque LSA is not flooded beyond the borders of its area.
-So this view is per area, and an area border router does not carry
-what it lists into the backbone.
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-area`
-Usage: `show ospf database opaque-area`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `detail`
-
-### `show ospf database opaque-area detail`
-
-A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-area-detail`
-Usage: `show ospf database opaque-area detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database opaque-as`
-
-RFC 5250 Section 3 floods link-state type-11 throughout the
-autonomous system. It takes the scope of an AS-external (type-5)
-LSA. A type-11 opaque LSA reaches every transit area. It is not
-flooded into a stub area or an NSSA. A router does not originate
-one into a connected stub area or NSSA. One received from a
-neighbor inside such an area is rejected.
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-as`
-Usage: `show ospf database opaque-as`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `detail`
-
-### `show ospf database opaque-as detail`
-
-A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-as-detail`
-Usage: `show ospf database opaque-as detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database opaque-link`
-
-RFC 5250 Section 3 gives link-state type-9 a link-local scope. A
-type-9 opaque LSA is not flooded beyond the local subnetwork. This
-view is therefore per link. No other link holds an LSA listed here,
-and no router past the local segment holds one.
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-link`
-Usage: `show ospf database opaque-link`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `detail`
-
-### `show ospf database opaque-link detail`
-
-A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).
-
-Mode: read-only | Wire: `ze-ospf:show-database-opaque-link-detail`
-Usage: `show ospf database opaque-link detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf database router`
-
-RFC 2328 Section 12.4.1 states that every router originates a Router-LSA.
-The LSA describes the collected states of the router's interfaces to one area.
-It is flooded throughout a single area only, and Ze reads the per-area store
-for it.
-
-Mode: read-only | Wire: `ze-ospf:show-database-router`
-Usage: `show ospf database router`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Subcommands:** `router-information`
 
 ### `show ospf database router-information`
 
 OSPFv2 opaque type 4 and OSPFv3 function code 12, decoded into the
-advertised informational capability bits and the TLV list. The address-family keyword
-narrows the OSPFv3 part to one address family and leaves the OSPFv2 part whole.
+advertised informational capability bits and the TLV list. Narrow the OSPFv3
+part to one address family with \| limit address-family \<af\>.
 
 Mode: read-only | Wire: `ze-ospf:show-database-router-information`
-Usage: `show ospf database router-information [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf database router-information`
 Answer shape: `tab`
-Column orders: `af`, `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `af`, `scope`, `advertising-router`, `effective-instance`, `informational-capabilities`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show ospf database summary`
-
-RFC 2328 Section 12.4.3 states that an area border router originates a
-Summary-LSA. A Type 3 Summary-LSA describes a route to a network outside the
-area and inside the AS. Ze reads the per-area store for it.
-
-Mode: read-only | Wire: `ze-ospf:show-database-summary`
-Usage: `show ospf database summary`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf graceful-restart`
 
@@ -7509,8 +7393,10 @@ remaining grace).
 
 Mode: read-only | Wire: `ze-ospf:show-graceful-restart`
 Usage: `show ospf graceful-restart`
+Answer shape: `tab`
+Column orders: `interface`, `router`, `remaining-seconds`, `was-dr`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf instance`
 
@@ -7519,30 +7405,27 @@ interface, neighbor, and link-state database state.
 
 Mode: read-only | Wire: `ze-ospf:show-instance`
 Usage: `show ospf instance`
+Answer shape: `tab`
+Column orders: `instance-id`, `router-id`, `area-count`, `interface-count`, `neighbor-count`, `lsa-count`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf interface`
 
 Returns area, network-type, cost, ISM state, DR/BDR, hello/dead intervals,
-priority, and passive flag per interface.
+priority, and passive flag per interface. Expand full ISM state, all three
+timers, and opaque-capable neighbor count with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-interface`
 Usage: `show ospf interface`
+Answer shape: `tab`
+Column orders: `name`, `area`, `state`, `network-type`, `cost`, `neighbor-count`, `dr`, `bdr`, `priority`, `passive`, `hello-interval`, `dead-interval`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
-
-### `show ospf interface detail`
-
-Returns the ISM state, the DR and BDR election detail, all three
-timers, and the opaque-capable neighbor count.
-
-Mode: read-only | Wire: `ze-ospf:show-interface-detail`
-Usage: `show ospf interface detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
 
 ### `show ospf ipv6`
 
@@ -7553,200 +7436,68 @@ distinguishable.
 
 Mode: read-only | Wire: `ze-ospf:show-ipv6`
 Usage: `show ospf ipv6`
+Answer shape: `tab`
+Column orders: `address-family`, `instance-id`, `router-id`, `interfaces`, `neighbors`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show OSPFv3 running address families and neighbor totals
+- `summary` -- Show compact OSPFv3 instance and neighbor counts
 
 **Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `route`, `segment-routing`, `spf`
 
 ### `show ospf ipv6 database`
 
-Base types decode into named fields; unknown function codes fall back to a
-scope-aware header + body-hex view (spec-ospf-ext-14).
+Lists every native OSPFv3 LSA with its scope-aware header. Expand with
+\| depth 2 or \| recursive to decode each body (base types, RFC 8362 extended LSAs,
+and unknown function codes as body-hex). Narrow with \| limit address-family \<af\>,
+\| limit type \<type\> (including router and extended), or \| limit scope \<link\|area\|as\>.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-database`
-Usage: `show ospf ipv6 database [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 database`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `address-family`, `instance-id`, `lsas`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`, `extended`, `router`, `router-information`, `scope`, `segment-routing`
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
+- `limit` `<address-family|type|scope>` `<value>` -- Narrow OSPFv3 LSAs by address-family, type, or scope
 
-### `show ospf ipv6 database detail`
-
-The parent command decodes the base types only. This form decodes
-every LSA body. An unknown function code then arrives as a scope-aware header
-beside its body hex, rather than as a named record.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-detail`
-Usage: `show ospf ipv6 database detail [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf ipv6 database extended`
-
-Covers E-Router, E-Network, E-Inter-Area, E-AS-External, E-Link and
-E-Intra-Area-Prefix. Each LSA decodes into named TLVs.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-extended`
-Usage: `show ospf ipv6 database extended [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf ipv6 database router detail`
-
-Each body decodes into its interface records: the type, the metric, the
-Interface ID, the neighbor Interface ID and the neighbor Router ID. RFC 5340
-Section 2.2 states that a Router-LSA no longer contains a network address and
-expresses topology only.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-router-detail`
-Usage: `show ospf ipv6 database router detail [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Subcommands:** `router-information`
 
 ### `show ospf ipv6 database router-information`
 
 The LSA carries function code 12. Each one decodes into its
-capability bits and its TLVs.
+capability bits and its TLVs. Narrow with \| limit address-family \<af\>.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-router-information`
-Usage: `show ospf ipv6 database router-information [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 database router-information`
 Answer shape: `tab`
-Column orders: `af`, `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `af`, `address-family`, `instance-id`, `scope`, `advertising-router`, `effective-instance`, `informational-capabilities`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show ospf ipv6 database scope area`
-
-RFC 5340 Section 2.3 gives area scope to the router-LSA, the network-LSA,
-the inter-area-prefix-LSA, the inter-area-router-LSA and the
-intra-area-prefix-LSA. Ze reads the per-area store for them.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-scope-area`
-Usage: `show ospf ipv6 database scope area [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf ipv6 database scope as`
-
-RFC 5340 Section 2.3 states that an AS-scope LSA is flooded throughout the
-routing domain, and that a router which originates one is an AS Boundary
-Router. Ze reads the AS-wide store for it, and no area appears in the answer.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-scope-as`
-Usage: `show ospf ipv6 database scope as [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf ipv6 database scope link`
-
-Ze reads the per-interface Link-LSA store as well as the area store, so a
-Link-LSA appears here beside its interface. RFC 5340 Section 2.3 states that a
-link-local LSA is flooded on the local link and no further.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-scope-link`
-Usage: `show ospf ipv6 database scope link [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show ospf ipv6 database segment-routing`
-
-This is a summary rather than a decode. The Segment Routing content lives in
-the Router Information LSA and in the extended LSAs, and the two commands
-above decode those LSAs in full.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-database-segment-routing`
-Usage: `show ospf ipv6 database segment-routing [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 graceful-restart`
 
 The restarter state (in-restart or not, grace end, reason) and the
 per-neighbor helper sessions (which neighbors are being helped and their
-remaining grace).
+remaining grace). Narrow with \| limit address-family \<af\>.
 
 Mode: read-only | Wire: `ze-ospf:show-ipv6-graceful-restart`
-Usage: `show ospf ipv6 graceful-restart [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 graceful-restart`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `address-family`, `instance-id`, `restarter-enabled`, `helper-enabled`, `restarting`, `restart-interval`, `helpers`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 instance`
 
@@ -7755,161 +7506,102 @@ count, and its neighbor count.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-instance`
 Usage: `show ospf ipv6 instance`
+Answer shape: `tab`
+Column orders: `address-family`, `instance-id`, `router-id`, `areas`, `neighbors`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf ipv6 interface`
 
-Returns per interface whether IPsec is configured, the protocol (ah/esp) and
-SPI, and whether the kernel SA is installed. The key is never shown.
+Returns per-interface OSPFv3 RFC 4552 IPsec status (protocol, SPI, installed;
+never the key). Narrow by address family with \| limit address-family \<af\> and
+expand full ISM state, DR/BDR, timers, Interface ID, and Instance ID with
+\| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-ipv6-interface`
-Usage: `show ospf ipv6 interface [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 interface`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `address-family`, `instance-id`, `interface`, `ipsec`, `installed`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
-
-### `show ospf ipv6 interface detail`
-
-Returns the ISM state, the DR and BDR by Router ID, the timers, the
-local Interface ID, and the Instance ID.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-interface-detail`
-Usage: `show ospf ipv6 interface detail [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 neighbor`
 
 Each neighbor carries the link-local address as its identity, the
-adjacency state, the DR and BDR by Router ID, and the dead time.
+adjacency state, the DR and BDR by Router ID, and the dead time. Narrow with
+\| limit address-family \<af\> and expand full DD sequence, decoded Options
+(R/V6/E/N/AF), list sizes, and last NSM event with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-neighbor`
-Usage: `show ospf ipv6 neighbor [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 neighbor`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
+Address fields: `address`
+Column orders: `address-family`, `instance-id`, `router-id`, `interface`, `state`, `area`, `priority`, `dead-time`, `dr`, `bdr`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `detail`
-
-### `show ospf ipv6 neighbor detail`
-
-Returns the advertised Interface ID, the DD sequence, the decoded
-Options (R/V6/E/N/AF), the list sizes, the last NSM event, and the timers.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-neighbor-detail`
-Usage: `show ospf ipv6 neighbor detail [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 route`
 
 Lists each prefix an OSPFv3 SPF run computed, with its path type, cost,
 next-hops and area. Each row names the address-family and instance-id of the
 engine that computed it, so an IPv4-unicast instance's routes sit beside the
-IPv6-unicast ones. show ospf route answers the OSPFv2 routes.
+IPv6-unicast ones. Narrow with \| limit address-family \<af\>.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-route`
-Usage: `show ospf ipv6 route [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 route`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
+Address fields: `prefix`
+Column orders: `address-family`, `instance-id`, `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 segment-routing`
 
 The configured SRGB/SRLB label ranges, the advertised SR-Algorithm,
 this node's node Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.
+Narrow with \| limit address-family \<af\>.
 
 Mode: read-only | Wire: `ze-ospf:show-ipv6-segment-routing`
-Usage: `show ospf ipv6 segment-routing [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 segment-routing`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `address-family`, `instance-id`, `family`, `enabled`, `srgb`, `srlb`, `prefix-sids`, `adj-sids`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ipv6 spf`
 
 The history is read from every running OSPFv3 address family, and
-each run names its address-family and instance-id. A router that
-runs no OSPFv3 engine answers an empty list rather than an error.
-That reads the same as a router whose engines have run no SPF yet.
+each run names its address-family and instance-id. Narrow with
+\| limit address-family \<af\> and expand per-prefix SPF tie-break explanations
+with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-spf`
-Usage: `show ospf ipv6 spf [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+Usage: `show ospf ipv6 spf`
 Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
+Column orders: `address-family`, `instance-id`, `area`, `node-count`, `duration-seconds`, `pending`, `current-delay-ms`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
-
-### `show ospf ipv6 spf detail`
-
-The command is read-only.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-spf-detail`
-Usage: `show ospf ipv6 spf detail [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
-Answer shape: `tab`
-Column orders: `address-family`, `instance-id`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `address-family` | `enum` |  | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family. | Without it the view answers for every running OSPFv3 address family, and each row names its address-family and instance-id. With it the view answers for that one family. A family that is not running is refused, and the refusal names the running ones; show ospf ipv6 instance lists them too. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
+- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
 
 ### `show ospf ldp-sync`
 
@@ -7919,31 +7611,29 @@ not-synchronized after having been synchronized.
 
 Mode: read-only | Wire: `ze-ospf:show-ldp-sync`
 Usage: `show ospf ldp-sync`
+Answer shape: `tab`
+Column orders: `interface`, `state`, `effective-metric`, `holddown-seconds`, `remaining-holddown-seconds`, `stuck`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf neighbor`
 
 Returns each neighbor's router-id, interface, adjacency state, DR/BDR,
-priority, dead time, and address.
+priority, dead time, and address. Expand full DD sequence, decoded Options
+including the RFC 5250 O-bit, request/summary list sizes, and last NSM event
+with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-neighbor`
 Usage: `show ospf neighbor`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `router-id`, `interface`, `state`, `area`, `priority`, `dead-time`, `dr`, `bdr`, `opaque-capable`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
-
-### `show ospf neighbor detail`
-
-Returns the DD sequence, the decoded Options including the RFC 5250
-O-bit, the request and summary list sizes, the last NSM event, and the
-timers.
-
-Mode: read-only | Wire: `ze-ospf:show-neighbor-detail`
-Usage: `show ospf neighbor detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
 
 ### `show ospf route`
 
@@ -7952,8 +7642,11 @@ next-hops, and area.
 
 Mode: read-only | Wire: `ze-ospf:show-route`
 Usage: `show ospf route`
+Answer shape: `tab`
+Address fields: `prefix`
+Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Subcommands:** `fast-reroute`
 
@@ -7965,8 +7658,11 @@ stack. Unprotected primaries are shown as unprotected.
 
 Mode: read-only | Wire: `ze-ospf:show-route-fast-reroute`
 Usage: `show ospf route fast-reroute`
+Answer shape: `tab`
+Address fields: `prefix`
+Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf segment-routing`
 
@@ -7975,31 +7671,26 @@ this node's node Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.
 
 Mode: read-only | Wire: `ze-ospf:show-segment-routing`
 Usage: `show ospf segment-routing`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf spf`
 
 Returns the most recent per-area SPF runs with their timestamp, duration, node
-count, and pending state.
+count, and pending state. Expand per-prefix candidate paths, winning cost, and
+RFC 2328 section 16.4 tie-break explanations with \| depth 2 or \| recursive.
 
 Mode: read-only | Wire: `ze-ospf:show-spf`
 Usage: `show ospf spf`
+Answer shape: `tab`
+Column orders: `area`, `node-count`, `duration-seconds`, `pending`, `current-delay-ms`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `detail`
-
-### `show ospf spf detail`
-
-Returns the candidate paths considered for each prefix, the winning
-cost, and the RFC 2328 section 16.4 path-preference tie-break. The command is
-read-only, so the route table and the SPF run count do not change.
-
-Mode: read-only | Wire: `ze-ospf:show-spf-detail`
-Usage: `show ospf spf detail`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `depth` `<value>` -- Expand nested OSPF details up to depth N
+- `recursive` -- Expand full OSPF details recursively
 
 ### `show ospf te-database`
 
@@ -8009,8 +7700,9 @@ AS and remote ASBR.
 
 Mode: read-only | Wire: `ze-ospf:show-te-database`
 Usage: `show ospf te-database`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf virtual-links`
 
@@ -8019,8 +7711,10 @@ adjacency state, computed cost, and transit next hop.
 
 Mode: read-only | Wire: `ze-ospf:show-virtual-links`
 Usage: `show ospf virtual-links`
+Answer shape: `tab`
+Column orders: `remote-router-id`, `transit-area`, `state`, `cost`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ping`
 
@@ -8029,19 +7723,22 @@ Timeout uses Go duration syntax (e.g. 3s, 500ms). Confirms reachability from
 this box, not from your workstation.
 
 Mode: read-only, offline | Wire: `ze-ping:show-ping`
-Usage: `show ping [dest <dest>] [count <count>] [size <size>] [timeout <timeout>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `show ping <dest> [count <count>] [size <size>] [timeout <timeout>] [do-not-fragment <honor-cache|bypass-cache>]`
+Answer shape: `doc`
+Address fields: `destination`
+Column orders: `destination`, `sent`, `received`, `loss-percent`, `min-rtt-ms`, `avg-rtt-ms`, `max-rtt-ms`, `path-mtu`, `next-hop-mtu`, `next-hop-mtu-reported`, `replies`; `seq`, `status`, `rtt-ms`, `next-hop-mtu`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dest` | `string` |  |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `dest` | `string` | yes |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
 | `count` | `uint` |  |  | Number of ping packets. | The value is the number of echo requests Ze sends, 1 to 100, paced 10 milliseconds apart. Absent, the value is 5. |
 | `size` | `uint` |  |  | ICMP echo payload size in bytes (1-65507). Omit for the engine default. | Ze fills the payload to exactly this many bytes, with its marker copied into the front so a capture still identifies the sender. |
 | `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for each reply, in Go duration syntax, 1s to 30s. Absent, the value is 5s. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show pki certificate`
 
@@ -8051,8 +7748,10 @@ is a command of its own.
 
 Mode: read-only | Wire: `ze-pki:show-certificate`
 Usage: `show pki certificate`
+Answer shape: `doc`
+Column orders: `name`, `type`, `subject`, `issuer`, `not-before`, `not-after`, `key-algorithm`, `key-size`, `serial`, `has-private-key`, `chain-valid`, `sans`, `key-usage`, `chain-error`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one certificate by configured store name
@@ -8065,6 +7764,8 @@ Device certificates only, selected with '\| limit name \<name\>': a CA certifica
 
 Mode: read-only | Wire: `ze-pki:show-certificate-bundle-pem`
 Usage: `show pki certificate bundle pem confirm`
+Answer shape: `doc`
+Column orders: `pem`
 
 **Arguments:**
 
@@ -8072,7 +7773,7 @@ Usage: `show pki certificate bundle pem confirm`
 |------|------|----------|--------|---------|-------------|
 | `confirm` | `flag` | yes |  | Confirm cleartext private-key export. | Confirm exporting the private key in cleartext; also requires an explicit RBAC grant. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one certificate by configured store name
@@ -8083,8 +7784,10 @@ Select one certificate with '\| limit name \<name\>'. Without an algorithm, SHA-
 
 Mode: read-only | Wire: `ze-pki:show-certificate-fingerprint`
 Usage: `show pki certificate fingerprint [sha256|sha384|sha512]`
+Answer shape: `doc`
+Column orders: `name`, `algorithm`, `fingerprint`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one certificate by configured store name
@@ -8095,8 +7798,10 @@ Use this form with '\| limit name \<name\>' to give the certificate to another s
 
 Mode: read-only | Wire: `ze-pki:show-certificate-pem`
 Usage: `show pki certificate pem`
+Answer shape: `doc`
+Column orders: `pem`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one certificate by configured store name
@@ -8108,8 +7813,10 @@ Check here to find certificates approaching expiration.
 
 Mode: read-only | Wire: `ze-pki:show-certificates`
 Usage: `show pki certificates`
+Answer shape: `tab`
+Column orders: `name`, `type`, `subject-cn`, `issuer-cn`, `not-after`, `key-algorithm`, `valid`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show pki local-ca pem`
 
@@ -8119,8 +7826,10 @@ the root private key never leaves the daemon.
 
 Mode: read-only | Wire: `ze-pki:show-local-ca-pem`
 Usage: `show pki local-ca pem`
+Answer shape: `doc`
+Column orders: `subject`, `not-after`, `pem`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show plugin conformance run`
 
@@ -8219,8 +7928,11 @@ AS pattern such as as65001, or \*).
 
 Mode: read-only | Wire: `ze-bgp:show-policy-chain`
 Usage: `show policy chain [import|export]`
+Answer shape: `tab`
+Address fields: `peer`
+Column orders: `peer`, `name`, `import`, `export`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `peer` `<value>` -- Narrow policy inspection by peer selector
@@ -8232,8 +7944,9 @@ when building a new policy chain to see what filters you can use.
 
 Mode: read-only | Wire: `ze-cmd:show-policy-list`
 Usage: `show policy list`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show policy routes`
 
@@ -8241,8 +7954,10 @@ Lists PBR rules with match criteria and routing actions.
 
 Mode: read-only | Wire: `ze-policyroute:show-policy-routes`
 Usage: `show policy routes`
+Answer shape: `tab`
+Column orders: `name`, `interfaces`, `rules`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show policy test`
 
@@ -8257,6 +7972,8 @@ route-kind tokens can arrive in any order.
 
 Mode: read-only | Wire: `ze-bgp:show-policy-test`
 Usage: `show policy test <import|export> [filter <name>] update <hex> [route-kind <learned|local>] [source-asn4 <true|false>]`
+Answer shape: `doc`
+Address fields: `peer`
 
 **Arguments:**
 
@@ -8264,7 +7981,7 @@ Usage: `show policy test <import|export> [filter <name>] update <hex> [route-kin
 |------|------|----------|--------|---------|-------------|
 | `direction` | `enum` | yes | `import`, `export` | Which half of the chain to test | The word is required, and a call without it is refused. It picks which of the peer's two chains the UPDATE is fed through. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `peer` `<value>` -- Narrow policy inspection by peer selector
@@ -8274,14 +7991,19 @@ Command-specific:
 ### `show pppoe`
 
 Without a subcommand, shows a summary of active
-sessions.
+sessions. Pipe to '\| statistics' for PPPoE protocol counters.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-summary`
 Usage: `show pppoe`
+Answer shape: `doc`
+Column orders: `session-count`, `interface-count`, `captured-at`, `sessions-active`, `interfaces`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-**Subcommands:** `interfaces`, `session`, `sessions`, `statistics`
+Command-specific:
+- `statistics` -- Show PPPoE protocol message counters
+
+**Subcommands:** `interfaces`, `session`, `sessions`
 
 ### `show pppoe interfaces`
 
@@ -8290,8 +8012,10 @@ name, session limit, and how many sessions are active now.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-interfaces`
 Usage: `show pppoe interfaces`
+Answer shape: `tab`
+Column orders: `name`, `ifindex`, `sessions`, `max-sessions`, `service-names`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show pppoe session`
 
@@ -8302,8 +8026,10 @@ session with sid'. List all sessions with show pppoe sessions.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-session`
 Usage: `show pppoe session`
+Answer shape: `doc`
+Column orders: `sid`, `state`, `mac`, `interface`, `service-name`, `ppp-interface`, `unit`, `interface-index`, `created-at`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `id` `<value>` -- Narrow PPPoE session detail by local session ID
@@ -8315,19 +8041,10 @@ login, uptime, and assigned addresses.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-sessions`
 Usage: `show pppoe sessions`
+Answer shape: `tab`
+Column orders: `sid`, `state`, `mac`, `interface`, `service-name`, `ppp-interface`, `unit`, `interface-index`, `created-at`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show pppoe statistics`
-
-Returns PADI, PADO, PADR, PADS, PADT counts, active
-sessions, and errors. A rising PADI count with flat PADS means sessions are not
-completing.
-
-Mode: read-only | Wire: `ze-l2tp:pppoe-statistics`
-Usage: `show pppoe statistics`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show probe-round`
 
@@ -8336,6 +8053,9 @@ Returns per-hop RTT and IP. Use probes and max-hops to tune accuracy vs speed.
 
 Mode: read-only | Wire: `ze-traceroute:show-probe-round`
 Usage: `show probe-round [dest <dest>] [probes <probes>] [max-hops <max-hops>] [timeout <timeout>]`
+Answer shape: `tab`
+Address fields: `addr`
+Column orders: `ttl`, `addr`, `rtt-ms`
 
 **Arguments:**
 
@@ -8346,7 +8066,7 @@ Usage: `show probe-round [dest <dest>] [probes <probes>] [max-hops <max-hops>] [
 | `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes, 1 to 64. Absent, or set to 30, the round probes 16 hops. |
 | `timeout` | `string` |  |  | Timeout duration. | The value is accepted in Go duration syntax, 1s to 30s, and then not read: a probe round waits one second for every answer. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show resolve rir`
 
@@ -8358,6 +8078,7 @@ different answers.
 
 Mode: read-only | Wire: `ze-resolve:show-rir`
 Usage: `show resolve rir <asn>`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -8365,41 +8086,50 @@ Usage: `show resolve rir <asn>`
 |------|------|----------|--------|---------|-------------|
 | `asn` | `union` | yes |  | AS number to look up. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value before it searches the delegation table. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show rib`
 
 Mode: read-only
 Usage: `show rib`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`, `protocol`, `priority`, `family`, `route-type`, `ecmp-paths`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show rib candidates`
 
-Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path the chain that hid it: \`source\` (the protocol's own \`filter import\`) or \`central\` (\`rib filter import\`). \`prefix \<prefix\>\` limits the answer to one prefix.
+Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path the chain that hid it: \`source\` (the protocol's own \`filter import\`) or \`central\` (\`rib filter import\`). \`\| limit prefix \<prefix\>\` narrows the answer to one prefix.
 
 Mode: read-only
-Usage: `show rib candidates prefix <prefix>`
+Usage: `show rib candidates`
+Answer shape: `tab`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `family`, `paths`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `prefix` `<value>` -- Narrow the candidate paths to one prefix
 
 ### `show route`
 
 Lists installed routes with next-hop, interface, protocol,
-and metric. Pass a CIDR prefix or 'default' to filter, or a route limit to cap
-the output.
+and metric. Narrow to a CIDR prefix or 'default' with '\| limit prefix \<cidr\>'
+and cap the number of routes with '\| first \<n\>'.
 
 Mode: read-only | Wire: `ze-iface:show-route`
-Usage: `show route [prefix <prefix>] [limit <limit>]`
+Usage: `show route`
+Answer shape: `tab`
+Address fields: `destination`, `nexthop`
+Column orders: `destination`, `nexthop`, `device`, `protocol`, `metric`, `family`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `prefix` | `string` |  |  | CIDR prefix filter | A prefix in CIDR form, or the word default. Only routes for that prefix are listed, and every route is listed when it is absent. |
-| `limit` | `uint` |  |  | Maximum number of routes | The largest number of routes the answer carries, given after the word limit. The default is 100000, and the answer says when it was truncated. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `first` `<value>` -- Cap the number of kernel routes read
+- `limit` `prefix` `<value>` -- Filter kernel routes by CIDR prefix or default
 
 **Subcommands:** `lookup`
 
@@ -8410,6 +8140,9 @@ matching route with gateway, interface, protocol, and metric.
 
 Mode: read-only | Wire: `ze-iface:show-route-lookup`
 Usage: `show route lookup <ip>`
+Answer shape: `doc`
+Address fields: `destination`, `next-hop`
+Column orders: `destination`, `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `table`
 
 **Arguments:**
 
@@ -8417,7 +8150,31 @@ Usage: `show route lookup <ip>`
 |------|------|----------|--------|---------|-------------|
 | `ip` | `string` | yes |  | Destination IP address to look up | One IPv4 or IPv6 address without a prefix length. The kernel answers with the route it selects for a packet to that address. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show rr`
+
+A client is a peer this router reflects for, which is a configured relationship
+rather than something negotiated with the peer. Returns running state and peer counts;
+narrow with \| status or \| summary.
+
+Mode: read-only | Wire: `ze-bgp:show-rr`
+Usage: `show rr`
+Answer shape: `doc`
+Column orders: `running`, `peers`, `peers-up`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show route reflector operational state
+- `summary` -- Show compact route reflector peer counts
+
+**Examples:**
+- `show rr` -- Show route reflector running state and peer counts
+- `show rr | status` -- Show route reflector operational state
+- `show rr | summary` -- Show compact route reflector peer counts
+
+**Subcommands:** `peers`
 
 ### `show rr peers`
 
@@ -8425,18 +8182,14 @@ Lists each RR client with session state and reflected route counts.
 
 Mode: read-only | Wire: `ze-bgp:show-rr-peers`
 Usage: `show rr peers`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `address`, `remote`, `up`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show rr status`
-
-Returns cluster ID, running state, and summary statistics
-(reflected routes, client count).
-
-Mode: read-only | Wire: `ze-bgp:show-rr-status`
-Usage: `show rr status`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Examples:**
+- `show rr peers` -- Show tracked route reflector client peers
 
 ### `show rsvp-te fast-reroute`
 
@@ -8445,8 +8198,11 @@ its armed bypass, mode, and whether local protection is available and in use.
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-fast-reroute`
 Usage: `show rsvp-te fast-reroute`
+Answer shape: `tab`
+Address fields: `tunnel-endpoint`
+Column orders: `tunnel-endpoint`, `tunnel-id`, `lsp-id`, `kind`, `state`, `mode`, `node-protection`, `protection-available`, `protection-in-use`, `bypass`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show rsvp-te interface`
 
@@ -8455,8 +8211,10 @@ interface.
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-interface`
 Usage: `show rsvp-te interface`
+Answer shape: `tab`
+Column orders: `name`, `available-bandwidth`, `reserved-bandwidth`, `max-reservable`, `max-bandwidth`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show rsvp-te lsp`
 
@@ -8465,15 +8223,11 @@ configuration that created the LSP is still being handled), reserved bandwidth, 
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-lsp`
 Usage: `show rsvp-te lsp`
+Answer shape: `tab`
+Address fields: `tunnel-endpoint`, `sender-address`
+Column orders: `tunnel-endpoint`, `tunnel-id`, `lsp-id`, `sender-address`, `state`, `role`, `bandwidth`, `in-label`, `out-label`, `ero`, `rro`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show rsvp-te session`
-
-Mode: read-only
-Usage: `show rsvp-te session`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show rsvp-te tunnel`
 
@@ -8481,8 +8235,11 @@ Returns tunnel name, endpoints, signaling state, and active LSP.
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-tunnel`
 Usage: `show rsvp-te tunnel`
+Answer shape: `tab`
+Address fields: `tunnel-endpoint`
+Column orders: `tunnel-endpoint`, `tunnel-id`, `state`, `bandwidth`, `ero-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show runtime memory`
 
@@ -8492,11 +8249,13 @@ process memory (RSS/VSZ) use 'show system memory'.
 
 Mode: read-only | Wire: `ze-cmd:show-system-memory`
 Usage: `show runtime memory`
+Answer shape: `doc`
+Column orders: `alloc`, `heap-in-use`, `heap-alloc`, `sys`, `total-alloc`, `heap-objects`, `stack-in-use`, `num-gc`, `gc-cpu-pct`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
+- `limit` `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
 
 ### `show schema events`
 
@@ -8593,20 +8352,18 @@ Answer shape: `blob`
 ### `show skill`
 
 Prints one bundled skill's Markdown document. Select a skill name printed
-by show skills using \| limit name \<name\>. An unknown name is refused.
+by show skills using \| limit name \<name\>, and add \| recursive for the expanded
+document with examples and patterns where the skill carries one. An unknown name is refused.
 
 Mode: read-only, offline | Wire: `ze-skills:show-skill`
-Usage: `show skill [full]`
+Usage: `show skill`
+Answer shape: `doc`
+Column orders: `name`, `description`, `content`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `full` | `flag` |  |  | Return expanded content (with examples and patterns). | Print the expanded document, with examples and patterns, where the skill carries one. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
+- `recursive` -- Return expanded skill content with examples and patterns
 - `limit` `name` `<value>` -- Select one bundled agent skill by name
 
 ### `show skills`
@@ -8616,8 +8373,10 @@ matches the running version. Prints each bundled skill with its one-line descrip
 
 Mode: read-only, offline | Wire: `ze-skills:show-skills`
 Usage: `show skills`
+Answer shape: `tab`
+Column orders: `name`, `description`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show static`
 
@@ -8625,8 +8384,11 @@ Lists each static route with its prefix, next-hop, and interface.
 
 Mode: read-only | Wire: `ze-static:show-static`
 Usage: `show static`
+Answer shape: `tab`
+Address fields: `prefix`, `address`
+Column orders: `prefix`, `action`, `next-hops`, `table`, `metric`, `tag`, `skipped`, `skip-reason`, `description`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show status`
 
@@ -8646,8 +8408,10 @@ data loss.
 
 Mode: read-only | Wire: `ze-storage:show-smart`
 Usage: `show storage smart`
+Answer shape: `tab`
+Column orders: `name`, `transport`, `healthy`, `temp-celsius`, `error-count`, `percent-used`, `available-spare`, `power-on-hours`, `smart-enabled`, `unavailable`, `last-checked`, `last-short-test`, `last-long-test`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show subscriber`
 
@@ -8658,8 +8422,11 @@ with '\| extensive'.
 
 Mode: read-only | Wire: `ze-l2tp:subscriber-summary`
 Usage: `show subscriber`
+Answer shape: `tab`
+Address fields: `ipv4`, `ipv6-prefix`, `peer-addr`, `dns-primary`, `dns-secondary`
+Column orders: `id`, `username`, `access-type`, `state`, `interface`, `ipv4`, `duration`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `extensive` -- Show full detail for subscriber sessions
@@ -8669,57 +8436,53 @@ Command-specific:
 
 Mode: read-only
 Usage: `show sysctl`
+Answer shape: `tab`
+Column orders: `key`, `value`, `source`, `persistent`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show sysctl key`
-
-Mode: read-only
-Usage: `show sysctl key <key>`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show sysctl keys`
 
 Mode: read-only
 Usage: `show sysctl keys`
+Answer shape: `tab`
+Column orders: `key`, `type`, `description`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show sysctl profile`
-
-Mode: read-only
-Usage: `show sysctl profile <name>`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `key` `<value>` -- Show the detail of one sysctl key
 
 ### `show sysctl profiles`
 
 Mode: read-only
 Usage: `show sysctl profiles`
+Answer shape: `tab`
+Column orders: `name`, `keys`, `builtin`, `description`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `profile` `<value>` -- Show the detail of one sysctl profile
 
 ### `show system bad-packets`
 
 Returns the bounded in-memory ring of recent offending wire frames captured
 on malformed-message, RFC 7606, and task-panic recovery paths (newest first,
 up to 16 records, each payload capped at 4096 bytes). Pipe through
-'\| protocol \<name\>' to filter to one protocol.
+'\| limit protocol \<name\>' to filter to one protocol and '\| first \<1..16\>' to limit count.
 
 Mode: read-only | Wire: `ze-cmd:show-system-bad-packets`
-Usage: `show system bad-packets [count <count>]`
+Usage: `show system bad-packets`
+Answer shape: `tab`
+Address fields: `peer`
+Column orders: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `count` | `uint` |  |  | Maximum number of bad packet records to return (1-16). | Maximum number of bad packet records to return (1 to 16, default 16). |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `protocol` `<value>` -- Filter captured bad packets to one protocol
+- `first` `<value>` -- Limit returned bad packet records to the newest N entries (1-16)
+- `limit` `protocol` `<value>` -- Narrow captured bad packets to one protocol
 
 ### `show system conntrack`
 
@@ -8729,10 +8492,11 @@ conntrack table exhaustion is dropping traffic.
 
 Mode: read-only | Wire: `ze-firewall:show-system-conntrack`
 Usage: `show system conntrack`
+Answer shape: `doc`
 
 **Requires backend:** `kernel`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system cpu`
 
@@ -8742,8 +8506,10 @@ hogging threads.
 
 Mode: read-only | Wire: `ze-cmd:show-system-cpu`
 Usage: `show system cpu`
+Answer shape: `doc`
+Column orders: `num-cpu`, `num-goroutines`, `max-procs`, `go-version`, `hardware`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system date`
 
@@ -8752,8 +8518,10 @@ different timezone than you are.
 
 Mode: read-only | Wire: `ze-cmd:show-system-date`
 Usage: `show system date`
+Answer shape: `doc`
+Column orders: `time`, `timezone`, `utc-offset-secs`, `unix`, `unix-nano`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system dns`
 
@@ -8771,77 +8539,79 @@ daemon runs withdraws its selection, so it is absent too.
 
 Mode: read-only | Wire: `ze-system-dns:show-system-dns`
 Usage: `show system dns`
+Answer shape: `doc`
+Address fields: `addresses`, `servers`
+Column orders: `records`, `consumers`; `origin`, `interface`, `unit`, `addresses`, `received-at`, `expires-at`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system drift`
 
 Runs read-only dataplane drift checks comparing Ze's intended state against
 live programmed kernel or VPP state across every registered subsystem. Pipe
-through '\| subsystem \<name\>' to inspect one registered subsystem.
+through '\| limit subsystem \<name\>' to inspect one registered subsystem.
 
 Mode: read-only | Wire: `ze-cmd:show-system-drift`
 Usage: `show system drift`
+Answer shape: `tab`
+Column orders: `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `subsystem` `<value>` -- Filter drift check to one registered subsystem
+- `limit` `subsystem` `<value>` -- Narrow the drift check to one registered subsystem
 
 ### `show system file-descriptors`
 
-Summary mode: totals by type (socket, pipe, file). Detail mode: every
-fd with its path and type. Linux only (reads /proc/self/fd). Check
-this when you suspect fd exhaustion.
+Returns totals by type (socket, pipe, file) and soft/hard limits by default
+(same as '\| summary'). Pipe through '\| recursive' to append one row per open descriptor
+with its number, target, and type. Linux only (reads /proc/self/fd). Check this when
+you suspect fd exhaustion.
 
 Mode: read-only | Wire: `ze-cmd:show-system-file-descriptors`
-Usage: `show system file-descriptors [mode <summary|detail>]`
+Usage: `show system file-descriptors`
+Answer shape: `doc`
+Column orders: `total`, `by-type`, `soft-limit`, `hard-limit`, `fds`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `mode` | `enum` |  | `summary`, `detail` | Display mode. | The word is optional and the default is summary. Detail keeps the totals and appends the descriptor rows, so the output grows with the number of open files. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `summary` -- Show file descriptor totals by type and soft/hard limits
+- `recursive` -- Include one row per open file descriptor beside the totals
 
 ### `show system goroutines`
 
-Modes: summary (groups by state), blocked (only lock/channel waiters),
-full (all stacks). Default: summary. Share the output with support
-when the daemon stops responding.
+Returns the goroutine total and a count per state by default (same as
+'\| summary'). Pipe through '\| limit mode blocked' to list waiting goroutines,
+'\| recursive' to dump every goroutine stack (up to 16 MB), or '\| limit plugin \<name\>'
+to inspect a running plugin process. Share the output with support when the daemon
+stops responding.
 
 Mode: read-only | Wire: `ze-cmd:show-system-goroutines`
-Usage: `show system goroutines [mode <summary|blocked|full>]`
+Usage: `show system goroutines`
+Answer shape: `doc`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `mode` | `enum` |  | `summary`, `blocked`, `full` | Display mode. | The word is optional and the default is summary. The blocked list carries each waiting goroutine with its id, its state and its stack, after the same totals. A full dump is one text block of up to 16 MB, so keep it for a hang. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
+- `summary` -- Show the goroutine total and the count per state (the default)
+- `recursive` -- Dump every goroutine stack, up to 16 MB (same as \| limit mode full)
+- `limit` `<plugin|mode>` `<value>` -- Select the goroutine view by mode (summary, blocked, full), or inspect a running plugin process by endpoint name
 
 ### `show system kernel-log`
 
-Reads from /dev/kmsg. Filter by syslog level (emerg through debug) and limit
-with count. Without count, you get the newest 50 messages. Linux only. Useful
-for spotting NIC errors or OOM events.
+Reads from /dev/kmsg. Filter by syslog level with '\| limit level \<emerg\|alert\|crit\|err\|warning\|notice\|info\|debug\|0..7\>' and bound message count with '\| first \<n\>' (1 to 10000, default 50). Linux only. Useful for spotting NIC errors or OOM events.
 
 Mode: read-only | Wire: `ze-host:show-system-kernel-log`
-Usage: `show system kernel-log [level <emerg|alert|crit|err|warning|notice|info|debug>] [count <count>]`
+Usage: `show system kernel-log`
+Answer shape: `tab`
+Column orders: `level`, `sequence`, `timestamp-us`, `message`, `level-num`; `count`, `entries`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `level` | `enum` |  | `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` | Filter by syslog level. | The word is the highest syslog level to show, and every more severe level is included with it. A digit from 0 to 7 is accepted in its place. Absent, or not a known level, nothing is filtered. |
-| `count` | `uint` |  |  | Maximum number of messages. | The value is from 1 to 10000 and the default is 50. Ze reads the whole ring buffer, applies the level filter, then keeps the newest count messages. A value outside the range is ignored and the default applies. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `first` `<value>` -- Return at most N newest kernel log messages (1-10000, default 50)
+- `limit` `level` `<value>` -- Filter kernel log messages by maximum syslog level
 
 ### `show system memory`
 
@@ -8852,11 +8622,12 @@ using. For the Go runtime allocator view (heap, GC), use
 
 Mode: read-only | Wire: `ze-cmd:show-system-memory-map`
 Usage: `show system memory`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
+- `limit` `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
 
 ### `show system ntp`
 
@@ -8885,16 +8656,6 @@ Answer shape: `doc`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show system platform`
-
-Reports whether this is gokrazy, systemd, container, plain-linux, or
-darwin, along with platform-specific capabilities.
-
-Mode: read-only | Wire: `ze-cmd:show-system-platform`
-Usage: `show system platform`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show system profile`
 
 Types: cpu (requires duration, e.g. 30s), heap, goroutine, allocs, mutex,
@@ -8903,6 +8664,7 @@ and block (instant snapshots). Bare output is pprof format you can open with
 
 Mode: read-only | Wire: `ze-cmd:show-system-profile`
 Usage: `show system profile [type <cpu|heap|goroutine|allocs|mutex|block>] [duration <duration>]`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -8911,46 +8673,32 @@ Usage: `show system profile [type <cpu|heap|goroutine|allocs|mutex|block>] [dura
 | `type` | `enum` |  | `cpu`, `heap`, `goroutine`, `allocs`, `mutex`, `block` | Profile type. | The word is optional and the default is heap. Only cpu runs for a time and reads duration. The five others return at once. Bare output carries pprof bytes as base64 in data with format pprof-base64; pipe through '\| summary' for top functions in JSON. |
 | `duration` | `string` |  |  | Profile duration. | The value is a Go duration with a unit, from 1s to 60s, and the default is 10s. Only a cpu profile reads it. A second cpu profile is refused while one runs. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `summary`; with-rows: `status`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `summary` -- Summarize top functions from the captured pprof profile
-- `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
+- `limit` `plugin` `<value>` -- Inspect a running plugin process by endpoint name instead of the daemon
 
-### `show system reload history`
+### `show system reload`
 
-Returns the bounded circular history of recent configuration reload
-transactions (newest first, up to 32 entries), including generation, operation
-ID, trigger, outcome, duration, changed roots, transaction state, per-plugin
-verify/apply/rollback timings, and errors. Pipe through '\| operation \<id\>' to
-filter to one operation.
+Returns reload generation status alongside the bounded circular history of
+recent configuration reload transactions (newest first, up to 32 entries). Pipe through
+'\| status' for generation, last outcome, timestamp, and last operation ID alone; pipe
+through '\| history' for transaction history with per-plugin verify/apply/rollback
+timings; narrow history with '\| limit operation \<id\>' and '\| first \<1..32\>'.
 
-Mode: read-only | Wire: `ze-cmd:show-system-reload-history`
-Usage: `show system reload history [count <count>]`
+Mode: read-only | Wire: `ze-cmd:show-system-reload`
+Usage: `show system reload`
+Answer shape: `doc`
+Column orders: `status`, `history`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `count` | `uint` |  |  | Limit number of reload history entries. | Maximum number of reload history entries to return (1 to 32, default 32). |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `first`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `operation` `<value>` -- Filter entries by operation correlation ID
-
-### `show system reload status`
-
-Returns a generation counter, the outcome of the most recent reload
-(applied or failed), when it finished, and the last operation ID when recorded.
-The counter advances on every processed reload, including one that rejected or
-changed nothing, so you can confirm a SIGHUP was acted on even when it
-deliberately left the running config alone.
-
-Mode: read-only | Wire: `ze-cmd:show-system-reload-status`
-Usage: `show system reload status`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+- `status` -- Show the reload generation, last outcome, its time, and last operation ID alone
+- `first` `<value>` -- Limit the reload history to the newest N transactions (1-32)
+- `history` -- Show the reload transaction history alone, newest first
+- `limit` `operation` `<value>` -- Narrow the reload history to one transaction by operation ID
 
 ### `show system sockets`
 
@@ -8960,6 +8708,9 @@ Linux only. Good for confirming listeners or spotting stuck connections.
 
 Mode: read-only | Wire: `ze-cmd:show-system-sockets`
 Usage: `show system sockets [protocol <tcp|udp>] [state <state>] [port <port>]`
+Answer shape: `tab`
+Address fields: `local-addr`, `remote-addr`
+Column orders: `protocol`, `state`, `local-addr`, `local-port`, `remote-addr`, `remote-port`, `tx-queue`, `rx-queue`
 
 **Arguments:**
 
@@ -8969,7 +8720,7 @@ Usage: `show system sockets [protocol <tcp|udp>] [state <state>] [port <port>]`
 | `state` | `string` |  |  | Filter by socket state. | The value is a kernel state name such as established, listen or time\_wait, in any letter case. Only sockets in that state are listed. A UDP socket has no state to match. |
 | `port` | `uint` |  |  | Filter by port number. | The value is a port number from 1 to 65535. A socket is listed when its local port or its remote port equals it. A value outside that range is ignored and the list is not filtered. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system subsystem list`
 
@@ -8981,26 +8732,27 @@ in-daemon rows).
 
 Mode: read-only | Wire: `ze-cmd:show-system-subsystem-list`
 Usage: `show system subsystem list`
+Answer shape: `tab`
+Column orders: `name`, `stage`, `running`, `command-count`, `process-mode`, `pid`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system trace`
 
 Inspect the always-on Go execution flight recorder and its in-memory
-snapshot ring. Without an id, returns recorder status and snapshot metadata
-without raw trace bytes. With 'id \<id\>', returns one snapshot with base64
-Go execution trace bytes for 'go tool trace'.
+snapshot ring. Bare output returns recorder status and snapshot metadata
+without raw trace bytes. Pipe through '\| limit id \<id\>' to fetch one snapshot
+with base64 Go execution trace bytes for 'go tool trace'.
 
 Mode: read-only | Wire: `ze-cmd:show-system-trace`
-Usage: `show system trace [id <id>]`
+Usage: `show system trace`
+Answer shape: `doc`
+Column orders: `enabled`, `min-age`, `max-bytes`, `snapshot-count`, `max-snapshots`, `auto-capture-errors`, `snapshots`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `id` | `string` |  |  | Snapshot identifier to fetch. | Snapshot identifier returned by 'show system trace' or 'request system trace snapshot'. When present, returns that snapshot's metadata and base64-encoded Go trace payload. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `id` `<value>` -- Fetch one flight-recorder trace snapshot by ID
 
 ### `show system triage`
 
@@ -9011,8 +8763,10 @@ Start here when investigating a runtime bug.
 
 Mode: read-only | Wire: `ze-cmd:show-system-triage`
 Usage: `show system triage`
+Answer shape: `doc`
+Column orders: `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system update`
 
@@ -9023,8 +8777,10 @@ host package-manager upgrade command.
 
 Mode: read-only | Wire: `ze-update:show-system-update`
 Usage: `show system update`
+Answer shape: `doc`
+Column orders: `status`, `backend`, `running-version`, `remote-version`, `update-available`, `last-check`, `download-status`, `staged-version`, `restart`, `server-paused`, `last-error`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Subcommands:** `history`
 
@@ -9036,8 +8792,10 @@ keep package upgrade history in the host package manager.
 
 Mode: read-only | Wire: `ze-update:show-system-update-history`
 Usage: `show system update history`
+Answer shape: `tab`
+Column orders: `timestamp`, `from`, `to`, `result`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system watchdog`
 
@@ -9047,8 +8805,10 @@ recent automatically captured stall records with bounded goroutine stacks.
 
 Mode: read-only | Wire: `ze-cmd:show-system-watchdog`
 Usage: `show system watchdog`
+Answer shape: `doc`
+Column orders: `running`, `ticks`, `stall-count`, `interval-ms`, `stall-threshold-ms`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show tcp-check`
 
@@ -9058,6 +8818,7 @@ to verify a peer's BGP port is reachable.
 
 Mode: read-only | Wire: `ze-diag:show-tcp-check`
 Usage: `show tcp-check <host> <port> [source <source>] [timeout <timeout>]`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -9068,13 +8829,13 @@ Usage: `show tcp-check <host> <port> [source <source>] [timeout <timeout>]`
 | `source` | `string` |  |  | Source IP address. | A local IP address the connection binds to before it dials. An address the host does not hold makes the dial fail. Absent, the kernel picks the source. |
 | `timeout` | `string` |  |  | Connection timeout. | How long the dial waits before it reports timeout, from 1s to 30s. The default is 5s. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show thanks licence`
 
 Prints one document: for each distinct licence text, the works it covers with
 their copyright lines and source location, then the text as the works ship it.
-The name pipe operation narrows it to one work.
+The limit name pipe operation narrows it to one work (quote names containing spaces).
 
 Mode: read-only | Wire: `ze-thanks:show-licence`
 Usage: `show thanks licence`
@@ -9083,7 +8844,7 @@ Answer shape: `blob`
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `name` `<value>` -- Print the licence of the one work with this exact name.
+- `limit` `name` `<value>` -- Print the licence of the one work with this exact name (quote names with spaces).
 
 ### `show thanks list`
 
@@ -9106,6 +8867,9 @@ measurements.
 
 Mode: read-only, offline | Wire: `ze-traceroute:show-traceroute`
 Usage: `show traceroute [dest <dest>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
+Answer shape: `tab`
+Address fields: `addr`
+Column orders: `ttl`, `addr`, `rtt-ms`, `status`, `next-hop-mtu`, `next-hop-mtu-reported`
 
 **Arguments:**
 
@@ -9117,70 +8881,73 @@ Usage: `show traceroute [dest <dest>] [max-hops <max-hops>] [timeout <timeout>] 
 | `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live, 1 to 10, and each probe reports its own round-trip time. Absent, the value is 3. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show traffic control`
 
-Without arguments, lists every interface with its qdisc type and class/filter
-counts. With an interface name, shows the full qdisc and class breakdown. Use
-this to verify your shaping is applied.
+Bare output lists every interface with its qdisc type and class/filter
+counts. Pipe through '\| limit name \<interface\>' to show the full qdisc and
+class breakdown of one interface. Use this to verify your shaping is applied.
 
 Mode: read-only | Wire: `ze-traffic:show-traffic`
 Usage: `show traffic control`
+Answer shape: `tab`
+Column orders: `interface`, `qdisc`, `handle`, `rate-bps`, `class-count`, `filter-count`, `bytes`, `packets`, `drops`, `overlimits`, `qlen`, `backlog`, `requeues`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Show the full qdisc and class breakdown of one interface
 
 ### `show traffic feature`
 
 The signals are fan-out (distinct destinations), out/in
 byte ratio (exfiltration), destination-port entropy, new-peer, rare-port/proto,
 and coarse beaconing.
-Without arguments, shows the top source entities. With 'name \<address\>',
-filters to one source.
+Shows the top source entities. Narrow to one source address with
+'\| limit name \<address\>'.
 
 Mode: read-only | Wire: `ze-trafficfeature:show-traffic-feature`
-Usage: `show traffic feature [name <name>]`
+Usage: `show traffic feature`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `address`, `fan-out`, `out-in-ratio`, `port-entropy`, `new-peer`, `rare-port`, `beaconing`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Source address filter | A source IP address, compared as text against each entry's address. Only the entries with that exact address are listed. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow traffic feature signals to one source address
 
 ### `show traffic stat`
 
-Without arguments, shows all interfaces. With
-'name \<interface\>', filters to one interface.
+Shows all interfaces in the aggregated traffic snapshot. Narrow to
+one interface with '\| limit name \<interface\>'.
 
 Mode: read-only | Wire: `ze-trafficstat:show-traffic-stat`
-Usage: `show traffic stat [name <name>]`
+Usage: `show traffic stat`
+Answer shape: `doc`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Interface name filter | The name of one interface, matched exactly against the interface names in the snapshot. A name in no row leaves the answer empty. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow traffic statistics to one interface
 
 ### `show traffic usage`
 
 Per destination/source port and protocol counters are always present; per-IP
-top-talker counters appear when track-ip is enabled. Without arguments, lists
-all monitored interfaces. With 'name \<interface\>', shows that one interface.
+top-talker counters appear when track-ip is enabled. Lists all monitored
+interfaces wrapped in an interfaces array. Narrow to one interface with
+'\| limit name \<interface\>'.
 
 Mode: read-only | Wire: `ze-trafficusage:show-traffic-usage`
-Usage: `show traffic usage [name <name>]`
+Usage: `show traffic usage`
+Answer shape: `tab`
+Column orders: `interface`, `ingress-ports`, `egress-ports`, `ingress-ips`, `egress-ips`, `map-entries`
 
-**Arguments:**
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` |  |  | Interface name (used with 'name \<interface\>') | The kernel interface name, as configured under traffic usage. An interface the plugin does not monitor fails with interface not monitored. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+Command-specific:
+- `limit` `name` `<value>` -- Narrow traffic usage to one monitored interface
 
 ### `show uptime`
 
@@ -9189,8 +8956,10 @@ window to confirm the process restarted.
 
 Mode: read-only | Wire: `ze-cmd:show-uptime`
 Usage: `show uptime`
+Answer shape: `doc`
+Column orders: `uptime`, `start-time`, `hardware`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show version`
 
@@ -9198,8 +8967,10 @@ You can verify which release is deployed on this box.
 
 Mode: read-only, offline | Wire: `ze-cmd:show-version`
 Usage: `show version`
+Answer shape: `doc`
+Column orders: `version`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Subcommands:** `list`
 
@@ -9214,6 +8985,28 @@ Column orders: `release`, `latest`, `selected`, `daemon-running`, `owner`, `path
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show vpn ipsec`
+
+Lists every active IKE and Child Security Association with peer, negotiated
+algorithms, byte counts, rekey timers, SPIs, NAT detection, traffic selectors,
+and uptime. Narrow to one peer with '\| limit peer \<name\>', or inspect engine
+health and compact totals with '\| status' or '\| summary'.
+
+Mode: read-only | Wire: `ze-ike:show-vpn-ipsec`
+Usage: `show vpn ipsec`
+Answer shape: `tab`
+Address fields: `virtual-ip`, `original-tsi`, `original-tsr`
+Column orders: `peer-name`, `state`, `is-initiator`, `initiator-spi`, `responder-spi`, `encryption`, `integrity`, `dh-group`, `uptime-seconds`, `rekey-count`, `nat-detected`, `behind-nat`, `peer-behind-nat`, `original-tsi`, `original-tsr`, `peer-window-size`, `virtual-ip`, `created-at`, `established-at`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `status` -- Show IKE engine operational health and SA counts
+- `summary` -- Show compact IPsec peer and SA totals
+- `limit` `peer` `<value>` -- Narrow IPsec display to one peer by name
+
+**Subcommands:** `dataplane`
+
 ### `show vpn ipsec dataplane drift`
 
 Reports each Child SA the engine counts as
@@ -9223,8 +9016,10 @@ is not drift.
 
 Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-dataplane-drift`
 Usage: `show vpn ipsec dataplane drift`
+Answer shape: `tab`
+Column orders: `peer`, `direction`, `spi`, `if-id`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vpn ipsec dataplane policy`
 
@@ -9241,62 +9036,30 @@ separate, and so does this tree.
 
 Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-dataplane-policy`
 Usage: `show vpn ipsec dataplane policy`
+Answer shape: `tab`
+Address fields: `src`, `dst`, `tunnel-src`, `tunnel-dst`
+Column orders: `direction`, `action`, `src`, `dst`, `src-port`, `dst-port`, `upper-proto`, `priority`, `spd`, `role`, `mode`, `if-id`, `if-index`, `reqid`, `tunnel-src`, `tunnel-dst`, `owner`, `owner-known`, `icmp-error-return`, `icmp-error-yield`, `icmp-error-payload`, `displaced-final-entry`, `displaced-final-action`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vpn ipsec dataplane sa`
 
 Lists each installed ESP SA with its SPI,
 addresses, mode, algorithms, replay window, byte and packet counters, and
-timestamps. Give 'spi \<spi\>' to show all matching SAs. Without a selector the command
+timestamps. Narrow to one decimal SPI with '\| limit spi \<spi\>' (RFC 4303
+Section 2.1 reserves SPI 0, so 0 is refused). Without a selector the command
 dumps every SA, which on a device with many tunnels is one row per SA.
 
 Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-dataplane-sa`
-Usage: `show vpn ipsec dataplane sa [spi <spi>]`
+Usage: `show vpn ipsec dataplane sa`
+Answer shape: `tab`
+Address fields: `src`, `dst`
+Column orders: `spi`, `direction`, `src`, `dst`, `proto`, `mode`, `if-id`, `reqid`, `encryption`, `encryption-keybits`, `integrity`, `integrity-keybits`, `replay-window`, `bytes`, `packets`, `bytes-hard`, `packets-hard`, `options-known`, `df-bit`, `dscp-map`, `icmp-error-check`, `added-at`, `used-at`
 
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `spi` | `uint` |  |  | Show all SAs with this SPI. | The value is decimal. Ze keeps only the SAs whose SPI equals it, and the inbound SA and the outbound SA of one tunnel carry different SPIs, so one value names one direction. The value 0 is refused. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show vpn ipsec peer`
-
-This is the IKE layer, so it reports the negotiation and the
-authentication rather than the traffic selectors the kernel enforces. Without a pipe
-filter, lists every active IPsec peer with its IKE SAs and child SAs. Narrow to one
-peer with 'show vpn ipsec peer \| limit name \<name\>'.
-
-Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-peer`
-Usage: `show vpn ipsec peer`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `name` `<value>` -- Narrow IPsec peer display by peer name
-
-### `show vpn ipsec sa`
-
-Lists every SA with peer, negotiated algorithms,
-byte counts, rekey timers, and uptime. Includes SPIs, NAT detection, and child
-SA traffic selectors. It is the main IPsec status command.
-
-Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-sa`
-Usage: `show vpn ipsec sa`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show vpn ipsec status`
-
-Reports whether the IKE engine is running, how many
-peers are configured, and how many IKE SAs are Established.
-
-Mode: read-only | Wire: `ze-ike:show-vpn-ipsec-status`
-Usage: `show vpn ipsec status`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+- `limit` `spi` `<value>` -- Narrow installed SAs to one decimal SPI (1..4294967295)
 
 ### `show vpp runtime`
 
@@ -9305,8 +9068,9 @@ which node is the bottleneck. Requires the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-runtime`
 Usage: `show vpp runtime`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vpp trace clear`
 
@@ -9314,8 +9078,9 @@ Clears all packets so you can start a fresh trace. Requires the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-clear`
 Usage: `show vpp trace clear`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vpp trace show`
 
@@ -9323,8 +9088,9 @@ Shows per-packet VPP graph node traversal. Requires the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-show`
 Usage: `show vpp trace show`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vpp trace start`
 
@@ -9334,58 +9100,54 @@ the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-start`
 Usage: `show vpp trace start`
+Answer shape: `doc`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show vrrp`
 
-Per router: its group name, VRID, address family, state (initialize,
+Per virtual router: its group name, VRID, address family, state (initialize,
 backup, master), configured and effective priority, virtual addresses, and the
-macvlan device that carries the virtual MAC.
+macvlan device that carries the virtual MAC. Narrow by parent interface with
+'\| limit name \<interface\>', or view counters, health, or compact totals with
+'\| statistics', '\| status', or '\| summary'.
 
 Mode: read-only | Wire: `ze-vrrp:show-vrrp`
 Usage: `show vrrp`
+Answer shape: `tab`
+Address fields: `virtual-addresses`
+Column orders: `interface`, `unit`, `group`, `vrid`, `family`, `state`, `priority`, `effective-priority`, `virtual-addresses`, `device`, `version`, `is-owner`, `preempt`, `accept-mode`, `configured-interval-milliseconds`, `active-interval-milliseconds`, `since`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `interface`, `statistics`
-
-### `show vrrp interface`
-
-One interface can host several virtual routers. Each one has its own
-VRID and its own election. Select the parent interface with
-'show vrrp interface \| limit name \<interface\>'.
-
-Mode: read-only | Wire: `ze-vrrp:show-interface`
-Usage: `show vrrp interface`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `name` `<value>` -- Select one parent interface by name
+- `status` -- Show VRRP operational health and instance counts
+- `summary` -- Show compact VRRP virtual-router totals
+- `limit` `name` `<value>` -- Select virtual routers hosted on one parent interface
+- `statistics` -- Show per-virtual-router advertisement and packet-error counters
 
-### `show vrrp statistics`
-
-Advertisements sent and received, priority-zero advertisements,
-gratuitous ARP and unsolicited neighbor advertisement bursts,
-receive-validation errors by reason, and the derived skew and master-down
-timers in microseconds (a VRRPv3 skew is sub-millisecond).
-
-Mode: read-only | Wire: `ze-vrrp:show-statistics`
-Usage: `show vrrp statistics`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Examples:**
+- `show vrrp` -- Show all VRRP virtual routers
+- `show vrrp | limit name eth0` -- Show virtual routers on parent interface eth0
+- `show vrrp | statistics` -- Show per-virtual-router counters
+- `show vrrp | status` -- Show VRRP operational health and virtual routers
+- `show vrrp | summary` -- Show compact VRRP virtual-router totals
 
 ### `show warnings`
 
 Displays any conditions that need your attention (degraded peers,
-resource limits approaching, etc.). Use 'source \<name\>' to filter
-to a single subsystem.
+resource limits approaching, etc.). Pipe through '\| limit source \<name\>' to
+narrow to a single subsystem.
 
 Mode: read-only | Wire: `ze-cmd:show-warnings`
 Usage: `show warnings`
+Answer shape: `tab`
+Column orders: `raised`, `updated`, `severity`, `source`, `code`, `subject`, `message`, `fix`, `operation-id`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `source` `<value>` -- Filter active warnings by source subsystem
 
 ### `show yang completion`
 
@@ -9394,6 +9156,7 @@ Lists every valid completion point in the command tree.
 Mode: read-only, offline | Wire: `ze-config-yang:show-yang-completion`
 Usage: `show yang completion [min-prefix <min-prefix>]`
 Answer shape: `tab`
+Column orders: `prefix`, `path`, `min-chars`, `max-chars`, `siblings`; `name`, `source`, `type`, `description`
 
 **Arguments:**
 
@@ -9449,7 +9212,6 @@ Column orders: `name`, `kind`, `source`, `description`
 | `system command list` | read-only | List every command the daemon knows. |
 | `system dispatch` | read-only | Dispatch a text command through the command dispatcher. |
 | `system help` | read-only | List the subcommands the system verb accepts. |
-| `system subsystem list` | read-only | List the subsystems registered in the daemon. |
 | `system version api` | read-only | Show the IPC protocol version. |
 | `system version software` | read-only | Show the ze software version. |
 
@@ -9528,19 +9290,6 @@ Usage: `system help`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `system subsystem list`
-
-Each row carries the process name, its stage, a running flag, a command
-count, and process-mode ('internal' for in-daemon plugins or 'external' for
-forked processes). Forked processes with a live OS process also carry pid.
-In-daemon rows omit pid. The command count comes from the dispatcher
-registry, which is what counts the commands the process actually registered.
-
-Mode: read-only | Wire: `ze-plugin:system-subsystem-list`
-Usage: `system subsystem list`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `system version api`
 
 The answer carries one version key. It holds the IPC protocol number that the
@@ -9581,7 +9330,7 @@ This command runs offline.
 
 ### `thanks licence`
 
-The document holds each licence text as its work ships it, after the works it covers and their copyright lines. The name pipe operation narrows it to one work.
+The document holds each licence text as its work ships it, after the works it covers and their copyright lines. The limit name pipe operation narrows it to one work; quote names with spaces.
 
 Mode: offline
 
@@ -9981,7 +9730,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*617 commands total.*
+*555 commands total.*
 
 ## Hidden commands
 

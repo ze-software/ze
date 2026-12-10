@@ -291,8 +291,9 @@ func labelLocalRoute(entries []Entry, path string) {
 // website and the wiki publish to an operator.
 //
 // The YANG node wins wherever one exists. A plugin command can be modeled and
-// still carry no wire method, `show vrrp interface` among them, so it arrives
-// with an authored summary, long help and grammar already written.
+// still carry no wire method, when its ze:command sits on a child below its
+// path, so it arrives with an authored summary, long help and grammar already
+// written.
 func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []Entry {
 	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
