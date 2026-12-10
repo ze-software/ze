@@ -266,8 +266,13 @@ rule: it goes in the spec or commit it applies to.
   letter, and a brief that quotes him says they are transcribed. Before acting
   on words of his that would remove a feature or code, reverse an earlier
   ruling, or read oddly, the main session states the reading it took and
-  confirms it with him. A rule written from his words is shown to him in the
-  wording it is recorded in.
+  confirms it with him, once.
+- What Thomas asked for or decided is done, never put back to him. No later
+  session or agent asks him about it again, re-presents it for confirmation,
+  shows him a rewording of it, or sends it back through a judge to re-confirm
+  it: the next session reads the record and carries on. A record never
+  attributes to him words or rulings he did not give: what an agent derived
+  from his words is written as the agent's reading, not as his decision.
 - Report defects found and fixes made during requested work promptly, rather
   than waiting for the final report. Say what each defect blocks, distinguish
   a written patch from a verified fix, and give the evidence when it is fixed.
