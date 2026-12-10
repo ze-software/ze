@@ -111,14 +111,17 @@ BGP engine, and so on. This is the same registration model the rest of the syste
 uses, so the command tree mirrors the plugin tree. There is no shared `ip`
 container and no parallel `show ipv6 ...` tree.
 
-Address family is a positional keyword filter on the object, never a namespace:
+Address family is a filter on the object, never a namespace. On a table it is a
+`| limit` key the object declares; OSPF, whose family picks one of two protocol
+versions rather than rows of one table, takes it as a selector word below the
+object:
 
 | Command | Meaning |
 |---|---|
-| `show route` / `show route <cidr>` / `show route default` | kernel routing table (iface) |
+| `show route` / `show route \| limit prefix <cidr>` / `show route \| limit prefix default` | kernel routing table (iface) |
 | `show route lookup <ip>` | longest-prefix-match lookup |
-| `show neighbor` / `show neighbor ipv4` / `show neighbor ipv6` | ARP + ND table; family filter |
-| `show arp` | IPv4-only shortcut for `show neighbor ipv4` |
+| `show neighbor` / `show neighbor \| limit family ipv4` / `show neighbor \| limit family ipv6` | ARP + ND table; family filter |
+| `show arp` | IPv4-only shortcut for `show neighbor \| limit family ipv4` |
 | `show ospf ...` / `show ospf ipv6 ...` / `clear ospf ...` | OSPF (one unified engine); bare = OSPFv2/IPv4, `ipv6` selector = OSPFv3 |
 
 Three points this settles:
@@ -128,14 +131,13 @@ Three points this settles:
 2. **`arp` is IPv4-only, by design.** ARP is IPv4 by definition (RFC 826); IPv6
    uses Neighbor Discovery. So `show neighbor` is the honest name for the unified
    both-families table (the Linux `ip neigh` model), and `show arp` is kept as the
-   familiar IPv4-only shortcut (`= show neighbor ipv4`).
+   familiar IPv4-only shortcut (`= show neighbor | limit family ipv4`).
 3. **OSPFv2 and OSPFv3 share one `ospf` object.** Ze runs a single unified OSPF
    engine (IPv4 + IPv6 via an address-family strategy), so the family is a
    selector on `ospf`, not a separate object: bare `show ospf <noun>` is IPv4
-   (OSPFv2), `show ospf ipv6 <noun>` is IPv6 (OSPFv3), `show ospf ipv4 <noun>` is
-   explicit IPv4. This rejects both Cisco's `show ipv6 ospf` family-prefix and the
-   Juniper/Nokia `ospf3` second object: one engine, one object, family as filter.
-   (Only OSPFv2 ships today; the `ipv6` selector lands with OSPFv3 show.)
+   (OSPFv2), and `show ospf ipv6 <noun>` is IPv6 (OSPFv3). This rejects both
+   Cisco's `show ipv6 ospf` family-prefix and the Juniper/Nokia `ospf3` second
+   object: one engine, one object, family as filter.
 
 This replaced an earlier transitional layout that grouped a few reads under a
 shared `show ip` container (`show ip route`, `show ip arp`, `show ip ospf`). That
@@ -198,7 +200,7 @@ Two traps this closes:
 |-----------|---------|-----|
 | `show traffic-stat` | `show traffic stat` | `traffic` is a real namespace (traffic-cmd owns it, trafficusage augments it); `stat` is a member |
 | `show bgp-rpki` | `show bgp rpki` | `bgp` is the object namespace |
-| `show metrics-query` | `show metrics query` | `metrics` is a real namespace |
+| `show interface-rate` | `show interface rate` | `interface` is a real namespace (iface owns it); `rate` is a member |
 | `show l2tp session-history` | `show l2tp session history` | `session` is a real container under `l2tp` |
 | `resolve peeringdb as-set` | `resolve peeringdb as-set` (unchanged) | `as-set` is one IRR object with no `as` sibling, so the hyphen stays |
 
@@ -221,11 +223,17 @@ The through-line across every vendor above: the family / instance / table
 qualifier is a **keyword in the command language** (`vrf RED`, `family ipv6`,
 `table inet.0`, `-6`). It is part of the grammar, not a typed-out option string.
 
-In Ze that grammar is defined in YANG. A filter is therefore a YANG keyword
-selector (a leaf or container consumed as a keyword, per
-[`ai/rules/cli.md`](../../../ai/rules/cli.md)). For example, the
-address-family filter on the neighbor table is `show neighbor ipv6`, modelled as a
-`family` enum leaf surfaced as a positional keyword in the YANG tree.
+In Ze that grammar is declared, never parsed by hand. A selector that picks
+which command runs is a YANG keyword (a container or leaf consumed as a keyword,
+per [`ai/rules/cli.md`](../../../ai/rules/cli.md)), as `ipv6` is in
+`show ospf ipv6 database`. A filter that narrows the rows of an answer is a
+`| limit` key the owning plugin declares with the command
+(`command.RegisterPipeFilters`, or the `pipes[]` of its Stage 1 declaration). For
+example, the address-family filter on the neighbor table is
+`show neighbor | limit family ipv6`, the `family` key the iface component
+declares on `show neighbor`
+([`output-and-pipes.md`](output-and-pipes.md), "The pipe language: Nushell, but
+simpler").
 
 The `--flag` form (`--family ipv6`, `--limit 50`) is a **presentation artifact of
 the offline `cmd/ze/` Go flag tooling** (`flag.NewFlagSet`). It is how that one

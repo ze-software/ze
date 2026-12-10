@@ -878,7 +878,7 @@ SAD data item Ze installs is asserted one item at a time in
 
 **Every SA Ze installs for one direction carries that direction in the kernel.**
 `SAParams.Dir` reaches the kernel as `XFRMA_SA_DIR` (Linux 6.10 and later; Ze's
-kernel is 7.3), so `show vpn ipsec sa` reports the direction the kernel enforces
+kernel is 7.3), so `show vpn ipsec` reports the direction the kernel enforces
 rather than the engine's belief, and the kernel drops a packet that meets an SA
 of the wrong direction. A state Ze uses in both directions (the RFC 4552 OSPFv3
 wildcard SA) keeps the zero `Dir` and is installed without one, and an older
@@ -1912,7 +1912,7 @@ fast path's map holds one target per SPI: it keeps the first SA watched, and the
 program rewrites only a datagram from that SA's peer to its local address, so
 the second SA's bare ESP takes the complete path, rate-bounded. While the fast
 path is attached, Watch logs both local addresses at Warn under
-`doctor-ipsec-esp-form-fast-path`, with `ze show vpn ipsec sa` as its fix and the
+`doctor-ipsec-esp-form-fast-path`, with `ze show vpn ipsec` as its fix and the
 message saying that clearing either peer whose Child SA carries the SPI ends the
 collision. A fast path that is unavailable or detached serves no SA, so the
 collision costs nothing more there and Watch does not warn of it. When the
@@ -1923,7 +1923,7 @@ before the SAD is touched. `espFormRegistry.retarget` holds the one check of
 that collision and answers why it refused (`errESPFormLocalTaken`, or
 `errESPFormNotWatched` for an SA it does not watch). `MigrateTunnel` asks the
 same check first, through `admitsMove`, and answers an operator error whose fix
-is `ze show vpn ipsec sa`. A watch replaces an SA already on the same SPI and
+is `ze show vpn ipsec`. A watch replaces an SA already on the same SPI and
 local address rather than refusing it, so for an SA the receiver does not watch
 yet this check is the only thing that keeps the move from taking another SA's
 watch.
@@ -2038,7 +2038,7 @@ watched SA on its old address, because the caller retires that Child SA. A
 retarget that fails after a move that succeeded costs serving only: the SA
 still receives the ESP-in-UDP form, so Ze keeps the move, never rolls the SAD
 back for it, and logs one Warn, from `followMove` alone, whose fix is
-`ze show vpn ipsec sa`, the message naming `ze clear vpn ipsec sa peer <name>`
+`ze show vpn ipsec`, the message naming `ze clear vpn ipsec sa peer <name>`
 to install a new Child SA.
 
 <!-- source: internal/component/ike/dataplane/espform.go -- espFormRegistry, watch, forget, target, watching, fastTarget -->
@@ -2083,7 +2083,7 @@ command that rekeys one Child SA, so clearing that peer is how the SA draws a
 new SPI, and that peer's tunnel carries no traffic until its new IKE SA and
 Child SA are up. When no current or pending Child SA matches, as while a rekey
 replaces it, or when the peer's name cannot be typed as one command word, the
-fix is `ze show vpn ipsec sa`. That listing shows each peer's inbound SPI but
+fix is `ze show vpn ipsec`. That listing shows each peer's inbound SPI but
 no local address, so the message says that clearing either peer whose Child SA
 carries the SPI ends the collision: the cleared peer's new Child SA draws a new
 SPI, and the other SA takes the fast path over. While the fast path is unavailable or
@@ -2310,7 +2310,7 @@ link subscription that ended, whose fix is a restart:
 | `read` | the blocking site, when `FirewallBlocked`; none otherwise | the command or editor lines chosen for the site's table, or the warning log when none was chosen (a Ze defect) |
 | `unreadable`, `watch-closed` | nothing reads the ruleset again until ze restarts | `sudo systemctl restart ze` |
 | `dump-failed` | no restart is needed: the watch still runs, so the next commit reads the ruleset again, and nothing reads it before then | `sudo systemctl restart ze`, which reads it at once |
-| `rewatching` | no restart is needed: Ze watches again by itself, at most 30 seconds apart | `ze show log recent level warn component ike.dataplane`, which names why the watch keeps failing |
+| `rewatching` | no restart is needed: Ze watches again by itself, at most 30 seconds apart | `ze show log recent \| limit level warn \| limit component ike.dataplane`, which names why the watch keeps failing |
 | `moving`, `FirewallMovingSince` ten seconds ago or longer | the ruleset has kept changing since at least the time it names, so bare ESP takes the complete path at its rate bound, at most 5000 datagrams per second; no restart is needed: the fast path comes back on once the commits pause long enough for one read, and that read finds no rule that can drop ESP; run the fix to see which tool keeps committing, then make that tool batch its changes, or stop it (fail2ban, for example) | `sudo nft monitor` |
 | `moving`, `FirewallMovingSince` shorter than ten seconds ago | none: the fast path outlasts a burst of commits | |
 

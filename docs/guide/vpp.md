@@ -535,7 +535,7 @@ removed. Normal completion first sends QEMU SIGINT and preserves its existing
 ten-second shutdown grace; cancellation or an error closes the owned group
 immediately. Host process-fixture tests establish that lifetime contract only:
 a hugepage reservation still needs the actual booted kernel's
-`show host kernel` and `show host memory` answers.
+`show host | kernel` and `show host | memory` answers.
 <!-- source: internal/le/test/qemu/hugepages.go -- Hugepages.Run -->
 <!-- source: internal/le/test/qemu/boot.go -- Hugepages.bootAndAssert, boot, ask, ssh -->
 

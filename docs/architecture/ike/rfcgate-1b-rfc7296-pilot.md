@@ -157,7 +157,7 @@ Two properties bound it:
 `NATDetected` answers "is there a NAT", and both detection branches set it. The
 rules above need "which side", so the SA carries `BehindNAT` and `PeerBehindNAT`
 separately, written at all four NAT_DETECTION branches and carried across an IKE
-SA rekey. `show vpn ipsec sa` reports both beside `nat-detected`.
+SA rekey. `show vpn ipsec` reports both beside `nat-detected`.
 
 The originals are stored before the substitution, on both roles, in
 `OriginalTSiAddr` and `OriginalTSrAddr`. Section 2.23.1 requires them for the

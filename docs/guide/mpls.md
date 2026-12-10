@@ -73,7 +73,7 @@ are in [VPP](vpp.md), row vpp-3.
 
 ```
 ze show mpls forwarding              # all installed MPLS entries
-ze show mpls forwarding limit 500    # cap the response size
+ze show mpls forwarding | first 500    # cap the response size
 ```
 
 Each row reports the incoming label (`in-label`) or destination prefix (`fec`),

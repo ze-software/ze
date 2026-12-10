@@ -130,7 +130,7 @@ when the hourly floor rose for 6 consecutive hours, by at least 1% of
 `MemTotal`, on a line that reaches the limit within 7 days; it confirms and
 clears after 3 judgments. The floor is the minimum of each hour: a leak raises
 it, a burst of traffic raises only the peak. `DetectKernelMemory` reads the
-three counters through the host's one meminfo parser, so `show host memory`
+three counters through the host's one meminfo parser, so `show host | memory`
 keeps its answer.
 <!-- source: internal/component/host/trend/register_kernel_memory.go -- readKernelMemory, describeKernelMemory -->
 <!-- source: internal/component/host/memory_linux.go -- DetectKernelMemory, scanMeminfo -->

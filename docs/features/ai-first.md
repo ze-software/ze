@@ -135,7 +135,7 @@ reports the event under it.
 ```
 ze show skills
 ze cli -c "show skill | limit name ze-diagnostics"
-ze cli -c "show skill full | limit name ze"
+ze cli -c "show skill | limit name ze | recursive"
 ```
 
 The installed binary serves the workflow guides embedded when it was built.
@@ -146,7 +146,7 @@ example describes the implemented behavior.
 <!-- source: internal/plugins/skills/main.go -- skillFS, showSkill -->
 
 Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf `full`, as in `show skill full | limit name ze`; the local `--full` means the same.
+flag leaf `full`, as in `show skill | limit name ze | recursive`; the local `--full` means the same.
 <!-- source: internal/plugins/skills/yang/ze-skills-cmd.yang -- leaf full -->
 <!-- source: internal/plugins/skills/main.go -- showSkill -->
 
@@ -324,10 +324,10 @@ surface through a self-describing interface that tools can discover at runtime.
 MCP tools use typed parameters where the registrations provide them and generic
 arguments otherwise. `system command list` reads the running daemon's builtin
 and plugin-declared command registries; `system command help name "<path>"`
-reads a command's help. The separate `show command list` lists builtins;
-`show command help <path>` can resolve both registries.
-<!-- source: internal/component/plugin/server/system.go -- commandRows, handleSystemCommandHelp -->
-<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandList, handleBgpCommandHelp -->
+reads a command's help, and `show command help <path>` can resolve both
+registries.
+<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, commandRows, handleSystemCommandHelp -->
+<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandHelp -->
 
 The useful property is the shared surface: when a plugin or subsystem registers
 commands, YANG, RPCs, or events, the same metadata can feed CLI, web, generated

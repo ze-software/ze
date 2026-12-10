@@ -234,7 +234,7 @@ rather than leaving it to the Go zero value, because `config.Tree.Get` answers
 Whether an authentication resumed is reported in one log line per exchange and
 in `ze_ipsec_eap_tls_resumption_hits_total` and
 `ze_ipsec_eap_tls_resumption_misses_total`, both labelled by peer. Nothing else
-reports it: no CLI command prints `DidResume`, and `show vpn ipsec sa` carries no
+reports it: no CLI command prints `DidResume`, and `show vpn ipsec` carries no
 EAP field.
 
 <!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseSessionResumption -->

@@ -209,7 +209,7 @@ is never a retained route identity. TEXT owners must retain the section's path
 identifier separately from its native bytes.
 <!-- source: internal/component/bgp/format/text_human.go -- appendTextFamilyNLRIs, appendTextNativeNLRI -->
 
-With no attribute filter, the actual received TEXT path requests all attributes
+The received TEXT path requests every attribute (no surface selects a subset)
 through `AttributeFilter.ApplyToUpdate` and `AttributesWire.All` before rendering
 (only opt-in `format=base64` short-circuits `appendMessageTyped` ahead of
 `ApplyToUpdate` to emit the positional counted `upd` wire line instead of parsed

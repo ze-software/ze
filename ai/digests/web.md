@@ -152,7 +152,7 @@ unmarshal it back into a `map[string]any` for template rendering.
     (`cmd/ze/hub/service_web.go`), forwarding `EventRing` appends as
     `log-entry` events for the Live Log page.
 12. **Protocol live views (poll-push SSE).** `GET /isis/neighbors/stream` and
-    `/ospf/*/stream` share one loop: `ISISHandlers`/`OSPFHandlers`
+    `/ospf/*/stream` share one loop: `ISISHandlers`/`ospfHandlers`
     (`internal/component/web/handler_isis.go`) configure a `viewSpec` +
     `snapshotHandlers` (`internal/component/web/snapshot_views.go`) whose
     `.sse()` (`snapshot_views.go`) calls `sseSnapshotStream`
@@ -196,7 +196,7 @@ unmarshal it back into a `map[string]any` for template rendering.
     engine cannot answer, `peerStreamBody` sends the three-line operator
     error `engineRefusal` builds (`internal/component/lg/server.go`: the
     command and its failure class, why there is no answer, and the fix
-    `ze show log recent level warn component lg.server`), as the body's only
+    `ze show log recent | limit level warn | limit component lg.server`), as the body's only
     row (`peersStreamError`), because one stream carries one kind of message.
 
 ## Key files

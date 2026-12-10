@@ -633,9 +633,11 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
 | `srv6-sid-resolvability { ignore; family <name> { ignore; } }` | Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting `ignore true` (or `family <name> { ignore true; }` for a registered address family such as `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, `ipv4/unicast`, `ipv6/unicast`, or `l2vpn/evpn`) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); `sysrib` keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 `NEXT_HOP` resolvability is bypassed. Settable at `bgp`, `group`, `peer`, and `group/peer` scopes; most-specific wins (`peer family` > `peer` > `group family` > `group` > `bgp family` > `bgp` > strict default `false`). Reload and rollback re-evaluate retained routes immediately | No (default: strict resolvability enforced) |
+| `session { enforce-first-as; }` | Check that the leftmost AS in the AS_PATH an EBGP peer sends is that peer's AS, and handle a route that fails as withdrawn (RFC 4271 Section 6.3, RFC 7606 Section 7.2). Set it to `false` on a peer or group whose route server does not prepend its own AS, as RFC 7947 Section 2.2.2.2 allows; a peer's value beats its group's. No effect on IBGP. A session configured with `capability { role rs-client; }` skips the check whatever the leaf says. Changing it restarts the session, so the peer sends every route again and each is judged under the new setting | No (default: `true`) |
 | `session { flowspec-redirect-next-hop; }` | Enable the draft-simpson-idr-flowspec-redirect-02 Section 3 extension on this peer or group: carry a 4- or 16-octet MP_REACH_NLRI next hop when advertising or forwarding a FlowSpec route that carries the 0x0800 redirect/copy-to-IP-next-hop community. When `false` (the default), Ze enforces RFC 8955 Section 4 unconditionally and emits a zero-length next hop on every FlowSpec route. `ze exabgp migrate` enables this leaf automatically for migrated neighbors with Simpson redirect routes or an API process on a FlowSpec family | No (default: `false`) |
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerFromTree, parsePeerSettings; internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields, container timer -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
+<!-- source: internal/component/bgp/reactor/session_validation.go -- firstASPeer -->
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_redirect.go -- parseFlowSpecRedirectConfig, flowSpecRedirectRefused -->
 <!-- source: internal/component/bgp/plugins/rib/rib_srv6_resolvability_config.go -- parseSRv6ResolvabilityConfig, srv6SIDResolvabilityIgnoredLocked -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- srv6-sid-resolvability-fields -->
@@ -2516,7 +2518,7 @@ If routes from an earlier `fib-kernel` run stay in the kernel because
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- flushRoutes -->
 
 Inspect held routes with `show fib dummy` (every row carries `programmed` set to
-`no`) and cumulative totals with `show fib dummy counters` (`forwarding` is
+`no`) and cumulative totals with `show fib dummy | counters` (`forwarding` is
 always `none`).
 
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRows, counters -->
@@ -2627,7 +2629,7 @@ rsvp-te {
 `merge-point`, explicitly routed around the protected resource (ze has no CSPF).
 
 Inspect LSP, interface, tunnel, and protection state with the component's
-`show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te tunnel`, and
+`show rsvp-te lsp`, `show rsvp-te interface`, `show rsvp-te tunnel`, and
 `show rsvp-te fast-reroute` commands. See [RSVP-TE](rsvp-te.md) for details and
 current status.
 
@@ -3438,7 +3440,7 @@ the operator's static default, took its gateway, and re-stamped it `proto 253`. 
 operator saw one route where they configured two. Both routes now exist and the
 static one forwards.
 
-**What changes on the box.** Read the routes with `show route default`. A learned
+**What changes on the box.** Read the routes with `show route | limit prefix default`. A learned
 default that read `metric 0` yesterday reads `metric 254` today. Any policy that
 matches on that metric (a `ip rule`, a firewall mark, a monitoring check) must name
 254. A static default route that ze had silently taken over reappears with its own

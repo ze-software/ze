@@ -307,7 +307,7 @@ that CIDR prefix or bare IP address (treated as `/32` or `/128`).
 
 ```
 ze cli -c 'show flow recent'
-ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+ze cli -c 'show flow recent | limit dst 203.0.113.0/24 | json'
 ```
 
 When no `flow-export` section is configured, the command returns

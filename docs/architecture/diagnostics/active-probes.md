@@ -266,7 +266,7 @@ open at once in one daemon answer to different identifiers.
 A Time Exceeded or Destination Unreachable answer is matched the same way.
 `embeddedICMPOffset` (`internal/component/traceroute/cmd/traceroute.go`) reads
 the IHL of the IP header the error quotes, finds the original ICMP header
-behind it, and both `doTracerouteCtx` and `StreamProbeRound` compare the
+behind it, and both `doTracerouteCtx` and `streamProbeRound` compare the
 quoted identifier and sequence with the probe they sent. An error that quotes
 another process's probe is skipped. Only an error too short to carry the
 quoted header (under 36 bytes for IPv4, 56 for IPv6) is accepted unmatched, so

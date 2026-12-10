@@ -934,7 +934,6 @@ Plugin lifecycle operations:
 | Command | Description |
 |---------|-------------|
 | `plugin help` | List plugin subcommands |
-| `plugin command list` | List plugin commands |
 | `plugin command help name "<cmd>"` | Command details |
 | `plugin command complete partial "<partial>"` | Completion |
 | `plugin session ready` | Signal plugin init complete |
@@ -1053,7 +1052,7 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 | `system command list` | List system commands |
 | `system command help name "<cmd>"` | Command details |
 | `system command complete partial "<partial>"` | Completion |
-| `system subsystem list` | List available subsystems (`name`, `stage`, `running`, `command-count`, `process-mode`, and `pid` when forked) |
+| `show system subsystem list` | List available subsystems (`name`, `stage`, `running`, `command-count`, `process-mode`, and `pid` when forked) |
 | `system version software` | Ze version |
 | `system version api` | IPC protocol version |
 | `request shutdown` | Gracefully shutdown: fence config reloads, run parallel `ze-plugin-callback:drain` across drain-registered plugins, then tear down and send BGP Cease |
@@ -1325,10 +1324,10 @@ wait.
 Before subscribing to events from a subsystem, plugins should check availability:
 
 ```
-system subsystem list
+show system subsystem list
 ```
 
-Response (`show system subsystem list` returns the same payload from the shared builder):
+Response (built by `SystemSubsystemListResponse`):
 ```json
 {
   "type": "response",

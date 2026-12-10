@@ -655,7 +655,7 @@ command admission, so even a failed reservation leaves subsequent requests
 subject to the new declaration's marker preparation. Registering
 or removing another endpoint preserves the last accepted declaration for
 every owner with a pending transaction.
-<!-- source: internal/component/plugin/server/capability_observer.go -- SetCapabilityRestartPreparation, publishCapabilities -->
+<!-- source: internal/component/plugin/server/capability_observer.go -- setCapabilityRestartPreparation, publishCapabilities -->
 <!-- test: internal/component/plugin/server/capability_observer_test.go TestAcceptedCapabilitiesObserveBootAndCommit -->
 <!-- test: internal/component/plugin/server/capability_observer_test.go TestGRCapabilityReservationOrdersRestart -->
 

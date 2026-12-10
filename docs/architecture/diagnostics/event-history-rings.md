@@ -5,9 +5,9 @@ no debug logging and no external tooling. Three rings supply it.
 
 | Ring | Records | Command |
 |------|---------|---------|
-| global event ring | every event that reaches `deliverEvent()` | `show event recent [count N] [namespace X] [\| operation <id>]`, `show event namespaces` |
+| global event ring | every event that reaches `deliverEvent()` | `show event recent [\| limit namespace <name>] [\| limit operation <id>] [\| first <N>]`, `show event namespaces` |
 | per-peer BGP FSM | session FSM transitions | `show bgp \| history` (narrow with `\| limit peer <sel>`) |
-| per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history <tid>`, `show l2tp session history <sid>` |
+| per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history \| limit id <tid>`, `show l2tp session history \| limit id <sid>` |
 
 <!-- source: internal/component/plugin/server/event_ring.go -- EventRing, Append, EventRecord, AppendWithMeta, appendWithOp, SnapshotWithOp -->
 <!-- source: internal/component/plugin/server/dispatch.go -- deliverEvent, deliverEventWithContext, deliverEventCaptured -->
@@ -31,8 +31,8 @@ changing `pkg/ze.EventBus`. During a reload transaction, `reload_tx.go` binds
 the reload context into `newConfigEventGatewayWithContext(s, ctx)` so every
 `config` namespace event (`verify`, `apply`, `rollback`, `complete`) carries the
 reload's `operation-id` on `EventRecord.OpID`. Operators and AI agents filter
-the ring by operation via `show event recent | operation <id>` (over MCP:
-`pipe: [{"name": "operation", "args": ["<id>"]}]`), backed by
+the ring by operation via `show event recent | limit operation <id>` (over MCP:
+`pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`), backed by
 `EventRing.SnapshotWithOp`.
 
 **Fixed-size circular buffer, overwrite-oldest, non-blocking append.** The emit

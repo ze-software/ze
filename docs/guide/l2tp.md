@@ -290,7 +290,7 @@ locally and refused.
 <!-- source: internal/component/l2tp/bridge_realm_integration_linux_test.go -- TestLACRealmBridgeAfterLocalLCP, TestLACRealmHandoffRetransmission -->
 
 <!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- remote/relay/relay-realm lists -->
-<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, checkRealmSyntax, LookupRealmRelay -->
+<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, checkRealmSyntax, lookupRealmRelay -->
 <!-- source: internal/component/l2tp/config_policy.go -- validateParameters -->
 <!-- source: internal/component/l2tp/relay_sink.go -- RelayRealm, realmCall.Cancel -->
 <!-- source: internal/component/l2tp/iccn_proxy.go -- newICCNProxy, writeICCNProxyAVPs -->
@@ -341,15 +341,15 @@ datagram whose message type is not SCCRQ keeps its silent drop.
 | Command | Output |
 |---------|--------|
 | `show l2tp` | Aggregate counters: tunnel count, session count, listener count |
-| `show l2tp tunnels` | Array of tunnel summaries |
+| `show l2tp tunnel` | `{"tunnels": [...]}`, one summary row per tunnel |
 | `show l2tp tunnel \| limit id <id>` | One tunnel detail (AVPs, capabilities, session list) |
-| `show l2tp sessions` | Array of session summaries (flattened across tunnels) |
+| `show l2tp session` | `{"sessions": [...]}`, one summary row per session (flattened across tunnels) |
 | `show l2tp session [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | One captured original's detail (PPP state, negotiated MRU/auth method, `proxy-lcp` outcome, assigned IP, speeds; the realm relay keys on a realm-relayed LAC session) |
 | `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's state transitions |
 | `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's raw traffic counters |
 | `show l2tp session traffic` | Traffic for the current inventory, retaining an error row if an original ended |
 | `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's event history |
-| `show l2tp statistics` | Protocol counters (tunnel/session counts, per-message stats) |
+| `show l2tp \| statistics` | Protocol counters (tunnel/session counts, per-message stats) |
 | `show l2tp listeners` | Bound UDP endpoints |
 | `show l2tp config` | Effective runtime config, including `mru` and `authentication-allow`; `shared-secret` redacted to `<set>`/`<unset>` |
 
@@ -422,7 +422,7 @@ and after LCP goes down.
 
 The `user` and `address` forms find the session the way a RADIUS
 Disconnect-Request does: they read the `username` and `assigned-addr` that
-`show l2tp sessions` prints, and the user name must match exactly, case
+`show l2tp session` prints, and the user name must match exactly, case
 included. When nothing matches, the command clears nothing and says so. When
 several sessions match, it also clears nothing, as a Disconnect-Request
 matching several sessions is refused with Error-Cause 508. The refusal lists
@@ -432,13 +432,13 @@ ends:
 ```
 2 L2TP sessions match user "alice@example.net"
 Nothing was cleared: this form ends one session, as a RADIUS Disconnect-Request does. Clear each one with: clear l2tp session id 3 tunnel-id 1 listener 192.0.2.1:1701 expected-id l2tp-...; clear l2tp session id 3 tunnel-id 2 listener 192.0.2.1:1701 expected-id l2tp-...
-fix: show l2tp sessions
+fix: show l2tp session
 ```
 
 Both forms take the `actor`, `reason` and `cause` keywords below, and refuse
 `expected-id`, `tunnel-id` and `listener`, which qualify a session ID. A user
 name that starts with a dash is refused, because the command line reads it as
-an option: clear that subscriber by the session ID `show l2tp sessions` prints.
+an option: clear that subscriber by the session ID `show l2tp session` prints.
 A successful answer carries `session-id`, `tunnel-id` and the `username` or
 `address` that selected the session. Tab after `user` offers the user names of
 live sessions, and tab after `address` their IPv4 addresses.
@@ -449,7 +449,7 @@ The `clear l2tp session id` command accepts optional keyword arguments:
 
 - `reason <text...>` -- free-text audit reason, recorded in the per-session event ring
 - `cause <code>` -- RADIUS Disconnect-Cause value (uint32), recorded alongside the reason
-- `expected-id <birth>` -- canonical `birth` value from `show l2tp sessions` or `show l2tp session | limit id <id>`; a stale reference refuses the action
+- `expected-id <birth>` -- canonical `birth` value from `show l2tp session` or `show l2tp session | limit id <id>`; a stale reference refuses the action
 - `tunnel-id <tid>` -- restrict selection to the original local tunnel
 - `listener <name-or-endpoint>` -- restrict selection to a configured listener name or bound IP:port endpoint
 
@@ -471,7 +471,7 @@ the `listener` keyword. Omitting `expected-id` remains valid at an interactive
 prompt. A bare SID matching several originals is refused as ambiguous. The
 refusal lists the qualified clear commands for the current matches. If no
 original matches the full selector, the command reports that no L2TP session
-matches. Check the intended original with `show l2tp sessions` before retrying.
+matches. Check the intended original with `show l2tp session` before retrying.
 Quote a reason that contains another keyword. Missing values, duplicate
 keywords and invalid disconnect causes are refused before any audit or teardown.
 
@@ -500,7 +500,7 @@ built-in read-only authz profile.
 forward to the running daemon via SSH. Output is the same JSON the daemon
 handler returns. Each accepts `--user <name>` (short alias `-u`) to name the
 SSH login user; without it the login resolves to the zefs super-admin. The flag
-must come before the subcommand arguments (`ze l2tp show --user alice tunnels`),
+must come before the subcommand arguments (`ze l2tp show --user alice tunnel`),
 and one left in the positional tail is rejected rather than forwarded, so a
 misplaced `--user` never silently answers for the default user. Shell completion
 offers the flag on all three verbs. (Inside the daemon CLI these dispatch as
@@ -752,7 +752,7 @@ l2tp {
 ```
 <!-- source: internal/component/l2tp/ppp/proxy.go -- admitProxyLCP, EvaluateProxyLCP -->
 <!-- source: internal/component/l2tp/ppp/auth.go -- acceptProxyPolicy -->
-<!-- source: internal/component/l2tp/config.go -- ParseProxyLCPPolicy -->
+<!-- source: internal/component/l2tp/config.go -- parseProxyLCPPolicy -->
 
 NCP enablement is controlled via the `ncp` container under `l2tp`:
 
@@ -2110,7 +2110,7 @@ with the original Birth, numeric tunnel and session IDs, observed minimum
 route count, cause and next command. The runtime doctor reports that history.
 Correct the affected subscriber's RADIUS profile to fit the limit. Before
 reconnecting that subscriber, inspect its current session and listener.
-The next command, `ze show l2tp sessions`, lists current numeric coordinates.
+The next command, `ze show l2tp session`, lists current numeric coordinates.
 It does not edit the RADIUS profile. Later updates do not erase the event.
 <!-- source: internal/component/l2tp/route_source.go -- reportFramedRouteRefusal -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents -->

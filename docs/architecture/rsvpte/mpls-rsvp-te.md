@@ -306,7 +306,7 @@ changes live timing behavior, so each is an owner decision.
 The head-end requests route recording in PATH. Each transit stores the received
 route with its own address prepended and relays it downstream. The egress starts
 the reverse RRO in RESV, and each upstream node prepends itself. The head-end
-keeps the resulting route for `show rsvp-te session`.
+keeps the resulting route for `show rsvp-te lsp`.
 
 <!-- source: internal/plugins/rsvpte/register.go -- setupTunnel, setupBypass -->
 <!-- source: internal/plugins/rsvpte/build.go -- buildPath -->

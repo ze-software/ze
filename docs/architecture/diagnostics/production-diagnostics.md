@@ -27,13 +27,13 @@ is the reason none of them needed a bespoke transport.
 | Log query | slog ring handler split into `general` (512 `debug`/`info`) and `faults` (256 `warn`/`error`) buffers filtered by level, component and count |
 | Live triage | single-call bounded daemon snapshot (`show system triage`) across version, health, doctor, reports, crashes, plugins, reload, recent logs and runtime (including watchdog, hung-handler, and bad-packet counts) |
 | Execution trace | Go flight recorder (on by default; disable via `environment { flight-recorder false; }`), on-demand snapshot capture, and snapshot retrieval (`show system trace`, `request system trace snapshot`) |
-| Plugin runtime | cross-process `\| plugin <name>` inspection on goroutines, profiles (`\| summary`), Go memory, OS `/proc/<pid>` memory, and plugin log rings with non-destructive host fallback |
-| Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| operation <id>` |
-| Reload history | 32-entry leaf-locked reload transaction journal (`show system reload history`) with per-plugin verify/apply/rollback timings and errors |
+| Plugin runtime | cross-process `\| limit plugin <name>` inspection on goroutines, profiles (`\| summary`), Go memory, OS `/proc/<pid>` memory, and plugin log rings with non-destructive host fallback |
+| Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| limit operation <id>` |
+| Reload history | 32-entry leaf-locked reload transaction journal (`show system reload \| history`) with per-plugin verify/apply/rollback timings and errors |
 | Liveness & wedge survival | bounded 60s operator handler timeouts (`doctor-command-handler-hung`) and always-on daemon liveness watchdog (`internal/core/watchdog`, `show system watchdog`, `doctor-daemon-stall-detected`) |
-| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel`, `interface`), exposed via `show system drift [\| subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`) |
+| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel`, `interface`), exposed via `show system drift [\| limit subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`) |
 | Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show bgp rib \| best \| reason`) and policy dry-run (`show policy test`) |
-| Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [count <N>] [\| protocol <name>]` |
+| Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [\| limit protocol <name>] [\| first <N>]` |
 | Support bundle modules | registrable `internal/core/supportreg` leaf combining 20 static modules with 7 core and 3 daemon-registered bounded live runtime modules in `request support archive` |
 | MCP state resources | read-only `ze://triage` live snapshot over MCP `resources/list` and `resources/read` with command-scope authorization and a 5s live-state cache TTL |
 
@@ -82,14 +82,14 @@ Operators and AI agents capture a snapshot on demand with
 `request system trace snapshot` (`ze-cmd:request-system-trace-snapshot`), list
 recorder status and retained snapshot metadata without raw trace bytes with
 `show system trace` (`ze-cmd:show-system-trace`), and fetch one snapshot's
-`go-trace-base64` payload with `show system trace id <id>`. Refusals for a
+`go-trace-base64` payload with `show system trace | limit id <id>`. Refusals for a
 stopped recorder or an unknown identifier return an operator error naming
 `ze show system trace`.
 
 <!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
 <!-- source: internal/core/flightrec/flightrec.go -- Start, Stop, CaptureAuto, CaptureNow -->
 
-### Operation correlation (`internal/core/opid` and `| operation <id>`)
+### Operation correlation (`internal/core/opid` and `| limit operation <id>`)
 
 `internal/core/opid` is a stdlib-only leaf package that mints monotonic,
 process-scoped correlation IDs (`op-<N>`) and attaches them to
@@ -114,12 +114,12 @@ uncorrelated callers:
 - `audit.Entry` persists optional `operation-id` (`omitempty`) in JSON-lines
   audit logs and filters via `audit.Filter.OpID`.
 
-`show log recent` (registered alongside `| plugin <name>` in one
+`show log recent` (registered alongside `| limit plugin <name>` in one
 `command.RegisterPipeFilters` call so both compose), `show event recent`,
-`show errors`, `show audit`, and `show system reload history` register the
-command-owned `| operation <id>` pipe filter. Because pipe filters propagate
+`show errors`, `show audit`, and `show system reload | history` register the
+command-owned `| limit operation <id>` pipe filter. Because pipe filters propagate
 from the command registry, MCP exposes it automatically as
-`pipe: [{"name": "operation", "args": ["<id>"]}]` with zero MCP-specific code.
+`pipe: [{"name": "limit", "args": ["operation", "<id>"]}]` with zero MCP-specific code.
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/core/slogutil/ring.go -- LogEntry, ringHandler.Handle, SnapshotWithOp -->
@@ -129,7 +129,7 @@ from the command registry, MCP exposes it automatically as
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
 <!-- source: internal/plugins/log/cmd/register.go -- RegisterPipeFilters for show log recent -->
 
-### Reload transaction history (`show system reload history`)
+### Reload transaction history (`show system reload | history`)
 
 `reloadGeneration` retains a 32-entry circular history ring protected by its
 existing leaf mutex `reloadGen.mu` (never `Server.txLock`). During
@@ -144,23 +144,23 @@ and appends the `ReloadRecord` (`generation`, `operation-id`, `trigger`,
 `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`,
 `tx-state`, `plugins`, `error`).
 
-Read-only `show system reload history [count <N>]` (supporting
-`| operation <id>`) reads the ring newest-first under `reloadGen.mu`, while
-`show system reload status` keeps the reload fence semantics unchanged and adds
+Read-only `show system reload | history [| first <N>]` (supporting
+`| limit operation <id>`) reads the ring newest-first under `reloadGen.mu`, while
+`show system reload | status` keeps the reload fence semantics unchanged and adds
 optional `last-operation-id`.
 
 <!-- source: internal/component/plugin/server/reload_generation.go -- MarkReloadProcessedWithRecord, ReloadStatusWithOp, ReloadHistory -->
 <!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace, WithReloadTrace -->
 <!-- source: internal/component/config/transaction/orchestrator.go -- PluginStepResult, TxResult.PluginSteps -->
-<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
-<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
 
 ### Bounded handler timeouts and daemon liveness watchdog (`show system watchdog`)
 
 Core diagnostic commands (`show system triage`, `show system goroutines`,
 `show system profile`, `show system trace`, `show runtime memory`,
 `show system memory`, `show log recent`, `show event recent`, `show errors`,
-`show warnings`, `show system reload status`, `show system reload history`, and
+`show warnings`, `show system reload | status`, `show system reload | history`, and
 `show system watchdog`) read only leaf mutexes or atomics and never acquire
 `Server.txLock` or config-write locks, keeping diagnostics responsive even if a
 config transaction wedges.
@@ -175,7 +175,7 @@ Plugin-originated internal RPC dispatches (`ctx.Process != nil`, such as RS/RR
 source-DOWN departures) stay governed solely by their plugin lifecycle context
 without an unrelated `60s` expiry. When a timed handler ignores cancellation
 past its deadline and a `100ms` grace window, `Dispatcher` returns a structured
-operator error naming `operation-id` and `ze show system goroutines mode blocked`,
+operator error naming `operation-id` and `ze show system goroutines | limit mode blocked`,
 records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
 `doctor-command-handler-hung` on the report bus, and invokes
 `flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
@@ -201,16 +201,16 @@ status, probe results, `hung-handlers`, and `recent-stalls`.
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 <!-- source: cmd/ze/hub/main.go -- watchdog.Start, watchdog.Stop -->
 
-### External plugin runtime introspection (`| plugin <name>`)
+### External plugin runtime introspection (`| limit plugin <name>`)
 
 `show system goroutines`, `show system profile` (composable with `| summary`),
 `show runtime memory`, `show system memory`, and `show log recent` register a
-command-owned `| plugin <name>` pipe filter via `command.RegisterPipeFilters`.
+command-owned `| limit plugin <name>` pipe filter via `command.RegisterPipeFilters`.
 Because pipe filters propagate automatically from the command registry, CLI,
 SSH, web, REST, gRPC, and MCP all expose plugin targeting
-(`pipe: [{"name": "plugin", "args": ["<name>"]}]`, or combined with
+(`pipe: [{"name": "limit", "args": ["plugin", "<name>"]}]`, or combined with
 `{"name": "summary"}` on `show system profile`) with zero MCP-specific code.
-Queries without `| plugin` keep their existing daemon-local behavior unchanged.
+Queries without `| limit plugin` keep their existing daemon-local behavior unchanged.
 
 Go-runtime queries route identically over `DirectBridge` (in-daemon plugins)
 and TLS `MuxConn` (forked external plugins) through `Server.InspectPlugin` and
@@ -241,7 +241,7 @@ Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `interface`).
 
 `show system drift` (`ze-cmd:show-system-drift`) exposes every registered
 subsystem under one uniform JSON shape (`status`, `subsystems`, `count`,
-`drifted-count`) and registers the command-owned `| subsystem <name>` pipe
+`drifted-count`) and registers the command-owned `| limit subsystem <name>` pipe
 filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `DoctorPhaseRuntime` check under `doctor-dataplane-drift` (fix
 `ze show system drift`). No drift checker mutates dataplane state or report-bus
@@ -250,7 +250,7 @@ warnings.
 <!-- source: internal/core/drift/drift.go -- Register, RegisterRemoteCollector, CheckAll, Check, Subsystems, MaxFindingsPerSubsystem -->
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDrift, queryPluginDrift, listPluginDriftSubsystems -->
-<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemPipeFilter -->
+<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemLimitPipeFilter -->
 
 ### Firewall decision trace (`show firewall trace`)
 
@@ -284,13 +284,13 @@ runs only on cold error and panic paths — BGP RFC 7606 actions
 `returnReadBuffer` recycles the buffer) — adding zero allocations on happy
 paths.
 
-`show system bad-packets [count <N>]` (`ze-cmd:show-system-bad-packets`,
-`count` `1..16`) returns captured records newest-first with command-owned pipe
-filter `| protocol <name>`, and `show system triage` reports `bad-packet-count`
+`show system bad-packets [| first <N>]` (`ze-cmd:show-system-bad-packets`,
+`<N>` `1..16`) returns captured records newest-first with command-owned pipe
+filter `| limit protocol <name>`, and `show system triage` reports `bad-packet-count`
 in `runtime`.
 
 <!-- source: internal/core/badpacket/badpacket.go -- Record, Snapshot, Count, CopyBounded, MaxRecords, MaxPayloadBytes -->
-<!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolPipeFilter -->
+<!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolLimitPipeFilter -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- finishReadBuffer, capturePanicFrame -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- recordBadUpdate -->
 
@@ -361,7 +361,7 @@ delivery under separate doctor codes. Web network cleanup reports its own
 failure before history cleanup starts. These bounded report-bus events also
 appear in the daemon's `show doctor` recent-events check. The recall events
 exclude commands, usernames and raw errors. The network event directs the
-operator to `ze show log recent level err component web.server`.
+operator to `ze show log recent | limit level err | limit component web.server`.
 <!-- source: internal/component/web/register_cli_history_diagnostic.go -- reportBrowserHistoryUnavailable, reportBrowserHistoryResponseFailure -->
 <!-- source: cmd/ze/hub/register_web_history_diagnostic.go -- reportWebNetworkCleanupFailure -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents -->

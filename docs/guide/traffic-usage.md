@@ -115,7 +115,7 @@ returns one interface. Output is structured per interface: `ingress-ports`,
 
 ```
 ze cli -c 'show traffic usage'
-ze cli -c 'show traffic usage name eth0'
+ze cli -c 'show traffic usage | limit name eth0'
 ```
 
 The command answers structured data, which `ze cli -c` renders in the format
@@ -173,7 +173,7 @@ disabled, and an attached or down interface reports nothing.
 |------|---------------------|-----|
 | `doctor-traffic-usage-attach-refused` | the kernel refused it permission to load or attach the programs: the daemon lacks `CAP_BPF` or `CAP_NET_ADMIN` | the systemd repair when ze established that the daemon runs as the ze service, otherwise the capabilities to start ze with |
 | `doctor-traffic-usage-tcx-absent` | the kernel or build has no TCX attach point (Linux 6.6 or later with `CONFIG_NET_XGRESS` is needed), so the plugin runs inert | `set traffic usage enabled false` |
-| `doctor-traffic-usage-attach-unknown` | the attach failed with an answer that does not say why; the finding carries it | `ze show log recent level error component traffic.usage` |
+| `doctor-traffic-usage-attach-unknown` | the attach failed with an answer that does not say why; the finding carries it | `ze show log recent \| limit level error \| limit component traffic.usage` |
 | `doctor-traffic-usage-interface-missing` | no interface by the configured name exists; ze attaches when it appears | `delete traffic usage interfaces interface <name>` |
 
 The daemon logs each of these once, when the outcome changes, under the same
@@ -224,7 +224,7 @@ no Child SA on UDP port 4500 uses, and all bare ESP while the fast path is off
 (`show doctor` says when it is), stays under `esp`. The per-IP series are keyed
 by the peer's address either way. Ingress UDP to port 4500 from an IPsec peer
 then holds both its IKE messages and its ESP. The Child SA's own counters,
-`bytes-in` and `packets-in` in `ze show vpn ipsec sa`, count its ESP in either
+`bytes-in` and `packets-in` in `ze show vpn ipsec`, count its ESP in either
 form.
 
 <!-- source: internal/plugins/trafficusage/attach_linux.go -- the ingress link.AttachTCX with no anchor -->

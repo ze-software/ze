@@ -142,7 +142,7 @@ Inspect the ring directly:
 
 ```
 show flow recent                     # all recent conntrack flows (bounded to recent-flow-ring)
-show flow recent dst 203.0.113.42    # flows to a destination prefix or address
+show flow recent | limit dst 203.0.113.42    # flows to a destination prefix or address
 ```
 <!-- source: internal/plugins/flowexport/cmd_show.go -- handleShowFlowRecent -->
 
@@ -348,7 +348,7 @@ incompatible state starts cold. PPS always has its absolute-floor threshold.
 
 **Incident confidence:** on characterization the detector computes a 0-100
 confidence from the peak/threshold ratio, family specificity, and source spread.
-It is stored on the incident (shown in `show ddos incidents`), reported to the
+It is stored on the incident (shown in `show ddos | incidents`), reported to the
 Flowtriq dashboard, and can gate the responders (see `confidence-min` below).
 <!-- source: internal/core/ddosevent/event.go -- GradeConfidence; set in internal/plugins/ddos/detect/characterize.go -->
 
@@ -459,7 +459,7 @@ mitigation; }`. For entries you want fully invisible (no incident logged), use
 
 The detector classifies each attack's victim as **local** (an address the box
 terminates: control-plane traffic on the netfilter INPUT hook) or **remote** (a
-downstream host it forwards: FORWARD hook), shown in `show ddos incidents` as
+downstream host it forwards: FORWARD hook), shown in `show ddos | incidents` as
 `direction`. Mitigation is routed by direction: the local responder installs an
 INPUT-hook drop for local victims, flowspec announces upstream for remote victims,
 and the local responder additionally installs a FORWARD-hook drop for remote victims
@@ -730,10 +730,10 @@ VPP-specific detector code is needed.
 `show ddos` is a namespace; the subcommands are each owned by the plugin that
 holds the data, so a subcommand appears only while its plugin is loaded:
 
-- `show ddos status` (`ddos-observe`): one-line status showing whether observation is
+- `show ddos | status` (`ddos-observe`): one-line status showing whether observation is
   running, how many attacks are currently active, and how many incidents are held
   in the ring.
-- `show ddos incidents` (`ddos-observe`): the incident ring, newest first. Per
+- `show ddos | incidents` (`ddos-observe`): the incident ring, newest first. Per
   incident the target vector (prefix / proto / port), attack family, top source
   addresses, peak pps/bps, start/end time, and whether it is still active. The
   ring is bounded by `incident-ring-size` and fed by the detector's
@@ -751,7 +751,7 @@ writer publishes under its own lock, so neither command waits on a netlink opera
 to reconcile or on an RPC round trip to the BGP engine. A status command answers
 while mitigation is being applied.
 
-<!-- source: internal/plugins/ddos/observe/show.go -- handleShowDdos, handleShowDdosIncidents -->
+<!-- source: internal/plugins/ddos/observe/show.go -- handleShowDdos, showDdosGetBranch -->
 <!-- source: internal/plugins/ddos/local/show.go -- handleShowDdosLocal -->
 <!-- source: internal/plugins/ddos/flowspec/show.go -- handleShowDdosFlowspec -->
 

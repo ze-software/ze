@@ -24,7 +24,7 @@ A TLS listener that serves one of these certificates with its full chain is
 <!-- source: internal/component/pki/local_ca_issuer.go -- checkLocalCAProfile, sameCAName, Root.verifyLocalCALeaf -->
 <!-- source: internal/component/pki/config.go -- ParseConfig, parseCACert, parseDeviceCert, parsePrivateKey, certificateDER, privateKeyDER, revocationListDER, verifyKeyMatchesCert -->
 <!-- source: internal/component/plugin/leaf.go -- ServingLeaf, ServingLeaf.Certificate, renewalDeadline -->
-<!-- source: internal/component/pki/types.go -- CACertEntry, CertificateEntry, PKIConfig, CertSummary -->
+<!-- source: internal/component/pki/types.go -- CACertEntry, CertificateEntry, PKIConfig -->
 <!-- source: internal/component/pki/store.go -- CACertEntry.CRLPEM -->
 <!-- source: internal/component/pki/show.go -- handleShowPKICertificates, handleShowPKICertificate, handleShowPKICertificatePEM, handleShowPKICertificateBundlePEM, handleShowPKICertificateFingerprint, handleShowPKILocalCAPEM -->
 <!-- source: internal/component/pki/doctor.go -- caRootDoctorCheck, checkCARoot -->

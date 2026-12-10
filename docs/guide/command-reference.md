@@ -6,7 +6,18 @@ and **runtime commands** sent to the running daemon via SSH.
 
 This page explains the command model. For a live list of every command, run
 `ze help command`. `./le cli catalog update file <destination>` writes the
-Markdown catalog from the same live registries.
+Markdown catalog from the same live registries; the published copy is the
+[command catalogue](command-catalogue.md), and it is the list to read when
+this page and the product disagree.
+
+A `show` command names its subject and stops. A view, a narrowing filter, a
+nested section or a depth is a pipe operator typed after `|`
+(`show interface | summary`, `show bfd | limit address 192.0.2.2`,
+`show host | cpu`), never a word of the command. The
+[CLI guide](cli.md#reading-command-output) teaches those operators, and the
+generated [pipe operator list](../features/pipe-operators.generated.md) names
+every one.
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
 
 `ze help` lists each top-level command name once. A command registered as a
 root keeps its owner's section and summary when the YANG tree also declares
@@ -745,15 +756,15 @@ bus and return newest-first JSON snapshots.
 
 ```
 ze show warnings                       # JSON: {"warnings": [...], "count": N}
-ze show warnings source bgp            # only warnings from the bgp subsystem
+ze show warnings | limit source bgp            # only warnings from the bgp subsystem
 ze show errors                         # JSON: {"errors":   [...], "count": N}
-ze show errors source l2tp             # only errors from the l2tp subsystem
-ze show errors source l2tp count 5     # last 5 errors from l2tp
-ze cli -c "show errors | operation <id>"  # errors correlated with one operation ID
+ze show errors | limit source l2tp             # only errors from the l2tp subsystem
+ze show errors | limit source l2tp | first 5     # last 5 errors from l2tp
+ze cli -c "show errors | limit operation <id>"  # errors correlated with one operation ID
 ```
 
-`show errors` accepts the command-owned `| operation <id>` pipe filter
-(over MCP: `pipe: [{"name": "operation", "args": ["<id>"]}]`).
+`show errors` accepts the command-owned `| limit operation <id>` pipe filter
+(over MCP: `pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`).
 
 **Issue shape** (every entry in both responses):
 
@@ -813,18 +824,18 @@ Audit and accounting visibility for operator actions.
 
 ```
 ze show audit
-ze show audit action config-commit
-ze show audit actor alice surface web count 20
-ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
-ze cli -c "show audit | operation <id>"
+ze show audit | limit action config-commit
+ze show audit | limit actor alice | limit surface web | first 20
+ze show audit | limit since 2026-05-24T10:00:00Z | limit until 2026-05-24T11:00:00Z
+ze cli -c "show audit | limit operation <id>"
 ze show aaa accounting
 ```
 
 `show audit` returns `entries` and `count`. Each entry includes `timestamp`,
 `actor`, `remote-addr`, `surface`, `action`, `detail`, `outcome`, and optional
 `operation-id`. Filters are optional and can be combined, including the
-command-owned `| operation <id>` pipe filter (over MCP:
-`pipe: [{"name": "operation", "args": ["<id>"]}]`). Time filters use RFC 3339.
+command-owned `| limit operation <id>` pipe filter (over MCP:
+`pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`). Time filters use RFC 3339.
 
 `show aaa accounting` currently reports TACACS+ accounting queue drops:
 `dropped-records` is the number of START/STOP accounting records that could not
@@ -841,37 +852,37 @@ OS view. Available via daemon SSH (online RPC); YANG registration only.
 
 ```
 ze show runtime memory             # runtime.MemStats (alloc, heap, GC) + hardware enrichment
-ze cli -c "show runtime memory | plugin <name>"  # Go runtime memory and CPU vitals of one plugin process
+ze cli -c "show runtime memory | limit plugin <name>"  # Go runtime memory and CPU vitals of one plugin process
 ze show system cpu                 # goroutine count, logical CPUs, GOMAXPROCS + hardware
 ze show system date                # wall-clock time: RFC3339, Unix, timezone
-ze show system platform            # runtime platform type and capabilities
+ze show host | platform            # runtime platform type and capabilities
 ze show system subsystem list      # running subsystems with stage, running, command-count, process-mode, and pid (when forked)
 ze show system dns                 # learned resolver records and each dns-source consumer's selection
 ze show system triage              # single-call bounded live triage snapshot (10 sections)
-ze show system reload status       # reload generation fence, last outcome, and last-operation-id
-ze show system reload history      # bounded 32-entry reload transaction journal (optional count <N> and | operation <id>)
+ze show system reload | status       # reload generation fence, last outcome, and last-operation-id
+ze show system reload | history      # bounded 32-entry reload transaction journal (optional | first <N> and | limit operation <id>)
 ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
-ze show system drift               # read-only dataplane drift check across registered subsystems (| subsystem <name>)
-ze show system bad-packets         # recent malformed or task-panic wire frames (count <1..16>, | protocol <name>)
+ze show system drift               # read-only dataplane drift check across registered subsystems (| limit subsystem <name>)
+ze show system bad-packets         # recent malformed or task-panic wire frames (| first <1..16>, | limit protocol <name>)
 ```
 
 Each response is a flat JSON map with kebab-case keys:
 
 | Command | Top-level keys |
 |---------|----------------|
-| `show runtime memory` | `alloc`, `total-alloc`, `sys`, `heap-alloc`, `heap-sys`, `heap-in-use`, `heap-objects`, `stack-in-use`, `num-gc`, `gc-cpu-pct`, `hardware` (optional: physical memory + ECC from `host.DetectMemory()`); with `\| plugin <name>`, inspects that plugin process and includes `plugin`, `process-mode`, `pid`, `num-goroutines`, `num-cpu`, `max-procs`, `go-version` (or `fallback: true` host snapshot if an external plugin cannot answer) |
+| `show runtime memory` | `alloc`, `total-alloc`, `sys`, `heap-alloc`, `heap-sys`, `heap-in-use`, `heap-objects`, `stack-in-use`, `num-gc`, `gc-cpu-pct`, `hardware` (optional: physical memory + ECC from `host.DetectMemory()`); with `\| limit plugin <name>`, inspects that plugin process and includes `plugin`, `process-mode`, `pid`, `num-goroutines`, `num-cpu`, `max-procs`, `go-version` (or `fallback: true` host snapshot if an external plugin cannot answer) |
 | `show system cpu` | `num-cpu`, `num-goroutines`, `max-procs`, `go-version`, `hardware` (optional: `host.DetectCPU()`) |
 | `show system date` | `time` (RFC3339), `unix`, `unix-nano`, `timezone`, `utc-offset-secs`; an enabled NTP client adds `ntp-synced`, `ntp-source`, `ntp-offset` |
 | `show system dns` | `records` (each learned record: `origin`, `rank`, `interface`, `unit`, `addresses`, `received`, `expires`, and when set `fallback`, `priority`, `name`, `transport`, `port`, `path`), `consumers` (each: `consumer`, `selections` with `path`, `instance`, `sources`, `mode`, `default`, `received-interfaces`, `used`, `servers`, `self`, `serves`); the router is first, as consumer `system` (`docs/features/dns-resolver.md`) |
-| `show system platform` | `type` (gokrazy, systemd, container, plain-linux, darwin), `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable` |
-| `show system subsystem list` | `subsystems` (one row per registered subsystem: `name`, `stage`, `running`, `command-count`, `process-mode` (`internal` or `external`), and `pid` for forked processes with a live OS PID, omitted for in-daemon rows), `count`. Shares the same builder as `system subsystem list` |
+| `show host \| platform` | `type` (gokrazy, systemd, container, plain-linux, darwin), `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable` |
+| `show system subsystem list` | `subsystems` (one row per registered subsystem: `name`, `stage`, `running`, `command-count`, `process-mode` (`internal` or `external`), and `pid` for forked processes with a live OS PID, omitted for in-daemon rows), `count`, built by `SystemSubsystemListResponse` |
 | `show system conntrack` | `count`, `max`, `buckets`, `expect-max`, `accounting`, `timestamp`, `checksum`, `log-invalid`, `modules` (loaded nf_conntrack_* list), `helpers` (one row per assigned kernel helper: `module`, `kernel-helper`, `protocol`, `ports`, `families`), `timeouts` (per-protocol), `tcp-behavior` (be-liberal, loose, max-retrans, ignore-invalid-rst) |
 | `show system triage` | `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime` (includes `watchdog-running`, `stall-count`, `hung-handler-count`, and `bad-packet-count`; bounded newest-first lists with `total-count` and `truncated`; unavailable sources return `available: false`) |
-| `show system reload status` | `generation`, `last-outcome`, `last-reload-at`, `last-operation-id` (optional) |
-| `show system reload history` | `entries` (newest-first, up to 32: `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state`, `plugins`, `error`), `count`; accepts `count <N>` and `\| operation <id>` |
+| `show system reload \| status` | `generation`, `last-outcome`, `last-reload-at`, `last-operation-id` (optional) |
+| `show system reload \| history` | `entries` (newest-first, up to 32: `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state`, `plugins`, `error`), `count`; accepts `\| first <N>` and `\| limit operation <id>` |
 | `show system watchdog` | `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls` |
-| `show system drift` | `status` (`clean`, `drifted`, or `error`), `subsystems` (per-subsystem `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`), `count`, `drifted-count`; accepts `\| subsystem <name>` |
-| `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `count <1..16>` and `\| protocol <name>` |
+| `show system drift` | `status` (`clean`, `drifted`, or `error`), `subsystems` (per-subsystem `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`), `count`, `drifted-count`; accepts `\| limit subsystem <name>` |
+| `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `\| first <1..16>` and `\| limit protocol <name>` |
 
 `show system date` refuses when the NTP state provider is unavailable, including
 a build without NTP support. Install a build with NTP support and retry
@@ -900,15 +911,15 @@ when startup fails after configuration.
 <!-- source: internal/plugins/ntp/register.go -- runNTPPlugin, finishNTPWorker -->
 
 The `hardware` subobject under `memory` and `cpu` mirrors the data
-returned by `show host memory` / `show host cpu`. Both paths are
+returned by `show host | memory` / `show host | cpu`. Both paths are
 correct; pick `show system *` when you want runtime-first with hardware
-as context, `show host *` when you want hardware-first.
+as context, `show host` when you want hardware-first.
 
 <!-- source: internal/component/cmd/show/system.go -- handleShowSystemMemory, handleShowSystemCPU, handleShowSystemDate, handleShowSystemSubsystemList -->
 <!-- source: internal/component/plugin/server/system.go -- SystemSubsystemListResponse -->
 <!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage, triageRuntime -->
-<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemPipeFilter -->
-<!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolPipeFilter -->
+<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemLimitPipeFilter -->
+<!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolLimitPipeFilter -->
 
 ### show plugin list
 
@@ -1267,18 +1278,18 @@ ze init --managed --force
 <!-- source: internal/component/managed/register.go -- request fleet enable registration -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container enable -->
 
-### show fleet status
+### show fleet | status
 
 Where this device stands with the hub that manages its configuration.
 Read-only. It takes no argument.
 
 ```
-ze show fleet status
-ze cli -c "show fleet status | json"
+ze show fleet | status
+ze cli -c "show fleet | status | json"
 ```
 
 The answer is one document. Most of it is read from the store, so the command
-answers with no daemon running. With a daemon running, `ze show fleet status`
+answers with no daemon running. With a daemon running, `ze show fleet | status`
 asks it first and prints its answer, and `daemon-answered` says which of the
 two you are reading.
 
@@ -1309,14 +1320,14 @@ refuses when the `plugin` block of the configuration cannot be read, and names
 `ze config validate`.
 
 <!-- source: internal/component/managed/cmd_fleet.go -- fleetStatus, answerFleetStatusWith, readFleetStatus, decodeDaemonFleetStatus, daemonClientReport, reportOf, hubAnswerOf, heldByHubWord, revertOfferedWord -->
-<!-- source: internal/component/managed/chain.go -- ChainStatus, ReadChainState, ChainStateInSync, ChainStateMismatched, ChainStateUninitialized, ChainStateNoDaemon, LastResyncNone, LastResyncDiff, LastResyncFullReplay -->
+<!-- source: internal/component/managed/chain.go -- ChainStatus, NewChainAccess, ChainStateInSync, ChainStateMismatched, ChainStateUninitialized, ChainStateNoDaemon, LastResyncNone, LastResyncDiff, LastResyncFullReplay -->
 
 ### show fleet devices
 
 Run `ze cli -c "show fleet devices"` on the hub to list devices by name.
 The table includes disconnected devices, declarations that have never
 connected and retained records whose client entry was removed. Use
-`ze cli -c "show fleet devices | label site=lon"` for devices whose
+`ze cli -c "show fleet devices | limit label site=lon"` for devices whose
 declaration assigns the label `site=lon`. A removed device has no labels.
 
 | Columns | What they tell you |
@@ -1485,7 +1496,7 @@ only the running hub records the decision in its audit log and offers it.
 <!-- source: internal/component/managed/baseline.go -- ManagedFlag, ActiveVersion, BaselineVersion -->
 <!-- source: internal/component/config/storage/freeze.go -- refuseFrozenConfigLocked -->
 <!-- source: cmd/ze/hub/managed_owner.go -- state -->
-<!-- source: internal/component/managed/register.go -- show fleet status registration -->
+<!-- source: internal/component/managed/register.go -- show fleet | status registration -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet -->
 
 ### show host
@@ -1503,20 +1514,26 @@ local answer: with no daemon answer it refuses, naming the same cause and its fi
 JSON output for pipeline consumption (`jq`, Prometheus scrapers, SNMP shims).
 
 ```
-ze show host all                   # Full inventory (all sections), JSON
-ze show host cpu                   # CPU only
-ze show host nic                   # Physical NICs (virtual interfaces filtered)
-ze show host dmi                   # DMI/SMBIOS board identity
-ze show host memory                # /proc/meminfo (incl. hugepages) + ECC counters (edac)
-ze show host thermal               # hwmon sensors + per-CPU throttle counts
-ze show host storage               # Block devices + NVMe firmware
-ze show host kernel                # Kernel release, cmdline, microcode, arch flags
+ze show host                       # Overview; deeper sections summarized
+ze show host | recursive           # Full inventory (every section expanded)
+ze show host | cpu                 # CPU only (same as | get cpu)
+ze show host | nics                # Physical NICs (virtual interfaces filtered)
+ze show host | dmi                 # DMI/SMBIOS board identity
+ze show host | memory              # /proc/meminfo (incl. hugepages) + ECC counters (edac)
+ze show host | thermal             # hwmon sensors + per-CPU throttle counts
+ze show host | storage             # Block devices + NVMe firmware
+ze show host | kernel              # Kernel release, cmdline, microcode, arch flags
+ze show host | platform            # Runtime platform type and capabilities
+ze show host | status              # Host health, platform, and memory status
 ```
+
+A section is collected only when the chain asks for it, through its alias,
+`| get <section>`, `| depth <n>` or `| recursive`.
 
 <!-- terminal-demo: host-inventory -->
 
-<!-- source: internal/plugins/host-cmd/cmd/show_host.go -- online `show host *` RPCs -->
-<!-- source: internal/plugins/host/host.go -- RunShow offline fallback (command.MustRegisterOfflineFallback in register.go) -->
+<!-- source: internal/plugins/host-cmd/cmd/show_host.go -- registerShowHost -->
+<!-- source: internal/plugins/host/host.go -- runShowOfflineData offline fallback (command.MustRegisterOfflineDataFallback in register.go) -->
 <!-- source: internal/component/host/inventory.go -- Inventory struct and types -->
 
 Online (daemon) and offline (fallback) paths share the same detection library, so
@@ -1537,7 +1554,7 @@ system is not a Ze appliance.
 | Section | Fields (kebab-case keys) |
 |---------|--------------------------|
 | `cpu` | `vendor`, `model-name`, `family`, `model`, `stepping`, `logical-cpus`, `physical-cores`, `threads-per-core`, `hybrid`, `scaling-driver`, `hwp-available`, `base-freq-mhz`, `max-freq-mhz`, `microcode`, `cores[]` with per-core `role` (`performance`/`efficient`/`uniform`), `current-freq-mhz`, `core-throttle-count`, `package-throttle-count` |
-| `nic` | Per physical interface: `name`, `driver`, `pci-vendor`, `pci-device`, `mac`, `link-speed-mbps`, `duplex`, `carrier`, `rx-queues`, `tx-queues`, `ring-rx`, `ring-tx`, `firmware-version` |
+| `nics` | Per physical interface: `name`, `driver`, `pci-vendor`, `pci-device`, `mac`, `link-speed-mbps`, `duplex`, `carrier`, `rx-queues`, `tx-queues`, `ring-rx`, `ring-tx`, `firmware-version` |
 | `dmi` | `system-vendor`, `system-product`, `board-*`, `bios-*`, `chassis-*` |
 | `memory` | `total-bytes`, `free-bytes`, `available-bytes`, `buffers-bytes`, `cached-bytes`, `swap-total-bytes`, `swap-free-bytes`, `hugepages-total`, `hugepages-free`, `hugepage-size-bytes`, `ecc-correctable-errors`, `ecc-uncorrectable-errors`, `ecc-present` |
 | `thermal` | `sensors[]` (hwmon: `name`, `device`, `temp-mc`, `alarm`; a reading of 0 is listed as 0), `throttle[]` (per-CPU `core-throttle-count`, `package-throttle-count`), `errors[]` (`path`, `error`: a hwmon channel whose value could not be read, so it has no entry in `sensors[]`) |
@@ -1549,7 +1566,7 @@ All sizes in **bytes**. All frequencies in **MHz**. Unreadable sysfs files
 are omitted from the JSON rather than returning `null` or an empty string.
 Permission errors are recorded in the inventory's `errors[]` array.
 
-**Virtual interface filtering**: `ze show host nic` only reports physical
+**Virtual interface filtering**: `ze show host | nics` only reports physical
 interfaces. The filter is structural (presence of
 `/sys/class/net/<n>/device/`) rather than a driver-name allowlist, so
 new virtual drivers (wireguard, ipvlan, etc.) are filtered uniformly.
@@ -1683,13 +1700,14 @@ website's Dependencies page, with the version this binary carries, its licence,
 its copyright holder, why Ze uses it and where its source is. `ze thanks
 licence` prints the licence texts the binary carries as one document: for each
 distinct text, the works it covers with their copyright lines and source, then
-the text as the works ship it. The `name` pipe operation narrows the document to
-the one work with that exact name, as the list prints it.
+the text as the works ship it. `| limit name <work>` narrows the document to
+the one work with that exact name, as the list prints it. Quote a name that
+holds spaces: `| limit name "Go standard library and runtime"`.
 
 ```
 ze thanks                                     # One row per carried work
 ze thanks licence                             # Every licence text
-ze cli -c "thanks licence | name github.com/miekg/dns"
+ze cli -c "thanks licence | limit name github.com/miekg/dns"
 ```
 
 Both are answered in the caller's own process, with no daemon. The daemon
@@ -1698,7 +1716,7 @@ SSH, the web command pages, REST, gRPC and MCP offer them too:
 
 ```
 ze cli -c "show thanks list | json"
-ze cli -c "show thanks licence | name github.com/miekg/dns"
+ze cli -c "show thanks licence | limit name github.com/miekg/dns"
 ```
 
 The list's columns, and its JSON keys, are `group`, `name`, `version`,
@@ -1751,14 +1769,14 @@ Show uses the verb syntax: `ze show interface`.
 
 ```
 ze show interface                                       # List all interfaces (also via daemon SSH)
-ze show interface brief                                 # One-line-per-interface summary
+ze show interface | summary                                 # One-line-per-interface summary
 ze show interface scan                                  # Discover and classify every OS interface
 ze cli -c "show interface | limit name <n> | extensive" # Show details for one interface
-ze cli -c "show interface counters | limit name <n>"    # Counters only for named interface
+ze cli -c "show interface | counters | limit name <n>"    # Counters only for named interface
 ze cli -c "show interface | limit type <type>"          # Filter by type (ethernet, bridge, vxlan, wireguard, ...)
-ze show interface errors                                # Interfaces with non-zero Rx/Tx error or drop counters
+ze show interface | errors                                # Interfaces with non-zero Rx/Tx error or drop counters
 ze show interface rate                                  # Per-second rate data for all interfaces
-ze show interface rate <name>                           # Per-second rate data for one interface
+ze cli -c "show interface rate | limit name <name>"     # Per-second rate data for one interface
 ze show interface pppoe-client                          # Each PPPoE client: name, state, source-interface, ppp-interface,
                                                         # session-id, local-ip, peer-ip, uptime, dns-servers (IPCP-learned,
                                                         # primary first, [] when none), delegated-prefixes (DHCPv6 IA_PD:
@@ -1788,16 +1806,20 @@ and `ze show interface <name>` are served in-process.** `show interface` is a
 local handler registered at two words
 (internal/component/iface/cli/register.go), and its own arguments are an
 interface name, not a keyword. command.LookupLocal refuses it for any argv that
-reaches a declared command below it, so `brief`, `scan`, `counters`, `errors`,
-and `rate` are answered by the daemon. Before that rule
-existed, subcommands reached the in-process handler and were read as interface
-names: `ze show interface brief` looked for an interface called "brief".
+reaches a declared command below it, so `scan`, `rate`, `pppoe-client` and
+`delegated-prefix` are answered by the daemon. Before that rule existed,
+subcommands reached the in-process handler and were read as interface names:
+`ze show interface scan` looked for an interface called "scan". The views
+`| summary`, `| errors` and `| counters` are pipe operations of
+`show interface`, never words of the command: the daemon refuses a view
+typed as a word and names the pipe operation to type.
+<!-- source: internal/component/iface/cmd/show_interface.go -- refuseShowInterfacePositional -->
 
 **`show interface | limit type <type>`** is case-insensitive; unknown types reject
 with the sorted list of types actually present on the system. Empty-Type
 interfaces are hidden from both the response and the valid-types list.
 
-**`show interface errors`** skips interfaces without stats and interfaces
+**`show interface | errors`** skips interfaces without stats and interfaces
 whose `RxErrors`, `RxDropped`, `TxErrors`, `TxDropped` counters are all
 zero. The response includes only the four counter fields per interface
 for compact diffing across snapshots.
@@ -1812,7 +1834,7 @@ backend nor a platform reader is registered (e.g. on macOS).
 
 ```
 ze show traffic control            # Summary of all interfaces with qdiscs
-ze show traffic control <ifname>   # Detail for one interface (with stats and classes)
+ze show traffic control | limit name <ifname>   # Detail for one interface (with stats and classes)
 ```
 
 Each summary row reports `interface`, `qdisc` (the real kernel qdisc kind such as
@@ -1840,7 +1862,7 @@ NetFlow v9, IPFIX). Returns `{"status": "not-configured"}` when no
 
 ```
 ze show flow export               # All configured collectors
-ze show flow export <collector>   # One collector by name (error if not found)
+ze show flow export | limit name <collector>   # One collector by name (error if not found)
 ```
 
 Each entry reports `name`, `address`, `port`, `protocol`, `datagrams-sent`,
@@ -1864,7 +1886,7 @@ is active.
 
 ```
 show traffic stat                     # All interfaces
-show traffic stat name <interface>    # One interface by name
+show traffic stat | limit name <interface>    # One interface by name
 ```
 
 ### monitor traffic stat
@@ -1876,7 +1898,7 @@ severity badge, and a sparkline history. Esc/q to quit.
 
 ```
 monitor traffic stat                  # All interfaces
-monitor traffic stat name <interface> # One interface by name
+monitor traffic stat | limit name <interface> # One interface by name
 ```
 
 ### show traffic feature
@@ -1892,7 +1914,7 @@ one source.
 
 ```
 show traffic feature                  # Top source entities
-show traffic feature name <address>   # One source by address
+show traffic feature | limit name <address>   # One source by address
 ```
 
 ### show anomaly detect
@@ -1945,7 +1967,7 @@ per-port/protocol, and per-IP when `track-ip` is enabled). Returns
 
 ```
 ze show traffic usage                 # All monitored interfaces
-ze show traffic usage name <interface># One interface by name
+ze show traffic usage | limit name <interface> # One interface by name
 ```
 
 Each entry reports `ingress-ports`, `egress-ports`, `map-entries`, and (only
@@ -1966,11 +1988,11 @@ forwarding source there.
 
 ```
 ze show neighbor                       # Kernel neighbor table (IPv4 ARP + IPv6 ND)
-ze show neighbor ipv4                  # IPv4 only (alias: ze show arp)
-ze show neighbor ipv6                  # IPv6 only (ND)
+ze show neighbor | limit family ipv4                  # IPv4 only (alias: ze show arp)
+ze show neighbor | limit family ipv6                  # IPv6 only (ND)
 ze show route                          # Full kernel routing table (all protocols)
-ze show route <cidr>                   # Filter to an exact CIDR match
-ze show route default                  # Default route(s) (0.0.0.0/0, ::/0)
+ze show route | limit prefix <cidr>                   # Filter to an exact CIDR match
+ze show route | limit prefix default                  # Default route(s) (0.0.0.0/0, ::/0)
 ```
 
 **`show neighbor`** (IPv4-only shortcut: **`show arp`**) returns per-entry
@@ -1996,8 +2018,8 @@ returns reachable ABRs and ASBRs with area, metric, and next-hop set. **`show
 ospf virtual-links`** returns each configured OSPF virtual link (RFC 2328 §15)
 with its transit area, remote router-id, adjacency state, transit-area-computed
 cost, and transit next hop.
-**`show ospf database opaque-link`**, **`show ospf database opaque-area`**, and
-**`show ospf database opaque-as`** filter the LSDB to the RFC 5250 opaque LSAs of
+**`show ospf database | limit type opaque-link`**, **`show ospf database | limit type opaque-area`**, and
+**`show ospf database | limit type opaque-as`** filter the LSDB to the RFC 5250 opaque LSAs of
 Type 9 (link-local), Type 10 (area), and Type 11 (AS) respectively; the opaque-area
 and opaque-as views decode any RFC 3630 / RFC 5392 Traffic Engineering body inline.
 **`show ospf te-database`** renders the Traffic Engineering Database: router addresses
@@ -2016,24 +2038,30 @@ SRGB/SRLB label ranges, the advertised SR-Algorithm, this node's node Prefix-SID
 the Adjacency-SIDs allocated per adjacency.
 
 OSPFv3 runs one instance per configured address family (RFC 5838), and every
-`show ospf ipv6` view answers for all of them: **`neighbor`**, **`neighbor detail`**,
-**`interface`**, **`interface detail`**, **`spf`**, **`spf detail`**,
-**`graceful-restart`**, **`segment-routing`**, **`route`** and every **`database`**
-view. Each row names its `address-family` and `instance-id`, so the rows of the
-IPv6-unicast and IPv4-unicast instances can be told apart in `| json` and `| table`.
-With no OSPFv3 address family configured, the two segment-routing views,
-`segment-routing` and `database segment-routing`, answer one record: the IPv6
-Segment Routing state of the OSPFv2 Router ID, which belongs to no OSPFv3 instance and
-carries neither key.
+`show ospf ipv6` view answers for all of them: **`neighbor`**, **`interface`**,
+**`spf`**, **`graceful-restart`**, **`segment-routing`**, **`route`** and
+**`database`** (`| recursive` or `| depth <n>` expands the nested fields of
+`neighbor`, `interface`, `spf` and `database`). Each row names its
+`address-family` and `instance-id`, so the rows of the IPv6-unicast and
+IPv4-unicast instances can be told apart in `| json` and `| table`.
+With no OSPFv3 address family configured, `segment-routing` answers one record:
+the IPv6 Segment Routing state of the OSPFv2 Router ID, which belongs to no
+OSPFv3 instance and carries neither key.
 **`show ospf ipv6 route`** lists the routes each OSPFv3 instance computed;
-`show ospf route` lists the OSPFv2 ones. Each of these views, and **`show ospf database
-router-information`** for its OSPFv3 part, takes an optional `address-family` keyword
-followed by `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast` or `ipv4-multicast`, which
-narrows the answer to that instance:
+`show ospf route` lists the OSPFv2 ones. Each `show ospf ipv6` view, and
+**`show ospf database router-information`** for its OSPFv3 part, takes
+`| limit address-family` followed by `ipv6-unicast`, `ipv6-multicast`,
+`ipv4-unicast` or `ipv4-multicast`, which narrows the answer to that instance.
+`show ospf ipv6 database` answers each LSA's scope-aware header, and decodes each
+body under `| recursive` or `| depth 2`. It also takes `| limit type <type>` and
+`| limit scope <link|area|as>`:
 
 ```
-show ospf ipv6 neighbor address-family ipv4-unicast
+show ospf ipv6 neighbor | limit address-family ipv4-unicast
+show ospf ipv6 database | limit scope area
+show ospf ipv6 database | limit type router | recursive
 ```
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls, ospfV3DatabaseTypeMap -->
 
 Any other word is refused with the four accepted names. A family the config does not run
 is refused with the running ones named; **`show ospf ipv6 instance`** lists them.
@@ -2041,8 +2069,8 @@ is refused with the running ones named; **`show ospf ipv6 instance`** lists them
 receives the LSA, and without it injects into the IPv6-unicast instance. Until `debug ospf
 inject enable` arms injection, the command is refused whatever family it names.
 
-<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- grouping ospfv3-address-family, container route -->
-<!-- source: internal/plugins/ospf/cmd_show.go -- afViewForwarder, addressFamilyArgs -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- typedef ospfv3-address-family-name, container route -->
+<!-- source: internal/plugins/ospf/register_multiaf.go -- unknownAFError -->
 <!-- source: internal/plugins/ospf/debug_wiring.go -- v3Views, v3SegmentRoutingView -->
 <!-- source: internal/plugins/ospf/register.go -- OnExecuteCommand show ospf route/spf/border-routers -->
 <!-- source: internal/plugins/ospf/te_show.go -- teDatabaseSnapshot, teDecodeOpaqueLSA -->
@@ -2066,7 +2094,7 @@ route` for IP).
 
 ```
 ze show mpls forwarding                 # All installed MPLS forwarding entries
-ze show mpls forwarding limit 500       # Cap the response size
+ze show mpls forwarding | first 500       # Cap the response size
 ```
 
 Each entry reports the incoming label (`in-label`), the `operation`
@@ -2091,7 +2119,7 @@ RSVP-TE (RFC 3209) LSP, admission, and RFC 4090 fast-reroute state, reported as
 JSON by the rsvp-te component.
 
 ```
-ze show rsvp-te session         # All LSPs: state, role, bandwidth, in/out labels, ERO/RRO
+ze show rsvp-te lsp             # All LSPs: state, role, bandwidth, in/out labels, ERO/RRO
 ze show rsvp-te interface       # Per-interface reserved / available / max bandwidth
 ze show rsvp-te tunnel          # Configured ingress tunnels and their state
 ze show rsvp-te fast-reroute    # RFC 4090 protection: bypass LSPs and protected LSPs
@@ -2100,7 +2128,7 @@ ze show rsvp-te fast-reroute    # RFC 4090 protection: bypass LSPs and protected
 `show rsvp-te fast-reroute` lists each configured `bypass` LSP and each protected
 transit LSP with its armed bypass, the protection `mode` (`facility`), whether
 `node-protection` is requested, and whether local protection is `available` and
-`in-use`. `show rsvp-te lsp` is an alias for `show rsvp-te session`.
+`in-use`.
 
 <!-- source: internal/plugins/rsvpte/cmd_show.go -- show rsvp-te RPC proxies -->
 <!-- source: internal/plugins/rsvpte/show_data.go -- show rsvp-te data builders -->
@@ -2115,9 +2143,9 @@ machinery (`| json`, `| table`, `| text`, `| count`, `| match`, `| resolve`,
 ```
 ze show isis neighbor                   # Adjacencies: system-id, interface, level, state, hold time
 ze show isis database                   # LSDB summary: LSPID, sequence, lifetime, checksum, overload, own
-ze show isis database detail            # LSDB with each LSP expanded into its decoded TLVs (same columns plus tlvs)
+ze show isis database | recursive            # LSDB with each LSP expanded into its decoded TLVs (same columns plus tlvs)
 ze show isis route                      # IS-IS-computed IPv4 routes: prefix, metric, level, next-hops
-ze show isis route ipv6                 # IS-IS-computed IPv6 routes (RFC 5308)
+ze show isis route | limit family ipv6                 # IS-IS-computed IPv6 routes (RFC 5308)
 ze show isis interface                  # Circuits: level, type, metric, hello/hold, passive, DIS, adjacency count
 ze show isis hostname                   # System ID -> dynamic hostname mapping (TLV 137, RFC 5301)
 ze show isis spf-log                    # Recent SPF runs: timestamp, level, trigger, duration, node count
@@ -2263,7 +2291,7 @@ without it the handlers reject under exact-or-reject.
 ```
 ze cli -c "show firewall ruleset | limit name <name>" # Rules + per-term counters for table <name>
 ze show firewall group                                # List all known group names (applied sets)
-ze show firewall group <name>                         # Elements of a named group
+ze show firewall group | limit name <name>            # Elements of a named group
 ze show firewall trace table <name> ...               # Read-only synthetic packet trace against applied rules
 ```
 
@@ -2366,7 +2394,7 @@ by the `firewall-domain` plugin.
 
 ```
 ze show firewall domain-group           # Every group: addresses, freshness, last answer
-ze show firewall domain-group <name>    # One group
+ze show firewall domain-group | limit name <name>    # One group
 ze update firewall domain-group <name>  # Resolve the group's names now
 ze clear firewall domain-group <name>   # Remove the group's cached addresses
 ```
@@ -2422,28 +2450,31 @@ remote-addr, remote-port, state, tx-queue, rx-queue. Linux only.
 ### show system kernel-log
 
 ```
-ze show system kernel-log                       # Last 50 entries
-ze show system kernel-log count 20              # Last 20 entries
-ze show system kernel-log level err             # Errors and above
-ze show system kernel-log level err count 10    # Combined
+ze show system kernel-log                                   # Last 50 entries
+ze show system kernel-log | first 20                        # Last 20 entries
+ze show system kernel-log | limit level err                 # Errors and above
+ze show system kernel-log | limit level err | first 10      # Combined
 ```
 
 Reads /dev/kmsg. Returns entries with level, sequence, timestamp-us, message.
-Levels: emerg, alert, crit, err, warning, notice, info, debug. Linux only.
+Levels: emerg, alert, crit, err, warning, notice, info, debug, or their
+numbers 0 to 7. `| first` takes a count from 1 to 10000; any other count is
+refused. Linux only.
 
-<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- handleShowSystemKernelLog -->
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- handleShowSystemKernelLog, parseKernelLogPipeOps, parseFirstArg -->
 
 ### show system goroutines
 
 ```
-ze show system goroutines summary    # Count by state
-ze show system goroutines blocked    # Only waiting goroutines
-ze show system goroutines full       # Full stack dump
-ze cli -c "show system goroutines mode blocked | plugin <name>"  # Goroutines of one plugin process
+ze show system goroutines | summary              # Count by state (the default)
+ze show system goroutines | limit mode blocked   # Only waiting goroutines
+ze show system goroutines | recursive            # Full stack dump (same as | limit mode full)
+ze cli -c "show system goroutines | limit mode blocked | limit plugin <name>"  # Goroutines of one plugin process
 ```
 
-The `full` mode uses singleflight deduplication: concurrent requests share
-a single 16 MB allocation. Pipe through `| plugin <name>` to inspect an internal
+`| summary` beside `| recursive`, or beside a `| limit mode` other than `summary`,
+asks for two views at once and is refused. The `full` mode uses singleflight deduplication: concurrent requests share
+a single 16 MB allocation. Pipe through `| limit plugin <name>` to inspect an internal
 or forked plugin process on its independent runtime-inspect worker (returning
 `plugin`, `process-mode`, and `pid`, or a non-destructive `fallback: true` host
 `/proc/<pid>` and `stderr-tail` snapshot if an external plugin cannot answer).
@@ -2616,17 +2647,17 @@ packet: `TIMESTAMP PROTO SRC:PORT -> DST:PORT FLAGS LEN HEX`. Limits: count
 1-10000, duration 1s-60s, snap-len 64-65535. One active capture per interface.
 Linux only (requires CAP_NET_RAW). Pure Go, no libpcap/cgo dependency.
 
-<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- HandleCaptureInterface -->
+<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface -->
 
 ### show system file-descriptors
 
 ```
-ze show system file-descriptors summary    # Counts by type + limits
-ze show system file-descriptors detail     # Full FD list with targets
+ze show system file-descriptors | summary    # Counts by type + limits
+ze show system file-descriptors | recursive     # Full FD list with targets
 ```
 
 Returns total, by-type (socket/pipe/file/anon_inode), soft-limit, hard-limit.
-Linux only.
+`| summary` beside `| recursive` asks for two views at once and is refused. Linux only.
 
 <!-- source: internal/component/cmd/show/fd_linux.go -- handleShowSystemFD -->
 
@@ -2643,19 +2674,19 @@ Supported types: A, AAAA, MX, NS, TXT, CNAME, PTR.
 
 <!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSLookup -->
 
-### show dns cache stats / list / record
+### show dns cache list / record
 
 ```
-ze show dns cache stats                                  # Cache hit/miss/eviction counters + hit-rate/miss-rate
+ze cli -c "show dns cache list | statistics"            # Cache hit/miss/eviction counters + hit-rate/miss-rate
 ze show dns cache list                                   # List all non-expired cached entries (sorted by TTL ascending)
 ze cli -c "show dns cache record | limit name example.com" # Show cached entries for a specific name
 ```
 
-`stats` returns entries, capacity, hits, misses, evictions, expired, hit-rate, miss-rate.
+`| statistics` returns entries, capacity, hits, misses, evictions, expired, hit-rate, miss-rate.
 `list` returns each entry with name, type, records, and ttl-seconds.
 `record | limit name <name>` filters cached entries by name (all types for that name).
 
-<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSCacheStats, handleDNSCacheList, handleDNSCacheRecord -->
+<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSCacheList, getDNSCacheStats, handleDNSCacheRecord -->
 
 ### clear dns cache all / stats / record
 
@@ -2767,7 +2798,7 @@ name the URLs that run actually read.
 
 ```
 show vpn ipsec dataplane sa                  # The Security Association Database the kernel holds
-show vpn ipsec dataplane sa spi <spi>        # Matching SAs, by SPI (1-4294967295)
+show vpn ipsec dataplane sa | limit spi <spi>        # Matching SAs, by SPI (1-4294967295)
 show vpn ipsec dataplane policy              # The Security Policy Database the kernel holds
 show vpn ipsec dataplane drift               # Where engine belief and kernel state disagree
 ```
@@ -2776,7 +2807,7 @@ Every other `show vpn ipsec` command reports what the IKE engine believes it
 installed. These three read the kernel back, so a kernel expiry, an external
 flush, or a policy a rekey stranded becomes visible.
 
-`show vpn ipsec sa` lists, under `virtual-ip`, the inner addresses an IKE SA
+`show vpn ipsec` lists, under `virtual-ip`, the inner addresses an IKE SA
 leased its peer from a `remote-access` pool (RFC 7296 Section 2.19), and an
 empty list for a peer bound to no `virtual-ip-pool`.
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- virtualIPText -->
@@ -2844,7 +2875,7 @@ ze show system profile mutex                    # Contended mutex profile
 ze show system profile block                    # Blocking wait profile
 ze cli -c "show system profile type heap | summary"   # Top 32 functions in JSON
 ze cli -c "show system profile type mutex | summary"  # Top contended mutex stacks
-ze cli -c "show system profile type heap | plugin <name> | summary"  # Top functions in one plugin process
+ze cli -c "show system profile type heap | limit plugin <name> | summary"  # Top functions in one plugin process
 ```
 
 Bare output returns base64-encoded pprof bytes (`format: "pprof-base64"`) for
@@ -2852,7 +2883,7 @@ Bare output returns base64-encoded pprof bytes (`format: "pprof-base64"`) for
 daemon and return up to 32 top functions sorted by cumulative then flat total
 (`format: "summary"`, `sample-type`, `sample-unit`, `total`, `top-functions`,
 and `truncated`). `mutex` and `block` responses also include `sampling-rate`.
-Pipe through `| plugin <name>` (composable with `| summary` in either order) to
+Pipe through `| limit plugin <name>` (composable with `| summary` in either order) to
 profile an internal or forked plugin process; unreachable external plugins
 return a non-destructive `fallback: true` host snapshot.
 CPU profiling is mutex-protected: concurrent requests return an error.
@@ -2864,7 +2895,7 @@ CPU profiling is mutex-protected: concurrent requests return an error.
 
 ```
 ze show system trace                  # Flight-recorder status and snapshot metadata
-ze show system trace id <id>          # Fetch one snapshot (go-trace-base64)
+ze show system trace | limit id <id>          # Fetch one snapshot (go-trace-base64)
 ```
 
 Without `id`, returns recorder status (`enabled`, `min-age`, `max-bytes`,
@@ -2886,10 +2917,10 @@ and `bytes`.
 
 <!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
 
-### show system reload status
+### show system reload | status
 
 ```
-ze show system reload status          # Reload generation counter, last outcome, timestamp, and last-operation-id
+ze show system reload | status          # Reload generation counter, last outcome, timestamp, and last-operation-id
 ```
 
 Returns `generation`, `last-outcome` (`applied`, `failed`, or `none`),
@@ -2897,14 +2928,14 @@ Returns `generation`, `last-outcome` (`applied`, `failed`, or `none`),
 processed reload. Reads only under a leaf lock and never acquires
 `Server.txLock`.
 
-<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
 
-### show system reload history
+### show system reload | history
 
 ```
-ze show system reload history                              # Recent reload transactions (up to 32, newest first)
-ze show system reload history count 5                      # Last 5 reload transactions
-ze cli -c "show system reload history | operation <id>"    # Filter to one reload operation-id
+ze show system reload | history                              # Recent reload transactions (up to 32, newest first)
+ze show system reload | history | first 5                      # Last 5 reload transactions
+ze cli -c "show system reload | history | limit operation <id>"    # Filter to one reload operation-id
 ```
 
 Returns `entries` (newest-first, bounded to 32) and `count`, recording
@@ -2912,11 +2943,11 @@ Returns `entries` (newest-first, bounded to 32) and `count`, recording
 `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`,
 `rolled-back`, or `no-op`), per-plugin `plugins` steps (`verify-ms`,
 `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`.
-Accepts the command-owned `| operation <id>` pipe filter (over MCP:
-`pipe: [{"name": "operation", "args": ["<id>"]}]`) and never acquires
+Accepts the command-owned `| limit operation <id>` pipe filter (over MCP:
+`pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`) and never acquires
 `Server.txLock`.
 
-<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 
 ### show system watchdog
 
@@ -2939,11 +2970,11 @@ never acquires `Server.txLock`.
 
 ```
 ze show system memory        # OS process memory (VmRSS/VmSize) from /proc/self/status
-ze cli -c "show system memory | plugin <name>"  # OS memory, wchan, and FD count of one plugin process
+ze cli -c "show system memory | limit plugin <name>"  # OS memory, wchan, and FD count of one plugin process
 ```
 
 Returns vm-rss-kb, vm-size-kb, vm-swap-kb, vm-peak-kb, vm-data-kb,
-vm-stack-kb, threads. With `| plugin <name>`, reads `/proc/<pid>/status`,
+vm-stack-kb, threads. With `| limit plugin <name>`, reads `/proc/<pid>/status`,
 `wchan`, and `fd-count` for forked external plugins (`process-mode: "external"`),
 or reads `/proc/self/status` with `shared-daemon-process: true` for in-daemon
 plugins. Linux only.
@@ -3223,15 +3254,20 @@ when neither socket opens, naming which of the two fixes applies, and
 ### show crashes
 
 ```
-ze show crashes              # List crash reports with size, kind and readiness (JSON)
-ze show crashes latest       # Display the most recent crash report
-ze show crashes name <file>  # Display a specific crash report
+ze show crashes                      # List crash reports with size, kind and readiness
+ze show crashes | latest             # Display the most recent crash report
+ze show crashes | limit name <file>  # Display a specific crash report
+ze show crashes | json               # The listing as JSON
 ```
 
 `show crashes` is served by the daemon when reachable; when no daemon is running
 it falls back to reading the crash files in-process. That fallback matters most
 here: you inspect a crash precisely when the daemon has died, so the command must
-work with no daemon.
+work with no daemon. Both routes give the same answer and run the same pipes over
+it, so the output renders in your default format (text, unless `ze.cli.format`
+names another) whether the daemon is up or not; add `| json` or `| yaml` for
+machine-readable output. A selection that names no stored report answers
+`no crash report found`, and offline it exits 1.
 
 Each row carries a `kind`. `panic` is a Go panic this daemon caught and wrote
 itself. `kernel` is a kernel fault, which leaves no process behind to write a
@@ -3272,10 +3308,10 @@ Three `ze doctor` checks report the same facts with stable diagnostic codes:
 <!-- source: internal/plugins/crashes/register.go -- their registration -->
 
 <!-- source: internal/plugins/crashes/cmd/register.go -- online show crashes RPC -->
-<!-- source: internal/plugins/crashes/register.go -- offline fallback (command.MustRegisterOfflineFallback) -->
+<!-- source: internal/plugins/crashes/register.go -- offline fallback (command.MustRegisterOfflineDataFallback) -->
 
 <!-- source: internal/plugins/crashes/cmd/show.go -- show crashes command -->
-<!-- source: internal/plugins/crashes/crashes.go -- crash storage commands -->
+<!-- source: internal/plugins/crashes/crashes.go -- ShowAnswer, the answer of both routes -->
 
 ### clear interface counters
 
@@ -3743,8 +3779,8 @@ ze delete debug module <name>                    # Disable debug for a subsystem
 ze delete debug module <name> flag <flag>        # Remove a flag
 ze delete debug module <name> scope <kind> <value>  # Remove a scope filter
 ze show debug profile                            # List stored profiles
-ze show debug profile name <name>                # Show a stored profile (e.g. name default)
-ze show debug profile name <name> module <prefix>  # Filter the table to one subsystem subtree
+ze show debug profile | limit name <name>                # Show a stored profile (e.g. name default)
+ze show debug profile | limit name <name> | limit module <prefix>  # Filter the table to one subsystem subtree
 ze set debug profile name <name>                 # Save current state as a named profile
 ze set debug active name <name>                  # Load and apply a named profile
 ze delete debug profile name <name>              # Delete a named profile
@@ -3765,13 +3801,13 @@ fails on a local command it finds with no node.
 <!-- source: internal/plugins/debug/yang/ze-debug-cmd.yang -- set/delete/clear debug, show debug profile -->
 <!-- source: internal/le/doc/yangcontract/contract.go -- Validate, OrphanLocalHandlers -->
 
-`show debug profile name <name>` reads a stored profile (offline). To see the daemon's
+`show debug profile | limit name <name>` reads a stored profile (offline). To see the daemon's
 actual live state, use `show debug` (YANG-dispatched RPC, requires a running daemon).
 
 These debug commands, and `show diagnostic`, `show skills`, `show skill` and
 `request wireguard keypair`, answer data rather than printed text. `ze <command>`
 prints the same text as before, and `ze cli -c "<command> | json"` (or any other
-pipe) applies the operator to the answer's fields: `show debug profile name default | json`
+pipe) applies the operator to the answer's fields: `show debug profile | limit name default | json`
 gives one `module`, `level`, `flags`, `scopes` object per row. `--json` on
 `show diagnostic` and `show skill(s)` stays a local spelling of the same output.
 <!-- source: internal/plugins/debug/show.go -- debugModulesAnswer, drawDebugModules -->
@@ -4866,7 +4902,7 @@ authority returns an error, rather than an empty candidate table.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show fib dummy` | read-only | Table of selected system RIB routes held in memory by `fib-dummy` and written nowhere. Columns: `table`, `prefix`, `protocol`, `route-type` (omitted for ordinary routes, otherwise `blackhole`, `unreachable`, or `prohibit`), `next-hop` (omitted when none), `interface` (omitted when none), `paths`, and `programmed` (always `no`). |
-| `show fib dummy counters` | read-only | Document reporting `forwarding` (always `none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`. |
+| `show fib dummy \| counters` | read-only | Document reporting `forwarding` (always `none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`. |
 
 Both commands are declared once by `fib-dummy` and support generic pipes such as
 `| count`, `| json`, and `| match` on every command surface. Named-table static
@@ -4920,10 +4956,10 @@ and a later change to the curated table cannot alter what that config does.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show bmp sessions` | read-only | Show active BMP receiver sessions (router address, sysName, uptime) |
-| `show bmp peers` | read-only | Show monitored BGP peers (AS, BGP ID, up/down status, and `rib-peer`, the key `show bgp rib \| limit protocol bmp \| limit peer` takes) |
-| `show bmp collectors` | read-only | Show BMP sender collector connection status |
-| `show bmp rib` | read-only | Show BMP-monitored routes <!-- source: internal/component/bgp/plugins/bmp/cmd_show.go -- ForwardToPlugin proxy --> |
+| `show bmp \| sessions` | read-only | Show active BMP receiver sessions (router address, sysName, uptime) |
+| `show bmp \| peers` | read-only | Show monitored BGP peers (AS, BGP ID, up/down status, and `rib-peer`, the key `show bgp rib \| limit protocol bmp \| limit peer` takes, plus `rib-feeds`, the key of each stream the router has sent routes on: pre-policy, post-policy and Adj-RIB-Out each keep their own routes) |
+| `show bmp \| collectors` | read-only | Show BMP sender collector connection status |
+| `show bmp \| rib` | read-only | Show BMP-monitored routes <!-- source: internal/component/bgp/plugins/bmp/cmd_show.go -- ForwardToPlugin proxy --> |
 
 ### Commit (Atomic Updates)
 
@@ -4971,10 +5007,10 @@ The static route plugin programs routes directly to the kernel (netlink route mu
 |---------|--------|---------|
 | `show sysctl` | read-only | Show all active sysctl keys with value, source (config/transient/default), and persistence |
 | `show sysctl keys` | read-only | List all known sysctl keys with descriptions and types |
-| `show sysctl key <key>` | read-only | Show detail for one key: description, type, range, current value, source |
+| `show sysctl keys \| limit key <key>` | read-only | Show detail for one key: description, type, range, current value, source |
 | `set sysctl <key> <value>` | write | Set a transient sysctl value (overrides defaults, blocked by config) |
 | `show sysctl profiles` | read-only | List all registered sysctl profiles (built-in and user-defined) with key counts |
-| `show sysctl profile <name>` | read-only | Show detail for one profile: description, all key/value pairs |
+| `show sysctl profiles \| limit profile <name>` | read-only | Show detail for one profile: description, all key/value pairs |
 
 The sysctl plugin manages kernel tunables with three-layer precedence: config (persistent, from YANG) wins over transient (CLI `set sysctl`), which wins over defaults (plugin-declared via EventBus). Original values are restored on clean daemon stop.
 
@@ -4991,22 +5027,22 @@ When fib-kernel is loaded, it automatically enables IPv4 and IPv6 forwarding as 
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show l2tp` | run | L2TP subsystem summary (tunnel/session counts) |
-| `show l2tp tunnels` | run | List all active L2TP tunnels |
+| `show l2tp tunnel` | run | List all active L2TP tunnels |
 | `show l2tp tunnel \| limit id <tid>` | run | Show one tunnel by local tunnel ID |
-| `show l2tp sessions` | run | List all active L2TP sessions |
+| `show l2tp session` | run | List all active L2TP sessions |
 | `show l2tp session \| limit id <sid>` | run | Show one session by local session ID, including its `proxy-lcp` outcome; on a LAC, a session relayed by realm adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`, `proxy-auth-sent` and, when no proxy authentication was sent, `proxy-auth-reason` (`no-shared-secret`, `no-authentication`, `proxy-data-too-large`); a Service-Name relay or a local session carries none of these keys |
-| `show l2tp statistics` | run | Protocol counters |
+| `show l2tp \| statistics` | run | Protocol counters |
 | `show l2tp listeners` | run | Bound UDP listener endpoints |
 | `show l2tp config` | run | Effective runtime configuration |
 | `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <sid>` | run | Capture one original session and read its event ring; ambiguous numeric IDs refuse |
 | `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <sid>` | run | Read state transitions from the captured original |
 | `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <sid>` | run | Read the captured original PPP counters; unavailable diagnostics are null |
 | `show l2tp session traffic` | run | Current inventory traffic; an ended original keeps an error row while survivors remain readable |
-| `show l2tp observer all` | run | Summary of current event rings, including complete subscriber references and original tunnel IDs |
-| `show l2tp cqm <login>` | run | Per-login CQM bucket history (100s echo RTT/loss aggregates) |
-| `show l2tp cqm summary` | run | Aggregate CQM state across all tracked logins |
-| `show l2tp echo <login>` | run | Current echo state for a login (RTT, loss ratio, interval) |
-| `show l2tp reliable <tid>` | run | Reliable transport window state (Ns, Nr, cwnd, retransmits) |
+| `show l2tp observer` | run | Summary of current event rings, including complete subscriber references and original tunnel IDs |
+| `show l2tp cqm \| limit login <login>` | run | Per-login CQM bucket history (100s echo RTT/loss aggregates) |
+| `show l2tp cqm` | run | Aggregate CQM state across all tracked logins |
+| `show l2tp echo \| limit login <login>` | run | Current echo state for a login (RTT, loss ratio, interval) |
+| `show l2tp reliable \| limit id <tid>` | run | Reliable transport window state (Ns, Nr, cwnd, retransmits) |
 | `clear l2tp tunnel id <tid>` | run | Send StopCCN for one tunnel |
 | `clear l2tp tunnel all` | run | Send StopCCN for every tunnel |
 | `clear l2tp session id <sid> [expected-id <birth>] [tunnel-id <tid>] [listener <name-or-endpoint>] [reason <text...>] [cause <code>]` | run | Clear a captured original session after confirming local physical cleanup |
@@ -5016,7 +5052,7 @@ When fib-kernel is loaded, it automatically enables IPv4 and IPv6 forwarding as 
 
 The `user` and `address` forms select the session the way a RADIUS
 Disconnect-Request does, from the `username` and `assigned-addr` of
-`show l2tp sessions`, and answer `session-id`, `tunnel-id` and the selecting
+`show l2tp session`, and answer `session-id`, `tunnel-id` and the selecting
 `username` or `address`. Tab offers the live values after each keyword.
 
 The `clear l2tp session id` command accepts optional keyword arguments:
@@ -5026,7 +5062,7 @@ The `clear l2tp session id` command accepts optional keyword arguments:
 - `tunnel-id <tid>`: restrict selection to one original local tunnel
 - `listener <name-or-endpoint>`: restrict selection to a configured listener name or bound IP:port
 
-`show l2tp sessions` and `show l2tp session | limit id <sid>` include `birth` when the
+`show l2tp session` and `show l2tp session | limit id <sid>` include `birth` when the
 original snapshot carries a valid reference; an absent reference is omitted.
 The rows also expose the original bound `listener` endpoint when available.
 Every single-session read accepts `tunnel-id`, `listener` and an optional
@@ -5058,8 +5094,8 @@ The existing bare and `all` observer summary forms remain available.
 |---------|------|-------------|
 | `show pppoe` | run | PPPoE subsystem summary (session/interface counts) |
 | `show pppoe sessions` | run | List all active PPPoE sessions |
-| `show pppoe session <sid>` | run | Show one session by session ID |
-| `show pppoe statistics` | run | Per-interface session counts and limits |
+| `show pppoe session \| limit id <sid>` | run | Show one session by session ID |
+| `show pppoe \| statistics` | run | Per-interface session counts and limits |
 | `show pppoe interfaces` | run | Configured PPPoE access interfaces |
 
 <!-- source: internal/component/l2tp/pppoe/cmd/yang/ze-pppoe-cmd.yang -->
@@ -5145,10 +5181,10 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 ### Interface Rate Monitoring
 
 ```
-monitor interface rate [<name>]
+monitor interface rate [| limit name <name>]
 ```
 
-Stream per-second interface rate data as JSON lines (one line per tick, 1s interval). Without a name, streams all interfaces sorted by name. With a name, streams only that interface.
+Stream per-second interface rate data as JSON lines (one line per tick, 1s interval). Bare, it streams all interfaces sorted by name. With `| limit name <name>`, it streams only that interface; a name typed as a word after the command is refused.
 
 Each JSON line contains: `name`, `rx-bps`, `tx-bps`, `rx-pps`, `tx-pps`, and the raw kernel `stats` snapshot (8 counters). Rate values are computed from raw kernel counter deltas; counter wraps produce 0 rather than negative spikes.
 
@@ -5174,7 +5210,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show log levels` | read-only | List subsystems with current log levels |
-| `show log recent` | read-only | Show recent log entries from in-memory ring; supports `\| plugin <name>` to query one plugin process's log ring (with non-destructive host `stderr-tail` fallback for unreachable external plugins) and `\| operation <id>` (composable with `\| plugin <name>`, MCP `pipe: [{"name": "operation", "args": ["<id>"]}]`) to filter by `operation-id` |
+| `show log recent` | read-only | Show recent log entries from in-memory ring; supports `\| limit plugin <name>` to query one plugin process's log ring (with non-destructive host `stderr-tail` fallback for unreachable external plugins) and `\| limit operation <id>` (composable with `\| limit plugin <name>`, MCP `pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`) to filter by `operation-id` |
 | `request log level <subsystem> <level>` | write | Set log level at runtime |
 
 Levels: debug, info, warn, err, disabled.
@@ -5186,7 +5222,7 @@ Levels: debug, info, warn, err, disabled.
 |---------|--------|---------|
 | `show debug` | read-only | Show live debug state from the running daemon (levels, flags, scopes) |
 
-Unlike `show debug profile name <name>` (offline, reads a stored profile from debug.zefs),
+Unlike `show debug profile | limit name <name>` (offline, reads a stored profile from debug.zefs),
 `show debug` queries the daemon's actual runtime slogutil state. Use this to verify what is
 active after enabling debug or applying a profile.
 <!-- source: internal/plugins/debug/cmd/handlers.go -- show debug RPC -->
@@ -5204,28 +5240,28 @@ active after enabling debug or applying a profile.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `help` | read-only | List available subcommands |
-| `show command list` | read-only | List all commands with descriptions |
+| `system command list` | read-only | List all commands with descriptions |
 | `show command help <name>` | read-only | Detailed help for a command |
 | `show command catalog [filter <text>]` | read-only | Every command this binary carries, with its grammar and summary: the daemon form of `ze help command` |
 | `show command reference [cli] [api] [mcp] [dispatch] [all]` | read-only | The agent reference built from this binary's registries: the daemon form of `ze help ai` <!-- source: internal/plugins/help/yang/ze-help-cmd.yang -- module ze-help-cmd --> |
 | `show doctor [config <file>] [kernel-capabilities]` | read-only | The readiness checks, with the daemon's plugin checks: the daemon form of `ze doctor` <!-- source: internal/component/doctor/yang/ze-doctor-cmd.yang -- container doctor --> |
 | `request fleet disable` | write | Leave the fleet: store the managed flag as false, end the hub connection and answer once it has ended. Needs no hub and no connection <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container disable --> |
 | `request fleet enable` | write | Rejoin the fleet: store the managed flag as true and start the hub client with no restart, or, in a daemon that started unmanaged, at the next `ze start`. Refused while the configuration names no hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container enable --> |
-| `show fleet status` | read-only | Whether this device follows a hub, the hub its configuration declares, and its baseline and active hashes: the same answer `ze show fleet status` gives <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet --> |
-| `show fleet devices` | read-only | List declared and remembered managed devices on a hub (`\| label <key>=<value>` narrows by declared label) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container devices --> |
+| `show fleet \| status` | read-only | Whether this device follows a hub, the hub its configuration declares, and its baseline and active hashes: the same answer `ze show fleet \| status` gives <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container fleet --> |
+| `show fleet devices` | read-only | List declared and remembered managed devices on a hub (`\| limit label <key>=<value>` narrows by declared label) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container devices --> |
 | `show fleet device \| limit name <name>` | read-only | Connection, configuration, fetch, and acknowledgement history of one managed device on a hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container device --> |
 | `show fleet device inventory \| limit name <name>` | read-only | Latest reported hardware and software inventory of one managed device on a hub, or explicit `not-reported` <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container inventory --> |
 | `show fleet device health \| limit name <name>` | read-only | Latest reported per-component health of one managed device on a hub, or explicit `not-reported` <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container health --> |
 | `show fleet health` | read-only | Aggregated healthy, degraded, down, and unreported device counts plus the degraded and down device rows on a hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container health --> |
-| `show fleet sample latest` | read-only | Latest metric observations reported by authorized managed devices on a hub (`\| device`, `\| label`, `\| figure`, `\| reduce`, `\| rank`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container latest --> |
-| `show fleet sample series` | read-only | Dual-resolution metric history series across authorized managed devices over a half-open UTC range (`\| device`, `\| label`, `\| figure`, `\| from`, `\| until`, `\| reduce`, `\| points`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container series --> |
+| `show fleet sample latest` | read-only | Latest metric observations reported by authorized managed devices on a hub (`\| limit device`, `\| limit label`, `\| limit figure`, `\| reduce`, `\| limit rank`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container latest --> |
+| `show fleet sample series` | read-only | Dual-resolution metric history series across authorized managed devices over a half-open UTC range (`\| limit device`, `\| limit label`, `\| limit figure`, `\| limit from`, `\| limit until`, `\| reduce`, `\| points`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container series --> |
 | `show fleet sample storage` | read-only | Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container storage --> |
-| `show fleet alarm` | read-only | Open hub-derived fleet alarms visible to the caller, with derived `hidden-behind` cause IDs, complete authorized counts, and continuation pagination (`\| severity`, `\| kind`, `\| device`, `\| hidden true\|false`, `\| cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm --> |
-| `show fleet alarm history \| limit name <name>` | read-only | Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and pagination (`\| cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container history --> |
-| `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| device`, `\| type`, `\| since`, `\| until`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
+| `show fleet alarm` | read-only | Open hub-derived fleet alarms visible to the caller, with derived `hidden-behind` cause IDs, complete authorized counts, and continuation pagination (`\| limit severity`, `\| limit kind`, `\| limit device`, `\| limit hidden true\|false`, `\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm --> |
+| `show fleet alarm history \| limit name <name>` | read-only | Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and pagination (`\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container history --> |
+| `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| limit device`, `\| limit type`, `\| limit since`, `\| limit until`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
 | `show event list` | read-only | List available event types <!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- module ze-command-meta-cmd --> |
 | `show event delivery` | read-only | Show which peers feed which attached processes <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container delivery --> |
-| `show event recent [namespace <name>] [count <n>]` | read-only | Show recent events from the global event ring with `timestamp`, `namespace`, `event-type`, and optional `source`, `subject`, `direction`, and `operation-id`; supports `\| operation <id>` (MCP `pipe: [{"name": "operation", "args": ["<id>"]}]`) <!-- source: internal/component/cmd/show/show.go -- handleShowEventRecent --> |
+| `show event recent [\| limit namespace <name>] [\| first <n>]` | read-only | Show recent events from the global event ring with `timestamp`, `namespace`, `event-type`, and optional `source`, `subject`, `direction`, and `operation-id`; supports `\| limit operation <id>` (MCP `pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`) <!-- source: internal/component/cmd/show/show.go -- handleShowEventRecent --> |
 
 ---
 
@@ -5235,47 +5271,12 @@ Inside `ze cli`:
 
 | Feature | Syntax |
 |---------|--------|
-| Pipe: narrow by key | `show bgp \| limit peer edge1`, `show interface \| limit name eth0` |
-| Pipe: full detail | `show bgp \| extensive`, `show interface \| limit name eth0 \| extensive` |
-| Pipe: filter rows by field | `show bgp \| where state == established`, `show bgp \| where uptime > 1h` |
-| Pipe: filter lines | `show bgp \| match established` |
-| Pipe: exclude lines | `show bgp \| exclude idle` |
-| Pipe: sort rows | `show bgp \| sort uptime desc` |
-| Pipe: zoom nested branch | `show bgp \| get peers \| count` |
-| Pipe: standard views | `show bgp \| summary`, `show bgp \| status` |
-| Pipe: expand nesting depth | `show bgp \| depth 3`, `show bgp \| recursive` |
-| Pipe: orientation layout | `show bgp \| transpose`, `show bgp \| vertical`, `show bgp \| wide` |
-| Pipe: count | `show bgp \| count` |
-| Pipe: table format | `show bgp rib \| table` |
-| Pipe: text format | `show bgp \| text` |
-| Pipe: JSON pretty | `show bgp \| json` |
-| Pipe: JSON compact | `show bgp \| json compact` |
-| Pipe: NDJSON | `show bgp \| ndjson` |
-| Pipe: YAML | `show bgp \| yaml` |
-| Pipe: reverse DNS | `show traceroute 8.8.8.8 \| resolve` |
-| Pipe: ASN lookup | `show traceroute 8.8.8.8 \| origin` |
-| Pipe: streaming log | `monitor traceroute 8.8.8.8 \| log` |
-| Pipe: first N items | `show bgp rib \| first 100` |
-| Pipe: last N items | `show bgp rib \| last 10` |
-| Pipe: choose columns | `show bgp \| select state peer` |
-| Pipe: drop columns | `show bgp \| hide router-id local-ip` |
-| Pipe: fill the rest back | `show bgp \| select state \| fill alpha` |
-| Pipe: every column by name | `show bgp \| fill alpha` |
-| Pipe: disable paging | `show bgp \| no-more` |
-| Pipe: named alias | `show bgp \| peers` |
+| Pipe operators | `show <subject> \| <operator> ...`: taught in [Reading command output](cli.md#reading-command-output), listed in [pipe operators](../features/pipe-operators.generated.md) |
+| Output formats, `\| raw`, `ze pipe`, `\| save` | [Output Formatting](../features/formatting.md) |
 | Set default format | `set cli format json` (session override) |
 | Show current format | `set cli format` (no argument) |
 | Tab completion | Contextual command/argument completion <!-- source: internal/component/cli/client/main.go -- pipe operators, interactive model --> <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog --> <!-- source: internal/component/cli/model_keys.go -- handleSetCLIFormat --> |
 | Command help at the prompt | Tab, then Tab again: [keys that reveal help](cli.md#keys-that-reveal-help) |
-
-Custom pipe aliases declared by a plugin live in the daemon's registry and
-resolve over `ze cli -c "<command>"` and SSH sessions. A local client-side pipe
-parser only knows built-in catalog operators (including `summary`, `status`,
-`select`, `hide`, `get`, `where`, `exclude`, `sort`, `depth`, `recursive`,
-`transpose`, `vertical`, and `wide`) and compiled-in aliases such as
-`show bgp | peers`.
-<!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
-<!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
 
 ---
 

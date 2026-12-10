@@ -82,18 +82,18 @@ level (`docs/architecture/diagnostics/crash-capture.md`, "Recovered panics").
 
 ### Recent Entries (`show log recent`)
 
-`show log recent` reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so `show log recent level err` retains recent faults.
+`show log recent` reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so `show log recent | limit level err` retains recent faults.
 
 ```bash
 ze show log recent
-ze show log recent level err count 50
-ze show log recent component bgp.reactor
-ze show log recent | operation <id>
-ze show log recent | plugin <name>
-ze show log recent level warn | plugin <name> | operation <id>
+ze show log recent | limit level err | first 50
+ze show log recent | limit component bgp.reactor
+ze show log recent | limit operation <id>
+ze show log recent | limit plugin <name>
+ze show log recent | limit level warn | limit plugin <name> | limit operation <id>
 ```
 
-Narrow results with `level <debug|info|warn|err>`, `component <name>`, `count <N>`, `| operation <id>`, and `| plugin <name>`. The `| plugin <name>` and `| operation <id>` pipes compose on the same command line. When an external plugin RPC fails or times out, `| plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) and sends no signal to the plugin process.
+Narrow results with `| limit level <debug|info|warn|err>`, `| limit component <name>`, `| first <N>`, `| limit operation <id>`, and `| limit plugin <name>`. The `| limit plugin <name>` and `| limit operation <id>` pipes compose on the same command line. When an external plugin RPC fails or times out, `| limit plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) and sends no signal to the plugin process.
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent, inspectPluginLogRecent -->
 <!-- source: internal/core/slogutil/ring.go -- LogRing, defaultLogRingCapacity, defaultFaultRingCapacity, SnapshotWithOp -->
 

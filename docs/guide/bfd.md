@@ -10,9 +10,9 @@ a plugin whose session service is used by BGP, OSPF, and static-route monitors.
 
 The transport uses GTSM, outbound IP_TTL=255, SO_BINDTODEVICE for single-hop
 and multi-VRF sockets, and RFC 5880 §6.8.7 transmit jitter. You can inspect
-sessions with `show bfd sessions` and `show bfd session address <peer>`, view
+sessions with `show bfd` and `show bfd | limit address <peer>`, view
 profiles with `show bfd profile`, and monitor Prometheus `ze_bfd_*` metrics.
-<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowSessions, handleShowSession, handleShowProfile -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD, handleShowProfile -->
 <!-- source: internal/component/bfd/metrics.go -- bindMetricsRegistry -->
 <!-- source: internal/component/bfd/transport/udp_linux.go -- applySocketOptions -->
 <!-- source: internal/component/bfd/engine/loop.go -- passesTTLGate, tick -->
@@ -259,7 +259,7 @@ restarts the BGP session, because strict mode is announced in the OPEN
 
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- Peer.applyBFDOptInChange -->
 
-A released session does not leave `show bfd sessions` at once when it has
+A released session does not leave `show bfd` at once when it has
 heard from its peer. It stays there in `admin-down` for three of its
 Detection Times, because RFC 5880 Section 6.8.1 says its state "MUST be
 preserved for at least one Detection Time" and Section 6.8.16 asks for
@@ -751,7 +751,7 @@ takes effect then.
 The BFD commands show the engine's live session state and configured
 profiles. Their handlers return JSON payloads for scripts, which the
 interactive CLI can also render.
-<!-- source: internal/component/bfd/cmd/bfd.go — handleShowSessions, handleShowSession, handleShowProfile -->
+<!-- source: internal/component/bfd/cmd/bfd.go — handleShowBFD, handleShowProfile -->
 <!-- source: internal/component/bfd/engine/snapshot.go — Loop.Snapshot, Loop.SessionDetail -->
 
 The terminal lab starts with an established FRR BGP peer and no BFD binding.
@@ -768,25 +768,29 @@ retirement and restores the link without replacing the shown Ze process.
 ### List all sessions
 
 ```
-operator@router> show bfd sessions
-[
+operator@router> show bfd | raw
+{"sessions": [
   {"peer":"192.0.2.2","vrf":"default","mode":"single-hop","state":"up","diag":"no-diagnostic","local-discriminator":1,"remote-discriminator":2147518038,"tx-interval":50000000,"rx-interval":50000000,"detection-interval":150000000,"detect-multiplier":3,"profile":"fast-link","tx-packets":2312,"rx-packets":2310,"refcount":1,...},
   {"peer":"198.51.100.7","vrf":"default","mode":"multi-hop","state":"down","diag":"control-detection-time-expired","tx-interval":200000000,"rx-interval":200000000,"detection-interval":600000000,"detect-multiplier":3,"profile":"gateway",...}
-]
+]}
 ```
 
-Fields are sorted stably by `(mode, vrf, peer)` so successive scrapes
-produce diff-able output.
+`show bfd` answers one object whose `sessions` list holds a row for each
+session. Rows are sorted stably by `(mode, vrf, peer)` so successive scrapes
+produce diff-able output. `| raw` prints that answer as the daemon sends it;
+the default format renders the rows as a table, and `| json` unwraps the
+single `sessions` list into a bare array.
 
 ### Session detail
 
-`show bfd session address <peer>` returns the same struct for one session
-plus the most recent state transitions kept in a bounded in-memory
-ring (eight entries by default -- see `api.TransitionHistoryDepth`):
+`show bfd | limit address <peer>` answers the same `sessions` envelope with
+the one matching session, which carries the most recent state transitions
+kept in a bounded in-memory ring (eight entries by default -- see
+`api.TransitionHistoryDepth`):
 
 ```
-operator@router> show bfd session address 192.0.2.2
-{
+operator@router> show bfd | limit address 192.0.2.2 | raw
+{"sessions": [{
   "peer": "192.0.2.2",
   "local": "192.0.2.1",
   "interface": "eth0",
@@ -808,17 +812,17 @@ operator@router> show bfd session address 192.0.2.2
     {"when":"2026-04-11T09:14:22Z","from":"down","to":"init","diag":"no-diagnostic"},
     {"when":"2026-04-11T09:14:23Z","from":"init","to":"up","diag":"no-diagnostic"}
   ]
-}
+}]}
 ```
 
 ### List profiles
 
 `show bfd profile` returns every resolved (post-default) profile
-stored by the plugin. Passing a name filters to one entry; an unknown
+stored by the plugin, under a `profiles` list. `| limit name <name>` narrows the answer to that one profile object; an unknown
 name returns an error:
 
 ```
-operator@router> show bfd profile fast-link
+operator@router> show bfd profile | limit name fast-link | raw
 {"name":"fast-link","detect-multiplier":3,"desired-min-tx-us":50000,"required-min-rx-us":50000,"passive":false}
 ```
 
@@ -843,7 +847,7 @@ or whose peer is on none of that interface's subnets (RFC 5881 §6). The fix of
 a session bound to an interface is therefore
 `ze cli -c "show interface | limit name <interface> | extensive"`, which shows the addresses the
 peer must share a subnet with; the fix of any other session is
-`ze show bfd session address <peer>`. Each packet kind is raised on its own,
+`ze show bfd | limit address <peer>`. Each packet kind is raised on its own,
 and its warning clears when a packet of that kind is sent again, when the
 session is removed, or when no packet of that kind has been refused for two
 minutes.
@@ -861,7 +865,7 @@ is set.
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
-| `ze_bfd_sessions` | gauge | state, mode, vrf | Live session count, updated on every `show bfd sessions` scrape |
+| `ze_bfd_sessions` | gauge | state, mode, vrf | Live session count, updated on every `show bfd` scrape |
 | `ze_bfd_transitions_total` | counter | from, to, diag, mode | Every session state change |
 | `ze_bfd_detection_expired_total` | counter | mode | Detection-timer expirations (RFC 5880 §6.8.4) |
 | `ze_bfd_tx_packets_total` | counter | mode | Control packets transmitted |

@@ -101,7 +101,7 @@ and the 1 Hz snapshot tick runs the same pass.
 | The kernel answers | Outcome | Doctor code | Fix |
 |--------------------|---------|-------------|-----|
 | `ErrNotSupported` (no TCX attach point), or a non-Linux build | absent: the plugin runs inert | `doctor-traffic-usage-tcx-absent` | `set traffic usage enabled false` |
-| A `VerifierError`, whatever its errno | unknown: the verifier judged the program, which is no permission question | `doctor-traffic-usage-attach-unknown` | `ze show log recent level error component traffic.usage` |
+| A `VerifierError`, whatever its errno | unknown: the verifier judged the program, which is no permission question | `doctor-traffic-usage-attach-unknown` | `ze show log recent \| limit level error \| limit component traffic.usage` |
 | `EPERM` or `EACCES` | refused: the daemon lacks `CAP_BPF` or `CAP_NET_ADMIN` | `doctor-traffic-usage-attach-refused` | `privilege.CapabilityRemedy("CAP_BPF", "CAP_NET_ADMIN")` |
 | Any other error | unknown | `doctor-traffic-usage-attach-unknown` | as above |
 | No device for the configured name | missing | `doctor-traffic-usage-interface-missing` | `delete traffic usage interfaces interface <name>` |

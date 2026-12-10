@@ -24,7 +24,7 @@ The service is lazy and consumer-refcounted, so it costs nothing until a consume
 
 ```text
 show traffic feature
-show traffic feature 203.0.113.7   // one source
+show traffic feature | limit name 203.0.113.7   // one source
 ```
 
 The output lists the top source IPs by activity with their feature vector and a `degraded` flag when no data has arrived yet.

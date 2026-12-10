@@ -86,6 +86,284 @@ what `show | blame` reports for the changes the console commits.
 <!-- source: internal/component/cli/client/main.go -- RunAttached, newAttachedModel -->
 <!-- source: cmd/ze/hub/session_editor.go -- attachedConsoleEditor, attachedConsoleUser -->
 
+## Reading command output
+
+Every `show` subject answers with one structured data tree, and you shape what
+you see with pipe operators typed after `|`. The model takes its ideas from
+Nushell, without variables, closures or sigils. This section teaches it task
+by task. The complete operator list, with each operator's argument and what a
+second use in one chain does, is generated from the product:
+[pipe operators](../features/pipe-operators.generated.md). Output formats,
+scripting with `| raw`, `ze pipe` and `| save` are in
+[Output Formatting](../features/formatting.md). Why the model is built this
+way is in [CLI output design](../architecture/cli/output-and-pipes.md).
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
+
+### Start with the bare command
+
+A bare command prints the overview an operator needs most of the time:
+`show bgp`, `show interface`, `show host`, `show ospf`, `show isis`,
+`show bfd`, `show vrrp`, `show l2tp`, `show vpn ipsec`, `show ddos`. A view,
+a filter or a nested section is never a word of the command. It is a pipe
+operator, such as `show interface | summary` or `show host | cpu`, and a view
+typed as a word of the command is refused with the pipe form to type.
+<!-- source: internal/component/iface/cmd/show_interface.go -- refuseShowInterfacePositional -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- refuseShowBFDPositional -->
+
+A record that carries totals beside a list (such as `show bgp`) prints the
+totals as key-value rows first, and each list full-width below under its
+`<key>:` heading. A list that holds one object renders as key-value rows, and
+a list of several renders as a table. Rendering stops at a bounded depth
+(depth `1` for a table, depth `2` for a single record) and prints a compact
+summary for each deeper object or list, such as `roas: 482100 entries`,
+rather than a table inside a cell.
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
+<!-- source: internal/component/command/pipe_table_layout.go -- summarizeMap, summarizeSlice -->
+
+### Pipe syntax
+
+Append `| <operator>` after the command. Operators chain, each behind its own
+`|`, and a chain takes at most one format operator (`text`, `table`, `json`,
+`yaml`, `ndjson` or `raw`): two are refused.
+
+A value in double quotes is one argument, after a pipe as before it:
+`show log recent | match "link down"` matches the two words together, and
+`| match "error|warn"` matches the text `error|warn` rather than starting a
+second operator. The quotes are removed. Inside them, `\"` and `\\` stand for
+a quote and a backslash. Outside quotes a backslash is an ordinary character,
+so `| match a\b` matches `a\b`. A quote left open is refused with its column.
+<!-- source: internal/component/command/invocation_scan.go -- scanChain -->
+
+Which operators a command takes is a property of the command.
+`show command help "<command>"` lists every operation the command answers to,
+each marked `generic`, `override`, `command` or `alias`, and
+`ze help command --json` publishes the same contract for every command. An
+operator the answer cannot support is refused by name rather than answered
+wrongly.
+<!-- source: internal/plugins/help/help_command.go -- pipeOperationsFor, collectCommands -->
+<!-- source: internal/component/command/pipe.go -- validateDeclaredShape -->
+
+### Zoom into one branch: `| get` and branch aliases
+
+`| get <field[.sub]>` extracts one nested object, list or value and makes it
+the new root, so the next operators act on its rows. A command can name a
+branch with a short alias that stands for `get <branch>`:
+
+```
+show host | get cpu        # the CPU section of the host tree
+show host | cpu            # the same, through the alias
+show host | nics           # also memory, storage, thermal, dmi, kernel, platform
+show ddos | incidents      # the recent incident ring, newest first
+show bgp | get peers | count
+```
+
+A heavy branch is collected only when you ask for it: the bare `show host`
+summarizes its sections, and `| cpu` reads the CPU section alone.
+<!-- source: internal/component/command/pipe_tree_ops.go -- applyGet -->
+<!-- source: internal/plugins/host-cmd/cmd/show_host.go -- registerShowHost -->
+<!-- source: internal/plugins/ddos/observe/show.go -- aliasIncidents -->
+
+### Expand nested data: `| depth` and `| recursive`
+
+`| depth <n>` (`1` to `64`) expands nested objects and lists up to level `n`,
+and `| recursive` expands everything:
+
+```
+show host | recursive              # every hardware section, expanded
+show ospf neighbor | recursive     # every neighbor field, nested ones included
+show isis database | depth 2       # each LSP one level deeper
+show bgp | depth 3
+```
+<!-- source: internal/component/command/pipe_filter.go -- PipeDepth -->
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
+<!-- source: internal/plugins/isis/register.go -- pipeDecls -->
+
+### Standard views: `| status`, `| summary` and their siblings
+
+`| status` answers the health of a subject and `| summary` a compact
+overview. A command that declares its own view answers it; any other command
+gets the generic flat document view. Some subjects add views of the same
+kind, such as `| statistics`, `| counters`, `| errors` and `| history`:
+
+```
+show bgp | status
+show interface | summary           # one line per interface
+show interface | errors            # interfaces with nonzero error or drop counters
+show vrrp | statistics
+show l2tp | statistics
+show fib dummy | counters
+show system reload | history
+```
+<!-- source: internal/component/command/pipe_tree_ops.go -- applyStatus, applySummary -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- init, selectShowInterfaceView -->
+
+### Narrow in the daemon: `| limit <key> <value>` and `| first <n>`
+
+`| limit <key> <value>` keeps the rows whose key holds the value, and it runs
+inside the daemon or the plugin before any row is serialized. Each command
+declares the keys it takes, and Tab after `| limit` offers them. `| first <n>`
+keeps the first `n` rows. One chain can carry several `| limit` operators:
+
+```
+show interface | limit name eth0 | extensive
+show interface | counters | limit name eth0
+show bfd | limit address 192.0.2.2
+show ospf database | limit type router
+show isis route | limit family ipv6
+show vpn ipsec | limit peer responder
+show log recent | limit level warn | limit component bgp.reactor | first 20
+show audit | limit actor alice | limit since 2026-05-24T10:00:00Z
+```
+
+The value is one argument. Quote a value that holds spaces:
+`ze thanks licence | limit name "Go standard library and runtime"`.
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateDeclaredArgument -->
+<!-- source: internal/component/command/pipe_filter.go -- PipeKeyValues -->
+
+`| limit` and `| where` (below) both keep rows. `| limit` reads an index the
+command owns, so a narrow over a million-route RIB never serializes the rows
+it drops. `| where` works on any command's rows with no code in the command.
+
+### Filter, search, sort and count rows
+
+```
+show bgp | where state == established
+show bgp | where uptime > 1h
+show bgp | get peers | where peer-state == established | sort uptime desc
+show bgp | match established
+show bgp | exclude idle | count
+show bgp rib | last 10
+```
+
+- `| where <field> <op> <value>` keeps matching rows using `=`, `==`, `!=`,
+  `~` (case-insensitive RE2 regex), `>`, `<`, `>=`, or `<=`, with numeric and
+  duration comparisons when values parse as numbers or durations.
+- `| match <text>` keeps rows that hold the text as a case-insensitive
+  substring of their values, and `| exclude <text>` drops them. A match after
+  a line format reads rendered lines. It reads the payload numbers as
+  written, so a 64-bit counter matches on its exact digits rather than on a
+  rounded value.
+- `| sort <field> [asc|desc]` performs stable numeric, duration, or string
+  sorting and places rows missing the field last.
+- `| first <n>`, `| last <n>` and `| count` slice and count the rows.
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+<!-- source: internal/component/command/pipe.go -- applyMatch, applyMatchLines, applyCount, applyTake -->
+
+### Choose the columns: `| select`, `| hide`, and `| fill`
+
+A nineteen-column table answers many questions at once. `| select` cuts it to
+the question you asked, and `| hide` drops specific columns and keeps the
+rest in declared order:
+
+```
+show bgp | select state peer
+show bgp | hide router-id local-ip
+```
+
+With `| select`, those named columns render in that order, and no other column
+does. Press Tab after `| select` or `| hide` and the CLI offers the field names
+the command declared.
+
+`| fill` brings the rest back, behind what you selected:
+
+```
+show bgp | select state | fill          # then the command's own order
+show bgp | select state | fill alpha    # then by field name
+show bgp | fill alpha reverse           # every column, reverse by name
+```
+
+| Written | The remaining columns come back |
+|---------|--------------------------------|
+| nothing | not at all |
+| `fill` | in the order the command declares, and by name when it declares none |
+| `fill alpha` | by field name, whatever the command declares |
+| `fill ... reverse` | in the same way, flipped |
+
+The two operators are independent. `| select` names the fields that lead, and
+`| fill` says what happens to the ones it did not name. With no `| select`
+every column is a remaining column, so `| fill alpha` sorts the whole table.
+A nested record that holds none of the fields you selected is kept whole, in
+the command's own order: `show bgp | select peers` keeps every peer column,
+and each row still leads with the peer's address.
+
+Each takes one type of argument, and that is deliberate: `| select` and `| hide`
+take field names (including dot paths such as `attributes.local-pref`), and
+`| fill` takes keywords. A token that is a field name in one position and a
+keyword in another is a token you cannot complete and cannot read.
+
+A third way was removed on 2026-08-19. `| fill overall` ordered the columns by
+the width they render at, and that width is known only after every cell of the
+whole answer has been rendered, so the first row could not be written until the
+last had been read. A streamed answer cannot do that. `overall` is now refused
+by name, and `| fill` and `| fill alpha` are unaffected.
+
+**`| select` and `| hide` reach `| json`, `| ndjson` and `| yaml`. `| fill` does not.**
+Which fields to answer with is a question you asked out loud, so a program gets
+the answer you asked for. The sequence of JSON keys carries no meaning for a
+program, so it stays alphabetical.
+
+```
+show bgp | select state peer | json     # two fields per peer
+```
+<!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, applySelect, applyHide -->
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys -->
+
+### Fit the screen: `| transpose`, `| vertical`, and `| wide`
+
+When a terminal width is available, `text` and `table` switch from horizontal
+columns to a transposed layout (items across the top, fields down the left) or
+to stacked vertical blocks, rather than wrapping borders across lines.
+`| transpose`, `| vertical` and `| wide` force one orientation. Structured
+formats (`json`, `yaml`, `ndjson`, `raw`) never change with terminal width or
+depth.
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks -->
+
+### Pipe aliases and command views
+
+An alias is a short name for a chain, fixed when the command registers it.
+`show bgp | peers` expands to `show bgp | select peers`. An alias:
+
+- takes no argument. `| peers established` is refused by name.
+- never stands for another alias, so what you see is one substitution.
+- is expanded before the command runs, so `| json`, `| text` and every other
+  format carry it.
+
+`| summary` and `| status` are catalog operators that a command may override
+in its handler. `show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`,
+`show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp`
+the override answers the router and table aggregates plus a compact peer
+session table; on `show bgp rpki` it answers the seven validation counters
+and skips the cache server rows:
+
+```
+show bgp | summary        # router and table counters, and a compact session table
+show bgp rpki             # the counters and one row for each cache server
+show bgp rpki | summary   # the seven counters alone
+```
+
+A custom alias declared by a plugin is registered in the daemon and resolves
+over `ze cli -c "<command>"` and SSH sessions. A local client-side pipe parser
+knows only the built-in catalog operators and the compiled-in aliases such as
+`show bgp | peers`.
+<!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, AliasesForCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
+<!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
+
+A command operation, such as `| limit`, a view like `| summary`, or an
+override of `count`, `first`, `last` or `match`, is handed to the command
+before it runs, so it stops rows being produced rather than filtering them
+afterward. The command line is never rewritten: typing one as a word of the
+command (`show bgp rib received count`) is refused with the pipe form as the
+fix. A command operation comes before the first generic operator:
+`show bgp rib | table | limit peer 10.0.0.1` is refused with the reordered
+line, and `count`, `first`, `last` or `match` typed after a generic operator
+runs as the generic over the answer in hand. An override answers what its
+generic answers (`count` one object with an integer `count`, `first N` at
+most N rows), so a script reads the same shape either way.
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, lookupFilter, validateDeclaredArgument -->
+
 ## Peer Commands
 
 | Command | Description |
@@ -172,6 +450,43 @@ the members of an AS_SET and of a confederation segment included. A path that
 ends with an AS_SET therefore ends, for `$`, with the last member of the set.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePathPattern, pathPattern.matches -->
 
+### RIB pipe operations
+
+`show bgp rib` takes its scope, filters and reducers as command operations
+after the pipe ([Pipe aliases and command views](#pipe-aliases-and-command-views)):
+
+| Filter | Description |
+|--------|-------------|
+| `received` / `advertised` (`sent` is another spelling) / `sent-received` | Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default) |
+| `candidates` | Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies |
+| `best` / `reason` | Select the winning best path for each prefix, and explain best-path selection (`\| best \| reason`) |
+| `adj-rib-in` / `pre-policy` | Select raw Adj-RIB-In routes or pre-import retained routes from `bgp-adj-rib-in` |
+| `status` / `summary` | Show RIB or Adj-RIB-In status (`\| status`) or compact RIB totals (`\| summary`) |
+| `limit peer <selector>` | Narrow to routes for matching peer(s) |
+| `limit family <afi/safi>` | Narrow by address family |
+| `limit prefix <pattern>` | Narrow by prefix text |
+| `limit covering <address>` / `limit exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix. Combine with `\| recursive` (or `\| depth 2`) to attach route provenance, learned-path selection, and advertised peers |
+| `limit path <pattern>` / `limit regexp <expression>` | Narrow by AS path pattern or bounded RE2 expression over space-separated decimal ASNs |
+| `limit community <value>` | Narrow by standard community |
+| `limit community-list <name>` / `limit as-path-list <name>` | Select routes that the named Ze policy list permits. These filters read candidates by default and also take the `received` scope |
+| `limit protocol <name>` | Narrow to received routes stored for one protocol RIB (such as `bmp`) |
+| `cidr-only` | Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks |
+| `match <pattern>` | An override of the generic `match`, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (the direction on `show bgp rib`, the large and extended communities in the text the row shows) and nothing the row does not show |
+| `count` | Count matching routes without serializing rows, an override of the generic `count` |
+| `first <n>` / `last <n>` | Take first or last N routes, overrides of the generic `first` and `last` |
+| `totals` | Count distinct destinations and individual matching paths |
+| `histogram` | Count routes by family and prefix length |
+| `graph` | Answer the AS-path topology as `nodes` and `edges`. The text format draws it as a box diagram and `\| json` shows the structure. More than 100 ASes is refused: narrow it with a filter first |
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/rib/rib_topology.go -- graphTerminal, renderGraphText -->
+
+`show bgp rib | limit peer 10.0.0.1 | count` counts only that peer's routes in
+the RIB iterator. It does not serialize every route and count the answer.
+`show bgp rib | limit protocol <protocol>` rejects scope words, and
+`show bgp rib | best` rejects scope words and `limit covering` /
+`limit exact`, and accepts `reason`.
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+
 See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 
 ## Cache Commands
@@ -256,7 +571,7 @@ itself.
 | `request shutdown` | Graceful shutdown |
 | `request peer <selector> refresh <family>` | Send a route refresh request |
 | `help` | List all commands |
-| `show command list` | All commands with descriptions |
+| `system command list` | All commands with descriptions |
 | `show command help <name>` | Detailed help for a command |
 | `show event list` | List available event types |
 <!-- source: internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang -- module ze-refresh-cmd; internal/component/bgp/plugins/route_refresh/handler/refresh.go -- handleRefreshMarker -->
@@ -283,15 +598,14 @@ In `ze cli` interactive mode:
   marked as running or not running
   <!-- source: internal/component/cli/client/inject.go -- wireDaemonArgCompletion -->
 
-- **Pipe operators** with per-command availability. `match <text>` keeps rows
-  containing the text, while a match after a line format reads rendered lines.
-  It reads the payload numbers as written, so a 64-bit counter matches on its
-  exact digits rather than on a rounded value.
+- **Pipe operators** with per-command availability, and Tab completion after
+  `| select`, `| hide`, `| get`, `| where`, `| sort` and `| limit`
+  ([Reading command output](#reading-command-output)).
   `ze help command --json` publishes the exact operator contract for each
   command. Each row also carries the command's one-line summary under
   `short-help` and its long explanation under `description`. Neither is derived
   from the other, and no row is cut at a sentence or a newline.
-  <!-- source: internal/component/command/pipe.go -- applyMatch, applyMatchLines -->
+  <!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg -->
   <!-- source: internal/plugins/help/help_command.go -- pipeOperationsFor, collectCommands -->
 - **History** is immediately browsable and published across sessions without
   blocking input. Graceful session close drains queued history; abrupt process

@@ -81,7 +81,7 @@ request data backup path /perm/ze/pre-upgrade.zefs
 
 ```text
 show version --extended
-show system platform
+show host | platform
 show doctor
 show config running
 ```

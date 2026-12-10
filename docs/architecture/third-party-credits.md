@@ -205,8 +205,9 @@ work that ships it: a line `<name> <version>, <file name>`, then
 state none) and `  Source: <location>`. A rule line follows, then the text
 byte for byte. Works sharing a byte-identical text share one copy. When
 modules have no record, a last block names them, and the command exits 1 as
-the list does. `| name <work>` narrows the document to one work, all of its
-files in order; a name no carried work has is refused, naming
+the list does. `| limit name <work>` narrows the document to one work (quote
+names containing spaces, as in `| limit name "Go standard library and runtime"`),
+all of its files in order; a name no carried work has is refused, naming
 `show thanks list`.
 <!-- source: internal/core/credits/credits.go -- document, writeWorkHeader, licenceOf -->
 

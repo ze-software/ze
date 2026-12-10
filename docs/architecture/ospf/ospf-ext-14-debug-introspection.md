@@ -13,14 +13,17 @@ change to the computation.
   OWN file. Generic code spells NO consumer body format. The fallback is the
   generic opaque TLV and hex iterator for IPv4, and a scope-aware header with
   body hex for IPv6. An optional decoder resolves at runtime, so the surface
-  ships before or without a consumer.
+  ships before or without a consumer. `show ospf ipv6 database` answers each
+  LSA's header bare and adds the decoded body only under `| recursive` or
+  `| depth 2` and deeper, so `| limit type extended`, which narrows to the
+  RFC 8362 extended LSAs, shows their decoded TLVs only with one of those pipes.
   <!-- source: internal/plugins/ospf/decode_view.go -- registerOpaqueDetailDecoder, lookupOpaqueDetailDecoder -->
   <!-- source: internal/plugins/ospf/decode_view_v3.go -- registerV3DetailDecoder, registerV3BaseDecoders -->
-  <!-- source: internal/plugins/ospf/debug_wiring.go -- v6DatabaseDetail, v6DatabaseExtended -->
+  <!-- source: internal/plugins/ospf/debug_wiring.go -- v3DatabaseView, v6DatabaseDetail -->
 - **The IPv6 deep views read every running address family.** The database,
   neighbor detail, interface detail and SPF-explain views answer one record or
   row per AF instance, each led by its `address-family` and `instance-id`, and
-  take `address-family <af>` to read one (`ospf-ext-15-multi-af.md`). With no
+  take `| limit address-family <af>` to read one (`ospf-ext-15-multi-af.md`). With no
   OSPFv3 AF configured, a database view answers the empty `ipv6-unicast` record.
   Both Router Information views (`show ospf database router-information` and
   `show ospf ipv6 database router-information`) read every running AF the same

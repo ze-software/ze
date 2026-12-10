@@ -81,7 +81,7 @@ the emit site: the peak-to-threshold ratio, family specificity, and source
 entropy. It adds no query and does not use duration, because ze grades at attack
 start and not at attack end.
 
-Three consumers read it: the `observe` incident and `show ddos incidents`, the
+Three consumers read it: the `observe` incident and `show ddos | incidents`, the
 `flowtriq` report, and the `confidence-min` gate on `local` and `flowspec`
 (default 0, which is the previous behavior).
 

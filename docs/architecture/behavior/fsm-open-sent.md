@@ -187,7 +187,7 @@ Notification delivery is separate: the cause remains recorded even when the
 notification cannot be delivered. For OPEN refusals, compare the event's values
 with both routers' AS and BGP Identifier settings, correct the mismatch, and
 check `ze show bgp`. For a strict-mode expiry, run
-`ze show bfd sessions`, then check BFD reachability and whether the hold-down
+`ze show bfd`, then check BFD reachability and whether the hold-down
 interval can finish before the BGP hold timer expires.
 
 <!-- source: internal/component/bgp/reactor/session_problem_diagnostic.go -- reportOpenConnectionRefusal, reportBFDWaitHoldExpiry -->

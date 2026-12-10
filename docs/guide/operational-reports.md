@@ -29,10 +29,10 @@ typically read errors chronologically from the top.
 ```sh
 ze show warnings                      # JSON of active warnings (newest-updated first)
 ze show errors                        # JSON of recent error events (newest first)
-ze show errors | operation <id>       # Filter recent errors to one operation ID
+ze show errors | limit operation <id>       # Filter recent errors to one operation ID
 ```
 
-`show errors` accepts optional `source <name>`, `count <N>`, and the `| operation <id>` pipe filter to correlate error events with one reload or command operation.
+`show errors` accepts `| limit source <name>`, `| first <N>`, and the `| limit operation <id>` pipe filter to correlate error events with one reload or command operation.
 <!-- source: internal/component/cmd/show/show.go -- handleShowErrors, filterIssuesByOpID -->
 
 Both commands work against a running daemon and return JSON. Example:
@@ -145,9 +145,9 @@ In addition to protocol-specific events, core runtime guards raise structured is
 
 | Code | Source | Severity | Trigger |
 |------|--------|----------|---------|
-| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic. The affected unit ends while Ze keeps running. The fix names `ze show crashes name <record>` (or `ze show log recent level err` if Ze failed to write a crash file). |
+| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic. The affected unit ends while Ze keeps running. The fix names `ze show crashes \| limit name <record>` (or `ze show log recent \| limit level err` if Ze failed to write a crash file). |
 | `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
-| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines mode blocked`. |
+| `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines \| limit mode blocked`. |
 <!-- source: internal/core/taskguard/guard.go -- Guard.record -->
 <!-- source: internal/core/watchdog/watchdog.go -- recordStall -->
 <!-- source: internal/component/plugin/server/command_timeout.go -- invokeHandlerBounded -->

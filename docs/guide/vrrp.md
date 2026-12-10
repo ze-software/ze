@@ -42,7 +42,7 @@ A second scenario, `vrrp-v2-owner-keepalived`, runs Ze as a VRRPv2 address owner
 keepalived claims the same address at priority 255 from a greater source address.
 RFC 3768 Section 7.1 has the owner discard every advertisement, so Ze keeps the
 address on its virtual-MAC interface and counts each discard as `owner` under
-`packet-errors` in `show vrrp statistics`. Without the discard, keepalived's
+`packet-errors` in `show vrrp | statistics`. Without the discard, keepalived's
 advertisement wins the tie-break and Ze gives the address up.
 
 <!-- source: internal/le/interoplab/bgp/checkers.go -- vrrp-v2-owner-keepalived -->
@@ -231,7 +231,7 @@ vrrp {
 
 A group accepts only the form it is configured for, so every router in the
 group needs the same choice. A mismatch shows up as a rising `checksum` count
-in `show vrrp statistics` and the `ze_vrrp_packet_errors_total` metric. The leaf
+in `show vrrp | statistics` and the `ze_vrrp_packet_errors_total` metric. The leaf
 exists only for IPv4: IPv6 covers a pseudo-header in both RFCs. Version 2 always
 sums the message alone and refuses `rfc5798-compatible`.
 
@@ -429,8 +429,8 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp interface \| limit name eth0` | Only the groups on one interface. |
-| `show vrrp statistics` | Per-group counters, including rejected packets and why. |
+| `show vrrp \| limit name eth0` | Only the groups on one interface. |
+| `show vrrp \| statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 
 State changes are logged as `vrrp: state change` with `from`, `to`, and a

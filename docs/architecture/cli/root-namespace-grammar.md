@@ -35,9 +35,9 @@ command path:
 | Incorrect | Correct | Why |
 |-----------|---------|-----|
 | `show interface <name>` or `show interface name <name> detail` | `show interface \| limit name <name> \| extensive` | Display commands stop at the subject; narrowing and detail belong after the pipe (R10) |
-| `show interface <name> counters` or `show interface name <name> counters` | `show interface counters \| limit name <name>` | Display narrowing names its YANG key after `\| limit` (R10) |
+| `show interface <name> counters` or `show interface name <name> counters` | `show interface \| counters \| limit name <name>` | Display narrowing names its YANG key after `\| limit` (R10) |
 | `show l2tp session <id>` or `show l2tp session id <id> detail` | `show l2tp session \| limit id <id>` | Display narrowing uses `\| limit id <id>`, never a path selector (R10) |
-| `show vpn ipsec peer <name>` or `show vpn ipsec peer name <name> detail` | `show vpn ipsec peer \| limit name <name>` | Display narrowing uses `\| limit name <name>`, never a path selector (R10) |
+| `show vpn ipsec peer <name>` or `show vpn ipsec peer name <name> detail` | `show vpn ipsec \| limit peer <name>` | Display narrowing uses `\| limit name <name>`, never a path selector (R10) |
 | `clear interface <name> counters` | `clear interface name <name> counters` | Action commands keep their typed selector in the path before the action |
 | `cache <id> retain` | `cache retain <id>` | Id before action |
 | `commit <name> start` | `commit start <name>` | Name before action |
@@ -199,6 +199,13 @@ help page and its registration declares the token once (`init` and
 `flagManaged`). A name that resolves to nothing is counted in
 `flag-names-unresolved` and never dropped: a dropped name made F4 report a
 declared flag as undeclared on 2026-09-17.
+
+The path a `command.MustRegisterLocalData` call registers is read the same way
+(`registryCall`), because F2 sets aside a command string whose path is served
+in the caller's process and so never reaches the daemon. On 2026-12-09
+`show yang tree` and `show yang completion` were registered through constants
+of their package, the literal-only scan lost both registrations, and F2
+reported ten flags the daemon never sees.
 
 ## Decision: F3 asks about the flag, never about the registration
 

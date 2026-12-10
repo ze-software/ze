@@ -651,7 +651,7 @@ no config to judge refuses with `ErrConfigNeedUnevaluated` rather than pass.
 <!-- source: internal/component/config/optional_provider.go -- refuseAbsentOptionalProviders, appendHeldSettings, leafCarries, unmetNeedMessage -->
 <!-- source: internal/component/plugin/registry/config_need.go -- ConfigNeed.PullsProvider, optionalProviderPulled -->
 <!-- source: internal/le/plugin/gatedtable/gatedtable.go -- Derive, Check, Write -->
-<!-- source: internal/le/plugin/imports/pluginimports.go -- GateIndex, LoadGateIndex -->
+<!-- source: internal/le/plugin/imports/pluginimports.go -- GateIndex, LoadGateIndexForTest -->
 <!-- source: internal/component/plugin/registry/gated_plugins.go -- GatedPluginTags -->
 
 ## Declaring a cross-gate coupling

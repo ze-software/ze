@@ -33,12 +33,13 @@ nested field. That pattern produces dozens of sibling paths that read the same
 state (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
 `show bgp health`, `show bgp rpki status`, `show bgp rpki summary`,
 `show bgp rpki cache`, `show bgp rpki roa`, `show bgp rpki aspa`, and ten
-`show host` leaves).
+`show host` leaves). Ze had all of these, and every one is now retired onto a
+pipe over its subject.
 
 Fragmentation hurts operators and code in four ways:
 
 - Operators must memorize whether a modifier sits before `|`
-  (`show ospf neighbor detail`) or after `|` (`show bgp | summary`).
+  (the retired `show ospf neighbor detail`) or after `|` (`show bgp | summary`).
 - Views cannot compose. A separate `show bgp health` subcommand cannot combine
   with peer narrowing or custom column selection.
 - Sibling handlers drift in shape and key names. One handler can emit `peers`
@@ -191,7 +192,7 @@ whole language in minutes. Every generic operator lives in one catalog
 
 | Goal | Operator | Behavior | Status |
 |------|----------|----------|--------|
-| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` declare `status` and `summary` overrides) |
+| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` declare `status` and `summary` overrides, and so do the non-BGP subjects such as `show interface`, `show host`, `show ospf`, `show isis`, `show bfd`, `show vrrp`, `show vpn ipsec` and `show ddos`; subjects that keep counters add `\| statistics`, `\| counters` or `\| errors` the same way) |
 | **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases expand to it) | Shipped |
 | **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Shipped |
 | **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Shipped |
@@ -238,6 +239,53 @@ the new root (`show bgp rpki | get roas | limit prefix 203.0.113.0/24`). Keeping
 the two operations separate prevents ambiguity when a record holds both scalar
 fields and nested lists.
 
+### One word after a command: the default selector
+
+The pipe form is the canonical spelling, and one word after a command is a
+shorthand for it. A command may declare one default selector, either a
+default `| limit` key or a default `| first` count, never both. The plugin
+declares it where it registers the command's pipe filters. The dispatcher
+rewrites the word into the pipe form in one place, so handlers read only pipes
+and both spellings give the same answer:
+
+| Typed | Runs as |
+|-------|---------|
+| `show interface eth0` | `show interface \| limit name eth0` |
+| `show firewall group web-servers` | `show firewall group \| limit name web-servers` |
+| `show l2tp session 7` | `show l2tp session \| limit id 7` |
+| `show traffic control eth0` | `show traffic control \| limit name eth0` |
+| `show log recent 50` | `show log recent \| first 50` |
+
+A word that names a view the command registers, one of its pipe operations
+or pipe aliases, runs that view, by the same rewrite into the pipe form:
+
+| Typed | Runs as |
+|-------|---------|
+| `show bmp peers` | `show bmp \| peers` |
+| `show l2tp statistics` | `show l2tp \| statistics` |
+
+The word is judged in this order: a registered child command first, then a
+view of the command, then the value of its default selector. A registered
+child command wins over the word: `show l2tp tunnel history` is the `history`
+child, and a tunnel named `history` is `show l2tp tunnel | limit id history`.
+A peer or an interface whose name is a view's name is reached with the full
+pipe: `show interface | limit name summary`. Two words are refused with the
+`| limit` form as the fix. A command that declares no default selector
+refuses a word that names none of its views (`show l2tp listeners eth0`), and
+the refusal names the pipe form where the command has `| limit` keys. Help
+shows both spellings, and the pipe stays the canonical one in help and
+documentation.
+
+These are Thomas's two decisions of 2026-12-09, recorded as rows of the
+`## Design decisions` table in `docs/architecture/api/commands.md`. The
+dispatcher does not rewrite the word yet: today a word after a command that
+declares no argument reaches the handler unjudged
+(`commands.md`, "Every route validates"), and a word that names one of the
+command's pipe operations is refused with the pipe form as its fix
+(`RefusePipeOperationWords`).
+<!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters -->
+<!-- source: internal/component/command/argbind.go -- ValidateArgs -->
+
 ## Checklist for agents adding or updating a display command
 
 Follow these rules whenever you add or change a `show` or `monitor` command:
@@ -263,6 +311,23 @@ Follow these rules whenever you add or change a `show` or `monitor` command:
    exact kebab-case keys the handler writes.
 7. **Run the command and doc gates.** Run `./le cli grammar`,
    `./le cli catalog check`, and `./le doc check all`.
+
+## Where the surface stands
+
+Every operational family follows this model. The three grammar debt ledgers
+that `./le cli grammar` reads (`displayMetadataDebt`, `displayPathDebt` and
+`pipeNamingDebt`) hold no entry, BGP or otherwise: no `show` command is
+excused from a named envelope, declared display metadata, the
+subject-then-pipe grammar, or keyed `| limit <key> <value>` narrowing.
+exception is a grammar violation, never a ledger row.
+<!-- source: internal/le/cli/grammar/displaydebt.go -- displayMetadataDebt, displayPathDebt, pipeNamingDebt -->
+
+The operator-facing account of this model, task by task with examples, is the
+CLI guide's [Reading command output](../../guide/cli.md#reading-command-output).
+Output formats and scripting are in
+[Output Formatting](../../features/formatting.md), and the complete operator
+list is generated into
+[pipe operators](../../features/pipe-operators.generated.md).
 
 ## See also
 

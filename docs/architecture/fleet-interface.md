@@ -503,11 +503,11 @@ Logs and Tasks. A tab with sub-tabs names the one shown in `sub`
 (`subTabsView`). Each section is a fragment, and a section that shows what the
 device reports now refreshes itself on a timer. The Console posts each
 command to `POST /fleet/console/`, under the mutation wrap, and appends the
-`TerminalEntry` it answers; `ConsoleSuggestions` lists the commands it offers.
+`TerminalEntry` it answers; `consoleSuggestions` lists the commands it offers.
 An interface row has no traffic chart, because `DeviceSeries` takes no
 interface, and a BGP peer's panel shows its session and prefixes only.
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- consolePattern, subTabsView -->
-<!-- source: internal/component/web/fleetui/handler_device_console.go -- consolePath, newConsoleHandler, ConsoleSuggestions -->
+<!-- source: internal/component/web/fleetui/handler_device_console.go -- consolePath, newConsoleHandler, consoleSuggestions -->
 
 ### Activity
 

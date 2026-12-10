@@ -2295,9 +2295,9 @@ with no links runs every daemon on `eth0` alone.
 the first. The checker requires both adjacencies; the control in Ze's
 `show rib` and kernel FIB and the hidden prefix absent from both, read beside
 the control; both prefixes in Ze's `show isis route`, the SPF result the
-chain runs after (`show isis database detail` prints TLV values as hex, so it
+chain runs after (`show isis database | recursive` prints TLV values as hex, so it
 cannot be searched for a prefix); the JSON of
-`show rib candidates prefix <p>` with the hidden prefix's one IS-IS path
+`show rib candidates | limit prefix <p>` with the hidden prefix's one IS-IS path
 `hidden`, `hidden-by` `source`, `chain` `isis import`, and the control's one
 path selected and not hidden; and last, FRR-B's `show ip route <p> json` with
 a selected IS-IS route for BOTH prefixes through Ze's `10.102.0.2`. FRR-B's
@@ -2465,7 +2465,7 @@ invented local IPv6 IDs. The bounded capture must finish successfully and
 establish a BGP session; a historical matching UPDATE alone cannot pass.
 <!-- source: internal/le/interoplab/bgp/check_ospf_bgpls.go -- checkOSPFRouterIDCollector, ospfBGPLSRouterIDVerdict, ospfBGPLSApplyUpdate -->
 
-The inter-AS source assertion reads structured `show ospf database opaque-as`
+The inter-AS source assertion reads structured `show ospf database | limit type opaque-as`
 output. It requires the configured remote AS and both ASBR IDs on one decoded
 link, no Link ID, and a matching live Type-11, opaque-type-6 header. FRR's
 AS-wide database must contain the same originator and LSA ID with matching
@@ -2805,7 +2805,7 @@ stays down with `remote-id` 0.
 Both files carry both placeholders, so both containers own their address
 before the daemons start. The checker waits for FRR's
 `show bfd peer <Ze's link-local> interface eth0 json` to read `up`, then for
-Ze's `show bfd sessions` to hold an `up` session to FRR's address on `eth0`,
+Ze's `show bfd` to hold an `up` session to FRR's address on `eth0`,
 and requires the discriminators to have crossed: FRR's `remote-id` equals Ze's
 `local-discriminator`, and Ze's `remote-discriminator` equals FRR's `id`.
 Each value exists only on the side that chose it until a packet carries it
@@ -2841,7 +2841,7 @@ one session per link; FRR one peer per link. Two things make it discriminate:
   dropped send as `bfd send failed ... operation not permitted`, which is the
   rule working.
 
-The checker reads the links from Ze's own `show bfd sessions` (the interfaces of
+The checker reads the links from Ze's own `show bfd` (the interfaces of
 its sessions to FRR's link-local, at least two), then runs the one-link check
 on each: FRR's peer on that link Up, Ze's session on that link Up, and the
 discriminators crossed. On the Linux host (2026-10-20) the harness run passed
@@ -2860,7 +2860,7 @@ unchanged, and `sendZone` returning `""` with `pinsToLink` returning false
 `bgp-role-reload-frr` and `bgp-role-reload-frr-forked` keep FRR configured as
 Customer in non-strict mode. Ze starts without a Role, adds Provider through
 SIGHUP, then removes it through a second SIGHUP. Each reload must advance
-`show system reload status` by one applied generation. FRR must report a new
+`show system reload | status` by one applied generation. FRR must report a new
 established-session generation and the received `remoteRole` at each step:
 `undefined`, `provider`, then `undefined`. The two scenarios use the same
 checker over the internal plugin and real TLS connect-back transports.
@@ -3607,7 +3607,7 @@ PFS is on. With `aes256gcm16` alone the rekey drew `N(NO_PROP)`. The checker ass
 
 | Step | State read | Fails when |
 |------|------------|------------|
-| Selectors | `swanctl --list-sas`, and the child of `show vpn ipsec sa \| json`, each waited for, because Ze lists its Child SA only once the XFRM install is done (`waitChildSelectors`, `waitZeSelectors`) | Either end holds anything but `::/0` on both halves, strongSwan holds an IPv4 selector, or Ze's child does not report `if-id` 7 |
+| Selectors | `swanctl --list-sas`, and the child of `show vpn ipsec \| json`, each waited for, because Ze lists its Child SA only once the XFRM install is done (`waitChildSelectors`, `waitZeSelectors`) | Either end holds anything but `::/0` on both halves, strongSwan holds an IPv4 selector, or Ze's child does not report `if-id` 7 |
 | Policies | Ze's `ip xfrm policy`, the records on `if_id 0x7` other than `vti0`'s own final entry (`action block` at priority 4294967295, both families, `isInterfaceSPDCatchAll`) | They are not exactly one `::/0` policy for each of `out`, `in` and `fwd`; any other IPv4 policy on the if_id, a BLOCK at another priority included, is refused |
 | States | Ze's `ip xfrm state`, the records on `if_id 0x7` | Fewer than two, or one without `flag af-unspec` (child 20's `XFRM_STATE_AF_UNSPEC`) |
 | Datapath | `ip -6 route get fd00:db8:1::2` on Ze, a ping from `fd00:db8:1::1`, and the four directed ESP counters | The route does not leave through `vti0`, the ping loses anything, or any simplex SA did not count bytes |
@@ -3694,7 +3694,7 @@ checker puts it on Ze's loopback.
 
 | Scenario | Path | Proves |
 |----------|------|--------|
-| `virtual-ip-assignment` | EAP-MSCHAPv2, no NAT, `vips = 0.0.0.0` | charon reports an address inside 10.10.0.0/24, installed it, and narrowed its child to it. Ze's `show vpn ipsec sa` reports the same `virtual-ip`, and its Child SA's `ts-remote` is that address as a /32. Ze's kernel holds the /32 policy and no policy for the pool. charon wrote the pool's DNS server to `/etc/resolv.conf`. A ping from each end, from its inner address, moves ESP on all four simplex SAs |
+| `virtual-ip-assignment` | EAP-MSCHAPv2, no NAT, `vips = 0.0.0.0` | charon reports an address inside 10.10.0.0/24, installed it, and narrowed its child to it. Ze's `show vpn ipsec` reports the same `virtual-ip`, and its Child SA's `ts-remote` is that address as a /32. Ze's kernel holds the /32 policy and no policy for the pool. charon wrote the pool's DNS server to `/etc/resolv.conf`. A ping from each end, from its inner address, moves ESP on all four simplex SAs |
 | `virtual-ip-uniqueness` | PSK, two clients behind the NAT box, both `vips = 10.1.2.3` | RFC 3948 Section 5.1: the two leases differ, one of them is 10.1.2.3, and both sit in 10.1.2.0/24. Each Ze peer reports its own client's lease as `virtual-ip` and as `ts-remote`. Ze's kernel holds both /32 policies and no policy for the pool. A ping to each lease moves that client's four SAs and leaves the other client's outbound SA at Ze still |
 
 The uniqueness scenario needs two client sources in one strongSwan container. The
@@ -3734,7 +3734,7 @@ strongSwan's loopback and 10.20.0.1 on Ze's, each with a route to the other.
 | `ze-a` initiates | strongSwan's Child SA is INSTALLED, and Ze's kernel holds exactly one outbound ESP policy to 10.1.2.3/32, tunneled to 172.28.0.7 |
 | `ze-b` initiates | Ze's kernel still holds exactly the one outbound policy to 10.1.2.3/32, the first client's |
 | strongSwan's answer | strongSwan logs TS_UNACCEPTABLE and keeps IKE SA `ze-b` ESTABLISHED with no Child SA (RFC 7296 Sections 2.9 and 2.21.2) |
-| Ze's view | `show vpn ipsec sa` reports `swan-a`'s Child SA with `ts-remote` 10.1.2.3/32 and `swan-b` established with no `child-sa` |
+| Ze's view | `show vpn ipsec` reports `swan-a`'s Child SA with `ts-remote` 10.1.2.3/32 and `swan-b` established with no `child-sa` |
 | Traffic | a ping from 10.1.2.3 to 10.20.0.1 moves ESP on all four simplex SAs of the first client |
 
 The policy count reads `ip xfrm policy` one outbound policy at a time
@@ -4371,7 +4371,7 @@ is the Dynamic Authorization Client.
 | `radius-coa-disconnect-freeradius` | Requires both kernel shaping rates to change after CoA-ACK; a mixed valid/unsupported request must NAK without changing either rate. A valid Disconnect must ACK and produce the matching Accounting-Stop |
 | `l2tp-radius-framed-protocol-reject` | Changes only FreeRADIUS's Framed-Protocol for one user: PPP must establish traffic, SLIP must produce authorization refusal and CHAP failure without Accounting-Start, then PPP must work again |
 | `radius-subscriber-dns` | RFC 2548 Sections 2.7.6 and 2.7.7 through the pool (spec-home-cpe-23b AC-9). The scenario's own users file has FreeRADIUS answer alice with MS-Primary-DNS-Server 198.51.100.53 and MS-Secondary-DNS-Server 198.51.100.54 (`dictionary.microsoft`, Microsoft attributes 28 and 29, moved into the reply by rlm_files' `file_common`), and its own pppd options add `usepeerdns`. The pool writes no `dns-source` and has its own `dns-primary` 203.0.113.53, so its built-in list (radius first) must offer the RADIUS pair: pppd's `create_resolv` writes exactly those two `nameserver` lines to `/etc/ppp/resolv.conf`, and the pool's address must not appear. Not yet run |
-| `radius-subscriber-framed-mtu` | RFC 2865 Section 5.12 on ze's side. The scenario's own users file has FreeRADIUS answer alice with Framed-MTU 1400 (`share/dictionary.rfc2865`, attribute 12, type integer). The suite's pppd names no `mru`, so LCP agrees on the default 1500, and that is what ze's pppN would hold with the Framed-MTU ignored. The checker requires ze's one PPP interface to report kernel MTU 1400 (`ip -j link show type ppp` in ze's container), `show l2tp sessions` to report `"mtu": 1400` beside `"mru": 1500`, so the 1400 cannot come from LCP, and the subscriber to ping through the session. Passes against FreeRADIUS 3.2.10. Forced red: with `pppSession.interfaceMTU` changed to ignore the Framed-MTU, the image rebuilt and the scenario rerun, it fails in the checker with "ze's ppp0 has kernel MTU 1500, want the RADIUS Framed-MTU 1400" while FreeRADIUS still sent Framed-MTU 1400 and Ze logged `framed-mtu=1400` at extraction |
+| `radius-subscriber-framed-mtu` | RFC 2865 Section 5.12 on ze's side. The scenario's own users file has FreeRADIUS answer alice with Framed-MTU 1400 (`share/dictionary.rfc2865`, attribute 12, type integer). The suite's pppd names no `mru`, so LCP agrees on the default 1500, and that is what ze's pppN would hold with the Framed-MTU ignored. The checker requires ze's one PPP interface to report kernel MTU 1400 (`ip -j link show type ppp` in ze's container), `show l2tp session` to report `"mtu": 1400` beside `"mru": 1500`, so the 1400 cannot come from LCP, and the subscriber to ping through the session. Passes against FreeRADIUS 3.2.10. Forced red: with `pppSession.interfaceMTU` changed to ignore the Framed-MTU, the image rebuilt and the scenario rerun, it fails in the checker with "ze's ppp0 has kernel MTU 1500, want the RADIUS Framed-MTU 1400" while FreeRADIUS still sent Framed-MTU 1400 and Ze logged `framed-mtu=1400` at extraction |
 | `l2tp-lns-radius-framed-route-hidden-xl2tpd` | Ze as LNS behind xl2tpd, with FreeRADIUS, on one session, four ways. Hidden AVPs (RFC 2661 Section 4.3): the scenario's own `xl2tpd.conf` adds `challenge = yes` and `hidden bit = yes`, so the LAC's `-DTEST_HIDDEN` build hides the ICRQ's Assigned Session ID (`add_callid_avp`, under the secret `handle_challenge` read from `l2tp-secrets`) and Ze, whose `shared-secret` matches, reveals it: a tcpdump capture on Ze's LNS port must show every ICRQ carrying AVP 14 with the H bit, and the session must come up. Framed-Route: the scenario's own users file returns `Framed-Route = "203.0.113.128/25 203.0.113.77 1"`, and `ip route show 203.0.113.128/25` in Ze's container must hold one route through the interface Ze routes the subscriber's address through, proto 253, metric 1, with no `via`; with 203.0.113.129/32 on the LAC's loopback, Ze must ping it. Message-Authenticator: a capture of what Ze receives from port 1812 must hold an Access-Accept carrying attribute 80, which FreeRADIUS's `rad_encode` writes first into every Access-Accept, and Ze, which requires it by default, starts the session. Clear by user: `clear l2tp session user alice` through the REST surface must answer the session, then the Accounting-Stop must reach the server's detail file, pppd's `ppp0` must go, and the /25 must leave Ze's kernel. Not yet run |
 
 The server listens as a stock deployment does, `type = auth` on 1812 and
@@ -4569,7 +4569,7 @@ logs as sent counts for nothing until the peer's capture holds it.
 | Scenario | What the peers observe |
 |----------|------------------------|
 | `transit-loose-ero-expansion` | freeRouter ingress, Ze transit, freeRouter egress. The ingress names Ze and the egress loopback as loose hops and prepends its own next hop, Ze, as a strict subobject (`ipFwdTab.fillRsvpFrst`), so it signals `[Ze strict, Ze loose, egress loopback loose]`. Ze's native route to the loopback runs through `.14`, which no subobject names, so the PATH the egress captures carries `.14` ahead of the still-loose loopback (RFC 3209 Section 4.3.4.1 steps 5 and 6). The ingress captures Ze's RESV with a label and an LSP_TUNNEL_IPv4 FILTER_SPEC naming the sender (RFC 3209 Section 4.6.3.1, class 10 C-Type 7, not a class 11 SENDER_TEMPLATE), and Ze's MPLS table holds a swap via `.14` |
-| `plr-backup-path-to-egress-merge-point` | Ze ingress, Ze PLR, freeRouter relay `.15`, freeRouter egress `.14`. The ingress asks facility protection for a tunnel whose protected hop is the PLR's `prot0`, VLAN 100 to the egress at `10.0.14.14`; the PLR's configured bypass runs untagged through the relay and merges at that egress. Before the fault the egress holds no backup PATH. The checker takes `prot0` down, and the egress captures, through the bypass, a PATH whose sender and RSVP_HOP are the PLR and whose ERO is `10.0.14.14` alone; the PLR captures at least two labelled RESVs from the egress naming its own sender and answers none with a ResvErr (RFC 4090 Sections 6.1 and 6.4). The egress answers from its `eth0` address `.14`, not from `10.0.14.14`, and Ze accepts an alternate merge-point source only when a live native IGP database attributes it to the same node, so the PLR and the egress run OSPF on `eth0` (freeRouter router-id `10.0.14.14`) and the checker waits for a Full adjacency, read through `show ospf neighbor` on the PLR, and then for the egress's router-LSA to carry its point-to-point link (48 octets or more in `show ospf database router`), before it takes `prot0` down: the egress re-originates that LSA after the adjacency forms, and until it arrives nothing ties `.14` to `10.0.14.14`. After the cut the ingress keeps refreshing its PATH, whose ERO still names `10.0.14.14` strict across the failed link; the PLR relays it through the bypass, and the checker fails on a Routing Problem PathErr for the protected LSP-ID 1 within three refreshes (RFC 4090 Section 6.4.3). The Notify `Tunnel locally repaired` for LSP-ID 1 and a Routing Problem for a new LSP-ID the ingress signals over the same ERO are correct and do not count. Because a PLR that dropped the refresh in silence would send no PathErr either, the checker then waits until the protected PSB's lifetime has passed since the cut (10.5 seconds, RFC 2205 Section 3.7 with K = 3 and the ingress's 2-second refresh) and requires a further backup PATH at the egress and a further labelled RESV from the merge point at the PLR. freeRouter is the merge point only as an egress: it keys the backup PATH by sender and LSP-ID as a new LSP, and has no transit merge |
+| `plr-backup-path-to-egress-merge-point` | Ze ingress, Ze PLR, freeRouter relay `.15`, freeRouter egress `.14`. The ingress asks facility protection for a tunnel whose protected hop is the PLR's `prot0`, VLAN 100 to the egress at `10.0.14.14`; the PLR's configured bypass runs untagged through the relay and merges at that egress. Before the fault the egress holds no backup PATH. The checker takes `prot0` down, and the egress captures, through the bypass, a PATH whose sender and RSVP_HOP are the PLR and whose ERO is `10.0.14.14` alone; the PLR captures at least two labelled RESVs from the egress naming its own sender and answers none with a ResvErr (RFC 4090 Sections 6.1 and 6.4). The egress answers from its `eth0` address `.14`, not from `10.0.14.14`, and Ze accepts an alternate merge-point source only when a live native IGP database attributes it to the same node, so the PLR and the egress run OSPF on `eth0` (freeRouter router-id `10.0.14.14`) and the checker waits for a Full adjacency, read through `show ospf neighbor` on the PLR, and then for the egress's router-LSA to carry its point-to-point link (48 octets or more in `show ospf database \| limit type router`), before it takes `prot0` down: the egress re-originates that LSA after the adjacency forms, and until it arrives nothing ties `.14` to `10.0.14.14`. After the cut the ingress keeps refreshing its PATH, whose ERO still names `10.0.14.14` strict across the failed link; the PLR relays it through the bypass, and the checker fails on a Routing Problem PathErr for the protected LSP-ID 1 within three refreshes (RFC 4090 Section 6.4.3). The Notify `Tunnel locally repaired` for LSP-ID 1 and a Routing Problem for a new LSP-ID the ingress signals over the same ERO are correct and do not count. Because a PLR that dropped the refresh in silence would send no PathErr either, the checker then waits until the protected PSB's lifetime has passed since the cut (10.5 seconds, RFC 2205 Section 3.7 with K = 3 and the ingress's 2-second refresh) and requires a further backup PATH at the egress and a further labelled RESV from the merge point at the PLR. freeRouter is the merge point only as an egress: it keys the backup PATH by sender and LSP-ID as a new LSP, and has no transit merge |
 | `transit-strict-hop-forwarded` | Ze ingress, freeRouter relay `.15`, Ze transit, freeRouter egress `.14`. The Ze ingress names every hop strict. The PATH the egress captures from Ze carries the ERO shortened to strict `.14` alone, the Ze ingress captures a labelled RESV relayed by freeRouter, and the Ze transit holds a swap via `.14` |
 | `transit-strict-hop-outside-refused` | Ze ingress, freeRouter relay, Ze transit. The last strict hop's native route at the transit runs through a node outside both abstract nodes, so the transit sends PathErr Routing Problem / Bad strict node (24/2) and never forwards the PATH (RFC 3209 Section 4.3.3.1). The Ze ingress captures that PathErr as freeRouter relays it, naming the transit as the error node |
 | `ingress-resv-error-relayed` | Ze ingress, freeRouter relay, Ze egress. The ingress interface reserves less than the tunnel asks, so the ingress refuses the RESV freeRouter relays and sends a ResvErr naming itself, Error Code 1 Admission Control failure, value 2. The Ze egress captures that ResvErr from freeRouter with the error node, code and value intact (RFC 2205 Sections 2.5 and 3.1.8) |
@@ -4642,7 +4642,7 @@ for every suite, so a directory with no declaration is an error.
 
 | Scenario | Nodes and links | What the checker proves |
 |----------|-----------------|-------------------------|
-| `ze-static-link-chain` | Ze nodes `ze-a`, `ze-b`, `ze-c` on links `a-b` (VLAN 181, `10.181.1.0/24`) and `b-c` (VLAN 182, `10.181.2.0/24`), B forwarding; `outside` on `eth0` alone, running only tcpdump on `ip net 10.181.1.0/24 or arp net 10.181.1.0/24`. A ping from `outside` to a link address proves nothing: Linux answers ARP for any local address on any interface (`arp_ignore` 0), so `ze-b` answers `10.181.1.3` from its own `eth0`. The checker flushes `ze-a`'s neighbours on the link so its ARP for `ze-b`, a tagged broadcast, reaches `outside`'s port. Each node's file carries `interface { backend kernel; }`: with no `interface` block the interface component loads no backend, and `show interface brief` answers `iface: no backend loaded` | each node answers `show interface brief` by name; A pings C through B; `outside`'s capture (`tcpdump -e`) holds a frame of link `a-b` with its 802.1Q tag, and none without it |
+| `ze-static-link-chain` | Ze nodes `ze-a`, `ze-b`, `ze-c` on links `a-b` (VLAN 181, `10.181.1.0/24`) and `b-c` (VLAN 182, `10.181.2.0/24`), B forwarding; `outside` on `eth0` alone, running only tcpdump on `ip net 10.181.1.0/24 or arp net 10.181.1.0/24`. A ping from `outside` to a link address proves nothing: Linux answers ARP for any local address on any interface (`arp_ignore` 0), so `ze-b` answers `10.181.1.3` from its own `eth0`. The checker flushes `ze-a`'s neighbours on the link so its ARP for `ze-b`, a tagged broadcast, reaches `outside`'s port. Each node's file carries `interface { backend kernel; }`: with no `interface` block the interface component loads no backend, and `show interface \| summary` answers `iface: no backend loaded` | each node answers `show interface \| summary` by name; A pings C through B; `outside`'s capture (`tcpdump -e`) holds a frame of link `a-b` with its 802.1Q tag, and none without it |
 | `two-ze-pppoe-link` | a Ze PPPoE client and a Ze PPPoE server on a link with no prefix; an observer on `eth0` alone | the client holds an address from the server's pool on a ppp device (assigned only once IPCP is Opened), the server's kernel PPPoE table holds the session on the link device, and the observer received no untagged PPPoE discovery frame. Its capture filter also matches the link's own tagged frames, because veth hands the tag to the packet socket out of band, so the checker reads the capture with `tcpdump -e` and counts only lines without an 802.1Q header |
 | `pppoe-mss-pmtu` | Ze CPE `ze-cpe` dialing accel-ppp `accel` on link `access` (VLAN 184, no prefix) with MTU 1492; `lan-host` behind Ze on link `lan` (VLAN 185, `10.185.1.0/24`); `server` beyond accel-ppp on link `core` (VLAN 186, `10.186.1.0/24`), capturing SYNs | Ze's `pppoe0` holds an IPCP address and reports MTU 1492, its table lists `tcp option maxseg size set rt mtu`, and the server captures the SYN lan-host offered with MSS 1460 as 1452 and the one offered with 1200 as 1200 |
 | `access-up` | the access chain (below): Ze CPE `ze-cpe`, running the home-CPE lab's converted configuration with one lab addition (subnet `10.77.0.0/24` on `br0`, with no `dns-server` and no `dns-source`, reserving `10.77.0.50` for `lan-res-c`), on link `access` (VLAN 191, no prefix) and on link `lan` (VLAN 197, no prefix) with `lan-client` and `lan-res-c` (dhcpcd), to Ze LAC `ze-lac`, which relays the empty Service-Name over link `core` (VLAN 192, `192.0.2.0/24`) to Ze LNS `ze-lns`, which checks CHAP with `freeradius` on the same link | the LAC's access capture holds a PADO with a zero-length Service-Name and a PADS with a non-zero session; the LAC holds one tunnel to the LNS with one session, the kernel PPPoE session on its access device, and no addressed PPP device; FreeRADIUS logged an Accept for `cpe@lab.example.net` with a CHAP-Password, no User-Password, NAS-Identifier `ze-lns` and NAS-IP-Address and source `192.0.2.3`; the LNS session names the user and holds `203.0.113.1`, its detail reports `mru` 1492 and `auth-method` `chap-md5`, its core capture holds its LCP Configure-Request with MRU 1492; the CPE's `pppoe0` holds `203.0.113.1` with MTU 1492, its `show interface pppoe-client` reports `pppoe0` up with `dns-servers` `192.0.2.53` then `192.0.2.54`, the two servers the LNS offered in IPCP, while its resolv.conf holds only the converted configuration's static `system name-server 192.0.2.53`, because a static server wins over every learned one; `lan-res-c` then binds `10.77.0.50` and its `dhcpcd --dumplease` holds `domain_name_servers` exactly `192.0.2.53 192.0.2.54`, the IPCP pair in order, which only the subnet default reaching its `received` class hands out (the host fallback alone gives `192.0.2.53`); the CPE's eth0 holds no address, its route to `100.64.0.1` leaves on `pppoe0`, it pings that address with no loss, and the LNS's PPP device toward the subscriber received at least the pings sent |
@@ -4935,7 +4935,7 @@ separate faults hid behind that one number for three days
 helpers the same way.
 
 **A checker asserts on the STRUCTURED answer, never on the rendered text.** The
-IPsec suite asks with `show vpn ipsec sa | json` and decodes the list of SA
+IPsec suite asks with `show vpn ipsec | json` and decodes the list of SA
 records (`zeIKESAs`, `internal/le/interoplab/ipsec/helpers.go`). The text
 rendering is a table, and its column order follows the field names, so a
 line-anchored `<field> <value>` regex over that table matches by accident. On
@@ -5121,7 +5121,7 @@ reflection, policy import/export, RPKI origin validation, BMP monitoring
 pmacct to print the configured Peer AS, the configured Peer BGP ID, the `global`
 VRF/Table Name TLV and reason code 6 on the Peer Down; `bmp-locrib-receiver-frr`
 turns the direction around, so FRR's `bmpd` drives Ze's BMP receiver and
-`show bmp peers` must report the third party's Loc-RIB peer and its address
+`show bmp | peers` must report the third party's Loc-RIB peer and its address
 family; `bgp-addpath-best-path-pmacct` has the raw injector announce one prefix
 under two ADD-PATH identifiers, MED 10 then MED 50, and requires pmacct's reading
 of the Loc-RIB stream to carry the MED 10 best and never the MED 50 path, told
@@ -5249,7 +5249,7 @@ address rather than an unadvertised secondary beside `127.0.0.1` on `lo`.
 
 The checker requires the far endpoint's address in Ze's Full backbone neighbor
 record and an OSPF route at the independent endpoint for Ze's backbone host prefix. The OSPFv3 record
-comes from `show ospf ipv6 neighbor detail address-family ipv6-unicast`, the instance the virtual
+comes from `show ospf ipv6 neighbor | limit address-family ipv6-unicast | recursive`, the instance the virtual
 link runs in, since an OSPFv3 view without the keyword answers every running address family. Changing the transit egress
 cost from 10 to 30 must change the virtual cost from 20 to 40 without changing
 the database-exchange identity or persistent adjacency-reset counters. Taking
@@ -5334,7 +5334,7 @@ requested: `frr` (router-id 192.0.2.3) at stub cost 1, so it is Ze's only next
 hop, and `frr-sink` (192.0.2.1) at cost 50. Ze reads Extended Prefix LSAs in
 LSDB key order, and both FRRs use the same Opaque ID, so 192.0.2.1 becomes the
 Originator and the next hop is the second advertiser. The checker first requires
-that order from Ze's `show ospf database opaque-area` (a lab where the next hop
+that order from Ze's `show ospf database | limit type opaque-area` (a lab where the next hop
 became the Originator passes either way, so it fails instead). It then reads
 `ip -f mpls route show` in Ze's container until in-label 16100 is popped toward
 the next hop, holds that pop for 15 seconds (three times OSPF's 5-second SPF

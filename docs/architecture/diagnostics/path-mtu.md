@@ -30,22 +30,23 @@ snapshot, and interface state through the `iface` dispatch calls.
 ## The grammar
 
 ```
-show mtu [host <address>] [exhaustive] [detail]
+show mtu [host <address>] [exhaustive] [| recursive]
 ```
 
 | Word | Form | Meaning |
 |------|------|---------|
 | `host` | keyword before one IPv4 or IPv6 address | measure that address alone, and skip the peers and the reference address |
 | `exhaustive` | bare word | a slower run whose figure comes from probing every size on the wire: the kernel's cached path MTU and the router's reported value are both discarded |
-| `detail` | bare word | add, per target, the size of every probe sent and the answer each one received |
+| `\| recursive` | pipe operator | add, per target, the size of every probe sent and the answer each one received |
 
 The grammar is `internal/component/mtu/yang/ze-mtu-cmd.yang`, which
 container-merges its `show mtu` node onto the show verb root. `host` is a
 `zt:ip-address` leaf, so the dispatcher refuses a value outside the two address
 patterns before the handler runs, and `parseMTUArgs` parses it a second time
-into a `netip.Addr`. The two bare words are the enumeration values of the
-`search` and `view` leaves, which is how the loaded model offers them.
-A token that is none of the three is refused by name, and so is a dash-leading
+into a `netip.Addr`. `exhaustive` is the enumeration value of the `search`
+leaf, which is how the loaded model offers it. Per-probe detail is requested
+through the `| recursive` pipe operator rather than a path argument.
+A token that is neither keyword is refused by name, and so is a dash-leading
 value, which is an option and never data.
 
 <!-- source: internal/component/mtu/yang/ze-mtu-cmd.yang -- the show mtu node -->

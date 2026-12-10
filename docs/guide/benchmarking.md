@@ -247,7 +247,7 @@ Neither peer sets `rs-client true`, so `bgp-rib` owns best-path selection and di
 A covering static route for `172.31.0.10/32` resolves the sender's BGP next hop.
 The loopback SSH CLI account lets the runner query `fib-dummy`.
 
-When the mounted `ze.conf` configures `fib { dummy { } }`, `Runner.measureDUT` reads `show fib dummy counters | json` before and after each pass.
+When the mounted `ze.conf` configures `fib { dummy { } }`, `Runner.measureDUT` reads `show fib dummy | counters | json` before and after each pass.
 After each pass (`live-forwarding` and `rib-propagation`), the runner polls until `routes-held` returns to its pre-pass value.
 It checks that `installs` and `removals` each rose by `routes * (1 + repeat)` (one warmup plus `DUT_REPEAT` measured iterations).
 Any shortfall, timeout, or failed counter read marks the pass incomplete and excludes it from comparison reports.

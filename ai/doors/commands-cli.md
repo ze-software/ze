@@ -21,7 +21,7 @@ The daemon dispatcher they feed is
 - **A command is served in one of four places**
   (`docs/architecture/api/commands.md`):
   - by the daemon dispatcher, under its YANG path
-  - by an offline fallback (`command.MustRegisterOfflineFallback`), only after
+  - by an offline fallback (`command.MustRegisterOfflineDataFallback`), only after
     the daemon is unreachable
   - by a local-data handler (`command.MustRegisterLocalData`), in the caller's
     own process, and by the daemon through the same handler when a YANG node

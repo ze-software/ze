@@ -1226,7 +1226,7 @@ This requires all YANG modules to be loaded together in the Hub.
 
 ## CLI Schema Discovery
 
-External developers need to know the expected format. Uses `system` namespace (consistent with `system subsystem list`):
+External developers need to know the expected format. Uses `system` namespace (consistent with `system command list`):
 
 ```bash
 # Query protocol version and format

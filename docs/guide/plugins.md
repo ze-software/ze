@@ -774,7 +774,7 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | `iface-ra` | IPv6 Router Advertisement sender (RFC 4861): advertises prefixes, flags, and RDNSS resolvers (RFC 8106) on a LAN unit. Hosts autoconfigure addresses, learn a default router, and learn resolvers. Linux and kernel backend only. [Guide](configuration.md#ipv6-router-advertisements) | -- (Config-driven, raw ICMPv6 socket per unit) |
 | `rib` | System RIB: resolves authoritative routes and publishes forwarding changes | Internal or external; no peer binding |
 | `fib-kernel` | FIB kernel: programs OS routes from system RIB via netlink | -- (Bus events, no peer binding) |
-| `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
+| `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy \| counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
 | `fib-p4` | FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend) | -- (Bus events, no peer binding) |
 | `fib-vpp` | FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable). | -- (Bus events, no peer binding) |
 | `firewall-vpp` | VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs | -- (registered as firewall backend) |
@@ -1822,8 +1822,8 @@ Use `--name <name>` to set a custom plugin name for the session.
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
 
 The engine assigns each SSH plugin connection its own authorization identity.
-An SDK client can dispatch `show command list` from its `OnStarted` callback
-when it declares `cli:show command list` in its Stage 1 sends and the bus
+An SDK client can dispatch `system command list` from its `OnStarted` callback
+when it declares `cli:system command list` in its Stage 1 sends and the bus
 policy permits it. The command permission lasts for that connection.
 <!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->

@@ -38,7 +38,7 @@ Error messages derive their supported names from the same registries.
 configured group lists every proposal the operator offers, in order. After
 negotiation the engine narrows the Child SA's own copy to the proposal the peer
 selected, on both roles and on every rekey, so `ChildSA.ESPGroup.Proposals[0]` is
-the installed transform. The `child-sa` object of `show vpn ipsec sa` reports
+the installed transform. The `child-sa` object of `show vpn ipsec` reports
 that proposal, the installed mode and remote endpoint, and whether the SA
 receives ESP inside UDP. The engine records the outbound UDP encapsulation
 separately. Path MTU uses that outbound value when sizing a packet sent to the

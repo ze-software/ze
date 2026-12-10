@@ -424,7 +424,7 @@ away:
 ### See Where a Client Stands
 
 ```bash
-ze show fleet status
+ze show fleet | status
 ```
 
 The answer says whether the client is managed, which hub its configuration
@@ -492,7 +492,7 @@ To change it on the client, take the client out of the fleet first:
 ze request fleet disable
 ```
 
-The client then accepts your change. `show fleet status` reports `frozen` as
+The client then accepts your change. `show fleet | status` reports `frozen` as
 `false`. When the client rejoins with `request fleet enable`, it holds until
 its hub has the same configuration (see "When a Client Holds").
 <!-- source: internal/component/managed/cmd_fleet.go -- readFleetStatus -->
@@ -512,7 +512,7 @@ compares its configuration with its hub's.
 
 A daemon that was started from a configuration file or from standard input,
 and not from its store, follows no hub. It refuses nothing: its input is its
-configuration. `show fleet status` reports `frozen` as `false` there, even
+configuration. `show fleet | status` reports `frozen` as `false` there, even
 when `managed` is `true`.
 <!-- source: internal/component/config/storage/freeze.go -- refuseFrozenConfigLocked -->
 
@@ -545,7 +545,7 @@ On the client:
 
 ```bash
 ze doctor
-ze show fleet status
+ze show fleet | status
 ```
 
 `ze doctor` reports `doctor-managed-diverged`, and its fix names the hub
@@ -553,7 +553,7 @@ commands that end the hold, with the client's name and the hash of the
 configuration it runs: `show fleet divergence | limit name <client>`, then adopt or
 revert. For a configuration larger than 1 MiB, which the client does not send
 its hub, it names the two manual routes of "End the Hold" instead.
-`show fleet status` shows the hash of the configuration the client runs, the
+`show fleet | status` shows the hash of the configuration the client runs, the
 hash of the last one its hub gave it, and `diverged`. Both commands answer
 with the client running or stopped. A running client that refused its hub's
 configuration at its last fetch also shows `holding` in the `holding` field,
@@ -606,7 +606,7 @@ ze update fleet divergence name edge-01 adopt version <device-version>
 its copy the configuration it serves the client, and tells the client. The
 client finds that the hub now holds the configuration it runs, and it stops
 holding. It applies nothing: it already runs that configuration.
-`show fleet status` on the client no longer shows `diverged`, and the hub no
+`show fleet | status` on the client no longer shows `diverged`, and the hub no
 longer lists the client in `show fleet divergence list`.
 
 Adopt is refused, and writes nothing, when:
@@ -624,7 +624,7 @@ Beside a running hub, `ze update` sends the line to it. With the hub stopped
 it is refused, fix `ze start`: only the running hub records the audit action
 `fleet-divergence-adopt`, so an adopt is taken only there. Adopt needs the
 edit permission, as every `update` command does, and the hub records it in
-its audit log (`show audit action fleet-divergence-adopt`).
+its audit log (`show audit | limit action fleet-divergence-adopt`).
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceAdopt, adoptLocal, adoptHeld, adoptHeldLocked -->
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaseline, settleBaseline -->
 
@@ -645,7 +645,7 @@ ze data import client-edge-01.conf
 ```
 
 The hub tells the client, and the hold ends as it does for adopt. The file
-must be the client's configuration byte for byte. If `show fleet status` on the client still shows `diverged` after the
+must be the client's configuration byte for byte. If `show fleet | status` on the client still shows `diverged` after the
 import, the two copies differ.
 
 The client also tells the hub that it no longer holds, and the hub removes
@@ -666,7 +666,7 @@ ze request fleet divergence name edge-01 revert version <device-version> hub-ver
 
 The hub stores your decision with its copy and tells the client. At its next
 fetch the client applies the configuration the hub serves it, in the same way
-as any change from its hub, and it stops holding: `show fleet status` on the
+as any change from its hub, and it stops holding: `show fleet | status` on the
 client no longer shows `diverged`, and the hub no longer lists the client. A
 client that is not connected takes the revert when it next connects, and the
 show answers `revert` `pending` until then.
@@ -688,7 +688,7 @@ before it fetched:
 Revert is refused, and stores nothing, in the cases where adopt is refused,
 and when the hub holds no configuration for the client. It needs the hub to
 run: run it again after `ze start`. Revert needs the edit permission, and the
-hub records it in its audit log (`show audit action fleet-divergence-revert`).
+hub records it in its audit log (`show audit | limit action fleet-divergence-revert`).
 A client with a confirmed commit open refuses the revert as it refuses any
 change from its hub, and takes it at the fetch after the window closes.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceRevert, revertLocal, revertHeld, revertHeldLocked -->
@@ -706,11 +706,11 @@ the hub sent:
 ze request fleet disable
 ze config history edge-01.conf
 ze config rollback <N> edge-01.conf
-ze show fleet status
+ze show fleet | status
 ze request fleet enable
 ```
 
-`show fleet status` must no longer show `diverged` before the last command.
+`show fleet | status` must no longer show `diverged` before the last command.
 If it does, the restored version is not the one the hub sent, and the client
 holds again when it rejoins.
 
@@ -752,26 +752,26 @@ authenticated operator is authorized to read:
 
 ```
 show fleet devices
-show fleet devices | label site=lon
+show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
 show fleet device inventory | limit name edge-01
 show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
-show fleet sample latest | rank cpu-used | first 10
-show fleet sample latest | label site=lon | reduce
-show fleet sample series | figure cpu-used | label site=lon | from 2026-11-24T00:00:00Z | until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample latest | limit rank cpu-used | first 10
+show fleet sample latest | limit label site=lon | reduce
+show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
 show fleet sample storage
 show fleet alarm
-show fleet alarm | hidden false
-show fleet alarm | hidden true
-show fleet alarm | severity critical | first 100
-show fleet alarm | kind device-offline | device edge-01
+show fleet alarm | limit hidden false
+show fleet alarm | limit hidden true
+show fleet alarm | limit severity critical | first 100
+show fleet alarm | limit kind device-offline | limit device edge-01
 show fleet alarm history | limit name edge-01
 show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
-show fleet audit | device edge-01 | type config.fetch
-show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
+show fleet audit | limit device edge-01 | limit type config.fetch
+show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
 ```
 
 ### Metric History Settings
@@ -901,8 +901,8 @@ both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
 `config-rejected`, and a local edit opens `config-diverged`), and clears
 automatically once the client and hub hash chains agree again. Use
-`show fleet alarm | hidden false` to view only visible alarms and
-`show fleet alarm | hidden true` to view only alarms hidden behind an open
+`show fleet alarm | limit hidden false` to view only visible alarms and
+`show fleet alarm | limit hidden true` to view only alarms hidden behind an open
 cause. When the device reconnects and `device-offline` clears, `component-down`
 and `component-degraded` lose `hidden-behind` and keep their original `since` if
 the component is still unhealthy; open `resource-high` occurrences close on
@@ -1007,20 +1007,20 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-history-corrupt` on the hub | A persisted metric history latest record or shard failed validation at startup (healthy shards stay readable) | Run `ze show data check`; the next valid sample report replaces the corrupt key, or remove it with `ze data rm` |
 | `doctor-managed-alarm-write-failed` on the hub | Persisting a hub fleet alarm shard failed (live alarms stay derived in memory and dirty shards remain queued for retry while durability is degraded) | Run `ze show data check` and `ze show fleet alarm`, then repair the daemon state store before the next alarm flush |
 | `doctor-managed-alarm-corrupt` on the hub | A persisted fleet alarm shard failed byte-bound, version, or schema validation at startup (healthy shards stay readable and live alarms continue to be derived) | Inspect `ze show fleet alarm` and `ze show warnings`; the next alarm state transition replaces the damaged shard |
-| `doctor-managed-chain-drift` on the client or hub | A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (the client keeps running its last committed configuration, and the hub opens `config-resync-failed` for non-verify failures) | Run `ze show fleet status` on the client and `ze show fleet alarm` / `ze show doctor` on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect |
+| `doctor-managed-chain-drift` on the client or hub | A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (the client keeps running its last committed configuration, and the hub opens `config-resync-failed` for non-verify failures) | Run `ze show fleet \| status` on the client and `ze show fleet alarm` / `ze show doctor` on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect |
 | `doctor-managed-chain-unreadable` on the client or hub | The persisted hash-chain key (`meta/managed/chain-state` on a client or `meta/managed/client/<name>/chain` on a hub) failed storage read, write, or strict JSON decode (never treated as absent) | Run `ze show data check` to inspect the state store; the next confirmed full configuration replay overwrites and heals the key |
 | `doctor-managed-audit-write-failed` on the hub | Persisting a batch of fleet audit pages or the audit manifest failed (configuration delivery continues and previously published audit rows remain readable) | Run `ze show data check` and repair the daemon state store before the next fleet audit batch writes |
 | `doctor-managed-audit-dropped` on the hub | The hub fleet audit admission queue dropped events under overload, or a managed device reported an overflow gap in its offline mode-change receipt outbox | Inspect hub storage latency with `ze show data check`, review `ze show warnings`, and check affected devices with `ze show fleet devices` |
 | `doctor-managed-audit-corrupt` on the hub | One or more persisted fleet audit manifest or page keys under `meta/fleet/audit/` failed validation on startup load and were skipped while healthy pages remained readable | Run `ze show data check` to inspect damaged keys under `meta/fleet/audit/` |
-| `doctor-managed-audit-receipt-gap` on the client | The device's offline fleet mode-change receipt outbox (`meta/managed/audit-receipts`) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode | Run `ze show data check` and `ze show fleet status` on the device. Reconnect to the hub so the device drains pending receipts and reports any gap |
+| `doctor-managed-audit-receipt-gap` on the client | The device's offline fleet mode-change receipt outbox (`meta/managed/audit-receipts`) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode | Run `ze show data check` and `ze show fleet \| status` on the device. Reconnect to the hub so the device drains pending receipts and reports any gap |
 | `doctor-managed-client-rejected` on the hub, the reason starts with `holding:` | The same: that client holds | See [When a Client Holds](#when-a-client-holds) |
 | A client holds after `request fleet enable` | The client was changed while it was out of the fleet | See [When a Client Holds](#when-a-client-holds) |
 | `request fleet enable` is refused: the configuration names no hub | The client's configuration has no `client` block, so the client has no hub to rejoin | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
-| `show fleet status` shows `managed` false | The client left the fleet with `request fleet disable`, and takes nothing from its hub | Run `ze request fleet enable` on the client |
-| `show fleet status` shows `managed` true and `client` `not-started` | The client was started outside the fleet, and `request fleet enable` ran after that | Restart Ze on the client: the hub connection starts at `ze start` |
-| `show fleet status` shows `managed` true and `client` `stopped` | The client's configuration names no hub | See the `doctor-hub-client-missing` row |
-| `show fleet status` shows `managed` true and `client` `stopped`, and the configuration names a hub | The client left the fleet with `request fleet disable`, and `meta/instance/managed` was then written back to `true` with `ze data write` or `update data key`. A raw write starts no client | Run `ze request fleet enable` on the client |
-| `show fleet status` shows `managed` true and `client` `stopped`, and the client logged `config-hub-invalid` at start | The client could not read the `client` block of its configuration, so it started no hub client | Correct the `client` block in its configuration on the hub, and check it there with `ze config validate`. Then run `ze init --managed --force` on the client, and start it |
+| `show fleet \| status` shows `managed` false | The client left the fleet with `request fleet disable`, and takes nothing from its hub | Run `ze request fleet enable` on the client |
+| `show fleet \| status` shows `managed` true and `client` `not-started` | The client was started outside the fleet, and `request fleet enable` ran after that | Restart Ze on the client: the hub connection starts at `ze start` |
+| `show fleet \| status` shows `managed` true and `client` `stopped` | The client's configuration names no hub | See the `doctor-hub-client-missing` row |
+| `show fleet \| status` shows `managed` true and `client` `stopped`, and the configuration names a hub | The client left the fleet with `request fleet disable`, and `meta/instance/managed` was then written back to `true` with `ze data write` or `update data key`. A raw write starts no client | Run `ze request fleet enable` on the client |
+| `show fleet \| status` shows `managed` true and `client` `stopped`, and the client logged `config-hub-invalid` at start | The client could not read the `client` block of its configuration, so it started no hub client | Correct the `client` block in its configuration on the hub, and check it there with `ze config validate`. Then run `ze init --managed --force` on the client, and start it |
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedClientRejected, checkManagedListenerUnbound, checkManagedAlarmWrite, checkManagedAlarmCorrupt, checkManagedChainDrift, checkManagedChainUnreadable, checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
 <!-- source: cmd/ze/hub/managed_owner.go -- startAtBoot, state -->

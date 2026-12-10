@@ -110,7 +110,7 @@ The plugin dependency `bgp-adj-rib-in` is added by the plugin dependency resolve
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
 /usr/local/bin/ze cli -c "show bgp"
-/usr/local/bin/ze cli -c "show rr status"
+/usr/local/bin/ze cli -c "show rr | status"
 /usr/local/bin/ze cli -c "show rr peers"
 ```
 
@@ -158,10 +158,10 @@ If the router expects TTL security, match the Ze `ttl min 255` policy on the rou
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "show rr status"
+/usr/local/bin/ze cli -c "show rr | status"
 /usr/local/bin/ze cli -c "show rr peers"
 /usr/local/bin/ze cli -c "monitor event"
-/usr/local/bin/ze show warnings source bgp
+/usr/local/bin/ze show warnings | limit source bgp
 ```
 
 Common mistakes:

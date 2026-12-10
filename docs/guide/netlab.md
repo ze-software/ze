@@ -171,7 +171,7 @@ rm -r <netlab>/netsim/daemons/ze
 ```
 
 Then delete the lab directory you exported.
-<!-- source: internal/le/test/netlab/live.go -- RunLive -->
+<!-- source: internal/le/test/netlab/live.go -- runLive -->
 
 ## How netlab configures a node
 

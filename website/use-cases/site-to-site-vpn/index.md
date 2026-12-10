@@ -150,9 +150,9 @@ secrets {
 ## Verification commands
 
 ```text
-show vpn ipsec status
-show vpn ipsec sa
-show vpn ipsec peer name responder
+show vpn ipsec | status
+show vpn ipsec
+show vpn ipsec | limit peer responder
 show vpn ipsec dataplane sa
 show vpn ipsec dataplane policy
 show vpn ipsec dataplane drift

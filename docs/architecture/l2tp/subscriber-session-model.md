@@ -394,7 +394,7 @@ receive buffer and kernel receive MRU retain the full 1500-octet capacity.
   (16 uppercase hex digits) for IPv6CP. Each family's fields leave the entry
   when its NCP closes while the session stays up (`subevents.ClearReleasedFamily`,
   called by both transports before they publish `subscriber/session-ip-released`)
-  and return when the NCP opens again. `show l2tp sessions` does not read the
+  and return when the NCP opens again. `show l2tp session` does not read the
   registry: its `assigned-addr` is the L2TP session's own IPv4 address, which
   the reactor clears on an IPv4 release (`handleSessionIPReleased`).
 - A family release is not a session-down. `ppp.EventSessionIPReleased`

@@ -81,10 +81,40 @@ The design of `spec-cli-command-rationalization-families` gave the `| limit fami
 
 > I would say Keep it refused as long as the tab completion offers the autocomplete for the family
 
-The reading taken:
+His answer settles that `show bgp | limit family ipv4` stays refused and that Tab offers the family. The rest below is the main session's reading, taken with the per-command key types of the section "2026-12-10: every `| limit` key has a type, and every command its default key" below, and is not his words:
 
-- A `| limit family` key that declares the `address-family` value kind (today those of `show bgp` and `show bgp rib`) takes a registered BGP address-family name only; a `| limit family` key whose values are not BGP address families (`show isis route`, `show neighbor`) is outside this ruling. Its declared `address-family` check is the registry lookup on the lowered value with no shorthand expansion, and `show bgp | limit family ipv4` stays refused with today's problem, why and fix.
+- The `| limit family` keys whose type is the BGP address family (those of `show bgp` and `show bgp rib`) take a registered BGP address-family name only, checked by the address-family registry lookup on the lowered value with no shorthand expansion, and `show bgp | limit family ipv4` stays refused with today's problem, why and fix. The `family` keys of `show isis route` and `show neighbor` have their own command's type and are judged by it, never by the BGP address family.
 - The short forms stay migration hints only. The retired `show bgp` spellings that use them (`show bgp ipv4`, `show bgp family ipv4`, `show bgp summary ipv4`, and the same for `ipv6` and `l2vpn`) keep their fixes, declared as literal words with fixed replacements in the command's retired-spelling list; a typed family placeholder there matches registered names only, and no second copy of the short forms survives.
-- The condition is honoured by completion: a keyed `| limit` key that declares a value check completes its value from that check's registry, filtered by what is typed, so `show bgp | limit family <TAB>` offers the registered families (`ipv4/unicast`, `ipv6/unicast`, ...) and never `ipv4`. The completer holds no list and names no command, a compiled-in and an external plugin's key complete through the same path, and a key that declares no value check keeps offering nothing in value position. Today completion stops once the key is typed, so this is new work of the same spec.
+- His condition is met by completion: a `| limit` key completes its value from the registry its type's check reads, filtered by what is typed, so `show bgp | limit family <TAB>` offers the registered families (`ipv4/unicast`, `ipv6/unicast`, ...) and never `ipv4`. The completer holds no list and names no command, a compiled-in and an external plugin's key complete through the same path, and a key that declares no value check, or whose type no registry enumerates, offers nothing in value position. Today completion stops once the key is typed, so this is new work of the same spec.
 
-The decision is the 2026-12-10 row of the `## Design decisions` table in `docs/architecture/api/commands.md`, and its completion half the 2026-12-10 row of the `## Design decisions` table in `docs/architecture/cli/command-completion.md`.
+The decision is the 2026-12-10 row on `| limit family` of `show bgp` and `show bgp rib` in the `## Design decisions` table of `docs/architecture/api/commands.md`, and its completion half the 2026-12-10 row of the `## Design decisions` table in `docs/architecture/cli/command-completion.md`.
+
+## 2026-12-10: a retired spelling fills a word into its fix only when the key's check accepts it
+
+Choice C-4 of `spec-cli-command-rationalization-families` asked what happens to the word typed after `show bgp rpki roa`, `show bgp rpki aspa`, `show bgp irr prefix` and `show bgp rib protocol`, which today's handlers copy into the fix whatever it is. Option (a) declared that word an any-word, never copied, with a placeholder fix. Option (b) was explained to Thomas as follows: the `| limit` keys behind those four spellings gain value checks judged by the word's form (an IP prefix, an AS number, a peer selector for `irr prefix`, and one for the RIB's protocol values), so a word the check accepts is filled into the fix (`show bgp rpki roa 192.0.2.0/24` gets the fix `show bgp rpki | roas | limit prefix 192.0.2.0/24`; `show bgp rpki roa 64500` gets `show bgp rpki | roas | limit asn 64500`), and any other word is refused with a placeholder fix and is not copied (`show bgp rpki roa foo` gets `show bgp rpki | roas | limit prefix <pfx>`). He was also told that once a key declares a check, a bad value typed on the pipe itself (`show bgp rpki | roas | limit prefix foo`) is refused with problem, why and fix. He answered (voice-transcribed, quoted as transcribed):
+
+> silent wrong answer are a no no. but what you explained is what I want to see in term of user experience
+
+The reading taken: option (b). It is the 2026-12-09 reading above (retired spellings keep a refusal with a hint whose placeholders are typed by the command's declared `| limit` keys) applied to these four commands. The type of each of the four keys follows from the per-command key types of the section "2026-12-10: every `| limit` key has a type, and every command its default key" below and is not his words: `prefix` of `show bgp rpki` is an IP prefix and `asn` an AS number, `peer` of `show bgp irr` is one peer, named or addressed, because the IRR handler matches nothing else, and `protocol` of `show bgp rib` is a protocol the RIB has registered, judged against that registry. Which package registers each type, and how two typed patterns of one shape are told apart, is the spec's design.
+
+The decision is the first 2026-12-10 row on retired spellings in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-10: a view named like a child command of the same command is refused at registration
+
+Thomas was told that the dispatcher judges one word typed after a command as a registered child command first, then a view of the command, then the default selector's value, and that nothing refused a plugin declaring a view (a pipe operation or a pipe alias of a command) with the name of one of that command's child commands, which leaves the view reachable only through the pipe. He was offered: "If you want that refused when the plugin registers, I'll add it to the spec." He answered (voice-transcribed) "ok", and then confirmed explicitly (voice-transcribed):
+
+> refuse it
+
+The reading taken: the registration that makes such a clash is refused with problem, why and fix (rename the view or the child), for an external plugin at Stage 1 and for a compiled-in owner in the command registry alike, whichever of the two is registered second.
+
+The decision is the 2026-12-10 row on views named like a child command in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-10: every `| limit` key has a type, and every command its default key
+
+Thomas read the records of the two `| limit` sections above, which presented wording written by agents as his decisions, and stated the principle (voice-transcribed):
+
+> You should have a default key for each limit for each command and therefore the type of limit change for each command !
+
+The reading taken, the main session's and not his words: every command declares, for each of its `| limit` keys, the type of the key's value, and has its default key; a word typed after the command is the value of that default key and is judged by that key's type. The type belongs to the command's key, so it changes from command to command: `family` on `show bgp` is a BGP address family and on `show isis route` an IS-IS one, `prefix` on `show bgp rpki` is an IP prefix, and `protocol` on `show bgp rib` is a registered protocol. The strictness of `| limit family` on the keys typed as BGP address families, and the IP prefix, AS number, one-peer and RIB protocol types of Choice C-4(b), follow from it.
+
+The decision is the 2026-12-10 row on per-command `| limit` key types in the `## Design decisions` table of `docs/architecture/api/commands.md`.

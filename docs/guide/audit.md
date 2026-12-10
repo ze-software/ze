@@ -81,10 +81,10 @@ Use `show audit` from the daemon CLI or `ze show audit` from the shell:
 
 ```
 ze show audit
-ze show audit action config-commit
-ze show audit actor alice
-ze show audit surface web count 20
-ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
+ze show audit | limit action config-commit
+ze show audit | limit actor alice
+ze show audit | limit surface web | first 20
+ze show audit | limit since 2026-05-24T10:00:00Z | limit until 2026-05-24T11:00:00Z
 ```
 
 The response is structured data with `entries` and `count`. Filters can be combined. Time filters use RFC 3339 timestamps.
@@ -144,10 +144,10 @@ Examples:
 
 ```
 ze show fleet audit
-ze show fleet audit | device edge-01
-ze show fleet audit | type config.fetch
-ze show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-28T12:00:00Z
-ze show fleet audit | device edge-01 | json compact
+ze show fleet audit | limit device edge-01
+ze show fleet audit | limit type config.fetch
+ze show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-28T12:00:00Z
+ze show fleet audit | limit device edge-01 | json compact
 ```
 
 ### Per-Device Authorization

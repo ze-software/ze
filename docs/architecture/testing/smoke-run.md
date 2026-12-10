@@ -113,8 +113,8 @@ helpers and the daemon through `runner.StartServerProcess`. The daemon's
 The harness never scrapes debug logs to decide whether a plugin started or
 forked. After the daemon signals readiness (`Ze running.` or `ZE_READY_FILE`),
 `pollRunningSet` polls `ze cli -c "show system subsystem list | json"` through
-the shared daemon dispatcher. Both `show system subsystem list` and
-`system subsystem list` delegate to `SystemSubsystemListResponse`, which emits
+the shared daemon dispatcher. `show system subsystem list` is answered by
+`SystemSubsystemListResponse`, which emits
 `process-mode` (`internal` or `external` from `pluginProcessMode`) and, when
 forked, the live child `pid`.
 

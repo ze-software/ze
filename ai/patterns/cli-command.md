@@ -95,7 +95,7 @@ Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1`
 | Class | Pattern | Examples |
 |-------|---------|----------|
 | **Display query** | `show\|monitor <subject> [\| limit <key> <val>] [\| extensive]` | `show version`, `show bgp peer`, `show bgp peer \| limit peer edge1 \| extensive`, `show interface \| limit name eth0 \| extensive`, `show interface \| limit type dummy`, `show l2tp session \| limit id 42` |
-| **Display Class A (subject input)** | `show\|monitor <subject> <input-args>` | `show route lookup <ip>`, `show tcp-check <host> <port>`, `show bfd session address <addr>`, `show bgp family <afi> <safi>` |
+| **Display Class A (subject input)** | `show\|monitor <subject> <input-args>` | `show route lookup <ip>`, `show tcp-check <host> <port>` |
 | **Typed-selector action** | `ACTION <subject> <selector-kind> <val> [ARGS]` | `create interface dummy name d0`, `clear interface name eth0 counters`, `request plugin restart name bgp-rs`, `update fleet divergence name edge-01 adopt version <hash>` |
 | **Peer-scoped action** | `ACTION peer <sel> <verb> [ARGS]` / `send bgp <sel> <form>` | `request peer 192.0.2.1 teardown`, `delete bgp peer edge1`, `update bgp peer * prefix`, `send bgp * unicast <prefix>` |
 | **System / meta** | `system\|request <action> [ARGS]` | `system command list`, `system command help <cmd>`, `request subscribe <type>`, `request log level <logger> <level>` |
@@ -125,7 +125,7 @@ show config dump                 show config diff             show config histor
 show config list                 show config cat | limit id <id>    show config fmt
 show interface                   show interface | limit name <name> | extensive
 show interface | limit type <type>
-show interface counters | limit name <name>
+show interface | counters | limit name <name>
 ```
 
 **action / meta:**

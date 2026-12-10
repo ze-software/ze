@@ -490,7 +490,7 @@ written by another route (`update data key`, `ze data write`) decides the next
 start and is read by the running client before its next connection attempt. It
 does not end a connection in use.
 
-`show fleet status` reports the flag. From a running daemon it also reports
+`show fleet | status` reports the flag. From a running daemon it also reports
 `client` (`running`, `stopping` while a stop is in progress, `stopped`, or
 `not-started` for a daemon that started unmanaged), `connection`
 (`connected`, `not-connected`), `holding` (`holding`, `not-holding`), and the
@@ -798,7 +798,7 @@ The two bindings make a stale decision inert on both sides:
 |---------------------------------|--------|
 | The client's operator edited again (active D2) | The client fetches with D2, so the hub offers nothing; the client holds and sends D2, whose record replaces the one the decision was on. `show fleet divergence | limit name <client>` reports `revert` `none` |
 | The hub's configuration for the client was written again (V2) | The hub offers nothing, the client holds, and the show reports `revert` `void`, with the revert to decide again as the fix of `revert-void` |
-| The client names another hash than its own in `discard-version` | It holds, and `show fleet status` on it reports `revert-offered` `stale` |
+| The client names another hash than its own in `discard-version` | It holds, and `show fleet \| status` on it reports `revert-offered` `stale` |
 
 A hub can make a holding client apply only a configuration bound to the
 client's own hash. A client built before `discard-version` ignores the field
@@ -820,7 +820,7 @@ sends the line to it.
 `doctor-managed-diverged`, a warning, from the `managed-diverged` check. The
 check reads the store only, so it reports with the daemon running or stopped.
 It reports nothing on a client that is not managed, on one with no baseline,
-and on one whose two hashes are equal. `show fleet status` reports both
+and on one whose two hashes are equal. `show fleet | status` reports both
 hashes and whether they differ.
 <!-- source: internal/component/managed/doctor.go -- checkManagedDiverged, diagnoseManagedDiverged -->
 <!-- source: internal/component/managed/cmd_fleet.go -- readFleetStatus -->
@@ -1364,7 +1364,7 @@ mismatches follow one hub-to-client synchronization path:
 <!-- source: pkg/zefs/keys.go -- KeyManagedChainState, KeyManagedClientChain, ManagedChainStateValueMax, ManagedClientChainValueMax -->
 <!-- source: internal/component/plugin/server/managed_chain.go -- ManagedClientChainKey, managedChainStore, ManagedResyncFailure, ManagedChainDoctorEntry, ManagedChainUnreadableEntry -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
-<!-- source: internal/component/managed/chain.go -- newClientChainMetrics, NewChainAccess, ReadChainState, RecordActiveChainAnchor -->
+<!-- source: internal/component/managed/chain.go -- newClientChainMetrics, NewChainAccess, RecordActiveChainAnchor -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm, evaluateResyncFailedAlarm -->
 
 ### Fleet audit trail

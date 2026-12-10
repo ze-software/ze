@@ -183,7 +183,7 @@ and it does not subscribe to `bgp-rib/best-change`.
 | ConfigRoots | `fib/dummy` |
 | WantsConfig | `fib/dummy` |
 | Dependencies | `rib` |
-| Commands | `show fib dummy`, `show fib dummy counters` |
+| Commands | `show fib dummy`, `show fib dummy \| counters` |
 | Transaction | Verify (accept), Apply (no-op journal, reacts to bus events), Rollback (no-op) |
 | VerifyBudget | 1s |
 | ApplyBudget | 1s |
@@ -520,7 +520,7 @@ startup dependencies in the `Dependencies` field.
 <!-- source: internal/core/locatororigin/snapshot.go -- SnapshotEvent, SnapshotRequest -->
 <!-- source: internal/plugins/isis/locator_origin.go -- startLocatorOrigin, publishLocatorOrigin -->
 <!-- source: internal/component/bgp/reactor/register_locator_origin.go -- subscribeLocatorOrigins, requestLocatorOriginReplay, locatorOriginGenerationCleanup -->
-<!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- BMPPlugin.startLocRIB, BMPPlugin.handleReplayComplete -->
+<!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- bmpPlugin.startLocRIB, bmpPlugin.handleReplayComplete -->
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusSends -->
 <!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionSends -->
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->

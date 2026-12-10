@@ -11,21 +11,21 @@ Symptom-based troubleshooting using Ze's built-in diagnostic commands. `ze docto
 | Full incident snapshot | `show system triage` |
 | BGP session will not establish | `show tcp-check <peer-ip> 179` |
 | Path or routing issue | `show traceroute <dest>` or `monitor traceroute <dest>` |
-| BGP session flapping | `show system kernel-log level warning count 50` |
+| BGP session flapping | `show system kernel-log \| limit level warning \| first 50` |
 | High CPU | `show system profile cpu duration 10s \| summary` |
 | Lock or channel contention | `show system profile mutex \| summary` or `show system profile block \| summary` |
 | Memory leak | `show system profile heap \| summary` |
-| FD exhaustion | `show system file-descriptors summary` |
-| Goroutine leak | `show system goroutines summary` |
+| FD exhaustion | `show system file-descriptors \| summary` |
+| Goroutine leak | `show system goroutines \| limit mode summary` |
 | Daemon stall or hung command | `show system watchdog` |
 | Execution trace window | `show system trace` |
-| Reload history and correlation | `show system reload history` |
+| Reload history and correlation | `show system reload \| history` |
 | Dataplane drift | `show system drift` |
 | Firewall packet decision | `show firewall trace table <name> ...` |
 | Malformed wire frames | `show system bad-packets` |
 | DNS failure | `show dns lookup <name> type A` |
 | Latency or reachability | `monitor ping <target>` |
-| Process killed | `show system kernel-log level err` |
+| Process killed | `show system kernel-log \| limit level err` |
 | Route, link, or address changes | `monitor system netlink all` |
 | Packet-level debugging | `show capture interface eth0 tcp port 179 count 10 format text` |
 | Config commits but does nothing | `ze doctor --json` (look for `doctor-config-root-unclaimed`) |
@@ -78,7 +78,7 @@ show capture raw action stop protocol bgp
 **Check kernel log for link events:**
 
 ```
-show system kernel-log level warning count 50
+show system kernel-log | limit level warning | first 50
 ```
 
 **Stream live link/route events to correlate with flaps:**
@@ -153,7 +153,7 @@ Decode the base64 output with `go tool pprof`.
 **Check goroutine distribution:**
 
 ```
-show system goroutines summary
+show system goroutines | limit mode summary
 ```
 
 A large count in one state (e.g., "running") suggests a hot loop.
@@ -189,8 +189,8 @@ If VmRSS is much larger than heap-in-use, memory is held outside Go's heap (cgo,
 **Check goroutines for leaks:**
 
 ```
-show system goroutines summary
-show system goroutines blocked
+show system goroutines | limit mode summary
+show system goroutines | limit mode blocked
 ```
 
 ### 7. File Descriptor Exhaustion
@@ -198,7 +198,7 @@ show system goroutines blocked
 **Check FD usage and limits:**
 
 ```
-show system file-descriptors summary
+show system file-descriptors | summary
 ```
 
 If total is close to soft-limit, the process is near exhaustion.
@@ -206,7 +206,7 @@ If total is close to soft-limit, the process is near exhaustion.
 **Inspect individual FDs:**
 
 ```
-show system file-descriptors detail
+show system file-descriptors | recursive
 ```
 
 Look for unexpected socket or pipe accumulation.
@@ -222,7 +222,7 @@ show system sockets
 **Get current count and distribution:**
 
 ```
-show system goroutines summary
+show system goroutines | limit mode summary
 ```
 
 Normal count depends on configuration. A steadily increasing count indicates a leak.
@@ -230,7 +230,7 @@ Normal count depends on configuration. A steadily increasing count indicates a l
 **Find blocked goroutines:**
 
 ```
-show system goroutines blocked
+show system goroutines | limit mode blocked
 ```
 
 Large numbers stuck in "chan receive" or "select" with the same stack suggest leaked goroutines.
@@ -238,7 +238,7 @@ Large numbers stuck in "chan receive" or "select" with the same stack suggest le
 **Full stack dump for analysis:**
 
 ```
-show system goroutines full
+show system goroutines | limit mode full
 ```
 
 ### 9. Process Killed (OOM / Signal)
@@ -246,7 +246,7 @@ show system goroutines full
 **Check kernel log for OOM killer or signal events:**
 
 ```
-show system kernel-log level err
+show system kernel-log | limit level err
 ```
 
 Look for "Out of memory" or "Killed process" messages.
@@ -268,7 +268,7 @@ show errors
 
 ```
 show interface
-show system kernel-log level warning
+show system kernel-log | limit level warning
 monitor system netlink link
 ```
 
@@ -295,7 +295,7 @@ show dns lookup <hostname> type A
 **Check cache state:**
 
 ```
-show dns cache stats
+show dns cache list | statistics
 show dns cache list
 ```
 
@@ -377,10 +377,10 @@ selector, or a VPP interface, when comparing it with the runtime result.
 ### 14. Plugin Crash / Restart Loop
 
 ```
-show errors count 20
+show errors | first 20
 show warnings
-show system goroutines summary
-show system kernel-log level err count 20
+show system goroutines | limit mode summary
+show system kernel-log | limit level err | first 20
 ```
 
 ### 15. CLI / SSH Unresponsive
@@ -388,9 +388,9 @@ show system kernel-log level err count 20
 **If the daemon is reachable via another path (web, MCP):**
 
 ```
-show system goroutines blocked
+show system goroutines | limit mode blocked
 show system sockets
-show system file-descriptors summary
+show system file-descriptors | summary
 ```
 
 Look for goroutines stuck in "semacquire" or "IO wait".
@@ -400,7 +400,7 @@ Look for goroutines stuck in "semacquire" or "IO wait".
 ```
 show tcp-check <router-ip> 3443
 show system sockets tcp port 3443
-show system goroutines summary
+show system goroutines | limit mode summary
 show errors
 ```
 
@@ -469,34 +469,34 @@ By default, Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB
 
 ```
 show system trace
-show system trace id <id>
+show system trace | limit id <id>
 request system trace snapshot
 ```
 
-`show system trace` lists flight-recorder status and retained snapshot metadata. `show system trace id <id>` returns one snapshot as base64 (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures the current window immediately and bypasses the automatic cooldown.
+`show system trace` lists flight-recorder status and retained snapshot metadata. `show system trace | limit id <id>` returns one snapshot as base64 (`go-trace-base64`) for `go tool trace`. `request system trace snapshot` captures the current window immediately and bypasses the automatic cooldown.
 <!-- source: internal/core/flightrec/flightrec.go -- Start, CaptureAuto, CaptureNow, defaultMinAge, defaultMaxBytes, maxSnapshots, defaultAutoCooldown -->
 <!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
 
 ## Plugin Runtime Inspection
 
-Five diagnostic commands accept the `| plugin <name>` pipe filter to inspect a running plugin endpoint instead of the daemon:
+Five diagnostic commands accept the `| limit plugin <name>` pipe filter to inspect a running plugin endpoint instead of the daemon:
 
-- `show system goroutines | plugin <name>`
-- `show system profile type heap | plugin <name>` (composable with `| summary`)
-- `show runtime memory | plugin <name>`
-- `show system memory | plugin <name>`
-- `show log recent | plugin <name>` (composable with `| operation <id>`)
+- `show system goroutines | limit plugin <name>`
+- `show system profile type heap | limit plugin <name>` (composable with `| summary`)
+- `show runtime memory | limit plugin <name>`
+- `show system memory | limit plugin <name>`
+- `show log recent | limit plugin <name>` (composable with `| limit operation <id>`)
 
 ```
-show system goroutines summary | plugin bgp-rib
-show system profile type cpu duration 10s | plugin bgp-rib | summary
-show runtime memory | plugin bgp-rib
-show system memory | plugin bgp-rib
-show log recent level warn | plugin bgp-rib
+show system goroutines | limit mode summary | limit plugin bgp-rib
+show system profile type cpu duration 10s | limit plugin bgp-rib | summary
+show runtime memory | limit plugin bgp-rib
+show system memory | limit plugin bgp-rib
+show log recent | limit level warn | limit plugin bgp-rib
 ```
 
 Each plugin serves runtime inspection on an independent SDK worker so inspection does not wait behind busy event handlers. When an external plugin RPC fails or times out, Ze never sends `SIGQUIT` to the child. Instead, Ze returns a non-lethal host snapshot with `fallback: true`, `fallback-reason` (`timeout`, `unsupported`, or `transport-error`), Linux `/proc/<pid>` host statistics, and up to 32 `stderr-tail` lines.
-<!-- source: internal/component/cmd/show/plugin_inspect.go -- pluginPipeFilter, inspectPluginGoroutines, inspectPluginProfile, inspectPluginRuntimeMemory, pluginInspectFallbackResponse -->
+<!-- source: internal/component/cmd/show/plugin_inspect.go -- pluginLimitPipeFilter, inspectPluginGoroutines, inspectPluginProfile, inspectPluginRuntimeMemory, pluginInspectFallbackResponse -->
 <!-- source: internal/component/plugin/server/runtime_inspect.go -- InspectPlugin, InspectPluginHost, fallbackReasonTimeout, fallbackReasonUnsupported, fallbackReasonTransportError -->
 <!-- source: internal/component/plugin/process/host_inspect.go -- HostInspect, stderrTailMaxLines -->
 
@@ -520,19 +520,19 @@ Built-in operator command handlers run with a 60-second execution deadline. A ha
 Configuration reloads assign an operation ID that links entries across daemon rings.
 
 ```
-show system reload status
-show system reload history count 10
-show system reload history | operation <id>
-show log recent | operation <id>
-show log recent | plugin <name> | operation <id>
-show event recent | operation <id>
-show errors | operation <id>
-show audit | operation <id>
+show system reload | status
+show system reload | history | first 10
+show system reload | history | limit operation <id>
+show log recent | limit operation <id>
+show log recent | limit plugin <name> | limit operation <id>
+show event recent | limit operation <id>
+show errors | limit operation <id>
+show audit | limit operation <id>
 ```
 
-`show system reload status` reports the reload generation, last outcome, completion time, and `last-operation-id`. `show system reload history [count <1..32>]` lists recent reload transactions newest first. Use `| operation <id>` across `show log recent`, `show event recent`, `show errors`, `show audit`, and `show system reload history` to correlate one transaction across all five surfaces.
-<!-- source: internal/component/cmd/show/reload_status.go -- handleShowReloadStatus -->
-<!-- source: internal/component/cmd/show/reload_history.go -- handleShowSystemReloadHistory, maxReloadHistoryLimit -->
+`show system reload | status` reports the reload generation, last outcome, completion time, and `last-operation-id`. `show system reload | history [| first <1..32>]` lists recent reload transactions newest first. Use `| limit operation <id>` across `show log recent`, `show event recent`, `show errors`, `show audit`, and `show system reload | history` to correlate one transaction across all five surfaces.
+<!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData, maxReloadHistoryLimit -->
 <!-- source: internal/component/cmd/show/show.go -- init, handleShowErrors, handleShowEventRecent -->
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent -->
 
@@ -542,9 +542,9 @@ show audit | operation <id>
 
 ```
 show system drift
-show system drift | subsystem firewall
-show system drift | subsystem fib-kernel
-show system drift | subsystem interface
+show system drift | limit subsystem firewall
+show system drift | limit subsystem fib-kernel
+show system drift | limit subsystem interface
 ```
 
 Each subsystem check runs with a 5-second timeout and returns up to 64 findings (`missing`, `extra`, or `mismatch`). Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
@@ -573,8 +573,8 @@ Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per fram
 
 ```
 show system bad-packets
-show system bad-packets count 10
-show system bad-packets | protocol bgp
+show system bad-packets | first 10
+show system bad-packets | limit protocol bgp
 ```
 <!-- source: internal/core/badpacket/badpacket.go -- Record, Snapshot, MaxRecords, MaxPayloadBytes -->
 <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets -->
@@ -640,11 +640,11 @@ CPU profiling is mutex-protected. A second concurrent request returns an error. 
 
 ## Platform Detection
 
-`show system platform` reports the runtime platform type and capability flags:
+`show host | platform` reports the runtime platform type and capability flags:
 
 ```
-show system platform
-show system platform | json
+show host | platform
+show host | platform | json
 ```
 
 Detected platforms: **gokrazy**, **systemd**, **container**, **plain-linux**, **darwin**.

@@ -8,7 +8,7 @@ Ze exposes its CLI over SSH. `ze cli`, `ze cli -c`, and `ze signal` commands con
 
 If a session reaches an internal Ze defect, only that session ends: its user
 reads on the session that an internal defect ended it and which
-`ze show crashes name <record>` command prints the crash record, and the session
+`ze show crashes | limit name <record>` command prints the crash record, and the session
 exits with status 1. A defect met while a login is checked refuses that login.
 The listener and every other session keep running, and each such panic is
 logged, crash recorded, and counted in
@@ -424,7 +424,7 @@ ze cli -c "show bgp"            # summary table with uptime and prefix counts
 Run `ze show doctor` against the running daemon when a peer is missing routes.
 If a listener failed, its row names the local address, port and bind error.
 A BFD failure names the peer and says whether strict mode holds it down.
-Inspect its profile and liveness with `ze show bfd sessions`. A family absent
+Inspect its profile and liveness with `ze show bfd`. A family absent
 from negotiation needs attention on the remote peer or removal from the local
 peer's configuration.
 
@@ -913,14 +913,15 @@ summaries use the `daemon` facility and `crit` severity.
 
 ```
 show crashes           # list crash files with timestamps
-show crashes latest    # display most recent crash report
+show crashes | latest    # display most recent crash report
 ```
 
 **CLI (works with or without a daemon; falls back to in-process read when the daemon is down):**
 
 ```
-ze show crashes          # list crash files (JSON)
-ze show crashes latest   # display most recent crash report
+ze show crashes            # list crash files, in your default format (text unless ze.cli.format says otherwise)
+ze show crashes | json     # the same listing as JSON
+ze show crashes | latest   # display most recent crash report
 ```
 
 ### Collecting Debug Information

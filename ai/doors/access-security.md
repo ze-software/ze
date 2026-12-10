@@ -124,7 +124,7 @@ a user takes effect at once on every credential surface
 - **The scenario name does not say which role Ze plays.** In `eap-tls` Ze is the
   EAP peer, not the authenticator. Read both config files
   (`plan/learned/DESIGN-HISTORY.md`, the invariants table).
-- **Configured is not negotiated.** `show vpn ipsec sa` read the ESP transform
+- **Configured is not negotiated.** `show vpn ipsec` read the ESP transform
   from the configured group (`plan/journal/constant-reported-as-measured-state.md`,
   2026-09-11).
 - **A security `.ci` passed, but it proved nothing.**

@@ -173,7 +173,7 @@ Ze reads live queueing discipline and per-class runtime statistics (`bytes`, `pa
 
 ```
 ze show traffic control                      # Summary across all interfaces
-ze show traffic control eth0 | json          # Root stats and per-class stats for eth0
+ze show traffic control | limit name eth0 | json   # Root stats and per-class stats for eth0
 ze traffic control show interface eth0       # Offline human-readable QoS + stats view
 ```
 

@@ -155,8 +155,8 @@ loop holds four, and a full queue drops the datagram.
 **The engine publishes its live tunnels through a registered inventory, so a
 feature outside this component reads them without importing it.** `init()`
 registers `inventorySnapshot` with `internal/core/ipsecinventory`, a
-standard-library-only leaf. The snapshot is built from the same `PeerInfoMap`
-that `show vpn ipsec sa` reads, under the same locks, so a reader sees what the
+standard-library-only leaf. The snapshot is built from the same `peerInfoMap`
+that `show vpn ipsec` reads, under the same locks, so a reader sees what the
 operator sees: one value-type `Tunnel` per active peer session, sorted by name,
 carrying the configured and the installed endpoints, the interface id, the
 inbound and outbound ESP encapsulation, the mode and the NEGOTIATED ESP transform, as its name and as the
@@ -166,7 +166,7 @@ proposal no longer resolves through the crypto registry (a Ze defect, since the
 child was keyed from it) carries `TransformErr` and no transform at all, so a
 reader reports the transforms as unknown rather than as ENCR 0 and AUTH_NONE.
 `PeerInfo.ESPTransformErr` is the same fact on the engine side, and the
-metrics and dataplane-drift readers of `PeerInfoMap` read no transform field. A build that does not link this
+metrics and dataplane-drift readers of `peerInfoMap` read no transform field. A build that does not link this
 package makes `ipsecinventory.Tunnels` answer `ErrNotRegistered`, which is a
 named outcome distinct from a registered engine holding no tunnel. The leaf was
 added for the path MTU diagnostic (spec-path-mtu-diagnostic), its first reader.

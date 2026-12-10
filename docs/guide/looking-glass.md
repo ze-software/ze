@@ -434,7 +434,7 @@ log:
 ```
 show bgp: engine error
 the engine failed or refused this command, so there is no answer to show
-fix: ze show log recent level warn component lg.server
+fix: ze show log recent | limit level warn | limit component lg.server
 ```
 
 <!-- source: internal/component/lg/handler_ui.go -- UI handlers -->
@@ -458,7 +458,7 @@ All API responses use `Content-Type: application/json` with birdwatcher-conventi
 
 An endpoint whose command fails answers 502, or 503 when the engine answered
 nothing usable, with a JSON `error` that carries the same three lines as the
-pages, for example `show bmp peers: engine error` on the first line from
+pages, for example `show bmp | peers: engine error` on the first line from
 `/protocols/bmp` on a daemon that runs no BMP. It never answers 200 with an
 empty result. The last line names the command that shows the full reason.
 <!-- source: internal/component/lg/handler_api.go -- engineAnswer, writeEngineFailure -->
@@ -505,7 +505,7 @@ The looking glass also implements the [RFC 8522](https://www.rfc-editor.org/info
 |----------|-------------|-------------|
 | `GET /.well-known/looking-glass/v1/ping/{host}` | Mandatory | Runs `show ping` from the router and returns RTT statistics and output. |
 | `GET /.well-known/looking-glass/v1/traceroute/{host}` | Optional | Runs `show traceroute` from the router. |
-| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route <cidr>` or `show route lookup <ip>`. |
+| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route \| limit prefix <cidr>` or `show route lookup <ip>`. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
 | `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp \| limit peer <addr> \| extensive`). |

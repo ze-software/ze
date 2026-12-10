@@ -489,7 +489,7 @@ With `ipv6-unicast` enabled on at least one circuit, the node:
   through the same Loc-RIB path as IPv4 (declared IS-IS distance, default 115, tagged
   `RTPROT_ze`).
 
-Inspect the installed IPv6 routes with `show isis route ipv6`.
+Inspect the installed IPv6 routes with `show isis route | limit family ipv6`.
 
 **Wide metrics only.** The TLV 236 prefix metric is a full 32-bit value. A prefix
 advertised with a metric greater than `MAX_V6_PATH_METRIC` (`0xFE000000`) is
@@ -521,9 +521,9 @@ actions reset operational state without touching the configuration.
 ```
 show isis neighbor            # adjacencies: system-id, interface, level, state, hold time
 show isis database            # LSDB summary (one row per LSP)
-show isis database detail     # LSDB with each LSP's TLVs decoded
+show isis database | recursive     # LSDB with each LSP's TLVs decoded
 show isis route               # IS-IS-computed IPv4 routes
-show isis route ipv6          # IS-IS-computed IPv6 routes
+show isis route | limit family ipv6          # IS-IS-computed IPv6 routes
 show isis interface           # circuits: type, metric, hello/hold, passive, DIS, adjacency count
 show isis hostname            # system-id -> dynamic hostname (TLV 137, RFC 5301)
 show isis spf-log             # recent SPF runs: time, level, trigger, duration, node count
@@ -535,7 +535,7 @@ clear isis counters           # reset the SPF-run log
 
 ### Which LSPs are this node's own
 
-Every row of `show isis database` and `show isis database detail` carries an
+Every row of `show isis database` and `show isis database | recursive` carries an
 `own` field. It is `true` on the LSPs this node originated and `false` on the
 LSPs it learned from a neighbour. The field is named `own` in the text column and
 in the JSON key, so the two forms of the output use one word for it.

@@ -14,8 +14,8 @@ protected-host ping distinguish installed forwarding from negotiated state.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- proveTopicIPsecTraffic, requireTopicIPsecKernel -->
 
 The failure changes only ESP to a cipher the responder does not offer.
-`show vpn ipsec peer | limit name responder` can still report established IKE with no
-Child SA. `show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml`
+`show vpn ipsec | limit peer responder` can still report established IKE with no
+Child SA. `show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml`
 shows the latest refusal with `notify: NO_PROPOSAL_CHOSEN` and `peer: responder`
 in the same entry's structured attributes, without unrelated warnings scrolling
 it out of view. Empty dataplane
@@ -343,7 +343,7 @@ the answer may only narrow what the peer proposed. A bound peer that asks for no
 address is refused its Child SA with FAILED_CP_REQUIRED, and one Ze cannot serve
 with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
-free. `show vpn ipsec sa` lists it under `virtual-ip`. Admission of clients from
+free. `show vpn ipsec` lists it under `virtual-ip`. Admission of clients from
 unconfigured sources and the `eap-user` list are not served yet, so an `eap-user`
 authenticates nobody; `plan/post-release/features/spec-ipsec-remote-access.md` owns that.
 
@@ -2276,7 +2276,7 @@ holds the second SA: Ze has no command that rekeys one Child SA, so the clear
 negotiates that peer's SAs again, and the new Child SA draws a new SPI. That
 peer's tunnel carries no traffic until its new SAs are up. When Ze cannot name
 the peer, for example while a rekey replaces the SA, or when the peer's name
-cannot be typed as one command word, the fix is `ze show vpn ipsec sa`, which
+cannot be typed as one command word, the fix is `ze show vpn ipsec`, which
 lists each peer with its inbound SPI but not its local address. Clear either
 peer whose Child SA carries that SPI: either way the cleared peer's new Child
 SA draws a new SPI, the other SA holds the SPI alone, and the fast path serves
@@ -2285,12 +2285,12 @@ it. The warning goes when either SA is removed.
 Ze also logs the collision at Warn when the second SA is installed, but only
 while the fast path is attached: a fast path that could not load or detached
 itself serves no SA, so the collision costs nothing more and that status has
-its own warning. The log line's fix is the listing, `ze show vpn ipsec sa`, and
+its own warning. The log line's fix is the listing, `ze show vpn ipsec`, and
 its message says that clearing either peer whose Child SA carries the SPI, with
 `ze clear vpn ipsec sa peer <name>`, ends the collision. A MOBIKE move that
 would put an SA on the local address where another SA with the same inbound SPI
 is received is refused before Ze changes anything, and the tunnel stays on its
-old address. The refusal's fix is `ze show vpn ipsec sa`; clear either of the
+old address. The refusal's fix is `ze show vpn ipsec`; clear either of the
 two peers to end the collision.
 
 A MOBIKE move also needs the complete path. After the move the SA's inbound
@@ -2311,9 +2311,9 @@ fix:
 | The kernel is short of memory (`ENOMEM`, `ENOBUFS`) | `free -m` |
 | The TUN device does not open, or `ze-espform` cannot be created | The fix the TUN refusal names, such as `ls -l /dev/net/tun` or `modprobe tun` |
 | No permission to configure `ze-espform` after Ze created it | `sudo systemctl stop ze && sudo ze install systemd --force --start`; in Docker, start the container with `--cap-add NET_ADMIN` |
-| Another step of the configuration of `ze-espform` failed, and Ze removed it again | `ze show log recent level warn component ike.dataplane`, whose warnings carry the kernel's answer |
+| Another step of the configuration of `ze-espform` failed, and Ze removed it again | `ze show log recent \| limit level warn \| limit component ike.dataplane`, whose warnings carry the kernel's answer |
 | An IPv4 setting of `ze-espform` that Ze could not write, for a reason other than a read-only `/proc/sys` | `sudo sysctl -w net.ipv4.conf.default.<setting>=<value>`, as the refusal names it |
-| Any other answer of the socket or its exemption | `ze show log recent level warn component ike.dataplane`: Ze tries again at the next install, and by itself while such an SA is installed |
+| Any other answer of the socket or its exemption | `ze show log recent \| limit level warn \| limit component ike.dataplane`: Ze tries again at the next install, and by itself while such an SA is installed |
 
 The same causes refuse the install of a Child SA that must receive both ESP
 forms, with the same fix. Ze records its last failure to open its own receiver
@@ -2410,7 +2410,7 @@ that doubles from one second up to thirty seconds, and turns the fast path back
 on once a fresh read of the ruleset finds no rule that can drop ESP. While the
 fast path is off for that reason, the warning says no restart is needed for the
 firewall reading, and its
-fix is `ze show log recent level warn component ike.dataplane`, which names why
+fix is `ze show log recent | limit level warn | limit component ike.dataplane`, which names why
 the monitor keeps failing, usually a missing `CAP_NET_ADMIN`.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormFirewallFindings, espFormFirewallBlocked, espFormFirewallUnread, espFormFirewallDumpFailed, espFormFirewallRewatching -->
@@ -2459,7 +2459,7 @@ The doctor check only reads the outcome that apply recorded, so `show doctor`
 never creates the device node. While the receiver watches a Child SA it holds
 the device, and the check reports no finding. The message names the cause, and
 the fix is the one the refusal gives, listed below after the complete path. A
-refusal that names no fix gets `ze show log recent level warn component
+refusal that names no fix gets `ze show log recent | limit level warn | limit component
 ike.dataplane`.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormTUNFindings, espFormTUNUnavailable -->
@@ -2898,7 +2898,7 @@ of the initiator's proposal (provided the set does not become the null set)." Ze
 installs what the responder answered and nothing more: an IPv6 policy for each of the
 in, out and forward directions, each carrying vti0's if_id, and no IPv4 policy, so the
 router's own IPv4 traffic never enters vti0. An answer wider than the entry Ze proposed
-is refused. `show vpn ipsec sa` reports the narrowed selectors and the if-id. The
+is refused. `show vpn ipsec` reports the narrowed selectors and the if-id. The
 `vti-ipv6-inner-ipv4-outer` interop scenario runs this configuration against strongSwan,
 with a ping before and after a Child SA rekey.
 The `mgmt-tunnel` and `mgmt-tunnel-ed25519` topology scenarios run the same shape
@@ -3040,9 +3040,9 @@ Ze then substitutes the selector addresses for you. RFC 7296 Section 2.23.1 requ
 the peer answers in the addresses ITS stack sees, and those exist on neither node. Ze
 replaces them with the addresses it observed, so the policy it programs matches the packets
 its own kernel handles. This is the one place where the selectors on the wire and the
-selectors in `show vpn ipsec sa` differ, and the command reports what was programmed.
+selectors in `show vpn ipsec` differ, and the command reports what was programmed.
 
-`show vpn ipsec sa` names which side is translated. `nat-detected` says a NAT is on the
+`show vpn ipsec` names which side is translated. `nat-detected` says a NAT is on the
 path, `behind-nat` says this node's own address was translated, and `peer-behind-nat` says
 the far end's was. Both can be true at once. A transport tunnel that does not come up
 behind a NAT is diagnosed with those three fields first: all false means the peer sent no
@@ -3160,7 +3160,7 @@ interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.
 <!-- source: internal/component/ike/engine/health_drift.go -- driftingPeersFrom -->
 
-`show vpn ipsec sa` and `show vpn ipsec peer | limit name <name>` carry the kernel counters in each
+`show vpn ipsec` and `show vpn ipsec | limit peer <name>` carry the kernel counters in each
 child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from
 the kernel because the IKE engine never sees ESP payload. A failed or changing
 observation sets `counters-known: false` and all counters to null. A stable SAD
@@ -3203,9 +3203,9 @@ and carries no traffic.
 
 | Command | Description |
 |---|---|
-| `show vpn ipsec status` | Tunnel and peer status summary |
-| `show vpn ipsec sa` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec peer \| limit name <name>` | Detail for one configured peer |
+| `show vpn ipsec \| status` | Tunnel and peer status summary |
+| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
+| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer |
 | `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
@@ -3219,30 +3219,30 @@ object whose value is an array:
 
 | Command with `\| json` | JSON shape |
 |---|---|
-| `show vpn ipsec sa` | Array of SA records; `[]` when none exist |
+| `show vpn ipsec` | Array of SA records; `[]` when none exist |
 | `show vpn ipsec dataplane sa` | Array of kernel SA records; `[]` when none exist |
 | `show vpn ipsec dataplane drift` | `[]` when there is no drift; drift is a command error |
-| `show vpn ipsec peer \| limit name <name>` | Object with `peer-name` and the `ike-sas` array |
-| `show log recent level warn` | Object with `count` and the `entries` array, including each entry's structured `attributes` |
+| `show vpn ipsec \| limit peer <name>` | Object with `peer-name` and the `ike-sas` array |
+| `show log recent \| limit level warn` | Object with `count` and the `entries` array, including each entry's structured `attributes` |
 | `clear vpn ipsec sa peer <name>` | Object with `action: "clear-peer"` and `peer` |
 
 The live demonstration validator uses these same rendered shapes for its absence,
 negotiation, kernel and refusal-log checks.
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsecSA, handleShowVPNIPsecPeer -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecPeerDetail -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplaneDrift -->
 <!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAPeer -->
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent -->
 <!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, requireTopicIPsecState, requireTopicIPsecKernel -->
 
-`show vpn ipsec sa` also reports `peer-window-size`, the number of outstanding requests
+`show vpn ipsec` also reports `peer-window-size`, the number of outstanding requests
 the peer promised in its SET_WINDOW_SIZE notification. Zero means the peer sent none, which
 RFC 7296 Section 2.3 reads as a window of one. Ze holds one request outstanding and accepts
 exactly one request id.
 
 <!-- source: internal/component/ike/engine/msgid.go -- reserveRequestWindow, releaseRequestWindow -->
 
-The `child-sa` object of `show vpn ipsec sa` describes the Child SA as installed.
+The `child-sa` object of `show vpn ipsec` describes the Child SA as installed.
 `esp-encryption` and `esp-integrity` name the proposal the peer accepted: with two
 proposals in the `esp-group` and a peer that accepts only the second, the payload names
 the second. If Ze cannot resolve that proposal's transforms, which only a Ze defect

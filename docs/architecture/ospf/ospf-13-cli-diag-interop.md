@@ -22,7 +22,7 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
   <!-- source: internal/component/web/snapshot_views.go -- snapshotHandlers -->
   <!-- source: internal/component/web/sse_snapshot.go -- sseSnapshotStream -->
   <!-- source: internal/component/web/page_snapshot.go -- snapshotPageHTML -->
-  <!-- source: internal/component/web/handler_ospf.go -- OSPFHandlers -->
+  <!-- source: internal/component/web/handler_ospf.go -- ospfHandlers -->
 - **The doctor check reuses the engine parse path.** It marshals the config
   subtree into the same wrapped shape the runtime is fed and runs the engine
   parser with the live router-id source, so the doctor verdict cannot diverge

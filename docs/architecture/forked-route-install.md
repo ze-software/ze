@@ -212,7 +212,7 @@ two-minute restoration interval tied to worker shutdown. Restoration closes the
 uncertain lease and reconstructs the previous configuration in a fresh session;
 failed restoration reports that the running configuration was lost and closes
 the SDK. Caller cancellation does not abandon the restoration verdict.
-<!-- source: internal/component/sysrib/route_view_worker_operations.go -- ApplyConfiguration, perform, configure, reopen -->
+<!-- source: internal/component/sysrib/route_view_worker_operations.go -- applyConfiguration, perform, configure, reopen -->
 
 Selected Reset also reconstructs a fresh session and complete current snapshot.
 An in-progress configuration supplies its desired declaration to that new

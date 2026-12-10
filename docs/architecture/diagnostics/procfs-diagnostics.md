@@ -39,7 +39,7 @@ registry, and `TestDNSLookupTypesMatchTheModel` holds the table to the
 `Resolver.CacheStats()`, which counts hits, misses and evictions.
 <!-- source: internal/component/resolve/cmd/show_dns.go -- dnsLookups, dnsLookupStdlib, getDNSCacheStats -->
 
-**The concurrent-dump guard for `show system goroutines full` is hand-written
+**The concurrent-dump guard for `show system goroutines | limit mode full` is hand-written
 from a mutex, a flag and a channel.** Only `errgroup` is vendored from
 `golang.org/x/sync`, and vendoring `singleflight` for one use is not justified.
 The guard exists because the full dump allocates 16 MB; concurrent callers wait
@@ -61,14 +61,14 @@ per function.
 <!-- source: internal/component/cmd/show/profile.go -- handleShowSystemProfile, profileCPU, profileSnapshot -->
 <!-- source: internal/component/cmd/show/profile_summary.go -- summarizePprof -->
 
-**Plugin runtime inspection uses command-owned `| plugin <name>` pipe filters
+**Plugin runtime inspection uses command-owned `| limit plugin <name>` pipe filters
 and `procfs.ReadProcessInspect`.** Following "the pipe wins", `show system
 goroutines`, `show system profile` (composable with `| summary`), `show runtime
-memory`, and `show system memory` register a `| plugin <name>` pipe filter via
+memory`, and `show system memory` register a `| limit plugin <name>` pipe filter via
 `command.RegisterPipeFilters`. The Go-runtime commands route through
 `Server.InspectPlugin` (`ze-plugin-callback:runtime-inspect`) and reuse the
 daemon's own `parseGoroutineStacks` and `summarizePprof` parsers rather than
-duplicating parsers in the SDK. `show system memory | plugin <name>` and the
+duplicating parsers in the SDK. `show system memory | limit plugin <name>` and the
 non-destructive external-plugin fallback call `procfs.ReadProcessInspect(pid)`
 (a `//go:build linux` / `!linux` pair in `internal/core/procfs/process_linux.go`
 and `process_other.go`) to read `/proc/<pid>/status`, `/proc/<pid>/wchan`, and
@@ -98,7 +98,7 @@ every engine loop; the diag command reads it with `api.RawCaptureProvider()`,
 so neither plugin imports the other. When the provider is absent,
 `show capture raw action start protocol bfd` returns an error directing the
 operator to configure a `bfd` block and check its sessions with
-`ze show bfd session`. Under the same condition,
+`ze show bfd`. Under the same condition,
 `show capture raw action dump protocol bfd` returns `BFD plugin not loaded`
 in the `bfd` field. The ring lives on the engine `Loop` behind an atomic pointer,
 so it costs nothing when disabled, with hooks in `handleInbound` and `sendLocked`.

@@ -4,7 +4,7 @@ The presentation layer over the IKE engine: show and clear commands, a
 streaming monitor, a health check, Prometheus metrics, and a web page. It reads
 engine state and touches no kernel or network code.
 
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- show vpn ipsec sa, status, peer -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- show vpn ipsec, status, peer -->
 <!-- source: internal/component/ike/cmd/ipsec.go -- clear vpn ipsec sa -->
 <!-- source: internal/component/ike/cmd/monitor_ipsec.go -- monitor vpn ipsec streaming handler -->
 <!-- source: internal/component/ike/engine/health.go -- IPsec health check -->
@@ -20,14 +20,14 @@ goroutines. `setActivePeers` advances the dataplane generation under that same
 mutex. A kernel read that spans a republished map then answers unknown rather
 than drift.
 
-<!-- source: internal/component/ike/engine/register.go -- ActiveTable, ActivePeers, PeerInfoMap, setActivePeers -->
+<!-- source: internal/component/ike/engine/register.go -- ActiveTable, ActivePeers, peerInfoMap, setActivePeers -->
 
 **`PeerSession.Stop` uses `sync.Once`.** Reconciliation and `TerminateAllSAs`
 can race on the same session, and a double close of the stop channel panics.
 
 **`PeerInfo` is a snapshot struct, not exported fields.** The peer session holds
 crypto key material on the child SA. Exporting the fields would leak it into the
-show layer. `Info()` copies under the mutex; `PeerInfoMap()` returns value
+show layer. `Info()` copies under the mutex; `peerInfoMap()` returns value
 copies. The snapshot names each child SA half as a destination-qualified
 `SAIdentity`, not as a bare SPI, so a kernel lookup matches one SA. It also
 carries whether removal of that child SA has started, read under the observation
@@ -58,7 +58,7 @@ an established IKE SA and no Child SA until a CREATE_CHILD_SA creates one. For
 such a session `Info()` sets `HasChild` to false and leaves every `Child*`, `TS*`
 and `ESP*` field at its zero value. The snapshot still carries the peer name,
 its configured remote and current local address, authentication mode, ESP group
-lifetime and rekey count. `show vpn ipsec sa`
+lifetime and rekey count. `show vpn ipsec`
 then lists the IKE SA with `state` `established` and every IKE field, and omits the
 `child-sa` object, rather than printing zero SPIs that would read as an installed
 pair. The absent key is the operator's signal that the IKE SA is up and protects
@@ -67,7 +67,7 @@ no traffic; the log line that names the refusal says how to fix it.
 <!-- source: internal/component/ike/engine/reconcile.go -- PeerInfo, Info, Stop, StopGraceful -->
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- saToMap -->
 
-**`show vpn ipsec sa` reports WHICH side of a NAT each end is on.** The payload
+**`show vpn ipsec` reports WHICH side of a NAT each end is on.** The payload
 carries `nat-detected` beside `behind-nat` and `peer-behind-nat`, because RFC
 7296 Section 2.23.1's transport-mode selector substitution is written per side
 and an operator diagnosing a transport tunnel needs the fact `nat-detected`
@@ -115,16 +115,16 @@ reconcile closure, so clearing bounces the tunnel instead of requiring a config
 reload.
 
 **Tab after `clear vpn ipsec sa peer` offers live configured peer names, while
-`show vpn ipsec peer` narrows through `| limit name <name>`.**
+`show vpn ipsec` narrows through `| limit peer <name>`.**
 `clear vpn ipsec sa peer <Tab>` offers the keys of `ActivePeers()`, every
 configured peer whose session started, because `TerminatePeerSA` acts on a
 session with or without an SA, and also answers after the leaf keyword `name`.
-`show vpn ipsec peer` takes no positional selector: bare `show vpn ipsec peer`
-lists every active peer, and `show vpn ipsec peer | limit <Tab>` completes its
-registered `name` key from `PipeFilter.Keys`.
+`show vpn ipsec` takes no positional selector: bare `show vpn ipsec`
+lists the SAs of every active peer, and `show vpn ipsec | limit <Tab>` completes its
+registered `peer` key from `PipeFilter.Keys`.
 
 <!-- source: internal/component/ike/cmd/complete_peer.go -- completeConfiguredPeers, atPeerNameSlot -->
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsecPeer -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecPeerDetail -->
 
 **Metrics update on a 5-second ticker.** SA state changes such as establishment
 and detection-driven teardown happen between config reloads, so update-on-change
@@ -156,7 +156,7 @@ See
 
 <!-- source: internal/component/ike/engine/metrics.go -- publishDataplaneGauges, setGaugeSeries -->
 
-**`show vpn ipsec sa` lists a leased inner address under `virtual-ip`.** The key
+**`show vpn ipsec` lists a leased inner address under `virtual-ip`.** The key
 is a list of address strings, one per family the IKE SA leased from its peer's
 `virtual-ip-pool` (RFC 7296 Section 2.19), and it reads as an empty list, never
 null, on an SA that holds no lease: holding none is a fact the engine knows.
@@ -261,7 +261,7 @@ This is a separate problem class from `ipsec-unauthenticated-input`. Only the pe
 the SA's keys and the integrity check covers every octet, so no path can have damaged
 the message: the defect is in the peer's implementation. The warning names the peer and
 the count, says the exchange each message carried was lost, and points at the peer's
-own log and vendor. Its fix is `show vpn ipsec sa`. The count clears when the SA ends or
+own log and vendor. Its fix is `show vpn ipsec`. The count clears when the SA ends or
 is rekeyed.
 
 <!-- source: internal/component/ike/engine/doctor_peer_malformed.go -- checkIPsecPeerMalformedMessage, peerMalformedByPeer -->

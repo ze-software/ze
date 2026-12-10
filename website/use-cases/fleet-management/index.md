@@ -119,7 +119,7 @@ Both `adopt` and `revert` are hash-pinned against concurrent edits and recorded 
 ## Verification commands
 
 ```text
-ze show fleet status
+ze show fleet | status
 ze show fleet divergence list
 ze show fleet divergence name edge-01
 ze config history client-edge-01.conf

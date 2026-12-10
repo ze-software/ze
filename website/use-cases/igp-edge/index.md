@@ -181,13 +181,13 @@ vrrp_instance VI_1 {
 ## Verification commands
 
 ```text
-show ospf neighbor detail
+show ospf neighbor | recursive
 show ospf route
 show isis neighbor
 show isis route
-show bfd sessions
+show bfd
 show vrrp
-show vrrp statistics
+show vrrp | statistics
 ```
 
 ## Lab evidence

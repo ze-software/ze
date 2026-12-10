@@ -62,7 +62,7 @@ These backend fields do not add scope columns to the command output.
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- ListSAs -->
 <!-- source: internal/component/ike/dataplane/xfrm_state_scope_abi_linux.go -- xfrmStateScopeFromAttrs, parseXFRMStateScope -->
 
-The same rule shapes the counter columns of `show vpn ipsec sa`. That command
+The same rule shapes the counter columns of `show vpn ipsec`. That command
 reports engine belief and must keep working when the kernel cannot be read, so a
 failed dump is recorded as "not known" and every counter renders as null. A zero
 is a measurement; a null is the absence of one.
@@ -131,7 +131,7 @@ deleted.
 An inconclusive generation follows the same rule and clears both gauge families.
 
 The same rule covers a label that stops appearing. A peer that leaves
-`PeerInfoMap`, and an if_id the kernel no longer holds, each lose their series
+`peerInfoMap`, and an if_id the kernel no longer holds, each lose their series
 rather than keep the value the last pass left there.
 
 The dump is skipped when `ActiveTable()` is nil. A daemon that runs no IKE engine

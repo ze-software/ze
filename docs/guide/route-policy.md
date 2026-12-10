@@ -356,7 +356,7 @@ OSPF event and no SPF run. Tighten it and the path is withdrawn.
 included. Add `prefix <prefix>` to see one prefix:
 
 ```
-show rib candidates prefix 192.0.2.0/24
+show rib candidates | limit prefix 192.0.2.0/24
 ```
 
 Each path carries its source, next hop, interface, distance, metric, and the
@@ -439,7 +439,7 @@ blackholed or loops. `show doctor` warns with
 `doctor-policy-igp-import-hides-nexthop` when a hidden IS-IS or OSPF path is
 longer than the cover a selected route's next hop resolves through now. The
 warning names the chain, the hidden prefix, the next hop and the route, and
-points at `show rib candidates prefix <prefix>`. Let the chain accept that
+points at `show rib candidates | limit prefix <prefix>`. Let the chain accept that
 prefix, or stop originating it in the IGP. The check reads the running
 daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 <!-- source: internal/component/policy/doctor.go -- igpImportDoctorCheck, igpImportHidesNextHop -->

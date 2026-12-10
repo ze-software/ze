@@ -428,7 +428,7 @@ at zero from the moment the component has a metrics registry.
 | `vrrp` | `receive` | One received advertisement, dropped: the virtual router's socket reader reads the next one, and its state is unchanged |
 <!-- source: internal/plugins/vrrp/transport/panic_guard.go -- receiveGuard -->
 | `vrrp` | `advertisement` | One virtual router: it runs Shutdown (an Active router resigns with Priority 0) and Startup, re-entering as Backup, or as Active when it owns the address; every other virtual router is untouched |
-<!-- source: internal/plugins/vrrp/panic_guard.go -- advertGuard, restartAfterDefect -->
+<!-- source: internal/plugins/vrrp/panic_guard.go -- advertPanics, restartAfterDefect -->
 | `radius` | `read` | One answer from a RADIUS server, dropped: the client's reader reads the next one, and the request it answered retransmits and fails over as on a timeout |
 <!-- source: internal/component/radius/panic_guard.go -- readTask -->
 | `radius-coa` | `request` | One CoA-Request or Disconnect-Request: answered with a NAK carrying Error-Cause 506 (Resources Unavailable) when it had been authenticated, dropped otherwise; the listener serves the next one |
@@ -476,7 +476,7 @@ lifetimes that remain.
 An import chain (`<protocol> filter import`, `rib filter import`) can hide a
 path: the Loc-RIB keeps it but never selects it. These two series count what
 the chains hid, labelled by the protocol that offered the path. What each
-hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
+hidden path is and which chain hid it: `show rib candidates | limit prefix <prefix>`
 ([route policy](route-policy.md)).
 
 | Metric | Type | Labels | Description |
