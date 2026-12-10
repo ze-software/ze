@@ -63,6 +63,17 @@ Core reasons: no past task would surface it, precedence rung 1/2, the ladder its
 
 ---
 
+## Goroutine Lifecycle
+`ai/rules/goroutine-lifecycle.md`
+**When:** before writing `go func()` anywhere — **Severity:** blocking
+
+## Directives
+**Every goroutine MUST be a long-lived worker reading a channel: a goroutine started inside an event loop or per message is forbidden.** `go func()` MAY start a one-time component lifecycle step, a test helper, a process-wait bridge, or a dedicated timer that selects on cancellation. The permitted shapes and the channel-plus-worker skeleton are in `docs/contributing/ze-go-style.md`, "Goroutines".
+
+<!-- always-on: no past task would surface it -->
+
+---
+
 ## Interop Testing and Goal Validation
 `ai/rules/interop-and-goal-validation.md`
 **When:** implementing or changing protocol behavior, and when validating that a spec's stated goals are met — **Severity:** blocking

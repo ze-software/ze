@@ -22,7 +22,7 @@ body is one Read away at the path in its row.
 | `ai/rules/evidence.md` | blocking | stating what code does or a measured number means, acting on recorded claims, writing or reviewing a guard, or writing a string listing data a registry holds |
 | `ai/rules/git-safety.md` | blocking, always-on | before any git operation, and when writing or running a commit script |
 | `ai/rules/go-standards.md` | blocking | writing Go in Ze: constructors, invariants, state types, naming, env access, logging, imports, typed vs string, external commands, or a compatibility shim |
-| `ai/rules/goroutine-lifecycle.md` | blocking | before writing `go func()` anywhere |
+| `ai/rules/goroutine-lifecycle.md` | blocking, always-on | before writing `go func()` anywhere |
 | `ai/rules/interop-and-goal-validation.md` | blocking, always-on | implementing or changing protocol behavior, and when validating that a spec's stated goals are met |
 | `ai/rules/never-destroy-work.md` | blocking, always-on | before deleting, reverting, or overwriting any file holding uncommitted or user-visible work |
 | `ai/rules/no-layering.md` | blocking, always-on | when replacing X with Y |
