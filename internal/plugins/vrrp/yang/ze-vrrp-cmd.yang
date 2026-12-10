@@ -13,6 +13,9 @@ module ze-vrrp-cmd {
          together (ai/rules/plugin-self-containment.md). The wire methods these
          nodes bind are registered in cmd_show.go as plugin proxies.";
 
+    revision 2026-12-09 {
+        description "Retire show vrrp interface and show vrrp statistics onto show vrrp pipes (| limit name, | statistics, | status, | summary).";
+    }
     revision 2026-10-17 {
         description "clear vrrp statistics alone is refused; clear vrrp statistics all zeroes every virtual router.";
     }
@@ -24,29 +27,12 @@ module ze-vrrp-cmd {
         container vrrp {
             config false;
             ze:command "ze-vrrp:show-vrrp";
-            description "Per router: its group name, VRID, address family, state (initialize,
+            description "Per virtual router: its group name, VRID, address family, state (initialize,
 backup, master), configured and effective priority, virtual addresses, and the
-macvlan device that carries the virtual MAC.";
-            ze:help "Show every VRRP virtual router.";
-
-            container interface {
-                config false;
-                ze:command "ze-vrrp:show-interface";
-                description "One interface can host several virtual routers. Each one has its own
-                             VRID and its own election. Select the parent interface with
-                             'show vrrp interface | limit name <interface>'.";
-                ze:help "Show the VRRP virtual routers hosted on one parent interface.";
-            }
-
-            container statistics {
-                config false;
-                ze:command "ze-vrrp:show-statistics";
-                description "Advertisements sent and received, priority-zero advertisements,
-gratuitous ARP and unsolicited neighbor advertisement bursts,
-receive-validation errors by reason, and the derived skew and master-down
-timers in microseconds (a VRRPv3 skew is sub-millisecond).";
-                ze:help "Show per-virtual-router counters.";
-            }
+macvlan device that carries the virtual MAC. Narrow by parent interface with
+'| limit name <interface>', or view counters, health, or compact totals with
+'| statistics', '| status', or '| summary'.";
+            ze:help "Show VRRP virtual routers and counters.";
         }
     }
 

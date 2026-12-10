@@ -41,7 +41,7 @@ const SendFailedCode = "doctor-bfd-send-failed"
 
 // engineLogFix is where an operator reads what a report that did not reach
 // the report bus said: the engine's own Warn lines.
-const engineLogFix = "ze show log recent level warn component bfd.engine"
+const engineLogFix = "ze show log recent | limit level warn | limit component bfd.engine"
 
 // The two observations of an unsaved sequence number (reportSeqUnsaved): the
 // persister's write failed while the session ran, or the session's
@@ -361,7 +361,7 @@ func sendFailedFix(key api.Key) string {
 		fix.Reset().Str("ze show interface | limit name ").Str(key.Interface).Str(" | extensive")
 		return fix.String()
 	}
-	fix.Reset().Str("ze show bfd session address ").Addr(key.Peer)
+	fix.Reset().Str("ze show bfd | limit address ").Addr(key.Peer)
 	return fix.String()
 }
 

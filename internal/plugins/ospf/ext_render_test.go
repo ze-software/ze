@@ -1,6 +1,6 @@
-// VALIDATES: spec-ospf-ext-4 AC-15 -- `show ospf database opaque-area` / `opaque-as` decode
-// stored Extended Prefix (Type 7) / Extended Link (Type 8) bodies into Route Type, prefix,
-// flags, Link Type/ID/Data, and sub-TLV rows, not raw hex.
+// VALIDATES: spec-ospf-ext-4 AC-15 -- `show ospf database | limit type opaque-area` /
+// `opaque-as` decode stored Extended Prefix (Type 7) / Extended Link (Type 8) bodies into
+// Route Type, prefix, flags, Link Type/ID/Data, and sub-TLV rows, not raw hex.
 // PREVENTS: an operator seeing only opaque hex for Extended Prefix/Link LSAs.
 package ospf
 

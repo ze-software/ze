@@ -24,8 +24,8 @@ func alignTLV(n int) int { return (n + 3) &^ 3 }
 // tlv is one type-length-value triple inside an OSPFv3 Grace-LSA body. Value is the raw
 // value bytes without the 4-byte alignment padding.
 type tlv struct {
-	Type  uint16
-	Value []byte
+	Type  uint16 `json:"type"`
+	Value []byte `json:"value"`
 }
 
 // EncodedLen returns the on-wire length of the tlv: the 4-byte header plus the value padded

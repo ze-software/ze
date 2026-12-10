@@ -25,8 +25,8 @@ const gracePeriodValueLen = 4
 // Link State ID (the originating Interface ID) live in the LSA header; this struct is the
 // tlv-encoded body only.
 type GraceLSA struct {
-	GracePeriod uint32 // seconds neighbors keep advertising the router as adjacent
-	Reason      uint8  // restart reason code, 0..3
+	GracePeriod uint32 `json:"grace-period"` // seconds neighbors keep advertising the router as adjacent
+	Reason      uint8  `json:"reason"`       // restart reason code, 0..3
 }
 
 // tlvs builds the ordered mandatory tlv set for this body: Grace Period then Restart Reason

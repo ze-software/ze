@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	ospfv3types "github.com/ze-software/ze/internal/plugins/ospf/v3/types"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func riShowView(t *testing.T, rows []any) riDatabaseView {
@@ -35,17 +36,17 @@ func riShowView(t *testing.T, rows []any) riDatabaseView {
 // riViewOf answers an RI view through view, the producer its OnExecuteCommand arm calls
 // (routerInformationView for cmdShowDatabaseRI, v3RouterInformationView for
 // cmdShowIPv6DatabaseRI).
-func riViewOf(t *testing.T, view v3ViewFunc, set *v6EngineSet, v2 *engine, command string, cmdArgs []string) riDatabaseView {
+func riViewOf(t *testing.T, view v3ViewFunc, set *v6EngineSet, v2 *engine, command string, pipes []sdk.PipeOperation) riDatabaseView {
 	t.Helper()
-	answer, err := view(set, v2, command, cmdArgs)
+	answer, err := view(set, v2, command, pipes)
 	if err != nil {
-		t.Fatalf("%s %v: %v", command, cmdArgs, err)
+		t.Fatalf("%s %v: %v", command, pipes, err)
 	}
-	rows, ok := answer.([]any)
+	doc, ok := answer.(riDatabaseView)
 	if !ok {
-		t.Fatalf("%s answered %T, want []any", command, answer)
+		t.Fatalf("%s answered %T, want riDatabaseView", command, answer)
 	}
-	return riShowView(t, rows)
+	return doc
 }
 
 // riIPv6UnicastInstances answers the OSPFv3 instances an RI view reads when e is the only
@@ -115,10 +116,10 @@ func TestRIShowRender(t *testing.T) {
 // address-family engine. The same router's area-scope RI LSA, held by the ipv6-unicast
 // (Instance ID 0) and the ipv4-unicast (Instance ID 64) LSDBs with different capability
 // bits, renders as two entries, each naming its own address-family and instance-id and
-// carrying its own engine's bits. The address-family keyword narrows the OSPFv3 part to one
-// instance; on the shared view it leaves the OSPFv2 part whole, and an OSPFv2 entry carries
-// neither identity key. Method: twoAFIdleSet plus one RI LSA per engine, read through the
-// two producers OnExecuteCommand's RI arms call (routerInformationView,
+// carrying its own engine's bits. `| limit address-family <af>` narrows the OSPFv3 part
+// to one instance; on the shared view it leaves the OSPFv2 part whole, and an OSPFv2 entry
+// carries neither identity key. Method: twoAFIdleSet plus one RI LSA per engine, read
+// through the two producers OnExecuteCommand's RI arms call (routerInformationView,
 // v3RouterInformationView; neither is in v3Views), compared as one summary line per entry.
 func TestRIViewOverEveryV6Engine(t *testing.T) {
 	resetOpaqueConsumers()
@@ -133,7 +134,7 @@ func TestRIViewOverEveryV6Engine(t *testing.T) {
 	originateV6RIArea(t, set, afIPv4Unicast, router, packet.RIInfoBitGracefulRestart)
 	v3Unicast6 := "v3 ipv6-unicast 0 stub-router"
 	v3Unicast4 := "v3 ipv4-unicast 64 graceful-restart-capable"
-	narrowTo4 := []string{keywordAddressFamily, afNameIPv4Unicast}
+	narrowTo4 := []sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Unicast}}}
 
 	every := riEntrySummaries(riViewOf(t, v3RouterInformationView, set, v4, cmdShowIPv6DatabaseRI, nil))
 	if want := []string{v3Unicast6, v3Unicast4}; !slices.Equal(every, want) {

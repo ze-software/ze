@@ -4,7 +4,7 @@
 //
 // `show ospf te-database` renders the TED (the received TE topology). The opaque-area TE
 // decode hook decodes a stored TE opaque LSA body inline (Router-Address or Link TLV with
-// sub-TLVs) so `show ospf database opaque-area` shows structured TE rather than raw hex.
+// sub-TLVs) so `show ospf database | limit type opaque-area` shows structured TE rather than raw hex.
 // IPv4 rendering goes through netip (no fmt/Sprintf on the render path).
 
 package ospf
@@ -63,12 +63,15 @@ type teDecodedLSA struct {
 	teLinkRow
 }
 
-// teDatabaseSnapshot renders the TED for `show ospf te-database` (AC-15). It returns the
-// single-element wrapping the other `show ospf ...` commands use.
-func (e *engine) teDatabaseSnapshot() []any {
-	view := teDatabaseView{}
+// teDatabaseViewSnapshot renders the TED as a named JSON object envelope for
+// `show ospf te-database`. Empty slices are initialized non-nil so JSON emits `[]`.
+func (e *engine) teDatabaseViewSnapshot() teDatabaseView {
+	view := teDatabaseView{
+		RouterAddresses: []teRouterAddressRow{},
+		Links:           []teLinkRow{},
+	}
 	if e.ted == nil {
-		return []any{view}
+		return view
 	}
 	snap := e.ted.Snapshot()
 	for _, ra := range snap.RouterAddresses {
@@ -86,7 +89,13 @@ func (e *engine) teDatabaseSnapshot() []any {
 		row.Usable = l.Usable
 		view.Links = append(view.Links, row)
 	}
-	return []any{view}
+	return view
+}
+
+// teDatabaseSnapshot wraps teDatabaseViewSnapshot in a single-element slice for legacy
+// internal callers.
+func (e *engine) teDatabaseSnapshot() []any {
+	return []any{e.teDatabaseViewSnapshot()}
 }
 
 // teDecodeOpaqueLSA decodes one stored TE opaque LSA body for inline display (AC-16). ok is
@@ -112,25 +121,9 @@ func teDecodeOpaqueLSA(v ospflsdb.OpaqueLSAView) (teDecodedLSA, bool) {
 	return out, true
 }
 
-// teDecodedDatabase wraps the inline TE decode appended to a `show ospf database
-// opaque-area` / `opaque-as` response so TE bodies are shown structured, not as raw hex.
-type teDecodedDatabase struct {
-	TE []teDecodedLSA `json:"te"`
-}
-
-// databaseOpaqueWithTEDecode returns the generic opaque-scope database snapshot with the
-// TE-decoded bodies appended for the given scope (AC-16). When no TE LSAs are present it is
-// identical to the plain subview.
-func (e *engine) databaseOpaqueWithTEDecode(lsType string, scope OpaqueScope) []any {
-	out := e.databaseSnapshotByType(lsType)
-	if decoded := e.teOpaqueAreaDecode(scope); len(decoded) > 0 {
-		out = append(out, teDecodedDatabase{TE: decoded})
-	}
-	return out
-}
-
 // teOpaqueAreaDecode returns the TE-decoded view of every stored TE opaque LSA of the given
-// scope, for enriching `show ospf database opaque-area` / `opaque-as` (AC-16).
+// scope, for the `te` member of `show ospf database | limit type opaque-area` / `opaque-as`
+// (AC-16, populateOpaqueScopeDecodes).
 func (e *engine) teOpaqueAreaDecode(scope OpaqueScope) []teDecodedLSA {
 	if e.lsdb == nil {
 		return nil

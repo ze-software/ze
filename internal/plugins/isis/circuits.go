@@ -569,6 +569,19 @@ func (e *engine) publishAdjMetrics() {
 	}
 }
 
+// neighborRow is one `show isis neighbor` entry across live circuits.
+type neighborRow struct {
+	Interface  string `json:"interface"`
+	SystemID   string `json:"system-id"`
+	SNPA       string `json:"snpa,omitempty"`
+	Level      string `json:"level"`
+	State      string `json:"state"`
+	IPv4       string `json:"ipv4"`
+	IPv6       string `json:"ipv6"`
+	HoldTime   uint16 `json:"hold-time"`
+	HoldExpiry int64  `json:"hold-expiry-unix"`
+}
+
 // neighborSnapshot returns the merged `show isis neighbor` view across every
 // live circuit (the snapshot API consumed by spec-isis-13). Each row carries the
 // interface plus the per-neighbor fields. It reads each circuit's table under
@@ -580,18 +593,15 @@ func (e *engine) neighborSnapshot() []any {
 		circuits = append(circuits, c)
 	}
 	e.circuitsMu.RUnlock()
-
-	type neighborRow struct {
-		Interface  string `json:"interface"`
-		SystemID   string `json:"system-id"`
-		SNPA       string `json:"snpa,omitempty"`
-		Level      string `json:"level"`
-		State      string `json:"state"`
-		IPv4       string `json:"ipv4,omitempty"`
-		IPv6       string `json:"ipv6,omitempty"`
-		HoldTime   uint16 `json:"hold-time"`
-		HoldExpiry int64  `json:"hold-expiry-unix"`
-	}
+	slices.SortFunc(circuits, func(a, b *circuit.Circuit) int {
+		if a.Name() < b.Name() {
+			return -1
+		}
+		if a.Name() > b.Name() {
+			return 1
+		}
+		return 0
+	})
 
 	out := make([]any, 0)
 	for _, c := range circuits {

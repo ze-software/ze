@@ -12,8 +12,8 @@ const networkLSAFixedLen = 4
 // Interface ID and is preserved verbatim by the common LSA header. The attached
 // router count is derived from the LSA Length.
 type NetworkLSA struct {
-	Options         types.Options
-	AttachedRouters []types.RouterID
+	Options         types.Options    `json:"options"`
+	AttachedRouters []types.RouterID `json:"attached-routers"`
 }
 
 // DecodeNetworkLSA parses a Network-LSA body. The attached-router count is

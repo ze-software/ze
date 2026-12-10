@@ -11,6 +11,12 @@ module ze-ospf-cmd {
          object-rooted (no shared `ip` container); see
          docs/architecture/cli/command-namespacing.md and
          ai/rules/plugin-self-containment.md.";
+    revision 2026-12-09 {
+        description "Rationalize show ospf and show ospf ipv6 onto 25 surviving commands (Choice C-2(a)):
+             retire all detail, LSA-type, scope, extended, and duplicate subcommands onto pipes
+             (| depth, | recursive, | limit type, | limit scope) and move address-family path
+             leaves onto | limit address-family.";
+    }
     revision 2026-11-15 {
         description "Every OSPFv3 view answers for every running address family and takes an optional
              address-family keyword that narrows it to one (RFC 5838); add show ospf ipv6 route; debug
@@ -43,17 +49,6 @@ module ze-ospf-cmd {
                      spells them (RFC 5838 Section 2.1).";
     }
 
-    grouping ospfv3-address-family {
-        description "The optional address-family keyword every OSPFv3 view takes.";
-        leaf address-family {
-            type ospfv3-address-family-name;
-            description "Without it the view answers for every running OSPFv3 address family, and
-each row names its address-family and instance-id. With it the view answers for that one
-family. A family that is not running is refused, and the refusal names the running ones;
-show ospf ipv6 instance lists them too.";
-            ze:help "Limit the answer to one OSPFv3 address family.";
-        }
-    }
     container show {
         config false;
         ze:help "Read-only commands to inspect system, protocol, and network state.";
@@ -101,128 +96,42 @@ distinguishable.";
                 container interface {
                     config false;
                     ze:command "ze-ospf:show-ipv6-interface";
-                    description "Returns per interface whether IPsec is configured, the protocol (ah/esp) and
-SPI, and whether the kernel SA is installed. The key is never shown.";
+                    description "Returns per-interface OSPFv3 RFC 4552 IPsec status (protocol, SPI, installed;
+never the key). Narrow by address family with | limit address-family <af> and
+expand full ISM state, DR/BDR, timers, Interface ID, and Instance ID with
+| depth 2 or | recursive.";
                     ze:help "Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status.";
-                    uses ospfv3-address-family;
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-interface-detail";
-                        description "Returns the ISM state, the DR and BDR by Router ID, the timers, the
-local Interface ID, and the Instance ID.";
-                        ze:help "Show the full per-interface OSPFv3 state (spec-ospf-ext-14).";
-                        uses ospfv3-address-family;
-                    }
                 }
                 container graceful-restart {
                     config false;
                     ze:command "ze-ospf:show-ipv6-graceful-restart";
                     description "The restarter state (in-restart or not, grace end, reason) and the
 per-neighbor helper sessions (which neighbors are being helped and their
-remaining grace).";
+remaining grace). Narrow with | limit address-family <af>.";
                     ze:help "Show OSPFv3 (IPv6) Graceful Restart state (RFC 5187).";
-                    uses ospfv3-address-family;
                 }
                 container segment-routing {
                     config false;
                     ze:command "ze-ospf:show-ipv6-segment-routing";
                     description "The configured SRGB/SRLB label ranges, the advertised SR-Algorithm,
-this node's node Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.";
+this node's node Prefix-SIDs, and the Adjacency-SIDs allocated per adjacency.
+Narrow with | limit address-family <af>.";
                     ze:help "Show OSPFv3 (IPv6) Segment Routing state (RFC 8666).";
-                    uses ospfv3-address-family;
                 }
                 container database {
                     config false;
                     ze:command "ze-ospf:show-ospfv3-database";
-                    description "Base types decode into named fields; unknown function codes fall back to a
-scope-aware header + body-hex view (spec-ospf-ext-14).";
-                    ze:help "Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340).";
-                    uses ospfv3-address-family;
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-database-detail";
-                        description "The parent command decodes the base types only. This form decodes
-every LSA body. An unknown function code then arrives as a scope-aware header
-beside its body hex, rather than as a named record.";
-                        ze:help "Decode every OSPFv3 LSA body with its scope-aware header (RFC 5340 section A.4.2.1).";
-                        uses ospfv3-address-family;
-                    }
-                    container router {
-                        config false;
-                        description "RFC 5340 Appendix A.4.3 gives the Router-LSA area flooding scope and the LS
-Type 0x2001. Ze reads the per-area store for it. The bare form lists the
-headers, and the detail form below decodes each body.";
-                        ze:help "Router-LSAs (RFC 5340 section A.4.3).";
-                        container detail {
-                            config false;
-                            ze:command "ze-ospf:show-ospfv3-database-router-detail";
-                            description "Each body decodes into its interface records: the type, the metric, the
-Interface ID, the neighbor Interface ID and the neighbor Router ID. RFC 5340
-Section 2.2 states that a Router-LSA no longer contains a network address and
-expresses topology only.";
-                            ze:help "Decode each OSPFv3 Router-LSA body.";
-                            uses ospfv3-address-family;
-                        }
-                    }
-                    container scope {
-                        config false;
-                        description "RFC 5340 Section 2.3 defines three flooding scopes, and the LS Type field
-carries them in its S2 and S1 bits. Link-local scope stops at the link, area
-scope stops at one area, and AS scope reaches the whole routing domain. The
-three commands below read one scope each.";
-                        ze:help "Filter the OSPFv3 database by RFC 5340 section A.4.2.1 flooding scope (S2/S1 bits).";
-                        container link {
-                            config false;
-                            ze:command "ze-ospf:show-ospfv3-database-scope-link";
-                            description "Ze reads the per-interface Link-LSA store as well as the area store, so a
-Link-LSA appears here beside its interface. RFC 5340 Section 2.3 states that a
-link-local LSA is flooded on the local link and no further.";
-                            ze:help "Show only link-local (S2/S1 = 00) LSAs, including the per-interface Link-LSA store.";
-                            uses ospfv3-address-family;
-                        }
-                        container area {
-                            config false;
-                            ze:command "ze-ospf:show-ospfv3-database-scope-area";
-                            description "RFC 5340 Section 2.3 gives area scope to the router-LSA, the network-LSA,
-the inter-area-prefix-LSA, the inter-area-router-LSA and the
-intra-area-prefix-LSA. Ze reads the per-area store for them.";
-                            ze:help "Show only area-scope (S2/S1 = 01) LSAs.";
-                            uses ospfv3-address-family;
-                        }
-                        container as {
-                            config false;
-                            ze:command "ze-ospf:show-ospfv3-database-scope-as";
-                            description "RFC 5340 Section 2.3 states that an AS-scope LSA is flooded throughout the
-routing domain, and that a router which originates one is an AS Boundary
-Router. Ze reads the AS-wide store for it, and no area appears in the answer.";
-                            ze:help "Show only AS-scope (S2/S1 = 10) LSAs.";
-                            uses ospfv3-address-family;
-                        }
-                    }
+                    description "Lists every native OSPFv3 LSA with its scope-aware header. Expand with
+| depth 2 or | recursive to decode each body (base types, RFC 8362 extended LSAs,
+and unknown function codes as body-hex). Narrow with | limit address-family <af>,
+| limit type <type> (including router and extended), or | limit scope <link|area|as>.";
+                    ze:help "Show the OSPFv3 (IPv6) link-state database, where | recursive decodes each LSA (RFC 5340).";
                     container router-information {
                         config false;
                         ze:command "ze-ospf:show-ospfv3-database-router-information";
                         description "The LSA carries function code 12. Each one decodes into its
-capability bits and its TLVs.";
+capability bits and its TLVs. Narrow with | limit address-family <af>.";
                         ze:help "Show the OSPFv3 Router Information LSAs (RFC 7770).";
-                        uses ospfv3-address-family;
-                    }
-                    container extended {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-database-extended";
-                        description "Covers E-Router, E-Network, E-Inter-Area, E-AS-External, E-Link and
-E-Intra-Area-Prefix. Each LSA decodes into named TLVs.";
-                        ze:help "Show the extended OSPFv3 LSAs (RFC 8362).";
-                        uses ospfv3-address-family;
-                    }
-                    container segment-routing {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-database-segment-routing";
-                        description "This is a summary rather than a decode. The Segment Routing content lives in
-the Router Information LSA and in the extended LSAs, and the two commands
-above decode those LSAs in full.";
-                        ze:help "Summarise the OSPFv3 Segment Routing content (RFC 8666) carried in the RI and extended LSAs.";
-                        uses ospfv3-address-family;
                     }
                 }
                 container instance {
@@ -236,34 +145,19 @@ count, and its neighbor count.";
                     config false;
                     ze:command "ze-ospf:show-ospfv3-neighbor";
                     description "Each neighbor carries the link-local address as its identity, the
-adjacency state, the DR and BDR by Router ID, and the dead time.";
+adjacency state, the DR and BDR by Router ID, and the dead time. Narrow with
+| limit address-family <af> and expand full DD sequence, decoded Options
+(R/V6/E/N/AF), list sizes, and last NSM event with | depth 2 or | recursive.";
                     ze:help "Show the OSPFv3 (IPv6) neighbors.";
-                    uses ospfv3-address-family;
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-neighbor-detail";
-                        description "Returns the advertised Interface ID, the DD sequence, the decoded
-Options (R/V6/E/N/AF), the list sizes, the last NSM event, and the timers.";
-                        ze:help "Show the full per-neighbor OSPFv3 state (spec-ospf-ext-14).";
-                        uses ospfv3-address-family;
-                    }
                 }
                 container spf {
                     config false;
                     ze:command "ze-ospf:show-ospfv3-spf";
                     description "The history is read from every running OSPFv3 address family, and
-                                 each run names its address-family and instance-id. A router that
-                                 runs no OSPFv3 engine answers an empty list rather than an error.
-                                 That reads the same as a router whose engines have run no SPF yet.";
+each run names its address-family and instance-id. Narrow with
+| limit address-family <af> and expand per-prefix SPF tie-break explanations
+with | depth 2 or | recursive.";
                     ze:help "Show the OSPFv3 (IPv6) per-area SPF run history.";
-                    uses ospfv3-address-family;
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-ospfv3-spf-detail";
-                        description "The command is read-only.";
-                        ze:help "Explain why each OSPFv3 route won (spec-ospf-ext-14), AF/Instance-ID tagged.";
-                        uses ospfv3-address-family;
-                    }
                 }
                 container route {
                     config false;
@@ -271,9 +165,8 @@ Options (R/V6/E/N/AF), the list sizes, the last NSM event, and the timers.";
                     description "Lists each prefix an OSPFv3 SPF run computed, with its path type, cost,
 next-hops and area. Each row names the address-family and instance-id of the
 engine that computed it, so an IPv4-unicast instance's routes sit beside the
-IPv6-unicast ones. show ospf route answers the OSPFv2 routes.";
+IPv6-unicast ones. Narrow with | limit address-family <af>.";
                     ze:help "Show the OSPFv3-computed routes of every address family (RFC 5838).";
-                    uses ospfv3-address-family;
                 }
             }
 
@@ -281,153 +174,37 @@ IPv6-unicast ones. show ospf route answers the OSPFv2 routes.";
                 config false;
                 ze:command "ze-ospf:show-neighbor";
                 description "Returns each neighbor's router-id, interface, adjacency state, DR/BDR,
-priority, dead time, and address.";
+priority, dead time, and address. Expand full DD sequence, decoded Options
+including the RFC 5250 O-bit, request/summary list sizes, and last NSM event
+with | depth 2 or | recursive.";
                 ze:help "Show OSPF neighbors.";
-                container detail {
-                    config false;
-                    ze:command "ze-ospf:show-neighbor-detail";
-                    description "Returns the DD sequence, the decoded Options including the RFC 5250
-O-bit, the request and summary list sizes, the last NSM event, and the
-timers.";
-                    ze:help "Show the full per-neighbor state (spec-ospf-ext-14).";
-                }
             }
 
             container interface {
                 config false;
                 ze:command "ze-ospf:show-interface";
                 description "Returns area, network-type, cost, ISM state, DR/BDR, hello/dead intervals,
-priority, and passive flag per interface.";
+priority, and passive flag per interface. Expand full ISM state, all three
+timers, and opaque-capable neighbor count with | depth 2 or | recursive.";
                 ze:help "Show OSPF-enabled interfaces.";
-                container detail {
-                    config false;
-                    ze:command "ze-ospf:show-interface-detail";
-                    description "Returns the ISM state, the DR and BDR election detail, all three
-timers, and the opaque-capable neighbor count.";
-                    ze:help "Show the full per-interface state (spec-ospf-ext-14).";
-                }
             }
 
             container database {
                 config false;
                 ze:command "ze-ospf:show-database";
                 description "Lists each LSA with its LS Type, Link State ID, Advertising Router, sequence
-number, age, and checksum.";
+number, age, and checksum. Narrow by LSA type with | limit type <type>
+(router, network, summary, asbr-summary, external, nssa-external, opaque-link,
+opaque-area, opaque-as) and decode opaque LSA bodies with | depth 2 or | recursive.";
                 ze:help "Show the OSPF link-state database.";
 
-                container router {
-                    config false;
-                    ze:command "ze-ospf:show-database-router";
-                    description "RFC 2328 Section 12.4.1 states that every router originates a Router-LSA.
-The LSA describes the collected states of the router's interfaces to one area.
-It is flooded throughout a single area only, and Ze reads the per-area store
-for it.";
-                    ze:help "Show only Router-LSAs (Type 1).";
-                }
-                container network {
-                    config false;
-                    ze:command "ze-ospf:show-database-network";
-                    description "RFC 2328 Section 12.4.2 states that the Designated Router originates a
-Network-LSA for a broadcast or NBMA network. The LSA lists the routers
-connected to that network. It is flooded throughout a single area only. A
-point-to-point link has no Designated Router, so it produces none.";
-                    ze:help "Show only Network-LSAs (Type 2).";
-                }
-                container summary {
-                    config false;
-                    ze:command "ze-ospf:show-database-summary";
-                    description "RFC 2328 Section 12.4.3 states that an area border router originates a
-Summary-LSA. A Type 3 Summary-LSA describes a route to a network outside the
-area and inside the AS. Ze reads the per-area store for it.";
-                    ze:help "Show only Summary-LSAs (Type 3, inter-area network).";
-                }
-                container asbr-summary {
-                    config false;
-                    ze:command "ze-ospf:show-database-asbr-summary";
-                    description "RFC 2328 Section 12.4.3 states that a Type 4 Summary-LSA describes a route
-to an AS boundary router. A Type 3 describes a route to a network instead.
-Both come from an area border router, and both are flooded through one area.";
-                    ze:help "Show only ASBR-Summary-LSAs (Type 4).";
-                }
-                container external {
-                    config false;
-                    ze:command "ze-ospf:show-database-external";
-                    description "RFC 2328 Section 12.4.4 states that an AS boundary router originates an
-AS-external-LSA. The LSA describes a route to a destination in another
-Autonomous System, and it is flooded throughout the AS. Ze reads the AS-wide
-store for it, so no area appears in the answer.";
-                    ze:help "Show only AS-external-LSAs (Type 5).";
-                }
-                container nssa-external {
-                    config false;
-                    ze:command "ze-ospf:show-database-nssa-external";
-                    description "RFC 3101 Section 2.3 states that a Type 7 LSA is advertised only within a
-single NSSA. A border router does not flood it into the backbone. It
-translates selected Type 7 LSAs into Type 5 instead, so a translated route
-appears under the AS-external view and not here.";
-                    ze:help "Show only NSSA-external-LSAs (Type 7, RFC 3101).";
-                }
-                container opaque-link {
-                    config false;
-                    ze:command "ze-ospf:show-database-opaque-link";
-                    description "RFC 5250 Section 3 gives link-state type-9 a link-local scope. A
-                                 type-9 opaque LSA is not flooded beyond the local subnetwork. This
-                                 view is therefore per link. No other link holds an LSA listed here,
-                                 and no router past the local segment holds one.";
-                    ze:help "Show only link-local opaque-LSAs (Type 9, RFC 5250).";
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-database-opaque-link-detail";
-                        description "A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).";
-                        ze:help "Decode each link-local opaque LSA body (RFC 5250).";
-                    }
-                }
-                container opaque-area {
-                    config false;
-                    ze:command "ze-ospf:show-database-opaque-area";
-                    description "RFC 5250 Section 3 gives link-state type-10 an area-local scope: a
-                                 type-10 opaque LSA is not flooded beyond the borders of its area.
-                                 So this view is per area, and an area border router does not carry
-                                 what it lists into the backbone.";
-                    ze:help "Show only area-scope opaque-LSAs (Type 10, RFC 5250).";
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-database-opaque-area-detail";
-                        description "A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).";
-                        ze:help "Decode each area-scope opaque LSA body (RFC 5250).";
-                    }
-                }
-                container opaque-as {
-                    config false;
-                    ze:command "ze-ospf:show-database-opaque-as";
-                    description "RFC 5250 Section 3 floods link-state type-11 throughout the
-                                 autonomous system. It takes the scope of an AS-external (type-5)
-                                 LSA. A type-11 opaque LSA reaches every transit area. It is not
-                                 flooded into a stub area or an NSSA. A router does not originate
-                                 one into a connected stub area or NSSA. One received from a
-                                 neighbor inside such an area is rejected.";
-                    ze:help "Show only AS-scope opaque-LSAs (Type 11, RFC 5250).";
-                    container detail {
-                        config false;
-                        ze:command "ze-ospf:show-database-opaque-as-detail";
-                        description "A body with a typed decoder returns its TLVs, which are TE,
-Router-Information, Extended and Segment-Routing. Every other body returns a
-generic type, length and hex view (spec-ospf-ext-14).";
-                        ze:help "Decode each AS-scope opaque LSA body (RFC 5250).";
-                    }
-                }
                 container router-information {
                     config false;
                     ze:command "ze-ospf:show-database-router-information";
                     description "OSPFv2 opaque type 4 and OSPFv3 function code 12, decoded into the
-advertised informational capability bits and the TLV list. The address-family keyword
-narrows the OSPFv3 part to one address family and leaves the OSPFv2 part whole.";
+advertised informational capability bits and the TLV list. Narrow the OSPFv3
+part to one address family with | limit address-family <af>.";
                     ze:help "Show the Router Information LSAs (RFC 7770) for both address families.";
-                    uses ospfv3-address-family;
                 }
             }
 
@@ -476,16 +253,9 @@ adjacency state, computed cost, and transit next hop.";
                 config false;
                 ze:command "ze-ospf:show-spf";
                 description "Returns the most recent per-area SPF runs with their timestamp, duration, node
-count, and pending state.";
+count, and pending state. Expand per-prefix candidate paths, winning cost, and
+RFC 2328 section 16.4 tie-break explanations with | depth 2 or | recursive.";
                 ze:help "Show recent OSPF SPF runs.";
-                container detail {
-                    config false;
-                    ze:command "ze-ospf:show-spf-detail";
-                    description "Returns the candidate paths considered for each prefix, the winning
-cost, and the RFC 2328 section 16.4 path-preference tie-break. The command is
-read-only, so the route table and the SPF run count do not change.";
-                    ze:help "Explain why each route won the SPF calculation (spec-ospf-ext-14).";
-                }
             }
 
             container ldp-sync {

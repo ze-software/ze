@@ -728,13 +728,13 @@ func runRSVPTEEngine(conn net.Conn) int {
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "show rsvp-te session":
+		case cmdShowLSP:
 			return cmdDone, showSessions(lspTable), nil
-		case "show rsvp-te interface":
+		case cmdShowInterface:
 			return cmdDone, showInterfaces(admission), nil
-		case "show rsvp-te tunnel":
+		case cmdShowTunnel:
 			return cmdDone, showTunnels(lspTable), nil
-		case "show rsvp-te fast-reroute":
+		case cmdShowFastReroute:
 			return cmdDone, showFastReroute(lspTable), nil
 		default:
 			return "error", "", fmt.Errorf("unknown command: %s", command)
@@ -1314,20 +1314,31 @@ func emitLSPDown(log *slog.Logger, lsp *LSP, activeCount int) {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "show rsvp-te session",
-			ShortHelp: "Show each signaling session with its LSP state, role, bandwidth and labels.",
+			Name:          cmdShowLSP,
+			ShortHelp:     "Show each signaling session with its LSP state, role, bandwidth and labels.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "sender-address", "state", "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
+			AddressFields: []string{"tunnel-endpoint", "sender-address"},
 		},
 		{
 			Name:      "show rsvp-te interface",
 			ShortHelp: "Show the bandwidth each interface reserves and the amount still available.",
+			Shape:     rpc.AnswerTypeTable,
+			Columns:   []string{"name", "available-bandwidth", "reserved-bandwidth", "max-reservable", "max-bandwidth"},
 		},
 		{
-			Name:      "show rsvp-te tunnel",
-			ShortHelp: "Show each tunnel with its state, bandwidth and explicit route hop count.",
+			Name:          "show rsvp-te tunnel",
+			ShortHelp:     "Show each tunnel with its state, bandwidth and explicit route hop count.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"tunnel-endpoint", "tunnel-id", "state", fieldBandwidth, "ero-hops"},
+			AddressFields: []string{"tunnel-endpoint"},
 		},
 		{
-			Name:      "show rsvp-te fast-reroute",
-			ShortHelp: "Show each bypass LSP and each protected LSP, with the protection state of each.",
+			Name:          "show rsvp-te fast-reroute",
+			ShortHelp:     "Show each bypass LSP and each protected LSP, with the protection state of each.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "kind", "state", "mode", "node-protection", "protection-available", "protection-in-use", "bypass"},
+			AddressFields: []string{"tunnel-endpoint"},
 		},
 	}
 }

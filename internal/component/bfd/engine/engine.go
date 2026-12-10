@@ -247,7 +247,7 @@ func (l *Loop) SetIssueReporter(r IssueReporter) {
 // engine overwrites the oldest entry once the ring is full. profile
 // records the profile name this session inherited its timer parameters
 // from at config load time; the engine never consults it but Snapshot
-// surfaces it so `show bfd sessions` can show which profile applies.
+// surfaces it so `show bfd` can show which profile applies.
 // txPackets / rxPackets are incremented inside the express loop and
 // exported via Snapshot + Prometheus counters.
 type sessionEntry struct {

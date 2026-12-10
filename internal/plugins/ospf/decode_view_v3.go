@@ -79,15 +79,15 @@ func registerV3BaseDecoders() {
 		name string
 		fn   v3DetailDecoderFn
 	}{
-		{ospfv3types.LSTypeRouter, "router", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeRouter() }},
-		{ospfv3types.LSTypeNetwork, "network", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeNetwork() }},
+		{ospfv3types.LSTypeRouter, dbTypeRouter, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeRouter() }},
+		{ospfv3types.LSTypeNetwork, dbTypeNetwork, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeNetwork() }},
 		{ospfv3types.LSTypeInterAreaPrefix, "inter-area-prefix", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeInterAreaPrefix() }},
 		{ospfv3types.LSTypeInterAreaRouter, "inter-area-router", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeInterAreaRouter() }},
-		{ospfv3types.LSTypeASExternal, "as-external", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeExternal() }},
-		{ospfv3types.LSTypeNSSA, "nssa", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeExternal() }},
+		{ospfv3types.LSTypeASExternal, extRouteNameASExternal, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeExternal() }},
+		{ospfv3types.LSTypeNSSA, lsaNameNSSA, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeExternal() }},
 		{ospfv3types.LSTypeLink, "link", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeLink() }},
-		{ospfv3types.LSTypeIntraAreaPrefix, "intra-area-prefix", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeIntraAreaPrefix() }},
-		{ospfv3types.LSTypeGrace, "grace", func(l *ospfv3packet.LSA) (any, error) { return l.DecodeGrace() }},
+		{ospfv3types.LSTypeIntraAreaPrefix, lsaNameIntraAreaPrefix, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeIntraAreaPrefix() }},
+		{ospfv3types.LSTypeGrace, lsaNameGrace, func(l *ospfv3packet.LSA) (any, error) { return l.DecodeGrace() }},
 	}
 	for _, b := range base {
 		registerV3DetailDecoder(v6NeutralLSType(b.wire), b.name, b.fn)
@@ -110,7 +110,8 @@ func registerV3BaseDecoders() {
 	}
 }
 
-// v3DetailLSA is one OSPFv3 LSA rendered with its scope-aware header and a decoded body.
+// v3DetailLSA is one OSPFv3 LSA rendered with its scope-aware header and, when the
+// caller asked for the body, a decoded body: Decoder is empty in the header-only view.
 type v3DetailLSA struct {
 	LSType            string `json:"ls-type"`
 	LSTypeHex         string `json:"ls-type-hex"`
@@ -121,7 +122,7 @@ type v3DetailLSA struct {
 	LinkStateID       string `json:"link-state-id"`
 	Age               uint16 `json:"age"`
 	Length            int    `json:"length"`
-	Decoder           string `json:"decoder"`
+	Decoder           string `json:"decoder,omitempty"`
 	Decoded           any    `json:"decoded,omitempty"`
 	BodyHex           string `json:"body-hex,omitempty"`
 	Malformed         bool   `json:"malformed,omitempty"`
@@ -188,10 +189,11 @@ func v3ScopeSelector(sel string) (string, error) {
 	}
 }
 
-// v3DatabaseDetailSnapshot renders `show ospf ipv6 database [<type> detail | scope <s>]`:
-// every native OSPFv3 LSA (optionally filtered by LS-type name and/or flooding scope),
-// its scope-aware header, and a decoded body. Read-only over the v6 engine's LSDB.
-func (e *engine) v3DatabaseDetailSnapshot(typeFilter, scopeFilter string) ([]any, error) {
+// v3DatabaseDetailSnapshot renders `show ospf ipv6 database`: every native OSPFv3 LSA
+// (optionally filtered by LS-type name and/or flooding scope) with its scope-aware header,
+// and its decoded body when decode is set (`| depth 2` or deeper, `| recursive`).
+// Read-only over the v6 engine's LSDB.
+func (e *engine) v3DatabaseDetailSnapshot(typeFilter, scopeFilter string, decode bool) ([]any, error) {
 	wantScope, err := v3ScopeSelector(scopeFilter)
 	if err != nil {
 		return nil, err
@@ -227,7 +229,9 @@ func (e *engine) v3DatabaseDetailSnapshot(typeFilter, scopeFilter string) ([]any
 		if scope != scopeLinkLocal {
 			row.Area = v.Area.String()
 		}
-		e.decodeV3Body(&row, v)
+		if decode {
+			e.decodeV3Body(&row, v)
+		}
 		db.LSAs = append(db.LSAs, row)
 	}
 	return []any{db}, nil

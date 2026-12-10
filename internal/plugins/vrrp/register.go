@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -79,6 +80,8 @@ func registerVRRP() {
 		panic("BUG: vrrp: sysctl write guard registration failed: " + err.Error())
 	}
 
+	command.RegisterChildBoundary(cmdShowVRRP, nil)
+
 	reg := registry.Registration{
 		Name:        pluginName,
 		Description: "Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy",
@@ -105,6 +108,7 @@ func registerVRRP() {
 		Sends:                   vrrpSends(),
 		RunEngine:               runVRRPEngine,
 		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		InProcessConfigVerifier: verifyVRRPConfigSections,
 		// One slogutil.Logger call shared by the plugin and its transport, not
 		// one per package: each call registers a new level for the subsystem,
@@ -308,6 +312,7 @@ func runVRRPEngine(conn net.Conn) int {
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        vrrpSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl()},
 	}); err != nil {

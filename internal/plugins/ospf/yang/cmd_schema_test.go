@@ -24,9 +24,27 @@ import (
 func TestOSPFCmdSchemaOwnsShowOSPF(t *testing.T) {
 	want := []string{
 		`ze:command "ze-ospf:show-ospf";`,
+		`ze:command "ze-ospf:show-instance";`,
+		`ze:command "ze-ospf:show-graceful-restart";`,
+		`ze:command "ze-ospf:show-segment-routing";`,
 		`ze:command "ze-ospf:show-neighbor";`,
 		`ze:command "ze-ospf:show-interface";`,
 		`ze:command "ze-ospf:show-database";`,
+		`ze:command "ze-ospf:show-database-router-information";`,
+		`ze:command "ze-ospf:show-te-database";`,
+		`ze:command "ze-ospf:show-route";`,
+		`ze:command "ze-ospf:show-route-fast-reroute";`,
+		`ze:command "ze-ospf:show-virtual-links";`,
+		`ze:command "ze-ospf:show-border-routers";`,
+		`ze:command "ze-ospf:show-spf";`,
+		`ze:command "ze-ospf:show-ldp-sync";`,
+	}
+	for _, tok := range want {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
+			t.Errorf("OSPF cmd schema is missing show command %q (owner half of plugin-self-containment; see ai/rules/plugins.md)", tok)
+		}
+	}
+	retired := []string{
 		`ze:command "ze-ospf:show-database-router";`,
 		`ze:command "ze-ospf:show-database-network";`,
 		`ze:command "ze-ospf:show-database-summary";`,
@@ -36,61 +54,82 @@ func TestOSPFCmdSchemaOwnsShowOSPF(t *testing.T) {
 		`ze:command "ze-ospf:show-database-opaque-link";`,
 		`ze:command "ze-ospf:show-database-opaque-area";`,
 		`ze:command "ze-ospf:show-database-opaque-as";`,
-		`ze:command "ze-ospf:show-route";`,
-		`ze:command "ze-ospf:show-border-routers";`,
-		`ze:command "ze-ospf:show-spf";`,
 	}
-	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
-			t.Errorf("OSPF cmd schema is missing show command %q (owner half of plugin-self-containment; see ai/rules/plugins.md)", tok)
+	for _, tok := range retired {
+		if strings.Contains(ZeOSPFCmd.SourceText(), tok) {
+			t.Errorf("OSPF cmd schema still declares retired LSA-type command %q (moved onto | limit type)", tok)
 		}
 	}
 }
 
-// TestNewCommandsDiscoverable / TestV3NewCommandsDiscoverable: spec-ospf-ext-14 R-4 -- every
-// new IPv4 and IPv6 command self-documents its dispatch key in the owner schema, so it
-// appears in completion and the dispatch-key listing (no hidden RPC-name-only command).
+// TestNewCommandsDiscoverable / TestV3NewCommandsDiscoverable: spec-ospf-ext-14 R-4 and
+// spec-cli-command-rationalization-families AC-1 -- every surviving IPv4 and IPv6 command
+// self-documents its dispatch key in the owner schema, and every retired detail/scope/
+// extended/duplicate subcommand token is absent.
 func TestNewCommandsDiscoverable(t *testing.T) {
 	want := []string{
-		`ze:command "ze-ospf:show-database-opaque-area-detail";`,
-		`ze:command "ze-ospf:show-database-opaque-as-detail";`,
-		`ze:command "ze-ospf:show-database-opaque-link-detail";`,
-		`ze:command "ze-ospf:show-spf-detail";`,
-		`ze:command "ze-ospf:show-neighbor-detail";`,
-		`ze:command "ze-ospf:show-interface-detail";`,
+		`ze:command "ze-ospf:show-database";`,
+		`ze:command "ze-ospf:show-spf";`,
+		`ze:command "ze-ospf:show-neighbor";`,
+		`ze:command "ze-ospf:show-interface";`,
 		`ze:command "ze-ospf:debug-inject";`,
 		`ze:command "ze-ospf:debug-inject-enable";`,
 		`ze:command "ze-ospf:debug-inject-disable";`,
 	}
 	for _, tok := range want {
 		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
-			t.Errorf("OSPF cmd schema is missing new IPv4 command %q (spec-ospf-ext-14 discoverability)", tok)
+			t.Errorf("OSPF cmd schema is missing surviving IPv4 command %q (spec-ospf-ext-14 discoverability)", tok)
+		}
+	}
+	retired := []string{
+		`ze:command "ze-ospf:show-database-opaque-area-detail";`,
+		`ze:command "ze-ospf:show-database-opaque-as-detail";`,
+		`ze:command "ze-ospf:show-database-opaque-link-detail";`,
+		`ze:command "ze-ospf:show-spf-detail";`,
+		`ze:command "ze-ospf:show-neighbor-detail";`,
+		`ze:command "ze-ospf:show-interface-detail";`,
+	}
+	for _, tok := range retired {
+		if strings.Contains(ZeOSPFCmd.SourceText(), tok) {
+			t.Errorf("OSPF cmd schema still declares retired IPv4 detail command %q (moved onto | recursive)", tok)
 		}
 	}
 }
 
 func TestV3NewCommandsDiscoverable(t *testing.T) {
 	want := []string{
+		`ze:command "ze-ospf:show-ipv6";`,
+		`ze:command "ze-ospf:show-ipv6-interface";`,
+		`ze:command "ze-ospf:show-ipv6-graceful-restart";`,
+		`ze:command "ze-ospf:show-ipv6-segment-routing";`,
 		`ze:command "ze-ospf:show-ospfv3-database";`,
+		`ze:command "ze-ospf:show-ospfv3-database-router-information";`,
+		`ze:command "ze-ospf:show-ospfv3-instance";`,
+		`ze:command "ze-ospf:show-ospfv3-neighbor";`,
+		`ze:command "ze-ospf:show-ospfv3-spf";`,
+		`ze:command "ze-ospf:show-ospfv3-route";`,
+		`ze:command "ze-ospf:debug-ospfv3-inject";`,
+	}
+	for _, tok := range want {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
+			t.Errorf("OSPF cmd schema is missing surviving IPv6 command %q (spec-ospf-ext-14 discoverability)", tok)
+		}
+	}
+	retired := []string{
 		`ze:command "ze-ospf:show-ospfv3-database-detail";`,
 		`ze:command "ze-ospf:show-ospfv3-database-router-detail";`,
 		`ze:command "ze-ospf:show-ospfv3-database-scope-link";`,
 		`ze:command "ze-ospf:show-ospfv3-database-scope-area";`,
 		`ze:command "ze-ospf:show-ospfv3-database-scope-as";`,
-		`ze:command "ze-ospf:show-ospfv3-database-router-information";`,
 		`ze:command "ze-ospf:show-ospfv3-database-extended";`,
 		`ze:command "ze-ospf:show-ospfv3-database-segment-routing";`,
-		`ze:command "ze-ospf:show-ospfv3-instance";`,
-		`ze:command "ze-ospf:show-ospfv3-neighbor";`,
 		`ze:command "ze-ospf:show-ospfv3-neighbor-detail";`,
 		`ze:command "ze-ospf:show-ospfv3-interface-detail";`,
-		`ze:command "ze-ospf:show-ospfv3-spf";`,
 		`ze:command "ze-ospf:show-ospfv3-spf-detail";`,
-		`ze:command "ze-ospf:debug-ospfv3-inject";`,
 	}
-	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
-			t.Errorf("OSPF cmd schema is missing new IPv6 command %q (spec-ospf-ext-14 discoverability)", tok)
+	for _, tok := range retired {
+		if strings.Contains(ZeOSPFCmd.SourceText(), tok) {
+			t.Errorf("OSPF cmd schema still declares retired IPv6 command %q", tok)
 		}
 	}
 }
@@ -125,48 +164,70 @@ func addressFamilyDef(t *testing.T, node *command.Node, path string) command.Arg
 	return command.ArgDef{}
 }
 
-// TestOSPFCommandSchemaCarriesAddressFamily: spec-ospfv3-views-every-address-family
-// AC-3 and AC-6.
-// VALIDATES: every OSPFv3 view, the new show ospf ipv6 route among them, and the
-// shared show ospf database router-information declare an optional
-// address-family leaf, enumerated with exactly the four config spellings, so the
-// registry refuses any other word before the OSPF plugin is asked. debug ipv6 ospf
-// inject lsa takes the same values in an address-family modifier group. The two
-// AF listings take no keyword.
-// METHOD: build the command tree from the module, read each command node's
-// definitions, and validate a bogus value against one of them.
+// TestOSPFCommandSchemaCarriesAddressFamily: spec-cli-command-rationalization-families
+// AC-1 and spec-ospfv3-views-every-address-family AC-3/AC-6.
+// VALIDATES: ZERO `show ospf*` command nodes declare an `address-family` YANG leaf
+// (narrowing moved onto `| limit address-family <af>`), retired OSPFv3 subcommand nodes
+// are absent, `show ospf ipv6 route` binds `ze-ospf:show-ospfv3-route`, `debug ipv6 ospf
+// inject lsa` retains the `address-family` modifier group with all four config spellings,
+// the two AF listings take no keyword, and the `address-family` enumeration accepts all
+// four valid values and refuses `bogus` naming all four.
+// METHOD: build the command tree from the module, walk every `show ospf*` node, inspect
+// surviving and retired paths, and validate the four AF spellings and `bogus`.
 func TestOSPFCommandSchemaCarriesAddressFamily(t *testing.T) {
 	root := ospfCmdTree(t)
-	views := []string{
+
+	// Walk the entire `show ospf` subtree and verify ZERO nodes declare an address-family leaf.
+	showOSPF := command.FindNode(root, []string{"show", "ospf"})
+	require.NotNil(t, showOSPF, "the module declares no show ospf subtree")
+	var walkShowOSPF func(path string, node *command.Node)
+	walkShowOSPF = func(path string, node *command.Node) {
+		for _, def := range node.ArgDefs {
+			assert.NotEqual(t, "address-family", def.Name(), "%q must not carry an address-family YANG leaf (moved onto | limit address-family)", path)
+		}
+		for _, child := range node.Children {
+			walkShowOSPF(path+" "+child.Name, child)
+		}
+	}
+	walkShowOSPF("show ospf", showOSPF)
+
+	survivingViews := []string{
 		"show ospf ipv6 interface",
-		"show ospf ipv6 interface detail",
 		"show ospf ipv6 graceful-restart",
 		"show ospf ipv6 segment-routing",
 		"show ospf ipv6 database",
+		"show ospf ipv6 database router-information",
+		"show ospf ipv6 neighbor",
+		"show ospf ipv6 spf",
+		"show ospf ipv6 route",
+		"show ospf database router-information",
+	}
+	for _, path := range survivingViews {
+		t.Run(path, func(t *testing.T) {
+			node := command.FindNode(root, strings.Fields(path))
+			require.NotNil(t, node, "the module declares no %q command", path)
+			require.NotEmpty(t, node.WireMethod, "%q is not a command", path)
+			for _, def := range node.ArgDefs {
+				assert.NotEqual(t, "address-family", def.Name(), "%q must not declare an address-family YANG leaf", path)
+			}
+		})
+	}
+
+	retiredViews := []string{
+		"show ospf ipv6 interface detail",
 		"show ospf ipv6 database detail",
 		"show ospf ipv6 database router detail",
 		"show ospf ipv6 database scope link",
 		"show ospf ipv6 database scope area",
 		"show ospf ipv6 database scope as",
-		"show ospf ipv6 database router-information",
 		"show ospf ipv6 database extended",
 		"show ospf ipv6 database segment-routing",
-		"show ospf ipv6 neighbor",
 		"show ospf ipv6 neighbor detail",
-		"show ospf ipv6 spf",
 		"show ospf ipv6 spf detail",
-		"show ospf ipv6 route",
-		"show ospf database router-information",
 	}
-	for _, path := range views {
-		t.Run(path, func(t *testing.T) {
-			node := command.FindNode(root, strings.Fields(path))
-			require.NotNil(t, node, "the module declares no %q command", path)
-			require.NotEmpty(t, node.WireMethod, "%q is not a command", path)
-			def := addressFamilyDef(t, node, path)
-			assert.Equal(t, command.ArgEnum, def.Kind(), "%q address-family is not an enumeration", path)
-			assert.False(t, def.Mandatory(), "%q address-family must be optional: without it the view answers every family", path)
-			assert.Equal(t, ospfv3AddressFamilyNames, slices.Sorted(def.EnumValues()), "%q address-family values", path)
+	for _, path := range retiredViews {
+		t.Run("retired "+path, func(t *testing.T) {
+			assert.Nil(t, command.FindNode(root, strings.Fields(path)), "retired command %q must be absent from ze-ospf-cmd.yang", path)
 		})
 	}
 
@@ -195,18 +256,36 @@ func TestOSPFCommandSchemaCarriesAddressFamily(t *testing.T) {
 		})
 	}
 
-	t.Run("a bogus value is refused naming the four", func(t *testing.T) {
-		path := "show ospf ipv6 neighbor"
-		node := command.FindNode(root, strings.Fields(path))
-		require.NotNil(t, node)
-		_, err := command.ValidateArgs([]string{"address-family", "bogus"}, node.ArgDefs, nil)
-		require.Error(t, err, "%s address-family bogus was accepted", path)
+	t.Run("limit address-family validation accepts all four and refuses bogus", func(t *testing.T) {
+		const owner = "test-ospf-yang-limit-af"
+		const cmd = "show ospf ipv6 neighbor"
+		require.NoError(t, command.RegisterPluginPipeFilters(owner, []string{cmd}, []command.PluginPipeFilter{{
+			Command: cmd,
+			Filter: command.PipeFilter{
+				Name:        "limit",
+				Description: "Narrow output to one running OSPFv3 address family",
+				Argument:    command.ArgText,
+				Keys:        []string{"address-family"},
+			},
+		}}))
+		t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+
+		group := command.FindNode(root, strings.Fields("debug ipv6 ospf inject lsa address-family"))
+		require.NotNil(t, group)
+		def := addressFamilyDef(t, group, "debug ipv6 ospf inject lsa address-family")
+
+		for _, af := range ospfv3AddressFamilyNames {
+			_, _, errMsg := command.ProcessPipesDefaultFormatChecked(cmd+" | limit address-family "+af, "")
+			assert.Empty(t, errMsg, "valid pipe %s | limit address-family %s was refused", cmd, af)
+			validated, err := command.ValidateArgs([]string{"address-family", af}, []command.ArgDef{def}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"address-family", af}, validated.Tokens())
+		}
+		_, err := command.ValidateArgs([]string{"address-family", "bogus"}, []command.ArgDef{def}, nil)
+		require.Error(t, err, "address-family bogus was accepted")
 		for _, name := range ospfv3AddressFamilyNames {
 			assert.Contains(t, err.Error(), name, "the refusal does not name %s", name)
 		}
-		validated, err := command.ValidateArgs([]string{"address-family", "ipv4-unicast"}, node.ArgDefs, nil)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"address-family", "ipv4-unicast"}, validated.Tokens())
 	})
 }
 

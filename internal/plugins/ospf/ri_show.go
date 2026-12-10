@@ -10,7 +10,7 @@
 // of the same (af, OSPFv3 instance, scope, area, router) collapse to the smallest RI Instance
 // ID for the effective capabilities (RFC 7770 sec 3), while every instance's TLVs are still
 // listed. The OSPFv3 part reads every running RFC 5838 address-family engine, or the one the
-// address-family keyword names, and each OSPFv3 entry names its address-family and
+// `| limit address-family` key names, and each OSPFv3 entry names its address-family and
 // instance-id (docs/architecture/ospf/ospf-ext-15-multi-af.md).
 
 package ospf
@@ -21,6 +21,7 @@ import (
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // riInfoBitNames maps the RFC 7770 sec 2.5 informational capability bit indices to stable
@@ -93,30 +94,38 @@ type riTLVRow struct {
 
 // routerInformationView answers `show ospf database router-information`: the OSPFv2 RI
 // opaque LSAs of the base engine v2, whole, and the OSPFv3 RI LSAs of each address-family
-// engine cmdArgs selects. The address-family keyword narrows only the OSPFv3 part.
-func routerInformationView(set *v6EngineSet, v2 *engine, command string, cmdArgs []string) (any, error) {
-	instances, err := set.selectInstances(command, cmdArgs)
+// engine pipes select (`| limit address-family <af>`). The pipe narrows only the OSPFv3 part.
+func routerInformationView(set *v6EngineSet, v2 *engine, command string, pipes []sdk.PipeOperation) (any, error) {
+	filter, err := parseOSPFV3SimpleLimit(command, pipes)
 	if err != nil {
 		return nil, err
 	}
-	return riDatabaseSnapshot(v2, instances), nil
+	instances, err := selectV6InstancesForFilter(set, command, filter.addressFamily)
+	if err != nil {
+		return nil, err
+	}
+	return riDatabaseViewSnapshot(v2, instances), nil
 }
 
 // v3RouterInformationView answers `show ospf ipv6 database router-information`: the OSPFv3
-// RI LSAs of each address-family engine cmdArgs selects, and no OSPFv2 LSA.
-func v3RouterInformationView(set *v6EngineSet, _ *engine, command string, cmdArgs []string) (any, error) {
-	instances, err := set.selectInstances(command, cmdArgs)
+// RI LSAs of each address-family engine pipes select (`| limit address-family <af>`), and
+// no OSPFv2 LSA.
+func v3RouterInformationView(set *v6EngineSet, _ *engine, command string, pipes []sdk.PipeOperation) (any, error) {
+	filter, err := parseOSPFV3SimpleLimit(command, pipes)
 	if err != nil {
 		return nil, err
 	}
-	return riDatabaseSnapshot(nil, instances), nil
+	instances, err := selectV6InstancesForFilter(set, command, filter.addressFamily)
+	if err != nil {
+		return nil, err
+	}
+	return riDatabaseViewSnapshot(nil, instances), nil
 }
 
-// riDatabaseSnapshot renders the RI database view: the OSPFv2 RI opaque LSAs (Opaque type 4)
-// of the IPv4 engine v4 when v4 is not nil, and the OSPFv3 native RI LSAs (function code 12)
-// of each OSPFv3 address-family instance in v3, each entry naming its instance. It returns
-// the single-element wrapping the other `show ospf ...` commands use.
-func riDatabaseSnapshot(v4 *engine, v3 []afInstance) []any {
+// riDatabaseViewSnapshot renders the RI database view as a named JSON object envelope
+// (never a bare array): the OSPFv2 RI opaque LSAs of v4 when v4 is not nil, and the
+// OSPFv3 native RI LSAs of each instance in v3.
+func riDatabaseViewSnapshot(v4 *engine, v3 []afInstance) riDatabaseView {
 	var obs []riObservation
 	if v4 != nil && v4.lsdb != nil {
 		for _, v := range v4.lsdb.OpaqueLSAsByType(packet.RIOpaqueType) {
@@ -139,7 +148,13 @@ func riDatabaseSnapshot(v4 *engine, v3 []afInstance) []any {
 			}
 		}
 	}
-	return []any{buildRIView(obs)}
+	return buildRIView(obs)
+}
+
+// riDatabaseSnapshot wraps riDatabaseViewSnapshot in a single-element slice for legacy
+// internal callers.
+func riDatabaseSnapshot(v4 *engine, v3 []afInstance) []any {
+	return []any{riDatabaseViewSnapshot(v4, v3)}
 }
 
 // riObsFromNativeView converts a stored OSPFv3 RI LSA (function code 12), read from the LSDB
@@ -231,7 +246,7 @@ func buildRIView(obs []riObservation) riDatabaseView {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { return riGroupKeyLess(keys[i], keys[j]) })
-	view := riDatabaseView{}
+	view := riDatabaseView{RouterInformation: []riRouterEntry{}}
 	for _, k := range keys {
 		list := groups[k]
 		sort.Slice(list, func(i, j int) bool { return list[i].instance < list[j].instance })
@@ -264,7 +279,7 @@ func decodeRIBody(body []byte) (infoCaps uint32, tlvs []riTLVRow, malformed bool
 		switch tlv.Type {
 		case packet.RITLVInformationalCapabilities:
 			infoCaps = packet.RIReadCapabilities(tlv.Value)
-			row.Name = "informational-capabilities"
+			row.Name = fieldInformationalCapabilities
 		case packet.RITLVFunctionalCapabilities:
 			row.Name = "functional-capabilities"
 		}
@@ -284,3 +299,7 @@ func riCapabilityNames(field uint32) []string {
 	}
 	return out
 }
+
+// fieldInformationalCapabilities is the RFC 7770 capabilities column and row name
+// of the Router Information views.
+const fieldInformationalCapabilities = "informational-capabilities"

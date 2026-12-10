@@ -17,9 +17,9 @@ const (
 // an area-scoped summary of the cost to reach an AS boundary router in another
 // area. It is a fixed 12 octets.
 type InterAreaRouterLSA struct {
-	Options           types.Options
-	Metric            uint32
-	DestinationRouter types.RouterID
+	Options           types.Options  `json:"options"`
+	Metric            uint32         `json:"metric"`
+	DestinationRouter types.RouterID `json:"destination-router"`
 }
 
 // decodeInterAreaRouterLSA parses an Inter-Area-Router-LSA body.

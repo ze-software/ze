@@ -68,7 +68,7 @@ const (
 // AS-external prefix (RFC 7684 sec 2). Type 8 is area-scope only (RFC 7684 sec 3).
 func registerExtConsumers(e *engine) error {
 	// spec-ospf-ext-14: wire the Extended Prefix/Link body decoders into the debug detail
-	// registry so `show ospf database opaque-area detail` renders them typed.
+	// registry so `show ospf database | limit type opaque-area | recursive` renders them typed.
 	registerOpaqueDetailDecoder(packet.ExtPrefixOpaqueType, "extended-prefix", func(b []byte) (any, error) {
 		v, err := packet.DecodeExtPrefixLSA(b)
 		return v, err

@@ -13,14 +13,14 @@ package packet
 // (the type-specific fixed fields followed by any nested sub-TLVs). Value is a caller
 // -owned copy on decode.
 type ExtendedTLV struct {
-	Type  uint16
-	Value []byte
+	Type  uint16 `json:"type"`
+	Value []byte `json:"value"`
 }
 
 // ExtendedLSA is a decoded RFC 8362 Extended-LSA body: its top-level TLVs in wire
 // order.
 type ExtendedLSA struct {
-	TLVs []ExtendedTLV
+	TLVs []ExtendedTLV `json:"tlvs"`
 }
 
 // EncodeExtendedLSABody serializes the Extended-LSA body (the bytes after the 20-byte
@@ -40,7 +40,7 @@ func EncodeExtendedLSABody(lsa ExtendedLSA) []byte {
 // malformed and returns an error; a missing pad on the FINAL TLV is tolerated (be
 // liberal on receive, see tlvIterator); the parser never panics (RFC 8362 §4).
 func DecodeExtendedLSABody(body []byte) (ExtendedLSA, error) {
-	var out ExtendedLSA
+	out := ExtendedLSA{TLVs: []ExtendedTLV{}}
 	it := newTLVIterator(body)
 	for it.Next() {
 		val := make([]byte, len(it.Value()))

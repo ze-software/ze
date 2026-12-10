@@ -1,7 +1,8 @@
 // VALIDATES: the operator's read path for the RFC 3101 NSSA default route. An NSSA border
-// router's default reaches `show ospf database nssa-external` with no `default-originate`
-// leaf configured, an internal router's default appears there only with a usable
-// forwarding address, and an OSPFv3 border router's default appears as an NSSA-LSA.
+// router's default reaches `show ospf database | limit type nssa-external` with no
+// `default-originate` leaf configured, an internal router's default appears there only
+// with a usable forwarding address, and an OSPFv3 border router's default appears as an
+// NSSA-LSA.
 // PREVENTS: origination proven only at the engine boundary. The subview an operator reads
 // filters on the LS Type string, so a default keyed with the wrong LS Type is invisible
 // there while every engine-level assertion still passes.
@@ -16,20 +17,25 @@ import (
 
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// nssaSubviewLSAs returns the LSAs `show ospf database nssa-external` renders for one
-// area, resolved the way the registered RPC handler resolves it: the command string picks
-// the LS Type out of dbSubviewType, and databaseSnapshotByType filters the LSDB to it.
+// nssaSubviewLSAs returns the LSAs `show ospf database | limit type nssa-external`
+// renders for one area, resolved through the live ospfDatabaseTypeMap lookup table and
+// executeShowOSPFDatabase.
 func nssaSubviewLSAs(t *testing.T, eng *engine, area types.AreaID) []ospflsdb.LSASnapshot {
 	t.Helper()
-	lsType, ok := dbSubviewType[cmdShowDatabaseNSSAExternal]
-	require.True(t, ok, "%q is a registered database subview", cmdShowDatabaseNSSAExternal)
-	payload := eng.databaseSnapshotByType(lsType)
-	require.Len(t, payload, 1, "the subview renders one snapshot")
-	snapshot, ok := payload[0].(ospflsdb.Snapshot)
-	require.True(t, ok, "the subview payload is an LSDB snapshot")
-	for _, a := range snapshot.Areas {
+	lsType, ok := ospfDatabaseTypeMap[dbTypeNSSAExternal]
+	require.True(t, ok, "%q is a registered | limit type value", dbTypeNSSAExternal)
+	require.NotEmpty(t, lsType, "%q resolves to a non-empty LS Type", dbTypeNSSAExternal)
+	status, payload, err := executeShowOSPFDatabase(eng, []sdk.PipeOperation{
+		{Name: ospfPipeLimit, Args: []string{ospfLimitKeyType, dbTypeNSSAExternal}},
+	})
+	require.NoError(t, err, "show ospf database | limit type nssa-external")
+	require.Equal(t, ospfStatusDone, status)
+	env, ok := payload.(ospfDatabaseEnvelope)
+	require.True(t, ok, "the database payload is an ospfDatabaseEnvelope")
+	for _, a := range env.Areas {
 		if a.Area == area {
 			return a.LSAs
 		}

@@ -834,6 +834,38 @@ func (e *engine) publishLSPChange(level, lspID string, sequence uint32, action s
 	}
 }
 
+// lspRow is one lightweight `show isis database` row without decoded TLVs.
+type lspRow struct {
+	Level    string `json:"level"`
+	LSPID    string `json:"lsp-id"`
+	Sequence uint32 `json:"sequence"`
+	Lifetime uint16 `json:"lifetime"`
+	Checksum uint16 `json:"checksum"`
+	Overload bool   `json:"overload"`
+	Own      bool   `json:"own"`
+	Purged   bool   `json:"purged,omitempty"`
+}
+
+// tlvRow is one decoded TLV inside a detailed `show isis database` LSP entry.
+type tlvRow struct {
+	Type  uint8  `json:"type"`
+	Len   int    `json:"len"`
+	Value string `json:"value"`
+}
+
+// lspDetail is one expanded `show isis database | depth 2` / `| recursive` row.
+type lspDetail struct {
+	Level    string   `json:"level"`
+	LSPID    string   `json:"lsp-id"`
+	Sequence uint32   `json:"sequence"`
+	Lifetime uint16   `json:"lifetime"`
+	Checksum uint16   `json:"checksum"`
+	Overload bool     `json:"overload"`
+	Own      bool     `json:"own"`
+	Purged   bool     `json:"purged,omitempty"`
+	TLVs     []tlvRow `json:"tlvs"`
+}
+
 // databaseSnapshot returns the `show isis database` view across both levels (the
 // snapshot API consumed by isis-13). Each row carries the LSPID, sequence,
 // lifetime, checksum, overload flag (spec AC-10) and the ownership marker. L1
@@ -853,16 +885,6 @@ func (e *engine) databaseSnapshot() []any {
 	if e.lsdb == nil {
 		return out
 	}
-	type lspRow struct {
-		Level    string `json:"level"`
-		LSPID    string `json:"lsp-id"`
-		Sequence uint32 `json:"sequence"`
-		Lifetime uint16 `json:"lifetime"`
-		Checksum uint16 `json:"checksum"`
-		Overload bool   `json:"overload"`
-		Own      bool   `json:"own"`
-		Purged   bool   `json:"purged,omitempty"`
-	}
 	for _, lvl := range []lsdb.Level{lsdb.Level1, lsdb.Level2} {
 		for _, row := range e.lsdb.Snapshot(lvl) {
 			out = append(out, lspRow{
@@ -880,33 +902,18 @@ func (e *engine) databaseSnapshot() []any {
 	return out
 }
 
-// databaseDetailSnapshot returns the `show isis database detail` view: each LSP
-// summary row from databaseSnapshot, expanded with the decoded TLV list (type,
-// length, lowercase-hex value). It is the detail counterpart of databaseSnapshot
-// (spec-isis-13 AC-2): the summary shows freshness metadata, the detail expands
-// the TLV contents so the operator can read what each LSP advertises. A
-// malformed stored LSP keeps its summary row but carries no TLVs (one bad LSP
-// does not blank the whole table; security review: error isolation).
+// databaseDetailSnapshot returns the detailed `show isis database | depth 2` /
+// `| recursive` view: each LSP summary row from databaseSnapshot, expanded with
+// the decoded TLV list (type, length, lowercase-hex value). It is the detail
+// counterpart of databaseSnapshot (spec-isis-13 AC-2): the summary shows
+// freshness metadata, the detail expands the TLV contents so the operator can
+// read what each LSP advertises. A malformed stored LSP keeps its summary row
+// but carries no TLVs (one bad LSP does not blank the whole table; security
+// review: error isolation).
 func (e *engine) databaseDetailSnapshot() []any {
 	out := make([]any, 0)
 	if e.lsdb == nil {
 		return out
-	}
-	type tlvRow struct {
-		Type  uint8  `json:"type"`
-		Len   int    `json:"len"`
-		Value string `json:"value"`
-	}
-	type lspDetail struct {
-		Level    string   `json:"level"`
-		LSPID    string   `json:"lsp-id"`
-		Sequence uint32   `json:"sequence"`
-		Lifetime uint16   `json:"lifetime"`
-		Checksum uint16   `json:"checksum"`
-		Overload bool     `json:"overload"`
-		Own      bool     `json:"own"`
-		Purged   bool     `json:"purged,omitempty"`
-		TLVs     []tlvRow `json:"tlvs"`
 	}
 	var hexBuf textbuf.Buffer
 	for _, lvl := range []lsdb.Level{lsdb.Level1, lsdb.Level2} {

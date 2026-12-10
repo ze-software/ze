@@ -111,10 +111,10 @@ func safeOpaqueDetailDecode(fn opaqueDetailDecoderFn, body []byte) (v any, err e
 	return fn(body)
 }
 
-// opaqueDetailSnapshot renders `show ospf database opaque-<scope> detail`: every opaque
-// LSA of the requested scope, its header, and a decoded body. Read-only over the LSDB.
+// opaqueDetailSnapshot renders `show ospf database | limit type opaque-<scope> | recursive`:
+// every opaque LSA of the requested scope, its header, and a decoded body. Read-only over the LSDB.
 func (e *engine) opaqueDetailSnapshot(scope OpaqueScope) []any {
-	base := e.databaseSnapshotByType(dbSubviewType[opaqueScopeCommand(scope)])
+	base := e.databaseSnapshotByType(opaqueScopeLSType(scope))
 	rows := e.opaqueDetailRows(scope)
 	return append(base, opaqueDetailDatabase{OpaqueDetail: rows})
 }
@@ -182,16 +182,15 @@ func (e *engine) decodeOpaqueBody(row *opaqueDetailLSA, opaqueType uint8, body [
 	}
 }
 
-// opaqueScopeCommand maps a scope to the base database subview command for reuse of
-// databaseSnapshotByType's per-scope filter.
-func opaqueScopeCommand(scope OpaqueScope) string {
+// opaqueScopeLSType maps a scope to its LSASnapshot.Type string for databaseSnapshotByType.
+func opaqueScopeLSType(scope OpaqueScope) string {
 	switch scope {
 	case OpaqueScopeLink:
-		return cmdShowDatabaseOpaqueLink
+		return dbTypeOpaqueLink
 	case OpaqueScopeAS:
-		return cmdShowDatabaseOpaqueAS
+		return dbTypeOpaqueAS
 	case OpaqueScopeArea:
-		return cmdShowDatabaseOpaqueArea
+		return dbTypeOpaqueArea
 	default:
 		panic("BUG: invalid OSPF opaque detail scope")
 	}

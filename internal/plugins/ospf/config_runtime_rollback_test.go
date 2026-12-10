@@ -12,7 +12,6 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	ospfiface "github.com/ze-software/ze/internal/plugins/ospf/iface"
-	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -70,17 +69,27 @@ func TestOSPFConfigRollbackRestoresRemovedRoot(t *testing.T) {
 			f := newOSPFRuntimeRollbackFixture(t, mode)
 			f.assertRuntime(t, 17, 5)
 			f.apply(t, "{}")
-			var interfaces []ospfiface.Snapshot
-			f.document(t, "show ospf interface", &interfaces)
-			if len(interfaces) != 0 {
-				t.Fatalf("removed root retained interfaces: %+v", interfaces)
+			var ifaceEnv struct {
+				Interfaces []ospfiface.Snapshot `json:"interfaces"`
 			}
-			var instances []instanceSummaryView
-			f.document(t, "show ospf instance", &instances)
-			if len(instances) != 1 {
-				t.Fatalf("removed root retained child instances: %+v", instances)
+			f.document(t, cmdShowInterface, nil, &ifaceEnv)
+			if ifaceEnv.Interfaces == nil {
+				t.Fatal("removed root interface envelope missing \"interfaces\" field")
 			}
-			if got := instances[0]; got.InstanceID != 0 || got.InterfaceCount != 0 {
+			if len(ifaceEnv.Interfaces) != 0 {
+				t.Fatalf("removed root retained interfaces: %+v", ifaceEnv.Interfaces)
+			}
+			var instEnv struct {
+				Instances []instanceSummaryView `json:"instances"`
+			}
+			f.document(t, cmdShowInstance, nil, &instEnv)
+			if instEnv.Instances == nil {
+				t.Fatal("removed root instance envelope missing \"instances\" field")
+			}
+			if len(instEnv.Instances) != 1 {
+				t.Fatalf("removed root retained child instances: %+v", instEnv.Instances)
+			}
+			if got := instEnv.Instances[0]; got.InstanceID != 0 || got.InterfaceCount != 0 {
 				t.Fatalf("removed root base instance = %+v, want idle instance 0", got)
 			}
 			f.callback(t, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-remove"})
@@ -197,11 +206,11 @@ func (f *ospfRuntimeRollbackFixture) apply(t *testing.T, cfg string) {
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: Namespace, Changed: cfg}}})
 }
 
-func (f *ospfRuntimeRollbackFixture) document(t *testing.T, command string, out any) {
+func (f *ospfRuntimeRollbackFixture) document(t *testing.T, command string, pipes []rpc.PipeOperation, out any) {
 	t.Helper()
 	var document json.RawMessage
 	if f.bridge != nil {
-		answer, err := f.bridge.ExecuteCommand(f.ctx, "rollback", command, nil, "", nil)
+		answer, err := f.bridge.ExecuteCommand(f.ctx, "rollback", command, nil, "", pipes)
 		if err != nil {
 			t.Fatalf("%s: %v", command, err)
 		}
@@ -211,7 +220,7 @@ func (f *ospfRuntimeRollbackFixture) document(t *testing.T, command string, out 
 		document = answer.Data
 	} else {
 		answer, err := f.engine.mux.CallAnswer(f.ctx, "ze-plugin-callback:execute-command",
-			rpc.ExecuteCommandInput{Serial: "rollback", Command: command})
+			rpc.ExecuteCommandInput{Serial: "rollback", Command: command, Pipe: pipes})
 		if err != nil {
 			t.Fatalf("%s: %v", command, err)
 		}
@@ -229,16 +238,28 @@ func (f *ospfRuntimeRollbackFixture) document(t *testing.T, command string, out 
 
 func (f *ospfRuntimeRollbackFixture) assertRuntime(t *testing.T, cost uint16, child uint8) {
 	t.Helper()
-	var interfaces []ospfiface.Snapshot
-	f.document(t, "show ospf interface", &interfaces)
+	var ifaceEnv struct {
+		Interfaces []ospfiface.Snapshot `json:"interfaces"`
+	}
+	f.document(t, cmdShowInterface, nil, &ifaceEnv)
+	if ifaceEnv.Interfaces == nil {
+		t.Fatal("interface envelope missing \"interfaces\" field")
+	}
+	interfaces := ifaceEnv.Interfaces
 	if len(interfaces) != 1 {
 		t.Fatalf("base interfaces = %+v, want only eth0", interfaces)
 	}
 	if got := interfaces[0]; got.Name != "eth0" || got.Cost != cost || !got.Passive {
 		t.Fatalf("base interface = %+v, want passive eth0 cost %d", got, cost)
 	}
-	var instances []instanceSummaryView
-	f.document(t, "show ospf instance", &instances)
+	var instEnv struct {
+		Instances []instanceSummaryView `json:"instances"`
+	}
+	f.document(t, cmdShowInstance, nil, &instEnv)
+	if instEnv.Instances == nil {
+		t.Fatal("instance envelope missing \"instances\" field")
+	}
+	instances := instEnv.Instances
 	if len(instances) != 2 {
 		t.Fatalf("instances = %+v, want base and instance %d", instances, child)
 	}
@@ -262,33 +283,36 @@ func (f *ospfRuntimeRollbackFixture) assertRouterMetric(t *testing.T, cost uint1
 	t.Helper()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
-	var last []ospflsdb.Snapshot
+	pipes := []rpc.PipeOperation{{Name: ospfPipeLimit, Args: []string{ospfLimitKeyType, dbTypeRouter}}}
+	var last ospfDatabaseEnvelope
 	for {
-		f.document(t, cmdShowDatabaseRouter, &last)
-		for _, snapshot := range last {
-			for _, area := range snapshot.Areas {
-				for _, row := range area.LSAs {
-					if row.AdvertisingRouter != "10.0.0.1" || row.LinkStateID != "10.0.0.1" {
-						continue
-					}
-					seq, err := strconv.ParseInt(row.Sequence, 10, 32)
-					if err != nil {
-						t.Fatalf("Router-LSA sequence %q: %v", row.Sequence, err)
-					}
-					body := packet.RouterLSA{Links: []packet.RouterLink{{
-						LinkID: types.LinkStateID{192, 0, 2, 0}, LinkData: [4]byte{255, 255, 255, 0},
-						Type: packet.RouterLinkTypeStub, Metric: types.Metric(cost),
-					}}}
-					lsa := packet.LSA{Header: packet.LSAHeader{
-						Options: types.OptionE, Type: types.LSTypeRouter,
-						LinkStateID: types.LinkStateID{10, 0, 0, 1}, AdvertisingRouter: types.RouterID{10, 0, 0, 1},
-						Sequence: types.LSSequenceNumber(uint32(seq)),
-					}, Router: &body}
-					wire := make([]byte, lsa.EncodedLen())
-					lsa.WriteTo(wire, 0)
-					if row.Age < types.MaxAge && row.Checksum == lsa.Header.Checksum && row.Length == lsa.Header.Length {
-						return
-					}
+		last = ospfDatabaseEnvelope{}
+		f.document(t, cmdShowDatabase, pipes, &last)
+		if last.Areas == nil {
+			t.Fatalf("show ospf database | limit type router envelope missing \"areas\" field")
+		}
+		for _, area := range last.Areas {
+			for _, row := range area.LSAs {
+				if row.AdvertisingRouter != "10.0.0.1" || row.LinkStateID != "10.0.0.1" {
+					continue
+				}
+				seq, err := strconv.ParseInt(row.Sequence, 10, 32)
+				if err != nil {
+					t.Fatalf("Router-LSA sequence %q: %v", row.Sequence, err)
+				}
+				body := packet.RouterLSA{Links: []packet.RouterLink{{
+					LinkID: types.LinkStateID{192, 0, 2, 0}, LinkData: [4]byte{255, 255, 255, 0},
+					Type: packet.RouterLinkTypeStub, Metric: types.Metric(cost),
+				}}}
+				lsa := packet.LSA{Header: packet.LSAHeader{
+					Options: types.OptionE, Type: types.LSTypeRouter,
+					LinkStateID: types.LinkStateID{10, 0, 0, 1}, AdvertisingRouter: types.RouterID{10, 0, 0, 1},
+					Sequence: types.LSSequenceNumber(uint32(seq)),
+				}, Router: &body}
+				wire := make([]byte, lsa.EncodedLen())
+				lsa.WriteTo(wire, 0)
+				if row.Age < types.MaxAge && row.Checksum == lsa.Header.Checksum && row.Length == lsa.Header.Length {
+					return
 				}
 			}
 		}

@@ -60,7 +60,7 @@ func originateV6Raw(t *testing.T, e *engine, wire ospfv3types.LSType, router typ
 
 func v3DetailRowsOf(t *testing.T, e *engine, scopeFilter string) []v3DetailLSA {
 	t.Helper()
-	out, err := e.v3DatabaseDetailSnapshot("", scopeFilter)
+	out, err := e.v3DatabaseDetailSnapshot("", scopeFilter, true)
 	if err != nil {
 		t.Fatalf("v3DatabaseDetailSnapshot(%q): %v", scopeFilter, err)
 	}
@@ -144,7 +144,7 @@ func TestV3DatabaseScopeFilter(t *testing.T) {
 		t.Fatalf("scope=as rows = %+v", as)
 	}
 	// A reserved / unknown scope selector is rejected.
-	if _, err := e.v3DatabaseDetailSnapshot("", "reserved"); err == nil {
+	if _, err := e.v3DatabaseDetailSnapshot("", "reserved", true); err == nil {
 		t.Fatalf("reserved scope should be rejected")
 	}
 }

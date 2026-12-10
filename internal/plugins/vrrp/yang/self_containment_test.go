@@ -17,15 +17,22 @@ import (
 // would leave a handler-less command after the plugin is removed) or dropped
 // from the plugin schema (which would unwire the command).
 func TestVRRPCmdSchemaOwnsShowVRRP(t *testing.T) {
+	src := ZeVrrpCmd.SourceText()
 	for _, want := range []string{
 		`ze:command "ze-vrrp:show-vrrp"`,
-		`ze:command "ze-vrrp:show-interface"`,
-		`ze:command "ze-vrrp:show-statistics"`,
 		`ze:command "ze-vrrp:clear-statistics"`,
 		"container vrrp",
 	} {
-		if !strings.Contains(ZeVrrpCmd.SourceText(), want) {
+		if !strings.Contains(src, want) {
 			t.Errorf("ze-vrrp-cmd.yang must declare %q so removing vrrp removes the surface", want)
+		}
+	}
+	for _, retired := range []string{
+		`ze:command "ze-vrrp:show-interface"`,
+		`ze:command "ze-vrrp:show-statistics"`,
+	} {
+		if strings.Contains(src, retired) {
+			t.Errorf("ze-vrrp-cmd.yang must not declare retired %q", retired)
 		}
 	}
 }

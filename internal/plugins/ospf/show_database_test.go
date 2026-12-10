@@ -1,8 +1,8 @@
-// VALIDATES: spec-ospf-13 AC-4 + spec-ospf-ext-1 -- the database subview filter keeps
-// only LSAs of the requested LS Type, and the subview map covers the six base types
-// (router/network/summary/asbr-summary/external/nssa-external) plus the three RFC 5250
-// opaque subviews (opaque-link/opaque-area/opaque-as).
-// PREVENTS: a subview that leaks other LS types or a missing subview mapping.
+// VALIDATES: spec-ospf-13 AC-4 + spec-ospf-ext-1 + spec-cli-command-rationalization-families AC-1 --
+// the database type filter keeps only LSAs of the requested LS Type, and ospfDatabaseTypeMap covers
+// the six base types (router/network/summary/asbr-summary/external/nssa-external) plus the three
+// RFC 5250 opaque types (opaque-link/opaque-area/opaque-as).
+// PREVENTS: a type filter that leaks other LS types or a missing `| limit type` mapping.
 package ospf
 
 import (
@@ -26,17 +26,17 @@ func TestDatabaseSubviewFilter(t *testing.T) {
 
 func TestDatabaseSubviewMapCovers6Types(t *testing.T) {
 	want := map[string]string{
-		"show ospf database router":        "router",
-		"show ospf database network":       "network",
-		"show ospf database summary":       "summary-network",
-		"show ospf database asbr-summary":  "summary-asbr",
-		"show ospf database external":      "as-external",
-		"show ospf database nssa-external": "nssa",
-		"show ospf database opaque-link":   "opaque-link", // Type 9 (RFC 5250)
-		"show ospf database opaque-area":   "opaque-area", // Type 10 (RFC 5250)
-		"show ospf database opaque-as":     "opaque-as",   // Type 11 (RFC 5250)
+		"router":        "router",
+		"network":       "network",
+		"summary":       "summary-network",
+		"asbr-summary":  "summary-asbr",
+		"external":      "as-external",
+		"nssa-external": "nssa",
+		"opaque-link":   "opaque-link", // Type 9 (RFC 5250)
+		"opaque-area":   "opaque-area", // Type 10 (RFC 5250)
+		"opaque-as":     "opaque-as",   // Type 11 (RFC 5250)
 	}
-	assert.Equal(t, want, dbSubviewType)
+	assert.Equal(t, want, ospfDatabaseTypeMap)
 }
 
 func TestDatabaseSnapshotByTypeNilLSDB(t *testing.T) {

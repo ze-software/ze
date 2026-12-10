@@ -252,7 +252,7 @@ func srReceiveLANAdjSID(value []byte) {
 	}
 }
 
-// ---- Render (show ospf database opaque-area) ----
+// ---- Render (show ospf database | limit type opaque-area) ----
 
 func srRenderPrefixSID(value []byte) string {
 	p, err := sr.DecodePrefixSIDValue(value)

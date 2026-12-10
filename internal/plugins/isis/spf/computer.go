@@ -501,8 +501,8 @@ func (c *Computer) Routes() []RouteEntry {
 	return append([]RouteEntry(nil), c.last...)
 }
 
-// SnapshotV6 returns the `show isis route ipv6` view of the currently installed
-// IPv6 route set (isis-12), reflecting the last Run.
+// SnapshotV6 returns the currently installed IPv6 route set (surfaced by
+// `show isis route` and `show isis route | limit family ipv6`), reflecting the last Run.
 func (c *Computer) SnapshotV6() []RouteSnapshotEntry {
 	c.mu.Lock()
 	routes := append([]RouteEntry(nil), c.lastV6...)

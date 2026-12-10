@@ -17,7 +17,7 @@ import (
 )
 
 // Snapshot returns a read-only copy of every live session's observable
-// state. Sessions are sorted by (mode, vrf, peer) so `show bfd sessions`
+// state. Sessions are sorted by (mode, vrf, peer) so `show bfd`
 // produces deterministic output across calls.
 //
 // Safe for concurrent use. The method acquires l.mu briefly to walk the
@@ -45,7 +45,7 @@ func (l *Loop) Snapshot() []api.SessionState {
 // SessionDetail returns the SessionState for a single session matched by
 // peer address. Comparison is case-insensitive on the string form of
 // api.Key.Peer, which matches how an operator would spell the argument
-// to `show bfd session <peer>`. The bool return is false if no session
+// to `show bfd | limit address <peer>`. The bool return is false if no session
 // with that peer currently exists.
 //
 // Safe for concurrent use.

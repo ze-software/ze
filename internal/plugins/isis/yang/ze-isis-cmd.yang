@@ -10,8 +10,11 @@ module ze-isis-cmd {
     // generic show and clear verb roots.
     // See ai/rules/plugin-self-containment.md.
     description "The show isis and clear isis command tree, owned by the isis component.";
-    // show isis neighbor, database[ detail], route, interface, hostname and
-    // spf-log, and clear isis adjacency all and counters.
+    // show isis [neighbor | database | route | interface | hostname | spf-log]
+    // and clear isis adjacency all and counters.
+    revision 2026-12-09 {
+        description "Add bare show isis; retire show isis database detail onto | depth 2 / | recursive and show isis route ipv6 onto | limit family ipv6.";
+    }
     revision 2026-10-17 {
         description "clear isis adjacency alone is refused; clear isis adjacency all tears down every adjacency.";
     }
@@ -25,10 +28,12 @@ module ze-isis-cmd {
 
         container isis {
             config false;
-            description "The IS-IS commands read the state ISO/IEC 10589 and RFC 1195
-define: the neighbors, the link-state database, the routes, the interfaces, the
-hostnames, and the SPF history.";
-            ze:help "IS-IS neighbors, database, routes, interfaces, hostnames, and SPF history.";
+            ze:command "ze-isis:show-isis";
+            description "Returns an IS-IS speaker overview (System ID, level, NETs, overload state,
+and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use | status
+or | summary for focused views, or the subcommands for neighbors, database,
+routes, interfaces, hostnames, and SPF history.";
+            ze:help "Show IS-IS speaker overview and status.";
 
             container neighbor {
                 config false;
@@ -43,33 +48,18 @@ time for each IS-IS neighbor.";
                 ze:command "ze-isis:show-database";
                 description "Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,
 and overload bit, across Level-1 and Level-2. The own field is true on the
-LSPs this node originated and false on the LSPs it learned from a neighbor.";
+LSPs this node originated and false on the LSPs it learned from a neighbor.
+Use | depth 2 or | recursive to expand decoded TLVs.";
                 ze:help "Show the IS-IS link-state database.";
-
-                container detail {
-                    config false;
-                    ze:command "ze-isis:show-database-detail";
-                    description "Expands each LSP into its decoded TLVs (type, length, value) so you can read
-exactly what each node advertises. It carries the same fields as the summary
-view, the own field included.";
-                    ze:help "Show the IS-IS link-state database with TLV detail.";
-                }
             }
 
             container route {
                 config false;
                 ze:command "ze-isis:show-route";
-                description "Lists each prefix the SPF installed with its metric, level, up/down bit, and
-next-hops (address and outgoing interface).";
+                description "Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
+level, up/down bit, and next-hops (address and outgoing interface). Narrow by
+address family with | limit family ipv4 or | limit family ipv6.";
                 ze:help "Show IS-IS-computed routes.";
-
-                container ipv6 {
-                    config false;
-                    ze:command "ze-isis:show-route-ipv6";
-                    description "Lists each IPv6 prefix the SPF installed with its metric, level, and next-hops
-(link-local address and outgoing interface).";
-                    ze:help "Show IS-IS-computed IPv6 routes (RFC 5308).";
-                }
             }
 
             container interface {

@@ -19,10 +19,10 @@ const (
 // link-local address, its Options for the link, and the IPv6 prefixes the router
 // associates with the link. Each prefix's 16-bit field is Reserved (0).
 type LinkLSA struct {
-	RtrPriority   uint8
-	Options       types.Options
-	LinkLocalAddr [16]byte
-	Prefixes      []Prefix
+	RtrPriority   uint8         `json:"rtr-priority"`
+	Options       types.Options `json:"options"`
+	LinkLocalAddr [16]byte      `json:"link-local-addr"`
+	Prefixes      []Prefix      `json:"prefixes"`
 }
 
 // decodeLinkLSA parses a Link-LSA body. The 32-bit prefix count is validated

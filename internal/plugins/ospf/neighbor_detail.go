@@ -22,12 +22,12 @@ type neighborDetailView struct {
 	OptionBits    []string `json:"option-bits"`
 }
 
-// neighborDetailSnapshot renders `show ospf neighbor detail` (OSPFv2: O-bit + option bits).
+// neighborDetailSnapshot renders `show ospf neighbor | recursive` (OSPFv2: O-bit + option bits).
 func (e *engine) neighborDetailSnapshot() []any {
 	return e.wrapNeighborDetail(false)
 }
 
-// v3NeighborDetailSnapshot renders `show ospf ipv6 neighbor detail` (OSPFv3 option bits +
+// v3NeighborDetailSnapshot renders `show ospf ipv6 neighbor | recursive` (OSPFv3 option bits +
 // the advertised Interface ID, already on Detail).
 func (e *engine) v3NeighborDetailSnapshot() []any {
 	return e.wrapNeighborDetail(true)

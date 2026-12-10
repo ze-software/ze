@@ -1,7 +1,7 @@
 // VALIDATES: the SR sub-TLV wire callbacks in sr.go -- the RFC 7684 Extended Link
 // LAN-Adj-SID builder (srBuildLANAdjSID), the ext-4 Receive validators that count a
 // malformed sub-TLV (srReceivePrefixSID/srReceiveAdjSID/srReceiveLANAdjSID), and the
-// `show ospf database opaque-area` render callbacks (srRenderPrefixSID/srRenderAdjSID/
+// `show ospf database | limit type opaque-area` render callbacks (srRenderPrefixSID/srRenderAdjSID/
 // srRenderLANAdjSID via srRenderAdj). Each asserts the DECODED fields of a value built
 // through the sr/ codec, not a shape-only check.
 // PREVENTS: a builder emitting the wrong sub-TLV type or losing the Neighbor ID; a

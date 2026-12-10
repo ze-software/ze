@@ -272,7 +272,7 @@ func newRIOriginator() *riOriginator { return &riOriginator{prev: map[riOrigKey]
 // Scope override selects area/AS/link (RFC 7770 sec 2.7).
 func registerRIConsumer(e *engine) error {
 	// spec-ospf-ext-14: wire the RI opaque body decoder into the debug detail registry so
-	// `show ospf database opaque-area detail` renders RI LSAs as their TLV stream.
+	// `show ospf database | limit type opaque-area | recursive` renders RI LSAs as their TLV stream.
 	registerOpaqueDetailDecoder(packet.RIOpaqueType, "router-information", func(b []byte) (any, error) {
 		v, err := packet.DecodeRITLVStream(b)
 		return v, err

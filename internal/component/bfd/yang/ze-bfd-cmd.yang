@@ -5,6 +5,9 @@ module ze-bfd-cmd {
     import ze-cli-show-cmd  { prefix clishowcmd; }
     description
         "BFD session state, timers, and profile configuration.";
+    revision 2026-12-09 {
+        description "Consolidate show bfd sessions and show bfd session address onto bare show bfd with | limit address, | status, and | summary pipes.";
+    }
     revision 2026-04-11 {
         description "Initial revision (spec-bfd-4).";
     }
@@ -12,42 +15,14 @@ module ze-bfd-cmd {
     augment "/clishowcmd:show" {
         container bfd {
             config false;
-            description "The timers reported are the negotiated ones and not the configured ones.
-                         BFD takes the slower of the two peers' intervals. A session can therefore
-                         run slower than this router asked for.";
-            ze:help "BFD session state and timer configuration.";
-
-            container sessions {
-                config false;
-                ze:command "ze-bfd:show-sessions";
-                ze:rpc "ze-bfd-api:show-sessions";
-                description "One line per session: peer address, state, negotiated
-tx/rx intervals, and detect multiplier.";
-                ze:help "List all active BFD sessions.";
-            }
-
-            container session {
-                config false;
-                description "The address selects a single session. A router with several sessions to one peer
-                             over different links reports each of them separately.";
-                ze:help "Show one BFD session selected by peer address.";
-
-                container address {
-                    config false;
-                    ze:command "ze-bfd:show-session";
-                    ze:rpc "ze-bfd-api:show-session";
-                    description "Pass the peer address. Returns local/remote
-discriminators, negotiated timers, detection time, and packet counters.";
-                    ze:help "Show full detail for one BFD session.";
-                    leaf address {
-                        type string;
-                        mandatory true;
-                        description "An IPv4 or IPv6 address in its usual text form. A value that
-does not parse fails with bfd: invalid peer address before any lookup.";
-                        ze:help "Peer address";
-                    }
-                }
-            }
+            ze:command "ze-bfd:show-bfd";
+            ze:rpc "ze-bfd-api:show-bfd";
+            description "List live BFD sessions with peer address, state, negotiated
+timers, detect multiplier, and packet counters. The timers reported are the
+negotiated ones and not the configured ones; BFD takes the slower of the two
+peers' intervals. Narrow to one peer with '| limit address <peer>', or project
+views with '| status' or '| summary'. Subcommand: profile.";
+            ze:help "Show BFD session state and timer configuration.";
 
             container profile {
                 config false;

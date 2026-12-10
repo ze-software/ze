@@ -95,13 +95,17 @@ func (e *isisRollbackEngine) callback(t *testing.T, ctx context.Context, method 
 }
 
 // advertises reports whether an own LSP carries a TLV 135 entry for the packed
-// IPv4 prefix hex, read through `show isis database detail`.
+// IPv4 prefix hex, read through `show isis database | recursive`.
 func (e *isisRollbackEngine) advertises(t *testing.T, ctx context.Context, packed string) bool {
 	t.Helper()
 	answer, err := e.mux.CallAnswer(ctx, "ze-plugin-callback:execute-command",
-		rpc.ExecuteCommandInput{Serial: "1", Command: cmdShowDatabaseDetail})
+		rpc.ExecuteCommandInput{
+			Serial:  "1",
+			Command: cmdShowDatabase,
+			Pipe:    []rpc.PipeOperation{{Name: pipeOpRecursive}},
+		})
 	if err != nil {
-		t.Fatalf("show isis database detail: %v", err)
+		t.Fatalf("show isis database | recursive: %v", err)
 	}
 	// One document answer: the head, one record carrying the whole reply, the
 	// terminator (pkg/plugin/sdk/sdk_callbacks.go, executeCommandAnswer).
@@ -110,19 +114,24 @@ func (e *isisRollbackEngine) advertises(t *testing.T, ctx context.Context, packe
 		document = record.Item
 	}
 	if answerErr := answer.Err(); answerErr != nil {
-		t.Fatalf("show isis database detail answer: %v", answerErr)
+		t.Fatalf("show isis database | recursive answer: %v", answerErr)
 	}
-	var lsps []struct {
-		Own  bool `json:"own"`
-		TLVs []struct {
-			Type  uint8  `json:"type"`
-			Value string `json:"value"`
-		} `json:"tlvs"`
+	var envelope struct {
+		LSPs []struct {
+			Own  bool `json:"own"`
+			TLVs []struct {
+				Type  uint8  `json:"type"`
+				Value string `json:"value"`
+			} `json:"tlvs"`
+		} `json:"lsps"`
 	}
-	if err := json.Unmarshal(document, &lsps); err != nil {
-		t.Fatalf("show isis database detail data %s: %v", document, err)
+	if err := json.Unmarshal(document, &envelope); err != nil {
+		t.Fatalf("show isis database | recursive data %s: %v", document, err)
 	}
-	for _, lsp := range lsps {
+	if envelope.LSPs == nil {
+		t.Fatalf("show isis database | recursive data %s: missing lsps key", document)
+	}
+	for _, lsp := range envelope.LSPs {
 		if !lsp.Own {
 			continue
 		}
@@ -141,7 +150,7 @@ func (e *isisRollbackEngine) advertises(t *testing.T, ctx context.Context, packe
 // redistributed route, apply config B (export final deny) through
 // config-verify and config-apply, then send config-rollback. The installed
 // chain must accept the route again and the own LSP must advertise it again,
-// read through `show isis database detail`. Without the OnConfigRollback
+// read through `show isis database | recursive`. Without the OnConfigRollback
 // registration the SDK answers the rollback as a no-op and B's chain stays.
 func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	const (

@@ -1,7 +1,7 @@
 // VALIDATES: spec-ospf-ext-4 end-to-end user stories through the live engine -- the Extended
 // Prefix/Link consumers register and are discovered; enabling extended-prefix/extended-link
-// originates Opaque Type 7/8 LSAs through the ext-1 carrier that `show ospf database
-// opaque-area`/`opaque-as` decode; a received Extended Prefix LSA is decoded and resolved; a
+// originates Opaque Type 7/8 LSAs through the ext-1 carrier that `show ospf database |
+// limit type opaque-area` / `opaque-as` decode; a received Extended Prefix LSA is decoded and resolved; a
 // registered sub-TLV codec is dispatched on receive; and the decode path splits the LS-ID to
 // Opaque Type 7/8 with a decodable body.
 // PREVENTS: the consumers compiling but not wired to origination, reception, the sub-TLV hook,
@@ -127,7 +127,7 @@ func TestOSPFExtPrefixReceiveFunctional(t *testing.T) {
 	if _, ok := eng.extRecv.lookupPrefix(adv, types.BackboneArea, [5]byte{10, 5, 5, 0, 24}); !ok {
 		t.Fatalf("received Extended Prefix not resolved into the receive store")
 	}
-	// The stored LSA decodes in `show ospf database opaque-area`.
+	// The stored LSA decodes in `show ospf database | limit type opaque-area`.
 	db := eng.extOpaqueDecode(OpaqueScopeArea)
 	if len(db.ExtendedPrefix) == 0 {
 		t.Fatalf("received Extended Prefix LSA not shown in opaque-area decode")

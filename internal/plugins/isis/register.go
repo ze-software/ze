@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/command"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -214,6 +215,11 @@ func registerISIS() {
 	// two config-sanity codes, never the raw-socket code (one code, one owner).
 	registerISISDoctor()
 
+	// Isolate `show isis` from its child subjects (`neighbor`, `database`,
+	// `route`, `interface`, `hostname`, `spf-log`) so parent pipes and metadata
+	// never leak downward.
+	command.RegisterChildBoundary(cmdShowISIS, nil)
+
 	reg := registry.Registration{
 		Name:        componentName,
 		Description: "Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP",
@@ -235,6 +241,7 @@ func registerISIS() {
 		Receives:       isisReceives(),
 		RunEngine:      runISISEngine,
 		Commands:       commandDecls(),
+		Pipes:          pipeDecls(),
 		// The component and its transport share one logger. The transport's
 		// own default discards, so without this its warnings (a circuit whose
 		// receive path ended among them) never reach the daemon log. One
@@ -589,47 +596,17 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		return nil
 	})
 
-	// OnExecuteCommand: dispatch the full `show isis <noun>` / `clear isis
-	// <action>` surface (spec-isis-13). Each show command returns a read-only
-	// snapshot the siblings produce; the clear actions mutate runtime state and
-	// return a status payload. The CLI proxy (cmd_show.go) forwards a fixed
-	// command string here, so the switch is exhaustive over the registered set.
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		const statusDone = "done"
+	// OnExecuteCommand: dispatch the `show isis*` / `clear isis*` surface with
+	// declared pipe operations (show_views.go). Each show command returns a
+	// named JSON object envelope; the clear actions mutate runtime state and
+	// return a status payload.
+	p.OnExecuteCommand(func(_, cmd string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		e := currentEngine()
 		if e == nil {
-			return "error", "", opererr.New("IS-IS engine not started",
+			return rpc.StatusError, "", opererr.New("IS-IS engine not started",
 				"The IS-IS plugin has not completed startup configuration yet.", "ze show status")
 		}
-		switch command {
-		case cmdShowNeighbor:
-			return statusDone, e.neighborSnapshot(), nil
-		case cmdShowDatabase:
-			return statusDone, e.databaseSnapshot(), nil
-		case cmdShowDatabaseDetail:
-			return statusDone, e.databaseDetailSnapshot(), nil
-		case cmdShowRoute:
-			return statusDone, e.routeSnapshot(), nil
-		case cmdShowRouteIPv6:
-			// IPv6 route table (isis-12); isis-13 refines the grammar/rendering.
-			return statusDone, e.routeSnapshotV6(), nil
-		case cmdShowInterface:
-			return statusDone, e.interfaceSnapshot(), nil
-		case cmdShowHostname:
-			// System ID -> dynamic hostname mapping (TLV 137, RFC 5301).
-			return statusDone, e.hostnameSnapshot(), nil
-		case cmdShowSPFLog:
-			return statusDone, e.spfLogView(), nil
-		case cmdClearAdjacency:
-			n := e.clearAdjacencies()
-			return statusDone, clearResult{Action: cmdClearAdjacency, Cleared: n}, nil
-		case cmdClearCounters:
-			e.clearCounters()
-			return statusDone, clearResult{Action: cmdClearCounters, Cleared: 0}, nil
-		default:
-			return "error", "", opererr.New("unknown command: "+command,
-				"The IS-IS plugin does not provide this command.", "ze help command isis")
-		}
+		return e.executeCommand(cmd, cmdArgs, pipes)
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
@@ -638,6 +615,7 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		ApplyBudget:  1,
 		DrainBudget:  isisDrainBudgetSeconds,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        isisSends(),
 		Receives:     isisReceives(),
 	})
@@ -667,15 +645,230 @@ type clearResult struct {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowNeighbor},
-		{Name: cmdShowDatabase},
-		{Name: cmdShowDatabaseDetail},
-		{Name: cmdShowRoute},
-		{Name: cmdShowRouteIPv6},
-		{Name: cmdShowInterface},
-		{Name: cmdShowHostname},
-		{Name: cmdShowSPFLog},
-		{Name: cmdClearAdjacency},
-		{Name: cmdClearCounters},
+		{
+			Name:      cmdShowISIS,
+			ShortHelp: "Show IS-IS speaker overview and status",
+			Description: "Shows IS-IS speaker identity, configured NETs, level, metric style, " +
+				"overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs. " +
+				"Use | status or | summary for compact views.",
+			Shape: shapeDoc,
+			Columns: []string{
+				"configured", colSystemID, "hostname", colLevel, "metric-style",
+				"overload", "draining", "interfaces-total", "interfaces-active",
+				"adjacencies-total", "adjacencies-up", "lsps-l1", "lsps-l2",
+				"routes-ipv4", "routes-ipv6", "spf-runs", "nets",
+				"lsp-lifetime", "lsp-refresh-interval",
+			},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowISIS, Summary: "Show IS-IS speaker overview"},
+				{Command: cmdShowISIS + " | status", Summary: "Show IS-IS operational health"},
+				{Command: cmdShowISIS + " | summary", Summary: "Show compact IS-IS totals"},
+			},
+		},
+		{
+			Name:      cmdShowNeighbor,
+			ShortHelp: "Show IS-IS adjacencies",
+			Description: "Lists IS-IS neighbor adjacencies across all live circuits wrapped in " +
+				"a neighbors array. Use | status or | summary for adjacency rollups.",
+			Shape: shapeTab,
+			Columns: []string{
+				colSystemID, "interface", colLevel, "state",
+				colIPv4, colIPv6, "hold-time", "hold-expiry-unix",
+			},
+			AddressFields: []string{colIPv4, colIPv6},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowNeighbor, Summary: "Show all IS-IS neighbor adjacencies"},
+				{Command: cmdShowNeighbor + " | status", Summary: "Show neighbor health rollups and rows"},
+				{Command: cmdShowNeighbor + " | summary", Summary: "Show neighbor counts"},
+			},
+		},
+		{
+			Name:      cmdShowDatabase,
+			ShortHelp: "Show the IS-IS link-state database",
+			Description: "Lists Level-1 and Level-2 LSP headers wrapped in an lsps array. " +
+				"Use | depth 2 or | recursive to lazily decode and expand each LSP's TLVs.",
+			Shape: shapeTab,
+			Columns: []string{
+				"lsp-id", colLevel, "sequence", "lifetime", "checksum", "overload", "own",
+			},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowDatabase, Summary: "Show IS-IS link-state database headers"},
+				{Command: cmdShowDatabase + " | depth 2", Summary: "Show IS-IS LSPs with decoded TLVs"},
+				{Command: cmdShowDatabase + " | recursive", Summary: "Show full IS-IS LSPs and decoded TLVs"},
+				{Command: cmdShowDatabase + " | summary", Summary: "Show LSDB counts by level and state"},
+			},
+		},
+		{
+			Name:      cmdShowRoute,
+			ShortHelp: "Show IS-IS-computed routes",
+			Description: "Lists IPv4 and IPv6 routes installed by IS-IS SPF wrapped in a routes array. " +
+				"Narrow by address family with | limit family ipv4 or | limit family ipv6.",
+			Shape: shapeTab,
+			Columns: []string{
+				"prefix", limitKeyFamily, colLevel, "metric", "next-hops",
+			},
+			AddressFields: []string{colNextHop},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowRoute, Summary: "Show all IPv4 and IPv6 IS-IS routes"},
+				{Command: cmdShowRoute + " | limit family ipv4", Summary: "Show IPv4 IS-IS routes"},
+				{Command: cmdShowRoute + " | limit family ipv6", Summary: "Show IPv6 IS-IS routes"},
+				{Command: cmdShowRoute + " | summary", Summary: "Show IS-IS route counts by family and level"},
+			},
+		},
+		{
+			Name:      cmdShowInterface,
+			ShortHelp: "Show IS-IS-enabled circuits",
+			Description: "Lists configured IS-IS interfaces with level, circuit type, metric, timers, " +
+				"passive flag, and Up adjacency count wrapped in an interfaces array.",
+			Shape: shapeTab,
+			Columns: []string{
+				"name", colLevel, "circuit-type", "metric",
+				"adjacencies-up", "passive", "hello-interval", "hold-multiplier",
+			},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowInterface, Summary: "Show all IS-IS-enabled circuits"},
+				{Command: cmdShowInterface + " | summary", Summary: "Show IS-IS circuit totals"},
+			},
+		},
+		{
+			Name:      cmdShowHostname,
+			ShortHelp: "Show the IS-IS dynamic-hostname mapping (RFC 5301)",
+			Description: "Maps each System ID to the dynamic hostname advertised in TLV 137 " +
+				"wrapped in a hostnames array.",
+			Shape:   shapeTab,
+			Columns: []string{colSystemID, "hostname", colLevel},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowHostname, Summary: "Show System ID to hostname mappings"},
+				{Command: cmdShowHostname + " | summary", Summary: "Show dynamic hostname counts"},
+			},
+		},
+		{
+			Name:      cmdShowSPFLog,
+			ShortHelp: "Show recent IS-IS SPF runs",
+			Description: "Lists the bounded history of recent IS-IS SPF computations newest-first " +
+				"wrapped in an entries array.",
+			Shape:   shapeTab,
+			Columns: []string{"time-unix", colLevel, "trigger", "nodes", "duration-seconds"},
+			Examples: []sdk.CommandExampleDecl{
+				{Command: cmdShowSPFLog, Summary: "Show recent IS-IS SPF runs"},
+				{Command: cmdShowSPFLog + " | summary", Summary: "Show SPF run totals by level"},
+			},
+		},
+		{Name: cmdClearAdjacency, ShortHelp: "Tear down every IS-IS adjacency so neighbors re-form"},
+		{Name: cmdClearCounters, ShortHelp: "Reset IS-IS observational counters and the SPF log"},
+	}
+}
+
+// pipeDecls declares the pipe operations the IS-IS plugin owns on its `show isis*`
+// commands (pkg/plugin/rpc/types.go, PipeDecl).
+//
+// It has two readers and MUST stay one function, the same rule commandDecls
+// carries. init() puts it on the registry.Registration and the runner sends it
+// in Stage 1 registration.
+func pipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowISIS,
+			Name:        pipeOpStatus,
+			Description: "Show IS-IS health and operational status",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowISIS,
+			Name:        pipeOpSummary,
+			Description: "Show compact IS-IS overview and totals",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowNeighbor,
+			Name:        pipeOpStatus,
+			Description: "Show IS-IS neighbor health rollups and rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowNeighbor,
+			Name:        pipeOpSummary,
+			Description: "Show IS-IS neighbor counts by level and state",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowDatabase,
+			Name:        pipeOpStatus,
+			Description: "Show LSDB health rollups and LSP rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowDatabase,
+			Name:        pipeOpSummary,
+			Description: "Show compact LSDB counts by level and state",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowDatabase,
+			Name:        pipeOpDepth,
+			Description: "Expand LSP decoded TLVs at depth 2 or greater",
+			Argument:    pipeArgCount,
+		},
+		{
+			Command:     cmdShowDatabase,
+			Name:        pipeOpRecursive,
+			Description: "Expand all LSPs with decoded TLVs",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowRoute,
+			Name:        pipeOpStatus,
+			Description: "Show IS-IS route rollups and rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowRoute,
+			Name:        pipeOpSummary,
+			Description: "Show compact IS-IS route counts by family and level",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowRoute,
+			Name:        pipeOpLimit,
+			Description: "Narrow IS-IS routes by address family (ipv4 or ipv6)",
+			Argument:    pipeArgText,
+			Keys:        []string{limitKeyFamily},
+		},
+		{
+			Command:     cmdShowInterface,
+			Name:        pipeOpStatus,
+			Description: "Show IS-IS circuit health rollups and rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowInterface,
+			Name:        pipeOpSummary,
+			Description: "Show compact IS-IS circuit counts",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowHostname,
+			Name:        pipeOpStatus,
+			Description: "Show dynamic hostname counts and rows",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowHostname,
+			Name:        pipeOpSummary,
+			Description: "Show compact dynamic hostname counts",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowSPFLog,
+			Name:        pipeOpStatus,
+			Description: "Show SPF run totals and log entries",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowSPFLog,
+			Name:        pipeOpSummary,
+			Description: "Show compact SPF run counts by level",
+			Argument:    pipeArgNone,
+		},
 	}
 }

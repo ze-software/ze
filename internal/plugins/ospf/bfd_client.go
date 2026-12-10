@@ -357,7 +357,7 @@ func (e *engine) detachBFDClient(c *bfdClient, svc api.Service) {
 }
 
 // showBFDSessionsFix lists the sessions the BFD engine holds, a refused release among them.
-const showBFDSessionsFix = "ze show bfd sessions"
+const showBFDSessionsFix = "ze show bfd"
 
 // bfdReleaseRefusedWhy is why a refused release matters. ReleaseSession refuses only a
 // handle that another implementation issued (the BFD engine's ErrForeignHandle), and

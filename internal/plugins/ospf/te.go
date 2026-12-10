@@ -75,7 +75,7 @@ func (e *engine) setTEMetrics(reg metrics.Registry) {
 // Type 10 vs Type 11 choice overrides it per origination (RFC 5392 sec 3.1.1).
 func registerTEConsumer(e *engine) error {
 	// spec-ospf-ext-14: wire the TE opaque body decoder into the debug detail registry so
-	// `show ospf database opaque-area detail` renders TE LSAs as typed sub-TLVs. Registered
+	// `show ospf database | limit type opaque-area | recursive` renders TE LSAs as typed sub-TLVs. Registered
 	// here (the TE consumer's own file) so removing TE removes its detail view too.
 	registerOpaqueDetailDecoder(packet.TEOpaqueType, "traffic-engineering", func(b []byte) (any, error) {
 		v, err := packet.DecodeTELSA(b)

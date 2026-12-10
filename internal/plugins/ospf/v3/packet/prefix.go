@@ -15,10 +15,10 @@ const prefixHeaderLen = 4
 // inlined inter-area/external carriers. Address holds exactly ByteLen octets of
 // the prefix, padded to a 32-bit word with zero bits past the prefix length.
 type Prefix struct {
-	Length  types.PrefixLength
-	Options types.PrefixOptions
-	Field16 uint16
-	Address []byte
+	Length  types.PrefixLength  `json:"length"`
+	Options types.PrefixOptions `json:"options"`
+	Field16 uint16              `json:"field16"`
+	Address []byte              `json:"address"`
 }
 
 // decodePrefix parses one prefix in the repeating-entry carriage form

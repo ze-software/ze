@@ -350,7 +350,7 @@ func TestISISEngineDatabaseSnapshot(t *testing.T) {
 
 // TestISISEngineDatabaseSnapshotOwn proves the `own` marker survives the whole
 // path an operator sees it through: Entry.own -> LSPSnapshot.Own -> the JSON row
-// of `show isis database` AND `show isis database detail`.
+// of `show isis database` AND `show isis database | recursive`.
 //
 // VALIDATES: databaseSnapshot and databaseDetailSnapshot both emit the `own` key,
 //
@@ -423,7 +423,7 @@ func TestISISEngineDatabaseSnapshotOwn(t *testing.T) {
 		rows []any
 	}{
 		{"show isis database", eng.databaseSnapshot()},
-		{"show isis database detail", eng.databaseDetailSnapshot()},
+		{"show isis database | recursive", eng.databaseDetailSnapshot()},
 	} {
 		byID := decode(t, tc.rows)
 		mine, ok := byID[ownID.String()]
@@ -494,7 +494,7 @@ func TestISISEngineDatabaseLSPIDUnpolluted(t *testing.T) {
 		rows []any
 	}{
 		{"show isis database", eng.databaseSnapshot()},
-		{"show isis database detail", eng.databaseDetailSnapshot()},
+		{"show isis database | recursive", eng.databaseDetailSnapshot()},
 	} {
 		blob, err := json.Marshal(tc.rows)
 		if err != nil {

@@ -23,21 +23,20 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-// TestISISShowClearRPCsRegistered: the full show/clear surface is registered,
+// TestISISShowClearRPCsRegistered: the surviving show/clear surface is registered,
 // each with a handler and the PluginCommand that lets the engine claim the same
-// command name (proxy contract).
+// command name (proxy contract), and retired subcommand RPCs are absent.
 func TestISISShowClearRPCsRegistered(t *testing.T) {
 	want := map[string]string{
-		"ze-isis:show-neighbor":        cmdShowNeighbor,
-		"ze-isis:show-database":        cmdShowDatabase,
-		"ze-isis:show-database-detail": cmdShowDatabaseDetail,
-		"ze-isis:show-route":           cmdShowRoute,
-		"ze-isis:show-route-ipv6":      cmdShowRouteIPv6,
-		"ze-isis:show-interface":       cmdShowInterface,
-		"ze-isis:show-hostname":        cmdShowHostname,
-		"ze-isis:show-spf-log":         cmdShowSPFLog,
-		"ze-isis:clear-adjacency":      cmdClearAdjacency,
-		"ze-isis:clear-counters":       cmdClearCounters,
+		"ze-isis:show-isis":       cmdShowISIS,
+		"ze-isis:show-neighbor":   cmdShowNeighbor,
+		"ze-isis:show-database":   cmdShowDatabase,
+		"ze-isis:show-route":      cmdShowRoute,
+		"ze-isis:show-interface":  cmdShowInterface,
+		"ze-isis:show-hostname":   cmdShowHostname,
+		"ze-isis:show-spf-log":    cmdShowSPFLog,
+		"ze-isis:clear-adjacency": cmdClearAdjacency,
+		"ze-isis:clear-counters":  cmdClearCounters,
 	}
 	byMethod := make(map[string]pluginserver.RPCRegistration)
 	for _, r := range pluginserver.AllBuiltinRPCs() {
@@ -48,6 +47,10 @@ func TestISISShowClearRPCsRegistered(t *testing.T) {
 		require.Truef(t, ok, "RPC %s is registered", method)
 		assert.NotNilf(t, r.Handler, "RPC %s has a handler", method)
 		assert.Equalf(t, pluginCmd, r.PluginCommand, "RPC %s fronts the right plugin command", method)
+	}
+	for _, retired := range []string{"ze-isis:show-database-detail", "ze-isis:show-route-ipv6"} {
+		_, present := byMethod[retired]
+		assert.Falsef(t, present, "retired RPC %s must be absent", retired)
 	}
 }
 
@@ -61,12 +64,13 @@ func TestISISProxyNilDispatcher(t *testing.T) {
 	assert.Contains(t, resp.Error, "dispatcher unavailable")
 }
 
-// TestISISShowProxyArgsRejected: every proxy rejects extra args before touching
-// the dispatcher (the proxied plugin commands take none).
+// TestISISShowProxyArgsRejected: every surviving proxy rejects extra args before touching
+// the dispatcher (the proxied plugin commands take none), and retired `detail` / `ipv6`
+// tokens return actionable pipe replacements.
 func TestISISShowProxyArgsRejected(t *testing.T) {
 	handlers := []func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
-		forwardShowNeighbor, forwardShowDatabase, forwardShowDatabaseDetail,
-		forwardShowRoute, forwardShowRouteIPv6, forwardShowInterface, forwardShowHostname,
+		forwardShowISIS, forwardShowNeighbor, forwardShowDatabase,
+		forwardShowRoute, forwardShowInterface, forwardShowHostname,
 		forwardShowSPFLog, forwardClearAdjacency, forwardClearCounters,
 	}
 	for _, h := range handlers {
@@ -76,4 +80,18 @@ func TestISISShowProxyArgsRejected(t *testing.T) {
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Contains(t, resp.Error, "unexpected argument")
 	}
+
+	dbResp, err := forwardShowDatabase(&pluginserver.CommandContext{}, commandtest.Args("detail"))
+	require.NoError(t, err)
+	require.NotNil(t, dbResp)
+	assert.Equal(t, plugin.StatusError, dbResp.Status)
+	assert.Contains(t, dbResp.Error, "retired")
+	assert.Contains(t, dbResp.Error, "| depth 2")
+
+	rtResp, err := forwardShowRoute(&pluginserver.CommandContext{}, commandtest.Args("ipv6"))
+	require.NoError(t, err)
+	require.NotNil(t, rtResp)
+	assert.Equal(t, plugin.StatusError, rtResp.Status)
+	assert.Contains(t, rtResp.Error, "retired")
+	assert.Contains(t, rtResp.Error, "| limit family ipv6")
 }

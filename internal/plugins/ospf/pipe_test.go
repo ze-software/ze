@@ -44,7 +44,7 @@ func TestV3NewCommandsPipeComplete(t *testing.T) {
 		t.Fatalf("v6 inject: %v", err)
 	}
 
-	full, err := e.v3DatabaseDetailSnapshot("", "")
+	full, err := e.v3DatabaseDetailSnapshot("", "", true)
 	if err != nil {
 		t.Fatalf("v3 database detail: %v", err)
 	}

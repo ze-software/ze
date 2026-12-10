@@ -1,6 +1,6 @@
 // VALIDATES: spec-ospf-ext-2 end-to-end user stories through the live engine -- the TE
 // opaque consumer registers and is discovered; a configured TE link originates a
-// Router-Address + Link LSA that appears in `show ospf database opaque-area`; a received TE
+// Router-Address + Link LSA that appears in `show ospf database | limit type opaque-area`; a received TE
 // LSA is delivered through the carrier into the TED and listed by `show ospf te-database`;
 // an inter-AS link originates at the configured Type 10/11 scope; TE hex decodes to TLVs;
 // and a received withdraw clears the TED entry.

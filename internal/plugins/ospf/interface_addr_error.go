@@ -190,7 +190,7 @@ func (e *engine) logInterfaceAddressReportError(key interfaceAddressIdentity, ca
 	problem.Str("OSPF cannot update the address warning for interface ").Str(key.name)
 	issue := opererr.Wrap(cause, problem.String(),
 		"The daemon's warning may not reflect the current address inventory; OSPF retries while running",
-		"ze show log recent level warn component ospf")
+		"ze show log recent | limit level warn | limit component ospf")
 	e.log.Warn(issue.Error(), "code", codeOSPFInterfaceAddressesUnavailable,
 		"interface", key.name, "instance", key.instance)
 }

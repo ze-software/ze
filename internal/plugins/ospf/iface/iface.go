@@ -131,7 +131,7 @@ type Config struct {
 	BFDMultiplier uint8
 }
 
-// Detail is the full per-interface state for `show ospf interface detail`
+// Detail is the full per-interface state for `show ospf interface | recursive`
 // (spec-ospf-ext-14): the ISM state, DR/BDR, all three timers, and (OSPFv3) the local
 // Interface ID + Instance ID. Additive over Snapshot; the summary shape is unchanged.
 type Detail struct {

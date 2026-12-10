@@ -49,7 +49,7 @@ func multiHopServiceIn(t *testing.T, vrf string, pinned map[string]any) (*runtim
 // applied by applyPinned; the BGP request goes through
 // pluginService.EnsureSession, which canonicalizes it and hands it to
 // Loop.EnsureSession. The session count and the refcount are read from the
-// loop's Snapshot, which is what `show bfd session` prints.
+// loop's Snapshot, which is what `show bfd` prints.
 //
 // MUTATION: make Loop.sharedEntryLocked return (nil, false) and the BGP
 // request opens a second session, so this test goes red.

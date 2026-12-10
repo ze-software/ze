@@ -3,7 +3,7 @@
 // Related: show_data.go -- the show data builders these RPC proxies forward to
 //
 // The RSVP-TE introspection data lives in the plugin engine, reachable via the
-// commands the component registers ("show rsvp-te session", ...). These builtin
+// commands the component registers ("show rsvp-te lsp", ...). These builtin
 // RPCs are plugin proxies: each declares the plugin command it fronts via
 // PluginCommand, which lets the RSVP-TE engine register the same command name
 // (instead of being rejected as a builtin conflict) and marks the builtin so it
@@ -28,24 +28,34 @@ import (
 // ForwardToPlugin so the two cannot diverge. They match the CommandDecl names
 // the RSVP-TE engine registers in runRSVPTEEngine.
 const (
-	cmdShowSession     = "show rsvp-te session"
+	cmdShowLSP         = "show rsvp-te lsp"
 	cmdShowInterface   = "show rsvp-te interface"
 	cmdShowTunnel      = "show rsvp-te tunnel"
 	cmdShowFastReroute = "show rsvp-te fast-reroute"
+
+	// LSP and tunnel columns the display metadata declares.
+	fieldBandwidth = "bandwidth"
+	fieldLSPID     = "lsp-id"
 )
 
 func init() {
+	command.RegisterShape([]string{cmdShowLSP}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowLSP},
+		command.ColumnOrder{"tunnel-endpoint", "tunnel-id", fieldLSPID, "sender-address", "state", "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
+	)
+	command.RegisterAddressFields([]string{cmdShowLSP}, "tunnel-endpoint", "sender-address")
+
 	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-lsp", Handler: forwardShowSession, PluginCommand: cmdShowSession},
+		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-lsp", Handler: forwardShowLSP, PluginCommand: cmdShowLSP},
 		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
 		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-tunnel", Handler: forwardShowTunnel, PluginCommand: cmdShowTunnel},
 		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-fast-reroute", Handler: forwardShowFastReroute, PluginCommand: cmdShowFastReroute},
 	)
 }
 
-func forwardShowSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowLSP(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	return forwardToRSVPTE(ctx, cmdShowSession, args)
+	return forwardToRSVPTE(ctx, cmdShowLSP, args)
 }
 
 func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

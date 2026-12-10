@@ -94,15 +94,19 @@ func (e *ospfRollbackEngine) callback(t *testing.T, ctx context.Context, method 
 }
 
 // advertises reports whether the LSDB holds a live AS-External-LSA whose Link
-// State ID is linkStateID, read through `show ospf database external`. A
-// withdrawn LSA stays in the LSDB at MaxAge until it is flushed, so an LSA at
+// State ID is linkStateID, read through `show ospf database | limit type external`.
+// A withdrawn LSA stays in the LSDB at MaxAge until it is flushed, so an LSA at
 // MaxAge (RFC 2328 Appendix B, 3600 seconds) is not advertised.
 func (e *ospfRollbackEngine) advertises(t *testing.T, ctx context.Context, linkStateID string) bool {
 	t.Helper()
 	answer, err := e.mux.CallAnswer(ctx, "ze-plugin-callback:execute-command",
-		rpc.ExecuteCommandInput{Serial: "1", Command: cmdShowDatabaseExternal})
+		rpc.ExecuteCommandInput{
+			Serial:  "1",
+			Command: cmdShowDatabase,
+			Pipe:    []rpc.PipeOperation{{Name: ospfPipeLimit, Args: []string{ospfLimitKeyType, dbTypeExternal}}},
+		})
 	if err != nil {
-		t.Fatalf("show ospf database external: %v", err)
+		t.Fatalf("show ospf database | limit type external: %v", err)
 	}
 	// One document answer: the head, one record carrying the whole reply, the
 	// terminator (pkg/plugin/sdk/sdk_callbacks.go, executeCommandAnswer).
@@ -111,23 +115,24 @@ func (e *ospfRollbackEngine) advertises(t *testing.T, ctx context.Context, linkS
 		document = record.Item
 	}
 	if answerErr := answer.Err(); answerErr != nil {
-		t.Fatalf("show ospf database external answer: %v", answerErr)
+		t.Fatalf("show ospf database | limit type external answer: %v", answerErr)
 	}
-	var snapshots []struct {
+	var envelope struct {
 		ASExternal []struct {
 			LinkStateID string `json:"link-state-id"`
 			Age         uint16 `json:"age"`
 		} `json:"as-external"`
 	}
-	if err := json.Unmarshal(document, &snapshots); err != nil {
-		t.Fatalf("show ospf database external data %s: %v", document, err)
+	if err := json.Unmarshal(document, &envelope); err != nil {
+		t.Fatalf("show ospf database | limit type external data %s: %v", document, err)
+	}
+	if envelope.ASExternal == nil {
+		t.Fatalf("show ospf database | limit type external data %s: missing as-external key", document)
 	}
 	const maxAge = 3600
-	for _, snapshot := range snapshots {
-		for _, lsa := range snapshot.ASExternal {
-			if lsa.LinkStateID == linkStateID && lsa.Age < maxAge {
-				return true
-			}
+	for _, lsa := range envelope.ASExternal {
+		if lsa.LinkStateID == linkStateID && lsa.Age < maxAge {
+			return true
 		}
 	}
 	return false
@@ -139,7 +144,7 @@ func (e *ospfRollbackEngine) advertises(t *testing.T, ctx context.Context, linkS
 // redistributed route, apply config B (export final deny) through
 // config-verify and config-apply, then send config-rollback. The installed
 // chain must accept the route again and the LSDB must hold its
-// AS-External-LSA live again, read through `show ospf database external`.
+// AS-External-LSA live again, read through `show ospf database | limit type external`.
 // Without the OnConfigRollback registration the SDK answers the rollback as a
 // no-op and B's chain stays.
 func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {

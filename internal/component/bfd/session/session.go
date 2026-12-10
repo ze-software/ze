@@ -448,7 +448,7 @@ func (m *Machine) MinTTL() uint8 {
 func (m *Machine) DetectMult() uint8 { return m.vars.DetectMult }
 
 // LocalDiag returns the current bfd.LocalDiag (RFC 5880 Section 4.1).
-// Exposed so observability consumers (Snapshot, show bfd sessions)
+// Exposed so observability consumers (Snapshot, show bfd)
 // can report the latest diagnostic without touching the unexported
 // Vars struct.
 func (m *Machine) LocalDiag() packet.Diag { return m.vars.LocalDiag }

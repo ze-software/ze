@@ -602,7 +602,7 @@ func (t *Table) recordEventLocked(event string) {
 }
 
 // recordNeighborEventLocked records the last NSM event on the neighbor (for the ext-14
-// `show ospf neighbor detail` last-event field) and the process-wide event counter.
+// `show ospf neighbor | recursive` last-event field) and the process-wide event counter.
 func (t *Table) recordNeighborEventLocked(n *Neighbor, event string) {
 	n.LastEvent = event
 	t.recordEventLocked(event)

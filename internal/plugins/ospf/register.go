@@ -25,7 +25,6 @@ import (
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -218,6 +217,7 @@ func registerOSPF() {
 		Sends:                   ospfSends(),
 		RunEngine:               runOSPFEngine,
 		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		InProcessConfigVerifier: verifyOSPFConfigSections,
 		// The component and both transports (OSPFv2 and OSPFv3) share one
 		// logger. Each transport's own default discards, so a transport left
@@ -835,142 +835,9 @@ func runOSPFEngine(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(_, command string, cmdArgs []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		const statusDone = "done"
-		const statusError = "error"
+	p.OnExecuteCommand(func(_, command string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		e, inst, v6 := currentRuntime()
-		if e == nil {
-			return statusError, "", opererr.New("OSPF engine not started",
-				"The OSPF plugin has not completed startup configuration yet.",
-				"ze show status")
-		}
-		switch command {
-		case "show ospf":
-			return statusDone, e.processSummary(), nil
-		case "show ospf ipv6":
-			// RFC 5838 §2: identify each OSPFv3 address-family instance (AF + Instance ID).
-			return statusDone, v6.afSummary(), nil
-		case "show ospf instance":
-			return statusDone, inst.instanceSnapshot(), nil
-		case "show ospf neighbor":
-			return statusDone, e.neighborSnapshot(), nil
-		case "show ospf interface":
-			return statusDone, e.interfaceSnapshot(), nil
-		case "show ospf database":
-			return statusDone, e.databaseSnapshot(), nil
-		case cmdShowDatabaseRouter, cmdShowDatabaseNetwork, cmdShowDatabaseSummary,
-			cmdShowDatabaseASBRSummary, cmdShowDatabaseExternal, cmdShowDatabaseNSSAExternal,
-			cmdShowDatabaseOpaqueLink:
-			return statusDone, e.databaseSnapshotByType(dbSubviewType[command]), nil
-		case cmdShowDatabaseOpaqueArea:
-			// RFC 3630 / RFC 5392: decode any TE LSA body inline (AC-16), not as raw hex.
-			// RFC 7684 (spec-ospf-ext-4): also decode Extended Prefix/Link (Opaque Type 7/8).
-			out := e.databaseOpaqueWithTEDecode(dbSubviewType[command], OpaqueScopeArea)
-			return statusDone, e.appendExtOpaqueDecode(out, OpaqueScopeArea), nil
-		case cmdShowDatabaseOpaqueAS:
-			out := e.databaseOpaqueWithTEDecode(dbSubviewType[command], OpaqueScopeAS)
-			return statusDone, e.appendExtOpaqueDecode(out, OpaqueScopeAS), nil
-		case cmdShowDatabaseRI:
-			// RFC 7770: the RI LSAs of e (OSPFv2 opaque type 4), whole, and of each OSPFv3
-			// address family `address-family <af>` selects (function code 12), decoded into
-			// capability bits + TLVs.
-			answer, err := routerInformationView(v6, e, command, cmdArgs)
-			if err != nil {
-				return statusError, "", err
-			}
-			return statusDone, answer, nil
-		case "show ospf te-database":
-			return statusDone, e.teDatabaseSnapshot(), nil
-		case "show ospf route":
-			return statusDone, e.routeSnapshot(), nil
-		case "show ospf route fast-reroute":
-			// spec-ospf-ext-6: RFC 5286 / TI-LFA per-prefix primary + backup + class.
-			return statusDone, e.fastRerouteSnapshot(), nil
-		case "show ospf virtual-links":
-			return statusDone, e.virtualLinkSnapshot(), nil
-		case "show ospf border-routers":
-			return statusDone, e.borderRouterSnapshot(), nil
-		case "show ospf spf":
-			return statusDone, e.spfSnapshot(), nil
-		case "show ospf ldp-sync":
-			return statusDone, e.ldpSyncSnapshot(), nil
-		case cmdShowGracefulRestart:
-			// RFC 3623: OSPFv2 Graceful Restart state (restarter + helper) from the base engine.
-			return statusDone, e.grSnapshot(), nil
-		case cmdShowSegmentRouting:
-			// RFC 8665: OSPFv2 Segment Routing state (SRGB/SRLB, Prefix-SIDs, Adj-SIDs).
-			return statusDone, e.srSnapshot(interfaceFamilyIPv4), nil
-		case cmdClearProcess:
-			return statusDone, clearResult{Action: cmdClearProcess, Cleared: e.clearProcess()}, nil
-		case cmdClearNeighbor:
-			return statusDone, clearResult{Action: cmdClearNeighbor, Cleared: e.clearNeighbors()}, nil
-		case cmdClearCounters:
-			e.clearCounters()
-			return statusDone, clearResult{Action: cmdClearCounters, Cleared: 0}, nil
-		case cmdGRPrepare:
-			// RFC 3623 sec 2.1: operator-triggered planned graceful restart on the base
-			// (IPv4/OSPFv2) engine. Runs against live engine state, so it forwards here.
-			return statusDone, e.grPrepare(), nil
-
-		// spec-ospf-ext-14 IPv4 deep-introspection views.
-		case cmdShowDatabaseOpaqueAreaDetail:
-			return statusDone, e.opaqueDetailSnapshot(OpaqueScopeArea), nil
-		case cmdShowDatabaseOpaqueASDetail:
-			return statusDone, e.opaqueDetailSnapshot(OpaqueScopeAS), nil
-		case cmdShowDatabaseOpaqueLinkDetail:
-			return statusDone, e.opaqueDetailSnapshot(OpaqueScopeLink), nil
-		case cmdShowSPFDetail:
-			return statusDone, e.spfExplainSnapshot(), nil
-		case cmdShowNeighborDetail:
-			return statusDone, e.neighborDetailSnapshot(), nil
-		case cmdShowInterfaceDetail:
-			return statusDone, e.interfaceDetailSnapshot(), nil
-
-		// spec-ospf-ext-14 IPv6 deep-introspection views. Every other OSPFv3 view answers
-		// for each running address family through v3Views (default arm).
-		case cmdShowIPv6DatabaseRI:
-			answer, err := v3RouterInformationView(v6, e, command, cmdArgs)
-			if err != nil {
-				return statusError, "", err
-			}
-			return statusDone, answer, nil
-		case cmdShowIPv6Instance:
-			return statusDone, v6.instanceListing(), nil
-
-		// spec-ospf-ext-14 guarded LSA injection (both families) + the shared enablement.
-		case cmdDebugInjectEnable:
-			setDebugInjectEnabled(true)
-			return statusDone, debugEnableResult{Action: "enable", Enabled: true}, nil
-		case cmdDebugInjectDisable:
-			setDebugInjectEnabled(false)
-			return statusDone, debugEnableResult{Action: "disable", Enabled: false}, nil
-		case cmdDebugInjectOpaque:
-			res, err := e.debugInjectOpaque(cmdArgs)
-			if err != nil {
-				return statusError, "", err
-			}
-			return statusDone, res, nil
-		case cmdDebugInjectLSA:
-			// RFC 5838 Section 2: the LSA goes to one address family's LSDB. The enablement is
-			// checked before the family is read, so a disarmed router refuses any family.
-			res, err := v6.debugInjectIntoAF(cmdArgs)
-			if err != nil {
-				return statusError, "", err
-			}
-			return statusDone, res, nil
-
-		default:
-			// RFC 5838 Section 2: every OSPFv3 view in v3Views (debug_wiring.go) answers for
-			// each running address family, or the one `address-family <af>` names.
-			if view, ok := v3Views[command]; ok {
-				answer, err := view(v6, e, command, cmdArgs)
-				if err != nil {
-					return statusError, "", err
-				}
-				return statusDone, answer, nil
-			}
-			return statusError, "", fmt.Errorf("unknown command: %s", command)
-		}
+		return executeOSPFCommand(e, inst, v6, command, cmdArgs, pipes)
 	})
 
 	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
@@ -990,6 +857,7 @@ func runOSPFEngine(conn net.Conn) int {
 		ApplyBudget:  1,
 		DrainBudget:  ospfDrainBudgetSeconds,
 		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
 		Sends:        ospfSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{{
 			Name: "ospf-state", Phase: rpc.DoctorPhasePostConfig,
@@ -1003,6 +871,27 @@ func runOSPFEngine(conn net.Conn) int {
 	return 0
 }
 
+// Shared column-name constants used across OSPF command declarations.
+const (
+	colRouterID    = "router-id"
+	colArea        = "area"
+	colState       = "state"
+	colPriority    = "priority"
+	colDeadTime    = "dead-time"
+	colDR          = "dr"
+	colBDR         = "bdr"
+	colAddress     = "address"
+	colPrefix      = "prefix"
+	colType        = "type"
+	colMetric      = "metric"
+	colOrigin      = "origin"
+	colNextHops    = "next-hops"
+	colNodeCount   = "node-count"
+	colDurationSec = "duration-seconds"
+	colPending     = "pending"
+	colDelayMS     = "current-delay-ms"
+)
+
 // commandDecls names the commands this plugin serves and states what each
 // answer holds (pkg/plugin/rpc/types.go, CommandDecl).
 //
@@ -1013,94 +902,160 @@ func runOSPFEngine(conn net.Conn) int {
 //
 // Every Name is a string literal or a package constant, because `./le cli dispatch check`
 // reads these literals from the source (pluginCommandDecls, internal/le/cli/dispatch) and
-// refuses a name it cannot read there. So each per-address-family OSPFv3 view is listed here
-// a second time beside its producer in v3Views (debug_wiring.go), which is the source, and
-// TestOSPFv3ViewDeclsMatchV3Views compares the two.
+// refuses a name it cannot read there.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show ospf"},
-		{Name: "show ospf ipv6"},
-		{Name: "show ospf instance"},
-		{Name: "show ospf neighbor"},
-		{Name: "show ospf interface"},
-		{Name: "show ospf database"},
-		{Name: cmdShowDatabaseRouter},
-		{Name: cmdShowDatabaseNetwork},
-		{Name: cmdShowDatabaseSummary},
-		{Name: cmdShowDatabaseASBRSummary},
-		{Name: cmdShowDatabaseExternal},
-		{Name: cmdShowDatabaseNSSAExternal},
-		{Name: cmdShowDatabaseOpaqueLink},
-		{Name: cmdShowDatabaseOpaqueArea},
-		{Name: cmdShowDatabaseOpaqueAS},
-		{Name: cmdShowDatabaseRI, Shape: rpc.AnswerTypeTable, Columns: riViewColumns()},
-		{Name: "show ospf te-database"},
-		{Name: "show ospf route"},
-		{Name: "show ospf route fast-reroute"},
-		{Name: "show ospf virtual-links"},
-		{Name: "show ospf border-routers"},
-		{Name: "show ospf spf"},
-		{Name: "show ospf ldp-sync"},
-		{Name: cmdShowGracefulRestart},
-		{Name: cmdShowSegmentRouting},
+		// OSPFv2 show commands (15).
+		{
+			Name:    cmdShowProcess,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{"area-id", colType, "interface-count"},
+		},
+		{
+			Name:    cmdShowInstance,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{fieldInstanceID, colRouterID, "area-count", "interface-count", "neighbor-count", "lsa-count"},
+		},
+		{
+			Name:    cmdShowGracefulRestart,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{labelInterface, dbTypeRouter, "remaining-seconds", "was-dr"},
+		},
+		{
+			Name:  cmdShowSegmentRouting,
+			Shape: rpc.AnswerTypeDocument,
+		},
+		{
+			Name:          cmdShowNeighbor,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR, "opaque-capable"},
+			AddressFields: []string{colAddress},
+		},
+		{
+			Name:    cmdShowInterface,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
+		},
+		{
+			Name:  cmdShowDatabase,
+			Shape: rpc.AnswerTypeDocument,
+		},
+		{
+			Name:    cmdShowDatabaseRI,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: riV2ViewColumns(),
+		},
+		{
+			Name:  cmdShowTEDatabase,
+			Shape: rpc.AnswerTypeDocument,
+		},
+		{
+			Name:          cmdShowRoute,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
+			AddressFields: []string{colPrefix},
+		},
+		{
+			Name:          cmdShowRouteFastReroute,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
+			AddressFields: []string{colPrefix},
+		},
+		{
+			Name:    cmdShowVirtualLinks,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{"remote-router-id", "transit-area", colState, "cost"},
+		},
+		{
+			Name:    cmdShowBorderRouters,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{colRouterID, labelKind, colArea, colMetric, colNextHops},
+		},
+		{
+			Name:    cmdShowSPF,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
+		},
+		{
+			Name:    cmdShowLDPSync,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{labelInterface, colState, "effective-metric", "holddown-seconds", "remaining-holddown-seconds", "stuck"},
+		},
+
+		// OSPFv3 show commands (10).
+		{
+			Name:    cmdShowIPv6,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, colRouterID, "interfaces", "neighbors"},
+		},
+		{
+			Name:    cmdShowIPv6Instance,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, colRouterID, "areas", "neighbors"},
+		},
+		{
+			Name:    cmdShowIPv6Interface,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, labelInterface, "ipsec", "installed"},
+		},
+		{
+			Name:    cmdShowIPv6GracefulRestart,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, "restarter-enabled", "helper-enabled", "restarting", "restart-interval", "helpers"},
+		},
+		{
+			Name:    cmdShowIPv6SegmentRouting,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, labelFamily, "enabled", "srgb", "srlb", "prefix-sids", "adj-sids"},
+		},
+		{
+			Name:    cmdShowIPv6Database,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, "lsas"},
+		},
+		{
+			Name:    cmdShowIPv6DatabaseRI,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: riViewColumns(),
+		},
+		{
+			Name:          cmdShowIPv6Neighbor,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{keywordAddressFamily, fieldInstanceID, colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR},
+			AddressFields: []string{colAddress},
+		},
+		{
+			Name:    cmdShowIPv6SPF,
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{keywordAddressFamily, fieldInstanceID, colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
+		},
+		{
+			Name:          cmdShowIPv6Route,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{keywordAddressFamily, fieldInstanceID, colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
+			AddressFields: []string{colPrefix},
+		},
+
+		// Operational clear / request / debug commands.
 		{Name: cmdClearProcess},
 		{Name: cmdClearNeighbor},
 		{Name: cmdClearCounters},
 		{Name: cmdGRPrepare},
-		// spec-ospf-ext-14 IPv4 deep-introspection views.
-		{Name: cmdShowDatabaseOpaqueAreaDetail},
-		{Name: cmdShowDatabaseOpaqueASDetail},
-		{Name: cmdShowDatabaseOpaqueLinkDetail},
-		{Name: cmdShowSPFDetail},
-		{Name: cmdShowNeighborDetail},
-		{Name: cmdShowInterfaceDetail},
-		// spec-ospf-ext-14 IPv6 deep-introspection views not in v3Views.
-		{Name: cmdShowIPv6DatabaseRI, Shape: rpc.AnswerTypeTable, Columns: riViewColumns()},
-		{Name: cmdShowIPv6Instance},
-		// spec-ospf-ext-14 guarded LSA injection (both families) + shared enablement.
 		{Name: cmdDebugInjectEnable},
 		{Name: cmdDebugInjectDisable},
 		{Name: cmdDebugInjectOpaque},
 		{Name: cmdDebugInjectLSA},
-		// The per-address-family OSPFv3 views, one entry per v3Views key (debug_wiring.go),
-		// each read against v3ViewColumns.
-		{Name: cmdShowIPv6Interface, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6Neighbor, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6NeighborDetail, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6InterfaceDetail, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6SPF, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6Route, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6GracefulRestart, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6SegmentRouting, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseSegmentRouting, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6SPFDetail, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6Database, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseDetail, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseRouterDetail, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseScopeLink, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseScopeArea, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseScopeAS, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
-		{Name: cmdShowIPv6DatabaseExtended, Shape: rpc.AnswerTypeTable, Columns: v3ViewColumns()},
 	}
 }
 
-// v3ViewColumns leads the table of every v3Views answer with the instance a row came from,
-// in the order afTaggedRow.MarshalJSON writes the two keys. `| table` and `| text` put a key
-// no order names after the declared ones, sorted by name (pipe_table.go, declaredKeys), so
-// the rest of a row keeps the order it rendered in before the views read every address
-// family. `| json` and `| yaml` sort every key by name whatever a command declares.
-// It answers a fresh slice on each call, because the engine keeps the slice it is given.
-func v3ViewColumns() []string {
-	return []string{keywordAddressFamily, fieldInstanceID}
+// riV2ViewColumns leads each Router Information entry on the shared OSPFv2/OSPFv3 view
+// with fields guaranteed on both OSPFv2 and OSPFv3 entries.
+func riV2ViewColumns() []string {
+	return []string{"af", labelScope, "advertising-router", "effective-instance", fieldInformationalCapabilities}
 }
 
-// riViewColumns leads each Router Information entry of the two Router Information views
-// (routerInformationView, v3RouterInformationView, ri_show.go) with its OSPF version and,
-// for an OSPFv3 entry, the instance it came from, in the order riRouterEntry writes them. An
-// OSPFv2 entry has no instance keys, and its two cells stay empty. Each view declares these
-// columns: without a declaration `show ospf ipv6 database router-information` would take the
-// order of `show ospf ipv6 database`, the longest declared prefix of its path. It answers a
-// fresh slice on each call, because the engine keeps the slice it is given.
+// riViewColumns leads each Router Information entry on `show ospf ipv6 database
+// router-information` with its OSPF version, OSPFv3 instance identity, and capability fields.
 func riViewColumns() []string {
-	return []string{"af", keywordAddressFamily, fieldInstanceID}
+	return []string{"af", keywordAddressFamily, fieldInstanceID, labelScope, "advertising-router", "effective-instance", fieldInformationalCapabilities}
 }

@@ -115,7 +115,7 @@ const profileConfigJSON = `{"bfd":{"enabled":"true","profile":{"fast":{` +
 // TestProfileNamedByAClientSetsTheSessionTimers covers the path a BGP peer's
 // `connection bfd { profile fast; }` and a static next-hop take: the client
 // names a profile and carries no timers, and EnsureSession resolves it. The
-// method reads the session back through Snapshot, the table `show bfd sessions`
+// method reads the session back through Snapshot, the table `show bfd`
 // prints. Before the profile was resolved there, the session ran its whole life
 // at the slow-start one second and the default multiplier of 3, so its
 // Detection Time was 3s where the operator configured 1.5s.

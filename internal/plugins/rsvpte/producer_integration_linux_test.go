@@ -853,7 +853,7 @@ func rsvpProducerUntil(t *testing.T, reason string, condition func() bool) {
 
 func (node *rsvpProducerNode) sessions(t *testing.T) []rsvpProducerSession {
 	t.Helper()
-	body, err := node.show("show rsvp-te session")
+	body, err := node.show("show rsvp-te lsp")
 	if err != nil {
 		t.Fatalf("session show in %s: %v: %s", node.name, err, body)
 	}

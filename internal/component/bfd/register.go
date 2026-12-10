@@ -35,7 +35,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"secret of that bfd profile match the peer's, on both routers. The warning clears when a " +
 		"packet verifies again, when the session's authentication changes, when the session is removed, " +
 		"or when no packet has failed for two minutes.",
-	Examples: []string{"ze show warnings", "ze show bfd sessions", "ze show diagnostic " + engine.AuthFailedCode},
+	Examples: []string{"ze show warnings", "ze show bfd", "ze show diagnostic " + engine.AuthFailedCode},
 }, {
 	Code:  engine.SeqUnsavedCode,
 	Title: "BFD could not save a session's authentication sequence number",
@@ -56,10 +56,10 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"Detection Time passes; a refused Echo packet makes this router take it Down with Echo Function " +
 		"Failed; a refused return makes the peer's echo function fail. Each refused packet is counted in " +
 		"ze_bfd_send_failures_total by packet kind. Remedy: for a single-hop session run ze show interface " +
-		"name <interface> detail and give the interface an address on the peer's subnet; otherwise run " +
-		"ze show bfd session address <peer>. The warning clears when a packet of the same kind is sent, " +
+		"| limit name <interface> | extensive and give the interface an address on the peer's subnet; otherwise run " +
+		"ze show bfd | limit address <peer>. The warning clears when a packet of the same kind is sent, " +
 		"when the session is removed, or when no packet of that kind has failed for two minutes.",
-	Examples: []string{"ze show warnings", "ze show bfd sessions", "ze show diagnostic " + engine.SendFailedCode},
+	Examples: []string{"ze show warnings", "ze show bfd", "ze show diagnostic " + engine.SendFailedCode},
 }}
 
 func init() {

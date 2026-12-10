@@ -29,19 +29,19 @@ const (
 // carries NO IP addresses and NO per-link count: the number of link records is
 // derived from the LSA Length. Options is the 24-bit OSPFv3 Options field.
 type RouterLSA struct {
-	Flags   uint8
-	Options types.Options
-	Links   []RouterLink
+	Flags   uint8         `json:"flags"`
+	Options types.Options `json:"options"`
+	Links   []RouterLink  `json:"links"`
 }
 
 // RouterLink is one 16-octet OSPFv3 Router-LSA link record (RFC 5340 §A.4.3).
 // All three IDs are 32-bit; there are no IP addresses.
 type RouterLink struct {
-	Type                uint8
-	Metric              uint16
-	InterfaceID         types.InterfaceID
-	NeighborInterfaceID types.InterfaceID
-	NeighborRouterID    types.RouterID
+	Type                uint8             `json:"type"`
+	Metric              uint16            `json:"metric"`
+	InterfaceID         types.InterfaceID `json:"interface-id"`
+	NeighborInterfaceID types.InterfaceID `json:"neighbor-interface-id"`
+	NeighborRouterID    types.RouterID    `json:"neighbor-router-id"`
 }
 
 // DecodeRouterLSA parses a Router-LSA body. The link count is derived from the

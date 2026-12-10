@@ -19,10 +19,10 @@ const (
 // Referenced (LS Type, Link State ID, Advertising Router) triple. Each prefix's
 // 16-bit field carries the prefix's Metric.
 type IntraAreaPrefixLSA struct {
-	ReferencedLSType      types.LSType
-	ReferencedLinkStateID types.LinkStateID
-	ReferencedAdvRouter   types.RouterID
-	Prefixes              []Prefix
+	ReferencedLSType      types.LSType      `json:"referenced-ls-type"`
+	ReferencedLinkStateID types.LinkStateID `json:"referenced-link-state-id"`
+	ReferencedAdvRouter   types.RouterID    `json:"referenced-adv-router"`
+	Prefixes              []Prefix          `json:"prefixes"`
 }
 
 // decodeIntraAreaPrefixLSA parses an Intra-Area-Prefix-LSA body. The 16-bit

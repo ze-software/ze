@@ -55,7 +55,7 @@ func TestEgressRecordsRRO(t *testing.T) {
 }
 
 // VALIDATES: AC-9 -- the ingress head-end records the full path from the RESV's
-// RRO, prepending itself, so `show rsvp-te session` can display it.
+// RRO, prepending itself, so `show rsvp-te lsp` can display it.
 func TestIngressRecordsFullRRO(t *testing.T) {
 	e, ft, _ := testEngine(t, "10.0.0.1", nil)
 	key := lspKey{
@@ -101,7 +101,7 @@ func TestRefreshResendsResvForEgress(t *testing.T) {
 	assert.Equal(t, netip.MustParseAddr("10.0.0.1"), dst, "RESV refresh goes upstream to PrevHop")
 }
 
-// VALIDATES: AC-9 -- show rsvp-te session reports the configured ERO and the
+// VALIDATES: AC-9 -- show rsvp-te lsp reports the configured ERO and the
 // recorded RRO for an LSP.
 func TestShowSessionsIncludesEROAndRRO(t *testing.T) {
 	table := newLSPTable()

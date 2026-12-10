@@ -58,6 +58,7 @@ func srRangeViews(ranges []sr.LabelRange) []srRangeView {
 func (e *engine) srSnapshot(family string) srSnapshotView {
 	view := srSnapshotView{
 		Family:     family,
+		Algorithms: []uint8{},
 		SRGB:       []srRangeView{},
 		SRLB:       []srRangeView{},
 		PrefixSIDs: []srPrefixSIDView{},

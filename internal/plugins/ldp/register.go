@@ -1381,7 +1381,17 @@ func showBindings(lib *LIB) any {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: "show ldp neighbor"},
-		{Name: "show ldp binding"},
+		{
+			Name:          "show ldp neighbor",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"lsr-id", "transport-address", "state", "hold-time"},
+			AddressFields: []string{"transport-address"},
+		},
+		{
+			Name:          "show ldp binding",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"fec", "label", "direction", "peer-address"},
+			AddressFields: []string{"fec", "peer-address"},
+		},
 	}
 }

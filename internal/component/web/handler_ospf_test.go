@@ -35,10 +35,10 @@ func fakeOSPFDispatch(payload string, gotCmd *string) CommandDispatcher {
 
 func TestOSPFNeighborsJSON(t *testing.T) {
 	var got string
-	h := &OSPFHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.2","state":"Full"}]`, &got)}
+	h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.2","state":"Full"}]`, &got)}
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf?format=json", http.NoBody)
 	rec := httptest.NewRecorder()
-	h.HandleOSPFNeighbors()(rec, req)
+	h.handleOSPFNeighbors()(rec, req)
 
 	if got != "show ospf neighbor" {
 		t.Errorf("dispatched %q, want 'show ospf neighbor'", got)
@@ -53,10 +53,10 @@ func TestOSPFNeighborsJSON(t *testing.T) {
 
 func TestOSPFDatabaseJSON(t *testing.T) {
 	var got string
-	h := &OSPFHandlers{Dispatch: fakeOSPFDispatch(`[{"area":"0.0.0.0","lsas":[]}]`, &got)}
+	h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[{"area":"0.0.0.0","lsas":[]}]`, &got)}
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf/database?format=json", http.NoBody)
 	rec := httptest.NewRecorder()
-	h.HandleOSPFDatabase()(rec, req)
+	h.handleOSPFDatabase()(rec, req)
 
 	if got != "show ospf database" {
 		t.Errorf("dispatched %q, want 'show ospf database'", got)
@@ -67,10 +67,10 @@ func TestOSPFDatabaseJSON(t *testing.T) {
 }
 
 func TestOSPFNeighborsHTML(t *testing.T) {
-	h := &OSPFHandlers{Dispatch: fakeOSPFDispatch(`[]`, nil)}
+	h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[]`, nil)}
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf", http.NoBody)
 	rec := httptest.NewRecorder()
-	h.HandleOSPFNeighbors()(rec, req)
+	h.handleOSPFNeighbors()(rec, req)
 
 	body := rec.Body.String()
 	if !strings.Contains(body, "OSPF Neighbors") {
@@ -82,24 +82,24 @@ func TestOSPFNeighborsHTML(t *testing.T) {
 }
 
 func TestOSPFNoDispatch(t *testing.T) {
-	h := &OSPFHandlers{}
+	h := &ospfHandlers{}
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf?format=json", http.NoBody)
 	rec := httptest.NewRecorder()
-	h.HandleOSPFNeighbors()(rec, req)
+	h.handleOSPFNeighbors()(rec, req)
 	if rec.Code != 503 {
 		t.Errorf("status = %d, want 503 when dispatch unavailable", rec.Code)
 	}
 }
 
 func TestOSPFSSEEmitsAndCloses(t *testing.T) {
-	h := &OSPFHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.3"}]`, nil)}
+	h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.3"}]`, nil)}
 	ctx, cancel := context.WithCancel(t.Context())
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf/neighbors/stream", http.NoBody).WithContext(ctx)
 	rec := httptest.NewRecorder()
 
 	done := make(chan struct{})
 	go func() {
-		h.HandleOSPFNeighborsSSE()(rec, req)
+		h.handleOSPFNeighborsSSE()(rec, req)
 		close(done)
 	}()
 

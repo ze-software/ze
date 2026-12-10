@@ -4,7 +4,7 @@
 // row; a second AF yields two.
 // VALIDATES: spec-ospfv3-views-every-address-family AC-1 to AC-5, A-1 -- every other OSPFv3
 // view answers for each running address family, each row led by its `address-family` and
-// `instance-id`, and `address-family <af>` narrows it to one running AF or is refused.
+// `instance-id`, and `| limit address-family <af>` narrows it to one running AF or is refused.
 // PREVENTS: an instance listing that hides the address family, or hard-depends on multi-AF;
 // a view that reads only the IPv6-unicast engine while another AF's adjacency is Full.
 package ospf
@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	ospfv3packet "github.com/ze-software/ze/internal/plugins/ospf/v3/packet"
 	ospfv3types "github.com/ze-software/ze/internal/plugins/ospf/v3/types"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func TestV3InstanceListingSingleAF(t *testing.T) {
@@ -143,15 +144,15 @@ func TestOSPFv3ViewsKeepTheRowsOfOneAddressFamily(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal today's row: %v", err)
 	}
-	want := `[{"address-family":"ipv6-unicast","instance-id":0,` + string(today[1:]) + `]`
+	want := `{"instances":[{"address-family":"ipv6-unicast","instance-id":0,` + string(today[1:]) + `]}`
 	if string(raw) != want {
 		t.Fatalf("answer\n%s\nwant\n%s", raw, want)
 	}
 }
 
-// TestOSPFv3ViewsNarrowToOneAddressFamily checks that `address-family <af>` narrows a view
-// to that running AF, and that any other argument is refused as an operator error (AC-2,
-// AC-5).
+// TestOSPFv3ViewsNarrowToOneAddressFamily checks that `| limit address-family <af>` narrows
+// a view to that running AF, and that any other pipe argument is refused as an operator error
+// (AC-2, AC-5).
 //
 // Method: two idle AF engines (ipv6-unicast, ipv4-unicast at Instance ID 64). The database
 // view narrowed to ipv4-unicast answers that one record. Naming ipv4-multicast, which is
@@ -160,7 +161,8 @@ func TestOSPFv3ViewsKeepTheRowsOfOneAddressFamily(t *testing.T) {
 func TestOSPFv3ViewsNarrowToOneAddressFamily(t *testing.T) {
 	set := twoAFIdleSet(t)
 
-	answer, err := v3Views[cmdShowIPv6Database](set, nil, cmdShowIPv6Database, []string{keywordAddressFamily, afNameIPv4Unicast})
+	answer, err := v3Views[cmdShowIPv6Database](set, nil, cmdShowIPv6Database,
+		[]sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Unicast}}})
 	if err != nil {
 		t.Fatalf("narrowed database: %v", err)
 	}
@@ -169,7 +171,8 @@ func TestOSPFv3ViewsNarrowToOneAddressFamily(t *testing.T) {
 		t.Fatalf("narrowed database rows = %+v, want the one ipv4-unicast record at instance-id 64", rows)
 	}
 
-	_, err = v3Views[cmdShowIPv6Neighbor](set, nil, cmdShowIPv6Neighbor, []string{keywordAddressFamily, afNameIPv4Multicast})
+	_, err = v3Views[cmdShowIPv6Neighbor](set, nil, cmdShowIPv6Neighbor,
+		[]sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Multicast}}})
 	var refusal *opererr.Error
 	if !errors.As(err, &refusal) {
 		t.Fatalf("ipv4-multicast refusal = %v (%T), want an operator error", err, err)
@@ -192,15 +195,16 @@ func TestOSPFv3ViewsNarrowToOneAddressFamily(t *testing.T) {
 		{"bogus"},
 		{keywordAddressFamily, afNameIPv4Unicast, "extra"},
 	} {
-		_, err := v3Views[cmdShowIPv6Neighbor](set, nil, cmdShowIPv6Neighbor, args)
+		pipes := []sdk.PipeOperation{{Name: ospfPipeLimit, Args: args}}
+		_, err := v3Views[cmdShowIPv6Neighbor](set, nil, cmdShowIPv6Neighbor, pipes)
 		if !errors.As(err, &refusal) {
-			t.Fatalf("args %q: answer error = %v, want an operator error", args, err)
+			t.Fatalf("limit args %q: answer error = %v, want an operator error", args, err)
 		}
 	}
 }
 
 // TestOSPFv3RouteViewPerAddressFamily checks that `show ospf ipv6 route` answers the
-// computed routes of every running OSPFv3 AF, each tagged, and that `address-family`
+// computed routes of every running OSPFv3 AF, each tagged, and that `| limit address-family`
 // narrows it (AC-4).
 //
 // Method: the two-AF fixture computes 2001:db8:2::/64 on ipv6-unicast and 192.0.2.0/24 on
@@ -220,7 +224,8 @@ func TestOSPFv3RouteViewPerAddressFamily(t *testing.T) {
 				routes, twoAFRouteIPv6, afNameIPv6Unicast, twoAFRouteIPv4, afNameIPv4Unicast)
 		}
 
-		answer, err = v3Views[cmdShowIPv6Route](set, nil, cmdShowIPv6Route, []string{keywordAddressFamily, afNameIPv4Unicast})
+		answer, err = v3Views[cmdShowIPv6Route](set, nil, cmdShowIPv6Route,
+			[]sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Unicast}}})
 		if err != nil {
 			t.Fatalf("narrowed %s: %v", cmdShowIPv6Route, err)
 		}
@@ -265,18 +270,51 @@ type v3ViewRow struct {
 	fields        map[string]json.RawMessage
 }
 
-// v3ViewRows marshals a view answer as the pipes receive it and decodes each row in key
-// order, failing unless every row leads with `address-family` then `instance-id` and
-// repeats no key.
+// v3ViewEnvelopeKey returns the exact named JSON list key that each v3Views command
+// wraps its rows under, refusing any unknown command.
+func v3ViewEnvelopeKey(t *testing.T, command string) string {
+	t.Helper()
+	switch command {
+	case cmdShowIPv6Interface:
+		return "interfaces"
+	case cmdShowIPv6Neighbor:
+		return "neighbors"
+	case cmdShowIPv6SPF:
+		return "runs"
+	case cmdShowIPv6Route:
+		return "routes"
+	case cmdShowIPv6GracefulRestart, cmdShowIPv6SegmentRouting:
+		return "instances"
+	case cmdShowIPv6Database:
+		return "databases"
+	default:
+		t.Fatalf("no expected JSON envelope key declared for OSPFv3 view %q", command)
+		return ""
+	}
+}
+
+// v3ViewRows marshals a view answer as the pipes receive it, asserts it is a JSON object
+// carrying the command's exact named list key (refusing bare arrays or missing keys), and
+// decodes each row in key order, failing unless every row leads with `address-family` then
+// `instance-id` and repeats no key.
 func v3ViewRows(t *testing.T, command string, answer any) []v3ViewRow {
 	t.Helper()
 	raw, err := json.Marshal(answer)
 	if err != nil {
 		t.Fatalf("%s: marshal: %v", command, err)
 	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("%s: answer is not a JSON object envelope: %v\n%s", command, err, raw)
+	}
+	listKey := v3ViewEnvelopeKey(t, command)
+	listRaw, ok := envelope[listKey]
+	if !ok {
+		t.Fatalf("%s: envelope missing expected key %q: %s", command, listKey, raw)
+	}
 	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		t.Fatalf("%s: answer is not a JSON list: %v\n%s", command, err, raw)
+	if err := json.Unmarshal(listRaw, &rows); err != nil {
+		t.Fatalf("%s: envelope[%q] is not a JSON list: %v\n%s", command, listKey, err, raw)
 	}
 	out := make([]v3ViewRow, 0, len(rows))
 	for _, rowRaw := range rows {
@@ -496,4 +534,55 @@ func (m twoAFMember) dispatch(t *testing.T, p ospfv3packet.Packet) {
 	p.WriteTo(buf, 0)
 	ospfv3packet.FinalizePacketChecksum(twoAFPeerSource, twoAFAllSPF, buf)
 	m.eng.dispatch.dispatch(transport.RawPacket{IfIndex: m.ifindex, Src: twoAFPeerSource, Dst: twoAFAllSPF, Payload: buf})
+}
+
+// TestOSPFv3DatabaseDetailFollowsDepthPipes checks that `show ospf ipv6 database` answers
+// each LSA's scope-aware header bare, and adds the decoded body only under `| recursive`
+// or `| depth 2`, as the sibling OSPFv3 interface, neighbor and SPF views gate their detail.
+//
+// VALIDATES: the declared `| depth` and `| recursive` pipes of show ospf ipv6 database
+// change its answer.
+// PREVENTS: a bare database view that always builds and returns every decoded body, so the
+// declared depth pipes do nothing.
+func TestOSPFv3DatabaseDetailFollowsDepthPipes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		set := twoAFViewSet(t)
+		decodedRows := func(pipes []sdk.PipeOperation) (lsas, decoded int) {
+			t.Helper()
+			answer, err := v3Views[cmdShowIPv6Database](set, nil, cmdShowIPv6Database, pipes)
+			if err != nil {
+				t.Fatalf("%s %v: %v", cmdShowIPv6Database, pipes, err)
+			}
+			for _, row := range v3ViewRows(t, cmdShowIPv6Database, answer) {
+				var rows []map[string]json.RawMessage
+				if err := json.Unmarshal(row.fields["lsas"], &rows); err != nil {
+					t.Fatalf("%s lsas: %v", row.addressFamily, err)
+				}
+				for _, lsa := range rows {
+					lsas++
+					if _, ok := lsa["decoder"]; ok {
+						decoded++
+					}
+				}
+			}
+			return lsas, decoded
+		}
+
+		lsas, decoded := decodedRows(nil)
+		if lsas == 0 {
+			t.Fatal("the bare database view answered no LSA, so the test proves nothing")
+		}
+		if decoded != 0 {
+			t.Errorf("the bare database view decoded %d of %d LSA bodies, want headers alone", decoded, lsas)
+		}
+		for _, pipes := range [][]sdk.PipeOperation{
+			{{Name: ospfPipeRecursive}},
+			{{Name: ospfPipeDepth, Args: []string{"2"}}},
+		} {
+			lsas, decoded := decodedRows(pipes)
+			if decoded != lsas {
+				t.Errorf("%v decoded %d of %d LSA bodies, want every one", pipes, decoded, lsas)
+			}
+		}
+	})
 }

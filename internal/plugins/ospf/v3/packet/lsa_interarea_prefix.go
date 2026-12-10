@@ -16,8 +16,8 @@ const (
 // an area-scoped summary of an IPv6 prefix reachable in another area, with a
 // 24-bit metric and an inlined prefix.
 type InterAreaPrefixLSA struct {
-	Metric uint32
-	Prefix Prefix
+	Metric uint32 `json:"metric"`
+	Prefix Prefix `json:"prefix"`
 }
 
 // decodeInterAreaPrefixLSA parses an Inter-Area-Prefix-LSA body.

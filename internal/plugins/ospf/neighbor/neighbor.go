@@ -219,7 +219,7 @@ type Neighbor struct {
 	DDSequence         uint32
 	Options            types.Options
 	// LastEvent is the most recent NSM event name applied to this neighbor (for the ext-14
-	// `show ospf neighbor detail` last-event field).
+	// `show ospf neighbor | recursive` last-event field).
 	LastEvent               string
 	RequestList             []packet.LSAHeader
 	SummaryList             []packet.LSAHeader
@@ -294,7 +294,7 @@ func snapshotOf(n *Neighbor, now time.Time) Snapshot {
 	}
 }
 
-// Detail is the full per-neighbor state for `show ospf neighbor detail` (spec-ospf-ext-14).
+// Detail is the full per-neighbor state for `show ospf neighbor | recursive` (spec-ospf-ext-14).
 // It exposes the internal fields the summary Snapshot omits. The address-family-specific
 // Options-bit decoding (O-bit for OSPFv2; R/V6/E/N/AF for OSPFv3) is done by the engine,
 // which knows the AF; this raw value carries the bits.

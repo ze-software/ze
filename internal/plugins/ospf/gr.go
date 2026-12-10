@@ -317,7 +317,7 @@ func v3GraceFromLSA(raw []byte) (gracePeriod uint32, ok bool) {
 // Called once per IPv4 engine from register.go.
 func registerGraceConsumer(e *engine) error {
 	// spec-ospf-ext-14: wire the Grace-LSA body decoder into the debug detail registry so
-	// `show ospf database opaque-link detail` renders Grace LSAs typed (RFC 3623).
+	// `show ospf database | limit type opaque-link | recursive` renders Grace LSAs typed (RFC 3623).
 	registerOpaqueDetailDecoder(ospfpacket.GraceOpaqueType, "grace", func(b []byte) (any, error) {
 		v, err := ospfpacket.DecodeGraceLSA(b)
 		return v, err

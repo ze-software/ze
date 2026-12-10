@@ -188,7 +188,7 @@ func (d *LSDB) linkAreaOf(iface string) types.AreaID {
 }
 
 // OpaqueLSAView is one stored opaque LSA (identity + a copy of its body) for a consumer
-// that decodes bodies (e.g. a TE decode of `show ospf database opaque-area`). Body is a
+// that decodes bodies (e.g. a TE decode of `show ospf database | limit type opaque-area`). Body is a
 // copy owned by the caller, unlike the reception-hook Body view.
 type OpaqueLSAView struct {
 	Scope             types.LSType

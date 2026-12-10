@@ -21,12 +21,12 @@ type interfaceDetailView struct {
 	AddressFamily          string `json:"address-family,omitempty"`
 }
 
-// interfaceDetailSnapshot renders `show ospf interface detail` (OSPFv2).
+// interfaceDetailSnapshot renders `show ospf interface | recursive` (OSPFv2).
 func (e *engine) interfaceDetailSnapshot() []any {
 	return e.interfaceDetailRows(false)
 }
 
-// v3InterfaceDetailSnapshot renders `show ospf ipv6 interface detail` (OSPFv3: local
+// v3InterfaceDetailSnapshot renders `show ospf ipv6 interface | recursive` (OSPFv3: local
 // Interface ID + Instance ID, AF-tagged).
 func (e *engine) v3InterfaceDetailSnapshot() []any {
 	return e.interfaceDetailRows(true)

@@ -203,8 +203,8 @@ func (e *Entry) IsPurged() bool { return e.purged.Load() }
 func (e *Entry) Raw() []byte { return e.raw }
 
 // Decode parses the stored raw bytes into the typed LSP on demand (lazy parse,
-// ai/rules/performance.md). SPF (isis-9) and `show isis database detail`
-// (isis-13) call this to read TLVs; the LSDB never holds the parsed form. The
+// ai/rules/performance.md). SPF (isis-9) and `show isis database | depth 2` /
+// `| recursive` (isis-13) call this to read TLVs; the LSDB never holds the parsed form. The
 // returned LSP's TLV value slices alias the entry's raw bytes, which are stable
 // for the entry's lifetime, so the caller need not copy unless it outlives the
 // entry. A malformed stored PDU (which the codec validated before store) returns

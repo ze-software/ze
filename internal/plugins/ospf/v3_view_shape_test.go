@@ -61,19 +61,43 @@ func TestOSPFv3ViewDeclsMatchV3Views(t *testing.T) {
 		}
 	}
 
-	riViews := []string{cmdShowDatabaseRI, cmdShowIPv6DatabaseRI}
-	riColumns := []string{"af", keywordAddressFamily, fieldInstanceID}
-	for _, name := range riViews {
-		decl, declared := byName[name]
-		if !declared {
-			t.Errorf("commandDecls does not declare the Router Information view %q", name)
+	riV3Decl, declared := byName[cmdShowIPv6DatabaseRI]
+	if declared {
+		if riV3Decl.Shape != rpc.AnswerTypeTable {
+			t.Errorf("%q declares shape %q, want %q", cmdShowIPv6DatabaseRI, riV3Decl.Shape, rpc.AnswerTypeTable)
+		}
+		riV3Lead := []string{"af", keywordAddressFamily, fieldInstanceID}
+		if len(riV3Decl.Columns) < len(riV3Lead) || !slices.Equal(riV3Decl.Columns[:len(riV3Lead)], riV3Lead) {
+			t.Errorf("%q declares columns %v, want them to start %v", cmdShowIPv6DatabaseRI, riV3Decl.Columns, riV3Lead)
+		}
+	} else {
+		t.Errorf("commandDecls does not declare the Router Information view %q", cmdShowIPv6DatabaseRI)
+	}
+
+	riV2Decl, declared := byName[cmdShowDatabaseRI]
+	if declared {
+		if riV2Decl.Shape != rpc.AnswerTypeTable {
+			t.Errorf("%q declares shape %q, want %q", cmdShowDatabaseRI, riV2Decl.Shape, rpc.AnswerTypeTable)
+		}
+		if len(riV2Decl.Columns) == 0 || riV2Decl.Columns[0] != "af" {
+			t.Errorf("%q declares columns %v, want them to start with \"af\"", cmdShowDatabaseRI, riV2Decl.Columns)
+		}
+	} else {
+		t.Errorf("commandDecls does not declare the Router Information view %q", cmdShowDatabaseRI)
+	}
+
+	afListings := []string{cmdShowIPv6, cmdShowIPv6Instance}
+	for _, name := range afListings {
+		decl, ok := byName[name]
+		if !ok {
+			t.Errorf("commandDecls does not declare the AF listing %q", name)
 			continue
 		}
 		if decl.Shape != rpc.AnswerTypeTable {
 			t.Errorf("%q declares shape %q, want %q", name, decl.Shape, rpc.AnswerTypeTable)
 		}
-		if !slices.Equal(decl.Columns, riColumns) {
-			t.Errorf("%q declares columns %v, want %v", name, decl.Columns, riColumns)
+		if len(decl.Columns) < len(lead) || !slices.Equal(decl.Columns[:len(lead)], lead) {
+			t.Errorf("%q declares columns %v, want them to start %v", name, decl.Columns, lead)
 		}
 	}
 
@@ -87,7 +111,10 @@ func TestOSPFv3ViewDeclsMatchV3Views(t *testing.T) {
 		if _, served := v3Views[decl.Name]; served {
 			continue
 		}
-		if slices.Contains(riViews, decl.Name) {
+		if decl.Name == cmdShowIPv6DatabaseRI {
+			continue
+		}
+		if slices.Contains(afListings, decl.Name) {
 			continue
 		}
 		t.Errorf("%q declares the instance columns %v but is not a v3Views view", decl.Name, decl.Columns)
@@ -156,12 +183,11 @@ func tableRowCells(table string) [][]string {
 //
 // Method: two AF engines (ipv6-unicast at Instance ID 0, ipv4-unicast at Instance ID 64)
 // compute a route each, and `show ospf ipv6 route` is answered through its v3Views producer
-// and rendered by the CLI's pipe chain under the plugin's own declarations. The route row's
-// keys are area, metric, next-hops, origin, prefix and type, so a table rendered without the
-// declared columns sorts `area` between the two identity keys; the header must read
-// address-family, instance-id, area. Each table row must then carry, in order, the family,
-// Instance ID and prefix of the matching `| json` row, so neither rendering lost or
-// reordered a row of either family.
+// and rendered by the CLI's pipe chain under the plugin's own declarations. Declared columns
+// put `address-family`, `instance-id`, and `prefix` first (instead of sorting `area` between
+// the identity keys). Each table row must then carry, in order, the family, Instance ID and
+// prefix of the matching `| json` row, so neither rendering lost or reordered a row of
+// either family.
 func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 	declareOSPFShapes(t)
 	synctest.Test(t, func(t *testing.T) {
@@ -175,6 +201,20 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 			t.Fatalf("%s: marshal: %v", cmdShowIPv6Route, err)
 		}
 
+		// Verify the raw payload satisfies the named-envelope contract.
+		rawDec := json.NewDecoder(strings.NewReader(string(payload)))
+		rawDec.UseNumber()
+		var envelope struct {
+			Routes []map[string]any `json:"routes"`
+		}
+		if err := rawDec.Decode(&envelope); err != nil {
+			t.Fatalf("raw payload is not a named routes envelope: %v\n%s", err, payload)
+		}
+		if envelope.Routes == nil {
+			t.Fatalf("raw payload envelope missing \"routes\" key:\n%s", payload)
+		}
+
+		// `| json` unwraps single-key array envelopes into a JSON array of rows.
 		rendered := renderV3View(t, cmdShowIPv6Route+" | json", payload)
 		dec := json.NewDecoder(strings.NewReader(rendered))
 		dec.UseNumber()
@@ -196,7 +236,7 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 			t.Fatalf("`| table` rendered no header:\n%s", table)
 		}
 		header := rows[0]
-		lead := []string{keywordAddressFamily, fieldInstanceID, "area"}
+		lead := []string{keywordAddressFamily, fieldInstanceID, colPrefix}
 		if len(header) < len(lead) {
 			t.Fatalf("`| table` header %v, want it to start %v:\n%s", header, lead, table)
 		}
@@ -207,7 +247,7 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 		}
 		prefixColumn := -1
 		for i, name := range header {
-			if name == "prefix" {
+			if name == colPrefix {
 				prefixColumn = i
 			}
 		}
@@ -235,17 +275,15 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 	})
 }
 
-// TestRIViewTableLeadsWithTheVersion checks that `| table` over a Router Information view
-// puts `af`, `address-family` and `instance-id` first in the header of its entries (the
-// columns riViewColumns declares).
+// TestRIViewTableLeadsWithTheVersion checks that `| table` over Router Information views
+// puts `af`, `address-family` and `instance-id` first on the OSPFv3 view (`riViewColumns`)
+// and puts `af`, `scope`, and `advertising-router` first on the shared OSPFv2/OSPFv3 view
+// (`riV2ViewColumns`).
 //
 // Method: an OSPFv2 engine and two OSPFv3 address-family engines (ipv6-unicast, ipv4-unicast)
-// each hold an RI LSA, and `show ospf database router-information` is answered through its
-// producer (routerInformationView) and rendered by the CLI's pipe chain under the plugin's
-// own declarations. The answer wraps its entries in a router-information list, so their
-// header is a nested table line, found as the line whose cells name both `af` and
-// `advertising-router`. Sorted by name, that header starts `address-family`,
-// `advertising-router`, `af`; declared, it must start `af`, `address-family`, `instance-id`.
+// each hold an RI LSA. Both `show ospf ipv6 database router-information` and
+// `show ospf database router-information` are answered through their producers and rendered
+// by the CLI's pipe chain under the plugin's own declarations.
 func TestRIViewTableLeadsWithTheVersion(t *testing.T) {
 	declareOSPFShapes(t)
 	resetOpaqueConsumers()
@@ -259,39 +297,56 @@ func TestRIViewTableLeadsWithTheVersion(t *testing.T) {
 	originateV6RIArea(t, set, afIPv6Unicast, router, packet.RIInfoBitStubRouter)
 	originateV6RIArea(t, set, afIPv4Unicast, router, packet.RIInfoBitGracefulRestart)
 
-	answer, err := routerInformationView(set, v4, cmdShowDatabaseRI, nil)
-	if err != nil {
-		t.Fatalf("%s: %v", cmdShowDatabaseRI, err)
-	}
-	payload, err := json.Marshal(answer)
-	if err != nil {
-		t.Fatalf("%s: marshal: %v", cmdShowDatabaseRI, err)
-	}
-	table := renderV3View(t, cmdShowDatabaseRI+" | table", payload)
-
-	var header []string
-	for line := range strings.SplitSeq(table, "\n") {
-		var cells []string
-		for part := range strings.SplitSeq(line, "│") {
-			if cell := strings.TrimSpace(part); cell != "" {
-				cells = append(cells, cell)
+	findRIHeader := func(t *testing.T, table string) []string {
+		t.Helper()
+		for line := range strings.SplitSeq(table, "\n") {
+			var cells []string
+			for part := range strings.SplitSeq(line, "│") {
+				if cell := strings.TrimSpace(part); cell != "" {
+					cells = append(cells, cell)
+				}
+			}
+			if slices.Contains(cells, "af") && slices.Contains(cells, "advertising-router") {
+				return cells
 			}
 		}
-		if slices.Contains(cells, "af") && slices.Contains(cells, "advertising-router") {
-			header = cells
-			break
-		}
-	}
-	if header == nil {
 		t.Fatalf("`| table` rendered no header for the Router Information entries:\n%s", table)
+		return nil
 	}
-	lead := []string{"af", keywordAddressFamily, fieldInstanceID}
-	if len(header) < len(lead) {
-		t.Fatalf("`| table` entries header %v, want it to start %v:\n%s", header, lead, table)
-	}
-	if !slices.Equal(header[:len(lead)], lead) {
-		t.Fatalf("`| table` entries header %v, want it to start %v:\n%s", header, lead, table)
-	}
+
+	t.Run("ospfv3", func(t *testing.T) {
+		answer, err := v3RouterInformationView(set, v4, cmdShowIPv6DatabaseRI, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", cmdShowIPv6DatabaseRI, err)
+		}
+		payload, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", cmdShowIPv6DatabaseRI, err)
+		}
+		table := renderV3View(t, cmdShowIPv6DatabaseRI+" | table", payload)
+		header := findRIHeader(t, table)
+		lead := []string{"af", keywordAddressFamily, fieldInstanceID}
+		if len(header) < len(lead) || !slices.Equal(header[:len(lead)], lead) {
+			t.Fatalf("`| table` entries header %v, want it to start %v:\n%s", header, lead, table)
+		}
+	})
+
+	t.Run("shared", func(t *testing.T) {
+		answer, err := routerInformationView(set, v4, cmdShowDatabaseRI, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", cmdShowDatabaseRI, err)
+		}
+		payload, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", cmdShowDatabaseRI, err)
+		}
+		table := renderV3View(t, cmdShowDatabaseRI+" | table", payload)
+		header := findRIHeader(t, table)
+		lead := []string{"af", labelScope, "advertising-router"}
+		if len(header) < len(lead) || !slices.Equal(header[:len(lead)], lead) {
+			t.Fatalf("`| table` entries header %v, want it to start %v:\n%s", header, lead, table)
+		}
+	})
 }
 
 // jsonString spells a decoded JSON scalar as a table cell spells it.

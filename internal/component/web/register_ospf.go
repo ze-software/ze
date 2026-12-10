@@ -9,34 +9,34 @@ package web
 import "net/http"
 
 func init() {
-	ospf := func(d RouteDeps) *OSPFHandlers {
-		return &OSPFHandlers{Renderer: d.Renderer, Dispatch: d.Dispatch}
+	ospf := func(d RouteDeps) *ospfHandlers {
+		return &ospfHandlers{Renderer: d.Renderer, Dispatch: d.Dispatch}
 	}
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFNeighbors()
+		return ospf(d).handleOSPFNeighbors()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/neighbors", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFNeighbors()
+		return ospf(d).handleOSPFNeighbors()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/neighbors/stream", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFNeighborsSSE()
+		return ospf(d).handleOSPFNeighborsSSE()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/database", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFDatabase()
+		return ospf(d).handleOSPFDatabase()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/database/stream", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFDatabaseSSE()
+		return ospf(d).handleOSPFDatabaseSSE()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/database/opaque", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFOpaqueDatabase()
+		return ospf(d).handleOSPFOpaqueDatabase()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospf/database/opaque/stream", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFOpaqueDatabaseSSE()
+		return ospf(d).handleOSPFOpaqueDatabaseSSE()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospfv3/database", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFv3Database()
+		return ospf(d).handleOSPFv3Database()
 	}})
 	RegisterWebRoute(WebRoute{Pattern: "GET /ospfv3/database/stream", Wrap: WrapAuth, Build: func(d RouteDeps) http.Handler {
-		return ospf(d).HandleOSPFv3DatabaseSSE()
+		return ospf(d).handleOSPFv3DatabaseSSE()
 	}})
 }

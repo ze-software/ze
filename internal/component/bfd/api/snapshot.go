@@ -61,13 +61,13 @@ type TransitionRecord struct {
 }
 
 // TransitionHistoryDepth is the number of per-session transitions the
-// engine retains for `show bfd session <peer>`. Small and fixed because
+// engine retains for `show bfd | limit address <peer>`. Small and fixed because
 // the detail view is for incident triage, not historical analysis.
 const TransitionHistoryDepth = 8
 
 // ProfileState is one entry returned by Service.Profiles. Values are
 // the resolved (post-default) profile parameters an operator would see
-// after `show bfd profile <name>`.
+// after `show bfd profile | limit name <name>`.
 type ProfileState struct {
 	plugin.DataMarker
 	Name            string `json:"name"`

@@ -1,0 +1,183 @@
+// Design: docs/architecture/cli/output-and-pipes.md -- Stage 4 structured envelopes, metadata, and pipes for show vrrp
+// Related: cmd_show.go -- commandDecls, pipeDecls, and handleCommand
+// Related: register.go -- registry and SDK declaration parity
+
+package vrrp
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/command/grammar"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+)
+
+func registerVRRPPipesForTest(t *testing.T) {
+	t.Helper()
+	const owner = "test-vrrp-stage4"
+	var filters []command.PluginPipeFilter
+	for _, decl := range pipeDecls() {
+		kind, ok := command.PipeArgKindNamed(decl.Argument)
+		if !ok {
+			t.Fatalf("unknown pipe arg kind %q on %q %q", decl.Argument, decl.Command, decl.Name)
+		}
+		filters = append(filters, command.PluginPipeFilter{
+			Command: decl.Command,
+			Filter: command.PipeFilter{
+				Name:        decl.Name,
+				Description: decl.Description,
+				Argument:    kind,
+				Keys:        decl.Keys,
+			},
+		})
+	}
+	decls := commandDecls()
+	cmds := make([]string, 0, len(decls))
+	for i := range decls {
+		cmds = append(cmds, decls[i].Name)
+	}
+	shapes, err := command.PluginShapesFromDecls(decls)
+	if err != nil {
+		t.Fatalf("PluginShapesFromDecls: %v", err)
+	}
+	if err := command.RegisterPluginShapes(owner, shapes); err != nil {
+		t.Fatalf("RegisterPluginShapes: %v", err)
+	}
+	if err := command.RegisterPluginPipeFilters(owner, cmds, filters); err != nil {
+		command.UnregisterPluginShapes(owner)
+		t.Fatalf("RegisterPluginPipeFilters: %v", err)
+	}
+	t.Cleanup(func() {
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginShapes(owner)
+	})
+}
+
+// TestVRRPStage4DeclarationsAndGates proves registry/SDK parity, retired RPC
+// and YANG deletion, ChildBoundary isolation, and Gate 1/3 compliance.
+//
+// VALIDATES: spec-cli-command-rationalization-families AC-4 and AC-6 for VRRP.
+// PREVENTS: retired `show vrrp interface` / `show vrrp statistics` surviving or
+// registry/SDK command and pipe declarations drifting apart.
+func TestVRRPStage4DeclarationsAndGates(t *testing.T) {
+	registerVRRPPipesForTest(t)
+
+	reg := registry.Lookup(pluginName)
+	require.NotNil(t, reg)
+	require.True(t, reflect.DeepEqual(commandDecls(), reg.Commands), "registry.Commands must match commandDecls()")
+	require.True(t, reflect.DeepEqual(pipeDecls(), reg.Pipes), "registry.Pipes must match pipeDecls()")
+
+	shapes, err := command.PluginShapesFromDecls(commandDecls())
+	require.NoError(t, err)
+	require.Len(t, shapes, 1)
+	require.Equal(t, cmdShowVRRP, shapes[0].Command)
+	require.Equal(t, command.ShapeTab, shapes[0].Shape)
+
+	decl := command.DeclaredForCommand(cmdShowVRRP)
+	require.True(t, decl.ShapeDeclared)
+	require.Equal(t, command.ShapeTab, decl.Shape)
+	require.NotEmpty(t, decl.Columns)
+	require.Equal(t, []string{"virtual-addresses"}, decl.AddressFields)
+
+	metaFindings := grammar.CheckDisplayMetadata([]grammar.DisplayMetadataEntry{{
+		Command:          cmdShowVRRP,
+		PipeLayerReached: true,
+		ShapeDeclared:    decl.ShapeDeclared,
+		Shape:            decl.Shape,
+		ColumnOrders:     len(decl.Columns),
+	}})
+	require.Empty(t, metaFindings)
+
+	pipeFindings := grammar.CheckPipeNaming([]grammar.PipeNamingEntry{{
+		Command:    cmdShowVRRP,
+		Operations: decl.Operations,
+	}})
+	require.Empty(t, pipeFindings)
+
+	unknownChild := command.DeclaredForCommand("show vrrp nonexistent")
+	require.False(t, unknownChild.ShapeDeclared)
+	require.Empty(t, unknownChild.Operations)
+
+	byMethod := make(map[string]pluginserver.RPCRegistration)
+	for _, r := range pluginserver.AllBuiltinRPCs() {
+		byMethod[r.WireMethod] = r
+	}
+	require.Contains(t, byMethod, wireShowVRRP)
+	require.Contains(t, byMethod, wireClearVRRPStats)
+	require.NotContains(t, byMethod, "ze-vrrp:show-interface")
+	require.NotContains(t, byMethod, "ze-vrrp:show-statistics")
+
+	yangBytes, err := os.ReadFile("yang/ze-vrrp-cmd.yang")
+	require.NoError(t, err)
+	yangText := string(yangBytes)
+	require.Contains(t, yangText, `ze:command "ze-vrrp:show-vrrp"`)
+	require.NotContains(t, yangText, `ze:command "ze-vrrp:show-interface"`)
+	require.NotContains(t, yangText, `ze:command "ze-vrrp:show-statistics"`)
+}
+
+// TestVRRPStage4PayloadContractAndPipes proves bare `show vrrp`, `| limit name`,
+// `| statistics`, `| status`, `| summary`, and proxy retired-path refusals.
+//
+// VALIDATES: spec-cli-command-rationalization-families AC-4 and AC-6 for VRRP.
+// PREVENTS: bare array envelopes, undeclared columns, or silent retired-arg handling.
+func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
+	registerVRRPPipesForTest(t)
+	eng, _ := newTestEngine(t)
+	spec := testSpec()
+	spec.IsOwner = true
+	eng.apply([]GroupSpec{spec})
+	waitSettled(t, eng)
+
+	status, payload, err := handleCommand(eng, cmdShowVRRP, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, rpc.StatusDone, status)
+	raw, err := json.Marshal(payload)
+	require.NoError(t, err)
+	commandtest.AssertCommandPayloadContract(t, cmdShowVRRP, raw)
+
+	status, statsPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpStatistics}})
+	require.NoError(t, err)
+	require.Equal(t, rpc.StatusDone, status)
+	statsMap, ok := statsPayload.(map[string]any)
+	require.True(t, ok)
+	statsRows, ok := statsMap["statistics"].([]statisticsView)
+	require.True(t, ok)
+	require.Len(t, statsRows, 1)
+
+	status, statusPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
+	require.NoError(t, err)
+	require.Equal(t, rpc.StatusDone, status)
+	statusRaw, err := json.Marshal(statusPayload)
+	require.NoError(t, err)
+	commandtest.AssertCommandPayloadContract(t, cmdShowVRRP, statusRaw)
+
+	status, summaryPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpSummary}})
+	require.NoError(t, err)
+	require.Equal(t, rpc.StatusDone, status)
+	summaryMap, ok := summaryPayload.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 1, summaryMap["instances-total"])
+	require.Equal(t, 1, summaryMap["master"])
+	_, hasInstances := summaryMap["instances"]
+	require.False(t, hasInstances)
+
+	resp, err := forwardShowVRRP(&pluginserver.CommandContext{}, commandtest.Args("interface"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Contains(t, resp.Error, fixShowVRRPLimit)
+
+	resp, err = forwardShowVRRP(&pluginserver.CommandContext{}, commandtest.Args("statistics"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Contains(t, resp.Error, fixShowVRRPStatistics)
+}

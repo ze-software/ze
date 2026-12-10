@@ -23,41 +23,46 @@
 package isis
 
 import (
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Plugin command names -- used in both RPCRegistration.PluginCommand and
 // forwardToISIS so the two cannot diverge. They match the CommandDecl names the
 // IS-IS engine registers in runISISEngine's sdk.Registration.
 const (
-	cmdShowNeighbor       = "show isis neighbor"
-	cmdShowDatabase       = "show isis database"
-	cmdShowDatabaseDetail = "show isis database detail"
-	cmdShowRoute          = "show isis route"
-	cmdShowRouteIPv6      = "show isis route ipv6"
-	cmdShowInterface      = "show isis interface"
-	cmdShowHostname       = "show isis hostname"
-	cmdShowSPFLog         = "show isis spf-log"
-	cmdClearAdjacency     = "clear isis adjacency all"
-	cmdClearCounters      = "clear isis counters"
+	cmdShowISIS       = "show isis"
+	cmdShowNeighbor   = "show isis neighbor"
+	cmdShowDatabase   = "show isis database"
+	cmdShowRoute      = "show isis route"
+	cmdShowInterface  = "show isis interface"
+	cmdShowHostname   = "show isis hostname"
+	cmdShowSPFLog     = "show isis spf-log"
+	cmdClearAdjacency = "clear isis adjacency all"
+	cmdClearCounters  = "clear isis counters"
 )
 
 func init() {
 	pluginserver.RegisterRPCs(
+		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-isis", Handler: forwardShowISIS, PluginCommand: cmdShowISIS},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-database", Handler: forwardShowDatabase, PluginCommand: cmdShowDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-database-detail", Handler: forwardShowDatabaseDetail, PluginCommand: cmdShowDatabaseDetail},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-route", Handler: forwardShowRoute, PluginCommand: cmdShowRoute},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-route-ipv6", Handler: forwardShowRouteIPv6, PluginCommand: cmdShowRouteIPv6},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-hostname", Handler: forwardShowHostname, PluginCommand: cmdShowHostname},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-spf-log", Handler: forwardShowSPFLog, PluginCommand: cmdShowSPFLog},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-adjacency", Handler: forwardClearAdjacency, PluginCommand: cmdClearAdjacency},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-counters", Handler: forwardClearCounters, PluginCommand: cmdClearCounters},
 	)
+}
+
+func forwardShowISIS(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	args := validated.Tokens()
+	return forwardToISIS(ctx, cmdShowISIS, args)
 }
 
 func forwardShowNeighbor(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -70,19 +75,9 @@ func forwardShowDatabase(ctx *pluginserver.CommandContext, validated command.Val
 	return forwardToISIS(ctx, cmdShowDatabase, args)
 }
 
-func forwardShowDatabaseDetail(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowDatabaseDetail, args)
-}
-
 func forwardShowRoute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToISIS(ctx, cmdShowRoute, args)
-}
-
-func forwardShowRouteIPv6(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowRouteIPv6, args)
 }
 
 func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -110,18 +105,46 @@ func forwardClearCounters(ctx *pluginserver.CommandContext, validated command.Va
 	return forwardToISIS(ctx, cmdClearCounters, args)
 }
 
+// refuseISISExtraArgs refuses stray positional arguments (including retired
+// `database detail` and `route ipv6` subcommands) with the exact pipe form as
+// the fix.
+func refuseISISExtraArgs(cmd string, args []string) *opererr.Error {
+	if cmd == cmdShowDatabase && strings.EqualFold(args[0], "detail") {
+		return opererr.New(
+			`unexpected argument "detail"; show isis database detail is retired`,
+			"TLV detail expansion moved onto show isis database via | depth 2 or | recursive",
+			"ze "+cmdShowDatabase+" | depth 2",
+		)
+	}
+	if cmd == cmdShowRoute && strings.EqualFold(args[0], familyIPv6) {
+		return opererr.New(
+			`unexpected argument "ipv6"; show isis route ipv6 is retired`,
+			"IPv6 route narrowing moved onto show isis route via | limit family ipv6",
+			"ze "+cmdShowRoute+" | limit family ipv6",
+		)
+	}
+	return opererr.New(
+		"unexpected argument; "+cmd+" takes none",
+		"this IS-IS command accepts no positional arguments",
+		"ze "+cmd,
+	)
+}
+
 // forwardToISIS routes a fixed plugin command to the IS-IS engine. The proxied
-// commands accept no arguments (the `detail` and noun keywords are baked into
-// the fixed command string by the grammar), so any extra args are rejected
-// (matches the LDP proxy contract, spec-isis-13 AC-7 proxy-arg test).
-func forwardToISIS(ctx *pluginserver.CommandContext, command string, args []string) (*plugin.Response, error) {
+// commands accept no positional arguments (narrowing and detail expansion live
+// in pipe operations carried automatically by ForwardToPlugin), so any extra
+// args are rejected.
+func forwardToISIS(ctx *pluginserver.CommandContext, cmd string, args []string) (*plugin.Response, error) {
 	if len(args) > 0 {
-		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("unexpected argument; ").Str(command).Str(" takes none").String()}, nil
+		return plugin.OperatorErrorResponse(refuseISISExtraArgs(cmd, args)), nil
 	}
 	d := ctx.Dispatcher()
 	if d == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "dispatcher unavailable"}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			"IS-IS command dispatcher unavailable",
+			"the daemon command dispatcher is not wired in this context",
+			"ze show status",
+		)), nil
 	}
-	return d.ForwardToPlugin(ctx, command, args, ctx.PeerSelector())
+	return d.ForwardToPlugin(ctx, cmd, args, ctx.PeerSelector())
 }

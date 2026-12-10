@@ -5,7 +5,7 @@
 //
 // RFC 3209 Section 4.4: as a RESV travels upstream each node prepends its own
 // address to the Record Route Object, so the head-end's RSB carries the full
-// path the LSP actually took. `show rsvp-te session` reports the configured ERO
+// path the LSP actually took. `show rsvp-te lsp` reports the configured ERO
 // (from the PSB) and this recorded RRO (from the RSB).
 package rsvpte
 

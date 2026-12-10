@@ -116,9 +116,9 @@ func (e *engine) routeSnapshot() []spf.RouteSnapshotEntry {
 	return e.spf.Snapshot()
 }
 
-// routeSnapshotV6 returns the `show isis route ipv6` view (isis-12) of the IPv6
-// routes SPF currently has installed in the Loc-RIB. Empty when SPF has not run
-// or no remote IPv6 prefix is reachable.
+// routeSnapshotV6 returns the IPv6 routes SPF currently has installed in the
+// Loc-RIB (surfaced by `show isis route` and `show isis route | limit family ipv6`).
+// Empty when SPF has not run or no remote IPv6 prefix is reachable.
 func (e *engine) routeSnapshotV6() []spf.RouteSnapshotEntry {
 	if e.spf == nil {
 		return nil

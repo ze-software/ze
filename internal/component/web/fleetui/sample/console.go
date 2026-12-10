@@ -44,7 +44,7 @@ var consoleCommands = []consoleCommand{
 	{"show version", consoleVersion},
 	{"show health", consoleHealth},
 	{"show bgp", consolePeers},
-	{"show interface brief", consoleInterfaces},
+	{"show interface | summary", consoleInterfaces},
 	{"show system cpu", consoleCPU},
 }
 

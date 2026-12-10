@@ -7,4 +7,4 @@ header: X-Content-Type-Options: nosniff
 header: X-Frame-Options: DENY
 header: X-Ze-Version: <VERSION>
 
-{"output":"Neighbor         127.0.0.1\nPeer             alpha\nRemote AS        65002\nState            established\nroutes-accepted  95\nroutes-received  100\nroutes-sent      50\n","output-bytes":{"blob":{"encoding":"utf-8","content":"Neighbor         127.0.0.1\nPeer             alpha\nRemote AS        65002\nState            established\nroutes-accepted  95\nroutes-received  100\nroutes-sent      50\n"}},"output-byte-count":163,"feedback":"","path":"","prompt":"ze\u003e ","mode":"operational","output-complete":true}
+{"output":"Neighbor         127.0.0.1\nPeer             alpha\nRemote AS        65002\nState            established\nroutes-received  100\nroutes-accepted  95\nroutes-sent      50\n","output-bytes":{"blob":{"encoding":"utf-8","content":"Neighbor         127.0.0.1\nPeer             alpha\nRemote AS        65002\nState            established\nroutes-received  100\nroutes-accepted  95\nroutes-sent      50\n"}},"output-byte-count":163,"feedback":"","path":"","prompt":"ze\u003e ","mode":"operational","output-complete":true}

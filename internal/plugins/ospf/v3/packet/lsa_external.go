@@ -39,15 +39,15 @@ const (
 // bits). The 16-bit Referenced LS Type is carried in ReferencedLSType, not in the
 // embedded Prefix's Field16 (which stays zero for this body).
 type ExternalLSA struct {
-	ExternalType2     bool // E-bit
-	Metric            uint32
-	Prefix            Prefix
-	ReferencedLSType  types.LSType
-	ForwardingAddr    [16]byte // present iff F-bit
-	HasForwardingAddr bool
-	ExternalRouteTag  uint32 // present iff T-bit
-	HasRouteTag       bool
-	ReferencedLSID    [4]byte // present iff ReferencedLSType != 0
+	ExternalType2     bool         `json:"external-type-2"` // E-bit
+	Metric            uint32       `json:"metric"`
+	Prefix            Prefix       `json:"prefix"`
+	ReferencedLSType  types.LSType `json:"referenced-ls-type"`
+	ForwardingAddr    [16]byte     `json:"forwarding-addr"` // present iff F-bit
+	HasForwardingAddr bool         `json:"has-forwarding-addr"`
+	ExternalRouteTag  uint32       `json:"external-route-tag"` // present iff T-bit
+	HasRouteTag       bool         `json:"has-route-tag"`
+	ReferencedLSID    [4]byte      `json:"referenced-ls-id"` // present iff ReferencedLSType != 0
 }
 
 // DecodeExternalLSA parses an AS-External / NSSA body. The optional trailing

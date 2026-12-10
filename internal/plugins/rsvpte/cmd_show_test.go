@@ -34,7 +34,7 @@ func TestRSVPTEShowRPCsRegistered(t *testing.T) {
 // VALIDATES: the proxy handler rejects extra arguments (the proxied plugin
 // commands take none) before it ever touches the dispatcher.
 func TestProxyShowRejectsArgs(t *testing.T) {
-	resp, err := forwardShowSession(&pluginserver.CommandContext{}, commandtest.Args("extra"))
+	resp, err := forwardShowLSP(&pluginserver.CommandContext{}, commandtest.Args("extra"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -49,4 +49,37 @@ func TestProxyShowNilDispatcher(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "dispatcher unavailable")
+}
+
+// VALIDATES: `show rsvp-te lsp` is the one path of the LSP table: the builtin
+// RPC fronts the plugin command of that name, the plugin's Stage 1 decl carries
+// its shape and columns under it, and no decl names a second spelling such as
+// `show rsvp-te session`.
+// PREVENTS: the typed command forwarding to a differently named plugin command,
+// so the plugin answers under one path while the in-process shape and columns
+// sit under the other, and two typable names reach one table.
+func TestShowRSVPTELSPIsOnePath(t *testing.T) {
+	var lspRPC pluginserver.RPCRegistration
+	fronted := make(map[string]bool)
+	for _, r := range pluginserver.AllBuiltinRPCs() {
+		if r.WireMethod == "ze-rsvpte:show-rsvp-te-lsp" {
+			lspRPC = r
+		}
+		if r.PluginCommand != "" {
+			fronted[r.PluginCommand] = true
+		}
+	}
+	require.NotNil(t, lspRPC.Handler, "ze-rsvpte:show-rsvp-te-lsp is registered")
+	assert.Equal(t, "show rsvp-te lsp", lspRPC.PluginCommand, "the lsp RPC must front the plugin command of its own path")
+
+	var lspDecl bool
+	for _, decl := range commandDecls() {
+		assert.NotEqual(t, "show rsvp-te session", decl.Name, "the plugin declares a second path to the LSP table")
+		assert.Truef(t, fronted[decl.Name], "plugin command %q has no YANG-declared builtin fronting it, so it is typable under a path the model never declares", decl.Name)
+		if decl.Name == "show rsvp-te lsp" {
+			lspDecl = true
+			assert.Contains(t, decl.Columns, "tunnel-endpoint")
+		}
+	}
+	assert.True(t, lspDecl, "the plugin declares no `show rsvp-te lsp` command")
 }

@@ -351,11 +351,11 @@ type afTaggedRow struct {
 // MarshalJSON writes `address-family` and `instance-id` first, then the row's own keys in
 // their order, so the answer the plugin sends leads with the identity. The pipe renderers
 // do not keep that order: `| json` and `| yaml` sort keys by name,
-// and `| table` and `| text` lead with the two because each view declares them as its first
-// columns (v3ViewColumns, register.go). A key of the row that repeats one of the two is
-// dropped, because the engine's identity is the answer: the interface detail of a v6 engine
-// carries instance-id 0 whatever its AF's Instance ID (instanceIDForV4). Every key and value
-// is encoded by encoding/json; this only joins them.
+// and `| table` and `| text` lead with the two because each v3 view's declaration in
+// commandDecls (register.go) names them as its first columns. A key of the row that
+// repeats one of the two is dropped, because the engine's identity is the answer: the
+// interface detail of a v6 engine carries instance-id 0 whatever its AF's Instance ID
+// (instanceIDForV4). Every key and value is encoded by encoding/json; this only joins them.
 func (r afTaggedRow) MarshalJSON() ([]byte, error) {
 	body, err := json.Marshal(r.row)
 	if err != nil {
