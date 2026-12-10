@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/selfcert"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
 // httpsGet fetches a URL with a TLS-InsecureSkipVerify client and returns the
@@ -157,7 +157,7 @@ func TestWebServer_BindFailureClosesPartialListeners(t *testing.T) {
 }
 
 // TestGenerateWebCert verifies that GenerateWebCert produces valid PEM-encoded
-// ECDSA P-256 certificate and key material suitable for TLS.
+// ECDSA P-384 certificate and key material suitable for TLS.
 // VALIDATES: AC-9 (self-signed cert generated).
 // PREVENTS: invalid or unparseable certificate material.
 func TestGenerateWebCert(t *testing.T) {
@@ -175,10 +175,10 @@ func TestGenerateWebCert(t *testing.T) {
 	cert, err := x509.ParseCertificate(certBlock.Bytes)
 	require.NoError(t, err, "certificate must be valid X.509")
 
-	// Verify ECDSA P-256 key type.
+	// Verify ECDSA P-384 key type, the curve selfcert.GenerateWebCertWithNames generates.
 	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
 	require.True(t, ok, "certificate public key must be ECDSA")
-	assert.Equal(t, elliptic.P256(), pub.Curve, "certificate must use P-256 curve")
+	assert.Equal(t, elliptic.P384(), pub.Curve, "certificate must use P-384 curve")
 
 	// Verify SANs include localhost and loopback addresses.
 	assert.Contains(t, cert.DNSNames, "localhost", "certificate must have localhost SAN")
@@ -203,7 +203,7 @@ func TestGenerateWebCert(t *testing.T) {
 
 	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
 	require.NoError(t, err, "private key must be valid ECDSA")
-	assert.Equal(t, elliptic.P256(), key.Curve, "private key must use P-256 curve")
+	assert.Equal(t, elliptic.P384(), key.Curve, "private key must use P-384 curve")
 }
 
 // TestGenerateWebCertWithAddr verifies that GenerateWebCertWithAddr adds the

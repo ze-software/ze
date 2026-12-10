@@ -4,7 +4,7 @@
 
 // Package web provides the HTTPS web interface for ze.
 //
-// The server uses self-signed TLS certificates (ECDSA P-256) that are
+// The server uses self-signed TLS certificates (ECDSA P-384) that are
 // generated on first start and stored via a CertStore interface. Callers
 // can also supply pre-existing PEM-encoded certificate and key material
 // to skip generation entirely.
