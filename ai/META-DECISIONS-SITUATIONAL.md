@@ -420,7 +420,11 @@ or release-profile RFC list.
   declares wait until after the first release.
 - RFC validation scope does not grow: no summary is written or enrolled for an
   RFC that no profile lists, because too many enrolled RFCs are still not fully
-  implemented. Adding an RFC text under `standards/rfc/full/` is fine.
+  implemented. Adding an RFC text under `standards/rfc/full/` is fine. The
+  exception is a protocol Ze uses but does not implement itself: HTTP and
+  HTTPS (RFC 9110, RFC 9111) come from Go's standard library. Its summary is
+  kept as a reference, marked out of scope, binds Ze to none of its
+  requirements and counts in no conformance figure.
 - ISO/IEC 10589 (IS-IS) is not counted in any conformance figure. Ze holds no
   authoritative text for it, only a reconstruction the project wrote, and a
   requirement list drawn from that reconstruction proves nothing about the
