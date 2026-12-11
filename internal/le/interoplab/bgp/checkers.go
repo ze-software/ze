@@ -622,6 +622,11 @@ var scenarioOperations = map[string][]operation{
 	"bgp-ebgp-ipv4-frr": {
 		{kind: opFRRSession, argument: zeLabAddress},
 	},
+	// RFC 4271 Section 6.3 and RFC 7947 Section 2.2.2.2, judged behind FRR as
+	// a transparent route server: the default withdraws the relayed route,
+	// enforce-first-as false keeps it (check_enforce_first_as.go).
+	scenarioEnforceFirstASFRR:         enforceFirstASDefaultOperations(),
+	scenarioEnforceFirstASDisabledFRR: enforceFirstASDisabledOperations(),
 	scenarioEVPNFRR: {
 		{kind: opFRRSession, argument: zeLabAddress},
 	},

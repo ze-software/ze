@@ -9,6 +9,10 @@ module ze-bgp-conf {
 
     description "BGP configuration for ZeBGP";
 
+    revision 2026-12-10 {
+        description "Add session enforce-first-as, the per-peer switch for the received leftmost-AS check.";
+    }
+
     revision 2026-12-06 {
         description "Route peer-capabilities and peer-statistics related workbench tools through show bgp peer <sel> detail | capabilities and | statistics.";
     }
@@ -963,6 +967,20 @@ module ze-bgp-conf {
                     or adjacent AS under common administration) to accept and process the community. Has no effect on
                     IBGP sessions, where the community is always processed.";
                 ze:help "Accept RFC 8097 Origin Validation State extended community from this EBGP peer.";
+            }
+
+            leaf enforce-first-as {
+                type boolean;
+                default true;
+                description "RFC 4271 Section 6.3 lets a speaker check that the leftmost AS in the AS_PATH an EBGP
+                    peer sends is that peer's own AS, and RFC 7606 Section 7.2 handles a route that fails the check
+                    as treat-as-withdraw. Ze runs the check by default. RFC 7947 Section 2.2.2.2 requires that the
+                    check can be disabled, per peer, because a route server that does not prepend its own AS sends
+                    paths whose leftmost AS is the route server client that originated them: set the leaf to false
+                    on the session toward such a route server. The leaf has no effect on IBGP, where Ze never runs
+                    the check, and a peer configured with role import rs-client skips the check whatever the
+                    leaf says. A change restarts the session, so every route the peer sent is judged again.";
+                ze:help "Withdraw a route whose first AS_PATH AS is not this EBGP peer's AS.";
             }
 
             leaf send-origin-validation-state {

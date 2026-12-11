@@ -296,6 +296,18 @@ both types.
 <!-- source: internal/component/bgp/reactor/config_as_set.go -- applyASSetPolicy -->
 <!-- source: internal/component/bgp/reactor/session_rfc9774.go -- transmittedPathHoldsSet, writeUpdateAsWithdrawal -->
 
+On an EBGP session Ze also checks that the received AS_PATH starts with an
+AS_SEQUENCE whose first AS is the peer's own, the MAY of RFC 4271 Section 6.3,
+and handles an UPDATE that fails as treat-as-withdraw (RFC 7606 Section 7.2).
+The check reads the path after RFC 6793 reconstruction, except for a peer
+configured as AS_TRANS on a two-octet session, where it reads the AS_PATH as
+received. It is on by default. RFC 7947 Section 2.2.2.2 requires that it can be
+disabled per peer, for a route server that does not prepend its own AS: the
+peer or group leaf `session enforce-first-as false` turns it off, and so does
+a session whose own OPEN carries BGP Role RS-client. IBGP sessions never run it.
+<!-- source: internal/component/bgp/reactor/session_validation.go -- firstASPeer, firstASMismatch, firstASOnWire, firstASPathMismatch -->
+<!-- source: internal/component/bgp/reactor/session_validation_receive.go -- prepareRFC7606FirstAS -->
+
 ### Example
 
 AS_PATH: (65001 65002 65003) [65004 65005]

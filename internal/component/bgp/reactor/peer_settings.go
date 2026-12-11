@@ -592,6 +592,15 @@ type PeerSettings struct {
 	// Has no effect on IBGP sessions (always processed).
 	AcceptOriginValidationState bool
 
+	// EnforceFirstAS turns on the received leftmost-AS check for an EBGP peer
+	// (Session.firstASPeer). RFC 7947 Section 2.2.2.2: "the BGP implementation
+	// MUST allow this check to be disabled and SHOULD allow the check to be
+	// disabled on a per-peer basis." This field is that per-peer switch, read from
+	// the session enforce-first-as leaf. Default true = the check runs, as the
+	// YANG default states; NewPeerSettings seeds it so a value built without the
+	// schema defaults keeps the check. Has no effect on IBGP sessions.
+	EnforceFirstAS bool
+
 	// SendOriginValidationState allows the RFC 8097 Prefix Origin Validation
 	// State extended community (0x43/0x00) to be sent to EBGP peers.
 	// RFC 8097 Section 2: "Similarly, by default, an implementation SHOULD NOT
@@ -723,6 +732,8 @@ func NewPeerSettings(address netip.Addr, localAS, peerAS, routerID uint32) *Peer
 		ConnectRetry:    DefaultConnectRetry,
 		Connection:      ConnectionBoth,
 		GroupUpdates:    true,
+		// MUST match the YANG default of session enforce-first-as.
+		EnforceFirstAS: true,
 		// Capture defaults MUST match the YANG defaults of the peer's
 		// `capture` container in ze-bgp-conf.yang.
 		Capture: CaptureSettings{

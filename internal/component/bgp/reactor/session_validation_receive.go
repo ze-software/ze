@@ -93,9 +93,10 @@ func (v *rfc7606Validation) batchable() bool {
 }
 
 // prepareRFC7606FirstAS checks a potential batch before it can lose its original
-// boundary. RFC 7606 Section 7.2: "then an UPDATE message with a mismatching first
-// AS number in the AS_PATH attribute SHOULD be considered malformed" and
-// "handled using the approach of 'treat-as-withdraw'".
+// boundary. RFC 7606 Section 7.2: "A BGP implementation SHOULD also handle
+// routes that violate this check using "treat-as-withdraw"". The check runs
+// only where firstASPeer says it does (session enforce-first-as, RFC 7947
+// Section 2.2.2.2).
 func (s *Session) prepareRFC7606FirstAS(body []byte, v *rfc7606Validation) {
 	if !v.hasNLRI || !v.batchable() {
 		return

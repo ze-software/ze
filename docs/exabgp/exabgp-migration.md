@@ -364,24 +364,35 @@ its RIB until then. `withdraw` on a route with no watchdog changes nothing in
 ExaBGP and is not carried.
 <!-- source: internal/exabgp/migration/migrate_routes.go -- convertRouteToUpdate -->
 
-#### ExaBGP 6.0 receive policy: as-set and tunnel-encapsulation
+#### ExaBGP 6.0 receive policy: as-set, enforce-first-as and tunnel-encapsulation
 
-ExaBGP 6.0 added two neighbor leaves that decide what happens to a received
-route; ExaBGP 4.2 and 5.0 know neither. The migration writes nothing for a value
-whose effect is Ze's default, writes Ze's own leaf where one gives the same
-effect, and refuses the config, naming the leaf, for a value it cannot reproduce.
+ExaBGP 6.0 added three neighbor leaves that decide what happens to a received
+route; ExaBGP 4.2 and 5.0 know none of them. Each may be set on a neighbor or in
+a template it inherits. The migration writes nothing for a value whose effect is
+Ze's default, writes Ze's own leaf where one gives the same effect, and refuses
+the config, naming the leaf, for a value it cannot reproduce.
 
 | ExaBGP line | Migration | Why |
 |-------------|-----------|-----|
 | `as-set withdraw` (ExaBGP's default) | accepted, nothing written | Ze treats every received route whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn (RFC 9774 Section 3) |
 | `as-set accept` | written as `session { as-set accept; }` on the peer | The peer keeps such a route, as the ExaBGP neighbor did. RFC 9774 Section 3 allows it when "explicitly configured by a network operator", and the leaf is that configuration: an operator may also set it on any ze peer, and a peer without it keeps the RFC's behavior. Structure and AS 0 checks still apply |
+| `enforce-first-as true` (ExaBGP's default) | accepted, nothing written | On an EBGP session Ze, like ExaBGP 6.0, treats a received route whose AS_PATH does not start with the peer's AS as withdrawn (RFC 4271 Section 6.3, RFC 7606 Section 7.2) |
+| `enforce-first-as false` | written as `session { enforce-first-as false; }` on the peer | The peer keeps such a route, as the ExaBGP neighbor did, which a session toward a route server that does not prepend its own AS needs (RFC 7947 Section 2.2.2.2) |
 | `tunnel-encapsulation accept` | accepted, nothing written | Ze keeps a received Tunnel Encapsulation attribute on every session |
 | `tunnel-encapsulation auto` (ExaBGP's default) | accepted, nothing written | Same as an ExaBGP config without the line. On an external neighbor ExaBGP drops the attribute and Ze does not yet: that is Ze's RFC 9012 Section 11 gap (`standards/rfc/short/rfc9012.md`, RFC9012-11-5), with or without the line |
 | `tunnel-encapsulation filter` | refused | Ze cannot yet drop the attribute from one peer |
 
 Removing a refused line migrates the peer with Ze's behavior, which the refusal
 names.
-<!-- source: internal/exabgp/migration/migrate_receive_policy.go -- applyASSetPolicy, checkTunnelEncapsulationPolicy -->
+
+ExaBGP 4.2 and 5.0 never check the first AS of a received AS_PATH, and the
+migration cannot tell their configs from a 6.0 config that leaves
+`enforce-first-as` at its default. A neighbor without the line therefore
+migrates to a peer that runs the check. To keep the routes a 4.2 or 5.0
+neighbor kept from a route server that does not prepend its own AS, write
+`enforce-first-as false;` on that neighbor before migrating, or set
+`session { enforce-first-as false; }` on the migrated peer.
+<!-- source: internal/exabgp/migration/migrate_receive_policy.go -- applyASSetPolicy, applyFirstASPolicy, checkTunnelEncapsulationPolicy -->
 
 #### FlowSpec 0x0800 redirect next hop
 

@@ -468,6 +468,16 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if v, ok := mapBool(sessionMap, "accept-origin-validation-state"); ok {
 			ps.AcceptOriginValidationState = v
 		}
+		// RFC 7947 Section 2.2.2.2: the received leftmost-AS check can be
+		// disabled per peer. Absent keeps NewPeerSettings' true, the YANG default;
+		// a value that is not a boolean is refused rather than read as either.
+		if raw, present := sessionMap["enforce-first-as"]; present {
+			v, ok := configvalue.Bool(raw)
+			if !ok {
+				return nil, peerRefusalf(name, "session enforce-first-as must be true or false, got %v: write enforce-first-as true; or enforce-first-as false;", raw)
+			}
+			ps.EnforceFirstAS = v
+		}
 		// RFC 8097 Section 2: send Origin Validation State extended community to EBGP only when configured.
 		if v, ok := configvalue.Bool(sessionMap["send-origin-validation-state"]); ok {
 			ps.SendOriginValidationState = v

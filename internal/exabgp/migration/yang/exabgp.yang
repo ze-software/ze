@@ -81,7 +81,8 @@ module exabgp {
         // ExaBGP peer.py: `Notify(6, 2) if neighbor.shutdown`, the peer starts disabled.
         leaf shutdown { type boolean; default false; }
         // ExaBGP 6.0 receive policy (f9bfb853b, grammar/tree/neighbor.py):
-        // as-set withdraw|accept, tunnel-encapsulation auto|filter|accept.
+        // as-set withdraw|accept, tunnel-encapsulation auto|filter|accept,
+        // and enforce-first-as true|false below.
         // The enumerations are ExaBGP's own value sets, so a value ExaBGP
         // rejects is refused here; migrate_receive_policy.go then refuses
         // the values ze cannot reproduce.
@@ -97,6 +98,17 @@ module exabgp {
                 enum filter;
                 enum accept;
             }
+        }
+        // ExaBGP 6.0 first-AS check (f9bfb853b, grammar/tree/neighbor.py,
+        // `boolean(True)`; bgp/message/update/collection.py
+        // _not_first_as_of_peer). No default here, so the migration sees only
+        // what the config states (migrate_receive_policy.go, applyFirstASPolicy).
+        leaf enforce-first-as {
+            type boolean;
+            description "ExaBGP 6.0 neighbor switch for the RFC 4271 Section 6.3 check: true, ExaBGP's
+                default, withdraws an EBGP route whose AS_PATH does not start with the peer AS, and
+                false turns the check off. ExaBGP 4.2 and 5.0 have no such check and no such leaf.";
+            ze:help "Withdraw an EBGP route whose first AS_PATH AS is not the peer AS.";
         }
 
         // Family block (ExaBGP uses space: "ipv4 unicast")

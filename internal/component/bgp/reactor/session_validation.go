@@ -362,14 +362,22 @@ func firstASOnWire(sessionASN4 bool, peerAS uint32) bool {
 	return peerAS == attribute.ASTrans
 }
 
-// firstASPeer preserves the configured neighbor check and RS-client exemption.
-// RFC 7606 Section 7.2 applies only "if the local system is configured to do so".
+// firstASPeer answers the AS the leftmost AS_PATH AS is compared with, and
+// whether the check runs on this session at all.
+//
+// RFC 4271 Section 6.3: "If the UPDATE message is received from an external
+// peer, the local system MAY check whether the leftmost (with respect to the
+// position of octets in the protocol message) AS in the AS_PATH attribute is
+// equal to the autonomous system number of the peer that sent the message."
+// So the check never runs on an internal session.
 //
 // RFC 7947 Section 2.2.2.2: "If the route server client BGP system has
 // implemented a check for this, the BGP implementation MUST allow this check
 // to be disabled and SHOULD allow the check to be disabled on a per-peer
-// basis." A session whose own OPEN carries Role RS-client is that per-peer
-// switch: localRSClient turns the check off for this peer alone.
+// basis." The per-peer switch is the session enforce-first-as leaf
+// (PeerSettings.EnforceFirstAS, default true). A session whose own OPEN
+// carries Role RS-client is turned off as well, whatever the leaf says:
+// localRSClient names this side as the route server's client.
 func (s *Session) firstASPeer() (uint32, bool) {
 	peerAS := s.settings.PeerAS
 	if peerAS == 0 {
@@ -377,11 +385,22 @@ func (s *Session) firstASPeer() (uint32, bool) {
 			peerAS = neg.PeerASN
 		}
 	}
-	return peerAS, !s.settings.isIBGPWith(peerAS) && !s.localRSClient
+	if !s.settings.EnforceFirstAS {
+		return peerAS, false
+	}
+	if s.settings.isIBGPWith(peerAS) {
+		return peerAS, false
+	}
+	if s.localRSClient {
+		return peerAS, false
+	}
+	return peerAS, true
 }
 
-// firstASPathMismatch compares the existing most-recent AS_SEQUENCE rule.
-// RFC 7606 Section 7.2 requires the leftmost path AS to equal the sending peer.
+// firstASPathMismatch reports whether path fails the leftmost-AS check: its
+// first segment is not an AS_SEQUENCE that starts with peerAS. The caller has
+// already asked firstASPeer whether the check runs, and RFC 7606 Section 7.2
+// handles a route that fails it as treat-as-withdraw.
 func firstASPathMismatch(path []byte, asn4 bool, peerAS uint32) bool {
 	if len(path) < 4 || path[0] != byte(attribute.ASSequence) || path[1] == 0 {
 		return true

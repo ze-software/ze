@@ -25,9 +25,9 @@ func checkRoleReload(ctx context.Context, check *interoplab.CheckContext) error 
 	neighbor := networkHostAddress(check.Network, 2)
 	command := []string{cmdVtysh, "-c", "show bgp neighbor " + neighbor + " json"}
 	fields := map[string]string{
-		"bgpState":   stateEstablished,
-		"localRole":  "customer",
-		"remoteRole": "undefined",
+		frrSessionStateKey: stateEstablished,
+		"localRole":        "customer",
+		frrRemoteRoleKey:   frrRoleUndefined,
 	}
 	if err := waitJSONFields(ctx, check.Lab, peerFRR, command, 90*time.Second, fields, nil); err != nil {
 		return checkerFailure(ctx, check.Lab, check.Source.Name, 1, fmt.Errorf("initial session without a Role: %w", err))
@@ -38,7 +38,7 @@ func checkRoleReload(ctx context.Context, check *interoplab.CheckContext) error 
 		role   string
 	}{
 		{config: zeMountedReloadConfig, role: "provider"},
-		{config: zeMountedConfig, role: "undefined"},
+		{config: zeMountedConfig, role: frrRoleUndefined},
 	} {
 		before, err := queryFRRSessionGeneration(ctx, check.Lab, neighbor)
 		if err != nil {
@@ -50,7 +50,7 @@ func checkRoleReload(ctx context.Context, check *interoplab.CheckContext) error 
 		if err := waitFRRNewSession(ctx, check.Lab, neighbor, before); err != nil {
 			return checkerFailure(ctx, check.Lab, check.Source.Name, 4+index*4, err)
 		}
-		fields["remoteRole"] = phase.role
+		fields[frrRemoteRoleKey] = phase.role
 		if err := waitJSONFields(ctx, check.Lab, peerFRR, command, 90*time.Second, fields, nil); err != nil {
 			return checkerFailure(ctx, check.Lab, check.Source.Name, 5+index*4, fmt.Errorf("FRR receiving Role %s after reload: %w", phase.role, err))
 		}

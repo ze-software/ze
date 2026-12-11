@@ -78,14 +78,17 @@ func receivePolicyNeighbor(leaf, value string) string {
 // produces migrate cleanly, write no leaf, and give a config ze parses.
 //
 // VALIDATES: `as-set withdraw` (RFC 9774 Section 3 treat-as-withdraw, ze's
-// only behavior) and `tunnel-encapsulation accept` and `auto` (ze keeps a
-// received attribute 23 on every session) are accepted.
+// only behavior), `tunnel-encapsulation accept` and `auto` (ze keeps a
+// received attribute 23 on every session) and `enforce-first-as true` (ze's
+// default first-AS check) are accepted.
 // PREVENTS: An ExaBGP 6.0 config refused for a leaf whose effect ze matches.
 func TestMigrateReceivePolicySameAsZe(t *testing.T) {
 	cases := []struct{ leaf, value string }{
 		{"as-set", "withdraw"},
 		{"tunnel-encapsulation", "accept"},
 		{"tunnel-encapsulation", "auto"},
+		{enforceFirstASLeaf, "true"},
+		{enforceFirstASLeaf, "enable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.leaf+"-"+tc.value, func(t *testing.T) {
@@ -179,15 +182,75 @@ var sessionASSetAccept = regexp.MustCompile(`session \{[^}]*as-set accept`)
 // TestMigrateReceivePolicyFromTemplate proves a receive-policy leaf set in a
 // template reaches the neighbor that inherits it.
 //
-// VALIDATES: expandInheritance carries as-set, and `as-set accept` from a
-// template lands in the inheriting peer's session block.
+// VALIDATES: expandInheritance carries as-set and enforce-first-as, and
+// `as-set accept` and `enforce-first-as false` from a template land in the
+// inheriting peer's session block.
 // PREVENTS: `as-set accept` in a template migrating silently to a peer that
-// withdraws the routes.
+// withdraws the routes, and `enforce-first-as false` in a template migrating
+// silently to a peer that runs the first-AS check.
 func TestMigrateReceivePolicyFromTemplate(t *testing.T) {
-	input := "template {\n\tneighbor base {\n\t\tas-set accept;\n\t}\n}\n" +
-		"neighbor 10.0.0.1 {\n\tinherit base;\n\tlocal-as 65001\n\tpeer-as 65002\n}\n"
-	output := migrateNeighborOutput(t, input)
-	if !sessionASSetAccept.MatchString(output) {
-		t.Fatalf("as-set accept from a template did not reach the peer:\n%s", output)
+	cases := []struct {
+		line string
+		want *regexp.Regexp
+	}{
+		{"as-set accept", sessionASSetAccept},
+		{"enforce-first-as false", sessionEnforceFirstASFalse},
+	}
+	for _, tc := range cases {
+		t.Run(tc.line, func(t *testing.T) {
+			input := "template {\n\tneighbor base {\n\t\t" + tc.line + ";\n\t}\n}\n" +
+				"neighbor 10.0.0.1 {\n\tinherit base;\n\tlocal-as 65001\n\tpeer-as 65002\n}\n"
+			output := migrateNeighborOutput(t, input)
+			if !tc.want.MatchString(output) {
+				t.Fatalf("%s from a template did not reach the peer:\n%s", tc.line, output)
+			}
+		})
+	}
+}
+
+// TestMigrateEnforceFirstASFalseTurnsTheCheckOff proves ExaBGP 6.0's
+// `enforce-first-as false` becomes the ze peer leaf
+// `session { enforce-first-as false; }`, so the migrated peer keeps an EBGP
+// route whose AS_PATH does not start with the peer AS, as the ExaBGP neighbor
+// did.
+//
+// VALIDATES: both spellings ze's boolean type takes for off (`false`,
+// `disable`) are written as the ze leaf, and ze parses the result.
+// PREVENTS: A migrated peer withdrawing the routes of a route server that does
+// not prepend its own AS (RFC 7947 Section 2.2.2.2), which its ExaBGP neighbor
+// accepted.
+func TestMigrateEnforceFirstASFalseTurnsTheCheckOff(t *testing.T) {
+	for _, value := range []string{"false", "disable"} {
+		t.Run(value, func(t *testing.T) {
+			output := migrateNeighborOutput(t, receivePolicyNeighbor(enforceFirstASLeaf, value))
+			if !sessionEnforceFirstASFalse.MatchString(output) {
+				t.Fatalf("migrated config has no session { enforce-first-as false; }:\n%s", output)
+			}
+			if err := parseZeConfig(t, output); err != nil {
+				t.Fatalf("ze refuses the migrated config: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
+// sessionEnforceFirstASFalse matches the migrated peer's `enforce-first-as
+// false` inside its session block.
+var sessionEnforceFirstASFalse = regexp.MustCompile(`session \{[^}]*enforce-first-as false`)
+
+// TestMigrateEnforceFirstASRefusesANonBoolean proves a value that is neither
+// true nor false is refused when the ExaBGP config is parsed, before any peer
+// is written.
+//
+// VALIDATES: exabgp.yang types enforce-first-as boolean, so the parser refuses
+// `enforce-first-as maybe` and names the value.
+// PREVENTS: An unknown word read as on or off, migrating a peer whose first-AS
+// check differs from what the operator wrote.
+func TestMigrateEnforceFirstASRefusesANonBoolean(t *testing.T) {
+	_, err := ParseExaBGPConfig(receivePolicyNeighbor(enforceFirstASLeaf, "maybe"))
+	if err == nil {
+		t.Fatal("enforce-first-as maybe parsed, want the boolean type to refuse it")
+	}
+	if !strings.Contains(err.Error(), "maybe") {
+		t.Errorf("refusal %q does not name the value", err)
 	}
 }

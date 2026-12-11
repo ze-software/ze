@@ -101,6 +101,14 @@ const (
 	frrShowAS112PrefixJSON        = "show bgp ipv4 unicast " + as112DirectDelegationPrefix + " json"
 )
 
+// FRR 10.7.1's neighbor JSON names the Role it received as remoteRole, and
+// bgp_get_name_by_role (bgpd/bgpd.c) prints ROLE_UNDEFINED, no Role received,
+// as "undefined".
+const (
+	frrRemoteRoleKey = "remoteRole"
+	frrRoleUndefined = "undefined"
+)
+
 // birdc commands. The whole table is what an absence assertion reads, because
 // BIRD answers a lookup for a network it does not hold with "Network not
 // found" and birdc exits 1.

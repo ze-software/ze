@@ -138,6 +138,55 @@ func TestSchemaAcceptOriginValidationStateDefaultsFalse(t *testing.T) {
 	}
 }
 
+// TestSchemaEnforceFirstASDefaultsTrue proves the leaf RFC 7947 Section 2.2.2.2
+// asks for at the YANG schema boundary: session/enforce-first-as is a boolean
+// leaf defaulting to "true" at the group, group peer and peer scopes.
+//
+// VALIDATES: the leaf exists in peer-fields/session, is boolean, defaults to
+// true, and the three paths accept true and false and reject a non-boolean.
+// PREVENTS: the received leftmost-AS check running off by default, or an
+// operator unable to turn it off for one peer or one group.
+func TestSchemaEnforceFirstASDefaultsTrue(t *testing.T) {
+	schema, err := yang.DefaultLoader()
+	require.NoError(t, err)
+
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
+	require.NotNil(t, mod)
+	var found bool
+	for _, g := range mod.Grouping {
+		if g.Name != "peer-fields" {
+			continue
+		}
+		for _, c := range g.Container {
+			if c.Name != "session" {
+				continue
+			}
+			for _, leaf := range c.Leaf {
+				if leaf.Name != "enforce-first-as" {
+					continue
+				}
+				found = true
+				require.NotNil(t, leaf.Type)
+				assert.Equal(t, "boolean", leaf.Type.Name)
+				require.NotNil(t, leaf.Default)
+				assert.Equal(t, "true", leaf.Default.Name)
+			}
+		}
+	}
+	require.True(t, found, "ze-bgp-conf peer-fields/session must declare the enforce-first-as leaf")
+
+	validator := yang.NewValidator(schema)
+	for _, path := range []string{
+		"bgp/group/session/enforce-first-as",
+		"bgp/group/peer/session/enforce-first-as",
+		"bgp/peer/session/enforce-first-as",
+	} {
+		require.NoError(t, validator.Validate(path, false), path)
+		require.NoError(t, validator.Validate(path, true), path)
+		require.Error(t, validator.Validate(path, "not-a-bool"), path)
+	}
+}
+
 // TestSchemaSendOriginValidationStateDefaultsFalse proves RFC 8097 Section 2
 // at the YANG schema boundary: session/send-origin-validation-state is a
 // boolean leaf defaulting to "false" across group and peer scopes.

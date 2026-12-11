@@ -1,0 +1,162 @@
+# enforce-first-as-disabled-accepts -- a group's `session enforce-first-as false`
+# turns the received leftmost-AS check off for its peer, end to end through the
+# route server.
+#
+# RFC 7947 Section 2.2.2.2: "If the route server client BGP system has
+# implemented a check for this, the BGP implementation MUST allow this check to
+# be disabled and SHOULD allow the check to be disabled on a per-peer basis."
+#
+# The one question: does a daemon started from a config whose group writes
+# `enforce-first-as false` keep and relay a route from that group's peer whose
+# leftmost AS is not the peer's? A unit test cannot decide it, because the leaf
+# reaches the session only through the group inheritance and the config load
+# the daemon runs.
+#
+# VALIDATES: the source peer (AS 65001, in group route-server, which writes
+# enforce-first-as false) announces P (10.1.0.0/24) with AS_PATH AS_SEQUENCE
+# [65010], then the clean fence F (10.0.0.0/24). The receiver sees P announced
+# and then F, with no withdrawal between them, neither session is reset, and no
+# leftmost-AS verdict is logged.
+# PREVENTS: an operator peering with a route server that does not prepend its
+# AS losing every route it sends, with no way to turn the check off.
+# The default case is enforce-first-as-default-withdraws.ci.
+
+option=timeout:value=20s
+
+# Independent peer processes fence source sends behind receiver establishment:
+# receiver writes receiver.up on its first UPDATE (Ze's initial-sync EOR), and
+# source holds its UPDATEs via await-file until receiver.up exists, so P and F
+# reach the receiver as forwarded UPDATEs in the order the source sent them.
+
+# Source peer (AS 65001, 4-octet ASNs). Every UPDATE carries ORIGIN IGP and
+# NEXT_HOP 1.1.1.1.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=bind:value=127.0.0.1
+option=asn:value=65001
+option=linger:value=true
+option=await-file:path=receiver.up
+# seq=1: P, AS_PATH AS_SEQUENCE [65010]: the leftmost AS is not the source's.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDF240030401010101180A0100
+# seq=2: the fence F, AS_PATH AS_SEQUENCE [65001].
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+EOF_SOURCE
+
+# Receiver (AS 65002, rs-client): P, then F, with no withdrawal of P between them.
+stdin=receiver:terminator=EOF_RECEIVER
+option=tcp_connections:value=1
+option=bind:value=127.0.0.2
+option=asn:value=65002
+option=linger:value=true
+option=established-file:path=receiver.up
+expect=bgp:conn=1:seq=1:announced=180A0100
+expect=bgp:conn=1:seq=2:announced=180A0000
+EOF_RECEIVER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		receive {
+			allow none;
+		}
+		send {
+			allow none;
+		}
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint shutdown-after-up {
+		external {
+			run "le test fixture plugin/enforce-first-as-disabled-accepts";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	group route-server {
+		session {
+			# RFC 7947 Section 2.2.2.2: the check disabled for every peer of the group.
+			enforce-first-as false
+		}
+		peer source-peer {
+			connection {
+				remote {
+					ip 127.0.0.1
+				}
+				local {
+					ip 127.0.0.1
+					accept false
+				}
+			}
+			session {
+				rs-client true;
+				asn {
+					local 65000
+					remote 65001
+				}
+				router-id 1.2.3.4
+				family {
+					ipv4/unicast { prefix { maximum 10000; } }
+				}
+				capability {
+					graceful-restart disable
+				}
+			}
+			behavior {
+				group-updates disable
+			}
+		}
+	}
+	peer receiver-peer {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.2
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65002
+			}
+			router-id 1.2.3.4
+			rs-client true
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=receiver
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+reject=stderr:pattern=AS_PATH first AS does not match the neighbor AS
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

@@ -1,0 +1,167 @@
+# enforce-first-as-default-withdraws -- the received leftmost-AS check runs by
+# default, end to end through the route server.
+#
+# RFC 4271 Section 6.3: "If the UPDATE message is received from an external
+# peer, the local system MAY check whether the leftmost (with respect to the
+# position of octets in the protocol message) AS in the AS_PATH attribute is
+# equal to the autonomous system number of the peer that sent the message."
+# RFC 7606 Section 7.2: "A BGP implementation SHOULD also handle routes that
+# violate this check using "treat-as-withdraw"". Ze runs the check unless the
+# peer's `session enforce-first-as` is false.
+#
+# The one question: with the leaf unwritten, does a daemon started from config
+# withdraw a route whose leftmost AS is not the sending peer's? A unit test
+# cannot decide it, because the YANG default reaches the session only through
+# the config load the daemon runs (applyPeerSchemaDefaults, the group walk).
+#
+# VALIDATES: the source peer (AS 65001) announces P (10.1.0.0/24) with AS_PATH
+# AS_SEQUENCE [65001], then re-announces P with AS_SEQUENCE [65010], then the
+# clean fence F (10.0.0.0/24). The receiver, which already holds P, sees P
+# announced, then P withdrawn, then F. AS 65010 never reaches it, neither session
+# is reset, and the log names the verdict.
+# PREVENTS: a route whose path does not start at the peer that sent it being
+# installed and relayed on a peer that did not turn the check off.
+# The disabled case is enforce-first-as-disabled-accepts.ci.
+
+option=timeout:value=20s
+
+# Independent peer processes fence source sends behind receiver establishment:
+# receiver writes receiver.up on its first UPDATE (Ze's initial-sync EOR, sent
+# only after bgp-rs clears PeerUpBarrier and sets receiver's ForwardFrom cut),
+# and source holds its UPDATEs via await-file until receiver.up exists. Without
+# that barrier, P's announce and its treat-as-withdraw can cancel out in
+# Adj-RIB-In before receiver's cut, leaving only F for peer-up replay.
+
+# Source peer (AS 65001, 4-octet ASNs). Every UPDATE carries ORIGIN IGP and
+# NEXT_HOP 1.1.1.1.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=bind:value=127.0.0.1
+option=asn:value=65001
+option=linger:value=true
+option=await-file:path=receiver.up
+# seq=1: P, AS_PATH AS_SEQUENCE [65001].
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0100
+# seq=2: P, AS_PATH AS_SEQUENCE [65010]: the leftmost AS is not the source's.
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDF240030401010101180A0100
+# seq=3: the fence F, clean.
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+EOF_SOURCE
+
+# Receiver (AS 65002, rs-client): P, then P withdrawn, then F.
+stdin=receiver:terminator=EOF_RECEIVER
+option=tcp_connections:value=1
+option=bind:value=127.0.0.2
+option=asn:value=65002
+option=linger:value=true
+option=established-file:path=receiver.up
+expect=bgp:conn=1:seq=1:announced=180A0100
+expect=bgp:conn=1:seq=2:withdrawn=180A0100
+expect=bgp:conn=1:seq=3:announced=180A0000
+
+# The mismatching path, AS_SEQUENCE [65010], never reaches the receiver.
+reject=bgp:conn=1:pattern=02010000FDF2
+EOF_RECEIVER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		receive {
+			allow none;
+		}
+		send {
+			allow none;
+		}
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint shutdown-after-up {
+		external {
+			run "le test fixture plugin/enforce-first-as-default-withdraws";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer source-peer {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			rs-client true;
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+	peer receiver-peer {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.2
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65002
+			}
+			router-id 1.2.3.4
+			rs-client true
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=receiver
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+# The receive verdict itself, which only the leftmost-AS check writes.
+expect=stderr:contains=AS_PATH first AS does not match the neighbor AS
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

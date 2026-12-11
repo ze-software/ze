@@ -2,6 +2,28 @@
   {
     "rid": "RFC7947-2.2.2.2-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go::TestEnforceFirstASConfigDisablesCheckPerPeer",
+    "unit-sha": "13f4e245af2a01c7",
+    "claim-sha": "e3966243b1252292",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/session_validation.go::firstASPeer",
+    "producer-sha": "e509ce243a6cf957",
+    "break": "body of firstASPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7947-2.2.2.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go::TestEnforceFirstASConfigDisablesCheckPerPeer",
+    "unit-sha": "13f4e245af2a01c7",
+    "claim-sha": "efda43a6f4010650",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::firstASPeer",
+    "producer-sha": "e509ce243a6cf957",
+    "break": "line 388: \"if !s.settings.EnforceFirstAS {\" -\u003e \"if true {\""
+  },
+  {
+    "rid": "RFC7947-2.2.2.2-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7947_session_first_as_test.go::TestSessionASPAFirstASRoles",
     "unit-sha": "ed0b2e76dabb680f",
     "claim-sha": "a289605374f0ef9d",

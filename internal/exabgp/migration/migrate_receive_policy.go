@@ -2,6 +2,8 @@
 // Related: migrate.go -- migrateSingleNeighbor calls applyReceivePolicy
 // RFC: standards/rfc/short/rfc9774.md
 // RFC: standards/rfc/short/rfc9012.md
+// RFC: standards/rfc/short/rfc4271.md
+// RFC: standards/rfc/short/rfc7947.md
 
 package migration
 
@@ -30,12 +32,17 @@ const (
 // model.
 const zeASSetAccept = "accept"
 
-// applyReceivePolicy judges the two receive-policy leaves ExaBGP 6.0 added to
+// enforceFirstASLeaf is the neighbor leaf of ExaBGP 6.0 and the session leaf of
+// ze that carry the same per-peer first-AS switch, spelled alike in both.
+const enforceFirstASLeaf = "enforce-first-as"
+
+// applyReceivePolicy judges the three receive-policy leaves ExaBGP 6.0 added to
 // a neighbor (f9bfb853b, configuration/grammar/tree/neighbor.py) and writes
 // what each needs on the migrated ze peer:
 //
 //	as-set               withdraw | accept         (RFC 9774)
 //	tunnel-encapsulation auto | filter | accept    (RFC 9012 Section 11)
+//	enforce-first-as     true | false              (RFC 4271 Section 6.3)
 //
 // A value is accepted where ze gives the received routes the same treatment,
 // with ze's own leaf when one is needed. Any other value stops the migration:
@@ -45,7 +52,49 @@ func applyReceivePolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) 
 	if err := applyASSetPolicy(neighbor, peer, ledger); err != nil {
 		return err
 	}
+	if err := applyFirstASPolicy(neighbor, peer, ledger); err != nil {
+		return err
+	}
 	return checkTunnelEncapsulationPolicy(neighbor, ledger)
+}
+
+// applyFirstASPolicy writes nothing for `enforce-first-as true`, ExaBGP 6.0's
+// default, because ze runs the same check by default: on an EBGP session a
+// route whose AS_PATH does not start with an AS_SEQUENCE naming the peer AS is
+// treat-as-withdraw in both (ExaBGP bgp/message/update/collection.py,
+// UpdateCollection._not_first_as_of_peer; ze session { enforce-first-as }).
+//
+// `enforce-first-as false` turns ExaBGP's check off for that neighbor and
+// becomes the ze peer leaf `session { enforce-first-as false; }`. RFC 4271
+// Section 6.3 makes the check a MAY ("If the UPDATE message is received from
+// an external peer, the local system MAY check whether the leftmost (with
+// respect to the position of octets in the protocol message) AS in the AS_PATH
+// attribute is equal to the autonomous system number of the peer that sent
+// the message."), and RFC 7947 Section 2.2.2.2: "the BGP implementation MUST
+// allow this check to be disabled and SHOULD allow the check to be disabled on
+// a per-peer basis." The migrated peer then keeps the routes its ExaBGP
+// neighbor kept.
+//
+// exabgp.yang types the leaf boolean, and the parser stores only "true" or
+// "false"; any other value is refused rather than read as either.
+func applyFirstASPolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) error {
+	value, ok := neighbor.Get(enforceFirstASLeaf)
+	// refuse-by-default: guards applyReceivePolicy -- no line is ExaBGP's true, ze's default, so no leaf is written
+	if !ok {
+		return nil
+	}
+	if value == configTrue {
+		ledger.markValue(neighbor, enforceFirstASLeaf)
+		return nil
+	}
+	if value == configFalse {
+		ledger.markValue(neighbor, enforceFirstASLeaf)
+		peerSession(peer).Set(enforceFirstASLeaf, configFalse)
+		return nil
+	}
+	return fmt.Errorf("enforce-first-as %s: this neighbor cannot be migrated\n"+
+		"why: ExaBGP knows true and false\n"+
+		"fix: use enforce-first-as true or enforce-first-as false", value)
 }
 
 // applyASSetPolicy writes nothing for `as-set withdraw`, ExaBGP's default,
@@ -63,6 +112,7 @@ func applyReceivePolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) 
 // operator configuration.
 func applyASSetPolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) error {
 	value, ok := neighbor.Get("as-set")
+	// refuse-by-default: guards applyReceivePolicy -- no line is ExaBGP's withdraw, ze's default, so no leaf is written
 	if !ok {
 		return nil
 	}
@@ -102,6 +152,7 @@ func peerSession(peer *config.Tree) *config.Tree {
 // ze has no attribute 23 filter to write, so it is refused.
 func checkTunnelEncapsulationPolicy(neighbor *config.Tree, ledger *consumptionLedger) error {
 	value, ok := neighbor.Get("tunnel-encapsulation")
+	// refuse-by-default: guards applyReceivePolicy -- no line is ExaBGP's auto, which needs no ze leaf (see above)
 	if !ok {
 		return nil
 	}
