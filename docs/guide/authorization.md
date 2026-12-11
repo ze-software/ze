@@ -324,6 +324,10 @@ system {
 }
 ```
 
+Each name is a profile defined under `system authorization` or one of the
+[built-in profiles](#built-in-profiles), `admin` and `read-only`, which need no
+definition. Commit and `ze config validate` refuse any other name.
+
 ### TACACS+ profile mapping
 
 For TACACS+ authenticated users, profiles are assigned by privilege
@@ -396,8 +400,17 @@ Omitting `login-service` on an account or remote mapping admits that account on 
 ## Built-in profiles
 
 Ze provides two built-in profiles that can be referenced without
-defining them in the configuration. If you define a profile with the
-same name, your definition overrides the built-in.
+defining them in the configuration: a user's `profile`, a `tacacs-profile`'s
+`profile` and the RADIUS `default-profile` may name them, and a RADIUS
+server may send their names. If you define a profile with the same name,
+your definition replaces the built-in one.
+
+Authorization is in use once the configuration defines a profile or names
+one, a built-in one included. From then on every built-in profile you did not
+redefine is in force beside your own, and [fail-closed
+behaviour](#fail-closed-behaviour) applies.
+<!-- source: internal/component/authz/authz.go -- builtinProfiles, Store.InstallBuiltinProfiles -->
+<!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig, namedProfiles -->
 
 ### `admin`
 
@@ -406,7 +419,8 @@ entries.
 
 ### `read-only`
 
-Allows all operational commands except dangerous ones. Denies all
+Allows all operational commands except `restart`, `kill`, `clear` and
+`debug`. Denies all
 configuration commands. The `edit` section judges every command whose verb is
 not a read verb, so the store maintenance commands `delete data key`,
 `update data key`, `update data config` and `request data repair` are denied
@@ -418,7 +432,7 @@ judged in `edit`; browsing the configuration is not.
 
 | Section | Default | Entries |
 |---------|---------|--------|
-| `run` | `allow` | 10: deny `restart`, 20: deny `kill`, 30: deny `clear` |
+| `run` | `allow` | 10: deny `restart`, 20: deny `kill`, 30: deny `clear`, 40: deny `debug` |
 | `edit` | `deny` | (none) |
 
 ## Common patterns
@@ -561,18 +575,43 @@ first profile's default (deny).
 
 ## Fail-closed behaviour
 
-When user assignments are configured (at least one user has a profile
-list), unassigned users are **denied all commands**. This prevents
-unassigned users from silently becoming admin-equivalent.
+Authorization is in use once the configuration defines a profile under
+`system authorization`, or names one in a user's `profile`, a
+`tacacs-profile`'s `profile` or the RADIUS `default-profile`, a built-in
+profile included. From then on every user with no applicable profile is
+**denied all commands**: a local user with no `profile` list, and a remote
+login whose profile names match no profile Ze holds. This prevents an
+unassigned user from silently becoming admin-equivalent.
 
-When no user assignments exist at all (no profiles configured),
-all access is allowed. This preserves backward compatibility for
-deployments that do not use authorization.
+When the configuration neither defines nor names a profile, authorization is
+not in use and every command is allowed to a session whose login named no
+profile, except the explicit-grant commands below, which no user is granted
+then.
 
-| State | Empty username | Known user, no profile | Known user, profile assigned |
-|-------|----------------|----------------------|------------------------------|
-| No assignments configured | Allow all | Allow all | N/A |
-| Assignments configured | Deny | Deny | Evaluate profiles |
+A login that names profiles is judged by them even then. A RADIUS server's
+Filter-Id is read at login, so a RADIUS-only box with no `system
+authorization` block still receives profile names: the built-in `admin` and
+`read-only` profiles judge them exactly as they would on a box that
+configures authorization, and any other name grants nothing. A RADIUS user
+sent `Filter-Id = read-only` is refused `clear interface counters all`, and a
+user sent a name Ze does not hold is refused every command. Each such name is
+logged as a warning and raised in `ze show errors` under
+`doctor-authz-profile-unknown`, at most once a minute per name, with the
+command that defines it:
+
+```
+set system authorization profile <name> run default-action allow
+```
+
+| State | Empty username | Known user, no profile | Known user, profile assigned | Login named profiles (RADIUS Filter-Id) |
+|-------|----------------|----------------------|------------------------------|-----------------------------------------|
+| No profile defined or named | Allow all | Allow all | N/A | Evaluate built-in profiles; unknown names grant nothing |
+| A profile defined or named | Deny | Deny | Evaluate profiles | Evaluate profiles; unknown names grant nothing |
+<!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig: nil store when no profile is defined or named -->
+<!-- source: internal/component/authz/authz.go -- Store.authorize: empty identity and no applicable profile deny -->
+<!-- source: internal/component/authz/register.go -- authorizeWithNilStore, StoreAuthorizer.BindProfiles, StoreAuthorizer.AuthorizeExplicit -->
+<!-- source: internal/component/authz/login_profiles.go -- SessionStore, builtinStore, loginProfilesHeld, reportUnknownProfile -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalProfileAuthorizer, acceptedLocalGenerationProfileFallback, liveAAABundleProfileAuthorizer -->
 
 ### Explicit-grant commands (default-deny)
 
@@ -634,6 +673,9 @@ only to local explicit-grant evaluation.
 - Every profile has a non-empty name
 - Every entry has a non-empty `match` string
 - Regex entries compile without errors
+- Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
+  RADIUS `default-profile` names is defined under `system authorization` or
+  built in (`admin`, `read-only`)
 
 ```
 $ ze config validate myconfig.conf
@@ -654,7 +696,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 | Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp \\| limit peer 10\\.0\\.0\\.1$"` |
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
-| Referencing a profile name that does not exist | Commit and `ze config validate` refuse it, naming the profiles that exist: a user's `profile` and a `tacacs-profile`'s `profile` are leafrefs to `system authorization profile` | Define the profile in the same commit, or name one that exists |
+| Referencing a profile name that does not exist | Commit and `ze config validate` refuse it with `no profile "<name>" is configured: name one of "<names>"` (`default-profile` for RADIUS), listing the defined profiles and the built-in `admin` and `read-only`, which are always accepted. A user's `profile`, a `tacacs-profile`'s `profile` and the RADIUS `default-profile` declare the `authz-profile` reference source | Define the profile in the same commit, or name one that exists |
 | Referencing an undefined `login-service` set or unregistered service name | Commit and `ze config validate` refuse undefined set references through the leafref. They also reject unregistered or compiled-out service names and list offered services | Define the set under `system authorization login-service` and use only services offered by this build |
 
 ## Reference
@@ -672,6 +714,10 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 | SSH editor authorizer binding | `cmd/ze/hub/session_factory.go` (`buildSessionModelFactory`) |
 | Built-in admin profile | `internal/component/authz/authz.go` (`builtinAdminProfile`) |
 | Built-in read-only profile | `internal/component/authz/authz.go` (`builtinReadOnlyProfile`) |
+| Built-in profile list, installed in every store | `internal/component/authz/authz.go` (`builtinProfiles`, `builtinProfileNames`, `Store.InstallBuiltinProfiles`) |
+| Profile name reference source (`authz-profile`) | `internal/component/authz/profile_reference.go` (`ProfileReferenceSource`, `profileReference`), registered in `internal/component/authz/register.go` |
+| Store built when a profile is defined or named | `internal/component/config/infra/authz.go` (`extractAuthzConfig`, `namedProfiles`) |
+| Values of every leaf naming a reference source | `internal/component/config/yang/reference_source.go` (`Validator.ReferenceSourceValues`) |
 | Login-service registry | `internal/component/config/loginservice/registry.go` (`Register`, `MustRegister`, `Names`, `Registered`, `Lookup`) |
 | Login-service validator | `internal/component/config/validators.go` (`LoginServiceValidator`) |
 | Login-service gate | `internal/component/aaa/login_profiles.go` (`CheckLoginService`, `CheckLoginSet`, `SetAcceptedLoginSets`) |

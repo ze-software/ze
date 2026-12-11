@@ -46,5 +46,6 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=1
-expect=stdout:contains=no name "nonexistent" exists at "../../../authorization/profile/name"
-expect=stdout:contains=name one of "restricted"
+expect=stdout:contains=system/authentication/user[operator]/profile
+expect=stdout:contains=no profile "nonexistent" is configured
+expect=stdout:contains=name one of "admin read-only restricted"

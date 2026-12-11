@@ -653,7 +653,7 @@ func TestStoreHasUserAssignments(t *testing.T) {
 
 func TestBuiltinAdminProfile(t *testing.T) {
 	// VALIDATES: built-in admin profile allows everything
-	admin := builtinAdminProfile()
+	admin := shippedProfile(t, "admin")
 	if got := admin.Authorize("restart", true); got != Allow {
 		t.Errorf("admin run: expected Allow, got %v", got)
 	}
@@ -664,7 +664,7 @@ func TestBuiltinAdminProfile(t *testing.T) {
 
 func TestBuiltinReadOnlyProfile(t *testing.T) {
 	// VALIDATES: built-in read-only profile denies dangerous run commands and all edit
-	ro := builtinReadOnlyProfile()
+	ro := shippedProfile(t, "read-only")
 	tests := []struct {
 		name     string
 		command  string
@@ -676,7 +676,7 @@ func TestBuiltinReadOnlyProfile(t *testing.T) {
 		{"kill denied", "kill", true, Deny},
 		{"clear denied", "clear", true, Deny},
 		{"clear l2tp denied", "clear l2tp session id 42", true, Deny},
-		{"show l2tp allowed", "show l2tp sessions", true, Allow},
+		{"show l2tp allowed", "show l2tp session", true, Allow},
 		{"debug denied", "debug", true, Deny},
 		{"debug ip ospf inject denied", "debug ip ospf inject opaque scope area id 1", true, Deny},
 		{"debug ipv6 ospf inject denied", "debug ipv6 ospf inject lsa scope area type 0x2009 id 1", true, Deny},
@@ -707,7 +707,7 @@ func TestInjectDeniedReadOnly(t *testing.T) {
 		v4 = "debug ip ospf inject opaque scope area id 1 hex 00"
 		v6 = "debug ipv6 ospf inject lsa scope area type 0x2009 id 1 hex 00"
 	)
-	ro := builtinReadOnlyProfile()
+	ro := shippedProfile(t, "read-only")
 	// Original assertion: the Run-section `deny "debug"` rule (isReadOnly=true path).
 	if got := ro.Authorize(v4, true); got != Deny {
 		t.Fatalf("IPv4 inject Authorize(readOnly=true) = %v, want Deny", got)
@@ -724,7 +724,7 @@ func TestInjectDeniedReadOnly(t *testing.T) {
 	// Guard the ACTUAL production path: a user under the read-only profile is denied inject on
 	// the isReadOnly=false (Edit) path for both address families.
 	s := NewStore()
-	s.AddProfile(builtinReadOnlyProfile())
+	s.InstallBuiltinProfiles()
 	s.AssignProfiles("ro-user", []string{"read-only"})
 	if got := s.Authorize("ro-user", v4, false); got != Deny {
 		t.Fatalf("Store.Authorize(v4 inject, isReadOnly=false) = %v, want Deny", got)
@@ -736,7 +736,7 @@ func TestInjectDeniedReadOnly(t *testing.T) {
 
 func TestV3InjectDeniedReadOnly(t *testing.T) {
 	const v6 = "debug ipv6 ospf inject lsa scope area type 0x2009 id 1 hex 00"
-	ro := builtinReadOnlyProfile()
+	ro := shippedProfile(t, "read-only")
 	// Original assertion: the Run-section `deny "debug"` rule (isReadOnly=true path).
 	if got := ro.Authorize(v6, true); got != Deny {
 		t.Fatalf("IPv6 inject Authorize(readOnly=true) = %v, want Deny", got)
@@ -747,7 +747,7 @@ func TestV3InjectDeniedReadOnly(t *testing.T) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false (inject dispatches with isReadOnly=false)", v6)
 	}
 	s := NewStore()
-	s.AddProfile(builtinReadOnlyProfile())
+	s.InstallBuiltinProfiles()
 	s.AssignProfiles("ro-user", []string{"read-only"})
 	if got := s.Authorize("ro-user", v6, false); got != Deny {
 		t.Fatalf("Store.Authorize(v6 inject, isReadOnly=false) = %v, want Deny", got)
@@ -1119,7 +1119,7 @@ func TestPluginIdentityIsAuthorizedByProfile(t *testing.T) {
 	}
 
 	configuredStore := NewStore()
-	configuredStore.AddProfile(builtinAdminProfile())
+	configuredStore.InstallBuiltinProfiles()
 	configuredStore.AssignProfiles("admin-op", []string{"admin"})
 
 	emptyStore := NewStore()
@@ -1406,7 +1406,7 @@ func TestBuiltinReadOnlyProfileDeniesEverySendByDefault(t *testing.T) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false: a send writes to a wire", sendRaw)
 	}
 
-	profile := builtinReadOnlyProfile()
+	profile := shippedProfile(t, "read-only")
 	for _, section := range []struct {
 		name    string
 		entries []Entry
@@ -1423,7 +1423,7 @@ func TestBuiltinReadOnlyProfileDeniesEverySendByDefault(t *testing.T) {
 	}
 
 	store := NewStore()
-	store.AddProfile(builtinReadOnlyProfile())
+	store.InstallBuiltinProfiles()
 	store.AssignProfiles("watcher", []string{"read-only"})
 	if got := store.Authorize("watcher", sendRaw, false); got != Deny {
 		t.Fatalf("Store.Authorize(%q, isReadOnly=false) = %v, want Deny", sendRaw, got)

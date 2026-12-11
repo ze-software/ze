@@ -517,16 +517,28 @@ func (liveLocalAuthorizer) BindProfiles(profiles []string) aaa.Authorizer {
 	return liveLocalProfileAuthorizer{profiles: append([]string(nil), profiles...)}
 }
 
+// liveLocalProfileAuthorizer judges one session against the profiles its login
+// resolved, reading the accepted store on each command. The store is
+// authz.SessionStore's answer, so on a policy-free box (nil store) a session
+// that named profiles is judged by the built-in profiles, never allowed
+// everything: a RADIUS Filter-Id of read-only stays read-only.
 type liveLocalProfileAuthorizer struct {
 	profiles []string
 }
 
-func (a liveLocalProfileAuthorizer) Authorize(username, _, command string, isReadOnly bool) bool {
+// sessionStore answers the store that judges a's session now, or nil for a
+// session that named no profile while no store is accepted (allow-all).
+func (a liveLocalProfileAuthorizer) sessionStore() *authz.Store {
 	state := acceptedLocalIdentity.Load()
 	var store *authz.Store
 	if state != nil {
 		store = state.authorizer
 	}
+	return authz.SessionStore(store, a.profiles)
+}
+
+func (a liveLocalProfileAuthorizer) Authorize(username, _, command string, isReadOnly bool) bool {
+	store := a.sessionStore()
 	if store == nil {
 		return true
 	}
@@ -540,11 +552,7 @@ func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
 	peer string,
 	isReadOnly bool,
 ) bool {
-	state := acceptedLocalIdentity.Load()
-	var store *authz.Store
-	if state != nil {
-		store = state.authorizer
-	}
+	store := a.sessionStore()
 	if store == nil {
 		return true
 	}
@@ -557,23 +565,18 @@ func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
 }
 
 // AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
-// A missing accepted identity, empty bound profile list, or missing local store
-// fails closed rather than treating an unmapped remote session as no-RBAC.
-// Local break-glass recovery sessions on a policy-free box retain scope only
-// while their accepted identity and user generation hold.
+// A missing accepted identity or an empty bound profile list fails closed
+// rather than treating an unmapped remote session as no-RBAC. On a policy-free
+// box the bound profiles are judged by the built-in ones
+// (authz.StoreAuthorizer.BindProfiles), where a local break-glass recovery
+// session keeps its scope only while its accepted identity and user
+// generation hold.
 func (a liveLocalProfileAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
 	state := acceptedLocalIdentity.Load()
 	if state == nil {
 		return false
 	}
 	if len(a.profiles) == 0 {
-		return false
-	}
-	if state.authorizer == nil {
-		if slices.Contains(a.profiles, aaa.ReservedRecoveryProfile) {
-			return (authz.StoreAuthorizer{Store: nil}).
-				AuthorizeCommandArgs(username, "", command, args, "", isReadOnly)
-		}
 		return false
 	}
 	allowed, supported := aaa.AuthorizeLocalScope(
@@ -590,8 +593,9 @@ func (a liveLocalProfileAuthorizer) AuthorizeLocalScope(username, command string
 }
 
 // AuthorizeExplicit implements aaa.ExplicitAuthorizer.
-// A missing accepted identity, empty bound profile list, missing local store,
-// or ReservedRecoveryProfile fails closed.
+// A missing accepted identity, empty bound profile list, or
+// ReservedRecoveryProfile fails closed. On a policy-free box the bound
+// profiles are judged by the built-in ones, which hold no explicit grant.
 func (a liveLocalProfileAuthorizer) AuthorizeExplicit(
 	username, remoteAddr, canonicalPath string,
 	tokens []string,
@@ -599,9 +603,6 @@ func (a liveLocalProfileAuthorizer) AuthorizeExplicit(
 ) bool {
 	state := acceptedLocalIdentity.Load()
 	if state == nil {
-		return false
-	}
-	if state.authorizer == nil {
 		return false
 	}
 	if len(a.profiles) == 0 {
@@ -772,11 +773,15 @@ type acceptedLocalGenerationProfileFallback struct {
 	profiles   []string
 }
 
+// Authorize judges the bound profiles against authz.SessionStore's answer, so
+// a policy-free generation (nil store) judges a session that named profiles
+// by the built-in profiles and allows everything only to one that named none.
 func (a acceptedLocalGenerationProfileFallback) Authorize(username, _, command string, isReadOnly bool) bool {
-	if a.store == nil {
+	store := authz.SessionStore(a.store, a.profiles)
+	if store == nil {
 		return true
 	}
-	return a.store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != authz.Deny
+	return store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != authz.Deny
 }
 
 func (a acceptedLocalGenerationProfileFallback) AuthorizeCommandArgs(
@@ -786,10 +791,11 @@ func (a acceptedLocalGenerationProfileFallback) AuthorizeCommandArgs(
 	peer string,
 	isReadOnly bool,
 ) bool {
-	if a.store == nil {
+	store := authz.SessionStore(a.store, a.profiles)
+	if store == nil {
 		return true
 	}
-	return a.store.AuthorizeWithProfiles(
+	return store.AuthorizeWithProfiles(
 		username,
 		a.profiles,
 		aaa.CanonicalCommand(command, args, peer),
@@ -798,8 +804,9 @@ func (a acceptedLocalGenerationProfileFallback) AuthorizeCommandArgs(
 }
 
 // AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
-// Generation retirement, an empty profile binding, or a missing local store
-// fails closed.
+// Generation retirement or an empty profile binding fails closed. A
+// policy-free generation (nil store) judges the bound profiles by the built-in
+// ones (authz.StoreAuthorizer.BindProfiles).
 func (a acceptedLocalGenerationProfileFallback) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
 	if a.generation == 0 {
 		return false
@@ -812,13 +819,6 @@ func (a acceptedLocalGenerationProfileFallback) AuthorizeLocalScope(username, co
 		return false
 	}
 	if len(a.profiles) == 0 {
-		return false
-	}
-	if a.store == nil {
-		if slices.Contains(a.profiles, aaa.ReservedRecoveryProfile) {
-			return (authz.StoreAuthorizer{Store: nil}).
-				AuthorizeCommandArgs(username, "", command, args, "", isReadOnly)
-		}
 		return false
 	}
 	allowed, supported := aaa.AuthorizeLocalScope(
@@ -835,8 +835,9 @@ func (a acceptedLocalGenerationProfileFallback) AuthorizeLocalScope(username, co
 }
 
 // AuthorizeExplicit implements aaa.ExplicitAuthorizer.
-// Generation retirement, an empty profile binding, a missing local store, or
-// ReservedRecoveryProfile fails closed.
+// Generation retirement, an empty profile binding, or ReservedRecoveryProfile
+// fails closed. A policy-free generation judges the bound profiles by the
+// built-in ones, which hold no explicit grant.
 func (a acceptedLocalGenerationProfileFallback) AuthorizeExplicit(
 	username, remoteAddr, canonicalPath string,
 	tokens []string,
@@ -850,9 +851,6 @@ func (a acceptedLocalGenerationProfileFallback) AuthorizeExplicit(
 		return false
 	}
 	if live.authzGeneration != a.generation {
-		return false
-	}
-	if a.store == nil {
 		return false
 	}
 	if len(a.profiles) == 0 {
@@ -1063,12 +1061,20 @@ func (a liveAAABundleProfileAuthorizer) Authorize(username, remoteAddr, command 
 		// or shutdown has retired it. Deny, as liveAAABundleAuthorizer does.
 		return false
 	}
-	if bundle.Authorizer == nil {
-		// No local RBAC configured (no system.authorization profiles).
-		return true
+	return a.bound(bundle).Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// bound answers bundle's authorizer bound to a's profiles. A bundle with no
+// authorizer (no local RBAC contributed) binds authz.StoreAuthorizer{}, whose
+// BindProfiles judges named profiles by the built-in ones and keeps the
+// allow-all only for a session that named none. MUST be called with a
+// non-nil bundle.
+func (a liveAAABundleProfileAuthorizer) bound(bundle *aaa.Bundle) aaa.Authorizer {
+	var authorizer aaa.Authorizer = authz.StoreAuthorizer{}
+	if bundle.Authorizer != nil {
+		authorizer = bundle.Authorizer
 	}
-	return aaa.BindProfiles(bundle.Authorizer, a.profiles).
-		Authorize(username, remoteAddr, command, isReadOnly)
+	return aaa.BindProfiles(authorizer, a.profiles)
 }
 
 func (a liveAAABundleProfileAuthorizer) AuthorizeCommandArgs(
@@ -1084,10 +1090,7 @@ func (a liveAAABundleProfileAuthorizer) AuthorizeCommandArgs(
 		// permitted by name and denied by its arguments.
 		return false
 	}
-	if bundle.Authorizer == nil {
-		return true
-	}
-	authorizer := aaa.BindProfiles(bundle.Authorizer, a.profiles)
+	authorizer := a.bound(bundle)
 	if typed, ok := authorizer.(aaa.CommandArgsAuthorizer); ok {
 		return typed.AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
 	}
@@ -1100,24 +1103,16 @@ func (a liveAAABundleProfileAuthorizer) AuthorizeCommandArgs(
 }
 
 // AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
-// A retired or absent bundle denies; a live bundle whose selected authorizer is
-// nil permits only local break-glass recovery profiles (never treating an
-// unmapped remote session as no-RBAC); otherwise profiles are bound to the
-// current bundle authorizer and evaluated strictly locally.
+// A retired or absent bundle denies. Otherwise the profiles are bound to the
+// current bundle authorizer (bound) and evaluated strictly locally: with no
+// bundle authorizer the built-in profiles judge them, and an empty binding
+// fails closed rather than treating an unmapped remote session as no-RBAC.
 func (a liveAAABundleProfileAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
 	bundle := aaaBundle.Load()
 	if bundle == nil {
 		return false
 	}
-	if bundle.Authorizer == nil {
-		if slices.Contains(a.profiles, aaa.ReservedRecoveryProfile) {
-			return (authz.StoreAuthorizer{Store: nil}).
-				AuthorizeCommandArgs(username, "", command, args, "", isReadOnly)
-		}
-		return false
-	}
-	authorizer := aaa.BindProfiles(bundle.Authorizer, a.profiles)
-	allowed, supported := aaa.AuthorizeLocalScope(authorizer, username, command, args, isReadOnly)
+	allowed, supported := aaa.AuthorizeLocalScope(a.bound(bundle), username, command, args, isReadOnly)
 	if !supported {
 		return false
 	}
@@ -1125,9 +1120,10 @@ func (a liveAAABundleProfileAuthorizer) AuthorizeLocalScope(username, command st
 }
 
 // AuthorizeExplicit implements aaa.ExplicitAuthorizer.
-// A retired or absent bundle, a bundle with no authorizer installed, an empty
-// profile binding, ReservedRecoveryProfile, or an unsupported authorizer fails
-// closed.
+// A retired or absent bundle, an empty profile binding,
+// ReservedRecoveryProfile, or an unsupported authorizer fails closed. A bundle
+// with no authorizer installed judges the bound profiles by the built-in ones,
+// which hold no explicit grant.
 func (a liveAAABundleProfileAuthorizer) AuthorizeExplicit(
 	username, remoteAddr, canonicalPath string,
 	tokens []string,
@@ -1137,14 +1133,10 @@ func (a liveAAABundleProfileAuthorizer) AuthorizeExplicit(
 	if bundle == nil {
 		return false
 	}
-	if bundle.Authorizer == nil {
-		return false
-	}
 	if len(a.profiles) == 0 {
 		return false
 	}
-	authorizer := aaa.BindProfiles(bundle.Authorizer, a.profiles)
-	allowed, supported := aaa.AuthorizeExplicit(authorizer, username, remoteAddr, canonicalPath, tokens, isReadOnly)
+	allowed, supported := aaa.AuthorizeExplicit(a.bound(bundle), username, remoteAddr, canonicalPath, tokens, isReadOnly)
 	if !supported {
 		return false
 	}

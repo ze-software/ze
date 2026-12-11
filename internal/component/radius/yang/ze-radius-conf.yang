@@ -232,13 +232,16 @@ module ze-radius-conf {
 
             leaf-list default-profile {
                 type string;
+                ze:reference "authz-profile";
                 description
                     "This leaf is optional. Leave it unset when the RADIUS
                      server always names a profile through
                      profile-attribute. When the server does not name one,
                      and no default is set here, the login names no profile
                      and is denied. Ze never authorizes a user it cannot
-                     attach a profile to.";
+                     attach a profile to. A commit accepts a profile under
+                     system authorization or a built-in one, admin or
+                     read-only, and rejects any other name.";
                 ze:help
                     "Ze authorization profiles used when the Access-Accept carries no profile-attribute.";
             }

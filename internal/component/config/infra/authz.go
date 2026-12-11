@@ -120,9 +120,11 @@ func leafListValues(raw any) []string {
 // ValidateAuthzConfig validates authorization config in the parsed tree.
 // Checks: profile entry regex syntax (hard error), and that no profile,
 // login-service set, user, tacacs-profile, or radius entry names a reserved
-// identifier. A name that no profile or login-service defines is refused by the
-// YANG leafref on each referring leaf (Validator.ValidateReferences), which
-// names the entries that exist. Exported so ze config validate can also call it.
+// identifier. A login-service name no set defines is refused by the YANG leafref
+// on each referring leaf, and a profile name that is neither defined nor
+// built-in by the authz-profile ze:reference source of each referring leaf
+// (Validator.ValidateReferences), each naming the entries it accepts. Exported
+// so ze config validate can also call it.
 func ValidateAuthzConfig(tree *config.Tree) error {
 	sys := tree.GetContainer("system")
 	if sys == nil {
@@ -160,7 +162,7 @@ func ValidateAuthzConfig(tree *config.Tree) error {
 	}
 
 	// Check user, tacacs-profile, and radius references for reserved names. A
-	// name no profile or login-service defines is refused by its YANG leafref.
+	// name nothing defines is refused by its leafref or ze:reference source.
 	auth := sys.GetContainer("authentication")
 	if auth == nil {
 		return nil
@@ -245,29 +247,39 @@ func ExtractLoginServices(system map[string]any) map[string][]string {
 }
 
 // ExtractAuthzStore extracts authorization profiles and user assignments from a
-// parsed config tree. Returns nil when no system.authorization profiles exist.
+// parsed config tree. Returns nil when the configuration neither defines a
+// system.authorization profile nor names one anywhere.
 func ExtractAuthzStore(tree *config.Tree) (*authz.Store, error) {
 	return extractAuthzConfig(tree)
 }
 
-// Returns a populated Store if system.authorization is present with profiles, nil otherwise.
-// User-to-profile assignments come from system.authentication.user[*].profile (leaf-list).
-// The error is the YANG loader's, when the command set the match entries are
-// checked against cannot be loaded.
+// Returns a populated Store when the configuration defines a profile under
+// system.authorization or names one in a leaf declaring the authz-profile
+// ze:reference source (a user, a TACACS+ privilege level, a RADIUS default),
+// and nil otherwise. The store holds the operator's profiles and every built-in
+// profile the operator did not redefine. User-to-profile assignments come from
+// system.authentication.user[*].profile (leaf-list). The error is the YANG
+// loader's, when the schema the references or the match entries are read
+// against cannot be loaded.
 func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 	sys := tree.GetContainer("system")
 	if sys == nil {
 		return nil, nil //nolint:nilnil // no system block: no authz store, and nothing failed
 	}
 
-	authzContainer := sys.GetContainer("authorization")
-	if authzContainer == nil {
-		return nil, nil //nolint:nilnil // no authorization block: no authz store, and nothing failed
+	var profiles map[string]*config.Tree
+	if authzContainer := sys.GetContainer("authorization"); authzContainer != nil {
+		profiles = authzContainer.GetList("profile")
 	}
-
-	profiles := authzContainer.GetList("profile")
-	if len(profiles) == 0 {
-		return nil, nil //nolint:nilnil // no profile: no authz store, and nothing failed
+	named, err := namedProfiles(tree)
+	if err != nil {
+		return nil, err
+	}
+	if len(profiles) == 0 && len(named) == 0 {
+		// refuse-by-default: guards ExtractAuthzStore -- a nil store is
+		// the "no authorization configured" answer, so it is given only when no
+		// profile is defined and none is named, built-in ones included.
+		return nil, nil //nolint:nilnil // no profile defined or named: no authz store, and nothing failed
 	}
 
 	store := authz.NewStore()
@@ -299,16 +311,27 @@ func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 
 	// Warn about match entries that match neither a known builtin command nor a
 	// config permission string (AC-9). Warning only — plugins may register
-	// commands dynamically at runtime.
+	// commands dynamically at runtime. It runs before the built-in profiles are
+	// installed, so only the operator's own entries are judged.
 	if err := validateMatchEntries(store); err != nil {
 		return nil, err
 	}
 
-	if !store.HasProfiles() {
-		return nil, nil //nolint:nilnil // no profile: no authz store, and nothing failed
-	}
-
+	store.InstallBuiltinProfiles()
 	return store, nil
+}
+
+// namedProfiles answers every authorization profile name the configuration
+// names: each value of a leaf that declares the authz-profile ze:reference
+// source, whichever component's module declares it. Reading the source rather
+// than a list of leaves lets a TACACS+ or RADIUS mapping that names only a
+// built-in profile put authorization in use without this package naming them.
+func namedProfiles(tree *config.Tree) ([]string, error) {
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		return nil, fmt.Errorf("authorization profile references: YANG schema: %w", err)
+	}
+	return yang.NewValidator(schema).ReferenceSourceValues(tree.ToPluginMap(), authz.ProfileReferenceSource), nil
 }
 
 // validateMatchEntries warns about profile match entries that match neither a

@@ -420,6 +420,26 @@ func (p *Profile) Validate() error {
 	return nil
 }
 
+// builtinProfiles answers the profiles Ze provides without configuration, in
+// name order. Every store the configuration builds holds them
+// (Store.InstallBuiltinProfiles), and the authz-profile reference source
+// offers their names, so a user, a TACACS+ privilege level or a RADIUS default
+// may name one the configuration never defines. A profile the operator defines
+// under the same name replaces the built-in one.
+func builtinProfiles() []Profile {
+	return []Profile{builtinAdminProfile(), builtinReadOnlyProfile()}
+}
+
+// builtinProfileNames answers the names of the built-in profiles, in name order.
+func builtinProfileNames() []string {
+	profiles := builtinProfiles()
+	names := make([]string, 0, len(profiles))
+	for i := range profiles {
+		names = append(names, profiles[i].Name)
+	}
+	return names
+}
+
 // builtinAdminProfile returns the built-in admin profile (allow all).
 func builtinAdminProfile() Profile {
 	return Profile{
@@ -468,6 +488,23 @@ func (s *Store) AddProfile(p Profile) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profiles[p.Name] = &p
+}
+
+// InstallBuiltinProfiles adds each built-in profile (builtinProfiles) whose
+// name the store does not hold. A profile the operator defined under that name
+// stays, so the operator's definition replaces the built-in one; AddProfile
+// replaces a built-in too, so the order of the two calls does not decide which
+// wins. Call it after the operator's profiles were walked for unknown match
+// entries: WalkEntries reports the built-in entries as well once they are in.
+func (s *Store) InstallBuiltinProfiles() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range builtinProfiles() {
+		if _, defined := s.profiles[p.Name]; defined {
+			continue
+		}
+		s.profiles[p.Name] = &p
+	}
 }
 
 // AssignProfiles sets the profile list for a user.
@@ -633,16 +670,8 @@ func (s *Store) authorizeExplicit(
 	var hasAssignment bool
 	if hasLoginNames {
 		// Explicit-grant commands never short-circuit Allow for
-		// ReservedRecoveryProfile; only configured store profiles count.
-		profileNames = make([]string, 0, len(loginNames))
-		for _, name := range loginNames {
-			if name == aaa.ReservedRecoveryProfile {
-				continue
-			}
-			if s.profiles[name] != nil {
-				profileNames = append(profileNames, name)
-			}
-		}
+		// ReservedRecoveryProfile; only the profiles this store holds count.
+		profileNames = s.loginProfilesHeld(username, loginNames)
 		hasAssignment = len(profileNames) > 0
 	} else {
 		profileNames, hasAssignment = s.assignments[username]
@@ -735,15 +764,9 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 			return Allow
 		}
 
-		// Only names this store defines count. ValidateAuthzConfig checks local
-		// user profile references but not remote AAA profile mappings. A remote
-		// mapping can therefore name a profile that does not exist.
-		profileNames = make([]string, 0, len(loginNames))
-		for _, name := range loginNames {
-			if s.profiles[name] != nil {
-				profileNames = append(profileNames, name)
-			}
-		}
+		// Only names this store holds count: the operator's profiles and the
+		// built-in ones. A name it does not hold is reported and grants nothing.
+		profileNames = s.loginProfilesHeld(username, loginNames)
 		hasAssignment = len(profileNames) > 0
 	} else {
 		profileNames, hasAssignment = s.assignments[username]
@@ -800,9 +823,10 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 	}
 
 	// Fail closed: every profile the assignment named was undefined. Was: admin
-	// default (allow-all). Unreachable from config -- ValidateAuthzConfig rejects
-	// undefined user and tacacs-profile references -- so this denies rather than
-	// grants admin only on the direct Store API (assignment to a missing profile).
+	// default (allow-all). Unreachable from config -- commit refuses a user or
+	// tacacs-profile reference that names neither a defined nor a built-in
+	// profile -- so this denies rather than grants admin only on the direct Store
+	// API (assignment to a missing profile).
 	authzLogger.Warn("denied: assigned profiles all undefined",
 		"username", username, "command", command)
 	return Deny

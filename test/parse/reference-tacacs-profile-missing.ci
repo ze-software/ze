@@ -1,10 +1,11 @@
 # Test: a TACACS+ privilege mapping naming a profile no profile defines is refused
 #
-# VALIDATES: the tacacs-profile profile leaf-list is a YANG leafref to
-#            "/sys:system/authz:authorization/authz:profile/authz:name"
-#            (ze-tacacs-conf.yang), so `ze config validate` refuses a name no
-#            authorization profile defines, naming the value and the profiles
-#            that exist (Validator.ValidateReferences), and accepts defined names.
+# VALIDATES: the tacacs-profile profile leaf-list declares
+#            `ze:reference "authz-profile"` (ze-tacacs-conf.yang), so
+#            `ze config validate` refuses a name that is neither a configured
+#            authorization profile nor a built-in one, naming the value and the
+#            profiles it accepts, built-in admin and read-only included
+#            (Validator.ValidateReferences), and accepts defined names.
 # PREVENTS: a TACACS+ session mapped to a dangling profile, which
 #           authorization cannot resolve and so silently does not apply.
 
@@ -67,8 +68,8 @@ EOF_PRESENT
 cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
 expect=exit:code=1
 expect=stdout:contains=system/authentication/tacacs-profile[1]/profile
-expect=stdout:contains=no name "raed-only" exists
-expect=stdout:contains=name one of "ops read-only"
+expect=stdout:contains=no profile "raed-only" is configured
+expect=stdout:contains=name one of "admin ops read-only"
 reject=stdout:contains=undefined profile
 cmd=foreground:seq=2:exec=ze config validate -:stdin=present
 expect=exit:code=0

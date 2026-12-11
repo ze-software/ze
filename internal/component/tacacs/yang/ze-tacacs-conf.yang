@@ -193,15 +193,13 @@ module ze-tacacs-conf {
             }
 
             leaf-list profile {
-                type leafref {
-                    path "/sys:system/authz:authorization/authz:profile/authz:name";
-                    require-instance true;
-                }
+                type string;
+                ze:reference "authz-profile";
                 min-elements 1;
-                description "These local profiles govern the authenticated session. A commit rejects a
-                             name that no profile under system authorization defines, naming the
-                             profiles that exist. The absolute reference names the system root in
-                             ze-system-conf and the authorization profile in ze-authz-conf.
+                description "These local profiles govern the authenticated session: a profile under
+                             system authorization, or a built-in one, admin or read-only, which
+                             need no definition. A commit rejects any other name, naming the
+                             profiles it accepts.
                              A missing, empty or all-reserved profile mapping denies
                              login. To deny a privilege level, omit its mapping.
                              Local command authorization denies when none of the

@@ -91,28 +91,27 @@ func TestCrossModuleLeafrefs(t *testing.T) {
 		_, linked, err := loader.Compile()
 		require.NoError(t, err)
 		validator := configyang.NewValidator(linked)
-		mapping := map[string]any{"profile": []string{"operations"}, "login-service": "shell"}
+		// The mapping's profile leaf is a ze:reference to the authz-profile
+		// source, not a leafref, because it also accepts the built-in profiles
+		// (internal/component/authz, profileReference); its login-service leaf
+		// is the absolute cross-module leafref this case proves.
+		mapping := map[string]any{"login-service": "shell"}
 		data := map[string]any{"system": map[string]any{
 			"authentication": map[string]any{
 				"tacacs-profile": map[string]any{"1": mapping},
 			},
 			"authorization": map[string]any{
-				"profile":       map[string]any{"operations": map[string]any{}},
 				"login-service": map[string]any{"shell": map[string]any{}},
 			},
 		}}
 		require.Empty(t, validator.ValidateReferences(data))
 
-		mapping["profile"] = []string{"missing"}
 		mapping["login-service"] = "absent"
 		refusals := validator.ValidateReferences(data)
-		require.Len(t, refusals, 2)
+		require.Len(t, refusals, 1)
 		require.Equal(t, configyang.ErrTypeReference, refusals[0].Type)
 		require.Equal(t, "system/authentication/tacacs-profile[1]/login-service", refusals[0].Path)
 		require.Contains(t, refusals[0].Message, "/sys:system/authz:authorization/authz:login-service/authz:name")
-		require.Equal(t, configyang.ErrTypeReference, refusals[1].Type)
-		require.Equal(t, "system/authentication/tacacs-profile[1]/profile", refusals[1].Path)
-		require.Contains(t, refusals[1].Message, "/sys:system/authz:authorization/authz:profile/authz:name")
 	})
 
 	loader := compiler.NewLoader()

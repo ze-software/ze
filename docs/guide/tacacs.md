@@ -196,9 +196,14 @@ than hashed or truncated.
 ## Privilege level mapping
 
 TACACS+ servers return numeric `priv-lvl` values from zero through fifteen in the
-shell-session AUTHOR response. Ze maps each value to locally defined
-`system.authorization.profile` entries. The parser checks numeric length before
-conversion; an oversized mandatory value denies login.
+shell-session AUTHOR response. Ze maps each value to local profiles: a
+`system.authorization.profile` entry, or one of the built-in profiles `admin`
+and `read-only`, which need no local definition
+([Authorization](authorization.md#built-in-profiles)). Commit refuses a
+`tacacs-profile` that names any other profile, naming the profiles it may
+name. The parser checks numeric length before conversion; an oversized
+mandatory value denies login.
+<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- tacacs-profile profile, ze:reference "authz-profile" -->
 
 | priv-lvl | Common convention | Example mapping |
 |----------|-------------------|-----------------|
@@ -216,8 +221,9 @@ all: there is no path where an authenticated TACACS+ user has no profile.
 
 Even so, authorization fails closed at the second layer: if a session ever reaches
 authorization resolving no applicable profile, every command is denied rather than
-allowed. A priv-level whose mapping names only profiles you have not defined
-resolves nothing and is denied, not granted admin. Local break-glass accounts
+allowed. A session whose profile names match no profile Ze holds resolves
+nothing and is denied, not granted admin; commit already refuses a mapping that
+names such a profile. Local break-glass accounts
 (the `ze init` bootstrap admin, or any `system.authentication.user` you keep) are
 the way back into a box whose mapping is wrong.
 

@@ -1,7 +1,8 @@
-# Test: tacacs-profile completion offers the configured authorization profiles
-# VALIDATES: Tab on a TACACS+ privilege mapping's profile leaf-list, a YANG
-#            leafref to "/authz:system/authz:authorization/authz:profile/authz:name",
-#            offers the profiles system authorization defines.
+# Test: tacacs-profile completion offers the authorization profiles it accepts
+# VALIDATES: Tab on a TACACS+ privilege mapping's profile leaf-list, which
+#            declares `ze:reference "authz-profile"` (ze-tacacs-conf.yang),
+#            offers the profiles system authorization defines and the built-in
+#            admin and read-only, which need no definition.
 # PREVENTS: the mapping completing only a type hint, so the operator types
 #           a profile name from memory and learns of a typo at commit.
 
@@ -41,4 +42,4 @@ input=enter
 expect=context:path=system/authentication/tacacs-profile/1
 input=type:text=set profile
 input=space
-expect=completion:contains=ops,read-only
+expect=completion:contains=admin,ops,read-only

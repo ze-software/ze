@@ -1,7 +1,8 @@
-# Test: user profile completion offers the configured authorization profiles
-# VALIDATES: Tab on a user's profile leaf-list, a YANG leafref to
-#            "../../../authorization/profile/name", offers the profiles
-#            system authorization defines.
+# Test: user profile completion offers the authorization profiles it accepts
+# VALIDATES: Tab on a user's profile leaf-list, which declares
+#            `ze:reference "authz-profile"` (ze-authz-conf.yang), offers the
+#            profiles system authorization defines and the built-in admin and
+#            read-only, which need no definition.
 # PREVENTS: the profile leaf completing only a type hint, so the operator
 #           types a profile name from memory and learns of a typo at commit.
 
@@ -41,4 +42,4 @@ input=enter
 expect=context:path=system/authentication/user/operator
 input=type:text=set profile
 input=space
-expect=completion:contains=ops,read-only
+expect=completion:contains=admin,ops,read-only

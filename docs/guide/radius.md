@@ -332,7 +332,9 @@ whole virtual server, with the reasoning beside the section, is
 ## Profile mapping
 
 Ze's authorization model is name-based, so a RADIUS-accepted user must be
-mapped to one or more locally-defined `system.authorization.profile` entries.
+mapped to one or more local profiles: a `system.authorization.profile` entry,
+or one of the built-in profiles `admin` and `read-only`, which need no local
+definition ([Authorization](authorization.md#built-in-profiles)).
 
 - The backend reads the configured `profile-attribute` from the Access-Accept.
   With the default `filter-id`, each Filter-Id attribute (RFC 2865 §5.11)
@@ -341,7 +343,8 @@ mapped to one or more locally-defined `system.authorization.profile` entries.
   attribute that "the client MUST NOT interpret the attribute locally", so ze
   reads no profile name out of it.
 - When the Access-Accept carries no such attribute, the `default-profile`
-  leaf-list applies.
+  leaf-list applies. Commit validates it: each name must be a defined profile
+  or a built-in one, and any other is refused with the profiles it may name.
 - When neither is present the login resolves to no profile and is **rejected**,
   with a `RADIUS admin auth rejected: no profiles resolved` warning naming the
   user. Ze never authorizes a user it cannot attach a profile to: an
@@ -349,12 +352,21 @@ mapped to one or more locally-defined `system.authorization.profile` entries.
   stops the chain, exactly as an Access-Reject does, because the server did
   answer -- this is not the unreachable-server case that falls through to local.
 
-Configure your RADIUS server to return `Filter-Id = admin` (or your profile
-name) for operators, and define a matching `system.authorization.profile`. If
-your server does not send a profile attribute, set `default-profile` instead;
-otherwise no RADIUS user can log in.
+Configure your RADIUS server to return `Filter-Id = admin` or
+`Filter-Id = read-only` for operators, which need no local definition, or the
+name of a `system.authorization.profile` you define. A Filter-Id arrives at
+login, after commit, so nothing validates it: a name that matches no profile
+Ze holds grants nothing, and Ze logs it and raises it in `ze show errors`
+under `doctor-authz-profile-unknown`, naming the profile and the user. This
+holds with no `system authorization` block at all: `Filter-Id = read-only`
+stays read-only and an unknown Filter-Id is refused every command
+([Authorization](authorization.md#fail-closed-behaviour)). If your server does
+not send a profile attribute, set `default-profile` instead; otherwise no
+RADIUS user can log in.
 
 <!-- source: internal/component/radius/authenticator.go -- mapProfiles, radiusAuthenticator.result -->
+<!-- source: internal/component/radius/yang/ze-radius-conf.yang -- default-profile, ze:reference "authz-profile" -->
+<!-- source: internal/component/authz/authz.go -- Store.authorize: only names the store holds count -->
 
 ## Restricting login doors
 
@@ -434,7 +446,7 @@ before the daemon starts. When none answers a verifiable response it emits
 missing or wrong shared key counts as unreachable.
 
 ```
-ze doctor --json config router.conf
+ze doctor config router.conf '|' json
 ze show diagnostic doctor-radius-admin-unreachable
 ```
 

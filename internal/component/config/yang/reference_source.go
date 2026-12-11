@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — the ze:reference extension
 // Related: validator_instance.go — the reference walk that checks and completes a ze:reference leaf
+// Related: reference_instances.go — the names one ze:reference leaf may hold, for completion
 
 package yang
 
@@ -110,6 +111,105 @@ func collectMissingReferenceSources(entry Cursor, missing map[string]bool) {
 		}
 		collectMissingReferenceSources(child, missing)
 	}
+}
+
+// ReferenceSourceValues answers, sorted and once each, every value the config
+// data tree root holds in a leaf or leaf-list whose ze:reference names source,
+// whichever module declares the leaf. A component that owns the names asks it
+// to learn whether, and how, the configuration names them, without naming the
+// modules that refer to them. root is the tree as Tree.ToPluginMap lowers it.
+// A node the schema does not describe is skipped: the parser refuses it.
+func (v *Validator) ReferenceSourceValues(root map[string]any, source string) []string {
+	found := make(map[string]bool)
+	for section, value := range root {
+		for _, entry := range v.topLevel(Cursor{}, section) {
+			collectSourceValues(entry, value, source, found)
+		}
+	}
+	values := make([]string, 0, len(found))
+	for value := range found {
+		values = append(values, value)
+	}
+	slices.Sort(values)
+	return values
+}
+
+// collectSourceValues adds to found the values under the data node value,
+// which entry describes, held by a leaf whose ze:reference names source. The
+// recursion is bounded by the schema depth: a data node is descended only
+// where its schema node exists.
+func collectSourceValues(entry Cursor, value any, source string, found map[string]bool) {
+	if isLeafNode(entry) {
+		if GetReferenceExtension(entry.Node()) != source {
+			return
+		}
+		for _, item := range leafValuesOf(entry, value) {
+			found[item] = true
+		}
+		return
+	}
+	children, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	if !entry.Node().IsList() {
+		collectSourceChildren(entry, children, source, found)
+		return
+	}
+	keys := listKeys(entry)
+	for key, raw := range children {
+		entryData, ok := raw.(map[string]any)
+		if !ok {
+			continue // not a list entry, so it holds no leaf to read
+		}
+		if len(keys) == 1 {
+			collectSourceMapKey(entry, keys[0], key, entryData, source, found)
+		}
+		collectSourceChildren(entry, entryData, source, found)
+	}
+}
+
+// collectSourceMapKey adds the key of a single-key list entry that the tree
+// keeps only as the entry's map key, when that key leaf names source.
+func collectSourceMapKey(list Cursor, keyName, key string, entryData map[string]any, source string, found map[string]bool) {
+	if _, stored := entryData[keyName]; stored {
+		return // the key leaf is a child, which collectSourceChildren reads
+	}
+	keyLeaf := list.DataChild(keyName)
+	if !keyLeaf.Valid() {
+		return
+	}
+	if GetReferenceExtension(keyLeaf.Node()) == source {
+		found[key] = true
+	}
+}
+
+// collectSourceChildren walks each child of a container or list entry that
+// the schema below entry describes.
+func collectSourceChildren(entry Cursor, children map[string]any, source string, found map[string]bool) {
+	for name, child := range children {
+		childEntry := childOf([]Cursor{entry}, name)
+		if !childEntry.Valid() {
+			continue // a node the schema does not describe is the parser's to refuse
+		}
+		collectSourceValues(childEntry, child, source, found)
+	}
+}
+
+// leafValuesOf answers the values a leaf or leaf-list holds in the data tree.
+func leafValuesOf(leaf Cursor, value any) []string {
+	if leaf.Node().IsLeafList() {
+		return leafListItems(value)
+	}
+	str, ok := value.(string)
+	// refuse-by-default: guards collectSourceValues -- a leaf whose data value is not a string holds no reference name, so the source offers no name for it.
+	if !ok {
+		return nil
+	}
+	if str == "" {
+		return nil
+	}
+	return []string{str}
 }
 
 // sourceKey names the names one source answers for one leaf read under one

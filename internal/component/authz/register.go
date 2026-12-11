@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -16,7 +17,8 @@ import (
 // treated as allowed. A nil Store allows operator and internal-RPC identities
 // (matching the existing "nil authorizer = allow all" convention when
 // system.authorization is unconfigured), while still evaluating plugin
-// identities against their compiled bus PluginCommandProfile.
+// identities against their compiled bus PluginCommandProfile. A session bound
+// to login profiles never takes that allow-all (BindProfiles).
 type StoreAuthorizer struct {
 	Store *Store
 }
@@ -41,13 +43,18 @@ func authorizeWithNilStore(username, command string, isReadOnly bool) bool {
 // BindProfiles returns a request-carried authorizer for one authentication
 // result. The profile slice is copied so backend-owned result storage cannot
 // mutate an established session.
+//
+// The store bound is SessionStore's answer: a nil Store with named profiles
+// binds the built-in profiles, never the nil-Store allow-all.
 func (a StoreAuthorizer) BindProfiles(profiles []string) aaa.Authorizer {
 	return boundStoreAuthorizer{
-		store:    a.Store,
+		store:    SessionStore(a.Store, profiles),
 		profiles: append([]string(nil), profiles...),
 	}
 }
 
+// boundStoreAuthorizer judges one session against the profiles its login
+// resolved. store is nil only when profiles is empty (SessionStore).
 type boundStoreAuthorizer struct {
 	store    *Store
 	profiles []string
@@ -215,4 +222,9 @@ func init() {
 	if err := aaa.Default.Register(localBackend{}); err != nil {
 		panic("BUG: authz: register local AAA backend: " + err.Error())
 	}
+	// Every leaf naming an authorization profile declares
+	// `ze:reference "authz-profile"`: the editor completes it, and commit
+	// judges it, through this source, which adds the built-in profiles to the
+	// configured ones.
+	yang.RegisterReferenceSource(ProfileReferenceSource, profileReference)
 }

@@ -58,8 +58,7 @@ func TestAuthorizeExplicitDefaultDenyAndExplicitGrants(t *testing.T) {
 
 	t.Run("default-action allow, read-only, empty user, and reserved identities deny", func(t *testing.T) {
 		store := NewStore()
-		store.AddProfile(builtinAdminProfile())
-		store.AddProfile(builtinReadOnlyProfile())
+		store.InstallBuiltinProfiles()
 		store.AssignProfiles("admin-user", []string{"admin"})
 		store.AssignProfiles("ro-user", []string{"read-only"})
 
@@ -276,7 +275,7 @@ func TestAuthorizeExplicitDefaultDenyAndExplicitGrants(t *testing.T) {
 		t.Cleanup(func() { aaa.SetPluginCommandProfileLookup(nil) })
 
 		store := NewStore()
-		store.AddProfile(builtinAdminProfile())
+		store.InstallBuiltinProfiles()
 
 		for _, auth := range []aaa.Authorizer{
 			StoreAuthorizer{Store: store},

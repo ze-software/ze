@@ -62,13 +62,12 @@ module ze-authz-conf {
                 }
 
                 leaf-list profile {
-                    type leafref {
-                        path "../../../authorization/profile/name";
-                        require-instance true;
-                    }
-                    description "Authorization profile names assigned to this user. A commit rejects a name that no profile
-                        under system authorization defines, naming the profiles that exist, and it rejects a reserved name. Once one profile
-                        exists, a user with no name here authenticates and is then denied every command.";
+                    type string;
+                    ze:reference "authz-profile";
+                    description "Authorization profile names assigned to this user: a profile under system authorization,
+                        or a built-in one, admin or read-only, which need no definition. A commit rejects any other name,
+                        naming the profiles it accepts, and it rejects a reserved name. Once a profile is defined or named,
+                        a user with no name here authenticates and is then denied every command.";
                     ze:help "Authorization profile name(s) assigned to this user";
                 }
 
@@ -86,10 +85,14 @@ module ze-authz-conf {
         }
 
         container authorization {
-            description "Profile-based command authorization. Ze builds the authorization store only when this container
-                         holds at least one profile. With no profile written, no store exists and every authenticated
-                         user runs every command. The first profile therefore changes the answer for every user, and a
-                         user with no profile assigned is denied from that point.
+            description "Profile-based command authorization. Ze builds the authorization store only when the
+                         configuration defines a profile here or names one, for a user, a TACACS+ privilege level or a
+                         RADIUS default. With none defined or named, no store exists and every authenticated user runs
+                         every command. The first profile therefore changes the answer for every user, and a user with
+                         no profile assigned is denied from that point. The store always holds the built-in profiles
+                         admin, which allows everything, and read-only, which allows the operational commands except
+                         restart, kill, clear and debug and refuses every change. A profile defined here under one of
+                         those names replaces the built-in one.
 
                          A backend that FAILS TO BUILD is dropped and the chain composes without it, so these
                          profiles still govern where the local backend survived. Where every backend fails,
