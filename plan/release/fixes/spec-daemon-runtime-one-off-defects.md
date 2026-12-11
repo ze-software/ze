@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -39,7 +39,9 @@ Set: this file is the umbrella of `spec-daemon-runtime-one-off-defects-<N>-<name
 | 6 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md` | Refuses to stage the 28-byte ASCII iPXE placeholders in `internal/plugins/provision/staging.go` with an actionable `opererr.Error` naming the placeholder file and fetch instructions | system-plugins | design |
 | 7 | Child 7, approved design `8bf2ae6d61` | Seven mock and eight CLI parsers now return through the stderr drain. `TestHarnessFlagHandlersReturn` verifies all fifteen, and `TestMockHelpAtProcessExit` verifies the native PeeringDB output. | le-tooling | implemented and verified |
 
-Every child also names `ai/doors/system.md`. No child edits a file another child edits; they can be implemented in any order.
+Every child also names `ai/doors/system.md`. Child 7's design is preserved at `8bf2ae6d61`, and its measured stderr baseline is recorded in `docs/architecture/testing/runner-architecture.md`, under Facts.
+
+No two children own the same defect. Three places are reached by more than one child, each time for a different defect in a different part (recorded in `## Disposition`): Children 4 and 5 both change `cmd/ze/hub` (Child 4 the MCP endpoint resolution under `ze.mcp.enabled`, SIGHUP queueing and data-RPC readiness; Child 5 the MCP command metadata order and the MCP listener readiness); Children 2 and 4 both edit `docs/architecture/config/transaction-protocol.md`, in different sections (map reconstruction; SIGHUP queueing); and Children 1, 2, 3 and 5 each add a functional test of their own under `test/plugin`. The children can be implemented in any order: the one that lands second in a shared place rebases its edit over the first one's.
 
 ## Row routing
 
@@ -150,7 +152,7 @@ Verified at HEAD on 2026-11-26.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | Before you write code in a subsystem | the door every change reads | "Open that subsystem's door (`ai/doors/README.md`). It names the pages, the digest, the pattern and the gates for that area." | agrees | Umbrella edits no code and splits the 22 remaining open rows into seven narrow child specs, each scoped to its own subsystem door with zero file overlap. |
+| `ai/doors/system.md` | Before you write code in a subsystem | the door every change reads | "Open that subsystem's door (`ai/doors/README.md`). It names the pages, the digest, the pattern and the gates for that area." | agrees | Umbrella edits no code and splits the 22 remaining open rows into seven narrow child specs, each scoped to its own subsystem door and owning defects no other child owns. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -173,7 +175,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 
 ### Architectural Verification
 - [ ] Every one of the 46 original journal rows has exactly one owner (retired in this umbrella or owned by exactly one child spec)
-- [ ] No child spec edits a file another child spec edits
+- [ ] No two child specs own the same defect, and every place two children both reach (`cmd/ze/hub`, `docs/architecture/config/transaction-protocol.md`, `test/plugin`) is named in `## Children` with the part each child changes there
 
 ## Risks & Assumptions
 
@@ -195,9 +197,9 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | Children 1 to 7 (`spec-daemon-runtime-one-off-defects-1` through `-7`) complete implementation and verification | All seven child specs satisfy their own acceptance criteria, pass their Review Gate, and close cleanly in `plan/release/fixes/` | None; every remaining open defect routed from this umbrella must close through its owning child spec before umbrella closure |
 | AC-2 | Umbrella closure audits the 20 retired rows still marked `open:` in `plan/journal/` | Every one of the 20 retired journal rows is updated from `open:` to `fixed:` citing the exact HEAD commit hashes and symbols recorded in `## Rows found already fixed` | The 4 retired rows already marked `fixed:` at HEAD (`defaultHTTPGet`, `env.normalize`, `attach-process-reload.ci`, `config-edit-ssh.ci`) stay untouched because their journal markers are already closed |
-| AC-3 | Ownership audit across this umbrella and Children 1 to 7 (`## Owned journal rows` and `## Acceptance Criteria`) | Every one of the 46 original journal rows and every remaining acceptance criterion maps to exactly one owner across the umbrella (20 retired `open:` rows) and Children 1 to 7 (22 open rows) with disjoint file edit sets | None; duplicate ownership or overlapping file edit sets across child specs are forbidden |
+| AC-3 | Ownership audit across this umbrella and Children 1 to 7 (`## Owned journal rows` and `## Acceptance Criteria`) | Every one of the 46 original journal rows and every remaining acceptance criterion maps to exactly one owner across the umbrella (20 retired `open:` rows) and Children 1 to 7 (22 open rows), and every source or test directory that two children's changes both reach, and every page two children both edit, is one of the shared places `## Children` names, where each child changes a different part for a different defect | Children 4 and 5 both changing `cmd/ze/hub`, Children 2 and 4 both editing `docs/architecture/config/transaction-protocol.md` in different sections, and Children 1, 2, 3 and 5 each adding their own functional test under `test/plugin` are permitted, because in each the children fix different defects in different parts, so either order of landing holds; duplicate ownership of a row or an AC, and two children changing the same part for the same defect, are forbidden |
 
-## TDD Test Plan
+## 🧪 TDD Test Plan
 
 ### Unit Tests
 
@@ -211,17 +213,11 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 |------|----|
 | Defined per child spec (Children 1, 3, 4, 5, 6, 7) | AC-1 |
 
-## Files to Modify
-- None in this umbrella (documentation/journal closure updates at spec close only; all code edits live in Children 1 to 7).
+## Subsystems changed
 
-## Files to Create
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
-- Child 7’s design is preserved at `8bf2ae6d61`. Its measured stderr baseline is recorded in `docs/architecture/testing/runner-architecture.md`, under Facts.
+This umbrella changes no code, no test and no design page: every code, test and page change lives in Children 1 to 7, each under its own `## Subsystems changed`. Its one change of its own is the closure bookkeeping of AC-2.
+
+- `plan/journal` -- at umbrella closure, the 20 retired rows of `## Owned journal rows` that still read `open:` are flipped to `fixed:`, each citing the commits and symbols recorded in `## Rows found already fixed`; no row is added or deleted
 
 ### Integration Checklist
 - [ ] All seven child specs implemented and closed in any order
@@ -236,7 +232,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 
 ### Before and after
 - **Before:** One monolithic spec spanned twelve subsystem doors, mixed 24 already-landed fixes with 22 genuinely open defects, and carried stale claims (for example, `ServerEndpoint.Listen` bare colon and `env.normalize` hyphens) that were already fixed months earlier.
-- **After:** The umbrella records the 2026-11-26 producer audit, exact commit-hash retirements, and row routing; seven focused single-door child specs each own a disjoint file set and disjoint journal rows.
+- **After:** The umbrella records the 2026-11-26 producer audit, exact commit-hash retirements, and row routing; seven focused single-door child specs each own disjoint journal rows and defects, and the three places two children both reach are named with the part each changes.
 
 ### Alternatives set aside
 - **Keeping all 22 remaining fixes in one multi-door spec:** Rejected under `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs") and the precedent of `plan/release/fixes/spec-single-owner-reload-reconcile.md`.
@@ -249,7 +245,7 @@ None.
 none
 
 ## Implementation Steps
-1. Implement and close Children 1 to 7 in any order (zero file overlap).
+1. Implement and close Children 1 to 7 in any order; in a place two children share (`## Children`), the one landing second rebases over the first.
 2. On umbrella closure, flip the 20 retired rows below from `open:` to `fixed:` in `plan/journal/` citing the HEAD commits and symbols recorded in `## Rows found already fixed`.
 
 ## Owned journal rows
@@ -340,3 +336,22 @@ Children 1 through 6 carry the remaining implementation work:
 
 ### TDD
 - [ ] Per child (Children 1 to 7)
+- [ ] Tests written (by each child)
+- [ ] Tests FAIL (red recorded by each child)
+- [ ] Tests PASS (by each child)
+- [ ] Scoped runs: each child's own `./le test` and `./le job run` lines; the umbrella's closure runs `./le test functional plugin` once all children are closed, as the plugin suite covers Children 2, 3 and 5
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-07 |
+| Checked at | `ab1b1789a4` |
+| Verdict | CURRENT |
+| Evidence | Children 1 to 6 each re-verified at their producers on 2026-12-07 and recorded CURRENT in their own `## Disposition` sections: every one of their 21 owned rows is still a live defect at HEAD |
+| Evidence | Child 7's row (`output-lost-to-an-exit-past-the-flush`, 2026-09-06) reads `fixed:` in `plan/journal/output-lost-to-an-exit-past-the-flush.md` |
+| Evidence | Each of the 21 open rows the children own appears in exactly one child's `## Owned journal rows` table, and no other spec under `plan/release/` or `plan/post-release/` lists any of them |
+| Evidence | No two children list the same source file under Files to Modify or Files to Create; Children 2 and 4 both name `docs/architecture/config/transaction-protocol.md` in their documentation checklists, for different sections (map reconstruction, SIGHUP queueing) |
+| Evidence | At directory level, Children 4 and 5 both change `cmd/ze/hub` (Child 4 `ze.mcp.enabled` endpoint resolution, SIGHUP queueing and data-RPC readiness; Child 5 MCP command metadata order and MCP listener readiness), and Children 1, 2, 3 and 5 each plan a new functional test of their own under `test/plugin` |
+
+The umbrella still holds: its 20 retired rows wait for its closure to flip their journal markers, and its 22 open rows remain routed one to one, 21 to Children 1 to 6 and one, already fixed, to Child 7. The places two children share (`cmd/ze/hub`, the transaction protocol page, `test/plugin`) each carry different defects in different parts, so the children can still be implemented in either order. AC-3 is stated at that level, by owner and by shared place, because a spec does not name the files its implementation will change.
