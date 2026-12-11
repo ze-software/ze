@@ -113,12 +113,17 @@ func (c *ModifierClaims) addWords(group *Node) {
 // as a keyword's value is. A leaf the group runs without is given by its
 // keyword alone, as the usage line writes it. Each step gives one leaf, so the
 // walk is bounded by the group's leaves and claims at most two words per leaf.
+//
+// A keyword and a choice word match without regard to case (keywordOf), as
+// the handlers that parse the groups read them (`show policy test ... UPDATE
+// <hex>`).
 func (c ModifierClaims) claimAt(tail []string, at int, claimed []bool) (last int, matched bool) {
-	if c.words[tail[at]] {
+	word := keywordOf(tail[at])
+	if c.words[word] {
 		claimed[at] = true
 		return at, true
 	}
-	leaves, isGroup := c.groups[tail[at]]
+	leaves, isGroup := c.groups[word]
 	if !isGroup {
 		return at, false
 	}
@@ -161,13 +166,14 @@ func (c ModifierClaims) claimAt(tail []string, at int, claimed []bool) (last int
 }
 
 // groupLeafNamed answers the index of the leaf of leaves not yet given whose
-// keyword is word, or -1.
+// keyword is word, without regard to case (keywordOf), or -1.
 func groupLeafNamed(leaves []ArgDef, given []bool, word string) int {
+	keyword := keywordOf(word)
 	for i := range leaves {
 		if given[i] {
 			continue
 		}
-		if leaves[i].name == word {
+		if leaves[i].name == keyword {
 			return i
 		}
 	}

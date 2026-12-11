@@ -21,13 +21,14 @@ import (
 //
 // Method: both monitors declare `only` for this test; each recording factory
 // reads the declared list from the context it is started with
-// (command.PipeOperationsFromContext). Not parallel: it changes the pipe
-// filter registry, which the cleanup empties again.
+// (command.PipeOperationsFromContext). Not parallel: it empties the pipe
+// filter registry for its own declarations, and the cleanup gives back what
+// init() registered, so a later test of this binary still reads it.
 //
 // MUTATION: drop the factory wrap in startPingMonitorPiped or
 // startTraceroutePiped, or stop setting PipeFlags.Declared; that list is empty.
 func TestLiveViewsHandDeclaredOperationsToTheirHandler(t *testing.T) {
-	t.Cleanup(command.ResetPipeFiltersForTest)
+	t.Cleanup(command.EmptyPipeFiltersForTest())
 	command.RegisterPipeFilters([]string{"monitor ping", "monitor traceroute"},
 		command.PipeFilter{Name: "only", Description: "Keep the replies of one state", Argument: command.ArgText})
 	want := []command.PipeOperation{{Name: "only", Args: []string{"up"}}}

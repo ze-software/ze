@@ -738,8 +738,13 @@ func TestHistoryDedup(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-9 — BuildCommandTree wires family ValueHints to show bgp rib node.
-// PREVENTS: missing family completions in both CLI and shell.
+// VALIDATES: AC-12 — on the tree BuildCommandTree builds, Tab in the value
+// position of `show bgp rib | limit family` offers the registered address
+// families, builtin and plugin-registered alike, from the key's value kind;
+// the show bgp rib node carries no positional family hint, since a family
+// typed after the command is the value of `| limit family`.
+// PREVENTS: missing family completions in both CLI and shell, and a second
+// family list beside the kind that judges the value.
 func TestBuildCommandTreeFamilyValueHints(t *testing.T) {
 	tree, err := BuildCommandTree(false)
 	if err != nil {
@@ -750,28 +755,26 @@ func TestBuildCommandTreeFamilyValueHints(t *testing.T) {
 	if show == nil || show.Children["bgp"] == nil || show.Children["bgp"].Children["rib"] == nil {
 		t.Fatal("show bgp rib node missing from command tree")
 	}
-	rib := show.Children["bgp"].Children["rib"]
-
-	if rib.ValueHints == nil {
-		t.Fatal("show bgp rib node should have ValueHints for address families")
+	if show.Children["bgp"].Children["rib"].ValueHints != nil {
+		t.Error("show bgp rib node keeps a positional family hint; a family is the value of | limit family")
 	}
 
-	hints := rib.ValueHints()
+	hints := command.NewTreeCompleter(tree).Complete("show bgp rib | limit family ")
 	if len(hints) == 0 {
-		t.Fatal("show bgp rib ValueHints returned no families")
+		t.Fatal("show bgp rib | limit family offered no families")
 	}
 
 	// Check that both builtin and plugin-registered families are present.
 	found := make(map[string]bool)
 	for _, h := range hints {
 		found[h.Text] = true
-		if h.Type != "value" {
-			t.Errorf("family hint %q should have Type 'value', got %q", h.Text, h.Type)
+		if h.Type != command.SuggestionValue {
+			t.Errorf("family completion %q should have Type %q, got %q", h.Text, command.SuggestionValue, h.Type)
 		}
 	}
 	for _, want := range []string{"ipv4/unicast", "ipv6/unicast", "ipv4/mpls-vpn", "l2vpn/evpn"} {
 		if !found[want] {
-			t.Errorf("show bgp rib ValueHints missing family %q, got %v", want, hints)
+			t.Errorf("show bgp rib | limit family missing family %q, got %v", want, hints)
 		}
 	}
 }

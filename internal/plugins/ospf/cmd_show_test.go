@@ -106,7 +106,7 @@ func TestAddressFamilyArgsForwardOneShape(t *testing.T) {
 			{"address-family keyword", cmdShowIPv6Neighbor + " address-family ipv4-unicast", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast},
 			{"retired detail token", cmdShowIPv6Neighbor + " detail", cmdShowIPv6Neighbor + " | recursive"},
 			{"keyword plus detail", cmdShowIPv6Neighbor + " address-family ipv4-unicast detail", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast + " | recursive"},
-			{"unknown af word", cmdShowIPv6Neighbor + " bogus", cmdShowIPv6Neighbor + " | limit address-family <address-family>"},
+			{"unknown af word", cmdShowIPv6Neighbor + " bogus", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv6Unicast},
 		}
 		for _, tc := range refused {
 			_, err := command.CanonicalLine(tc.line)

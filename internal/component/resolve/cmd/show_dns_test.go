@@ -259,5 +259,7 @@ func TestResolveClassKDisplayCommandsLimitByKey(t *testing.T) {
 	_, err = command.CanonicalLine("show dns cache record example.com example.net")
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "two words: want an operator refusal, got %v", err)
-	assert.Equal(t, fixShowDNSCacheRecord, refusal.Fix())
+	// The fix carries the name kind's example, so it runs when pasted; the
+	// handler's own refusal (fixShowDNSCacheRecord) keeps the usage text.
+	assert.Equal(t, "show dns cache record | limit name name1", refusal.Fix())
 }

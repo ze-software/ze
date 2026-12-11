@@ -252,3 +252,62 @@ func TestGenericValueKinds(t *testing.T) {
 		})
 	}
 }
+
+// TestKindExampleArms asks which value a refusal's fix carries for a kind: the
+// declared Example while the kind's check accepts it, else the first value the
+// kind enumerates, sorted, else the declared Example.
+//
+// VALIDATES: item 19 of the Phase C audit (AC-11's fix carries a value the
+// kind accepts): a kind whose values are run-time state (the interface types
+// present) whose declared Example the host does not hold gives a value it does
+// hold, in kindRefusal's fix too, while a kind whose Example is accepted keeps
+// it (`ipv4/unicast`, not the first family in sort order).
+// PREVENTS: a fix that names `device` on a host with no such interface, so
+// pasting the fix is refused again; and a fix that changes with sort order
+// when the owner's Example is valid.
+func TestKindExampleArms(t *testing.T) {
+	if got := KindExample(testColorKind()); got != "red" {
+		t.Errorf("accepted example: KindExample = %q, want the declared red, not green first in sort order", got)
+	}
+
+	present := []string{"veth", "bridge", "loopback"}
+	runtime := ValueKind{
+		Name: "test-iftype", Noun: "interface type", Plural: "interface types", Example: "device",
+		Check: func(value string) (string, ValueVerdict) {
+			if slices.Contains(present, value) {
+				return value, ValueAccepted
+			}
+			return "", ValueUnknown
+		},
+		Enumerate: func() []string { return slices.Clone(present) },
+	}
+	if got := KindExample(runtime); got != "bridge" {
+		t.Errorf("refused example: KindExample = %q, want bridge, the first present type sorted", got)
+	}
+	registerValueKindForTest(t, runtime)
+	t.Cleanup(EmptyPipeFiltersForTest())
+	RegisterPipeFilters([]string{"show widget"}, PipeFilter{
+		Name: "limit", Argument: ArgText, Keys: []string{"type"},
+		KeyKinds: map[string]string{"type": "test-iftype"},
+	})
+	_, verdict, refusal := JudgeKeyValue("show widget", "show widget", "limit", "type", "tunnel")
+	if verdict != KeyValueRefused || refusal == nil {
+		t.Fatalf("verdict %v, refusal %v; want refused", verdict, refusal)
+	}
+	if refusal.Fix() != "show widget | limit type bridge" {
+		t.Errorf("kindRefusal fix = %q, want the first present type", refusal.Fix())
+	}
+
+	present = nil
+	if got := KindExample(runtime); got != "device" {
+		t.Errorf("empty enumeration: KindExample = %q, want the declared device", got)
+	}
+	form := ValueKind{
+		Name: "test-form-example", Noun: "pair", Plural: "pairs", Example: "a/b",
+		Form:  "A pair is two words joined by a slash",
+		Check: func(string) (string, ValueVerdict) { return "", ValueMalformed },
+	}
+	if got := KindExample(form); got != "a/b" {
+		t.Errorf("form kind: KindExample = %q, want the declared a/b", got)
+	}
+}

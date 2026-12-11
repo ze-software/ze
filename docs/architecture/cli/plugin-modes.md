@@ -4,11 +4,16 @@ Plugins have four distinct operating modes with different input/output formats.
 
 ## Offline flag completion
 
-An offline command registers its flags through `registry.RegisterCommandFlags`.
-Each `FlagSpec` declares its name, description, and `ValueHint`. `FlagValueNone`
-means a switch. `FlagValueText` consumes a value without suggesting candidates.
-`FlagValueFamily` and `FlagValueFile` consume values from their named sources.
-<!-- source: internal/component/command/registry/flags.go -- FlagSpec, RegisterCommandFlags -->
+A command registers its flags through `registry.RegisterCommandFlags`, by the
+exact path the operator types after `ze`: an offline subcommand
+(`exabgp plugin`) and a command whose local handler reads a flag
+(`show data cat --path <store>`) alike. Each `FlagSpec` declares its name,
+description, and `ValueHint`. `FlagValueNone` means a switch. `FlagValueText`
+consumes a value without suggesting candidates. `FlagValueFamily` and
+`FlagValueFile` consume values from their named sources. This one declaration
+also tells the dispatcher's tail judgment which flag takes the word after it
+(`FlagSpec.TakesValue`; `commands.md`, "Per-command declarations").
+<!-- source: internal/component/command/registry/flags.go -- FlagSpec, FlagSpec.TakesValue, RegisterCommandFlags, CommandFlag -->
 
 Completion removes registered flags and consumed values before it resolves a
 command path. Both `--name value` and `--name=value` retain the command's flag

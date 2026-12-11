@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -227,8 +228,8 @@ func TestCanonicalLineDefaultKeyJudgedByKind(t *testing.T) {
 	if !strings.Contains(refusal.Why(), "Registered colors are green, red") {
 		t.Errorf("why = %q, want what the color kind expected", refusal.Why())
 	}
-	if refusal.Fix() != "show tailtest | limit color <color>" {
-		t.Errorf("fix = %q, want the pipe form with usage text", refusal.Fix())
+	if refusal.Fix() != "show tailtest | limit color red" {
+		t.Errorf("fix = %q, want the pipe form with the kind's example, pasteable", refusal.Fix())
 	}
 	if strings.Contains(refusal.Fix(), "blue") {
 		t.Errorf("fix %q copies the refused word", refusal.Fix())
@@ -265,6 +266,38 @@ func TestCanonicalLineTwoWordsRefused(t *testing.T) {
 	}
 	if !strings.Contains(refusal.Why(), "never two or more") {
 		t.Errorf("why = %q, want it to say one word fills the selector", refusal.Why())
+	}
+}
+
+// TestLeftoverFixCarriesTheKindExample asks whether the leftover-word
+// refusal's fix carries the example of the kind the `| limit` key declares, so
+// it runs when pasted, for the default key and for a command with no default
+// key alike, and keeps usage text for a key that names no kind.
+//
+// VALIDATES: item 11 of the Phase C audit (AC-10's fix): `show tailtest | limit
+// pair a/b`, the test-pair kind's example, never `<pair>`.
+// PREVENTS: a fix holding angle-bracket usage text the operator must edit
+// before it runs, where the key's kind names a value it accepts.
+func TestLeftoverFixCarriesTheKindExample(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("pair"))
+	_, err := CanonicalLine("show tailtest x/y z/w")
+	if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | limit pair a/b" {
+		t.Errorf("default key fix = %q, want the pair kind's example", refusal.Fix())
+	}
+
+	const keyed = "show tailkeyed"
+	if err := RegisterCommandPath(keyed); err != nil {
+		t.Fatalf("record %s: %v", keyed, err)
+	}
+	RegisterPipeFilters([]string{keyed}, PipeFilter{
+		Name: "limit", Description: "narrow", Argument: ArgText,
+		Keys: []string{"color"}, KeyKinds: map[string]string{"color": "test-color"},
+	})
+	RegisterRetiredSpellings([]string{keyed}, RetiredSpelling{Pattern: "old", Why: "old is retired", Replacement: keyed + " | limit color red"})
+	_, err = CanonicalLine(keyed + " stray")
+	if refusal := operatorError(t, err); refusal.Fix() != keyed+" | limit color red" {
+		t.Errorf("no default key fix = %q, want the first key's kind example", refusal.Fix())
 	}
 }
 
@@ -494,6 +527,7 @@ func TestCanonicalLineEmptyLimitValueJudgedByKind(t *testing.T) {
 func TestCanonicalLineKeepsInvocationFlags(t *testing.T) {
 	tailFixture(t)
 	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	declareFlagsForTest(t, storePathFlag)
 	for _, tc := range []struct{ input, want string }{
 		{"show tailtest --path /tmp/store edge1", "show tailtest --path /tmp/store | limit name edge1"},
 		{"show tailtest edge1 --path=/tmp/store", "show tailtest --path=/tmp/store | limit name edge1"},
@@ -508,6 +542,89 @@ func TestCanonicalLineKeepsInvocationFlags(t *testing.T) {
 	refusal := operatorError(t, err)
 	if strings.Contains(refusal.Problem(), "--path") {
 		t.Errorf("problem = %q names the flag; want only the words the command does not take", refusal.Problem())
+	}
+}
+
+// TestCanonicalLinePairsOnlyDeclaredValueFlags asks whether a flag takes the
+// word after it only when its path declares it as taking a value: a declared
+// value-less flag and an undeclared flag stand alone, and the word after them
+// is judged as the command's own word.
+//
+// VALIDATES: item 12 of the Phase C audit: `show tailtest --verbose edge1`
+// runs as `show tailtest --verbose | limit name edge1` when `--verbose` is
+// declared without a value, and so does an undeclared `--quiet`.
+// PREVENTS: a value-less flag swallowing the selector word typed after it, so
+// the command answered every subject instead of the one named.
+func TestCanonicalLinePairsOnlyDeclaredValueFlags(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	declareFlagsForTest(t,
+		storePathFlag,
+		registry.FlagSpec{Name: "--verbose", Description: "more", ValueHint: registry.FlagValueNone},
+	)
+	for _, tc := range []struct{ input, want string }{
+		{"show tailtest --verbose edge1", "show tailtest --verbose | limit name edge1"},
+		{"show tailtest --quiet edge1", "show tailtest --quiet | limit name edge1"},
+		{"show tailtest edge1 --verbose", "show tailtest --verbose | limit name edge1"},
+		{"show tailtest --path /tmp/store --verbose edge1", "show tailtest --path /tmp/store --verbose | limit name edge1"},
+	} {
+		if got := canonicalOf(t, tc.input); got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+	// The pairing is the declaring path's alone: on the path that declares
+	// `--path` as taking a value, the word after it is the store; on a path
+	// that declares no flag, `--path` stands alone, so the same word is the
+	// command's own word, its default selector's value.
+	const flagless = "show tailflagless"
+	if err := RegisterCommandPath(flagless); err != nil {
+		t.Fatalf("record %s: %v", flagless, err)
+	}
+	RegisterPipeFilters([]string{flagless}, PipeFilter{
+		Name: "limit", Description: "narrow", Argument: ArgText, Keys: []string{"name"},
+	})
+	RegisterDefaultSelector([]string{flagless}, SelectByKey("name"))
+	for _, tc := range []struct{ input, want string }{
+		{"show tailtest --path edge1", "show tailtest --path edge1"},
+		{flagless + " --path edge1", flagless + " --path | limit name edge1"},
+	} {
+		if got := canonicalOf(t, tc.input); got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+// TestCanonicalLineKeepsUndeclaredFlagLines asks whether a line holding a
+// flag its path does not declare, whose other words the judgment would
+// refuse, is kept as typed rather than refused with a line the operator never
+// typed, while a line whose flags are all declared is still refused.
+//
+// VALIDATES: `show route --limit 50` reaches the daemon's flag refusal, which
+// names `--limit`, instead of a leftover refusal quoting "show route 50": an
+// undeclared flag may take the word after it, and nothing says whether it
+// does, so the words around it are not judged by a guess.
+// PREVENTS: a refusal that drops the flag the operator typed and names a
+// line they never typed.
+func TestCanonicalLineKeepsUndeclaredFlagLines(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("color"))
+	declareFlagsForTest(t, storePathFlag)
+
+	for _, input := range []string{
+		"show tailtest --limit 50",
+		"show tailtest --limit=50 edge1 edge2",
+		"show tailtest --path /tmp/store --limit 50",
+	} {
+		if got := canonicalOf(t, input); got != input {
+			t.Errorf("CanonicalLine(%q) = %q, want the line kept as typed for the flag refusal", input, got)
+		}
+	}
+
+	// Every flag declared: the judgment still refuses the words it does not take.
+	_, err := CanonicalLine("show tailtest --path /tmp/store edge1 edge2")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Problem(), "edge2") {
+		t.Errorf("problem = %q, want the words the command does not take", refusal.Problem())
 	}
 }
 

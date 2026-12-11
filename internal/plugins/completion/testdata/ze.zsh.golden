@@ -12,6 +12,7 @@ _ze() {
         'doctor:Check if this box is ready to run Ze'
         'env:Environment variable inspection'
         'interface:Manage OS network interfaces'
+        'kernel:Inspect and load required Linux kernel modules'
         'plugin:Plugin system'
         'resolve:DNS resolver tools'
         'schema:Schema discovery'

@@ -5,23 +5,20 @@
 package command
 
 import (
-	"sort"
-
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/envcatalog"
 )
 
 // WireValueHints attaches ValueHints callbacks to known nodes in a command tree.
 // Both CLI interactive and shell completion get them via shared TreeCompleter.
 // Safe to call on any command tree (nil-safe, missing-node-safe).
-// Only runtime-dynamic hints (plugin families) remain; static hints (log levels,
-// FD limit) are now YANG-driven via ArgDefs.
+// Only the runtime-dynamic env keys remain; static hints (log levels, FD limit)
+// are YANG-driven via ArgDefs, and a `| limit` value completes from its key's
+// value kind (completePipeKeyValue), never from a positional hint.
 func WireValueHints(tree *Node) {
 	if tree == nil || tree.Children == nil {
 		return
 	}
 
-	wireRibHints(tree)
 	wireEnvHints(tree)
 }
 
@@ -93,34 +90,6 @@ func EnvValueHints() []Suggestion {
 			Type:        SuggestionValue,
 		})
 	}
-	return hints
-}
-
-func wireRibHints(tree *Node) {
-	if node := navigatePath(tree, "show", "bgp", "rib"); node != nil {
-		node.ValueHints = FamilyValueHints
-	}
-	if node := navigatePath(tree, "bgp", "rib"); node != nil {
-		node.ValueHints = FamilyValueHints
-	}
-	if node := navigatePath(tree, "rib"); node != nil {
-		node.ValueHints = FamilyValueHints
-	}
-}
-
-// FamilyValueHints returns address family suggestions from the plugin registry
-// and engine builtins (ipv4/unicast, ipv6/unicast, multicast).
-func FamilyValueHints() []Suggestion {
-	families := registry.AllFamilies()
-	hints := make([]Suggestion, 0, len(families))
-	for fam, plugin := range families {
-		hints = append(hints, Suggestion{
-			Text:        fam,
-			Description: plugin,
-			Type:        SuggestionValue,
-		})
-	}
-	sort.Slice(hints, func(i, j int) bool { return hints[i].Text < hints[j].Text })
 	return hints
 }
 

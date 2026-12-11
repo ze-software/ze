@@ -7,10 +7,11 @@ package completion
 import (
 	"io"
 	"os"
+	"slices"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -94,16 +95,21 @@ func flagValue(args []string) int {
 	return 0
 }
 
-// families emits "family\tsource" for every registered address family so a
-// shell can complete `--family <TAB>`. It draws from command.FamilyValueHints
-// (which reads registry.AllFamilies) to keep a single source of truth.
+// families emits "family\t" for every registered address family, sorted, so a
+// shell can complete `--family <TAB>`. It reads the address-family registry
+// (family.RegisteredFamilyNames), the one the address-family value kind's
+// check and enumeration read, so a family offered here is one that check
+// accepts. The description is empty: that registry records no declaring
+// plugin.
 func families() int {
 	return writeFamilies(os.Stdout)
 }
 
 func writeFamilies(w io.Writer) int {
-	for _, s := range command.FamilyValueHints() {
-		if err := writeCompletionRecord(w, s.Text, s.Description); err != nil {
+	names := family.RegisteredFamilyNames()
+	slices.Sort(names)
+	for _, name := range names {
+		if err := writeCompletionRecord(w, name, ""); err != nil {
 			return 1
 		}
 	}

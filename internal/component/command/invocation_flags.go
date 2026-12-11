@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -40,6 +41,68 @@ func FlagShaped(token string) bool {
 		return true
 	}
 	return letter >= 'A' && letter <= 'Z'
+}
+
+// declaredFlag answers the flag path declares under the name word carries
+// (the part before `=` of `--name=value`), and false when path declares none
+// by that name. The declaration is the one registry.RegisterCommandFlags
+// holds, by exact path: a flag a client invocation reads from the words
+// typed after a command (`show data cat --path <store> <key>`) is declared
+// there beside the command's offline flags, and FlagSpec.TakesValue says
+// whether it takes the word after it. A flag never reaches the daemon, which
+// refuses every flag (flagRefusal, internal/component/plugin/server).
+func declaredFlag(path, word string) (registry.FlagSpec, bool) {
+	name, _, _ := strings.Cut(word, "=")
+	return registry.CommandFlag(path, name)
+}
+
+// RefuseUndeclaredFlags refuses, by name, the first flag-shaped word of args
+// that path does not declare (registry.RegisterCommandFlags), with the problem, why
+// and fix every refusal carries; nil when every flag is declared. Asked before
+// a local handler runs, it names a flag no handler would read rather than let
+// the handler drop it in silence, so it may be asked only on a path whose
+// handlers declare every flag they read. The daemon never needs it: it refuses
+// every flag itself (flagRefusal).
+func RefuseUndeclaredFlags(path string, args []string) *opererr.Error {
+	word, found := firstUndeclaredFlag(path, args)
+	if found {
+		return undeclaredFlagRefusal(path, word)
+	}
+	return nil
+}
+
+// undeclaredFlagRefusal is the refusal of word, a flag path does not declare,
+// named without the value written after `=`.
+func undeclaredFlagRefusal(path, word string) *opererr.Error {
+	name, _, _ := strings.Cut(word, "=")
+	var problem, why, fix textbuf.Buffer
+	problem.Str("unexpected flag ").Quoted(name)
+	why.Str(path).Str(" declares no flag ").Str(name).Str(", so no handler would read it")
+	fix.Str(`show command help "`).Str(path).Byte('"')
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+// holdsUndeclaredFlag reports whether words holds a flag-shaped word path
+// does not declare (firstUndeclaredFlag).
+func holdsUndeclaredFlag(path string, words []string) bool {
+	_, found := firstUndeclaredFlag(path, words)
+	return found
+}
+
+// firstUndeclaredFlag answers the first flag-shaped word of words that path
+// does not declare, as typed (`--name=value` included), and false when every
+// flag of words is declared or words holds none.
+func firstUndeclaredFlag(path string, words []string) (string, bool) {
+	for _, word := range words {
+		if !FlagShaped(word) {
+			continue
+		}
+		if _, declared := declaredFlag(path, word); declared {
+			continue
+		}
+		return word, true
+	}
+	return "", false
 }
 
 // NormalizeInvocationFlags translates structured boolean flag values into

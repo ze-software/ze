@@ -231,8 +231,33 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, 
 			Str(operation).Str(" ").Str(key)
 	}
 	var fix textbuf.Buffer
-	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(kind.Example)
+	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(KindExample(kind))
 	return opererr.New(problem.String(), KindWhy(kind), redact.Command(fix.String()))
+}
+
+// KindExample answers the value a refusal's fix carries for kind, so the fix
+// runs when pasted: the kind's declared Example while its check accepts it;
+// else, for a kind whose values are state its check reads at run time (the
+// interface types of the interfaces present), the first value its enumeration
+// answers, sorted; else the declared Example, the one value left to show the
+// form. The declared Example wins whenever it is accepted, so a kind's fix
+// stays the value its owner chose (`ipv4/unicast` for an address family), and
+// an example the host does not hold (`device` on a host with no such
+// interface) is never offered as the fix.
+func KindExample(kind ValueKind) string {
+	if _, verdict := kind.Check(kind.Example); verdict == ValueAccepted {
+		return kind.Example
+	}
+	// A kind judged by form has no enumeration, so its declared Example is
+	// the only value to show.
+	if kind.Enumerate == nil {
+		return kind.Example
+	}
+	names := kind.Enumerate()
+	if len(names) == 0 {
+		return kind.Example
+	}
+	return slices.Min(names)
 }
 
 // KindWhy is the why a refusal by kind gives: the values the kind enumerates,

@@ -163,6 +163,62 @@ func TestCanonicalLineClaimsModifierGroupWords(t *testing.T) {
 	})
 }
 
+// TestCanonicalLineClaimsKeywordsWithoutRegardToCase asks whether a modifier
+// group's keyword, a group leaf's keyword, a choice word and a command's own
+// leaf keyword typed in upper case are claimed as the lowercase word, as the
+// handlers that parse them read them, and whether the binder (ValidateArgs)
+// binds an upper-case keyword to its leaf as the judgment claims it.
+//
+// VALIDATES: item 13 of the Phase C audit (AC-10's declared grammar): `show
+// policy test export UPDATE <hex>` reaches its handler, which parses its groups
+// without regard to case; the judgment and the binder fold the same way, as
+// command words, pipe operations and the invocation matcher already do.
+// PREVENTS: a correct line refused as leftover words because the keyword was
+// typed in upper case, and the judgment claiming a keyword the binder then
+// reads as two positional words.
+func TestCanonicalLineClaimsKeywordsWithoutRegardToCase(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	claims := ModifierClaimsOf(tailGroupCommand(t))
+	withModifierClaimSource(t, func(path string) (ModifierClaims, error) {
+		if path != tailCommand {
+			return ModifierClaims{}, nil
+		}
+		return claims, nil
+	})
+	for _, line := range []string{
+		"show tailtest UPDATE 0xab",
+		"show tailtest Update HEX 0xab",
+		"show tailtest TCP update 0xab",
+		"show tailtest update 0xab TRACE VERBOSE",
+		"show tailtest DISCARD update 0xab",
+	} {
+		if got := canonicalOf(t, line); got != line {
+			t.Errorf("CanonicalLine(%q) = %q, want it unchanged: every word is a group's", line, got)
+		}
+	}
+	if got := canonicalOf(t, "show tailtest UPDATE 0xab edge1"); got != "show tailtest UPDATE 0xab | limit name edge1" {
+		t.Errorf("CanonicalLine = %q, want the upper-case group claimed and edge1 the selector", got)
+	}
+
+	peer, err := NewStringArg("peer", nil, nil, ArgOptions{})
+	if err != nil {
+		t.Fatalf("build a definition: %v", err)
+	}
+	defs := []ArgDef{peer}
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return defs, nil })
+	if got := canonicalOf(t, "show tailtest PEER edge1"); got != "show tailtest PEER edge1" {
+		t.Errorf("CanonicalLine = %q, want PEER claimed as the peer keyword with its value", got)
+	}
+	validated, err := ValidateArgs([]string{"PEER", "edge1"}, defs, nil)
+	if err != nil {
+		t.Fatalf("ValidateArgs refused an upper-case keyword: %v", err)
+	}
+	if value, found := validated.Keyed("peer"); !found || value != "edge1" {
+		t.Errorf("Keyed(peer) = %q, %v; want edge1 bound by its keyword", value, found)
+	}
+}
+
 // TestModifierClaimsOfReadsTheModel asks whether the claims are read from the
 // command's groups as the usage line reads them, and claim nothing for a
 // command without groups.

@@ -247,10 +247,14 @@ func filterSuggestionsByPrefix(candidates []Suggestion, prefix string) []Suggest
 // completePipeKeys offers the registered YANG key names for the first argument
 // of a keyed command-owned pipe operation (`| <op> <key> <val>`), derived
 // strictly from PipeOperationsForCommand with no hardcoded command names. Once
-// a key has already been typed (`len(typed) > 0`), the cursor is in the value
-// position and key names are not offered again.
+// a key has been typed, the cursor is in the value position, and the values
+// the key's value kind enumerates are offered (completePipeKeyValue); past the
+// value nothing is offered.
 func completePipeKeys(command, opName string, typed []string, last string) []Suggestion {
-	if len(typed) > 0 {
+	if len(typed) == 1 {
+		return completePipeKeyValue(command, opName, typed[0], last)
+	}
+	if len(typed) > 1 {
 		return nil
 	}
 	for _, operation := range PipeOperationsForCommand(command) {
@@ -266,6 +270,42 @@ func completePipeKeys(command, opName string, typed []string, last string) []Sug
 				continue
 			}
 			completions = append(completions, Suggestion{Text: key, Description: "Key", Type: SuggestionValue})
+		}
+		return completions
+	}
+	return nil
+}
+
+// completePipeKeyValue offers, in the value position of `| <op> <key> `, the
+// values the value kind the command declares for key enumerates, sorted and
+// filtered by the typed prefix (AC-12). The kind is the one declaration: a
+// compiled-in owner names it on its PipeFilter key and an external plugin
+// through rpc.PipeDecl.KeyValues, and both reach the pipe-filter registry, so
+// one path completes both, and the completer holds no value list. A kind's
+// enumeration reads the registry its check reads, so an offered value is one
+// the check accepts. A key that names no registered kind, or a kind judged by
+// form (no enumeration: an IP prefix, an AS number), offers nothing.
+func completePipeKeyValue(command, opName, key, last string) []Suggestion {
+	for _, operation := range PipeFiltersForCommand(command) {
+		if !strings.EqualFold(operation.Name, opName) {
+			continue
+		}
+		kind, registered := LookupValueKind(operation.KeyKinds[strings.ToLower(key)])
+		// refuse-by-default: guards completePipeKeys -- an untyped key, or one whose kind this build does not link, has no set of values to offer, so the operator types the value
+		if !registered {
+			return nil
+		}
+		if kind.Enumerate == nil {
+			return nil
+		}
+		values := slices.Clone(kind.Enumerate())
+		slices.Sort(values)
+		var completions []Suggestion
+		for _, value := range values {
+			if !strings.HasPrefix(value, last) {
+				continue
+			}
+			completions = append(completions, Suggestion{Text: value, Description: kind.Noun, Type: SuggestionValue})
 		}
 		return completions
 	}

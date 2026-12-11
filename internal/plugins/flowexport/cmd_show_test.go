@@ -134,11 +134,11 @@ func TestShowFlowDispatcherJudgesWords(t *testing.T) {
 	for _, tc := range []struct{ input, fix string }{
 		{"show flow export name", fixShowFlowExportLimit},
 		{"show flow export name c1", "show flow export | limit name c1"},
-		{"show flow export c1 c2", "show flow export | limit name <name>"},
+		{"show flow export c1 c2", "show flow export | limit name name1"},
 		{"show flow recent dst", fixShowFlowRecentLimit},
 		{"show flow recent dst 203.0.113.0/24", "show flow recent | limit dst 203.0.113.0/24"},
 		{"show flow recent dst foo", fixShowFlowRecentLimit},
-		{"show flow recent foo", "show flow recent | limit dst <dst>"},
+		{"show flow recent foo", "show flow recent | limit dst 192.0.2.0/24"},
 		{"show flow recent | limit dst foo", "show flow recent | limit dst 192.0.2.0/24"},
 	} {
 		_, err := command.CanonicalLine(tc.input)

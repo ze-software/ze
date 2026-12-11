@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -395,7 +396,7 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 
 	// Phase 1: keyword-value extraction.
 	for i := 0; i < len(args); i++ {
-		def, ok := defByName[args[i]]
+		def, ok := defByName[keywordOf(args[i])]
 		if !ok {
 			continue
 		}
@@ -743,10 +744,10 @@ func restStart(args []string, defs []ArgDef, defByName map[string]*ArgDef, match
 		filled = make(map[string]bool, len(defs))
 	}
 	for i := 0; i < len(args); i++ {
-		if args[i] == rest.name {
+		if keywordOf(args[i]) == rest.name {
 			return i, i + 1
 		}
-		def, isKeyword := defByName[args[i]]
+		def, isKeyword := defByName[keywordOf(args[i])]
 		if isKeyword && !filled[def.name] {
 			filled[def.name] = true
 			if def.kind != ArgFlag {
@@ -913,4 +914,16 @@ func positionalError(arg string, defs []ArgDef, matched map[string]bool) error {
 		names = append(names, def.name)
 	}
 	return fmt.Errorf("unexpected argument %q, valid keywords: %s", arg, textbuf.Join(names, ", "))
+}
+
+// keywordOf answers word as a leaf's keyword is matched: without regard to
+// case. A leaf name is the model's, lowercase, and command words, pipe
+// operations, a leaf's anchor and the invocation matcher (findDefByNameFold)
+// already match without regard to case, so the binder (ValidateArgs, restStart),
+// the tail judgment's keyword claims (argDefNamed) and a modifier group's
+// claims (ModifierClaims.claimAt) read a typed `UPDATE` or `Peer` as the
+// keyword it names. strings.ToLower answers word itself, with no allocation,
+// when it holds no upper-case letter.
+func keywordOf(word string) string {
+	return strings.ToLower(word)
 }

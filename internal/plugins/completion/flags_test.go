@@ -4,10 +4,12 @@ package completion
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // TestFlagInventoryCompletion verifies `ze completion flags <path>` emits the
@@ -55,8 +57,9 @@ func TestFlagInventoryUnknownPath(t *testing.T) {
 // TestFamilyFlagValues verifies `ze completion families` emits address families
 // (used to complete `--family <TAB>`) from the shared registry.
 //
-// VALIDATES: AC-8 -- --family completes from registry.AllFamilies().
-// PREVENTS: a second family source drifting from the plugin registry.
+// VALIDATES: AC-8 -- --family completes from the address-family registry
+// (family.RegisteredFamilyNames), the registry the address-family kind reads.
+// PREVENTS: a second family source drifting from that registry.
 func TestFamilyFlagValues(t *testing.T) {
 	var buf bytes.Buffer
 	if rc := writeFamilies(&buf); rc != 0 {
@@ -73,6 +76,48 @@ func TestFamilyFlagValues(t *testing.T) {
 		if !strings.Contains(line, "\t") {
 			t.Fatalf("family line without tab separator: %q", line)
 		}
+	}
+}
+
+// TestFamilyFlagValuesAreTheRegisteredNames asks whether `ze completion
+// families` writes exactly the names the address-family registry holds,
+// sorted, each one the registry looks up, with no short form and an empty
+// description.
+//
+// VALIDATES: AC-12 (spec-cli-command-rationalization-families): the shell
+// completion of `--family` reads family.RegisteredFamilyNames, the registry
+// the address-family value kind's check reads, so an offered family is one
+// that check accepts; that registry records no declaring plugin, so no
+// description is invented.
+// PREVENTS: a family list read from registry.AllFamilies (the plugin
+// registry), a second source beside the kind's, and a short form such as
+// `ipv4` offered where only registered names are accepted.
+func TestFamilyFlagValuesAreTheRegisteredNames(t *testing.T) {
+	var buf bytes.Buffer
+	if rc := writeFamilies(&buf); rc != 0 {
+		t.Fatalf("writeFamilies rc = %d", rc)
+	}
+	var written []string
+	for line := range strings.SplitSeq(strings.TrimRight(buf.String(), "\n"), "\n") {
+		name, summary, found := strings.Cut(line, "\t")
+		if !found {
+			t.Fatalf("family line without tab separator: %q", line)
+		}
+		if summary != "" {
+			t.Errorf("family %q has description %q, want none", name, summary)
+		}
+		if _, registered := family.LookupFamily(name); !registered {
+			t.Errorf("family %q is not a registered name", name)
+		}
+		written = append(written, name)
+	}
+	want := family.RegisteredFamilyNames()
+	slices.Sort(want)
+	if !slices.Equal(written, want) {
+		t.Errorf("families = %v, want the registered names sorted %v", written, want)
+	}
+	if slices.Contains(written, "ipv4") {
+		t.Error("families offers the short form ipv4, which the address-family kind refuses")
 	}
 }
 

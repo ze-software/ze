@@ -2,10 +2,13 @@ package completion
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
+	cli "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 func TestWordsShowProducesTabSeparatedOutput(t *testing.T) {
@@ -119,15 +122,38 @@ func TestWordsUnknownContext(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-2 — ValueHints (families) appear in words output for show bgp rib node.
-// PREVENTS: ValueHints not flowing through the TreeCompleter delegation.
-func TestWordsShowBGPRibIncludesFamilyHints(t *testing.T) {
+// TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily asks where the address
+// families are offered for `show bgp rib`: at the value position of its
+// `| limit family` key, from the address-family value kind, and never as a
+// positional word after the command.
+//
+// VALIDATES: AC-12 (spec-cli-command-rationalization-families): Tab after
+// `show bgp rib | limit family ` offers the registered family names
+// (ipv4/mpls-vpn, l2vpn/evpn), filtered by the typed prefix, to the
+// interactive line over the `show` verb tree (the tree `ze completion words`
+// builds; a shell has no pipe stage, the bar being its own metacharacter);
+// `ze completion words show bgp rib` keeps its surviving child `rpf`, offers
+// no retired subcommand, and offers no family, because a word after `show bgp
+// rib` is the value of its default `| limit prefix` key, which a family name
+// is not.
+// PREVENTS: a positional family hint beside the `| limit family` value
+// completion (a word the command refuses), and a family that the registry
+// holds missing from the value position.
+func TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily(t *testing.T) {
+	families := []string{"ipv4/mpls-vpn", "l2vpn/evpn"}
+	// Control: the families this test looks for are registered, so their
+	// absence from the positional words below is the completer's answer.
+	for _, name := range families {
+		if _, registered := family.LookupFamily(name); !registered {
+			t.Fatalf("family %q is not registered in this test binary", name)
+		}
+	}
+
 	var buf bytes.Buffer
 	code := writeWords(&buf, []string{"show", "bgp", "rib"})
 	if code != 0 {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
-
 	output := buf.String()
 
 	// Surviving static child should be present, and retired subcommands absent.
@@ -139,12 +165,41 @@ func TestWordsShowBGPRibIncludesFamilyHints(t *testing.T) {
 			t.Errorf("show bgp rib output must not include retired subcommand %q", retired)
 		}
 	}
-	// ValueHints families should be present.
-	if !strings.Contains(output, "ipv4/mpls-vpn\t") {
-		t.Error("show bgp rib output missing family ValueHint 'ipv4/mpls-vpn'")
+	for _, name := range families {
+		if strings.Contains(output, name+"\t") {
+			t.Errorf("show bgp rib offers the family %q as a positional word", name)
+		}
 	}
-	if !strings.Contains(output, "l2vpn/evpn\t") {
-		t.Error("show bgp rib output missing family ValueHint 'l2vpn/evpn'")
+
+	tree, err := cli.BuildVerbCommandTree(command.VerbShow)
+	if err != nil {
+		t.Fatalf("BuildVerbCommandTree(show): %v", err)
+	}
+	completer := command.NewTreeCompleter(tree)
+	offered := make(map[string]string)
+	for _, s := range completer.Complete("show bgp rib | limit family ") {
+		offered[s.Text] = s.Type
+	}
+	for _, name := range families {
+		kind, found := offered[name]
+		if !found {
+			t.Errorf("show bgp rib | limit family <TAB> does not offer %q; offered %v", name, offered)
+			continue
+		}
+		if kind != command.SuggestionValue {
+			t.Errorf("show bgp rib | limit family <TAB> offers %q as %q, want %q", name, kind, command.SuggestionValue)
+		}
+	}
+
+	var narrowed []string
+	for _, s := range completer.Complete("show bgp rib | limit family l2vpn/") {
+		narrowed = append(narrowed, s.Text)
+	}
+	if !slices.Contains(narrowed, "l2vpn/evpn") {
+		t.Errorf("show bgp rib | limit family l2vpn/<TAB> = %v; want l2vpn/evpn", narrowed)
+	}
+	if slices.Contains(narrowed, "ipv4/mpls-vpn") {
+		t.Errorf("show bgp rib | limit family l2vpn/<TAB> = %v; the typed prefix must filter out ipv4/mpls-vpn", narrowed)
 	}
 }
 

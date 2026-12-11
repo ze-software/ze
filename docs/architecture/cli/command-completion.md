@@ -152,12 +152,12 @@ Argument completion after a pipe operator adapts to the operator:
 - `| get` offers declared field names on the first argument.
 - `| where` offers declared field names on the first argument and the eight comparison operators (`=`, `==`, `!=`, `~`, `>`, `<`, `>=`, `<=`) on the second argument.
 - `| sort` offers declared field names on the first argument and `asc` or `desc` on the second argument.
-- `| limit` (and any keyed command-owned pipe declaring `PipeFilter.Keys`) offers the registered key names on the first argument and stops once a key word is complete.
+- `| limit` (and any keyed command-owned pipe declaring `PipeFilter.Keys`) offers the registered key names on the first argument. In the value position after the key it offers the values the key's value kind enumerates (`ValueKind.Enumerate`), sorted and filtered by the typed prefix: the kind is the one source, named on a compiled-in `PipeFilter.KeyKinds` entry or a plugin's `rpc.PipeDecl.KeyValues`, both read through the pipe-filter registry, so the completer holds no value list. A key whose kind is judged by form (an IP prefix, an AS number), or that names no registered kind, offers nothing there, and nothing is offered past the value. No positional family hint survives beside it: `show bgp rib <TAB>` offers no family, and `ze completion families` (`--family <TAB>`) writes `family.RegisteredFamilyNames`, sorted, with no description.
 
 The command part is read by `ReadCommandPart`, and the stage being typed starts after the last pipe that `scanChain` reads as a separator.
 A bar inside a quoted value (`| match "a|b`) therefore stays inside its stage rather than starting a new one.
 <!-- source: internal/component/command/pipe_catalog.go -- PipeCompletionGroup -->
-<!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completePipeKeys, completeCommandFields, completeWhereArg, completeSortArg, typedPipeStage -->
+<!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completePipeKeys, completePipeKeyValue, completeCommandFields, completeWhereArg, completeSortArg, typedPipeStage -->
 <!-- source: internal/component/cli/completer_command.go -- Completion -->
 
 The local `set cli format` preference is offered only in the session's current

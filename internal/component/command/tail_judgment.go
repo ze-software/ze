@@ -520,11 +520,25 @@ func tailModifierClaims(path string) (ModifierClaims, error) {
 // the command's grammar: they are left out of the judgment and kept, each
 // where it was typed among the words that stay arguments, so the daemon's
 // flag refusal and a local route that reads a flag (`--path <store>`) still
-// see them.
+// see them. Which flag takes the word after it is path's declaration
+// (registry.RegisterCommandFlags); a flag the path does not declare is kept alone
+// here, and the daemon refuses it by name with every other flag (flagRefusal).
+//
+// A line holding a flag the path does not declare is not refused here for
+// its other words: nothing says whether that flag takes the word after it, so
+// a refusal of the words around it would quote a line the operator never
+// typed (`show route --limit 50` as "show route 50"). The line is kept as
+// typed instead, and the undeclared flag is answered by name where it is
+// read: the daemon's flag refusal, or the local handler that reads it.
 func judgeTail(path string, head, tail []string, defs []ArgDef, groups ModifierClaims) (tailJudgment, error) {
-	args, flag := tailArguments(tail)
+	args, flag := tailArguments(path, tail)
 	judged, err := judgeTailWords(path, head, args, defs, groups)
 	if err != nil {
+		if holdsUndeclaredFlag(path, tail) {
+			if _, refused := errors.AsType[*opererr.Error](err); refused {
+				return tailJudgment{kept: tail}, nil
+			}
+		}
 		return tailJudgment{}, err
 	}
 	judged.kept = restoreFlags(tail, flag, judged.kept)
@@ -534,11 +548,13 @@ func judgeTail(path string, head, tail []string, defs []ArgDef, groups ModifierC
 // tailArguments answers the words of tail the judgment reads, with the
 // client's invocation flags left out, and which words of tail are those flags
 // (nil, with tail itself, when it holds none, so a line with no flag costs no
-// allocation). A flag is a flag-shaped word (FlagShaped); one not written
-// `--name=value` takes the word after it as its value (`--path <store>`)
-// unless that word is flag-shaped too. A flag never runs on the daemon, which
-// refuses it, so the word after a flag that takes none is no argument either.
-func tailArguments(tail []string) (args []string, flag []bool) {
+// allocation). A flag is a flag-shaped word (FlagShaped). Only a flag path
+// declares as taking a value (registry.FlagSpec.TakesValue), not written
+// `--name=value`, takes the word after it (`--path <store>`), and only when
+// that word is not flag-shaped too; any other flag stands alone, so a
+// value-less or undeclared flag never swallows the word after it, which stays
+// an argument the judgment reads.
+func tailArguments(path string, tail []string) (args []string, flag []bool) {
 	if !slices.ContainsFunc(tail, FlagShaped) {
 		return tail, nil
 	}
@@ -551,6 +567,13 @@ func tailArguments(tail []string) (args []string, flag []bool) {
 		}
 		flag[i] = true
 		if strings.Contains(tail[i], "=") {
+			continue
+		}
+		declared, found := declaredFlag(path, tail[i])
+		if !found {
+			continue
+		}
+		if !declared.TakesValue() {
 			continue
 		}
 		if i+1 < len(tail) && !FlagShaped(tail[i+1]) {
@@ -678,11 +701,12 @@ func keywordClaims(tail []string, defs []ArgDef, groups ModifierClaims) (claimed
 	return claimed, typed
 }
 
-// argDefNamed answers the definition whose keyword is word, as ValidateArgs
-// reads a keyword, or nil.
+// argDefNamed answers the definition whose keyword is word, without regard to
+// case (keywordOf), as ValidateArgs reads a keyword, or nil.
 func argDefNamed(defs []ArgDef, word string) *ArgDef {
+	keyword := keywordOf(word)
 	for i := range defs {
-		if defs[i].name == word {
+		if defs[i].name == keyword {
 			return &defs[i]
 		}
 	}
@@ -916,13 +940,39 @@ func leftoverRefusal(path string, leftover []string, selector DefaultSelector, h
 	case hasSelector && selector.IsFirst():
 		fix.Str(" | ").Str(pipeNameFirst).Str(" <n>")
 	case hasSelector && keyed:
-		fix.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(key).Str(" <").Str(key).Byte('>')
+		writeLimitUsage(&fix, path, key)
 	default:
 		if keys := limitKeys(path); len(keys) > 0 {
-			fix.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(keys[0]).Str(" <").Str(keys[0]).Byte('>')
+			writeLimitUsage(&fix, path, keys[0])
 		}
 	}
 	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+// LimitFix answers `<path> | limit <key> <value>`, the pipe form a refusal
+// names as its fix, written as the dispatcher's own leftover refusal writes
+// it (writeLimitUsage): the value is the example of the kind path declares
+// for key, so the fix runs when pasted. Ask it when the refusal is written,
+// after init() registered path's pipe filters and the kinds. Safe for
+// concurrent use.
+func LimitFix(path, key string) string {
+	var fix textbuf.Buffer
+	fix.Str(path)
+	writeLimitUsage(&fix, path, key)
+	return fix.String()
+}
+
+// writeLimitUsage writes ` | limit <key> <value>` for the leftover refusal's
+// fix: the value is the example of the kind key declares (KindExample), so the
+// fix runs when pasted, and `<key>` as usage text for a key that names no kind
+// this build registers. The value is never a word the operator typed.
+func writeLimitUsage(fix *textbuf.Buffer, path, key string) {
+	fix.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(key).Byte(' ')
+	if kind, registered := LookupValueKind(limitKeyKinds(path)[key]); registered {
+		WriteInvocationValue(fix, KindExample(kind))
+		return
+	}
+	fix.Byte('<').Str(key).Byte('>')
 }
 
 // limitKeys answers the keys of path's `| limit` operation, or nil.

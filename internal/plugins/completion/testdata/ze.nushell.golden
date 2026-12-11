@@ -13,6 +13,7 @@ def "nu-complete ze commands" [] {
         { value: "doctor ", description: "Check if this box is ready to run Ze" }
         { value: "env ", description: "Environment variable inspection" }
         { value: "interface ", description: "Manage OS network interfaces" }
+        { value: "kernel ", description: "Inspect and load required Linux kernel modules" }
         { value: "plugin ", description: "Plugin system" }
         { value: "resolve ", description: "DNS resolver tools" }
         { value: "schema ", description: "Schema discovery" }
