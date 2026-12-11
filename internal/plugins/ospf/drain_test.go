@@ -290,6 +290,10 @@ func TestOSPFDrainRouterLSAMaxLinkMetric(t *testing.T) {
 
 	t.Run("wait_zero_no_origination", func(t *testing.T) {
 		e, self, _ := setupDrainEngine(t, false, gracefulRestartConfig{})
+		// The test pins that a wait=0 drain originates nothing. A NeighborUp would start the
+		// engine's maintenance worker, whose self-LSA pass would install a Router-LSA the drain
+		// did not originate.
+		e.neighbors.SetEventSink(nil)
 		driveDrainNeighborFull(t, e, "eth0", self, peer, netip.MustParseAddr("192.0.2.2"), true)
 
 		err := drainOSPF(context.Background(), rpc.DrainInput{Kind: rpc.DrainKindStop}, []*engine{e}, 0)
@@ -305,6 +309,10 @@ func TestOSPFDrainRouterLSAMaxLinkMetric(t *testing.T) {
 	t.Run("v2_stop_drain_and_show_ospf", func(t *testing.T) {
 		e, self, _ := setupDrainEngine(t, false, gracefulRestartConfig{})
 		e.lsdb.SetTimers(ospflsdb.TimerConfig{MinLSInterval: time.Nanosecond})
+		// The test pins the Router-LSA the stop drain originates. A NeighborUp would start the
+		// engine's maintenance worker, whose self-LSA pass can read draining=false before the
+		// drain and, with MinLSInterval at 1ns, replace the 0xffff LSA after it.
+		e.neighbors.SetEventSink(nil)
 		driveDrainNeighborFull(t, e, "eth0", self, peer, netip.MustParseAddr("192.0.2.2"), true)
 
 		// Control: max-metric router-lsa always (without drain) sets non-stub links to
@@ -353,6 +361,10 @@ func TestOSPFDrainRouterLSAMaxLinkMetric(t *testing.T) {
 	t.Run("v3_stop_drain", func(t *testing.T) {
 		e, self, _ := setupDrainEngine(t, true, gracefulRestartConfig{})
 		e.lsdb.SetTimers(ospflsdb.TimerConfig{MinLSInterval: time.Nanosecond})
+		// The test pins the self-LSAs the stop drain originates. A NeighborUp would start the
+		// engine's maintenance worker, whose self-LSA pass can read draining=false before the
+		// drain and, with MinLSInterval at 1ns, replace the 0xffff LSAs after it.
+		e.neighbors.SetEventSink(nil)
 		driveDrainNeighborFull(t, e, "eth0", self, peer, netip.MustParseAddr("fe80::2"), true)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -384,6 +396,10 @@ func TestOSPFDrainSurvivesReorigination(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, self, _ := setupDrainEngine(t, v6, gracefulRestartConfig{})
 			e.lsdb.SetTimers(ospflsdb.TimerConfig{MinLSInterval: time.Nanosecond})
+			// The test pins its own re-origination during drain. A NeighborUp would start the
+			// engine's maintenance worker, whose self-LSA pass can read draining=false before
+			// activateStopDrain and, with MinLSInterval at 1ns, replace the 0xffff LSAs after it.
+			e.neighbors.SetEventSink(nil)
 			addr1, addr2 := netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("198.51.100.2")
 			if v6 {
 				addr1, addr2 = netip.MustParseAddr("fe80::2"), netip.MustParseAddr("fe80::3")
@@ -621,6 +637,10 @@ func TestOSPFDrainRestartKind(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				e, self, _ := setupDrainEngine(t, false, tc.cfg)
+				// The test pins the Router-LSA the stop drain originates. A NeighborUp would
+				// start the engine's maintenance worker, whose self-LSA pass can read
+				// draining=false before the drain and replace the 0xffff LSA after it.
+				e.neighbors.SetEventSink(nil)
 				driveDrainNeighborFull(t, e, "eth0", self, peer, netip.MustParseAddr("192.0.2.2"), true)
 
 				err := drainOSPF(context.Background(), rpc.DrainInput{
@@ -1211,6 +1231,10 @@ func TestOSPFDrainExternalSurvivesReconcile(t *testing.T) {
 
 func TestOSPFv3DrainIntraAreaPrefixMetric(t *testing.T) {
 	e, self, _ := setupDrainEngine(t, true, gracefulRestartConfig{})
+	// The test pins v6OriginateSelf's flag-to-metric mapping. A NeighborUp would start the
+	// engine's maintenance worker, which re-originates from engine state (draining=false)
+	// and, with MinLSInterval at 1ns, could replace the 0xffff LSA before the decode.
+	e.neighbors.SetEventSink(nil)
 	e.lsdb.SetTimers(ospflsdb.TimerConfig{MinLSInterval: time.Nanosecond})
 	area := types.BackboneArea
 	peer := types.RouterID{10, 0, 0, 2}

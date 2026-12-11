@@ -96,6 +96,14 @@ func TestRedistFallsBackToOSPFv2WhenNoV4AF(t *testing.T) {
 	}
 }
 
+// newRedistEngine builds an OSPFv2 engine over a fake transport and applies
+// cfgJSON. The engine is shut down when t ends: its SPF Computer installs into
+// the process-wide Loc-RIB, its LSDB change hook arms SPF timers, and a
+// `default-information originate` config subscribes it to that Loc-RIB's
+// changes, so an engine left running fires timers into the tests that follow
+// and answers their Loc-RIB changes.
+// engine.shutdown is safe to run twice, so a test that also defers it stays
+// correct.
 func newRedistEngine(t *testing.T, cfgJSON string) (*engine, types.RouterID) {
 	t.Helper()
 	cfg, err := parseOSPFConfig(ospfSec(cfgJSON), nil)
@@ -103,6 +111,7 @@ func newRedistEngine(t *testing.T, cfgJSON string) (*engine, types.RouterID) {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}
 	eng := newEngine(transport.New(&fakeBackend{}))
+	t.Cleanup(eng.shutdown)
 	eng.setConfig(cfg)
 	return eng, cfg.RouterID
 }

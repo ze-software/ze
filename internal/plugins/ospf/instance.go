@@ -1394,6 +1394,15 @@ func areaTypeFor(cfg ospfConfig, areaID types.AreaID) areaType {
 
 // shutdown MUST cancel and join the maintenance worker started by
 // startNeighborRetransmitLoop. Callers MUST NOT hold mu or spawnMu.
+//
+// shutdown is safe to run more than once on the same engine: no step closes,
+// joins or releases twice, because each one guards what it tears down (an
+// unsubscribe or worker swapped out under its lock, a stopped flag, a
+// closed-channel check, a map emptied on the first pass, an idempotent context
+// cancel, a WaitGroup with nothing left to join). A later pass may still
+// repeat harmless work, such as the SPF installer publishing its emptied
+// counts again. A step added here MUST stay safe to repeat. The engine is
+// never restarted after shutdown: its context is canceled for good.
 func (e *engine) shutdown() {
 	e.stopBGPLS()
 	// RFC 5443 R-7: drop the LDP event subscription and stop every per-interface timer
