@@ -626,6 +626,13 @@ rule: it goes in the spec or commit it applies to.
 
 ## How agents work
 
+- When the main session reaches its context handoff point while Thomas's
+  order to keep working still stands, it starts the next session itself
+  wherever the harness lets it, rather than stopping to wait for him. It
+  first writes the handoff into the per-spec state file and lands or records
+  its agents' work. Then it starts the new session with a prompt that names
+  that file and his standing order, releases its claim, tells him which
+  session carries the work, and stops.
 - Up to three spec closures may run at once, each on a different spec in its
   own agent with its own claim. The main thread still runs every test.
 - A session runs one CPU-intensive job at a time: a build, a test run, a lint,
