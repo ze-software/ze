@@ -323,7 +323,7 @@ func TestOutboundShowWithAttributes(t *testing.T) {
 // TestRibStatusEmitsPerPeerRouteCounts verifies status() reports per-peer
 // Adj-RIB-In and Adj-RIB-Out sizes, not only the global sums.
 //
-// VALIDATES: AC-6 — show bgp rib status carries a route-counts map keyed by peer
+// VALIDATES: AC-6 — show bgp rib | status carries a route-counts map keyed by peer
 // address with {in, out}. summary.go merges this into the per-peer summary rows.
 // PREVENTS: the birdwatcher routes_* fields staying 0 because the RIB only
 // exposed global route totals.
@@ -632,7 +632,7 @@ func TestInjectIPv6NextHopNativeFamily(t *testing.T) {
 // requireFirstBestPath runs the best-path pipeline and returns the first entry's
 // rendered attribute map. The two tests below assert what an OPERATOR sees, not
 // what the storage helper returns: TestInjectRFC5549ExtendedNextHop above proves
-// the bytes are stored, and passed for months while `show bgp rib best` rendered
+// the bytes are stored, and passed for months while `show bgp rib | best` rendered
 // no next-hop at all.
 func requireFirstBestPathAttrs(t *testing.T, r *RIBManager) map[string]any {
 	t.Helper()
@@ -650,7 +650,7 @@ func requireFirstBestPathAttrs(t *testing.T, r *RIBManager) map[string]any {
 	return attrs
 }
 
-// TestBestShowRendersExtendedNextHop verifies `show bgp rib best` renders an
+// TestBestShowRendersExtendedNextHop verifies `show bgp rib | best` renders an
 // RFC 5549 extended next-hop.
 //
 // VALIDATES: enrichRouteMapFromEntry recovers an IPv6 next-hop from the stored
@@ -679,7 +679,7 @@ func TestBestShowRendersExtendedNextHop(t *testing.T) {
 // VALIDATES: the MP_REACH fallback is not RFC-5549-specific; a native IPv6 route
 // renders its next-hop too.
 // PREVENTS: fixing only the cross-family case and leaving every ipv6/unicast
-// route in `show bgp rib best` with no next-hop.
+// route in `show bgp rib | best` with no next-hop.
 func TestBestShowRendersNativeIPv6NextHop(t *testing.T) {
 	r := newTestRIBManager(t)
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("2001:db8::2"))

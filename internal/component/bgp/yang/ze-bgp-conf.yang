@@ -407,7 +407,7 @@ module ze-bgp-conf {
             ze:help "BGP peer configuration (standalone, no group)";
 
             // Per-row workbench tools (spec Day-One BGP Related Tools).
-            // Use the registered bare `show bgp peer` display command narrowed
+            // Use the registered bare `show bgp` display command narrowed
             // through `| limit peer <selector>` from ze-peer-cmd.yang.
             // Selector resolves the peer's remote IP, falling back to the
             // peer's list key when the IP is unset.

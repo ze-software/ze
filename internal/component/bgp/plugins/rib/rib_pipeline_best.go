@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — best-path pipeline for show bgp rib best commands,
+// Design: docs/architecture/plugin/rib-storage-design.md — best-path pipeline for show bgp rib | best,
 //
 //	and the retained read that lets its walk write with no lock held
 //
@@ -370,7 +370,7 @@ func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperatio
 	return map[string]any{jsonKeyCount: meta.Count}
 }
 
-// bestPathRows is the walk `show bgp rib best` answers with when no terminal
+// bestPathRows is the walk `show bgp rib | best` answers with when no terminal
 // folds it into something else.
 //
 // WHERE THE LOCK BOUNDARY IS. peerMu is taken to read the peer-keyed maps the
@@ -775,7 +775,7 @@ func bestResultFor(item RouteItem) bestResult {
 	return br
 }
 
-// bestRowJSON is the rowEncoder of `show bgp rib best`: the bytes
+// bestRowJSON is the rowEncoder of `show bgp rib | best`: the bytes
 // bestRowWriter.record writes for the item, without its line end. The match
 // stage searches them, so `| match` keeps a best path by what its row shows.
 func bestRowJSON(item RouteItem) ([]byte, error) {

@@ -316,7 +316,7 @@ var bfdSubStateNames = map[BfdSubState]string{
 // provide visibility for these sub-states in its display of the BGP finite
 // state machine". This is the name that reaches an operator, through
 // Peer.bfdSubState (reactor/peer_bfd.go) and the `bfd-sub-state` field of
-// `show bgp peer list` and `show bgp peer detail` (plugins/cmd/peer/peer.go).
+// `show bgp` and `show bgp | extensive` (plugins/cmd/peer/peer.go).
 func (s BfdSubState) String() string {
 	if name, ok := bfdSubStateNames[s]; ok {
 		return name

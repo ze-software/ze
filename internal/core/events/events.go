@@ -36,7 +36,7 @@ const (
 )
 
 // NamespaceCLI is the namespace for command-path prefix messages (e.g.
-// "cli:show bgp peer"), where single spaces separate command words after the
+// "cli:show bgp rib"), where single spaces separate command words after the
 // namespace separator.
 const NamespaceCLI = "cli"
 
@@ -326,7 +326,7 @@ var registeredMessages = map[string]MessageDef{}
 
 // SplitMessageName splits a canonical "namespace:name" bus message identifier
 // on the first ':'. For the "cli" namespace, single spaces between command
-// words are permitted (e.g. "cli:show bgp peer"); for all other namespaces,
+// words are permitted (e.g. "cli:show bgp rib"); for all other namespaces,
 // whitespace is rejected. Control characters, empty parts, and values past
 // their bounds return ok=false.
 func SplitMessageName(full string) (namespace, name string, ok bool) {

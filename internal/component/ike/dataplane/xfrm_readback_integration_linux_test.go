@@ -707,7 +707,7 @@ func TestXFRMReadbackSAAddressFamilies(t *testing.T) {
 // family is therefore 0, is still reported with its OUTER family: ListSAs decodes
 // the endpoints with the message family, never with the selector's, and the
 // vendored decoder reports the flag it read.
-// PREVENTS: show vpn ipsec sa and the dataplane inspection reading an IPv6 outer
+// PREVENTS: show vpn ipsec and the dataplane inspection reading an IPv6 outer
 // pair as IPv4 once the selector stops naming a family.
 func TestXFRMReadbackOfAFUnspecState(t *testing.T) {
 	if !userns.Enter(t) {

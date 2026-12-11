@@ -31,7 +31,7 @@ them from that single declaration:
   parent commands.
 - `ze <verb> ... --help` renders a `Failures:` section with each message,
   optional explanation, and `fix:` line.
-- `ze help command --json` and `ze help command --verbose` include declared
+- `ze help command '|' json` and `ze help command --verbose` include declared
   failures for visible commands while continuing to hide internal hidden
   commands.
 - The generated Command Catalog, CLI Reference, Command Equivalents Detail

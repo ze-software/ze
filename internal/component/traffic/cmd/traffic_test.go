@@ -346,7 +346,7 @@ func isOperatorRefusal(err error) bool {
 }
 
 // missingLinkReader is a traffic reader that holds eth0 and lo and fails to
-// read any other interface, as the netlink reader does for a missing link.
+// read any other interface, as the kernel backend's reader does for a missing link.
 type missingLinkReader struct{ fakeTrafficReader }
 
 var errNoSuchLink = errors.New("link not found")

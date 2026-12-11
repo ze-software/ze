@@ -220,8 +220,8 @@ as sufficient proof:
 ```console
 ze start ze.conf
 ze cli -c "show bgp"
-ze cli -c "show bgp peer transit-a detail"
-ze cli -c "show bgp rib status"
+ze cli -c "show bgp | limit peer transit-a | extensive"
+ze cli -c "show bgp rib | status"
 ze cli -c "show warnings"
 ze cli -c "show errors"
 ```

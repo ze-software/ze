@@ -19,12 +19,12 @@ Six runtime failures in plugin management, the managed hub listener, and the Go 
 
 Each live failure now logs at WARN with what failed, why it matters, and the fix command. Each daemon site also attaches a registered doctor code and raises an event for `ze show errors` and `ze show doctor`:
 
-- Process-group `SIGKILL` failures other than `ESRCH` log at WARN with `doctor-plugin-group-signal-failed` and fix `ze show log recent component plugin.relay`. `ESRCH` stays quiet.
-- Parent stderr write-close and post-reap deadline failures log at WARN with `doctor-plugin-stderr-drain-unbounded` and fix `ze show log recent component plugin.relay`. The deadline warning logs once per reader, and teardown close races stay quiet.
+- Process-group `SIGKILL` failures other than `ESRCH` log at WARN with `doctor-plugin-group-signal-failed` and fix `ze show log recent | limit component plugin.relay`. `ESRCH` stays quiet.
+- Parent stderr write-close and post-reap deadline failures log at WARN with `doctor-plugin-stderr-drain-unbounded` and fix `ze show log recent | limit component plugin.relay`. The deadline warning logs once per reader, and teardown close races stay quiet.
 - Live RPC reply failures log at WARN with `doctor-plugin-answer-undelivered` and fix `ze request plugin restart <plugin>`. Events rate-limit per plugin, and closed or stopping plugins stay quiet.
 - Non-closed collision abort errors log at WARN with `doctor-plugin-request-refused` and fix `ze request plugin restart <plugin>`. Already-closed connections stay quiet.
 - Live managed `config-fetch` reply failures log at WARN with `doctor-managed-config-fetch-undelivered` and fix `ze show fleet devices`. The event names the client and error with no client secret. Closed or stopping sessions stay quiet.
-- Live SDK async callback reply failures log at WARN with the plugin name, request ID, error, and fix `ze show log recent component plugin.relay`. Stopped loops and closed connections stay quiet.
+- Live SDK async callback reply failures log at WARN with the plugin name, request ID, error, and fix `ze show log recent | limit component plugin.relay`. Stopped loops and closed connections stay quiet.
 
 ## Corrects
 

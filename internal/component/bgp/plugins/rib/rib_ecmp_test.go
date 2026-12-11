@@ -14,7 +14,7 @@ import (
 // change (two equal-cost routes for one prefix, distinct next-hops) carries the
 // full equal-cost next-hop set on the Loc-RIB Change.ECMP (rib-arch-4). Before
 // the fix the producer called SelectBest and mirrored a single Path, so the ECMP
-// siblings reached only the `show bgp rib best` display and the FIB installed a
+// siblings reached only the `show bgp rib | best` display and the FIB installed a
 // single next-hop.
 //
 // VALIDATES: checkBestPathChange runs SelectMultipath and mirrors the sibling

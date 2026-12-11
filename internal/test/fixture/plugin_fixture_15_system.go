@@ -151,7 +151,7 @@ func plugin15SysctlDescribe(ctx context.Context, p *sdk.Plugin) error {
 	key, _ := first["key"].(string)
 	detailResult := plugin15Dispatch(ctx, p, "show sysctl keys | limit key "+key)
 	if !plugin15Done(detailResult) {
-		return fmt.Errorf("show sysctl key %s: status=%s", key, detailResult.status)
+		return fmt.Errorf("show sysctl keys | limit key %s: status=%s", key, detailResult.status)
 	}
 	detail, err := plugin15Map(detailResult)
 	if err != nil {
@@ -161,10 +161,10 @@ func plugin15SysctlDescribe(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("sysctl describe: key=%v want %q", detail["key"], key)
 	}
 	if detail["description"] == nil || detail["description"] == "" {
-		return fmt.Errorf("show sysctl key %s: missing description", key)
+		return fmt.Errorf("show sysctl keys | limit key %s: missing description", key)
 	}
 	if detail["type"] == nil || detail["type"] == "" {
-		return fmt.Errorf("show sysctl key %s: missing type", key)
+		return fmt.Errorf("show sysctl keys | limit key %s: missing type", key)
 	}
 	return nil
 }

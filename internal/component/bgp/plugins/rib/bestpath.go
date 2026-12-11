@@ -2,7 +2,7 @@
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_attr_format.go — attribute formatting (asPathLength, firstASInPath shared concern)
 // Related: rib_commands.go — extractCandidate, gatherCandidatesLocked
-// Related: rib_pipeline_best.go — best-path pipeline for show bgp rib best commands
+// Related: rib_pipeline_best.go — best-path pipeline for show bgp rib | best
 // RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2 decision process
 // Related: rib_bestchange.go — best-path change tracking and Bus publishing
 //

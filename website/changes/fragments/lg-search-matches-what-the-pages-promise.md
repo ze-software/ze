@@ -39,7 +39,7 @@ match, partial form included.
 When the engine cannot answer, the looking glass pages and the birdwatcher
 JSON `error` now carry three lines: the command and the failure class (the
 first line is unchanged), why there is no answer, and
-`fix: ze show log recent level warn component lg.server`.
+`fix: ze show log recent | limit level warn | limit component lg.server`.
 
 ## Corrects
 

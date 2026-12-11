@@ -33,7 +33,7 @@ func peerRows(t *testing.T, answer any) []string {
 // TestPeerStatusAnswersSortedOrder proves that peerStatus answers one
 // deterministic order, and that the order is the sorted one.
 //
-// Goal: `show bgp rs peers` declares a row shape, and a declared row shape
+// Goal: `show bgp rs` declares a row shape, and a declared row shape
 // publishes "first", "last" and "display" as supported, so each of them must
 // select the same peer on every run. Method: register eight peers in an order
 // that is neither the sorted one nor the text order of their addresses, call

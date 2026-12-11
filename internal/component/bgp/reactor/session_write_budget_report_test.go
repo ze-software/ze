@@ -304,7 +304,7 @@ func TestWriteBoundRecordsWhoseItIs(t *testing.T) {
 // reactor's PeerInfo builder (reactorAPIAdapter.Peers) is asked for the peer.
 //
 // VALIDATES: AC-10 -- PeerInfo carries the close cause, when it happened and
-// no NOTIFICATION record, which are the three fields `show bgp peer` reads for
+// no NOTIFICATION record, which are the three fields `show bgp` reads for
 // last-error (lastErrorString in plugins/cmd/peer/summary.go, whose own test
 // TestLastErrorNamesCloseWithoutNotification starts from this PeerInfo), and
 // the cause renders as the words that test pins.
@@ -394,7 +394,7 @@ func TestBudgetExpiryInForwardFlushLogsOnce(t *testing.T) {
 // running session, because the other hooks are read by its goroutines.
 //
 // VALIDATES: AC-10 -- the peer's last error reports the same cause.
-// PREVENTS: `show bgp peer` answering what a healthy peer answers after ze
+// PREVENTS: `show bgp` answering what a healthy peer answers after ze
 // closed the session on a peer that stopped reading.
 func TestWriteBudgetExpiryRecordsPeerLastError(t *testing.T) {
 	setWriteBudget(t, budgetShort)

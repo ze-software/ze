@@ -29,7 +29,7 @@ It holds each selected route in memory keyed by `(table, prefix)`.
 It counts installs, replaces, removals, and invalid changes, and writes no route to any forwarding table.
 
 `show fib dummy` answers a table with `table`, `prefix`, `protocol`, `route-type`, `next-hop`, `interface`, `paths`, and `programmed` (`no`).
-`show fib dummy counters` answers `forwarding` (`none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`.
+`show fib dummy \| counters` answers `forwarding` (`none`), `routes-held`, `installs`, `replaces`, `removals`, `invalid-changes`, `label-entries-refused`, and `since`.
 
 `fib-dummy` subscribes to `(mpls-fib, entry)` and requests a targeted label replay at startup.
 It refuses every addressed label batch so LDP, RSVP-TE, OSPF Segment Routing, and BGP EPE never advertise unforwarded labels.

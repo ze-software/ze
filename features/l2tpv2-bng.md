@@ -68,7 +68,7 @@ tunnel's HELLO is still acknowledged. It runs in the live L2TP suite.
 The LNS policy for a LAC's proxy LCP (RFC 2661 Section 4.4.5) is the
 `proxy-lcp` leaf: `accept`, the default, opens LCP on valid proxy LCP;
 `renegotiate` ignores it and negotiates LCP with the subscriber afresh,
-then authenticates with the configured method. `show l2tp session id <id>`
+then authenticates with the configured method. `show l2tp session \| limit id <id>`
 names the outcome (`accepted`, `renegotiated`, `none`). Unit and wiring
 tests prove it; the pppd interop scenario `l2tp-lns-lcp-renegotiate-pppd`
 is not yet run.
@@ -91,7 +91,7 @@ LNS carries on the PPP session. A username with no realm, or whose realm
 names no binding, is authenticated locally as for any PPPoE session, and a
 Service-Name `relay` that matched at discovery wins over the realm. A matched
 realm whose call cannot start, and an MS-CHAPv2 subscriber of a matched
-realm, are refused, never authenticated locally. `show l2tp session id <id>`
+realm, are refused, never authenticated locally. `show l2tp session \| limit id <id>`
 on the LAC adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`,
 `proxy-auth-sent` and, when no proxy authentication was sent,
 `proxy-auth-reason`. The `access-wholesale` topology scenario proves the relay

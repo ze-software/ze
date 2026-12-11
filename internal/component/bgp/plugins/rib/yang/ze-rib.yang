@@ -287,7 +287,7 @@ module ze-rib {
     augment "/bgp:bgp" {
         container rib {
             description "The subtree is read-only, so the CLI refuses set on every node under it. No code answers a
-                read of it today. show bgp rib status reports the live per-peer counts, and show bgp rib
+                read of it today. show bgp rib | status reports the live per-peer counts, and show bgp rib
                 reports the routes. request bgp rib inject and request bgp rib withdraw change what the RIB
                 holds.";
             ze:help "RIB plugin state and operations.";
@@ -302,8 +302,8 @@ module ze-rib {
 
                 list peer {
                     key "address";
-                    description "One entry for each peer that holds a route, keyed by the peer address. show bgp rib
-                        status answers the same numbers under route-counts, which carries an in value and an out
+                    description "One entry for each peer that holds a route, keyed by the peer address.
+                        show bgp rib | status answers the same numbers under route-counts, which carries an in value and an out
                         value for each peer address.";
                     ze:help "Per-peer Adj-RIB-In.";
 
@@ -316,7 +316,7 @@ module ze-rib {
 
                     leaf route-count {
                         type uint32;
-                        description "The count covers every address family of the peer. show bgp rib status answers it
+                        description "The count covers every address family of the peer. show bgp rib | status answers it
                             as the in value under route-counts, where a family filter scopes the number to
                             one family.";
                         ze:help "Number of routes from this peer.";
@@ -332,8 +332,8 @@ module ze-rib {
 
                 list peer {
                     key "address";
-                    description "One entry for each peer that holds a route, keyed by the peer address. show bgp rib
-                        status answers the same numbers under route-counts, which carries an in value and an out
+                    description "One entry for each peer that holds a route, keyed by the peer address.
+                        show bgp rib | status answers the same numbers under route-counts, which carries an in value and an out
                         value for each peer address.";
                     ze:help "Per-peer Adj-RIB-Out.";
 
@@ -346,7 +346,7 @@ module ze-rib {
 
                     leaf route-count {
                         type uint32;
-                        description "The count covers every address family of the peer. show bgp rib status answers it
+                        description "The count covers every address family of the peer. show bgp rib | status answers it
                             as the out value under route-counts, where a family filter scopes the number to
                             one family.";
                         ze:help "Number of routes to this peer.";

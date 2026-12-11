@@ -18,7 +18,7 @@ import (
 // PluginCommandProfile describes the CLI command prefixes a bus participant
 // (plugin endpoint) is permitted to dispatch. AllowedPrefixes holds normalized
 // CLI command prefixes without the "cli:" namespace prefix (for example
-// "show bgp peer" or "request peer"). AllowNone marks an explicit empty
+// "show bgp rib" or "request peer"). AllowNone marks an explicit empty
 // allow-list; both AllowNone and an empty AllowedPrefixes slice deny every
 // command (fail closed).
 type PluginCommandProfile struct {

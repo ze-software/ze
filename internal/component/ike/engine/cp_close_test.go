@@ -98,7 +98,7 @@ func TestLeaseReleasedOnResponderDeadBranch(t *testing.T) {
 }
 
 // TestVirtualIPsSafeAgainstRelease reads the lease slot from a second goroutine, as
-// `show vpn ipsec sa` does, while the owner releases it. Run under -race, an unguarded
+// `show vpn ipsec` does, while the owner releases it. Run under -race, an unguarded
 // slot is reported; without -race, a read that met the slot half-cleared would
 // dereference nil.
 func TestVirtualIPsSafeAgainstRelease(t *testing.T) {

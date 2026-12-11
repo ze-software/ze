@@ -442,7 +442,7 @@ var integrationPackages = []string{
 	// apply_owner_linux_test.go and apply_xattr_linux_test.go give applied
 	// entries other owners and a file capability, which only root can, and
 	// the CoS integration tests (ze_l2tp, a gate the integration tags carry)
-	// write and read back the kernel's CoS maps through the netlink backend in
+	// write and read back the kernel's CoS maps through netlink in
 	// a namespace of their own (internal/test/userns): what this guest gives.
 	"./internal/plugins/container/imagestore",
 	"./internal/plugins/cos",

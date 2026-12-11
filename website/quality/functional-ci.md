@@ -45,7 +45,7 @@ EOF
 
 cmd=background:ze:bin/ze config.conf
 cmd=background:peer:le test peer --as 65001 --listen 127.0.0.1:$PORT1
-cmd=foreground:show:bin/ze cli -c "show bgp peer list"
+cmd=foreground:show:bin/ze cli -c "show bgp"
 expect=stdout:show:contains=Established
 ```
 

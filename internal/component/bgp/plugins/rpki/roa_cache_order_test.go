@@ -57,7 +57,7 @@ const roaOrderCallCount = 32
 
 // TestROAEntriesAnswersSortedOrder proves that Entries answers one order.
 //
-// Goal: the row operators that `show bgp rpki roa` publishes ("first", "last",
+// Goal: the row operators that `show bgp rpki | roas` publishes ("first", "last",
 // "display") must select the same VRP on every run. Method: seed ten VRPs in an
 // order that is not sorted, call Entries many times, and require the full row
 // sequence on every call.
@@ -79,7 +79,7 @@ func TestROAEntriesAnswersSortedOrder(t *testing.T) {
 // TestROAEntriesLimitAnswersDeterministicPrefix proves that a truncated answer
 // is the same rows, in the same order, on every call.
 //
-// Goal: `show bgp rpki roa` answers "truncated":true beside the FIRST limit
+// Goal: `show bgp rpki | roas` answers "truncated":true beside the FIRST limit
 // rows, not beside a random sample of them, so an operator diagnosing an RPKI
 // problem reads one VRP set rather than a new one on each run. Method: seed
 // more VRPs than the limit and require the sorted prefix of the row sequence.

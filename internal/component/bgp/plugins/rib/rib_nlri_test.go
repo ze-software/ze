@@ -144,12 +144,12 @@ func TestFormatNLRIAsPrefixVPN(t *testing.T) {
 	assert.Equal(t, "hex:700006410000", formatNLRIAsPrefix(ipv4VPNFam, truncated, false))
 }
 
-// TestShowBGPRIBBestFormatsVPNRoute is the wiring test proving `show bgp rib best`
+// TestShowBGPRIBBestFormatsVPNRoute is the wiring test proving `show bgp rib | best`
 // renders IPv4 VPN and IPv6 VPN routes as "<RD> <prefix>" while keeping IPv4
 // and IPv6 unicast prefixes unchanged.
 //
 // VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-7 & Wiring Test table.
-// PREVENTS: `show bgp rib best` displaying VPN routes as bogus /112 IPv4 prefixes.
+// PREVENTS: `show bgp rib | best` displaying VPN routes as bogus /112 IPv4 prefixes.
 func TestShowBGPRIBBestFormatsVPNRoute(t *testing.T) {
 	r := newTestRIBManager(t)
 	nhV4 := netip.MustParseAddr("10.0.0.1")

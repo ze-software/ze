@@ -24,7 +24,7 @@ const (
 
 // ImpliedFilter describes one filter-chain member Ze automatically inserted
 // (a built-in BGP engine step or a plugin-declared FilterInsertion) so display
-// surfaces such as `| implied` and `show bgp peer` can report what was added
+// surfaces such as `| implied` and `show bgp` can report what was added
 // and why without hardcoding filter names.
 type ImpliedFilter struct {
 	Direction string

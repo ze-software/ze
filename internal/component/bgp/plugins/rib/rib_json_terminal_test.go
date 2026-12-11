@@ -20,9 +20,9 @@ import (
 // builds the document that terminal built from it: one serializeRouteItem row
 // per item, plus its peer and direction, under "routes", in source order. The
 // bare command's answer is then compared with it. On `show bgp rib` and
-// `show bgp rib protocol` the two documents are equal, so `| json`, which the
+// `show bgp rib | limit protocol` the two documents are equal, so `| json`, which the
 // engine applies to the bare answer, renders what the word answered. On
-// `show bgp rib best` the terminal answered a second shape, so the comparison
+// `show bgp rib | best` the terminal answered a second shape, so the comparison
 // is the same family, prefix and winning peer per row: the `routes` shape goes,
 // the routes stay.
 func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {

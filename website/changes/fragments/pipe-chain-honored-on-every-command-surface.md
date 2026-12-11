@@ -26,7 +26,7 @@ column. The RIB's scope, filter and count words are pipe operations only:
 `show bgp rib received count` is refused with `show bgp rib | received |
 count` as the fix, and `show bgp peer <name> rib | received` replaces the
 scope typed after `rib`. `show command help <command>` and
-`ze help command --json` list every pipe operation a command answers to in one
+`ze help command '|' json` list every pipe operation a command answers to in one
 `pipe-operations` list, which `|` completion offers. REST, gRPC and the MCP
 tools also take an ordered `pipe` list. A plugin can declare its own pipe
 operations. `monitor ... | match x` keeps or drops each event whole, a

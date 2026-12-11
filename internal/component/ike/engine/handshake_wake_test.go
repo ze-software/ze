@@ -34,7 +34,7 @@ func hswRegister(t *testing.T, ps *PeerSession) {
 // VALIDATES: the dispatch goroutine wakes the initiator's handshake wait after it
 // handled a message of that handshake.
 // PREVENTS: the initiator acting on an IKE_AUTH response only at its next retransmit
-// time, a window in which `show vpn ipsec sa` listed the IKE SA established with no
+// time, a window in which `show vpn ipsec` listed the IKE SA established with no
 // Child SA, no XFRM state and no route, and the peer's traffic was dropped.
 func TestHandleInboundWakesInitiatorHandshake(t *testing.T) {
 	group, esp := testIKEGroup(), testESPGroup()

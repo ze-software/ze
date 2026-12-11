@@ -73,7 +73,7 @@ func TestExtractRoutesStillHandlesTheGroupedShape(t *testing.T) {
 	}
 }
 
-// TestExtractRoutesReadsTheBestPathEnvelope pins the shape `show bgp rib best`
+// TestExtractRoutesReadsTheBestPathEnvelope pins the shape `show bgp rib | best`
 // answers: rows under `best-path`, each naming its winner in `best-peer` and
 // carrying its attributes nested under `attributes` (bestResult,
 // internal/component/bgp/plugins/rib/rib_pipeline_best.go).

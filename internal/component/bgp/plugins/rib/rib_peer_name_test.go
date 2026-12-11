@@ -13,7 +13,7 @@ import (
 )
 
 // TestRIBShowSelectsASessionByItsName proves `show bgp rib | received | limit
-// peer <name>` and `show bgp rib best | limit peer <name>` answer the routes
+// peer <name>` and `show bgp rib | best | limit peer <name>` answer the routes
 // of the session configured under that name.
 //
 // Method: two sessions, each holding one route, report their names on the

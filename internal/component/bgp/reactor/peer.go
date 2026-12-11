@@ -2524,7 +2524,7 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 // It counts across connection cycles, not within one: the FSM §8.2.2 handlers
 // raise it on every teardown the RFC gives a "increments the
 // ConnectRetryCounter" clause and zero it on an operator start or stop. Read
-// by Stats (peer_stats.go), which carries it to `show bgp peer <ip> detail`
+// by Stats (peer_stats.go), which carries it to `show bgp | limit peer <ip> | extensive`
 // and to the ze_bgp_connect_retry_counter gauge.
 func (p *Peer) ConnectRetryCounter() uint32 {
 	return p.connectRetryCounter.Load()

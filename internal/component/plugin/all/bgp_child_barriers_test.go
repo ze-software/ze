@@ -35,9 +35,7 @@ func TestRegisteredShowBGPChildrenDoNotInheritParentAliases(t *testing.T) {
 	for _, path := range paths {
 		declared := command.DeclaredForCommand(path)
 		// A set declared on the child's own path is the child's, even when it
-		// equals the parent's: show bgp family registers the summary and peers
-		// aliases together with show bgp, because it answers the same peer
-		// rows. Every other child is still compared with the parent.
+		// equals the parent's. Every other child is still compared with the parent.
 		if declared.AliasesPath == path {
 			continue
 		}

@@ -732,7 +732,7 @@ func (f *communityFilter) Meta() PipelineMeta {
 
 // rowEncoder writes the row a reader answers for one item, in the JSON the
 // answer carries it in: showRowJSON for `show bgp rib` and `show bgp rib
-// protocol`, bestRowJSON for `show bgp rib best`. It reads the item's pool
+// | limit protocol`, bestRowJSON for `show bgp rib | best`. It reads the item's pool
 // entry, so it MUST run while that entry is retained, which holds inside the
 // pull that produced the item (inboundSource, bestSource.Next).
 type rowEncoder func(item RouteItem) ([]byte, error)
@@ -1061,7 +1061,7 @@ func extractPrefixLength(prefix string) string {
 
 // routesDocument drains the upstream into one document, the rows under
 // "routes", and records the count beside it. It is not a stage: no operation
-// names it. `show bgp rib protocol` answers it for the whole selection, and it
+// names it. `show bgp rib | limit protocol` answers it for the whole selection, and it
 // holds the rows `show bgp rib` streams, in the same order.
 type routesDocument struct {
 	upstream pipelineIterator
@@ -1128,7 +1128,7 @@ func (jt *routesDocument) Meta() PipelineMeta {
 	return jt.meta
 }
 
-// showRow is the row `show bgp rib` and `show bgp rib protocol` answer for
+// showRow is the row `show bgp rib` and `show bgp rib | limit protocol` answer for
 // item: the route's own fields (serializeRouteItem) with its peer and its
 // direction. The streamed walk (showRows), the whole document (routesDocument)
 // and the match stage (showRowJSON) all read it, so what `| match` searches
@@ -1147,7 +1147,7 @@ func showRow(item RouteItem) map[string]any {
 	return row
 }
 
-// showRowJSON is the rowEncoder of `show bgp rib` and `show bgp rib protocol`.
+// showRowJSON is the rowEncoder of `show bgp rib` and `show bgp rib | limit protocol`.
 func showRowJSON(item RouteItem) ([]byte, error) {
 	return json.Marshal(showRow(item))
 }

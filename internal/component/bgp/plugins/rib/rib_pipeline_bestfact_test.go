@@ -32,7 +32,7 @@ func bestFactRowsDecoded(r *RIBManager, terminal bool) ([]map[string]any, error)
 	if terminal {
 		// The buffered form: the one document a terminal-less read builds
 		// when it answers the whole selection at once (routesDocument, which
-		// `show bgp rib protocol` answers). The `json` word that reached it
+		// `show bgp rib | limit protocol` answers). The `json` word that reached it
 		// on `show bgp rib` is gone (D-7).
 		source, release := r.newShowSource("*", scopeReceived, wholeTableRead{}, false)
 		answer = []byte(newRoutesDocument(source).Meta().JSON)

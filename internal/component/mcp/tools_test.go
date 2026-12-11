@@ -320,7 +320,7 @@ func TestAllToolsWithCommandLister(t *testing.T) {
 }
 
 // TestZeReferenceTool verifies the handcrafted ze_reference tool returns the
-// machine-readable AI reference as JSON, the same data as `ze help ai --json`,
+// machine-readable AI reference as JSON, the reference `ze help ai '|' json` prints,
 // so an MCP client can discover this instance's capabilities on connect.
 //
 // VALIDATES: ze_reference is registered and returns parseable reference JSON

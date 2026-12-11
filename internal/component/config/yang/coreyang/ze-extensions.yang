@@ -323,8 +323,8 @@ module ze-extensions {
     // renderer places it there rather than after the last keyword.
     //
     // 'none' is for the command under such a container that acts on no single
-    // member of the set: `show bgp peer list` reads them all, and `request
-    // interface migrate` names two interfaces of its own. Without the
+    // member of the set, as `request interface migrate` does: it names two
+    // interfaces of its own. Without the
     // statement, the container's leaf would become a mandatory argument of
     // theirs and the bare command would be refused.
     extension inherit {
@@ -506,7 +506,7 @@ module ze-extensions {
     // plan/spec-web-2-operator-workbench.md (Argument Wire Format):
     //
     //     id=peer-detail; label="Peer Detail"; \
-    //     command="show bgp peer ${path:connection/remote/ip|key}"; \
+    //     command="show bgp | limit peer ${path:connection/remote/ip|key} | extensive"; \
     //     placement=row; presentation=drawer
     //
     // Field separator is `;`, key/value separator is `=`, and values that

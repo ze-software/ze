@@ -722,7 +722,7 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	// not name the prefix (RFC4271-4.3-5, RFC4271-4.3-7). Removing before inserting is
 	// what makes the announce win; inserting first left the prefix absent.
 	//
-	// This view backs `show bgp peer ... rib` and BMP. It must not disagree with the RIB
+	// This view backs `show bgp rib | adj-rib-in` and BMP. It must not disagree with the RIB
 	// plugin about the same event, which is what the old ordering caused once
 	// internal/component/bgp/plugins/rib was fixed and this was not.
 

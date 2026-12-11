@@ -344,7 +344,7 @@ func (p *Peer) incrEORReceived() {
 // CONTRACT: call this ONLY after the EOR send returned nil. eorSent counts
 // End-of-RIB markers that reached the socket, never sends that were attempted:
 // operators read it as "the peer has been told the initial RIB is complete" via
-// `show bgp peer <sel> detail`, `show bgp`, and the CLI dashboard. Compiled
+// `show bgp | limit peer <sel> | extensive`, `show bgp`, and the CLI dashboard. Compiled
 // functional observers use it as an "end-of-RIB is on the wire" barrier before
 // asserting the frame. Incrementing on a discarded error makes that claim false
 // while looking healthy.
@@ -446,7 +446,7 @@ func (p *Peer) attachStatsCallbacks(session *Session) {
 
 // recordWriteBudgetClose is the session's onWriteBudgetExpired hook: it stores
 // that ze closed this session because the peer accepted no data for a write
-// budget, so `show bgp peer` answers why the session ended when no
+// budget, so `show bgp` answers why the session ended when no
 // NOTIFICATION could say it. It stores two atomics and takes no lock, because
 // the session calls it under its write lock.
 func (p *Peer) recordWriteBudgetClose() {
@@ -500,7 +500,7 @@ func (p *Peer) recordNotificationSend(code, subcode uint8, delivered bool) {
 }
 
 // recordNotificationUnsent records a NOTIFICATION ze built and could not put
-// on the wire, so `show bgp peer` answers WHY the session ended instead of
+// on the wire, so `show bgp` answers WHY the session ended instead of
 // answering what a healthy peer answers.
 //
 // It counts no message: notificationsSent counts octets that left, the

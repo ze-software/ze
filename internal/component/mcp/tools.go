@@ -79,7 +79,7 @@ type CommandInfo struct {
 	TaskSupport TaskSupportLevel // From YANG ze:task-support extension
 	UIResource  *UIResourceInfo  // From YANG ze:ui-resource extension (nil = no UI)
 	// TakesSelector reports that the dispatcher consumes an INLINE peer
-	// selector for this command -- the `show bgp peer <selector> detail` shape.
+	// selector for this command -- the `request peer <selector> flush` shape.
 	// Supplied by the hub from the dispatcher's own predicate
 	// (pluginserver.Command.TakesInlineSelector); MCP must never infer it from
 	// the command name.
@@ -590,7 +590,7 @@ var reservedParams = map[string]bool{"action": true, "arguments": true, "peer": 
 
 // peerKeyword is the command token a peer selector value attaches to. The
 // grammar's peer exception spells the selector immediately after it
-// (`show bgp peer <selector> detail`, `request peer <selector> flush`) --
+// (`request peer <selector> flush`) --
 // ai/rules/cli.md, "Peer Commands".
 const peerKeyword = "peer"
 
@@ -838,9 +838,9 @@ func (s *server) generatedCommand(prefix string, actionSelector map[string]bool,
 
 	// Resolve the full dispatch path, then place the peer selector where the
 	// grammar puts it: after the command's own `peer` keyword
-	// (`show bgp peer <selector> detail`), NOT in front of the whole command.
-	// Prefixing produced `peer <selector> show bgp peer detail`, which resolves
-	// nowhere -- every peer-scoped MCP tool call failed.
+	// (`request peer <selector> flush`), NOT in front of the whole command.
+	// Prefixing once produced `peer <selector> show bgp peer detail`, which
+	// resolved nowhere -- every peer-scoped MCP tool call failed.
 	commandName := prefix
 	if action != "" {
 		var tb textbuf.Buffer
@@ -1079,7 +1079,7 @@ var toolHandlers = map[string]func(s *server, args json.RawMessage) map[string]a
 		return answerResult(rendered.Output, rendered.Response)
 	},
 	// ze_reference returns the full machine-readable AI reference, assembled
-	// from the same source as `ze help ai --json` (internal/component/aihelp),
+	// by the same function that answers `ze help ai` (internal/component/aihelp),
 	// so an MCP client can discover this instance's capabilities on connect.
 	toolNameReference: func(_ *server, _ json.RawMessage) map[string]any {
 		ref, err := aihelp.Build()
@@ -1251,7 +1251,7 @@ var handcraftedTools = []map[string]any{
 	},
 	{
 		toolKeyName:          toolNameReference,
-		schemaKeyDescription: "Full machine-readable reference for this ze daemon: CLI commands, daemon API endpoints (ze-bgp:*, ze-iface:*, ...) with dispatch keys, loaded plugins, address families, and config services. Call this first to discover what this instance can do. Returns the same JSON as 'ze help ai --json'.",
+		schemaKeyDescription: "Full machine-readable reference for this ze daemon: CLI commands, daemon API endpoints (ze-bgp:*, ze-iface:*, ...) with dispatch keys, loaded plugins, address families, and config services. Call this first to discover what this instance can do. Returns the reference 'ze help ai | json' prints.",
 		schemaKeyInputSchema: map[string]any{
 			schemaKeyType:       elicitTypeObject,
 			schemaKeyProperties: map[string]any{},

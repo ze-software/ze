@@ -17,12 +17,12 @@ Several BGP engine failures stayed at debug level or fell back to an empty resul
 Each failure now reaches the operator:
 
 - `ze bgp decode --plugin` exits non-zero and names the plugin and step when start, pipe I/O, JSON parse, or process exit fails.
-- Static-route next-hop failures and route-scoped queued or plugin send failures log a rate-limited WARN under `doctor-bgp-route-not-sent`. The line gives fix `ze show bgp peer list` and raises an event on `ze show errors` and `ze show doctor`.
-- Default-originate send failures log a rate-limited WARN under `doctor-bgp-default-originate-not-sent` with fix `ze show bgp peer list` and raise an error event.
-- BFD session release failures log a WARN under `doctor-bgp-bfd-unavailable` with fix `ze show bfd sessions` and raise an error event.
+- Static-route next-hop failures and route-scoped queued or plugin send failures log a rate-limited WARN under `doctor-bgp-route-not-sent`. The line gives fix `ze show bgp` and raises an event on `ze show errors` and `ze show doctor`.
+- Default-originate send failures log a rate-limited WARN under `doctor-bgp-default-originate-not-sent` with fix `ze show bgp` and raise an error event.
+- BFD session release failures log a WARN under `doctor-bgp-bfd-unavailable` with fix `ze show bfd` and raise an error event.
 - Failed BGP event-bus emits (End-of-RIB, listener-ready, congestion, and update-notification) log a WARN under `doctor-bgp-plugin-events-undelivered` with fix `ze show plugin list` and raise an error event.
 - Failed cache acknowledgements on refused batches log a rate-limited WARN under `doctor-bgp-cache-pressure` with fix `ze show cache` and raise an error event.
-- Received UPDATE payloads that fail attribute indexing log a rate-limited WARN under `doctor-bgp-malformed-from-peer` with fix `ze show bgp peer list`. The engine raises an error event and keeps wire bytes zero-copy.
+- Received UPDATE payloads that fail attribute indexing log a rate-limited WARN under `doctor-bgp-malformed-from-peer` with fix `ze show bgp`. The engine raises an error event and keeps wire bytes zero-copy.
 
 ## Corrects
 

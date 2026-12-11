@@ -178,8 +178,8 @@ hands control back to the task:
 
 When no record can be written (no crash directory, a failed write), the log
 line carries `crash-record-error` with the reason instead of the `show crashes`
-command, and the report-bus event's `fix` falls back to `ze show log recent
-level err`, so neither output points at a file that does not exist.
+command, and the report-bus event's `fix` falls back to
+`ze show log recent | limit level err`, so neither output points at a file that does not exist.
 
 **A plugin's guard logs through the plugin's current logger.** The guard is
 built once per process, at package init or on first use, while the plugin

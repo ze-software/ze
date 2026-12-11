@@ -23,7 +23,7 @@ import (
 //
 // The peer identity and counter spellings are the ones every other multi-peer
 // answer publishes (internal/component/bgp/plugins/cmd/peer/fields.go), so an
-// operator who learned them at `show bgp peer list` reads this answer already.
+// operator who learned them at `show bgp` reads this answer already.
 const (
 	jsonKeyCommit  = "commit"
 	jsonKeyMessage = "message"

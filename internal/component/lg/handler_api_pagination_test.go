@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-// manyRouteDispatch returns a dispatcher whose "show bgp rib best" reply carries
+// manyRouteDispatch returns a dispatcher whose `show bgp rib | best` reply carries
 // n best paths, so pagination behavior can be exercised against a realistic list.
 // The rows are bgp-rib's best-path shape (fakeBestPathAnswer), and a spelling the
 // plugin refuses gets the plugin's refusal rather than the list.

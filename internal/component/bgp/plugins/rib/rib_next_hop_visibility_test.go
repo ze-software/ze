@@ -54,7 +54,7 @@ func findRowByPrefix(t *testing.T, rows []map[string]any, prefix string) map[str
 // VALIDATES: show bgp rib marks unresolved and prospectively self-capturing
 // routes, omits exclusion fields for valid/no-NH routes, and clears them once
 // a covering route resolves the next hop.
-// PREVENTS: operators seeing routes in show bgp rib with empty show bgp rib best
+// PREVENTS: operators seeing routes in show bgp rib with empty show bgp rib | best
 // and no explanation of why the route is ineligible.
 func TestShowBGPRIBMarksUnresolvedNextHop(t *testing.T) {
 	r, loc := nextHopReachabilityRIB(t)

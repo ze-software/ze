@@ -32,7 +32,7 @@ import (
 // read the first octet of a Path Identifier as a prefix length; the route was
 // keyed correctly from the parsed NLRI list and stored under the bytes of a
 // different prefix. Those bytes reach an operator as `nlri-hex` under
-// `show bgp adj-rib-in`, and reach a peer through a replay.
+// `show bgp rib | adj-rib-in`, and reach a peer through a replay.
 func TestSplitRawNLRIHexSkipsPathIdentifiers(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -520,7 +520,7 @@ type PeerInfo struct {
 
 	// NegotiatedFamilies is the list of address families that completed
 	// RFC 4760 multiprotocol negotiation with this peer. Empty until OPEN
-	// exchange finishes. Used by `show bgp family` to report the
+	// exchange finishes. Used by `show bgp | limit family` to report the
 	// summary table to peers carrying a given address family.
 	NegotiatedFamilies []family.Family
 

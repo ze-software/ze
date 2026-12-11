@@ -1,7 +1,7 @@
 # Smoke fixture for the policy-routes plugin (`internal/plugins/policyroute`).
 # Wakes policy-routes's OnConfigure/OnConfigVerify/OnConfigApply/OnConfigRollback
 # lifecycle, fwmark allocator, ze_pr nftables table translation and apply via
-# firewall, netlink ip-rule manager, and show policy routes command handler.
+# firewall, ip-rule manager over netlink, and show policy routes command handler.
 
 option=needs-linux:caps=net-admin
 option=timeout:value=30s

@@ -592,7 +592,7 @@ func validateExportPolicyReferences(chain policy.Chain, reg *policy.Registry, pa
 // enumerate one set, and it exists because the consequence is invisible on the
 // peer's own surface: draft-ietf-idr-bgp-bfd-strict-mode Section 8.5.5 holds
 // such a peer in OpenSent for the life of the process, and an operator reading
-// `show bgp peer list` sees only a session that will not come up.
+// `show bgp` sees only a session that will not come up.
 //
 // It WARNS rather than refuses. A configuration whose BFD block arrives in a
 // later commit is a real operator sequence, and refusing the file would make

@@ -319,7 +319,7 @@ func TestExactAndCoveringTogetherRefused(t *testing.T) {
 // TestExactOnProtocolPipeline proves the protocol pipeline, which holds
 // received routes only, answers exact from the same trie read.
 //
-// VALIDATES: `show bgp rib protocol <name> exact <prefix>` reaches
+// VALIDATES: `show bgp rib | limit protocol <name> | limit exact <prefix>` reaches
 // protocolInboundSource with the exact walk.
 // PREVENTS: the keyword parsed and then ignored on the one other caller of
 // parsePipelineOperations, answering every route of the protocol.

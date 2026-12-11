@@ -105,10 +105,15 @@ A bare command prints the overview an operator needs most of the time:
 `show bgp`, `show interface`, `show host`, `show ospf`, `show isis`,
 `show bfd`, `show vrrp`, `show l2tp`, `show vpn ipsec`, `show ddos`. A view,
 a filter or a nested section is never a word of the command. It is a pipe
-operator, such as `show interface | summary` or `show host | cpu`, and a view
-typed as a word of the command is refused with the pipe form to type.
-<!-- source: internal/component/iface/cmd/show_interface.go -- refuseShowInterfacePositional -->
-<!-- source: internal/component/bfd/cmd/bfd.go -- refuseShowBFDPositional -->
+operator, such as `show interface | summary` or `show host | cpu`. A view
+word typed alone after its command runs as that view: `show interface summary`
+answers what `show interface | summary` answers, and the pipe stays the
+spelling this guide uses. A view word inside a longer line is refused with the
+pipe form to type, and so is a retired spelling such as `show interface brief`
+or `show bfd sessions`.
+<!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- init, RegisterRetiredSpellings (brief) -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- init, RegisterRetiredSpellings (sessions) -->
 
 A record that carries totals beside a list (such as `show bgp`) prints the
 totals as key-value rows first, and each list full-width below under its
@@ -137,7 +142,7 @@ so `| match a\b` matches `a\b`. A quote left open is refused with its column.
 Which operators a command takes is a property of the command.
 `show command help "<command>"` lists every operation the command answers to,
 each marked `generic`, `override`, `command` or `alias`, and
-`ze help command --json` publishes the same contract for every command. An
+`ze help command '|' json` publishes the same contract for every command. An
 operator the answer cannot support is refused by name rather than answered
 wrongly.
 <!-- source: internal/plugins/help/help_command.go -- pipeOperationsFor, collectCommands -->
@@ -195,7 +200,8 @@ show fib dummy | counters
 show system reload | history
 ```
 <!-- source: internal/component/command/pipe_tree_ops.go -- applyStatus, applySummary -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- init, selectShowInterfaceView -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- init -->
+<!-- source: internal/component/iface/show_interface.go -- NewShowInterfaceQuery -->
 
 ### Narrow in the daemon: `| limit <key> <value>` and `| first <n>`
 
@@ -399,7 +405,8 @@ most N rows), so a script reads the same shape either way.
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, parseCoveringAddress, parseExactPrefix, walkConflictRefusal, refuseCoveringScope, refuseExactScope -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, convertCoveringAddress, convertExactPrefix, walkConflictRefusal, refuseCoveringScope, refuseExactScope -->
+<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 
 The scope, the filters and the reducers of a RIB read are pipe operations
 typed after the command, each behind its own `|`, never words of the command
@@ -413,15 +420,18 @@ default scope it is refused with the received form to type.
 
 `limit exact` takes one prefix with its mask and answers that prefix alone:
 `show bgp rib | received | limit exact 192.0.0.0/2` lists the routes of `192.0.0.0/2` and not
-`192.0.0.0/24`. A bare address is refused with the `limit covering` form to type, and
-a prefix with host bits set is refused with its masked form (`10.0.0.1/8` names
-`10.0.0.0/8`). It reads received routes only, like `limit covering`, and one command
+`192.0.0.0/24`. A bare address, a zone and a prefix with host bits set are refused before the
+command runs, the bare address with the `limit covering` form to type; a prefix
+with host bits set (`10.0.0.1/8`) is never masked, because Ze would then answer
+a prefix you did not write. It reads received routes only, like `limit covering`, and one command
 takes `limit covering` or `limit exact`, never both.
 
 `limit prefix` stays a text filter on the prefix string, so it can also match longer
 prefixes that share its leading text: `limit prefix 10.0` matches `10.0.0.0/24` and
 not `10.10.0.0/16`, and `limit prefix 192.0.0.0/2` matches `192.0.0.0/24` too. Use
-`limit exact` to ask for one prefix.
+`limit exact` to ask for one prefix. One word typed after `show bgp rib` is this
+text: `show bgp rib 10.0.` runs as `show bgp rib | limit prefix 10.0.`, and a
+word that begins no prefix answers no routes.
 
 `limit path` takes AS numbers joined by commas, each in any spelling of an AS number
 (`65546` or `1.10`). It lists the routes whose AS path holds those numbers in
@@ -448,7 +458,7 @@ each repeat, `limit path ^65010,65001,65001$`.
 The filter reads the AS path as one list of AS numbers in the order received,
 the members of an AS_SET and of a confederation segment included. A path that
 ends with an AS_SET therefore ends, for `$`, with the last member of the set.
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePathPattern, pathPattern.matches -->
+<!-- source: internal/core/bgp/aspathmatch/aspathmatch.go -- ParsePattern, Pattern.Matches -->
 
 ### RIB pipe operations
 
@@ -601,7 +611,7 @@ In `ze cli` interactive mode:
 - **Pipe operators** with per-command availability, and Tab completion after
   `| select`, `| hide`, `| get`, `| where`, `| sort` and `| limit`
   ([Reading command output](#reading-command-output)).
-  `ze help command --json` publishes the exact operator contract for each
+  `ze help command '|' json` publishes the exact operator contract for each
   command. Each row also carries the command's one-line summary under
   `short-help` and its long explanation under `description`. Neither is derived
   from the other, and no row is cut at a sentence or a newline.

@@ -377,7 +377,7 @@ func TestCoveringListsEveryAddPathPath(t *testing.T) {
 // TestCoveringOnProtocolPipeline proves the protocol pipeline, which holds
 // received routes only, answers covering from the same trie read.
 //
-// VALIDATES: `show bgp rib protocol <name> covering <address>` reaches
+// VALIDATES: `show bgp rib | limit protocol <name> | limit covering <address>` reaches
 // protocolInboundSource with the covering walk.
 // PREVENTS: the keyword parsed and then ignored on the one other caller of
 // parsePipelineOperations, answering every route of the protocol.

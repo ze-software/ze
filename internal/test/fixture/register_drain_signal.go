@@ -113,8 +113,7 @@ const drainShowCommand = "show drain-show status"
 // before the SSH server is up. From inside its drain handler it sends three
 // commands, each of which MUST be answered within drainShowBound: `show bgp`,
 // the BGP summary, over SSH as an operator types it; `show bgp` again through
-// the plugin's own dispatch (`show bgp summary` was retired and answers
-// "unknown command", plugin_fixture_15_show.go); and drainShowCommand, which
+// the plugin's own dispatch; and drainShowCommand, which
 // the engine routes back to this plugin's event loop. A stop that shut or
 // blocked the SSH dispatcher before the drain fails the first. An SDK that ran
 // the handler on the loop answers the third only after the drain, so it fails.

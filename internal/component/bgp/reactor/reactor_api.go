@@ -1902,7 +1902,7 @@ func peerSettingsEqual(a, b *PeerSettings) bool {
 // library chain holds new evaluator funcs, which reflect.DeepEqual never finds
 // equal, and its own refused counter, which says nothing of what it decides, so
 // the decision is asked of filterapi.Policy.SameDecisions. The implied entries
-// are pure values that `| implied` and `show bgp peer` display, so a changed one
+// are pure values that `| implied` and `show bgp` display, so a changed one
 // is a change to deliver even when the decisions are the same.
 func policiesEqual(a, b filterapi.Policy) bool {
 	if !a.SameDecisions(b) {

@@ -18,11 +18,11 @@ Several BGP plugin failures stayed at debug or info level, or exited 0. Operator
 
 Each failure now reaches the operator through logs and `ze show doctor`, whether the plugin runs internal or in a separate process:
 
-- Malformed GR and LLGR OPEN capabilities log a rate-limited WARN under `doctor-bgp-gr-capability-decode` with fix `ze show bgp peer <peer> detail`.
-- BMP sender delivery failures increment `ze_bmp_message_drops_total{collector,message,reason}` and log a rate-limited WARN under `doctor-bmp-sender-delivery-failed` with fix `ze show bmp collectors`. A failed bounce Peer Down write aborts the Adj-RIB replay for that collector.
-- BMP receiver route injection failures increment `ze_bmp_route_inject_errors_total{peer}` and log a rate-limited WARN under `doctor-bmp-rib-sync-failed` with fix `ze show bmp peers`. Mid-body session read errors log a WARN under `doctor-bmp-receiver-session-error` with fix `ze show bmp sessions`. Clean shutdown skips these warnings.
-- Complex NLRI key failures in Adj-RIB-In increment `ze_adjribin_nlri_key_errors_total{peer,family,operation}`. They log a rate-limited WARN under `doctor-bgp-adj-rib-in-nlri-key-failed` with fix `ze show bgp adj-rib-in`.
-- IRR filter invalid peer addresses log a rate-limited WARN under `doctor-bgp-irr-invalid-peer` with fix `ze show bgp peer list`. Unconfirmed post-refresh sessions log a WARN under `doctor-bgp-irr-readmit-confirm-failed` with fix `ze show bgp peer <peer> detail`.
+- Malformed GR and LLGR OPEN capabilities log a rate-limited WARN under `doctor-bgp-gr-capability-decode` with fix `ze show bgp | limit peer <peer> | extensive`.
+- BMP sender delivery failures increment `ze_bmp_message_drops_total{collector,message,reason}` and log a rate-limited WARN under `doctor-bmp-sender-delivery-failed` with fix `ze show bmp | collectors`. A failed bounce Peer Down write aborts the Adj-RIB replay for that collector.
+- BMP receiver route injection failures increment `ze_bmp_route_inject_errors_total{peer}` and log a rate-limited WARN under `doctor-bmp-rib-sync-failed` with fix `ze show bmp | peers`. Mid-body session read errors log a WARN under `doctor-bmp-receiver-session-error` with fix `ze show bmp | sessions`. Clean shutdown skips these warnings.
+- Complex NLRI key failures in Adj-RIB-In increment `ze_adjribin_nlri_key_errors_total{peer,family,operation}`. They log a rate-limited WARN under `doctor-bgp-adj-rib-in-nlri-key-failed` with fix `ze show bgp rib | adj-rib-in`.
+- IRR filter invalid peer addresses log a rate-limited WARN under `doctor-bgp-irr-invalid-peer` with fix `ze show bgp`. Unconfirmed post-refresh sessions log a WARN under `doctor-bgp-irr-readmit-confirm-failed` with fix `ze show bgp | limit peer <peer> | extensive`.
 - NLRI, GR/LLGR, and Route Refresh decode plugins exit 1 on stdout write failures. FlowSpec decode errors include the underlying parse cause.
 
 ## Corrects

@@ -240,7 +240,7 @@ type ASPADiagEntry struct {
 // customer-AS order with each provider set ascending. Pass 0 for all.
 //
 // The order is sorted rather than the Go map iteration order because these rows
-// reach an operator through `show bgp rpki aspa`, whose answer shape publishes
+// reach an operator through `show bgp rpki | aspas`, whose answer shape publishes
 // the row operators "first", "last" and "display". A map range answers a
 // different order on every call, and past the limit a different SUBSET. The sort
 // runs on a command goroutine; no verification path reaches here, because
@@ -265,7 +265,7 @@ func (c *aSPACache) Entries(limit int) []ASPADiagEntry {
 
 // lookupCustomer returns the provider set for a customer AS in ascending order,
 // or nil if not found. The order is sorted for the reason Entries is: the answer
-// becomes the provider list of a `show bgp rpki aspa <customer-asn>` row
+// becomes the provider list of a `show bgp rpki | aspas | limit asn <customer-asn>` row
 // (rpki.go, aspaCommand), and a map range moves it on every call.
 func (c *aSPACache) lookupCustomer(customerAS uint32) []uint32 {
 	c.mu.RLock()

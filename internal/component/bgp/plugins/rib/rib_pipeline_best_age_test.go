@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// bestRowsUnder answers the rows `show bgp rib best` writes with args, read
+// bestRowsUnder answers the rows `show bgp rib | best` writes with args, read
 // from the envelope member key.
 func bestRowsUnder(t *testing.T, r *RIBManager, args []string, key string) []map[string]any {
 	t.Helper()
@@ -40,7 +40,7 @@ func seedAgedBestRoute(t *testing.T) *RIBManager {
 	return r
 }
 
-// TestBestWalkRowCarriesNoAge reads the row the walk of `show bgp rib best`
+// TestBestWalkRowCarriesNoAge reads the row the walk of `show bgp rib | best`
 // writes for a route whose received row carries an age.
 //
 // VALIDATES: the streamed best row has no `age` member, at the top level or

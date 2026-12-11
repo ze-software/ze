@@ -105,7 +105,7 @@ When `edge-01` reconnects with a different active hash, the hub holds automatic 
 ```bash
 # On the hub: inspect the masked diff and device/hub versions
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze show fleet divergence | limit name edge-01
 
 # Either adopt the device's emergency edit into the hub's authoritative copy:
 ze update fleet divergence name edge-01 adopt version <device-version>
@@ -121,7 +121,7 @@ Both `adopt` and `revert` are hash-pinned against concurrent edits and recorded 
 ```text
 ze show fleet | status
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze show fleet divergence | limit name edge-01
 ze config history client-edge-01.conf
 ze doctor
 ```

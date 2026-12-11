@@ -23,7 +23,7 @@ group was printed in the diff.
 A holding device sends its hub a copy of the configuration it runs, up to
 1 MiB. On the hub, `show fleet divergence list` names every diverged client
 with its device and hub versions and when the device's configuration was
-written, and `show fleet divergence name <client>` shows what differs, with
+written, and `show fleet divergence | limit name <client>` shows what differs, with
 every secret masked and the number of changes.
 
 The hub's operator ends the hold from the hub:

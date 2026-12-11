@@ -76,7 +76,7 @@ different AS paths:
 ```console
 ze config validate as-path-lab.conf
 ze start as-path-lab.conf
-ze cli -c "show bgp rib best prefix 203.0.113.0/24"
+ze cli -c "show bgp rib | best | limit prefix 203.0.113.0/24"
 curl -fsS "http://127.0.0.1:8443/api/looking-glass/routes/search?prefix=203.0.113.0%2F24"
 curl -fsS "http://127.0.0.1:8443/lg/graph?prefix=203.0.113.0%2F24" -o as-path.svg
 ```

@@ -41,7 +41,7 @@ const aspaOrderCallCount = 32
 
 // TestASPAEntriesAnswersSortedOrder proves that Entries answers one order.
 //
-// Goal: the row operators that `show bgp rpki aspa` publishes ("first", "last",
+// Goal: the row operators that `show bgp rpki | aspas` publishes ("first", "last",
 // "display") must select the same record on every run, and the provider list
 // inside a row must not move either. Method: seed five records in an order that
 // is not sorted, call Entries many times, and require the full row sequence on
@@ -64,7 +64,7 @@ func TestASPAEntriesAnswersSortedOrder(t *testing.T) {
 // TestASPAEntriesLimitAnswersDeterministicPrefix proves that a truncated answer
 // is the same records, in the same order, on every call.
 //
-// Goal: `show bgp rpki aspa` answers "truncated":true beside the FIRST limit
+// Goal: `show bgp rpki | aspas` answers "truncated":true beside the FIRST limit
 // records rather than beside a random sample of them. Method: seed more records
 // than the limit and require the sorted prefix of the row sequence.
 //
@@ -99,7 +99,7 @@ func TestASPAEntriesLimitAnswersDeterministicPrefix(t *testing.T) {
 // TestASPALookupCustomerAnswersSortedProviders proves that the one-customer
 // branch answers its providers in one order.
 //
-// Goal: `show bgp rpki aspa <customer-asn>` writes the provider list into the
+// Goal: `show bgp rpki | aspas | limit asn <customer-asn>` writes the provider list into the
 // same row shape as the no-argument branch (rpki.go, aspaCommand), so it owes
 // the same order. Method: read a customer holding five providers many times and
 // require the ascending order on every call.
@@ -125,7 +125,7 @@ func TestASPALookupCustomerAnswersSortedProviders(t *testing.T) {
 //
 // VALIDATES: lookupCustomer answers non-nil for a stored record and nil for an
 // absent one.
-// PREVENTS: `show bgp rpki aspa <asn>` reporting "found":false for a customer
+// PREVENTS: `show bgp rpki | aspas | limit asn <asn>` reporting "found":false for a customer
 // whose ASPA record authorizes no provider.
 func TestASPALookupCustomerSeparatesEmptyFromAbsent(t *testing.T) {
 	c := newASPACache()

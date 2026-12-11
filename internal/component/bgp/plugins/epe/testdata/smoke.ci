@@ -1,4 +1,4 @@
-# smoke-no-combine: configures fib { dummy { } } to satisfy NeedsDataPlane without kernel netlink, which conflicts with fib-kernel in the combined daemon
+# smoke-no-combine: configures fib { dummy { } } to satisfy NeedsDataPlane without programming kernel routes over netlink, which conflicts with fib-kernel in the combined daemon
 # Smoke fixture for the bgp-epe plugin (RFC 9086, RunsInProcessOnly).
 # Wakes bgp-epe's OnConfigure, issuequeue worker, link-state and MPLS FIB
 # replay subscribers, OnAllPluginsReady replay, and doctor check handler.
