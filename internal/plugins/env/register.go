@@ -48,5 +48,11 @@ func init() {
 		Description: "Select one registered environment variable by name",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	// One word after `show env get` is the variable's name: the dispatcher
+	// rewrites `show env get ze.cli.format` into
+	// `show env get | limit name ze.cli.format` and refuses a second word
+	// (command.CanonicalLine), so dataGet reads no positional word.
+	command.RegisterDefaultSelector([]string{cmdShowEnvGet}, command.SelectByKey(limitKeyName))
 }

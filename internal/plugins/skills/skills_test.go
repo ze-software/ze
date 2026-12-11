@@ -4,6 +4,7 @@ package skills
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // captureOutput runs fn with os.Stdout and os.Stderr redirected to one pipe
@@ -191,25 +193,122 @@ func TestSkillsGetInnerSkill(t *testing.T) {
 	assert.Contains(t, out, "Diagnostic Shape")
 }
 
-// TestSkillsGetJSON checks `--json` stays a local rendering flag: the local
-// route prints the indented document, and the data carries no trace of it.
+// TestSkillsGetJSON: VALIDATES `--json` stays a local rendering flag of `show
+// skill`: the local route prints the indented document, and the data carries
+// no trace of it. `| json` answers the skill as JSON whose document is the
+// bundled skill, name, description and content. The retired `--full` is
+// refused with the `| recursive` fix and any other flag with the command's
+// one spelling. PREVENTS: a flag dropped as if it were not typed, or the
+// rendering flag leaking into the data. Method: the handler with each flag
+// (the tail judgment leaves flags to it), then the local route running
+// `| json`.
 func TestSkillsGetJSON(t *testing.T) {
-	out := localSkill(t, "ze", "--json")
+	indented := localSkill(t, "ze", flagJSON)
 	var result struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		Content     string `json:"content"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.NoError(t, json.Unmarshal([]byte(indented), &result))
 	assert.Equal(t, "ze", result.Name)
 	assert.NotEmpty(t, result.Content)
 
-	encoded, err := json.Marshal(runQuietSkill(t, "ze", "--json").Payload)
+	encoded, err := json.Marshal(runQuietSkill(t, "ze", flagJSON).Payload)
 	require.NoError(t, err)
 	var envelope map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &envelope))
 	assert.Len(t, envelope, 1)
 	assert.Contains(t, envelope, keySkill)
+
+	for flag, fix := range map[string]string{
+		flagFull:  showSkillRecFix,
+		"--bogus": showSkillFix,
+	} {
+		refused := runQuietSkill(t, "ze", flag)
+		assert.Equal(t, 1, refused.Code, "show skill %s", flag)
+		assert.Nil(t, refused.Payload, "show skill %s", flag)
+		assert.Contains(t, refused.Diagnostic, flag, "show skill %s", flag)
+		assert.True(t, strings.HasSuffix(strings.TrimSuffix(refused.Diagnostic, "\n"), fix),
+			"show skill %s refusal = %q, want %q as its last line", flag, refused.Diagnostic, fix)
+	}
+
+	out, code, served := command.ServeLocal(cmdShowSkill+" | limit name ze | json", "")
+	require.True(t, served)
+	require.Equal(t, 0, code, "output: %s", out)
+	var decoded any
+	require.NoError(t, json.Unmarshal([]byte(out), &decoded), "output: %s", out)
+	content, err := skillFS.ReadFile("data/ze.md")
+	require.NoError(t, err)
+	document := findSkillDocument(decoded)
+	require.NotNil(t, document, "no skill document in %s", out)
+	assert.Equal(t, "ze", document["name"])
+	assert.Equal(t, inventory[0].Description, document["description"])
+	assert.Equal(t, string(content), document["content"])
+}
+
+// findSkillDocument answers the first object in v holding a `content` key,
+// walking objects and lists, or nil. The walk is bounded by the JSON the
+// handler answered.
+func findSkillDocument(v any) map[string]any {
+	switch node := v.(type) {
+	case map[string]any:
+		if _, held := node["content"]; held {
+			return node
+		}
+		for _, child := range node {
+			if found := findSkillDocument(child); found != nil {
+				return found
+			}
+		}
+	case []any:
+		for _, child := range node {
+			if found := findSkillDocument(child); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+// TestShowSkillWordJudgedByDispatcher: VALIDATES AC-9 and AC-11 on `show
+// skill`: one word after the command is the value of the default `| limit
+// name` key; the retired word `full`, alone or beside a name, is refused with
+// the `| recursive` fix (the name filled in when typed); two names are refused
+// with the `| limit name` fix. PREVENTS: `full` read as a skill's name, or a
+// positional word reaching the handler. Method: command.CanonicalLine.
+func TestShowSkillWordJudgedByDispatcher(t *testing.T) {
+	got, err := command.CanonicalLine("show skill ze")
+	require.NoError(t, err)
+	assert.Equal(t, "show skill | limit name ze", got)
+
+	for typed, fix := range map[string]string{
+		"show skill full":    showSkillRecFix,
+		"show skill ze full": "show skill | limit name ze | recursive",
+		"show skill full ze": "show skill | limit name ze | recursive",
+	} {
+		_, err := command.CanonicalLine(typed)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: CanonicalLine = %v, want an operator refusal", typed, err)
+		assert.Equal(t, fix, refusal.Fix(), typed)
+	}
+
+	_, err = command.CanonicalLine("show skill ze ze-config")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "two names: CanonicalLine = %v, want an operator refusal", err)
+	assert.Contains(t, refusal.Fix(), "| limit name")
+}
+
+// TestShowSkillRecursiveIsTheFullDocument: VALIDATES the fix the retired
+// `full`, `--full` name, `| recursive`, answers the expanded document of the
+// skill byte for byte, as `full` did before it was retired. Method: the local
+// route against the bundled data/ze-full.md.
+func TestShowSkillRecursiveIsTheFullDocument(t *testing.T) {
+	full, err := skillFS.ReadFile("data/ze-full.md")
+	require.NoError(t, err)
+	out, code, served := command.ServeLocal(cmdShowSkill+" | limit name ze | recursive", "")
+	require.True(t, served)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, string(full), out)
 }
 
 // TestSkillsGetUnknown checks an unknown name is refused as a value naming
@@ -233,11 +332,17 @@ func TestSkillsNoArgs(t *testing.T) {
 	assert.Contains(t, result.Diagnostic, "available: "+skillNames())
 	assert.Contains(t, result.Diagnostic, showSkillFix)
 
+	// The old positional form is the default selector's value now: the
+	// dispatcher rewrites it before the handler runs (TestShowSkillWordJudgedByDispatcher),
+	// and a token that still reaches the handler is refused, never ignored.
 	oldForm := runQuiet(t, showSkill, "ze")
 	assert.Equal(t, 1, oldForm.Code)
 	assert.Nil(t, oldForm.Payload)
-	assert.Contains(t, oldForm.Diagnostic, "unexpected argument")
+	assert.Contains(t, oldForm.Diagnostic, "unknown option")
 	assert.Contains(t, oldForm.Diagnostic, showSkillFix)
+	rewritten, err := command.CanonicalLine("show skill ze")
+	require.NoError(t, err)
+	assert.Equal(t, "show skill | limit name ze", rewritten)
 
 	conflict := showSkill(commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{leafName, "ze"}},
@@ -463,7 +568,9 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 
 	diagRes := runQuietSkill(t, "ze-diagnostics")
 	require.Equal(t, 0, diagRes.Code)
-	diagDoc := diagRes.Payload.(skillAnswer).Skill.Content
+	diagAnswer, ok := diagRes.Payload.(skillAnswer)
+	require.True(t, ok, "ze-diagnostics answers a skillAnswer, got %T", diagRes.Payload)
+	diagDoc := diagAnswer.Skill.Content
 	for _, want := range []string{
 		"### Symptom-to-Command Routing",
 		"### Agent Rules (CLI and MCP)",

@@ -349,7 +349,10 @@ func TestDescribeKnown(t *testing.T) {
 	})
 
 	s, _ := newTestStore()
-	result := s.describeKey("net.ipv4.conf.all.rp_filter")
+	result, held := s.describeKey("net.ipv4.conf.all.rp_filter")
+	if !held {
+		t.Errorf("describe of a registered key answered that nothing holds it: %s", result)
+	}
 	if !strings.Contains(fmt.Sprint(result), "rp_filter") {
 		t.Errorf("describe missing key name: %s", result)
 	}
@@ -529,7 +532,10 @@ func TestListProfiles(t *testing.T) {
 func TestDescribeProfile(t *testing.T) {
 	// VALIDATES: AC-7 -- describe-profile returns JSON detail.
 	// PREVENTS: Missing profile detail.
-	result := describeProfile("dsr")
+	result, held := describeProfile("dsr")
+	if !held {
+		t.Fatal("describeProfile answered that the built-in dsr profile is not held")
+	}
 	if !strings.Contains(fmt.Sprint(result), "arp_announce") {
 		t.Errorf("describeProfile missing arp_announce: %s", result)
 	}
@@ -539,11 +545,16 @@ func TestDescribeProfile(t *testing.T) {
 }
 
 func TestDescribeProfileUnknown(t *testing.T) {
-	// VALIDATES: AC-8 -- Unknown profile returns error JSON.
-	// PREVENTS: Crash on unknown profile describe.
-	result := describeProfile("nosuch")
-	if !strings.Contains(fmt.Sprint(result), "unknown profile") {
-		t.Errorf("describeProfile should report unknown: %s", result)
+	// VALIDATES: AC-8 -- an unknown profile answers no detail and says so,
+	// for the handler to refuse (TestShowSysctlProfilesRefusesUnknownProfile).
+	// PREVENTS: Crash on unknown profile describe, or a detail standing in
+	// for the refusal.
+	result, held := describeProfile("nosuch")
+	if held {
+		t.Errorf("describeProfile held an unregistered profile: %v", result)
+	}
+	if result != nil {
+		t.Errorf("describeProfile answered a detail for an unregistered profile: %v", result)
 	}
 }
 
@@ -578,12 +589,17 @@ func TestDescribeUnknown(t *testing.T) {
 	s, fb := newTestStore()
 	fb.values["net.some.key"] = "42"
 
-	result := s.describeKey("net.some.key")
+	result, held := s.describeKey("net.some.key")
+	if !held {
+		t.Errorf("describe of a key the kernel holds answered that nothing holds it: %s", result)
+	}
 	if !strings.Contains(fmt.Sprint(result), "net.some.key") {
 		t.Errorf("describe missing key: %s", result)
 	}
-	// Unknown key should still have value from store if set.
-	fmt.Println("describe unknown result:", result)
+	// An unregistered key still answers the kernel's value.
+	if !strings.Contains(fmt.Sprint(result), "42") {
+		t.Errorf("describe missing the kernel value 42: %s", result)
+	}
 }
 
 // VALIDATES: spec-cpe-4 AC-7 -- Removed global-option reverts sysctl to original value.

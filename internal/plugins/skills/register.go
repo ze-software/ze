@@ -59,12 +59,28 @@ func init() {
 			Description: "Select one bundled agent skill by name",
 			Argument:    command.ArgText,
 			Keys:        []string{leafName},
+			KeyKinds:    map[string]string{leafName: command.ValueKindName},
 		},
 		command.PipeFilter{
 			Name:        pipeOpRecursive,
 			Description: "Return expanded skill content with examples and patterns",
 			Argument:    command.ArgNone,
 		},
+	)
+	// One word typed after the command is the skill's name: `show skill ze`
+	// runs as `show skill | limit name ze`. The handler refuses a name no
+	// bundled skill has, listing the skills.
+	command.RegisterDefaultSelector([]string{cmdShowSkill}, command.SelectByKey(leafName))
+	// The retired word `full` asked for the expanded document, which
+	// `| recursive` answers. It is matched before the default selector, so it
+	// is never read as a skill's name. The flags `--full` and `--json` are no
+	// words of the command's grammar: the handler refuses the retired `--full`
+	// and reads `--json` as its local rendering flag.
+	const fullWhy = "expanded skill content is requested through the recursive pipe operator, not a word"
+	command.RegisterRetiredSpellings([]string{cmdShowSkill},
+		command.RetiredSpelling{Pattern: leafFull, Why: fullWhy, Replacement: showSkillRecFix},
+		command.RetiredSpelling{Pattern: "<name> " + leafFull, Why: fullWhy, Replacement: showSkillRecFix},
+		command.RetiredSpelling{Pattern: leafFull + " <name>", Why: fullWhy, Replacement: showSkillRecFix},
 	)
 
 	// The agent setup commands are plain local commands, not local-data ones:

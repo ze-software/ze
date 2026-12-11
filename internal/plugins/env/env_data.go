@@ -80,16 +80,11 @@ func dataRegistered(command.ValidatedArgs) command.LocalAnswer {
 //
 // The row carries the value currentValue answers, so a secret is masked here,
 // in the handler, and every route that runs it answers the same mask.
+//
+// It reads no positional word: one word typed after the command reaches it as
+// `| limit name <word>`, rewritten by the dispatcher from the default selector
+// register.go declares, and any other word is refused there.
 func dataGet(validated command.ValidatedArgs) command.LocalAnswer {
-	if spare := validated.Tokens(); len(spare) > 0 {
-		var what textbuf.Buffer
-		what.Str(cmdShowEnvGet).Str(": unexpected argument ").Quoted(textbuf.Join(spare, " "))
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			what.String(),
-			"select an environment variable through the limit pipe filter, not a positional argument",
-			showEnvGetFix,
-		)))
-	}
 	ops := validated.PipeOperations()
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
@@ -126,11 +121,35 @@ func dataGet(validated command.ValidatedArgs) command.LocalAnswer {
 			return command.LocalAnswer{Payload: map[string]any{keyVariables: []envRow{row}}}
 		}
 	}
+	return command.LocalRefusal(1, command.LocalErrorLine(unknownVariable(key)))
+}
+
+// registeredNamesListed bounds the registered names an unknown-variable
+// refusal lists; `show env list` prints them all.
+const registeredNamesListed = 16
+
+// unknownVariable refuses a name no subsystem registered, listing the
+// registered names (at most registeredNamesListed, sorted), so an unknown name
+// is never answered with no rows.
+func unknownVariable(key string) *opererr.Error {
+	rows := envRows(false)
+	names := make([]string, 0, len(rows))
+	for i := range rows {
+		names = append(names, rows[i].Key)
+	}
+	slices.Sort(names)
 	var what textbuf.Buffer
 	what.Str("no environment variable named ").Str(key)
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-		what.String(),
-		"Ze only inspects environment variables registered by its subsystems",
-		"run show env list to see registered variable names",
-	)))
+	var why textbuf.Buffer
+	why.Str("Ze only inspects environment variables registered by its subsystems; the registered names are ")
+	for i, name := range names[:min(len(names), registeredNamesListed)] {
+		if i > 0 {
+			why.Str(", ")
+		}
+		why.Str(name)
+	}
+	if len(names) > registeredNamesListed {
+		why.Str(" and ").Int(int64(len(names) - registeredNamesListed)).Str(" more")
+	}
+	return opererr.New(what.String(), why.String(), "show env list")
 }

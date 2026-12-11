@@ -2,6 +2,7 @@ package env
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	_ "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	_ "github.com/ze-software/ze/internal/plugins/env/yang"
 )
 
@@ -95,14 +97,9 @@ func TestShowEnvGetRefusalsAreReturned(t *testing.T) {
 			wantContains: []string{"an environment variable name is required", showEnvGetFix},
 		},
 		{
-			name:         "old positional form",
-			args:         commandtest.Args("ze.test.environ.token"),
-			wantContains: []string{"unexpected argument", showEnvGetFix},
-		},
-		{
 			name:         "unknown key",
 			args:         envGetPipeArgs("ze.test.environ.absent"),
-			wantContains: []string{"no environment variable named ze.test.environ.absent", "show env list"},
+			wantContains: []string{"no environment variable named ze.test.environ.absent", "the registered names are ", "show env list"},
 		},
 		{
 			name: "conflicting keys",
@@ -132,5 +129,31 @@ func TestShowEnvGetRefusalsAreReturned(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-9 on `show env get`: one word after the command is the
+// variable name of the default `| limit name` key, and a second word is
+// refused by the dispatcher with the `| limit name` fix, before dataGet runs.
+// PREVENTS: the name typed positionally reaching the handler, which reads no
+// positional word, or two words read as one name.
+func TestShowEnvGetWordJudgedByDispatcher(t *testing.T) {
+	if err := command.RegisterCommandPath(cmdShowEnvGet); err != nil {
+		t.Fatalf("RegisterCommandPath(%q): %v", cmdShowEnvGet, err)
+	}
+	got, err := command.CanonicalLine("show env get ze.cli.format")
+	if err != nil {
+		t.Fatalf("CanonicalLine: %v", err)
+	}
+	if want := "show env get | limit name ze.cli.format"; got != want {
+		t.Fatalf("CanonicalLine = %q, want %q", got, want)
+	}
+	_, err = command.CanonicalLine("show env get ze.cli.format ze.pid.file")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("two words: CanonicalLine = %v, want an operator refusal", err)
+	}
+	if !strings.Contains(refusal.Fix(), "| limit name") {
+		t.Fatalf("two words: fix = %q, want the `| limit name` form", refusal.Fix())
 	}
 }

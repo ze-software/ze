@@ -348,35 +348,24 @@ func runSysctlPlugin(conn net.Conn) int {
 
 	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
+		// The dispatcher judged every word typed after a show command
+		// (commandDecls: default selector, retired spellings) and the value
+		// of its `| limit` key (pipeDecls: value kinds) before this runs, so
+		// no handler here reads a positional word.
 		case cmdShowSysctl:
-			if len(args) > 0 {
-				return statusError, "", refuseSysctlPositional(command, args)
-			}
 			return statusDone, s.showEntries(), nil
 		case cmdShowSysctlKeys:
-			if len(args) > 0 {
-				return statusError, "", refuseSysctlPositional(command, args)
-			}
-			key, narrowed, err := sysctlLimitValue(pipes, limitKeyKey, fixShowSysctlKey)
+			answer, err := s.answerSysctlKeys(pipes)
 			if err != nil {
 				return statusError, "", err
 			}
-			if narrowed {
-				return statusDone, s.describeKey(key), nil
-			}
-			return statusDone, listKnownKeys(), nil
+			return statusDone, answer, nil
 		case cmdShowSysctlProfiles:
-			if len(args) > 0 {
-				return statusError, "", refuseSysctlPositional(command, args)
-			}
-			profile, narrowed, err := sysctlLimitValue(pipes, limitKeyProfile, fixShowSysctlProfile)
+			answer, err := answerSysctlProfiles(pipes)
 			if err != nil {
 				return statusError, "", err
 			}
-			if narrowed {
-				return statusDone, describeProfile(profile), nil
-			}
-			return statusDone, listProfiles(), nil
+			return statusDone, answer, nil
 		case "set sysctl":
 			applied, err := answerSetSysctl(s, args)
 			if err != nil {
@@ -516,7 +505,10 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 				Key       string `json:"key"`
 			}
 			_ = json.Unmarshal([]byte(payload), &req)
-			detailJSON, _ := json.Marshal(s.describeKey(req.Key))
+			// The event answers the detail whether or not anything holds the
+			// key, as it always did: its result carries the key alone then.
+			detail, _ := s.describeKey(req.Key)
+			detailJSON, _ := json.Marshal(detail)
 			resp, _ := json.Marshal(struct {
 				RequestID string `json:"request-id"`
 				Detail    string `json:"detail"`
@@ -613,16 +605,23 @@ func commandDecls() []sdk.CommandDecl {
 	)
 	return []sdk.CommandDecl{
 		{
-			Name:      "show sysctl",
+			Name:      cmdShowSysctl,
 			ShortHelp: "Show all active sysctl keys with source and persistence",
 			Shape:     shapeTab,
 			Columns:   []string{"key", "value", "source", "persistent"},
+			// `show sysctl` has no `| limit` key, so it declares no default
+			// selector: the dispatcher answers the retired `key` and
+			// `profile` words with their pipe form and refuses any other.
+			RetiredSpellings: showSysctlRetiredSpellings(),
 		},
 		{
 			Name:      cmdShowSysctlKeys,
 			ShortHelp: "List all known sysctl keys with descriptions (one key's detail: | limit key <key>)",
 			Shape:     shapeTab,
 			Columns:   []string{"key", "type", "description"},
+			// One word after the command is the key it narrows to; the
+			// dispatcher rewrites it into `| limit key`.
+			DefaultSelector: limitKeyKey,
 		},
 		{
 			Name:      "set sysctl",
@@ -634,6 +633,9 @@ func commandDecls() []sdk.CommandDecl {
 			ShortHelp: "List all registered sysctl profiles (one profile's detail: | limit profile <name>)",
 			Shape:     shapeTab,
 			Columns:   []string{"name", "keys", "builtin", "description"},
+			// One word after the command is the profile it narrows to; the
+			// dispatcher rewrites it into `| limit profile`.
+			DefaultSelector: limitKeyProfile,
 		},
 	}
 }

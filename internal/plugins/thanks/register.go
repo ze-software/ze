@@ -61,11 +61,26 @@ func init() {
 	command.RegisterColumns([]string{pathLicence})
 	// One work is a selector, and a selector is a keyed pipe operation after the
 	// path (docs/architecture/api/commands.md, "Design decisions"): the engine
-	// hands it to licenceHandler in the declared list on every route.
+	// hands it to licenceHandler in the declared list on every route. The key's
+	// value is a credited work, judged by its form before the handler runs; the
+	// handler refuses a well-formed name no carried work has, listing them.
+	command.RegisterValueKind(command.ValueKind{
+		Name:    kindCreditedWork,
+		Check:   checkCreditedWork,
+		Noun:    "credited work",
+		Plural:  "credited works",
+		Example: "golang.org/x/sys",
+		Form: "A credited work is the exact name the thanks list prints, at most 255 octets " +
+			"with no control character, quoted when it holds a space",
+	})
 	command.RegisterPipeFilters([]string{pathLicence, commandLicence}, command.PipeFilter{
 		Name:        operationLimit,
 		Description: "Print the licence of the one work with this exact name (quote names with spaces).",
 		Argument:    command.ArgText,
 		Keys:        []string{keyName},
+		KeyKinds:    map[string]string{keyName: kindCreditedWork},
 	})
+	// One word typed after the command is the work's name: `thanks licence
+	// golang.org/x/sys` runs as `thanks licence | limit name golang.org/x/sys`.
+	command.RegisterDefaultSelector([]string{pathLicence, commandLicence}, command.SelectByKey(keyName))
 }

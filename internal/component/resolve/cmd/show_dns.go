@@ -20,6 +20,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -165,7 +166,11 @@ func init() {
 		Description: "Select one DNS cache record by exact cache key name",
 		Argument:    command.ArgText,
 		Keys:        []string{keyName},
+		KeyKinds:    map[string]string{keyName: command.ValueKindName},
 	})
+	// One word after the command is the cache key name; the dispatcher
+	// rewrites it into `| limit name <name>` (command.CanonicalLine).
+	command.RegisterDefaultSelector([]string{cmdShowDNSCacheRecord}, command.SelectByKey(keyName))
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-lookup", Handler: handleDNSLookup},
@@ -195,14 +200,11 @@ func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.Valida
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(""))}, nil
 }
 
+// handleDNSCacheRecord serves `show dns cache record | limit name <name>`. The
+// dispatcher judges the words typed after the command (one word is the name)
+// and the name by its kind, so this handler reads only the pipe. A name the
+// cache does not hold is refused, listing names it holds.
 func handleDNSCacheRecord(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"dns cache record: unexpected positional argument",
-			"select a record name through the limit pipe operation",
-			fixShowDNSCacheRecord,
-		)), nil
-	}
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(names) == 0 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -218,14 +220,51 @@ func handleDNSCacheRecord(_ *pluginserver.CommandContext, validated command.Vali
 			fixShowDNSCacheRecord,
 		)), nil
 	}
-	if names[0] == "" {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"dns cache record: missing record name",
-			"provide a non-empty cache key name",
-			fixShowDNSCacheRecord,
-		)), nil
+	answer := getDNSCacheEntries(names[0])
+	// The count is present only when a cache answered; an unavailable cache
+	// answers its status instead.
+	if count, counted := answer[keyCount].(int); counted && count == 0 {
+		return plugin.OperatorErrorResponse(unknownCacheRecord(names[0], heldCacheNames())), nil
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheEntries(names[0]))}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(answer)}, nil
+}
+
+// cacheRecordNamesMax bounds the names an unknown-record refusal lists: a cache
+// can hold thousands, and show dns cache list prints them all.
+const cacheRecordNamesMax = 16
+
+// heldCacheNames answers the distinct names the DNS cache holds, sorted, or
+// nil when no cache is running.
+func heldCacheNames() []string {
+	if resolvers == nil || resolvers.DNS == nil {
+		return nil
+	}
+	entries := resolvers.DNS.CacheEntries()
+	held := make([]string, 0, len(entries))
+	for i := range entries {
+		held = append(held, entries[i].Name)
+	}
+	slices.Sort(held)
+	return slices.Compact(held)
+}
+
+// unknownCacheRecord refuses a record name the DNS cache does not hold,
+// listing at most cacheRecordNamesMax of the names it holds, so an unknown
+// name never answers an empty table.
+func unknownCacheRecord(name string, held []string) *opererr.Error {
+	var why textbuf.Buffer
+	switch {
+	case len(held) == 0:
+		why.Str("the DNS cache holds no record")
+	case len(held) <= cacheRecordNamesMax:
+		why.Str("the DNS cache holds records named ").Join(held, ", ")
+	default:
+		why.Str("the DNS cache holds records named ").Join(held[:cacheRecordNamesMax], ", ").
+			Str(" and ").Int(int64(len(held) - cacheRecordNamesMax)).Str(" more")
+	}
+	var problem textbuf.Buffer
+	problem.Str("dns cache record: no cached record is named ").Quoted(name)
+	return opererr.New(problem.String(), why.String(), cmdShowDNSCacheList)
 }
 
 func handleDNSLookup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -339,7 +378,12 @@ func getDNSCacheStats() map[string]any {
 }
 
 func getDNSCacheEntries(filterName string) map[string]any {
-	if resolvers == nil || resolvers.DNS == nil {
+	if resolvers == nil {
+		return map[string]any{
+			"status": msgCacheUnavailable,
+		}
+	}
+	if resolvers.DNS == nil {
 		return map[string]any{
 			"status": msgCacheUnavailable,
 		}

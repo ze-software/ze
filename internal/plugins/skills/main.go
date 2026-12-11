@@ -29,7 +29,10 @@ import (
 const flagJSON = "--json"
 
 // The spellings show skill reads: `| limit name <name>` selects the skill and
-// `| recursive` expands its full document where one is bundled.
+// `| recursive` expands its full document where one is bundled. `full` and
+// `--full` are retired spellings of `| recursive`, `full` declared to the
+// dispatcher (register.go) and `--full`, a flag the dispatcher leaves out of
+// the command's grammar, refused here.
 const (
 	cmdShowSkills   = "show skills"
 	cmdShowSkill    = "show skill"
@@ -80,7 +83,8 @@ type listAnswer struct {
 	asJSON bool
 }
 
-// skillAnswer is the answer of `show skill <name>`. asJSON as in listAnswer.
+// skillAnswer is the answer of `show skill | limit name <name>`. asJSON as in
+// listAnswer.
 type skillAnswer struct {
 	Skill  skillDocument `json:"skill"`
 	asJSON bool
@@ -101,38 +105,24 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 
 // showSkill answers `show skill | limit name <name> [| recursive]`: one bundled
 // skill. The skill name arrives through `| limit name <name>`, and `| recursive`
-// requests the expanded document where the skill carries one.
+// requests the expanded document where the skill carries one. A word typed
+// after the command is judged by the dispatcher before this runs (the default
+// `name` selector, the retired `full`), so the tokens that reach here are the
+// client's invocation flags alone, which the tail judgment leaves out of the
+// command's grammar: a help word answers the usage page, `--json` is the
+// local rendering flag (read by hasFlag below), and every other flag is
+// refused (refuseSkillFlag), never ignored.
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
 		return command.LocalRefusal(0, usage())
 	}
-	var spare []string
 	for _, tok := range args {
 		if tok == flagJSON {
-			// A rendering flag, read by hasFlag below: never a skill name.
+			// A rendering flag, read by hasFlag below: never refused.
 			continue
 		}
-		switch tok {
-		case flagFull, leafFull:
-			var what textbuf.Buffer
-			what.Str(cmdShowSkill).Str(": retired option ").Quoted(tok)
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-				what.String(),
-				"expanded skill content is requested through the recursive pipe operator, not a positional flag",
-				showSkillRecFix,
-			)))
-		}
-		spare = append(spare, tok)
-	}
-	if len(spare) > 0 {
-		var what textbuf.Buffer
-		what.Str(cmdShowSkill).Str(": unexpected argument ").Quoted(textbuf.Join(spare, " "))
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			what.String(),
-			"select a bundled skill through the limit pipe filter, not a positional argument",
-			showSkillFix,
-		)))
+		return refuseSkillFlag(tok)
 	}
 	ops := validated.PipeOperations()
 	full := false
@@ -181,7 +171,7 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
 			"unknown skill: "+name,
 			"available: "+skillNames(),
-			"run show skills to list bundled skills",
+			cmdShowSkills,
 		)))
 	}
 
@@ -202,6 +192,29 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		Skill:  skillDocument{Name: found.Name, Description: found.Description, Content: string(content)},
 		asJSON: hasFlag(args, flagJSON),
 	}}
+}
+
+// refuseSkillFlag refuses an invocation flag typed on `show skill` other than
+// the help words and the `--json` rendering flag. The retired `--full` names
+// the pipe form that answers what it asked for; any other flag names the
+// command's one spelling. A flag is refused rather than ignored, so the
+// answer is never one the operator did not ask for.
+func refuseSkillFlag(flag string) command.LocalAnswer {
+	var what textbuf.Buffer
+	if flag == flagFull {
+		what.Str(cmdShowSkill).Str(": retired option ").Quoted(flag)
+		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			what.String(),
+			"expanded skill content is requested through the recursive pipe operator, not a flag",
+			showSkillRecFix,
+		)))
+	}
+	what.Str(cmdShowSkill).Str(": unknown option ").Quoted(flag)
+	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		what.String(),
+		"show skill takes only the --json rendering flag: the skill is selected with the limit pipe operation",
+		showSkillFix,
+	)))
 }
 
 // render prints an answer on the local route. `--json` prints the indented

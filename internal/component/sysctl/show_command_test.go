@@ -1,5 +1,5 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- show sysctl subjects narrowed with | limit
-// Related: show_command.go -- sysctlLimitValue, refuseSysctlPositional, pipeDecls
+// Related: show_command.go -- sysctlLimitValue, answerSysctlKeys, answerSysctlProfiles, pipeDecls
 
 package sysctl
 
@@ -50,25 +50,6 @@ func TestSysctlLimitValueRefuses(t *testing.T) {
 			assert.Contains(t, err.Error(), fixShowSysctlKey)
 		})
 	}
-}
-
-// VALIDATES: the retired `show sysctl key <key>` and `show sysctl profile
-// <name>` are refused naming the pipe that replaced each, and a positional
-// word on a catalog is refused naming its limit.
-func TestSysctlRetiredPositionalPathsAreRefused(t *testing.T) {
-	err := refuseSysctlPositional(cmdShowSysctl, []string{"key", "net.ipv4.ip_forward"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"show sysctl key" is retired`)
-	assert.Contains(t, err.Error(), fixShowSysctlKey)
-
-	err = refuseSysctlPositional(cmdShowSysctl, []string{"profile", "dsr"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"show sysctl profile" is retired`)
-	assert.Contains(t, err.Error(), fixShowSysctlProfile)
-
-	err = refuseSysctlPositional(cmdShowSysctlKeys, []string{"net.ipv4.ip_forward"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), fixShowSysctlKey)
 }
 
 // VALIDATES: the registry carries the same pipes the runner declares, each on

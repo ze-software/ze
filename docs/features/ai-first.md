@@ -145,10 +145,14 @@ Embedding fixes which text the binary serves. It does not check that every
 example describes the implemented behavior.
 <!-- source: internal/plugins/skills/main.go -- skillFS, showSkill -->
 
-Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf `full`, as in `show skill | limit name ze | recursive`; the local `--full` means the same.
-<!-- source: internal/plugins/skills/yang/ze-skills-cmd.yang -- leaf full -->
-<!-- source: internal/plugins/skills/main.go -- showSkill -->
+Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
+with the `recursive` pipe operation, as in `show skill | limit name ze | recursive`.
+One word after the command is the skill's name (`show skill ze` runs as
+`show skill | limit name ze`). The retired word `full` and the retired flag
+`--full` are refused with the `| recursive` line as their fix. On the shell,
+`--json` prints the skill as indented JSON, as it does for `show skills`; every
+route also answers JSON with `| json`.
+<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillFlag, render, leafFull -->
 
 ### Setting an agent up
 

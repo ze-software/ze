@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -294,14 +295,13 @@ func runSetTimeout(validated command.ValidatedArgs) command.LocalAnswer {
 // `show debug profile | limit name <name> [| limit module <prefix>]`
 // (inspect one). This is the stored view; the live runtime view is the
 // separate daemon `show debug` command.
+//
+// It reads no positional word: one word typed after the command reaches it as
+// `| limit name <word>`, rewritten by the dispatcher from the default selector
+// register.go declares, and any other word is refused there. Both keys
+// declare the `name` kind, which refuses an empty word, so neither value is
+// judged a second time here.
 func runShowProfile(validated command.ValidatedArgs) command.LocalAnswer {
-	if args := validated.Tokens(); len(args) > 0 {
-		var tb textbuf.Buffer
-		tb.Str("error: unexpected argument ").Quoted(textbuf.Join(args, " ")).
-			Str(": show debug profile selects a profile via pipe, not positional arguments; use: show debug profile | limit name <name>")
-		return refused(tb.String())
-	}
-
 	var name, subtree string
 	for _, op := range validated.PipeOperations() {
 		if !strings.EqualFold(op.Name, pipeOpLimit) {
@@ -314,10 +314,7 @@ func runShowProfile(validated command.ValidatedArgs) command.LocalAnswer {
 			return refused("error: pipe filter limit requires <key> <value>; use: show debug profile | limit name <name>")
 		}
 		key := strings.ToLower(op.Args[0])
-		val := strings.TrimSpace(op.Args[1])
-		if val == "" {
-			return refused("error: pipe filter limit requires a non-empty value; use: show debug profile | limit name <name>")
-		}
+		val := op.Args[1]
 		switch key {
 		case limitKeyName:
 			if name != "" && name != val {
@@ -357,14 +354,62 @@ func showSaved(name, subtree string) command.LocalAnswer {
 	// The default profile always conceptually exists (empty until first set),
 	// matching the historical `debug show` view. A named profile that is absent
 	// is a user error, so it reports instead of silently showing an empty table.
+	var p *Profile
 	if name == defaultProfile {
-		return command.LocalAnswer{Payload: debugModulesAnswer{Modules: showEntries(loadOrNewProfile(storePath), subtree)}}
+		p = loadOrNewProfile(storePath)
+	} else {
+		stored, err := listProfiles(storePath)
+		if err != nil {
+			return storeRefusal(err)
+		}
+		if !slices.Contains(stored, name) {
+			return refused(unknownNameLine("profile", name, stored, "show debug profile | limit name "))
+		}
+		p, err = loadProfile(storePath, name)
+		if err != nil {
+			return storeRefusal(err)
+		}
 	}
-	p, err := loadProfile(storePath, name)
-	if err != nil {
-		return storeRefusal(err)
+	entries := showEntries(p, subtree)
+	// A module prefix that selects no module of the profile is refused,
+	// naming the profile's modules, so a mistyped prefix is never answered
+	// with an empty table.
+	if subtree != "" && len(entries) == 0 {
+		var fix textbuf.Buffer
+		fix.Str("show debug profile | limit name ").Str(name).Str(" | limit module ")
+		return refused(unknownNameLine("module prefix", subtree, p.ModuleNames(), fix.String()))
 	}
-	return command.LocalAnswer{Payload: debugModulesAnswer{Modules: showEntries(p, subtree)}}
+	return command.LocalAnswer{Payload: debugModulesAnswer{Modules: entries}}
+}
+
+// namesListed bounds the names an unknown-name refusal lists.
+const namesListed = 16
+
+// unknownNameLine words the refusal of a `| limit` value naming nothing this
+// plugin holds: the value, the names it does hold (sorted, at most
+// namesListed), and the line that selects the first of them (fixPrefix plus
+// that name), or the listing when it holds none.
+func unknownNameLine(noun, value string, held []string, fixPrefix string) string {
+	names := slices.Clone(held)
+	slices.Sort(names)
+	var tb textbuf.Buffer
+	tb.Str("error: no ").Str(noun).Str(" ").Quoted(value)
+	if len(names) == 0 {
+		tb.Str(": none is stored; use: show debug profile")
+		return tb.String()
+	}
+	tb.Str(": the stored ones are ")
+	for i, n := range names[:min(len(names), namesListed)] {
+		if i > 0 {
+			tb.Str(", ")
+		}
+		tb.Str(n)
+	}
+	if len(names) > namesListed {
+		tb.Str(" and ").Int(int64(len(names) - namesListed)).Str(" more")
+	}
+	tb.Str("; use: ").Str(fixPrefix).Str(names[0])
+	return tb.String()
 }
 
 // runSaveProfile handles `set debug profile name <name>`: save the current

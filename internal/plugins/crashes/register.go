@@ -109,8 +109,9 @@ func registerDoctorCheck(check diagnostic.DoctorCheck) {
 // with the daemon's answer (ShowAnswer), read from this host's crash files. The
 // selection comes from the declared pipe operations the route attached
 // (CrashSelection): no selector lists every report, `| latest` reads the
-// newest and `| limit name <file>` the named one. A selection that names no
-// stored report answers the daemon's message and exits 1.
+// newest and `| limit name <file>` the named one. A name no stored report
+// carries is refused, listing the stored reports (RefuseUnknownReport), and
+// `| latest` with no report stored answers the daemon's message and exits 1.
 //
 // The crash files are read from this host whoever asks, so the answer needs
 // nothing from the cause: the route that ran the fallback tells the operator
@@ -123,6 +124,9 @@ func offlineShowCrashes(validated command.ValidatedArgs, _ command.DaemonUnanswe
 		return command.LocalRefusal(1, command.LocalErrorLine(problem))
 	}
 	crashlog.Init()
+	if unknown := RefuseUnknownReport(selection); unknown != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(unknown))
+	}
 	answer, found := ShowAnswer(selection)
 	if !found {
 		return command.LocalAnswer{Payload: answer, Code: 1}

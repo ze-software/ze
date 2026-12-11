@@ -14,9 +14,14 @@ func handleShowCrashes(validated command.ValidatedArgs) (*plugin.Response, error
 	if refusal != "" {
 		return plugin.OperatorErrorResponse(opererr.New("show crashes: "+refusal, "the listing names each stored report by its file name", crashes.SelectExample)), nil
 	}
-	// The daemon answers a selection that names no stored report with the
-	// message ShowAnswer carries, as a completed answer: found decides only the
-	// exit code of the offline fallback, which has no answer status to carry it.
+	// A name no stored report carries is refused, listing the stored reports,
+	// on this route and the offline fallback alike (RefuseUnknownReport).
+	if unknown := crashes.RefuseUnknownReport(selection); unknown != nil {
+		return plugin.OperatorErrorResponse(unknown), nil
+	}
+	// `| latest` with no report stored answers the message ShowAnswer
+	// carries, as a completed answer: found decides only the exit code of the
+	// offline fallback, which has no answer status to carry it.
 	answer, _ := crashes.ShowAnswer(selection)
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(answer)}, nil
 }

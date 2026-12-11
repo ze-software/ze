@@ -77,5 +77,14 @@ func init() {
 		Description: "Select one stored debug profile by name or filter modules by subtree prefix",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName, limitKeyModule},
+		KeyKinds: map[string]string{
+			limitKeyName:   command.ValueKindName,
+			limitKeyModule: command.ValueKindName,
+		},
 	})
+	// One word after `show debug profile` is the profile's name: the
+	// dispatcher rewrites `show debug profile bgp` into
+	// `show debug profile | limit name bgp` and refuses a second word
+	// (command.CanonicalLine), so runShowProfile reads no positional word.
+	command.RegisterDefaultSelector([]string{cmdShowDebugProfile}, command.SelectByKey(limitKeyName))
 }

@@ -627,8 +627,12 @@ func listKnownKeys() any {
 	return entries
 }
 
-// describeKey returns a JSON object with full detail for one key.
-func (s *store) describeKey(key string) any {
+// describeKey answers the detail of one key and whether anything holds it:
+// the key registry (by name or as an instance of a template), this store, or
+// the kernel. A key none of them holds answers false with a detail carrying
+// the key alone, which the `show sysctl keys | limit key` handler refuses
+// (answerSysctlKeys). Safe for concurrent use.
+func (s *store) describeKey(key string) (any, bool) {
 	type describeResult struct {
 		Key         string `json:"key"`
 		Description string `json:"description,omitempty"`
@@ -640,9 +644,11 @@ func (s *store) describeKey(key string) any {
 	}
 
 	result := describeResult{Key: key}
+	var held bool
 
 	// Fill from known key metadata if available.
 	if k, ok := sysctlreg.Lookup(key); ok {
+		held = true
 		result.Description = k.Description
 		result.Type = valueTypeName(k.Type)
 		if k.Type == sysctlreg.TypeIntRange {
@@ -650,6 +656,7 @@ func (s *store) describeKey(key string) any {
 			result.Max = k.Max
 		}
 	} else if k, ok := sysctlreg.MatchTemplate(key); ok {
+		held = true
 		result.Description = k.Description
 		result.Type = valueTypeName(k.Type)
 		if k.Type == sysctlreg.TypeIntRange {
@@ -674,10 +681,11 @@ func (s *store) describeKey(key string) any {
 	if !foundInStore {
 		if val, err := s.be.read(key); err == nil {
 			result.Value = val
+			held = true
 		}
 	}
 
-	return result
+	return result, held || foundInStore
 }
 
 func valueTypeName(t sysctlreg.ValueType) string {
@@ -893,13 +901,14 @@ func listProfiles() any {
 	}{Profiles: entries}
 }
 
-// describeProfile returns JSON detail for a named profile.
-func describeProfile(name string) any {
+// describeProfile answers the detail of a named profile, and false when the
+// profile registry holds no profile of that name: the `show sysctl profiles |
+// limit profile` handler refuses that name (answerSysctlProfiles), so no
+// answer stands in for the refusal.
+func describeProfile(name string) (any, bool) {
 	p, ok := sysctlreg.LookupProfile(name)
 	if !ok {
-		return struct {
-			Error string `json:"error"`
-		}{Error: "unknown profile: " + name}
+		return nil, false
 	}
 
 	type settingEntry struct {
@@ -920,7 +929,7 @@ func describeProfile(name string) any {
 		Description: p.Description,
 		Builtin:     p.Builtin,
 		Settings:    settings,
-	}
+	}, true
 }
 
 // appliedJSON builds the JSON payload for a (sysctl, applied) event.

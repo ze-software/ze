@@ -3,6 +3,7 @@
 package skills
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 	_ "github.com/ze-software/ze/internal/plugins/skills/yang" // Register ze-skills-cmd, the model the routes judge against.
 )
 
@@ -210,17 +212,32 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 	}
 }
 
-// TestShowSkillFullFlagTakesNoValue proves retired positional `full`, `--full`,
-// and bare skill names are refused and `| recursive` without `| limit name` is
-// refused.
+// TestShowSkillFullFlagTakesNoValue: VALIDATES the retired spellings of the
+// expanded document on the model route: the word `full`, alone or before a
+// name, is refused by the tail judgment of ValidateModelArgs with the
+// `| recursive` fix (the name filled in when typed), the declared retired
+// spelling of register.go; the flag `--full`, which the judgment leaves out of
+// the command's grammar, reaches the handler and is refused there with the
+// same fix; `| recursive` without `| limit name` is refused. PREVENTS: `full`
+// read as a skill's name by the default `name` selector, or the expanded
+// document asked for without a skill. Method: command.ValidateModelArgs, then
+// the handler for what the judgment lets through.
 func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
-	for _, retired := range [][]string{{"full"}, {"--full"}, {"full", "ze"}} {
-		validated, err := command.ValidateModelArgs(cmdShowSkill, retired, nil)
-		require.NoError(t, err)
-		res := showSkill(validated)
-		assert.Equal(t, 1, res.Code, "retired %q should be refused", retired)
-		assert.Contains(t, res.Diagnostic, showSkillRecFix, "retired %q should point to | recursive", retired)
+	for retired, fix := range map[string]string{
+		leafFull:         showSkillRecFix,
+		leafFull + " ze": "show skill | limit name ze | recursive",
+	} {
+		_, err := command.ValidateModelArgs(cmdShowSkill, strings.Fields(retired), nil)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "retired %q: ValidateModelArgs = %v, want an operator refusal", retired, err)
+		assert.Equal(t, fix, refusal.Fix(), "retired %q should point to | recursive", retired)
 	}
+
+	validatedFlag, err := command.ValidateModelArgs(cmdShowSkill, []string{flagFull}, nil)
+	require.NoError(t, err, "the judgment leaves the flag %q to the handler", flagFull)
+	res := showSkill(validatedFlag)
+	assert.Equal(t, 1, res.Code, "retired %q should be refused", flagFull)
+	assert.Contains(t, res.Diagnostic, showSkillRecFix, "retired %q should point to | recursive", flagFull)
 
 	validatedRec, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)

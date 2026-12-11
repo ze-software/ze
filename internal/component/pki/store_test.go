@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func testPKIConfig(t *testing.T) *PKIConfig {
@@ -635,39 +637,73 @@ func TestShowPKICertFingerprintNotFound(t *testing.T) {
 // VALIDATES: the fingerprint form takes one algorithm word and refuses a second
 // token. The model states a choice group there, which the dispatcher passes
 // through unchecked, so the handler is the only guard on it.
-func TestShowPKICertFingerprintRejectsExtraArgument(t *testing.T) {
-	cfg := testPKIConfig(t)
-	if err := Load(cfg); err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "sha512", "extra"))
-	if err != nil {
-		t.Fatalf("show pki certificate fingerprint sha512 extra | limit name dev-1: %v", err)
-	}
-	if resp.Status != "error" {
-		t.Errorf("expected error for a second algorithm token, got %q", resp.Status)
-	}
-	if !strings.Contains(resp.Error, `"extra"`) {
-		t.Errorf("expected the refused token in the answer, got %q", resp.Error)
+// registerPKICertificatePaths records the certificate forms as the daemon
+// dispatcher does when it builds, so command.CanonicalLine knows the command
+// each line names. The model the keyword claims are read from (`confirm`, the
+// fingerprint algorithm) is linked by fingerprint_yang_test.go.
+func registerPKICertificatePaths(t *testing.T) {
+	t.Helper()
+	for _, path := range []string{
+		cmdPKICertificate, cmdPKICertificatePEM, cmdPKICertificateBundlePEM, cmdPKICertificateFingerprint,
+	} {
+		if err := command.RegisterCommandPath(path); err != nil {
+			t.Fatalf("RegisterCommandPath(%q): %v", path, err)
+		}
 	}
 }
 
-func TestShowPKICertRejectsUnexpectedArgument(t *testing.T) {
-	cfg := testPKIConfig(t)
-	if err := Load(cfg); err != nil {
-		t.Fatalf("Load: %v", err)
+// VALIDATES: AC-9 on the four certificate forms: one word after the form,
+// after the keywords the model claims (`confirm`, the hash algorithm), is the
+// certificate name of the default key and is rewritten into
+// `| limit name <name>`.
+// PREVENTS: the name typed positionally reaching the handler, or a model
+// keyword taken as the name.
+func TestShowPKICertDefaultSelectorRewritesTheName(t *testing.T) {
+	registerPKICertificatePaths(t)
+	for _, tc := range []struct{ input, want string }{
+		{"show pki certificate dev-1", "show pki certificate | limit name dev-1"},
+		{"show pki certificate pem dev-1", "show pki certificate pem | limit name dev-1"},
+		{"show pki certificate fingerprint dev-1", "show pki certificate fingerprint | limit name dev-1"},
+		{"show pki certificate fingerprint sha512 dev-1", "show pki certificate fingerprint sha512 | limit name dev-1"},
+		{"show pki certificate bundle pem confirm dev-1", "show pki certificate bundle pem confirm | limit name dev-1"},
+	} {
+		got, err := command.CanonicalLine(tc.input)
+		if err != nil {
+			t.Fatalf("CanonicalLine(%q): %v", tc.input, err)
+		}
+		if got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
+}
 
-	resp, err := handleShowPKICertificate(nil, limitCertNameArgs("dev-1", "garbage"))
-	if err != nil {
-		t.Fatalf("show pki certificate garbage | limit name dev-1: %v", err)
-	}
-	if resp.Status != "error" {
-		t.Errorf("expected error for an unexpected argument, got %q", resp.Status)
-	}
-	if !strings.Contains(resp.Error, `"garbage"`) {
-		t.Errorf("expected the refused token in the answer, got %q", resp.Error)
+// VALIDATES: AC-9 and AC-10: a word left over after the name (a second word
+// after the hash algorithm, or after the detail form's name) is refused by
+// the dispatcher, naming the refused word in its problem, with the
+// `| limit name` fix, before any handler runs. Replaces
+// TestShowPKICertFingerprintRejectsExtraArgument and
+// TestShowPKICertRejectsUnexpectedArgument, whose handler refusals named the
+// same words.
+// PREVENTS: `show pki certificate fingerprint sha512 dev-1 extra` or
+// `show pki certificate dev-1 garbage` reading as the answer for dev-1, or a
+// refusal that does not say which word it refused.
+func TestShowPKICertRefusesALeftoverWord(t *testing.T) {
+	registerPKICertificatePaths(t)
+	for _, tc := range []struct{ input, refused string }{
+		{"show pki certificate fingerprint sha512 dev-1 extra", "extra"},
+		{"show pki certificate dev-1 garbage", "garbage"},
+	} {
+		_, err := command.CanonicalLine(tc.input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("CanonicalLine(%q) = %v, want an operator refusal", tc.input, err)
+		}
+		if !strings.Contains(refusal.Problem(), tc.refused) {
+			t.Errorf("CanonicalLine(%q) problem = %q, want it to name %q", tc.input, refusal.Problem(), tc.refused)
+		}
+		if !strings.Contains(refusal.Fix(), "| limit name") {
+			t.Errorf("CanonicalLine(%q) fix = %q, want the `| limit name` form", tc.input, refusal.Fix())
+		}
 	}
 }
 

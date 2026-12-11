@@ -2,6 +2,7 @@ package thanks
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/credits"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // fixtureCredits answers a fixed record, so these tests do not depend on the
@@ -110,6 +112,10 @@ func TestThanksListColumns(t *testing.T) {
 func TestLicenceNameSelectsOneWork(t *testing.T) {
 	var asked string
 	source := fixtureCredits{
+		works: []credits.Work{
+			{Name: "github.com/miekg/dns"},
+			{Name: "Go standard library and runtime"},
+		},
 		document: []byte("WHOLE DOCUMENT"),
 		texts: map[string][]byte{
 			"github.com/miekg/dns":            []byte("BSD TEXT"),
@@ -152,6 +158,11 @@ func TestLicenceNameSelectsOneWork(t *testing.T) {
 	if !strings.Contains(unknown.Diagnostic, "example.com/not-carried") ||
 		!strings.HasSuffix(strings.TrimSuffix(unknown.Diagnostic, "\n"), commandList) {
 		t.Fatalf("unknown-name refusal = %q, want the name and %q as its last line", unknown.Diagnostic, commandList)
+	}
+	// The owner's name rule (AC-13): an unknown name lists the carried works,
+	// sorted, each as it is typed after `| limit name`.
+	if !strings.Contains(unknown.Diagnostic, `the works this binary carries are "Go standard library and runtime", github.com/miekg/dns`) {
+		t.Fatalf("unknown-name refusal = %q, want the carried works listed", unknown.Diagnostic)
 	}
 
 	twice := handler(withLimitName([]string{keyName, "github.com/miekg/dns"}, []string{keyName, "Go"}))
@@ -326,6 +337,74 @@ func TestThanksRefusesWithoutCredits(t *testing.T) {
 		if !strings.Contains(answer.Diagnostic, credits.ErrNoData.Error()) ||
 			!strings.HasSuffix(strings.TrimSuffix(answer.Diagnostic, "\n"), "./le deps credits update") {
 			t.Errorf("%s refusal = %q, want the cause and the fix on the last line", name, answer.Diagnostic)
+		}
+	}
+}
+
+// TestCreditedWorkKindJudgesTheForm: VALIDATES the credited-work kind accepts
+// a work's exact name, a module path or a title holding spaces, unchanged,
+// and refuses an empty value, a control character and an over-long value as
+// malformed; the `name` key of `| limit` on both licence paths is of that
+// kind. PREVENTS: an empty `| limit name ""` reaching the handler, which no
+// longer judges the value (no-layering: the kind is the one refusal).
+// Method: the check directly, then the registered key kind read back.
+func TestCreditedWorkKindJudgesTheForm(t *testing.T) {
+	for _, accepted := range []string{"github.com/miekg/dns", "Go standard library and runtime", "golang.org/x/sys"} {
+		canonical, verdict := checkCreditedWork(accepted)
+		if verdict != command.ValueAccepted || canonical != accepted {
+			t.Errorf("checkCreditedWork(%q) = %q, %v, want it accepted unchanged", accepted, canonical, verdict)
+		}
+	}
+	for _, malformed := range []string{"", "a\tb", "a\x7fb", "a\nb", strings.Repeat("x", creditedWorkOctetsMax+1)} {
+		if canonical, verdict := checkCreditedWork(malformed); verdict != command.ValueMalformed || canonical != "" {
+			t.Errorf("checkCreditedWork(%q) = %q, %v, want malformed", malformed, canonical, verdict)
+		}
+	}
+	kind, found := command.LookupValueKind(kindCreditedWork)
+	if !found {
+		t.Fatalf("value kind %q is not registered", kindCreditedWork)
+	}
+	if canonical, verdict := kind.Check(kind.Example); verdict != command.ValueAccepted || canonical != kind.Example {
+		t.Fatalf("the kind's example %q is refused by its own check", kind.Example)
+	}
+}
+
+// TestThanksLicenceWordJudgedByDispatcher: VALIDATES AC-9 on `thanks licence`
+// and `show thanks licence`: one word after the command is the value of the
+// default `| limit name` key, a quoted multi-word work name stays one word
+// and is rewritten quoted, and two unquoted words are refused by the
+// dispatcher with the `| limit name` fix. PREVENTS: a positional work name
+// reaching the handler, which reads none, or a multi-word name split.
+// Method: command.CanonicalLine over each spelling on both paths.
+func TestThanksLicenceWordJudgedByDispatcher(t *testing.T) {
+	if err := command.RegisterCommandPath(commandLicence); err != nil {
+		t.Fatalf("RegisterCommandPath(%q): %v", commandLicence, err)
+	}
+	for _, path := range []string{pathLicence, commandLicence} {
+		for typed, want := range map[string]string{
+			path + " golang.org/x/sys":                  path + " | limit name golang.org/x/sys",
+			path + ` "Go standard library and runtime"`: path + ` | limit name "Go standard library and runtime"`,
+			path + " | limit name golang.org/x/sys":     path + " | limit name golang.org/x/sys",
+		} {
+			got, err := command.CanonicalLine(typed)
+			if err != nil {
+				t.Fatalf("CanonicalLine(%q): %v", typed, err)
+			}
+			if got != want {
+				t.Fatalf("CanonicalLine(%q) = %q, want %q", typed, got, want)
+			}
+		}
+		_, err := command.CanonicalLine(path + " Go standard library and runtime")
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("%s with an unquoted multi-word name: CanonicalLine = %v, want an operator refusal", path, err)
+		}
+		if !strings.Contains(refusal.Fix(), "| limit name") {
+			t.Fatalf("%s two words: fix = %q, want the `| limit name` form", path, refusal.Fix())
+		}
+		_, err = command.CanonicalLine(path + ` | limit name ""`)
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			t.Fatalf(`%s | limit name "": CanonicalLine = %v, want the kind's refusal`, path, err)
 		}
 	}
 }

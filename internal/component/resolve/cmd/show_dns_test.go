@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"errors"
+	"net/netip"
 	"slices"
 	"testing"
 
+	mdns "github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -11,6 +14,10 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/resolve"
+	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/opererr"
+	dnsmock "github.com/ze-software/ze/internal/test/mock/dns"
 )
 
 func dnsCacheMap(t *testing.T, resp *plugin.Response) plugin.Map {
@@ -130,18 +137,87 @@ func TestDNSCacheList_RejectsActionLikeArgs(t *testing.T) {
 	}
 }
 
+// withSeededResolver runs fn with a resolver whose cache holds one A record
+// for name: a loopback DNS stub answers it, and one lookup caches it.
+func withSeededResolver(t *testing.T, name string, fn func()) {
+	t.Helper()
+	stub, err := dnsmock.Start("127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, stub.Close()) }()
+	// A non-zero TTL, because the cache stores no zero-TTL answer.
+	stub.Set(name, mdns.TypeA, dnsmock.Answer{TTL: 300, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}})
+
+	old := resolvers
+	resolvers = &resolve.Resolvers{
+		DNS: dns.NewResolver(dns.ResolverConfig{Servers: []string{stub.Addr().String()}, Timeout: 5, CacheSize: 100}),
+	}
+	defer func() {
+		resolvers.DNS.Close()
+		resolvers = old
+	}()
+	records, err := resolvers.DNS.ResolveA(name)
+	require.NoError(t, err)
+	require.Contains(t, records, "192.0.2.1")
+	require.Len(t, resolvers.DNS.CacheEntries(), 1, "the lookup of %q cached one record", name)
+	fn()
+}
+
+// VALIDATES: `show dns cache record | limit name <name>` answers the records
+// the cache holds under that name: status Done, exactly the keys count,
+// entries and filter, filter equal to the name, and the one entry. The
+// name-kind owner rule: a name the cache does not hold is refused, listing
+// the names it holds (bounded), never answered as an empty table (AC-13
+// exception: the handler answered no rows).
+// PREVENTS: a by-name answer losing its shape, or an unknown name answering
+// no rows.
 func TestDNSCacheRecords_FilterByName(t *testing.T) {
+	byName := func(name string) command.ValidatedArgs {
+		return commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{keyName, name}},
+		})
+	}
+	withSeededResolver(t, "example.com", func() {
+		resp, err := handleDNSCacheRecord(nil, byName("example.com"))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status, "error: %s", resp.Error)
+		data := dnsCacheMap(t, resp)
+		assertDNSCacheKeys(t, data, "count", "entries", "filter")
+		assert.Equal(t, "example.com", data["filter"])
+		assert.Equal(t, 1, data[keyCount])
+		entries, ok := data[keyEntries].([]map[string]any)
+		require.True(t, ok, "entries is %T", data[keyEntries])
+		require.Len(t, entries, 1)
+		assert.Equal(t, "example.com", entries[0][keyName])
+
+		// A name the cache does not hold is refused, listing the held one.
+		resp, err = handleDNSCacheRecord(nil, byName("example.net"))
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, `no cached record is named "example.net"`)
+		assert.Contains(t, resp.Error, "the DNS cache holds records named example.com")
+	})
+
 	withTestResolver(t, func() {
 		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpLimit, Args: []string{keyName, "example.com"}},
 		})
 		resp, err := handleDNSCacheRecord(nil, args)
 		require.NoError(t, err)
-		assert.Equal(t, plugin.StatusDone, resp.Status)
-		data := dnsCacheMap(t, resp)
-		assertDNSCacheKeys(t, data, "count", "entries", "filter")
-		assert.Equal(t, "example.com", data["filter"])
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, `no cached record is named "example.com"`)
+		assert.Contains(t, resp.Error, "the DNS cache holds no record")
+		assert.Contains(t, resp.Error, cmdShowDNSCacheList)
 	})
+
+	held := make([]string, 0, cacheRecordNamesMax+2)
+	for i := range cacheRecordNamesMax + 2 {
+		held = append(held, "host"+string(rune('a'+i))+".example.")
+	}
+	refusal := unknownCacheRecord("nope.example.", held)
+	assert.Contains(t, refusal.Why(), "hosta.example.")
+	assert.NotContains(t, refusal.Why(), held[cacheRecordNamesMax])
+	assert.Contains(t, refusal.Why(), " and 2 more")
+	assert.Equal(t, "the DNS cache holds records named a., b.", unknownCacheRecord("c.", []string{"a.", "b."}).Why())
 }
 
 func TestDNSCacheRecords_MissingName(t *testing.T) {
@@ -155,7 +231,7 @@ func TestDNSCacheRecords_MissingName(t *testing.T) {
 // `| limit name` on bare invocation with the pipe fix, narrows via `| limit name`,
 // and refuses unknown keys and retired positional arguments.
 // PREVENTS: Class K display-selector regressions on DNS cache record inspection.
-func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+func TestResolveClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowDNSCacheRecord)
 	require.Len(t, filters, 1)
 	assert.Equal(t, pipeOpLimit, filters[0].Name)
@@ -171,9 +247,17 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, badLine.ResidualRefusal())
 
-	// Retired positional form is refused.
-	posResp, err := handleDNSCacheRecord(nil, commandtest.Args("example.com"))
+	assert.Equal(t, map[string]string{keyName: command.ValueKindName}, filters[0].KeyKinds)
+
+	// One word after the command is the name of the default key, rewritten by
+	// the dispatcher into the pipe form; two words are refused with the
+	// | limit fix (AC-9). The handler reads only the pipe.
+	require.NoError(t, command.RegisterCommandPath(cmdShowDNSCacheRecord))
+	got, err := command.CanonicalLine("show dns cache record example.com")
 	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, posResp.Status)
-	assert.Contains(t, posResp.Error, "| limit name <name>")
+	assert.Equal(t, "show dns cache record | limit name example.com", got)
+	_, err = command.CanonicalLine("show dns cache record example.com example.net")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "two words: want an operator refusal, got %v", err)
+	assert.Equal(t, fixShowDNSCacheRecord, refusal.Fix())
 }

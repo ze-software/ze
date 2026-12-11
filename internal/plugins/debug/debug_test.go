@@ -9,6 +9,7 @@
 package debug
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	debugyang "github.com/ze-software/ze/internal/component/debug/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -204,21 +206,59 @@ func TestDebugShowProfileMalformedArgsRejected(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	// Retired positional arguments are rejected rather than accepted or ignored.
-	positionalCases := [][]string{
-		{"name", "default"},
-		{"name", "default", "module", "bgp"},
-		{"name", "default", "module"},
-		{"name", "default", "junk"},
-		{"junk"},
+	// AC-9: the dispatcher judges the words after the command before the
+	// handler runs. One word is the profile name of the default key; the
+	// retired multi-word positional forms are refused with the `| limit name`
+	// fix.
+	if err := command.RegisterCommandPath(cmdShowDebugProfile); err != nil {
+		t.Fatalf("RegisterCommandPath: %v", err)
 	}
-	for _, args := range positionalCases {
-		answer := runShowProfile(commandtest.Args(args...))
-		if answer.Code != 1 {
-			t.Errorf("runShowProfile(%v) = %d, want 1", args, answer.Code)
+	got, err := command.CanonicalLine("show debug profile bgp")
+	if err != nil {
+		t.Fatalf("CanonicalLine one word: %v", err)
+	}
+	if want := "show debug profile | limit name bgp"; got != want {
+		t.Errorf("CanonicalLine one word = %q, want %q", got, want)
+	}
+	for _, input := range []string{
+		"show debug profile name default",
+		"show debug profile name default module bgp",
+		"show debug profile name default module",
+		"show debug profile name default junk",
+	} {
+		_, err := command.CanonicalLine(input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Errorf("CanonicalLine(%q) = %v, want an operator refusal", input, err)
+			continue
 		}
-		if !strings.Contains(answer.Diagnostic, "| limit name") {
-			t.Errorf("runShowProfile(%v) diagnostic = %q, want guidance to | limit name", args, answer.Diagnostic)
+		if !strings.Contains(refusal.Fix(), "| limit name") {
+			t.Errorf("CanonicalLine(%q) fix = %q, want guidance to | limit name", input, refusal.Fix())
+		}
+	}
+
+	// The owner rule of the `name` kind (AC-13): a profile the store does
+	// not hold, and a module prefix that selects no module of the profile,
+	// are refused naming what is held, never answered with an empty table.
+	runSetModule(commandtest.Args("test.debug.held"))
+	for _, tc := range []struct {
+		ops  []command.PipeOperation
+		want []string
+	}{
+		{[]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyName, "junk"}}}, []string{`no profile "junk"`}},
+		{[]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyName, defaultProfile}},
+			{Name: pipeOpLimit, Args: []string{limitKeyModule, "nosuch"}},
+		}, []string{`no module prefix "nosuch"`, "test.debug.held"}},
+	} {
+		answer := runShowProfile(commandtest.Args().WithPipeOperations(tc.ops))
+		if answer.Code != 1 {
+			t.Errorf("runShowProfile(ops=%v) = %d, want 1", tc.ops, answer.Code)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(answer.Diagnostic, want) {
+				t.Errorf("runShowProfile(ops=%v) diagnostic = %q, want it to name %q", tc.ops, answer.Diagnostic, want)
+			}
 		}
 	}
 

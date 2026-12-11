@@ -154,18 +154,25 @@ func TestOfflineShowCrashesListsWithNoSelector(t *testing.T) {
 	}
 }
 
-// VALIDATES: a selector that names no stored report answers that it found
-// none and exits 1, and two selectors at once are refused without an answer.
+// VALIDATES: a name no stored report carries is refused, exit 1 and no
+// answer, listing the stored reports (AC-13, the owner rule of the `name`
+// kind), and two selectors at once are refused without an answer.
 // PREVENTS: the offline crash viewer reporting success on a missing report,
-// which would mislead an operator inspecting a crash.
+// which would mislead an operator inspecting a crash, or a refusal that does
+// not say which reports exist.
 func TestOfflineShowCrashesRefusesAMissingOrDoubleSelection(t *testing.T) {
 	withTwoReports(t)
 	missing := serveOffline(t, "show crashes | limit name crash-20000101-000000.log | json")
 	if missing.code != 1 {
 		t.Errorf("missing report: exit = %d, want 1", missing.code)
 	}
-	if !strings.Contains(missing.rendered, "no crash report found") {
-		t.Errorf("missing report answered %q, want the message that none was found", missing.rendered)
+	if missing.rendered != "" {
+		t.Errorf("missing report answered %q, want no answer", missing.rendered)
+	}
+	for _, want := range []string{`no stored crash report named "crash-20000101-000000.log"`, olderReport, "ze show crashes"} {
+		if !strings.Contains(missing.stderr, want) {
+			t.Errorf("missing report: stderr = %q, want it to name %q", missing.stderr, want)
+		}
 	}
 	if strings.Contains(missing.stderr, "note:") {
 		t.Errorf("a missing report was followed by the answer note: %q", missing.stderr)

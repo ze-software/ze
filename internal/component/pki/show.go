@@ -85,7 +85,22 @@ func init() {
 			Description: "Select one certificate by configured store name",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyName},
+			KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 		},
+	)
+	// One word after each output form is the certificate name: the dispatcher
+	// rewrites it into `| limit name <name>` after the keywords the model
+	// claims (`confirm`, the fingerprint algorithm), and refuses any other
+	// word (command.CanonicalLine), so no handler below reads a positional
+	// word. The selector registry is exact-path, so each form names its own.
+	command.RegisterDefaultSelector(
+		[]string{
+			cmdPKICertificate,
+			cmdPKICertificatePEM,
+			cmdPKICertificateBundlePEM,
+			cmdPKICertificateFingerprint,
+		},
+		command.SelectByKey(limitKeyName),
 	)
 
 	pluginserver.RegisterRPCs(
@@ -228,11 +243,11 @@ func certNamed(validated command.ValidatedArgs, fix string) (selectedCert, *plug
 // unexpectedAfter refuses a token the form declares no value for, naming what
 // the token followed.
 //
-// The dispatcher passes an unmatched token through to the handler once every
-// declared argument is filled, so a tail nobody declared reaches here. Answering
-// it is what keeps `show pki certificate garbage | limit name dev-1` or retired
-// `show pki certificate name dev-1` from reading as the detail of dev-1
-// (ai/rules/evidence.md: fail closed).
+// `show pki local-ca pem` declares no `| limit` key and so no default
+// selector, and the dispatcher passes such a command's unmatched tokens
+// through to its handler, so a tail nobody declared reaches here (ai/rules/
+// evidence.md: fail closed). The certificate forms declare a default selector,
+// and the dispatcher judges every word typed after them instead.
 func unexpectedAfter(rest []string, after, fix string) *plugin.Response {
 	if len(rest) == 0 {
 		return nil
@@ -248,9 +263,6 @@ func unexpectedAfter(rest []string, after, fix string) *plugin.Response {
 // handleShowPKICertificate answers the detail form: everything the store knows
 // about one certificate selected with `| limit name <name>`.
 func handleShowPKICertificate(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if extra := unexpectedAfter(validated.Tokens(), cmdPKICertificate, fixPKICertificate); extra != nil {
-		return extra, nil
-	}
 	cert, errResp := certNamed(validated, fixPKICertificate)
 	if errResp != nil {
 		return errResp, nil
@@ -261,9 +273,6 @@ func handleShowPKICertificate(_ *pluginserver.CommandContext, validated command.
 // handleShowPKICertificatePEM answers the `pem` form: the certificate and its
 // intermediates, and never a private key.
 func handleShowPKICertificatePEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if extra := unexpectedAfter(validated.Tokens(), cmdPKICertificatePEM, fixPKICertificatePEM); extra != nil {
-		return extra, nil
-	}
 	cert, errResp := certNamed(validated, fixPKICertificatePEM)
 	if errResp != nil {
 		return errResp, nil
@@ -298,9 +307,6 @@ func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated
 		)
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if extra := unexpectedAfter(validated.PositionalTokens(), cmdPKICertificateBundlePEM, fixPKICertificateBundlePEM); extra != nil {
-		return extra, nil
-	}
 	cert, errResp := certNamed(validated, fixPKICertificateBundlePEM)
 	if errResp != nil {
 		return errResp, nil
@@ -309,13 +315,11 @@ func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated
 }
 
 // handleShowPKICertificateFingerprint answers the `fingerprint` form. The
-// algorithm is the one word the model offers after the keyword, and SHA-256
-// when the operator types none.
+// algorithm is the one word of the model's algorithm choice group, which the
+// dispatcher binds as a keyword, and SHA-256 when the operator types none; any
+// other word is judged by the dispatcher before this handler runs.
 func handleShowPKICertificateFingerprint(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	if len(args) > 1 {
-		return unexpectedAfter(args[1:], "the hash algorithm", fixPKICertificateFingerprint), nil
-	}
 	cert, errResp := certNamed(validated, fixPKICertificateFingerprint)
 	if errResp != nil {
 		return errResp, nil

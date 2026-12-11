@@ -11,6 +11,7 @@ package thanks
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -37,6 +38,18 @@ const keyWorks = "works"
 // operationLimit is the keyed pipe operation (`| limit name <work>`) that
 // selects one work by its exact name.
 const operationLimit = "limit"
+
+// kindCreditedWork is the value kind of the `name` key of `| limit` on the
+// licence document: one credited work's exact name (checkCreditedWork).
+const kindCreditedWork = "credited-work"
+
+// creditedWorkOctetsMax bounds a credited work's name; a Go module path is far
+// shorter, so a longer value is no work's name.
+const creditedWorkOctetsMax = 255
+
+// carriedWorksListed bounds how many carried works the refusal of an unknown
+// name lists; `show thanks list` prints them all.
+const carriedWorksListed = 16
 
 // commandList is the daemon form of `ze thanks`, which every refusal about a
 // work's name offers as the way to see the names. register.go spells it again
@@ -166,18 +179,14 @@ func licenceHandler(source creditsSource) command.LocalDataHandler {
 				"only key name is supported on "+commandLicence,
 				commandLicence+" | "+operationLimit+" "+keyName+" <work>")))
 		}
+		// The credited-work kind judged the value's form before the handler
+		// ran, so an empty or malformed name never reaches here.
 		name := op.Args[1]
-		if name == "" {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-				"the limit name operation names no work",
-				"it selects one work by its exact name, as the list prints it",
-				commandList)))
-		}
 		document, err := source.LicenceOf(name)
 		if errors.Is(err, credits.ErrUnknownWork) {
 			return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
 				"no work named "+name+" is carried by this binary",
-				"the limit name operation selects one work by its exact name, as the list prints it",
+				unknownWorkWhy(source),
 				commandList)))
 		}
 		if errors.Is(err, credits.ErrNotRecorded) {
@@ -192,6 +201,64 @@ func licenceHandler(source creditsSource) command.LocalDataHandler {
 		}
 		return command.LocalAnswer{Payload: command.Blob(document)}
 	}
+}
+
+// unknownWorkWhy answers the why of the refusal of a name no carried work has:
+// the works this binary carries, sorted, at most carriedWorksListed of them,
+// each written as it is typed after `| limit name` (quoted when it holds a
+// space). A record that cannot list its works answers the rule alone, and the
+// fix, `show thanks list`, then names the reason.
+func unknownWorkWhy(source creditsSource) string {
+	const rule = "the limit name operation selects one work by its exact name, as the list prints it"
+	works, err := source.Works()
+	var unrecorded *credits.UnrecordedError
+	if err != nil && !errors.As(err, &unrecorded) {
+		return rule
+	}
+	if len(works) == 0 {
+		return rule
+	}
+	names := make([]string, 0, len(works))
+	for i := range works {
+		names = append(names, works[i].Name)
+	}
+	slices.Sort(names)
+	var why textbuf.Buffer
+	why.Str(rule).Str("; the works this binary carries are ")
+	for i, name := range names[:min(len(names), carriedWorksListed)] {
+		if i > 0 {
+			why.Str(", ")
+		}
+		command.WriteInvocationValue(&why, name)
+	}
+	if len(names) > carriedWorksListed {
+		why.Str(" and ").Int(int64(len(names) - carriedWorksListed)).Str(" more")
+	}
+	return why.String()
+}
+
+// checkCreditedWork is the check of the credited-work value kind: a work's
+// exact name as the thanks list prints it. It judges the form only, so it
+// stays bounded and reads no registry; whether a work of that name is carried
+// is the handler's answer (unknownWorkWhy). A work name is a Go module path or
+// a declared work's title, never empty, never longer than creditedWorkOctetsMax
+// octets, and never holding a control character.
+func checkCreditedWork(value string) (string, command.ValueVerdict) {
+	if value == "" {
+		return "", command.ValueMalformed
+	}
+	if len(value) > creditedWorkOctetsMax {
+		return "", command.ValueMalformed
+	}
+	for i := range len(value) {
+		if value[i] < ' ' {
+			return "", command.ValueMalformed
+		}
+		if value[i] == 0x7f {
+			return "", command.ValueMalformed
+		}
+	}
+	return value, command.ValueAccepted
 }
 
 // withUnrecorded makes answer exit non-zero, naming every module this binary
