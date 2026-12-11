@@ -26,6 +26,39 @@ func TestSchema_ZeL2TPModule(t *testing.T) {
 	assert.Equal(t, "urn:ze:l2tp:conf", mod.Namespace)
 }
 
+// TestSchema_ZeL2TPListingRPCsTakeOptionalID verifies the tunnel and session
+// RPCs publish their ID input as optional, as `show l2tp tunnel` and
+// `show l2tp session` answer: bare lists every one, an ID narrows to one.
+//
+// VALIDATES: the API declaration matches the one RPC that lists bare and
+// narrows with an ID (handleTunnel, handleSession in l2tp/cmd).
+// PREVENTS: API help and catalogues marking the ID REQUIRED for a call that
+// answers without it.
+func TestSchema_ZeL2TPListingRPCsTakeOptionalID(t *testing.T) {
+	schema, err := yang.DefaultLoader()
+	require.NoError(t, err)
+
+	inputs := make(map[string]map[string]yang.LeafMeta)
+	for _, rpc := range yang.ExtractRPCs(schema, "ze-l2tp-api") {
+		leaves := make(map[string]yang.LeafMeta, len(rpc.Input))
+		for _, leaf := range rpc.Input {
+			leaves[leaf.Name] = leaf
+		}
+		inputs[rpc.Name] = leaves
+	}
+	for rpcName, idLeaf := range map[string]string{"tunnel": "tunnel-id", "session": "session-id"} {
+		leaves, declared := inputs[rpcName]
+		require.True(t, declared, "ze-l2tp-api declares rpc %s", rpcName)
+		leaf, held := leaves[idLeaf]
+		require.True(t, held, "rpc %s takes %s", rpcName, idLeaf)
+		assert.False(t, leaf.Mandatory, "rpc %s lists every entry without %s", rpcName, idLeaf)
+	}
+	for _, retired := range []string{"tunnels", "sessions", "statistics"} {
+		_, declared := inputs[retired]
+		assert.False(t, declared, "retired rpc %s is folded into its singular subject", retired)
+	}
+}
+
 // TestSchema_ZeL2TPEntry verifies the YANG entry has expected children.
 //
 // Protocol settings (enabled, max-tunnels, hello-interval, shared-secret)

@@ -302,7 +302,7 @@ installed routes ([RADIUS framed routes](l2tp.md#radius-framed-routes)).
 
 Ze refuses the whole route update if the RADIUS profile has more than 64
 valid framed routes. `doctor-pppoe-framed-route-limit` identifies the
-subscriber. Correct its RADIUS profile and use `ze show pppoe sessions` to
+subscriber. Correct its RADIUS profile and use `ze show pppoe session` to
 locate the session before reconnecting it.
 
 <!-- source: internal/component/l2tp/pppoe/redistribute.go -- source registration -->
@@ -470,7 +470,7 @@ Ze's runtime kernel. The stock Alpine kernel has no `CONFIG_PPPOE`.
 | Command | Description |
 |---------|-------------|
 | `show pppoe` | Subsystem summary |
-| `show pppoe sessions` | List active sessions |
+| `show pppoe session` | List active sessions |
 | `show pppoe session \| limit id <sid>` | Show one session |
 | `show pppoe \| statistics` | Per-interface counters |
 | `show pppoe interfaces` | Configured access interfaces |

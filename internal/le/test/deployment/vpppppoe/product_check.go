@@ -420,7 +420,7 @@ func waitProductSessions(ctx context.Context, lab interoplab.CheckerLab, access 
 		var envelope struct {
 			Sessions []productSession `json:"sessions"`
 		}
-		if err := readProduct(ctx, lab, "show pppoe sessions", &envelope); err != nil {
+		if err := readProduct(ctx, lab, "show pppoe session", &envelope); err != nil {
 			return nil, err
 		}
 		if envelope.Sessions == nil {

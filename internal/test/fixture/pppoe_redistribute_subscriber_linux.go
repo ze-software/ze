@@ -281,13 +281,13 @@ func redistPPPoEWaitSessions(ctx context.Context, plugin *sdk.Plugin, want ...ui
 			} `json:"sessions"`
 		}
 		var status string
-		status, lastErr = Dispatch(ctx, plugin, "show pppoe sessions", &envelope)
+		status, lastErr = Dispatch(ctx, plugin, "show pppoe session", &envelope)
 		last = last[:0]
 		if lastErr != nil {
 			return false
 		}
 		if status != statusDone {
-			lastErr = fmt.Errorf("show pppoe sessions returned %s", status)
+			lastErr = fmt.Errorf("show pppoe session returned %s", status)
 			return false
 		}
 		for _, row := range envelope.Sessions {

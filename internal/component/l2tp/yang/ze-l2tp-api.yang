@@ -80,19 +80,20 @@ tunnel with local-tid'.";
         input {
             leaf tunnel-id {
                 type uint16;
-                mandatory true;
                 description "The ID Ze assigned to the tunnel, as a decimal number. It is the local-tid
-value of a 'tunnels' row. Zero is refused because RFC 2661 reserves it.";
+value of a row of the bare listing. Zero is refused because RFC 2661 reserves it.
+Omitted, every tunnel is listed.";
                 ze:help "Local tunnel ID (1..65535).";
             }
         }
         output {
             leaf tunnel {
                 type string;
-                description "The object carries every field of a 'tunnels' row plus peer-framing,
-peer-bearer, peer-recv-window and a sessions array. Each sessions entry is the
-summary form of one session on that tunnel.";
-                ze:help "JSON object with tunnel detail.";
+                description "Without an ID, an object whose tunnels key holds the summary rows. With an
+ID, the detail form of that tunnel: every field of a summary row plus
+peer-framing, peer-bearer, peer-recv-window and a sessions array. Each sessions
+entry is the summary form of one session on that tunnel.";
+                ze:help "JSON object with the tunnel list or one tunnel in detail.";
             }
         }
     }
@@ -105,13 +106,14 @@ original snapshot carries a valid immutable reference (copy it whole as
 expected-id for a guarded disconnect). With an ID it captures one original
 session and returns its detail. An ambiguous session ID requires tunnel and
 listener qualifiers; an ended original refuses.";
-        ze:help "Return one original session selected by its readable coordinates.";
+        ze:help "List every live session, or return one original session selected by its readable coordinates.";
         input {
             leaf session-id {
                 type uint16 { range "1..65535"; }
-                mandatory true;
                 description "The ID Ze assigned to the session, as a decimal number. It is the local-sid
-value of a 'sessions' row. Zero is refused because RFC 2661 reserves it.";
+value of a row of the bare listing. Zero is refused because RFC 2661 reserves
+it. Omitted, every session is listed; the qualifiers select within one session
+ID and are refused without it.";
                 ze:help "Local session ID (1..65535).";
             }
             uses session-read-qualifiers;
@@ -119,11 +121,12 @@ value of a 'sessions' row. Zero is refused because RFC 2661 reserves it.";
         output {
             leaf session {
                 type string;
-                description "The object carries every field of a 'sessions' row plus tx-connect-speed,
-rx-connect-speed, framing-type, sequencing-required, lns-mode and
-kernel-setup-needed. The optional birth field is omitted when no valid original
-reference is available; numeric session IDs never manufacture one.";
-                ze:help "JSON object with session detail.";
+                description "Without an ID, an object whose sessions key holds the summary rows. With an
+ID, the detail form of that session: every field of a summary row plus
+tx-connect-speed, rx-connect-speed, framing-type, sequencing-required, lns-mode
+and kernel-setup-needed. The optional birth field is omitted when no valid
+original reference is available; numeric session IDs never manufacture one.";
+                ze:help "JSON object with the session list or one session in detail.";
             }
         }
     }

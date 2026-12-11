@@ -8,7 +8,7 @@
 #            Acct-Session-Id, coaListener.handleDisconnect reaches the
 #            DisconnectHandler PPPoE registered under subscriber.AccessPPPoE,
 #            the subscriber receives ze's PADT for its session ID, ze answers
-#            Disconnect-ACK, the session leaves `show pppoe sessions`, and the
+#            Disconnect-ACK, the session leaves `show pppoe session`, and the
 #            Accounting-Stop closes the Start's Acct-Session-Id with
 #            Acct-Terminate-Cause Admin Reset (6) (AC-27).
 # PREVENTS:  regression where a PPPoE Disconnect-Request is answered

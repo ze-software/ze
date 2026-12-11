@@ -26,7 +26,7 @@ type pppoeUnavailableCase struct {
 
 var pppoeUnavailableCases = []pppoeUnavailableCase{
 	{name: "summary", handler: handleSummary},
-	{name: "sessions", handler: handleSessions},
+	{name: "session list", handler: handleSession},
 	{name: "session", handler: handleSession, limitID: "5"},
 	{name: "statistics", handler: handleSummary, pipeOp: pipeOpStatistics},
 	{name: "interfaces", handler: handleInterfaces},

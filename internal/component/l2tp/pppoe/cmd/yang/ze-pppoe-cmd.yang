@@ -25,24 +25,16 @@ module ze-pppoe-cmd {
 sessions. Pipe to '| statistics' for PPPoE protocol counters.";
             ze:help "PPPoE session and protocol state.";
 
-            container sessions {
-                config false;
-                ze:command "ze-l2tp:pppoe-sessions";
-                ze:rpc "ze-pppoe-api:sessions";
-                description "One line per session: session ID, MAC, subscriber
-login, uptime, and assigned addresses.";
-                ze:help "List all active PPPoE sessions.";
-            }
-
             container session {
                 config false;
                 ze:command "ze-l2tp:pppoe-session";
                 ze:rpc "ze-pppoe-api:session";
-                description "Narrow by local session ID with '| limit id <id>'. Returns
-discovery tags, LCP/NCP state, assigned addresses, and traffic counters. Zero is
+                description "Without a pipe, lists every live PPPoE session, one row each:
+session ID, state, client MAC, access interface, service name, PPP interface and
+unit, and creation time. Narrow to one session with '| limit id <id>'. Zero is
 refused because RFC 2516 reserves it, and an unknown id is refused with 'no
-session with sid'. List all sessions with show pppoe sessions.";
-                ze:help "Show full detail for one PPPoE session (narrow with | limit id <id>).";
+session with sid'.";
+                ze:help "List PPPoE sessions, or show one (narrow with | limit id <id>).";
             }
 
             container interfaces {

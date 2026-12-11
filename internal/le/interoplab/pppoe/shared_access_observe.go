@@ -170,7 +170,7 @@ func sharedAccessReadPPP(raw []byte, device, remote string) (sharedAccessPPP, er
 }
 
 func sharedAccessRows(ctx context.Context, lab interoplab.CheckerLab) ([]sharedAccessRow, error) {
-	data, err := zeRESTData(ctx, lab, "show pppoe sessions")
+	data, err := zeRESTData(ctx, lab, "show pppoe session")
 	if err != nil {
 		return nil, err
 	}

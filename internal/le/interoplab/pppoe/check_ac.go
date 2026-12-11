@@ -314,7 +314,7 @@ func zeSessions(
 	ctx context.Context,
 	lab interoplab.CheckerLab,
 ) ([]zeSession, error) {
-	command := "show pppoe sessions"
+	command := "show pppoe session"
 	data, err := zeRESTData(ctx, lab, command)
 	if err != nil {
 		return nil, err
@@ -326,10 +326,10 @@ func zeSessions(
 		Sessions []zeSession `json:"sessions"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		return nil, fmt.Errorf("show pppoe sessions returned a non-list: %s", data)
+		return nil, fmt.Errorf("show pppoe session returned a non-list: %s", data)
 	}
 	if envelope.Sessions == nil {
-		return nil, fmt.Errorf("show pppoe sessions returned a non-list: %s", data)
+		return nil, fmt.Errorf("show pppoe session returned a non-list: %s", data)
 	}
 	return envelope.Sessions, nil
 }

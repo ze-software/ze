@@ -28,10 +28,17 @@ const (
 	cmdShowPPPoE           = "show pppoe"
 	cmdShowPPPoEInterfaces = "show pppoe interfaces"
 	cmdShowPPPoESession    = "show pppoe session"
-	cmdShowPPPoESessions   = "show pppoe sessions"
 
 	fixShowPPPoEStatistics = "show pppoe | statistics"
 	fixShowPPPoESession    = "show pppoe session | limit id <id>"
+)
+
+// The retired plural path, folded into bare `show pppoe session`. No node
+// declares it: handleSummary meets the word after `show pppoe` and refuses it
+// with the singular subject.
+const (
+	cmdShowPPPoESessions = "show pppoe sessions"
+	retiredWordSessions  = "sessions"
 )
 
 var (
@@ -60,7 +67,6 @@ func init() {
 	registerPPPoEDisplayMetadata()
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-sessions", Handler: handleSessions},
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
 		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
 	)
@@ -80,14 +86,16 @@ func registerPPPoEDisplayMetadata() {
 		[]string{cmdShowPPPoESession},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
-			Description: "Narrow PPPoE session detail by local session ID",
+			Description: "Narrow the PPPoE session list to one session by local session ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyID},
 		},
 	)
 
-	command.RegisterShape([]string{cmdShowPPPoE, cmdShowPPPoESession}, command.ShapeDoc)
-	command.RegisterShape([]string{cmdShowPPPoEInterfaces, cmdShowPPPoESessions}, command.ShapeTab)
+	command.RegisterShape([]string{cmdShowPPPoE}, command.ShapeDoc)
+	// `show pppoe session` lists every session bare, and answers one under
+	// `| limit id <id>`.
+	command.RegisterShape([]string{cmdShowPPPoEInterfaces, cmdShowPPPoESession}, command.ShapeTab)
 
 	command.RegisterColumns([]string{cmdShowPPPoE}, command.ColumnOrder{
 		"session-count", "interface-count", "captured-at", "sessions-active", "interfaces",
@@ -95,7 +103,7 @@ func registerPPPoEDisplayMetadata() {
 	command.RegisterColumns([]string{cmdShowPPPoEInterfaces}, command.ColumnOrder{
 		"name", "ifindex", "sessions", "max-sessions", "service-names",
 	})
-	command.RegisterColumns([]string{cmdShowPPPoESession, cmdShowPPPoESessions}, command.ColumnOrder{
+	command.RegisterColumns([]string{cmdShowPPPoESession}, command.ColumnOrder{
 		"sid", "state", "mac", "interface", "service-name",
 		"ppp-interface", "unit", "interface-index", "created-at",
 	})
@@ -112,6 +120,13 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 				"show pppoe statistics was retired",
 				"PPPoE protocol counters are now a pipe view on show pppoe",
 				fixShowPPPoEStatistics,
+			)), nil
+		}
+		if tokens[0] == retiredWordSessions {
+			return plugin.OperatorErrorResponse(opererr.New(
+				cmdShowPPPoESessions+" was retired",
+				"show pppoe session lists every session bare and answers one with | limit id <id>",
+				cmdShowPPPoESession,
 			)), nil
 		}
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -143,11 +158,9 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 	return jsonResponse("pppoe summary", payload)
 }
 
-func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	svc := pppoe.LookupService()
-	if svc == nil {
-		return serviceAbsence.Response(ctx), nil
-	}
+// listSessions answers bare `show pppoe session`: every live session from one
+// snapshot, inside the named sessions envelope.
+func listSessions(svc *pppoe.Subsystem) (*plugin.Response, error) {
 	snap := svc.Snapshot()
 	out := make([]map[string]any, 0, len(snap.Sessions))
 	for i := range snap.Sessions {
@@ -156,6 +169,8 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	return jsonResponse("pppoe sessions", map[string]any{"sessions": out})
 }
 
+// handleSession answers `show pppoe session`: the session list bare, or one
+// session narrowed through `| limit id <id>`.
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
@@ -170,11 +185,7 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 	}
 	ids := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyID)
 	if len(ids) == 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"pppoe: session ID is required",
-			"specify a session ID with | limit id <id>, or list all sessions with show pppoe sessions",
-			fixShowPPPoESession,
-		)), nil
+		return listSessions(svc)
 	}
 	if len(ids) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -198,7 +209,7 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 		return plugin.OperatorErrorResponse(opererr.New(
 			tb.Str("pppoe: no session with sid=").Uint16(sid).String(),
 			"no active PPPoE session matches this session ID",
-			"show pppoe sessions",
+			cmdShowPPPoESession,
 		)), nil
 	}
 	return jsonResponse("pppoe session", sessionJSON(&ss))

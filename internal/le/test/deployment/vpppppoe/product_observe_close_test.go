@@ -44,7 +44,7 @@ func TestProductObserverRetainsOriginalBodyCloseFailure(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 			})}
-			data, err := observeProduct(context.Background(), client, "show pppoe sessions")
+			data, err := observeProduct(context.Background(), client, "show pppoe session")
 			if !errors.Is(err, test.closeFailure) {
 				t.Fatalf("original body close cause=%v, expected %v", err, test.closeFailure)
 			}

@@ -264,7 +264,6 @@ ze-l2tp:observer
 ze-l2tp:outgoing-call
 ze-l2tp:pppoe-interfaces
 ze-l2tp:pppoe-session
-ze-l2tp:pppoe-sessions
 ze-l2tp:pppoe-summary
 ze-l2tp:reliable
 ze-l2tp:session

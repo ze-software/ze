@@ -249,7 +249,7 @@ func TestProductObserverRefusesUnavailableOrIncompleteState(t *testing.T) {
 				}
 				return &http.Response{StatusCode: test.code, Body: io.NopCloser(strings.NewReader(test.body))}, nil
 			})}
-			_, err := observeProduct(context.Background(), client, "show pppoe sessions")
+			_, err := observeProduct(context.Background(), client, "show pppoe session")
 			if (err == nil) != test.accepted {
 				t.Fatalf("acceptance=%v, expected=%v, err=%v", err == nil, test.accepted, err)
 			}

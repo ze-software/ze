@@ -204,7 +204,7 @@ func sharedAccessCheckerFixture(t *testing.T, breakSecondTraffic bool) (*fakeLab
 	}
 	lab.queryFn = func(peer string, args []string) (string, error) {
 		if args[0] == "curl" {
-			if strings.Contains(args[len(args)-1], "show pppoe sessions") {
+			if strings.Contains(args[len(args)-1], `"show pppoe session"}`) {
 				rows := []sharedAccessRow{}
 				for i := range clients {
 					client := &clients[i]

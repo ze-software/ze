@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,8 @@ import (
 
 // TestClassKDisplayCommandsLimitByKey proves `show pppoe session` narrows by
 // `| limit id <id>`, declares only `id` on its pipe filter without leaking onto
-// sibling commands, and refuses bare, invalid, or retired path-selector calls.
+// sibling commands, and refuses invalid or retired path-selector calls. The
+// bare listing is TestPPPoEBareSessionListsTable.
 //
 // VALIDATES: Class K node #11 (`show pppoe session | limit id <id>`).
 // PREVENTS: pipe filter leakage onto sibling PPPoE commands, missing `limit`
@@ -39,13 +41,12 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Equal(t, command.ArgNone, rootFilters[0].Argument)
 
 	for _, sibling := range []string{
-		cmdShowPPPoESessions,
 		cmdShowPPPoEInterfaces,
 	} {
 		require.Empty(t, command.PipeFiltersForCommand(sibling), "unexpected pipe filter on %s", sibling)
 	}
 
-	t.Run("YANG command tree removes retired id and statistics containers", func(t *testing.T) {
+	t.Run("YANG command tree removes retired id, sessions and statistics containers", func(t *testing.T) {
 		schema, err := configyang.DefaultLoader()
 		require.NoError(t, err)
 		tree := configyang.BuildCommandTree(schema)
@@ -54,19 +55,13 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.Equal(t, "ze-l2tp:pppoe-session", node.WireMethod)
 		require.Empty(t, node.ArgDefs)
 		require.Nil(t, command.FindNode(tree, []string{"show", "pppoe", "session", "id"}))
+		require.Nil(t, command.FindNode(tree, []string{"show", "pppoe", "sessions"}))
 		require.Nil(t, command.FindNode(tree, []string{"show", "pppoe", "statistics"}))
 	})
 
 	sub := pppoe.NewSubsystem(pppoe.Parameters{})
 	pppoe.PublishService(sub)
 	t.Cleanup(func() { pppoe.PublishService(nil) })
-
-	t.Run("bare call refuses naming limit id fix", func(t *testing.T) {
-		resp, err := handleSession(nil, commandtest.Args())
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, resp.Status)
-		require.Contains(t, resp.Error, "fix: "+fixShowPPPoESession)
-	})
 
 	t.Run("retired positional path selector is refused", func(t *testing.T) {
 		resp, err := handleSession(nil, commandtest.Args("id", "42"))
@@ -83,7 +78,8 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
 		require.Contains(t, resp.Error, "no session with sid=42")
-		require.Contains(t, resp.Error, "fix: show pppoe sessions")
+		require.True(t, strings.HasSuffix(resp.Error, "\nfix: "+cmdShowPPPoESession),
+			"the unknown-sid fix names the bare session listing: %q", resp.Error)
 	})
 
 	t.Run("reserved zero and malformed IDs refuse with operator error", func(t *testing.T) {
@@ -130,7 +126,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 			key     string
 			handler pluginserver.Handler
 		}{
-			{key: "sessions", handler: handleSessions},
+			{key: "sessions", handler: handleSession},
 			{key: "interfaces", handler: handleInterfaces},
 		} {
 			resp, callErr := tc.handler(nil, commandtest.Args())

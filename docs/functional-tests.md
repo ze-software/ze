@@ -671,7 +671,7 @@ Error-Cause 506 and leave 40mbit in place.
 `pppoe/coa-disconnect` sends a Disconnect-Request naming the Start's
 Acct-Session-Id. It must draw a Disconnect-ACK, a PADT for the session's ID on
 the discovery socket, and one Stop carrying Admin Reset, and the session must
-leave `show pppoe sessions`.
+leave `show pppoe session`.
 
 Each request is signed by `tunnelRadiusDynamicRequest`: the
 Message-Authenticator first, then the Request Authenticator over it (RFC 5176

@@ -5093,7 +5093,7 @@ The existing bare and `all` observer summary forms remain available.
 | Command | Mode | Description |
 |---------|------|-------------|
 | `show pppoe` | run | PPPoE subsystem summary (session/interface counts) |
-| `show pppoe sessions` | run | List all active PPPoE sessions |
+| `show pppoe session` | run | List all active PPPoE sessions |
 | `show pppoe session \| limit id <sid>` | run | Show one session by session ID |
 | `show pppoe \| statistics` | run | Per-interface session counts and limits |
 | `show pppoe interfaces` | run | Configured PPPoE access interfaces |

@@ -24,7 +24,7 @@
 #   The RADIUS server accepts the one user with no Framed-IP-Address, so the
 #   address comes from the configured pool. The wire driver runs five rounds:
 #   discovery, PAP, IPCP taking the address Ze offers (asserted inside the
-#   pool), a wait for the live session in `show pppoe sessions` and for its
+#   pool), a wait for the live session in `show pppoe session` and for its
 #   one reservation in `show l2tp pool`, PADT, and a wait for no live session
 #   and no reservation before the next round.
 option=needs-linux:caps=net-admin,net-raw

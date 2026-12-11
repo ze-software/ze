@@ -770,7 +770,7 @@
       "category": "VPN and access",
       "intent": "PPPoE subscriber sessions",
       "ze": [
-        "show pppoe sessions",
+        "show pppoe session",
         "show pppoe | statistics"
       ],
       "vendors": {

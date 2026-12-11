@@ -29,42 +29,30 @@ form.";
         }
     }
 
-    rpc sessions {
-        description "One snapshot answers every session. Each row carries the session id, the
-client MAC address, the access interface, the service name, the state, the PPP unit and the
-creation time.";
-        ze:help "List every live PPPoE session across all interfaces.";
-        output {
-            leaf sessions {
-                type string;
-                description "Each object carries sid, mac, interface, service-name, state, unit and
-created-at. state is discovery, session or teardown, and created-at is UTC in RFC 3339
-form.";
-                ze:help "JSON array of session objects.";
-            }
-        }
-    }
-
     rpc session {
-        description "The state is discovery, session or teardown. Session id 0 is refused
-because RFC 2516 reserves it, and an id no session holds is reported as no session with that
+        description "Without an ID the answer is a sessions array, one row per live session
+across all interfaces, every row from one snapshot. With an ID the answer is that one
+session. The state is discovery, session or teardown. Session id 0 is refused because
+RFC 2516 reserves it, and an id no session holds is reported as no session with that
 sid.";
-        ze:help "Return one session by session ID.";
+        ze:help "List every live PPPoE session, or return one by session ID.";
         input {
             leaf session-id {
                 type uint16;
-                mandatory true;
                 description "The identifier of one PPPoE session, as a decimal number. It is the sid
-value of a 'sessions' row, and an unknown value is refused.";
+value of a row of the bare listing, and an unknown value is refused. Omitted, every
+session is listed.";
                 ze:help "PPPoE session ID (1..65535).";
             }
         }
         output {
             leaf session {
                 type string;
-                description "The object carries the same keys as one 'sessions' row: sid, mac,
-interface, service-name, state, unit and created-at.";
-                ze:help "JSON object with session detail.";
+                description "Without an ID, an object whose sessions key holds the rows. With an ID,
+one row. Each row carries sid, mac, interface, service-name, state, unit, ppp-interface,
+interface-index and created-at. state is discovery, session or teardown, and created-at is
+UTC in RFC 3339 form.";
+                ze:help "JSON object with the session list or one session.";
             }
         }
     }

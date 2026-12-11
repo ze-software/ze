@@ -45,7 +45,7 @@ func answerProductObserve(args leaction.Arguments) (any, int) {
 // The parent product action owns admission. This helper performs one bounded
 // authenticated HTTP request; it starts no process and opens no PPP socket.
 func observeProduct(ctx context.Context, client *http.Client, command string) (data json.RawMessage, err error) {
-	if command != "show pppoe sessions" && command != "show pppoe interfaces" {
+	if command != "show pppoe session" && command != "show pppoe interfaces" {
 		return nil, fmt.Errorf("unsupported product observation %q", command)
 	}
 	body, err := json.Marshal(struct {

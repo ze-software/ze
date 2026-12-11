@@ -306,7 +306,7 @@ type pppoeEchoTally struct {
 
 // openPPPoELifecycleSession admits the subscriber, authenticates it by PAP,
 // negotiates IPCP for the RADIUS-assigned address, and waits until
-// `show pppoe sessions` lists it with its PPP interface and the kernel holds
+// `show pppoe session` lists it with its PPP interface and the kernel holds
 // the point-to-point address. The caller MUST call close.
 func openPPPoELifecycleSession(ctx context.Context, plugin *sdk.Plugin, access string, radius *pppoeRadiusServer) (*pppoeLifecycleSession, error) {
 	discovery, err := tunnelPPPoEOpen(access)
@@ -499,7 +499,7 @@ func (session *pppoeLifecycleSession) sendPADT() error {
 	return session.discovery.send(session.peer.server, packet)
 }
 
-// pppoeLifecycleInterface answers the PPP interface `show pppoe sessions`
+// pppoeLifecycleInterface answers the PPP interface `show pppoe session`
 // reports for sid.
 func pppoeLifecycleInterface(ctx context.Context, plugin *sdk.Plugin, sid uint16) (string, error) {
 	var envelope struct {
@@ -508,23 +508,23 @@ func pppoeLifecycleInterface(ctx context.Context, plugin *sdk.Plugin, sid uint16
 			PPPInterface string `json:"ppp-interface"`
 		} `json:"sessions"`
 	}
-	status, err := Dispatch(ctx, plugin, "show pppoe sessions", &envelope)
+	status, err := Dispatch(ctx, plugin, "show pppoe session", &envelope)
 	if err != nil {
 		return "", err
 	}
 	if status != statusDone {
-		return "", fmt.Errorf("show pppoe sessions returned %s", status)
+		return "", fmt.Errorf("show pppoe session returned %s", status)
 	}
 	for _, row := range envelope.Sessions {
 		if row.SID != sid {
 			continue
 		}
 		if row.PPPInterface == "" {
-			return "", fmt.Errorf("show pppoe sessions lists session %d with no ppp-interface", sid)
+			return "", fmt.Errorf("show pppoe session lists session %d with no ppp-interface", sid)
 		}
 		return row.PPPInterface, nil
 	}
-	return "", fmt.Errorf("show pppoe sessions does not list session %d", sid)
+	return "", fmt.Errorf("show pppoe session does not list session %d", sid)
 }
 
 // pppoeLifecycleGateway answers ze's own address on the PPP interface: the
