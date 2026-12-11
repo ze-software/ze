@@ -53,3 +53,7 @@ These points are readings, not his words.
 ## Sixth ruling: a blocking rule written with the literal `[ none ]`
 
 Asked whether Ze should refuse a blocking rule whose list is the literal `[ none ]` (for example `from source-address [ none ]; then drop;`), Thomas chose "Accept it" over the recommended "Refuse it": writing `none` is explicit, so the rule is accepted and blocks nobody, for example as a placeholder. Not yet settled: whether the same reasoning applies to a blocking rule naming a group that explicitly holds `none`, which the fourth ruling's confirmed reading refuses.
+
+## Seventh ruling: a blocking rule naming a group that holds `none`
+
+Shown `from source-address @quarantine; then drop;` with `quarantine` holding `[ none ]`, Thomas wrote (voice-transcribed): "it must be accepted". The rule is accepted and blocks nobody, as the literal `[ none ]` is. Only a group holding nothing at all is refused in a blocking rule (third ruling). This reverses the clause of the fourth ruling's confirmed reading that refused it; that row on `docs/architecture/config/yang-config-design.md` was corrected, and a new row of 2026-12-11 beginning "A deny, drop or reject rule that names an address group holding `none`" records this ruling.
