@@ -34,26 +34,26 @@
   },
   {
     "rid": "RFC7911-3-1",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "test/plugin/adj-rib-in-replay-addpath-source.ci",
-    "unit-sha": "46dcd1be4512ce1b",
-    "claim-sha": "b516abfc46a2f084",
+    "unit-sha": "4213353cb30b60e4",
+    "claim-sha": "875e1227537f96f5",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateBody",
-    "producer-sha": "c70898d0e6aa5fce",
+    "producer-sha": "49f3f9f2f385bde5",
     "break": "body of Session.writeUpdateBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-    "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000"
+    "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000002180A0000"
   },
   {
     "rid": "RFC7911-3-1",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "test/plugin/adj-rib-in-replay-addpath-source.ci",
-    "unit-sha": "46dcd1be4512ce1b",
-    "claim-sha": "ba22bc95a6496129",
+    "unit-sha": "4213353cb30b60e4",
+    "claim-sha": "b516abfc46a2f084",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateBody",
-    "producer-sha": "c70898d0e6aa5fce",
+    "producer-sha": "49f3f9f2f385bde5",
     "break": "body of Session.writeUpdateBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-    "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000000180A0000"
+    "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000"
   }
 ]

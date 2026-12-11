@@ -19,7 +19,7 @@
 #           costs bgp-rs its delta-convergence loop for the whole peer.
 #
 # RFC requirement: RFC7911-3-1 positive -- the destination that negotiated ADD-PATH
-# receives 00000000180A0000, the four-octet Path Identifier prepended to the
+# receives 00000002180A0000, the four-octet Path Identifier prepended to the
 # 10.0.0.0/24 prefix, asserted as exact wire hex on a running daemon (Section 3).
 # RFC requirement: RFC7911-3-1 negative -- the destination that negotiated no
 # ADD-PATH receives 180A0000, the same prefix with no Path Identifier, from the same
@@ -27,8 +27,8 @@
 # follow the negotiation rather than the code path (Section 3).
 # RFC requirement: RFC7911-2-2 positive -- two sources announce 10.0.0.0/24
 # under the same received Path Identifier 1. The ADD-PATH destination receives
-# the first source under local identifier 0 on both live forwarding and replay,
-# then the second source under distinct local identifier 2, preserving two paths
+# the first source under local identifier 2 on both live forwarding and replay,
+# then the second source under distinct local identifier 3, preserving two paths
 # instead of replacing the first with the second (Section 2). These exact local
 # values belong to this deterministic fixture; numerical inequality between a
 # local identifier and the source's identifier is not an RFC requirement.
@@ -98,10 +98,11 @@ EOF_SOURCE
 # for. RFC 4271 Section 5.1.2 prepends ze's own AS 65000 (0xFDE8) towards an external
 # peer; ORIGIN and NEXT_HOP are relayed verbatim.
 #   AS_PATH:    40020A02020000FDE80000FDE9   AS_SEQUENCE[65000, 65001]
-#   NLRI:       00000000180A0000             ze's OWN identifier, then 10.0.0.0/24
-# The fixture starts the local allocator at 0. The observer's API barrier
-# retains identifier 1, so the later collision source receives local 2. Exact
-# 0/2 are deterministic fixture expectations; the RFC property is that the two
+#   NLRI:       00000002180A0000             ze's OWN identifier, then 10.0.0.0/24
+# The local allocator never issues 0, which it reserves for an unknown
+# withdrawal. The observer's API barrier retains identifier 1, so the first
+# source receives local 2 and the later collision source local 3. Exact
+# 2/3 are deterministic fixture expectations; the RFC property is that the two
 # advertised source paths remain distinct for this recipient.
 # attr len = 4+13+7 = 24 = 0x18; total = 19+2+2+24+8 = 55 = 0x37.
 stdin=dest-addpath:terminator=EOF_DEST_AP
@@ -110,12 +111,12 @@ option=timeout:value=40s
 option=bind:value=127.0.0.2
 
 # seq=1 CONTROL -- the LIVE forward.
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000000180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000002180A0000
 # seq=2 SUBJECT -- the REPLAY, reconstructed from the stored route.
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000000180A0000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDE94003040101010100000002180A0000
 # seq=3 COLLISION -- AS65004 announced the same prefix and received ID1.
-# Its distinct local ID2 keeps the first source's still-advertised ID0 separate.
-expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDEC4003040101010100000002180A0000
+# Its distinct local ID3 keeps the first source's still-advertised ID2 separate.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDEC4003040101010100000003180A0000
 action=rewrite:conn=1:seq=3:source=addpath-collision-release:dest=addpath-collision-ap-done
 EOF_DEST_AP
 
