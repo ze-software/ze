@@ -292,6 +292,12 @@ rule: it goes in the spec or commit it applies to.
 
 ## How agents work
 
+- No agent, main session or subagent, calls a tool backed by a model of the
+  strongest tier (on Claude Code, the `advisor` tool, which runs on Fable)
+  unless Thomas authorized that use for that piece of work. A tool that
+  consults another model is a use of that model's tier, and the authorization
+  the strongest tier needs applies to it as to a spawned agent. Every agent
+  brief says so.
 - Before handing work back, clean up the task's obsolete temporary files and
   local servers. Check ownership, references and running processes first;
   preserve current deliverables, originals, useful comparisons and other
