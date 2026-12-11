@@ -45,7 +45,7 @@ func Render(entries []Entry, hidden ...HiddenFailureEntry) ([]byte, error) {
 	anchors := catalogHeadingAnchors(verbs, groups)
 
 	var out bytes.Buffer
-	line(&out, "> **Pre-Alpha.** This page is auto-generated from `ze help command --json`.")
+	line(&out, "> **Pre-Alpha.** This page is auto-generated from `ze help command '|' json`.")
 	line(&out, "")
 	line(&out, "# Command Catalog")
 	line(&out, "")

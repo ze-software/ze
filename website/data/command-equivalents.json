@@ -2,7 +2,7 @@
   "schema-version": 1,
   "updated": "2026-11-22",
   "title": "Command equivalents",
-  "summary": "Curated vendor command equivalents joined with the live Ze command catalog generated from ze help command --json. Ze paths are exact join keys; vendor commands are migration hints with provenance and confidence.",
+  "summary": "Curated vendor command equivalents joined with the live Ze command catalog generated from ze help command '|' json. Ze paths are exact join keys; vendor commands are migration hints with provenance and confidence.",
   "vendors": {
     "junos-mx": {
       "label": "Juniper Junos MX",

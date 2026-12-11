@@ -28,7 +28,7 @@ import (
 // 396 pages of about 10KB each.
 var renderCommandSurfaces = renderNativeCommandSurfaces
 
-// CommandCatalog answers `ze help command --json` from the daemon binary named,
+// CommandCatalog answers `ze help command '|' json` from the daemon binary named,
 // run in dir, and refuses an answer that does not parse as the catalog.
 // The caller's context owns the command and its process group until it is joined.
 //

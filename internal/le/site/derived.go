@@ -404,7 +404,7 @@ func writeLLMSCommands(out *textbuf.Buffer, inputs *llmsInputs) {
 	}
 
 	out.Str("## CLI command surface\n\n")
-	out.Str("The command catalog is generated from `ze help command --json`, not ").Str("hand-written. Modes: ").
+	out.Str("The command catalog is generated from `ze help command '|' json`, not ").Str("hand-written. Modes: ").
 		Str(strings.Join(counted, ", ")).Str(".\n")
 	out.Str("`daemon` commands require a running Ze daemon. `read-only` commands query ").
 		Str("state. `offline` commands can run without daemon state. `pipes` groups operators as ").

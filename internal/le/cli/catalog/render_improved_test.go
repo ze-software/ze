@@ -170,7 +170,7 @@ func TestRenderTargetedProseEscaping(t *testing.T) {
 // declared canonical examples for both daemon and local commands via
 // command.ReadDeclarations().
 // PREVENTS: clicatalog.Collect dropping Examples and diverging from
-// ze help command --json.
+// ze help command '|' json.
 func TestCollectPopulatesDeclaredExamples(t *testing.T) {
 	entries := collectForTest(t)
 	found := make(map[string][]command.CommandExample)

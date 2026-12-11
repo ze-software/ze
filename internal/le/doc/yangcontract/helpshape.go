@@ -26,7 +26,7 @@
 // would leave part of the corpus with no shape to satisfy (AC-16).
 //
 // The third surface is the one this gate was blind to until 2026-08-31. The
-// published catalog `ze help command --json` merges the command tree with the
+// published catalog `ze help command '|' json` merges the command tree with the
 // offline local registry (cmd/ze/help_command.go, collectCommands), so a gate
 // that walked the tree alone reported GREEN over 601 nodes while
 // `request wireguard keypair` published a two-sentence, 41-word description
@@ -131,7 +131,7 @@ type HelpShapeReport struct {
 	RPCsWithHelp         int `json:"rpcs-with-help"`
 	// RPCLeaves counts every rpc input and output leaf, NotificationLeaves
 	// every notification leaf, and the WithSummary pair those that declare a
-	// ze:help. Each reaches `ze help ai --json`, the MCP tool schema and the
+	// ze:help. Each reaches `ze help ai '|' json`, the MCP tool schema and the
 	// gRPC schema.
 	RPCLeaves                     int `json:"rpc-leaves"`
 	RPCLeavesWithSummary          int `json:"rpc-leaves-with-summary"`

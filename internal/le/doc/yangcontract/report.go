@@ -76,7 +76,7 @@ type CommandEntry struct {
 // wire method the help surfaces publish for it.
 //
 // Module and RPC name the file and the statement an author has to open, and
-// WireMethod is the method `ze schema methods` and `ze help ai --json` print,
+// WireMethod is the method `ze schema methods` and `ze help ai '|' json` print,
 // which is the one a caller sends.
 type RPCDeclaration struct {
 	WireMethod string `json:"wire-method"`

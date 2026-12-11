@@ -383,7 +383,7 @@ func liveFacts() map[string]live {
 	return map[string]live{
 		"cli_commands": {
 			Category: categoryBuiltBinary,
-			Source:   "ze help command --json, run against the ze the site build found",
+			Source:   "ze help command '|' json, run against the ze the site build found",
 		},
 		"config_sections": {
 			Category: categoryBuiltBinary,

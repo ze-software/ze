@@ -216,7 +216,12 @@ func TestDesignReferencesUseTheNativeOwner(t *testing.T) {
 func TestMissingTrackedPopulationFailsClosed(t *testing.T) {
 	// VALIDATES: a missing Git population is an operational failure, never an empty green scan.
 	// PREVENTS: losing Git or invoking the action outside a checkout disabling every check.
-	_, err := checkLinks(t.TempDir())
+	root := t.TempDir()
+	// Stop git's discovery at root: le's Go temp base can sit inside a git
+	// checkout, where git would list that checkout's (empty) population of
+	// root instead of failing, and the test would not drive the outside case.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+	_, err := checkLinks(root)
 	if err == nil || !strings.Contains(err.Error(), "listing tracked") {
 		t.Fatalf("err=%v", err)
 	}

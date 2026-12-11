@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (295)
+- [show](#show) (294)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (23)
@@ -1252,6 +1252,10 @@ Mode: offline
 
 This command runs offline.
 
+**Examples:**
+- `help ai api` -- Print the daemon API section of the agent reference.
+- `help ai | json` -- Print the whole agent reference as JSON.
+
 ### `help command`
 
 A filter word keeps the commands whose path holds it, and the answer renders as JSON for a program to read.
@@ -1264,7 +1268,7 @@ This command runs offline.
 
 **Examples:**
 - `help command` -- List every command this binary carries with its summary.
-- `help command --json` -- Print the full command catalog as JSON.
+- `help command | json` -- Print the full command catalog as JSON.
 
 ## monitor
 
@@ -1450,7 +1454,7 @@ Usage: `plugin command complete <partial>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `partial` | `string` | yes |  | Partial command text | The text typed so far. The candidates match it on a case-insensitive prefix over the plugin command names. |
+| `partial` | `string` | yes |  | Partial command text | The text typed so far: every word after complete, or after the keyword partial, joined by one space. No word in it is read as a keyword. The candidates match it on a case-insensitive prefix over the plugin command names. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1467,7 +1471,7 @@ Usage: `plugin command help <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Plugin command name | The full command name, as system command list prints it. A name no plugin registered fails with unknown plugin command. |
+| `name` | `string` | yes |  | Plugin command name | The full command name, as system command list prints it: every word after help, or after the keyword name, joined by one space. No word in it is read as a keyword. A name no plugin registered fails with unknown plugin command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3043,7 +3047,7 @@ Usage: `request peer <selector> disable [message <message>]`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | An address or peer name; \* or a pattern for refresh, borr, eorr and flush | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, or \* for every peer. 'refresh', 'borr', 'eorr' and 'flush' act on every peer it matches. 'teardown', 'notify', 'disable', 'enable', 'pause', 'resume' and 'clear soft' act on one session: they refuse \*, an exclusion such as !edge1, and a selector that matches more than one peer, and they accept a pattern or glob that matches exactly one peer. |
-| `message` | `string` |  |  | Shutdown communication | Every word after disable, joined by one space. Absent, the Cease carries Administrative Shutdown as its communication. |
+| `message` | `string` |  |  | Shutdown communication | Every word after disable, or after the keyword message, joined by one space. No word in it is read as a keyword. Absent, the Cease carries Administrative Shutdown as its communication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3210,7 +3214,7 @@ selector names one peer: \*, an exclusion and a selector matching several peers
 are refused.
 
 Mode: daemon | Wire: `ze-bgp:peer-teardown`
-Usage: `request peer <selector> teardown <cease-subcode>`
+Usage: `request peer <selector> teardown <cease-subcode> [message <message>]`
 
 **Arguments:**
 
@@ -3218,6 +3222,7 @@ Usage: `request peer <selector> teardown <cease-subcode>`
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | An address or peer name; \* or a pattern for refresh, borr, eorr and flush | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, or \* for every peer. 'refresh', 'borr', 'eorr' and 'flush' act on every peer it matches. 'teardown', 'notify', 'disable', 'enable', 'pause', 'resume' and 'clear soft' act on one session: they refuse \*, an exclusion such as !edge1, and a selector that matches more than one peer, and they accept a pattern or glob that matches exactly one peer. |
 | `cease-subcode` | `uint` | yes |  | BGP cease NOTIFICATION subcode | The value is a whole number from 0 to 255, and a value outside that range is refused. Ze puts it in the Cease NOTIFICATION it sends before it closes the session. |
+| `message` | `string` |  |  | Shutdown Communication | Every word after the subcode, or after the keyword message, joined by one space. No word in it is read as a keyword, so a message can hold the words cease-subcode or message. Absent, Ze sends the subcode's name as the communication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3714,12 +3719,13 @@ Usage: `send bgp <selector> unicast <prefix> [next-hop <address>] [community <va
 
 The encoding word says how the rest of the line is read. text is the
 route syntax docs/architecture/api/update-syntax.md states, hex and b64 are wire octets, and
-cursor replays a stored position. 'show bgp encode' builds a hex payload. The tokens after
-the encoding word are that encoding's own grammar, and this model states the encoding
-alone.
+cursor replays a stored position. 'show bgp encode' builds a hex payload. The words after
+the encoding word are the message, in that encoding's own grammar, which update-syntax.md
+states: it is recursive, so this model declares it as one leaf that takes the rest of the
+line.
 
 Mode: daemon | Wire: `ze-bgp:peer-update`
-Usage: `send bgp <selector> update <text|hex|b64|cursor>`
+Usage: `send bgp <selector> update <text|hex|b64|cursor> [message <message>]`
 
 **Arguments:**
 
@@ -3727,6 +3733,7 @@ Usage: `send bgp <selector> update <text|hex|b64|cursor>`
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | \* for every peer, or an address, a peer name or an AS pattern | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, a comma-separated list of those, or \* for every peer. The message goes to each session the selector matches. |
 | `encoding` | `enum` | yes | `text`, `hex`, `b64`, `cursor` | How the tokens after this word are read. | The word is required and any other word there is refused before the handler runs. hex and b64 keep the structure of text with the octets in place of the words. cursor keeps the attributes of the last command per process and peer, so a later command names only what changed, and 'cursor done' clears them. |
+| `message` | `string` |  |  | The update, in the encoding's grammar | Every word after the encoding, joined by one space, read in the grammar the encoding names. No word in it is read as a keyword of this command, so a message can hold the words encoding or message. Absent, the encoding reads no word. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4040,7 +4047,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show isis spf-log` | read-only | Show recent IS-IS SPF runs. |
 | `show l2tp` | read-only | L2TP tunnel, session, and subscriber state. |
 | `show l2tp config` | read-only | Show the resolved L2TP configuration. |
-| `show l2tp cqm` | read-only | Show subscriber line quality (CQM latency buckets; narrow with \| limit login \<login\>). |
+| `show l2tp cqm` | read-only | Show subscriber line quality (CQM latency buckets), narrowed by \| limit login \<login\>. |
 | `show l2tp echo` | read-only | Show LCP echo health for one subscriber (narrow with \| limit login \<login\>). |
 | `show l2tp health` | read-only | Find your worst L2TP sessions at a glance. |
 | `show l2tp listeners` | read-only | Show which UDP sockets are listening for L2TP. |
@@ -4073,7 +4080,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ospf instance` | read-only | Show the configured OSPFv2 instances (RFC 6549 Multi-Instance). |
 | `show ospf interface` | read-only | Show OSPF-enabled interfaces. |
 | `show ospf ipv6` | read-only | Show the OSPFv3 (IPv6) address-family instances (RFC 5838). |
-| `show ospf ipv6 database` | read-only | Show the OSPFv3 (IPv6) link-state database; \| recursive decodes each LSA (RFC 5340). |
+| `show ospf ipv6 database` | read-only | Show the OSPFv3 (IPv6) link-state database, where \| recursive decodes each LSA (RFC 5340). |
 | `show ospf ipv6 database router-information` | read-only | Show the OSPFv3 Router Information LSAs (RFC 7770). |
 | `show ospf ipv6 graceful-restart` | read-only | Show OSPFv3 (IPv6) Graceful Restart state (RFC 5187). |
 | `show ospf ipv6 instance` | read-only | Enumerate the active OSPFv3 address-family instances (RFC 5838 section 2). |
@@ -4107,8 +4114,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show policy test` | read-only | Dry-run a BGP UPDATE through a policy chain (read-only, safe). |
 | `show pppoe` | read-only | PPPoE session and protocol state. |
 | `show pppoe interfaces` | read-only | Show which interfaces are accepting PPPoE sessions. |
-| `show pppoe session` | read-only | Show full detail for one PPPoE session (narrow with \| limit id \<id\>). |
-| `show pppoe sessions` | read-only | List all active PPPoE sessions. |
+| `show pppoe session` | read-only | List PPPoE sessions, or show one (narrow with \| limit id \<id\>). |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
 | `show rib` | read-only | Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths. |
@@ -4874,9 +4880,15 @@ Returns possible completions for the given input. Used internally by the CLI
 editor, but also callable for scripting.
 
 Mode: read-only | Wire: `ze-meta:bgp-command-complete`
-Usage: `show command complete`
+Usage: `show command complete <partial>`
 Answer shape: `tab`
 Column orders: `value`, `short-help`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `partial` | `string` | yes |  | Partial command text | The text typed so far: every word after complete, or after the keyword partial, joined by one space. No word in it is read as a keyword. Write args first to complete an argument of the command named after it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4886,8 +4898,14 @@ Gives you the full description, expected arguments, and usage pattern for one
 command.
 
 Mode: read-only | Wire: `ze-meta:bgp-command-help`
-Usage: `show command help`
+Usage: `show command help <path>`
 Answer shape: `doc`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `path` | `string` | yes |  | Command path | The command path, as system command list prints it: every word after help, or after the keyword path, joined by one space. No word in it is read as a keyword. A path in neither the builtin table nor the plugin registry fails with unknown command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4898,7 +4916,7 @@ matches the running version. With no section it prints a summary with counts.
 
 Mode: read-only | Wire: `ze-help:show-command-reference`
 Usage: `show command reference [cli] [api] [mcp] [dispatch] [all]`
-Answer shape: `blob`
+Answer shape: `doc`
 
 **Arguments:**
 
@@ -4910,7 +4928,7 @@ Answer shape: `blob`
 | `dispatch` | `flag` |  |  | Dispatch keys for daemon commands. | Print the dispatch section: Dispatch keys for daemon commands. Sections combine. |
 | `all` | `flag` |  |  | Every section combined. | Print the all section: Every section combined. Sections combine. |
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show config activate`
 
@@ -8003,7 +8021,7 @@ Column orders: `session-count`, `interface-count`, `captured-at`, `sessions-acti
 Command-specific:
 - `statistics` -- Show PPPoE protocol message counters
 
-**Subcommands:** `interfaces`, `session`, `sessions`
+**Subcommands:** `interfaces`, `session`
 
 ### `show pppoe interfaces`
 
@@ -8019,32 +8037,21 @@ Column orders: `name`, `ifindex`, `sessions`, `max-sessions`, `service-names`
 
 ### `show pppoe session`
 
-Narrow by local session ID with '\| limit id \<id\>'. Returns
-discovery tags, LCP/NCP state, assigned addresses, and traffic counters. Zero is
+Without a pipe, lists every live PPPoE session, one row each:
+session ID, state, client MAC, access interface, service name, PPP interface and
+unit, and creation time. Narrow to one session with '\| limit id \<id\>'. Zero is
 refused because RFC 2516 reserves it, and an unknown id is refused with 'no
-session with sid'. List all sessions with show pppoe sessions.
+session with sid'.
 
 Mode: read-only | Wire: `ze-l2tp:pppoe-session`
 Usage: `show pppoe session`
-Answer shape: `doc`
-Column orders: `sid`, `state`, `mac`, `interface`, `service-name`, `ppp-interface`, `unit`, `interface-index`, `created-at`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `limit` `id` `<value>` -- Narrow PPPoE session detail by local session ID
-
-### `show pppoe sessions`
-
-One line per session: session ID, MAC, subscriber
-login, uptime, and assigned addresses.
-
-Mode: read-only | Wire: `ze-l2tp:pppoe-sessions`
-Usage: `show pppoe sessions`
 Answer shape: `tab`
 Column orders: `sid`, `state`, `mac`, `interface`, `service-name`, `ppp-interface`, `unit`, `interface-index`, `created-at`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `id` `<value>` -- Narrow the PPPoE session list to one session by local session ID
 
 ### `show probe-round`
 
@@ -8100,7 +8107,7 @@ Column orders: `prefix`, `next-hop`, `protocol`, `priority`, `family`, `route-ty
 
 ### `show rib candidates`
 
-Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path the chain that hid it: \`source\` (the protocol's own \`filter import\`) or \`central\` (\`rib filter import\`). \`\| limit prefix \<prefix\>\` narrows the answer to one prefix.
+Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path the chain that hid it: \`source\` (the protocol's own \`filter import\`) or \`central\` (\`rib filter import\`). \`\| limit prefix \<prefix\>\` narrows the answer to one prefix, and so does the prefix typed alone after the command (\`show rib candidates 10.0.0.0/24\`).
 
 Mode: read-only
 Usage: `show rib candidates`
@@ -8968,9 +8975,12 @@ You can verify which release is deployed on this box.
 Mode: read-only, offline | Wire: `ze-cmd:show-version`
 Usage: `show version`
 Answer shape: `doc`
-Column orders: `version`
+Column orders: `version`, `build`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `extensive` -- Also show the build details: commit, Go toolchain, platform and image
 
 **Subcommands:** `list`
 
@@ -9230,7 +9240,7 @@ Usage: `system command complete <partial>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `partial` | `string` | yes |  | Partial command text | The text typed so far. The candidates match it on a case-insensitive prefix, and a prefix that matches nothing answers an empty list. |
+| `partial` | `string` | yes |  | Partial command text | The text typed so far: every word after complete, or after the keyword partial, joined by one space. No word in it is read as a keyword. The candidates match it on a case-insensitive prefix, and a prefix that matches nothing answers an empty list. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9248,7 +9258,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Command name | The full command name, as command list prints it. A name in neither registry fails with unknown command. |
+| `name` | `string` | yes |  | Command name | The full command name, as command list prints it: every word after help, or after the keyword name, joined by one space. No word in it is read as a keyword. A name in neither registry fails with unknown command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9269,12 +9279,18 @@ Usage: `system command list`
 
 ### `system dispatch`
 
-Ze joins the words after the keyword into one command string and runs it
-through the text dispatcher the CLI uses. A plugin command is reachable this
-way. With no dispatcher, the command fails with 'dispatcher not available'.
+Ze runs the command line typed after the keyword through the text
+dispatcher the CLI uses. A plugin command is reachable this way. With no dispatcher, the
+command fails with 'dispatcher not available'.
 
 Mode: read-only | Wire: `ze-plugin:system-dispatch`
-Usage: `system dispatch`
+Usage: `system dispatch [command <command>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `command` | `string` |  |  | Command line to dispatch | The command line to run, as its words are typed. No word in it is read as a keyword of this command, so the line can hold the word command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9730,7 +9746,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*555 commands total.*
+*554 commands total.*
 
 ## Hidden commands
 

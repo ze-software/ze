@@ -49,7 +49,7 @@ import (
 
 // Argument describes one typed argument in the published command grammar.
 // ShortHelp is the leaf's ze:help summary and Description its long
-// explanation, the two keys `ze help command --json` carries for an argument.
+// explanation, the two keys `ze help command '|' json` carries for an argument.
 // Neither is derived from the other, and an undeclared text is absent.
 type Argument struct {
 	Name        string   `json:"name"`
@@ -75,7 +75,7 @@ type Entry struct {
 	TaskSupport string     `json:"task-support,omitempty"`
 	Args        []Argument `json:"args,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe, the
-	// list `ze help command --json` publishes (command.PipeOperations).
+	// list `ze help command '|' json` publishes (command.PipeOperations).
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
 	AnswerShape    string                       `json:"answer-shape,omitempty"`
 	AddressFields  []string                     `json:"address-fields,omitempty"`
@@ -546,7 +546,7 @@ func argumentKind(kind command.ArgKind) string {
 
 // pipeOperationsFor answers the `pipe-operations` list and the declared answer
 // shape of one command, from the declaration the catalog already resolved for
-// it. The join is command.PipeOperations, which `ze help command --json` and
+// it. The join is command.PipeOperations, which `ze help command '|' json` and
 // `show command help` read too, so the catalogs agree by derivation rather
 // than by comparison. A command no surface pipes publishes neither
 // (command.PipeLayerReached). wireToPaths is cli.WireToPaths, fetched once by

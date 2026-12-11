@@ -1,4 +1,4 @@
-> **Pre-Alpha.** This page is auto-generated from `ze help command --json`.
+> **Pre-Alpha.** This page is auto-generated from `ze help command '|' json`.
 
 # Command Catalog
 

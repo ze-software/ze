@@ -239,7 +239,7 @@ type publishedCommand struct {
 	TaskSupport string                `json:"task-support,omitempty"`
 	Args        []publishedCommandArg `json:"args,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe, the
-	// one list `ze help command --json` publishes. Operators, Pipes and
+	// one list `ze help command | json` publishes. Operators, Pipes and
 	// Aliases read it by source.
 	PipeOperations []publishedPipeOperation `json:"pipe-operations,omitempty"`
 	AnswerShape    string                   `json:"answer-shape,omitempty"`
@@ -311,7 +311,7 @@ func (c *publishedCommand) Aliases() []publishedCommandAlias {
 }
 
 // commandCatalogGenerationTimeout bounds one run of the compiled daemon's
-// `ze help command --json`, which compiles nothing. It is a variable so a test
+// `ze help command | json`, which compiles nothing. It is a variable so a test
 // can prove the bound covers the command and not the compile before it.
 var commandCatalogGenerationTimeout = 2 * time.Minute
 
@@ -568,7 +568,7 @@ const shippedCommandCatalogBase = "ze_core"
 // It compiles first and runs second, each under its own bound. It used to `go
 // run` the daemon under the command's two minutes, and a compile on a loaded
 // host (`./le verify worktree` runs this beside every other stage) outlasted
-// them: "generate `ze help command --json`: signal: killed".
+// them: "generate `ze help command | json`: signal: killed".
 func loadLiveCommandCatalog(ctx context.Context, root, commandCatalogPath string) (raw []byte, commands []publishedCommand, err error) {
 	if commandCatalogPath != "" {
 		data, err := os.ReadFile(commandCatalogPath) //nolint:gosec // caller-selected fixture or repository artifact
@@ -622,25 +622,25 @@ func BuildDaemon(ctx context.Context, repository, dir string) (string, error) {
 	return binary, nil
 }
 
-// runCommandCatalog runs the daemon binary's `ze help command --json` in dir,
+// runCommandCatalog runs the daemon binary's `ze help command | json` in dir,
 // and answers the catalog it printed with the catalog parsed.
 func runCommandCatalog(ctx context.Context, dir, binary string) ([]byte, []publishedCommand, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandCatalogGenerationTimeout)
 	defer cancel()
 	// #nosec G204 -- the binary is a daemon the caller built, and the argv is
 	// fixed.
-	cmd := osexec.CommandContext(ctx, binary, "help", "command", "--json")
+	cmd := osexec.CommandContext(ctx, binary, "help", "command", "|", "json")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := runCatalogProcess(ctx, cmd); err != nil {
-		return nil, nil, fmt.Errorf("generate `ze help command --json`: %w: %s",
+		return nil, nil, fmt.Errorf("generate `ze help command | json`: %w: %s",
 			err, strings.TrimSpace(stderr.String()))
 	}
 	data := stdout.Bytes()
-	commands, err := parseCommandCatalog("ze help command --json", data)
+	commands, err := parseCommandCatalog("ze help command | json", data)
 	return data, commands, err
 }
 
@@ -804,7 +804,7 @@ func compareWebsiteCommandCatalog(root, path string, live []publishedCommand) []
 	}
 	for i := range published {
 		// The website derives display syntax from the canonical description.
-		// It is not part of `ze help command --json`.
+		// It is not part of `ze help command | json`.
 		published[i].Syntax = ""
 	}
 	liveJSON, err := json.Marshal(live)

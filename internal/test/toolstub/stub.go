@@ -31,7 +31,7 @@ func appendCall(path string, args []string) error {
 // checkDockerKernel) runs in its probe container, and kernelProbeAnswer is a
 // kernel that has every feature Ze enrolls, in the shape that command prints.
 const (
-	kernelProbe       = "doctor --json kernel-capabilities"
+	kernelProbe       = "doctor kernel-capabilities"
 	kernelProbeAnswer = `{"ready":true,"capabilities":[{"subsystem":"netlink","kernel":"CONFIG_NET","state":"present"}]}`
 )
 

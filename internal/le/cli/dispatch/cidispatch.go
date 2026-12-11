@@ -499,7 +499,7 @@ func literal(arg string) (string, bool) {
 
 // leadingLiteral answers the static text at the start of a computed command
 // argument. A textbuf chain such as
-// `tb.Str("show bgp peer ").Str(addr)` yields "show bgp peer".
+// `tb.Str("show l2tp session ").Str(id)` yields "show l2tp session".
 //
 // The static prefix is the part a command-tree migration breaks. Checking it
 // catches command-tree migrations while permitting computed suffixes. A

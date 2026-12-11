@@ -256,8 +256,9 @@ tool table and settings: [go-style/tool-rules.md](go-style/tool-rules.md).
 
 Line length: 100 columns, advisory. File length: 1000 lines is where you look
 for a second concern (the only threshold). Indentation, function length and
-assertion density carry no number to enforce:
-[go-style/tool-rules.md](go-style/tool-rules.md), "By the numbers".
+assertion density carry no number to enforce.
+
+Their guidance: [go-style/tool-rules.md](go-style/tool-rules.md), "By the numbers".
 
 ## Where Ze differs from standard Go
 

@@ -1569,7 +1569,7 @@ Every published command page is generated from one file. A build compiles
 `cmd/ze` once, with `ze_core` and every gate `feature-gates.txt` declares, into a
 temporary directory it removes afterwards. `publishCommandCatalog` asks
 `internal/le/doc/yangcontract.CommandCatalog` for the answer that binary's
-`ze help command --json` gives, and writes it to
+`ze help command '|' json` gives, and writes it to
 `../gh-pages/data/cli-commands.json`. The configuration tree above is read from
 the same binary. The producers below read that file and nothing else.
 `yangcontract.BuildDaemon` performs the compile, under a 15-minute bound of its

@@ -155,7 +155,7 @@ func writeCommandControls(out *textbuf.Buffer, groups []commandGroup) {
 // page that names the command count shows that value.
 func cliReferenceLead(lookup *factLookup) string {
 	return lookup.marked("cli_commands") + " commands across " + lookup.marked("cli_groups") +
-		" groups, generated straight from <code>ze help command --json</code> -- the same live " +
+		" groups, generated straight from <code>ze help command '|' json</code> -- the same live " +
 		"command registry the binary itself uses, including the pipe operators available to each " +
 		`command. Full machine-readable list: <a href="` + cliReferenceRoot + catalogFile + `">` +
 		catalogFile + "</a>."
@@ -589,7 +589,7 @@ func cliReferenceMirror(
 	var out textbuf.Buffer
 	out.Reset().Str("# CLI Reference\n\n")
 	out.Str(lookup.plain("cli_commands")).Str(" commands across ").Str(lookup.plain("cli_groups")).
-		Str(" groups, generated straight from `ze help command --json` -- the same live command registry ").
+		Str(" groups, generated straight from `ze help command '|' json` -- the same live command registry ").
 		Str("the binary itself uses, so this list cannot drift from what the binary actually supports. ").
 		Str("Full machine-readable list (path, mode, description, pipe operators, command pipes, and ").
 		Str("aliases for every command): [").Str(catalogFile).Str("](").Str(siteBase).Str(catalogFile).Str(").\n\n")

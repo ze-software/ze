@@ -47,7 +47,7 @@ type Command struct {
 	// prefix. Their presence is what admits `| resolve` and `| origin`.
 	AddressFields []string `json:"address-fields,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe, its
-	// aliases included: the list `ze help command --json` publishes
+	// aliases included: the list `ze help command '|' json` publishes
 	// (command.PipeOperations).
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
 	// Failures are the operational failure modes declared for this exact

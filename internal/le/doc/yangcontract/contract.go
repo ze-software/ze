@@ -241,7 +241,7 @@ func Validate(root string) (ValidationResult, error) {
 // wire method the help surfaces publish for it, sorted by method.
 //
 // The methods come from yang.PublishedRPCs, the function `ze schema methods`
-// (loadAPIRPCs) and `ze help ai --json` (aihelp.SchemaRegistry) both publish
+// (loadAPIRPCs) and `ze help ai '|' json` (aihelp.SchemaRegistry) both publish
 // through, so this gate judges the spelling a caller reads rather than a
 // second derivation of it: each rpc carries the method of the ze:command node
 // that points at it. An rpc no node points at, and that declares no ze:method

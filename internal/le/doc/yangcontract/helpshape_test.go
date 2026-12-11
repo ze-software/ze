@@ -719,7 +719,7 @@ func TestHelpShapeGateWalksAnRPCOutsideAnAPIModule(t *testing.T) {
 // command nodes and 211 RPCs and answered "every command node and every RPC
 // declares a summary of one short sentence" while
 // `request wireguard keypair` published a two-sentence, 41-word description
-// through `ze help command --json`, because the offline registry the catalog
+// through `ze help command '|' json`, because the offline registry the catalog
 // merges was never read (plan/journal/gate-excludes-part-of-its-population.md).
 // The assertion is driven from HelpShape, the exported entry point the action
 // calls, so a walk that collects the population and never judges it fails here.
@@ -899,7 +899,7 @@ func TestHelpShapeGateRefusesAnEmptyOfflineRegistry(t *testing.T) {
 // PREVENTS: the hole that reappears one layer down. Go forbids importing a main
 // package, so `help ai`, `help command` and `update serve` reach no gate that
 // links the product, and all three publish a description through
-// `ze help command --json`.
+// `ze help command '|' json`.
 func TestHelpShapeGateReadsTheMainPackageRegistrations(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "cmd", "ze")
@@ -1088,7 +1088,7 @@ func TestHelpShapeRefusesAnRPCWithNoDescription(t *testing.T) {
 // VALIDATES: an offline local command whose summary the commit under test
 // wrote, with no long text beside it, is refused.
 // PREVENTS: the published catalog carrying a row with a summary and no
-// explanation. `ze help command --json` merges the command tree with the
+// explanation. `ze help command '|' json` merges the command tree with the
 // offline registry, so a registration outside the tree reaches an operator
 // through no other gate.
 func TestHelpShapeRefusesALocalWithNoDescription(t *testing.T) {

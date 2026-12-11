@@ -122,7 +122,7 @@ category of each one so a reader can tell what kind of claim a number is.
 | Category | What it is a claim about | Example | Committed? |
 |----------|--------------------------|---------|------------|
 | Committed data | a commit | `repo.go_packages` | Yes |
-| Built binary | a binary somebody built | `cli_commands`, from `ze help command --json` | No. Recorded under the `live` key, with no value and with the command that answers it |
+| Built binary | a binary somebody built | `cli_commands`, from `ze help command '\|' json` | No. Recorded under the `live` key, with no value and with the command that answers it |
 | Network | a remote service | `github_stars`, from api.github.com | No. The build carries the previously published value when the reach fails |
 | Network, committed by a command | a remote service whose answer changes only when the project acts | the release data (`release.*`), from the releases list on api.github.com | Yes, by `./le site release update` into `website/data/github-releases.json`. The build reads that file and never reaches the network for it ("Release data" below) |
 | Site-owned | the website's own tree | the blog article count | Not about this repository at all |

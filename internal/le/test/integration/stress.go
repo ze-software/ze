@@ -170,7 +170,7 @@ type stressReach struct {
 	receiverIP   string
 	receiverASN  int
 	// queryURL is fetched in the DUT namespace while the routes are held. The
-	// looking glass serves it from `show bgp rib best`, which renders each
+	// looking glass serves it from `show bgp rib | best`, which renders each
 	// route's communities through Community.AppendText.
 	queryURL string
 }

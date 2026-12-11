@@ -224,7 +224,7 @@ func TestHelpShapeJudgesAnInheritedArgumentOnce(t *testing.T) {
 
 // VALIDATES: an rpc input, rpc output and notification leaf's ze:help is
 // judged under the two caps and counted on its own corpus line.
-// PREVENTS: a leaf summary past the render bound reaching `ze help ai --json`,
+// PREVENTS: a leaf summary past the render bound reaching `ze help ai '|' json`,
 // the MCP `title` and the gRPC schema with no gate saying so.
 func TestHelpShapeCapsAnRPCAndNotificationLeafSummary(t *testing.T) {
 	long := summaryOfLength(command.MaxSummaryChars + 1)

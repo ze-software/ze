@@ -377,7 +377,7 @@ func TestPublishedRPCsRefuseALoaderThatPublishesNoRPC(t *testing.T) {
 	}
 }
 
-// VALIDATES: every method `ze help ai --json` publishes from the YANG schema
+// VALIDATES: every method `ze help ai '|' json` publishes from the YANG schema
 // has a registered handler in this checkout (AC-14). `ze schema methods`
 // builds the same set through RegisterRPCs over the same `-api` modules.
 // PREVENTS: an MCP client or an operator reading a method name that the
