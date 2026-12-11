@@ -577,6 +577,40 @@ func (r *CommandRegistry) hasCommandPath(lowerName string) bool {
 	return alias != nil && r.commands[alias.NewLowerName] != nil
 }
 
+// deprecatedCommandPath answers the lower-case name of the command lowerName
+// names under a deprecated alias that still resolves, and raises the alias's
+// deprecation once per session (warnDeprecated), because the line that named
+// it is about to run under that name (Dispatcher.resolveLine). It answers
+// false when lowerName is a command's own name, or no alias.
+// lowerName must already be lowercased by the caller.
+func (r *CommandRegistry) deprecatedCommandPath(lowerName string) (string, bool) {
+	var canonical *RegisteredCommand
+	if snap := r.frozen.Load(); snap != nil {
+		if snap.commands[lowerName] != nil {
+			return "", false
+		}
+		canonical = r.resolveDeprecatedFrozen(snap, lowerName)
+	} else {
+		canonical = r.resolveDeprecatedUnfrozen(lowerName)
+	}
+	if canonical == nil {
+		return "", false
+	}
+	return canonical.LowerName, true
+}
+
+// resolveDeprecatedUnfrozen is deprecatedCommandPath's read of the mutable
+// maps, under the read lock: the canonical command lowerName names as a
+// deprecated alias, or nil when lowerName is a command's own name or no alias.
+func (r *CommandRegistry) resolveDeprecatedUnfrozen(lowerName string) *RegisteredCommand {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.commands[lowerName] != nil {
+		return nil
+	}
+	return r.resolveDeprecatedLocked(lowerName)
+}
+
 // resolveDeprecatedFrozen checks the frozen deprecated map and returns the
 // canonical command. Logs a warning once per session per old name.
 func (r *CommandRegistry) resolveDeprecatedFrozen(snap *frozenCommands, oldKey string) *RegisteredCommand {
@@ -599,6 +633,7 @@ func (r *CommandRegistry) resolveDeprecatedLocked(oldKey string) *RegisteredComm
 		return nil
 	}
 	cmd := r.commands[alias.NewLowerName]
+	// refuse-by-default: guards deprecatedCommandPath -- an alias whose command is no longer registered names no command, so the line is resolved as unknown and refused by the dispatcher.
 	if cmd == nil {
 		return nil
 	}

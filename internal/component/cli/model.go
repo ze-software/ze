@@ -271,7 +271,11 @@ type Model struct {
 	filesystemAuthority   FilesystemAuthority      // Whose OS identity would perform filesystem effects.
 
 	// Monitor streaming state (generic monitor view; not a registered live view)
-	monitorFactory MonitorFactory  // Creates monitor sessions (nil if unavailable)
+	monitorFactory MonitorFactory // Creates monitor sessions (nil if unavailable)
+	// lineResolver is the daemon dispatcher's resolver (SetLineResolver): the
+	// formatter and the monitor read judge a line under the command the
+	// dispatcher runs. Nil in a process with no dispatcher.
+	lineResolver   command.CommandResolver
 	monitorSession *MonitorSession // Active monitor session (nil when not monitoring)
 
 	// Live view registry state. The dashboard/ping/traceroute rich live views

@@ -53,7 +53,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	ctx := &CommandContext{Server: s}
 
 	t.Run("CommandHelpResponse carries superset fields for plugin command", func(t *testing.T) {
-		resp, err := CommandHelpResponse(ctx, commandtest.Args(pluginCmdPath))
+		resp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, pluginCmdPath), leafName)
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
@@ -100,7 +100,9 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	})
 
 	t.Run("CommandCompleteResponse skips hidden builtins and includes plugin commands", func(t *testing.T) {
-		resp, err := CommandCompleteResponse(ctx, commandtest.Args("show unified"))
+		validated, bindErr := command.ValidateModelArgs("system command complete", []string{"show unified"}, nil)
+		require.NoError(t, bindErr)
+		resp, err := CommandCompleteResponse(ctx, validated)
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)

@@ -45,21 +45,38 @@ func TestRefuseUndeclaredFlags(t *testing.T) {
 		}
 	}
 
-	refusal := RefuseUndeclaredFlags(tailCommand, []string{"edge1", "--json=yes", "--verbose"})
+	refusal := RefuseUndeclaredFlags(tailCommand, []string{"edge1", "--verbose=yes", "--json"})
 	if refusal == nil {
 		t.Fatal("an undeclared flag was accepted; want a refusal naming it")
 	}
-	if refusal.Problem() != `unexpected flag "--json"` {
+	if refusal.Problem() != `unexpected flag "--verbose"` {
 		t.Errorf("problem = %q, want the first undeclared flag by name", refusal.Problem())
 	}
 	if strings.Contains(refusal.Problem(), "yes") {
 		t.Errorf("problem = %q copies the value after =", refusal.Problem())
 	}
-	if refusal.Why() != tailCommand+" declares no flag --json, so no handler would read it" {
+	if refusal.Why() != tailCommand+" declares no flag --verbose, so no handler would read it" {
 		t.Errorf("why = %q, want the path and the flag it does not declare", refusal.Why())
 	}
 	if refusal.Fix() != `show command help "`+tailCommand+`"` {
 		t.Errorf("fix = %q, want the path's help", refusal.Fix())
+	}
+
+	// A rendering flag is refused by name with the pipe that renders its
+	// format as the fix (ai/rules/cli.md: no rendering flag exists), its
+	// `=value` spelling included.
+	for flag, format := range map[string]string{"--json": "json", "--yaml=1": "yaml", "--text": "text", "--table": "table"} {
+		rendering := RefuseUndeclaredFlags(tailCommand, []string{"edge1", flag})
+		if rendering == nil {
+			t.Fatalf("rendering flag %s was accepted; want a refusal naming it", flag)
+		}
+		name, _, _ := strings.Cut(flag, "=")
+		if rendering.Problem() != `unexpected flag "`+name+`"` {
+			t.Errorf("%s: problem = %q, want the flag by name", flag, rendering.Problem())
+		}
+		if rendering.Fix() != tailCommand+" | "+format {
+			t.Errorf("%s: fix = %q, want %q", flag, rendering.Fix(), tailCommand+" | "+format)
+		}
 	}
 
 	// A path that declares no flag refuses every flag, its declared sibling's

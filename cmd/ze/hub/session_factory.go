@@ -158,6 +158,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					m.SetAuditRecorder(recorder, audit.SSH, username, remoteAddr)
 					m.SetConfigAuthorizer(sessionConfigAuthorizer(username, remoteAddr, authorizer), namedConfig)
 					m.SetCommandCompleter(cmdCompleter)
+					m.SetLineResolver(srv.LineResolver())
 					m.SetRegisteredOperational(registered)
 					m.SetHistory(cli.NewHistory(params.Store, username))
 					if executor != nil {
@@ -201,6 +202,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		// operational commands are authorized by the executor.
 		m := cli.NewCommandModel(cli.FilesystemAuthorityDaemon)
 		m.SetCommandCompleter(cmdCompleter)
+		m.SetLineResolver(srv.LineResolver())
 		m.SetRegisteredOperational(registered)
 		if params.Store != nil {
 			m.SetHistory(cli.NewHistory(params.Store, username))

@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-11 {
+        description "The command-help input leaf is path, the rest-of-line leaf show command help declares, so every surface publishes and binds one parameter name.";
+    }
+
     revision 2026-12-09 {
         description "Remove the command-list RPC: show command list was retired, and system command list is the one command listing.";
     }
@@ -130,12 +134,12 @@ explanation under 'description'. Neither text is derived from the other. The
 lookup reads the builtin table first and the plugin command registry after it.";
         ze:help "Show BGP command details.";
         input {
-            leaf name {
+            leaf path {
                 type string;
                 mandatory true;
-                description "The full name of the command the answer describes. The lookup reads the
-builtin table first and the plugin command registry after it.";
-                ze:help "Command name";
+                description "The command path the answer describes, as system command list prints it.
+The lookup reads the builtin table first and the plugin command registry after it.";
+                ze:help "Command path";
             }
         }
         output {

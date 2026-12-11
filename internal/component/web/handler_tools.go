@@ -173,7 +173,7 @@ func HandleRelatedToolRun(renderer *Renderer, schema *config.Schema, tree *confi
 		// and the web terminal do. There is no session format override on this
 		// surface. The command goes to the dispatcher as written, and the
 		// overlay renders any residual chain with formatFn.
-		_, formatFn, pipeErr := command.ProcessPipesDefaultFormatChecked(res.Command, "")
+		_, formatFn, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(res.Command, "", command.RenderOptions{Resolve: mgr.LineResolver()})
 		if pipeErr != "" {
 			var tb textbuf.Buffer
 			data := errorOverlay(toolID, contextPath, tool, tb.Str("pipe error: ").Str(pipeErr).String())

@@ -44,7 +44,7 @@ func TestStreamingHandlerRegistry(t *testing.T) {
 	require.Nil(t, h, "should return nil for unregistered prefix")
 }
 
-// VALIDATES: GetStreamingHandlerForCommand picks the longest matching prefix.
+// VALIDATES: the stream lookup (GetStreamingHandlerRendered) picks the longest matching prefix.
 // PREVENTS: Short prefix stealing commands meant for a longer prefix.
 func TestStreamingHandlerPrefixMatch(t *testing.T) {
 	streamingHandlersMu.Lock()
@@ -67,14 +67,14 @@ func TestStreamingHandlerPrefixMatch(t *testing.T) {
 		return nil
 	})
 
-	h, validated, err := GetStreamingHandlerForCommand("monitor event include update")
+	h, validated, err := lookupStreamingLine("monitor event include update")
 	require.NoError(t, err)
 	require.NotNil(t, h, "should match 'monitor event' prefix")
 	require.NoError(t, h(context.Background(), nil, nil, "", validated))
 	require.Equal(t, "monitor event", matched, "longest prefix should win")
 	require.Equal(t, []string{"include", "update"}, validated.Tokens())
 
-	h, validated, err = GetStreamingHandlerForCommand("monitor something")
+	h, validated, err = lookupStreamingLine("monitor something")
 	require.NoError(t, err)
 	require.NotNil(t, h, "should match 'monitor' prefix")
 	require.NoError(t, h(context.Background(), nil, nil, "", validated))
@@ -105,14 +105,14 @@ func TestIsStreamingCommand(t *testing.T) {
 	require.False(t, IsStreamingCommand("monitorvent"), "no space should not match")
 }
 
-// streamingLookup is GetStreamingHandlerForCommand for a test that expects the
+// streamingLookup is lookupStreamingLine for a test that expects the
 // arguments to be accepted: it fails the test on a refusal and answers the
 // judged tokens.
 func streamingLookup(t *testing.T, input string) (StreamingHandler, []string) {
 	t.Helper()
-	handler, validated, err := GetStreamingHandlerForCommand(input)
+	handler, validated, err := lookupStreamingLine(input)
 	if err != nil {
-		t.Fatalf("GetStreamingHandlerForCommand(%q): %v", input, err)
+		t.Fatalf("lookupStreamingLine(%q): %v", input, err)
 	}
 	return handler, validated.Tokens()
 }
@@ -140,7 +140,7 @@ func TestHandlerTypesTakeValidatedArguments(t *testing.T) {
 			return nil
 		})
 
-		handler, validated, err := GetStreamingHandlerForCommand(modelPath + " " + nameAtBound)
+		handler, validated, err := lookupStreamingLine(modelPath + " " + nameAtBound)
 		require.NoError(t, err)
 		require.NotNil(t, handler)
 		require.NoError(t, handler(context.Background(), nil, io.Discard, "", validated))
@@ -166,4 +166,16 @@ func TestHandlerTypesTakeValidatedArguments(t *testing.T) {
 		require.True(t, found, "the lone positional token did not reach the handler bound to its leaf")
 		require.Equal(t, nameAtBound, name)
 	})
+}
+
+// lookupStreamingLine reads a typed streaming line as a stream the engine
+// renders reads it (command.ReadStreamLine, command.StreamRenderingEngine) and
+// looks its handler up from that line (GetStreamingHandlerRendered): the read
+// a stream route makes, then the one lookup, a refused read answered first.
+func lookupStreamingLine(input string) (StreamingHandler, command.ValidatedArgs, error) {
+	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+	if err != nil {
+		return nil, command.ValidatedArgs{}, err
+	}
+	return GetStreamingHandlerRendered(&line)
 }

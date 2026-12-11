@@ -178,6 +178,8 @@ const (
 const (
 	pipeNameJSON      = "json"
 	pipeNameText      = "text"
+	pipeNameTable     = "table"
+	pipeNameYAML      = "yaml"
 	pipeNameCount     = "count"
 	pipeNameFirst     = "first"
 	pipeNameSelect    = "select"
@@ -432,11 +434,11 @@ var pipeCatalog = []PipeOperator{
 		Description: "JSON output", Presentation: true},
 	{Name: "ndjson", Kind: pipeNDJSON, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "One JSON object per line", Presentation: true},
-	{Name: "table", Kind: pipeTable, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
+	{Name: pipeNameTable, Kind: pipeTable, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Render as table", Presentation: true},
 	{Name: pipeNameText, Kind: pipeText, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Space-aligned columns", Presentation: true},
-	{Name: "yaml", Kind: pipeYAML, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
+	{Name: pipeNameYAML, Kind: pipeYAML, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "YAML output", Presentation: true},
 	{Name: "raw", Kind: pipeRaw, Class: ClassGlobal, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFormat, shapes: anyShape,
 		Description: "Dispatcher JSON, unformatted", Presentation: true},

@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -80,8 +81,12 @@ type sshStandaloneInputs struct {
 	ConfigPath    string
 	EphemeralFile string
 	Dispatch      plugin.CommandDispatcher
-	ConfigOwner   *configMutationOwner
-	Log           *slog.Logger
+	// LineResolver is the resolver of the dispatcher Dispatch runs on
+	// (pluginserver.Dispatcher.LineResolver): the exec formatter and every
+	// session model read a line with it, as the dispatcher reads it.
+	LineResolver command.CommandResolver
+	ConfigOwner  *configMutationOwner
+	Log          *slog.Logger
 	// Migrator receives the started server, so a reload that changes the SSH
 	// listener list moves it. Nil leaves the server out of the migration.
 	Migrator *listenerMigrator

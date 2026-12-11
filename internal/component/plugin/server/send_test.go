@@ -167,7 +167,7 @@ var declaredArgumentPaths = []struct {
 	},
 	{
 		path:  "send bgp update",
-		usage: "send bgp <selector> update <text|hex|b64|cursor>",
+		usage: "send bgp <selector> update <text|hex|b64|cursor> [message <message>]",
 		reads: "handleUpdate reads the encoding word and hands the rest to that encoding's parser",
 	},
 	{

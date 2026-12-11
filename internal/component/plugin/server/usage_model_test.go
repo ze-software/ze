@@ -114,7 +114,7 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		// (internal/component/config/yang/command.go) sorted it by name until
 		// the bare-alternation rule needed the module's own order.
 		{path: "request log level", want: "request log level <logger> <disabled|debug|info|warn|err>"},
-		{path: "request peer teardown", want: "request peer <selector> teardown <cease-subcode>"},
+		{path: "request peer teardown", want: "request peer <selector> teardown <cease-subcode> [message <message>]"},
 		// `filter` and `update` each declare a leaf of their own name, so the
 		// line reads the leaf rather than the container, and `update` states
 		// its value with no brackets because the group is required.

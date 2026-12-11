@@ -34,17 +34,35 @@ type DispatchLine struct {
 	style tableStyle
 }
 
+// CommandResolution is the command a line's words name, as the route that runs
+// the line resolves it (CommandResolver).
+//
+// Path is the command's path, normalized (lower-case words joined by one
+// space), and Consumed is how many leading words name it, which is more than
+// the words of Path when a selector value is typed inside the command (`show
+// bgp peer edge1 detail`). The words after Consumed are the command's tail,
+// which the reader judges. Known is false when the words name no command: the
+// line is then answered unjudged, for the route that resolves it to refuse as
+// unknown, and Path is empty.
+//
+// Respelled is true when the Consumed words name the command under another
+// spelling, a plugin's deprecated alias: the reader then writes Path's words in
+// their place, so the line is read, judged, partitioned, accounted and
+// authorized as the command that runs, whose declarations the alias does not
+// carry. A selector value typed inside a command is no other spelling.
+type CommandResolution struct {
+	Path      string
+	Consumed  int
+	Known     bool
+	Respelled bool
+}
+
 // CommandResolver answers the command a line's words name, as the route that
-// runs the line resolves it: path is the command's path, normalized (lower-case
-// words joined by one space), and consumed is how many leading words name it,
-// which is more than the words of path when a selector value is typed inside
-// the command (`show bgp peer edge1 detail`). The words after consumed are the
-// command's tail, which the reader judges. known is false when the words name
-// no command: the line is then answered unjudged, for the route that resolves
-// it to refuse as unknown. err is the resolver's failure to answer.
+// runs the line resolves it (CommandResolution). err is the resolver's failure
+// to answer.
 //
 // A resolver MUST NOT keep words, and MUST be safe for concurrent use.
-type CommandResolver func(words []string) (path string, consumed int, known bool, err error)
+type CommandResolver func(words []string) (CommandResolution, error)
 
 // ReadDispatchLine reads input as every consumer reads it (CanonicalLine):
 // scanned once under the one grammar, its pipe chain partitioned for the
@@ -62,8 +80,10 @@ type CommandResolver func(words []string) (path string, consumed int, known bool
 // that chain.
 //
 // The command is the one this process knows from its registries
-// (dispatchedCommand). A route that resolves commands from registries of its
-// own, the daemon dispatcher, reads the line with ReadDispatchLineWith.
+// (dispatchedCommand), so it is for a route that holds no dispatcher (a
+// client process). A route inside the daemon reads the line with
+// ReadDispatchLineWith and the dispatcher's resolver, the one source of the
+// commands the daemon runs.
 func ReadDispatchLine(input string) (DispatchLine, error) {
 	return ReadDispatchLineWith(input, dispatchedCommand)
 }
@@ -72,7 +92,9 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 // resolve, the resolver of the route that runs the line, so the words judged
 // are the tail of the command that route runs: a child command it holds wins
 // over a word of its parent, and a selector value typed inside the command
-// belongs to the command, never to its tail. resolve is called and never kept.
+// belongs to the command, never to its tail, and a deprecated alias is read
+// as the command it names (CommandResolution.Respelled). resolve is called
+// once, on the words as typed, and never kept.
 func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, error) {
 	line, scanErr, err := readDispatchLine(input, resolve)
 	if scanErr != nil {

@@ -17,8 +17,19 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// systemDispatchArgs judges tokens as every route judges the words after
+// `system dispatch`: against the model's rest-of-line leaf `command`
+// (ze-system-cmd.yang), so the handler reads the value the dispatcher binds.
+func systemDispatchArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
+	t.Helper()
+	validated, err := command.ValidateModelArgs("system dispatch", tokens, nil)
+	require.NoError(t, err)
+	return validated
+}
 
 // TestHandleSystemDispatch verifies ze-plugin:system-dispatch routes text commands
 // through the standard dispatcher, enabling API socket clients to reach
@@ -42,10 +53,39 @@ func TestHandleSystemDispatch(t *testing.T) {
 	srv := &Server{dispatcher: d}
 	ctx := &CommandContext{Server: srv, Peer: "*"}
 
-	resp, err := handleSystemDispatch(ctx, commandtest.Args("watchdog announce dnsr"))
+	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "watchdog", "announce", "dnsr"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Equal(t, []string{"dnsr"}, receivedArgs)
+}
+
+// TestHandleSystemDispatchKeywordForm verifies the line typed after the
+// `command` keyword, the form the web admin form, REST and MCP write
+// (command.WriteInvocation), is dispatched whole, and that a word naming the
+// leaf inside the line stays part of the line.
+//
+// VALIDATES: `system dispatch command <line>` dispatches <line>.
+// PREVENTS: the keyword read as the first word of the dispatched command, or
+// a later `command` word taken as a second keyword.
+func TestHandleSystemDispatchKeywordForm(t *testing.T) {
+	d := NewDispatcher()
+
+	var receivedArgs []string
+	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		receivedArgs = validated.Tokens()
+		return &plugin.Response{Status: plugin.StatusDone}, nil
+	}
+	if err := d.Register("watchdog announce", handler, "Announce watchdog"); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{dispatcher: d}
+	ctx := &CommandContext{Server: srv, Peer: "*"}
+
+	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "command", "watchdog", "announce", "command"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	assert.Equal(t, []string{"command"}, receivedArgs)
 }
 
 // TestHandleDaemonReloadUsesFullReload verifies daemon-reload prefers the hub-level reload hook.
@@ -85,6 +125,25 @@ func TestHandleSystemDispatchMissingCommand(t *testing.T) {
 	resp, err := handleSystemDispatch(ctx, commandtest.Args())
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+}
+
+// TestHandleSystemDispatchMissingCommandNamesFix verifies the refusal of a
+// dispatch with no command line is an operator error with a pasteable fix.
+//
+// VALIDATES: the returned error is an *opererr.Error whose fix is a complete
+// `system dispatch command ...` line, and the answer carries its text whole.
+// PREVENTS: a bare usage string with a <command> placeholder and no why.
+func TestHandleSystemDispatchMissingCommandNamesFix(t *testing.T) {
+	resp, err := handleSystemDispatch(&CommandContext{}, commandtest.Args())
+	require.Error(t, err)
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal, "the refusal is an operator error")
+	require.Equal(t, fixSystemDispatch, refusal.Fix())
+	require.Equal(t, "system dispatch command show version", refusal.Fix())
+	require.NotEmpty(t, refusal.Why())
+	require.NotNil(t, resp)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Equal(t, refusal.Error(), resp.Error)
 }
 
 // TestHandleDaemonShutdownReactorlessUsesShutdownFunc verifies that a daemon
@@ -165,14 +224,15 @@ func TestHandleDaemonShutdownNoReactorNoFuncErrors(t *testing.T) {
 func TestHandleSystemDispatchNoDispatcher(t *testing.T) {
 	ctx := &CommandContext{Server: &Server{}}
 
-	resp, err := handleSystemDispatch(ctx, commandtest.Args("test"))
-	require.Error(t, err)
+	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "test"))
+	require.ErrorIs(t, err, errDispatcherNotAvailable)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
 
-// TestHandleSystemDispatchJoinsArgs verifies multiple args are joined.
+// TestHandleSystemDispatchJoinsArgs verifies the words of the line, judged
+// one token each, reach the dispatcher as one command.
 //
-// VALIDATES: Multiple args elements joined into single command string.
+// VALIDATES: Multiple words bound to the rest-of-line leaf form one command string.
 // PREVENTS: Only first arg used when multiple provided.
 func TestHandleSystemDispatchJoinsArgs(t *testing.T) {
 	d := NewDispatcher()
@@ -190,7 +250,7 @@ func TestHandleSystemDispatchJoinsArgs(t *testing.T) {
 	srv := &Server{dispatcher: d}
 	ctx := &CommandContext{Server: srv, Peer: "*"}
 
-	resp, err := handleSystemDispatch(ctx, commandtest.Args("watchdog", "withdraw", "dnsr"))
+	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "watchdog", "withdraw", "dnsr"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Equal(t, []string{"dnsr"}, receivedArgs)
@@ -497,4 +557,14 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	assert.Equal(t, processModeExternal, noPIDRow[fieldProcessMode])
 	_, hasZeroPID := noPIDRow[fieldPID]
 	assert.False(t, hasZeroPID, "external row with zero PID must omit pid")
+}
+
+// systemCommandHelpArgs binds tokens through the model of `system command
+// help`, as a route does, so the handler reads the rest-of-line `name` leaf
+// the dispatcher hands it.
+func systemCommandHelpArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
+	t.Helper()
+	validated, err := command.ValidateModelArgs("system command help", tokens, nil)
+	require.NoError(t, err)
+	return validated
 }

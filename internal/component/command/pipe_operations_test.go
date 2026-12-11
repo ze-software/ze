@@ -216,7 +216,7 @@ func wantAbsent(t *testing.T, what string, byName map[string]PipeOperationEntry,
 // empty, and returns defensive copies so callers cannot mutate registry state.
 //
 // VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-7, Phase 1 wiring.
-// PREVENTS: missing `keys` in `show command help` / `ze help command --json`,
+// PREVENTS: missing `keys` in `show command help` / `ze help command '|' json`,
 // or caller mutation of registry-backed key slices.
 func TestPipeOperationsPublishesKeysAndDefensivelyCopies(t *testing.T) {
 	const path = "show introspection keyed"

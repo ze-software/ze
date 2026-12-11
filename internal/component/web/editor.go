@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -40,8 +41,12 @@ type userSession struct {
 //
 // NOT safe for use without initialization via NewEditorManager.
 type EditorManager struct {
-	mu                 sync.RWMutex
-	sessions           map[string]*userSession // Keyed by username.
+	mu       sync.RWMutex
+	sessions map[string]*userSession // Keyed by username.
+	// lineResolver is the resolver of the dispatcher the web's lines go to
+	// (SetLineResolver), the one every web formatter reads a line with.
+	// Guarded by mu.
+	lineResolver       command.CommandResolver
 	store              storage.Storage
 	configPath         string
 	editorFactory      contract.EditorFactory

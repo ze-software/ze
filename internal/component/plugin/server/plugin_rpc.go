@@ -43,7 +43,7 @@ const (
 	fieldSubsystems  = "subsystems"
 	fieldTimeout     = "timeout"
 	// Answer-shape and pipe-operation payload keys, spelled identically to
-	// `ze help command --json` so every command-help caller reads one shape.
+	// `ze help command '|' json` so every command-help caller reads one shape.
 	fieldAnswerShape    = "answer-shape"
 	fieldColumnOrders   = "column-orders"
 	fieldAddressFields  = "address-fields"
@@ -72,16 +72,15 @@ func handlePluginHelp(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Respo
 
 // handlePluginCommandHelp returns details for a plugin-registered command.
 func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	args = ctx.ArgsOrSelector(args, leafName)
-	if len(args) < 1 {
+	// Every word of the name, as the model bound the rest-of-line leaf: an
+	// unquoted multi-word name is looked up whole, not by its first word.
+	name := boundLeafText(ctx, validated, leafName)
+	if name == "" {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "usage: plugin command help name \"<name>\"",
 		}, errMissingCommandName
 	}
-
-	name := args[0]
 
 	if ctx.Dispatcher() != nil {
 		if cmd := ctx.Dispatcher().Registry().Lookup(name); cmd != nil {
@@ -106,16 +105,17 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 
 // handlePluginCommandComplete returns completions for plugin commands.
 func handlePluginCommandComplete(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	args = ctx.ArgsOrSelector(args, leafPartial)
-	if len(args) < 1 {
+	// Every word of the partial line, as the model bound the rest-of-line
+	// leaf: an unquoted partial of several words is completed whole. The leaf
+	// is mandatory, so a bound empty partial asks for every command.
+	partial, bound := boundLeaf(ctx, validated, leafPartial)
+	if !bound {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "usage: plugin command complete partial \"<partial>\"",
 		}, errMissingPartialInput
 	}
 
-	partial := args[0]
 	var completions []Completion
 
 	if ctx.Dispatcher() != nil {

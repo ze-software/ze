@@ -12,6 +12,10 @@ module ze-plugin-cmd {
         description "Initial revision";
     }
 
+    revision 2026-12-11 {
+        description "The name of plugin command help and the partial of plugin command complete take the rest of the line.";
+    }
+
     container plugin {
         config false;
 
@@ -38,11 +42,17 @@ to list every command the daemon and its plugins know.";
 command is reported as unknown. The answer carries the summary, the long explanation, the
 argument form and the plugin that registered it.";
                 ze:help "Show one plugin command's summary, explanation, arguments, and source plugin.";
+                // A command name is several words, and one of them can name
+                // this leaf; ze:rest-of-line keeps every word in the name,
+                // quoted or not. The 1024-byte cap of an undeclared length
+                // holds every command path.
                 leaf name {
                     type string;
                     mandatory true;
-                    description "The full command name, as system command list prints it. A name
-no plugin registered fails with unknown plugin command.";
+                    ze:rest-of-line;
+                    description "The full command name, as system command list prints it: every word after
+help, or after the keyword name, joined by one space. No word in it is read as a
+keyword. A name no plugin registered fails with unknown plugin command.";
                     ze:help "Plugin command name";
                 }
             }
@@ -54,11 +64,18 @@ no plugin registered fails with unknown plugin command.";
                 description "The candidates come from the plugin registry only, and a command
 marked hidden is left out. A built-in command is never offered here.";
                 ze:help "List the completion candidates for a partial plugin command.";
+                // The text typed so far is a command line of its own, so a
+                // word in it can name this leaf; ze:rest-of-line keeps every
+                // word in the text. The 1024-byte cap of an undeclared length
+                // holds any ASCII line the interactive editor takes (512
+                // characters, cli.NewModel).
                 leaf partial {
                     type string;
                     mandatory true;
-                    description "The text typed so far. The candidates match it on a
-case-insensitive prefix over the plugin command names.";
+                    ze:rest-of-line;
+                    description "The text typed so far: every word after complete, or after the keyword
+partial, joined by one space. No word in it is read as a keyword. The candidates
+match it on a case-insensitive prefix over the plugin command names.";
                     ze:help "Partial command text";
                 }
             }

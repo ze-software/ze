@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,7 +140,7 @@ var _ io.Writer = (*webStreamCancelWriter)(nil)
 // Red before the partition: the web site folds the operation into the command
 // (arguments `alpha only up`), the REST and gRPC site splits nothing
 // (arguments `alpha | only up`), and neither hands a declared list.
-// MUTATION: drop the declared list GetStreamingHandlerForCommand attaches; the
+// MUTATION: drop the declared list GetStreamingHandlerRendered attaches; the
 // operations comparison fails on both sites.
 func TestStreamRoutePartitionsAndHandsDeclaredOperations(t *testing.T) {
 	const prefix = "monitor test stream-declared-operations"
@@ -201,6 +202,121 @@ func TestStreamRoutePartitionsAndHandsDeclaredOperations(t *testing.T) {
 				"a chain word reached the monitor as an argument")
 			assert.True(t, slices.EqualFunc(want, got.operations, sameStreamPipeOperation),
 				"declared list = %+v, want %+v", got.operations, want)
+		})
+	}
+}
+
+// lineRecordingPolicy allows every command and records the line it judged.
+type lineRecordingPolicy struct{ judged []string }
+
+func (p *lineRecordingPolicy) Authorize(_, _, command string, _ bool) bool {
+	p.judged = append(p.judged, command)
+	return true
+}
+
+// canonicalStreamFixture starts a server whose dispatcher holds a monitor at
+// prefix as a builtin, so a stream route reads its line with the dispatcher's
+// resolver. The monitor declares the view `brief-rows` and a `| limit plugin`
+// key typed by the plugin-name kind, which refuses `bad_name`. Each run of the
+// monitor sends the arguments it was handed on the returned channel.
+func canonicalStreamFixture(t *testing.T, prefix string) (*pluginserver.Server, *webStreamAccounting, chan command.ValidatedArgs) {
+	t.Helper()
+	handed := make(chan command.ValidatedArgs, 1)
+	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
+		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {
+			handed <- args
+			_, err := io.WriteString(output, "{\"state\":\"up\"}\n")
+			return err
+		})
+	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
+	t.Cleanup(command.EmptyPipeFiltersForTest())
+	command.RegisterPipeFilters([]string{prefix},
+		command.PipeFilter{Name: "brief-rows", Description: "Brief rows", Argument: command.ArgNone},
+		command.PipeFilter{Name: "limit", Description: "Narrow to one plugin", Argument: command.ArgText,
+			Keys: []string{"plugin"}, KeyKinds: map[string]string{"plugin": pluginserver.ValueKindPluginName}})
+
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
+	require.NoError(t, server.Dispatcher().Register(prefix,
+		func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			return &plugin.Response{Status: plugin.StatusDone}, nil
+		}, "Monitor the canonical stream fixture"))
+	require.NoError(t, server.StartWithContext(t.Context()))
+	accounting := &webStreamAccounting{}
+	server.Dispatcher().SetAccountingHook(accounting)
+	return server, accounting, handed
+}
+
+// TestStreamRoutesAccountAndAuthorizeTheLineAsRead asks whether the web and
+// the REST and gRPC stream routes account and authorize the line the stream
+// runs, as Dispatch does a one-shot line: a view word typed after the monitor
+// is accounted, authorized and run as its pipe stage, and a line the read
+// refuses is accounted as typed, never authorized, and opens no stream.
+//
+// Method: a monitor the dispatcher holds declares the view `brief-rows` and a
+// typed `| limit plugin` key. Each site runs `<monitor> brief-rows` and
+// `<monitor> | limit plugin bad_name` with an accounting hook and a recording
+// authorizer.
+// Red before: both sites accounted and authorized the typed line, so the
+// records held `<monitor> brief-rows` while the stream ran `<monitor> |
+// brief-rows`.
+func TestStreamRoutesAccountAndAuthorizeTheLineAsRead(t *testing.T) {
+	sites := []struct {
+		name string
+		run  func(t *testing.T, server *pluginserver.Server, policy plugin.Authorizer, line string) error
+	}{
+		{"web", func(t *testing.T, server *pluginserver.Server, policy plugin.Authorizer, line string) error {
+			var output bytes.Buffer
+			handled, runErr := serverStreamDispatcher(server)(t.Context(), plugin.CallerIdentity{
+				Username: "alice", RemoteAddr: "192.0.2.25:1234", Authorizer: policy,
+			}, line, &output)
+			require.True(t, handled)
+			return runErr
+		}},
+		{"rest and grpc", func(t *testing.T, server *pluginserver.Server, policy plugin.Authorizer, line string) error {
+			events, cancel, runErr := apiStreamSource(server)(t.Context(), api.CallerIdentity{
+				Username: "alice", RemoteAddr: "192.0.2.25:1234", Authorizer: policy,
+			}, line)
+			if runErr != nil {
+				return runErr
+			}
+			for range events {
+			}
+			cancel()
+			return nil
+		}},
+	}
+	for _, site := range sites {
+		t.Run(site.name, func(t *testing.T) {
+			// One monitor per site: a builtin path is recorded process-wide.
+			prefix := "monitor test line-as-read-" + strings.ReplaceAll(site.name, " ", "-")
+			server, accounting, handed := canonicalStreamFixture(t, prefix)
+			policy := &lineRecordingPolicy{}
+
+			require.NoError(t, site.run(t, server, policy, prefix+" brief-rows"))
+			asRead := prefix + " | brief-rows"
+			assert.Equal(t, []string{"alice|192.0.2.25:1234|" + asRead}, accounting.starts,
+				"the accounting record is not the line the stream ran")
+			require.Len(t, policy.judged, 1, "the authorizer was not asked once")
+			assert.Contains(t, policy.judged[0], "| brief-rows", "the authorizer judged the typed line")
+			var args command.ValidatedArgs
+			select {
+			case args = <-handed:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the streaming handler was never called")
+			}
+			assert.Empty(t, args.Tokens(), "the view word reached the monitor as an argument")
+			want := []command.PipeOperation{{Name: "brief-rows"}}
+			assert.True(t, slices.EqualFunc(want, args.PipeOperations(), sameStreamPipeOperation),
+				"declared list = %+v, want %+v", args.PipeOperations(), want)
+
+			refused := prefix + " | limit plugin bad_name"
+			require.Error(t, site.run(t, server, policy, refused), "a value the key's kind refuses opened the stream")
+			assert.Equal(t, "alice|192.0.2.25:1234|"+refused, accounting.starts[len(accounting.starts)-1],
+				"a refused line is not accounted as typed")
+			assert.Len(t, policy.judged, 1, "a line the read refused was authorized")
+			assert.Empty(t, handed, "the monitor ran for a refused line")
 		})
 	}
 }

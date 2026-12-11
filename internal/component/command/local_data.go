@@ -7,8 +7,8 @@
 //
 // 38 commands reached no pipe layer on any surface. For 18 there is no daemon
 // RPC to reach at all. For the other 20 a wire method is declared in YANG and
-// no daemon handler implements it, so `ze help command --json` published
-// `global-pipes: true` while the daemon answered `unknown command`:
+// no daemon handler implements it, so the published catalog (`ze help command`)
+// said `global-pipes: true` while the daemon answered `unknown command`:
 //
 //	$ ze cli -c "show env list | json"
 //	error: unknown command
@@ -147,14 +147,63 @@ func RegisterLocalData(path string, handler LocalDataHandler, meta registry.Meta
 	if err := RegisterLocalMeta(path, plainLocalData(path, handler, render), meta); err != nil {
 		return err
 	}
+	markLocalAnswer(path)
 	localData.Lock()
 	defer localData.Unlock()
 	localData.handlers[path] = handler
 	return nil
 }
 
+// RegisterLocalAnswer registers the `ze <verb>` form of a command whose
+// handler answers data, and no `ze cli -c` form: its answer is about the host
+// the caller runs on, so `ze cli -c` asks the daemon, which answers the same
+// path from the same producer with a builtin of its own (commands.md, "Local
+// commands already served by the daemon under the same path"). The route
+// renders the payload as RegisterLocalData's `ze <verb>` form does, through
+// the pipe chain the operator typed.
+func RegisterLocalAnswer(path string, handler LocalDataHandler, render func(string, any) int) error {
+	if handler == nil {
+		return fmt.Errorf("command.RegisterLocalAnswer: nil handler for %q", path)
+	}
+	if render == nil {
+		return fmt.Errorf("command.RegisterLocalAnswer: nil renderer for %q", path)
+	}
+	if err := RegisterLocal(path, plainLocalData(path, handler, render)); err != nil {
+		return err
+	}
+	markLocalAnswer(path)
+	return nil
+}
+
+// MustRegisterLocalAnswer is RegisterLocalAnswer, panicking on a programming
+// defect at init().
+func MustRegisterLocalAnswer(path string, handler LocalDataHandler, render func(string, any) int) {
+	if err := RegisterLocalAnswer(path, handler, render); err != nil {
+		panic("BUG: command.MustRegisterLocalAnswer: " + err.Error())
+	}
+}
+
+// MustRegisterLocalAnswerMeta is MustRegisterLocalAnswer for a command that
+// also carries the help metadata RegisterLocalMeta records (its one-line help
+// and its mode), which the help pages and the command catalog list. It panics
+// on a programming defect at init().
+func MustRegisterLocalAnswerMeta(path string, handler LocalDataHandler, render func(string, any) int, meta registry.Meta) {
+	if handler == nil {
+		panic("BUG: command.MustRegisterLocalAnswerMeta: nil handler for " + path)
+	}
+	if render == nil {
+		panic("BUG: command.MustRegisterLocalAnswerMeta: nil renderer for " + path)
+	}
+	if err := RegisterLocalMeta(path, plainLocalData(path, handler, render), meta); err != nil {
+		panic("BUG: command.MustRegisterLocalAnswerMeta: " + err.Error())
+	}
+	markLocalAnswer(path)
+}
+
 // plainLocalData builds the `ze <verb>` form of a data command: run the
-// handler on the value its route judged, render its payload.
+// handler on the value its route judged, render its payload: through the
+// pipe chain the operator typed after the command when there is one, as
+// ServeLocal renders it on `ze cli -c`, and through render otherwise.
 //
 // The arguments are judged before this runs, by InvokeLocal on every route
 // that serves a local handler, as ServeLocal judges them on the `ze cli -c`
@@ -162,8 +211,62 @@ func RegisterLocalData(path string, handler LocalDataHandler, meta registry.Meta
 // with a 129-character key reached it although the leaf declares 1..128.
 func plainLocalData(path string, handler LocalDataHandler, render func(string, any) int) LocalHandler {
 	return func(validated ValidatedArgs) int {
-		return printLocalAnswer(path, handler(validated.onRoute(RouteLocal)), render)
+		answer := handler(validated.onRoute(RouteLocal))
+		if validated.chain == nil {
+			return printLocalAnswer(path, answer, render)
+		}
+		return printChainAnswer(path, *validated.chain, answer)
 	}
+}
+
+// printChainAnswer prints a data handler's answer through the pipe chain the
+// operator typed on the `ze <verb>` route: its Diagnostic on stderr, then the
+// payload rendered by the residual chain on stdout, or the chain's refusal on
+// stderr, and answers the exit code. A failed write of the answer answers 1,
+// whatever the handler's code: the answer did not reach the operator whole,
+// and WriteAnswer has said so on stderr.
+func printChainAnswer(path string, plan documentPipePlan, answer LocalAnswer) int {
+	writeLocalDiagnostic(answer.Diagnostic)
+	if answer.Payload == nil {
+		return answer.Code
+	}
+	rendered, code := renderLocalPayload(path, plan, answer)
+	if IsPipeError(rendered) {
+		// The chain's refusal is the pipe's own operator text, which names its
+		// fix; it reaches stderr the way a handler's Diagnostic does.
+		writeLocalDiagnostic(rendered + "\n")
+		return code
+	}
+	if err := WriteAnswer(rendered); err != nil {
+		return 1
+	}
+	return code
+}
+
+// renderLocalPayload renders a handler's payload through plan's residual
+// chain, after checking it against the shape the command declares for the
+// operations it was handed, and answers the rendered text and the exit code:
+// the handler's own, or 1 with a pipe error (IsPipeError) as the text when the
+// payload, its shape or the chain refused. Both local routes that hold a
+// typed chain render through here (ServeLocalWithOptions, printChainAnswer).
+func renderLocalPayload(path string, plan documentPipePlan, answer LocalAnswer) (string, int) {
+	encoded, err := json.Marshal(answer.Payload)
+	if err != nil {
+		var tb textbuf.Buffer
+		return pipeError(tb.Str("the answer could not be encoded: ").Str(err.Error()).String()), 1
+	}
+	outcome := AnswerDone
+	if answer.Code != 0 {
+		outcome = AnswerFailed
+	}
+	if shapeErr := CheckOverrideAnswer(path, plan.declared, outcome, string(encoded)); shapeErr != nil {
+		return pipeError(shapeErr.Error()), 1
+	}
+	rendered, failure := applyPipesStyled(string(encoded), plan.ops, plan.meta, plan.style)
+	if failure != "" {
+		return pipeError(failure), 1
+	}
+	return rendered, answer.Code
 }
 
 // PrintLocalAnswer prints a local-data answer the way the `ze <verb>` route
@@ -422,27 +525,7 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	if result.Payload == nil {
 		return "", result.Code, true
 	}
-	code = result.Code
-
-	encoded, err := json.Marshal(result.Payload)
-	if err != nil {
-		var tb textbuf.Buffer
-		return pipeError(tb.Str("the answer could not be encoded: ").Str(err.Error()).String()), 1, true
-	}
-
-	outcome := AnswerDone
-	if code != 0 {
-		outcome = AnswerFailed
-	}
-	path := strings.Join(words[:len(words)-len(args)], " ")
-	if shapeErr := CheckOverrideAnswer(path, plan.declared, outcome, string(encoded)); shapeErr != nil {
-		return pipeError(shapeErr.Error()), 1, true
-	}
-
-	rendered, failure := applyPipesStyled(string(encoded), plan.ops, plan.meta, plan.style)
-	if failure != "" {
-		return pipeError(failure), 1, true
-	}
+	rendered, code := renderLocalPayload(strings.Join(words[:len(words)-len(args)], " "), plan, result)
 	return rendered, code, true
 }
 
@@ -702,9 +785,16 @@ func HasLocalData(path string) bool {
 // A Blob is printed as its bytes, unchanged: no format is applied and no
 // newline is added, because the bytes are the answer (a stored file, a
 // formatted config) and a shell redirect of this route must reproduce them.
+//
+// A failed write of the answer or of a Blob is reported on stderr and answers
+// 1, so a closed pipe or a full disk under `> file` never reads as a whole
+// answer.
 func RenderLocalAnswer(path string, payload any) int {
 	if blob, isBlob := payload.(Blob); isBlob {
-		os.Stdout.Write(blob) //nolint:errcheck // CLI output, as WriteAnswer
+		if _, err := os.Stdout.Write(blob); err != nil {
+			reportAnswerWriteFailure(err)
+			return 1
+		}
 		return 0
 	}
 	encoded, err := json.Marshal(payload)
@@ -726,11 +816,14 @@ func RenderLocalAnswer(path string, payload any) int {
 	if IsPipeError(rendered) {
 		return 1
 	}
-	WriteAnswer(rendered)
+	if err := WriteAnswer(rendered); err != nil {
+		return 1
+	}
 	return 0
 }
 
-// WriteAnswer prints a rendered answer, ending it with exactly one newline.
+// WriteAnswer prints a rendered answer, ending it with exactly one newline,
+// and answers the first write that failed.
 //
 // Every surface that prints a locally served answer MUST come through here.
 // The `ze <verb>` and `ze cli -c` spellings of one command are two call sites
@@ -738,12 +831,41 @@ func RenderLocalAnswer(path string, payload any) int {
 // client used fmt.Println over the same rendered string, they did not: a table
 // rendering already ends in a newline, so that surface added a second one, and
 // `wc -l` disagreed by one between two spellings of one command.
-func WriteAnswer(rendered string) {
+//
+// A failed write is reported on stderr and returned, never dropped, and every
+// caller MUST exit non-zero on it: a closed pipe or a full disk under `> file`
+// leaves the answer truncated or lost, and exit 0 would report it whole. An
+// empty answer writes nothing and answers nil.
+func WriteAnswer(rendered string) error {
 	if rendered == "" {
-		return
+		return nil
 	}
-	os.Stdout.WriteString(rendered) //nolint:errcheck // CLI output
-	if !strings.HasSuffix(rendered, "\n") {
-		os.Stdout.WriteString("\n") //nolint:errcheck // CLI output
+	err := writeAnswerText(rendered)
+	if err != nil {
+		reportAnswerWriteFailure(err)
 	}
+	return err
+}
+
+// writeAnswerText writes rendered to stdout, ending it with exactly one
+// newline, and answers the first write that failed.
+func writeAnswerText(rendered string) error {
+	if _, err := os.Stdout.WriteString(rendered); err != nil {
+		return err
+	}
+	if strings.HasSuffix(rendered, "\n") {
+		return nil
+	}
+	_, err := os.Stdout.WriteString("\n")
+	return err
+}
+
+// reportAnswerWriteFailure tells the operator on stderr that the answer did
+// not reach stdout whole, in the phrase the daemon route of `ze cli -c` uses
+// when a failed command's output could not be completed, so a silent exit 1
+// never leaves them guessing.
+func reportAnswerWriteFailure(err error) {
+	var tb textbuf.Buffer
+	tb.Str("error: command output could not be completed: ").Err(err).Byte('\n')
+	os.Stderr.Write(tb.Bytes()) //nolint:errcheck // best-effort diagnostic: stdout already failed
 }

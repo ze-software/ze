@@ -8,6 +8,11 @@ module ze-system-api {
     // The RPCs answer version queries, shutdown, and command introspection.
     description "System-level API operations for Ze.";
 
+    revision 2026-12-11 {
+        description "The dispatch rpc takes its command line as the one leaf command, as the
+system dispatch command declares it, in place of the leaf-list args.";
+    }
+
     revision 2026-12-09 {
         description "Remove the subsystem-list RPC: system subsystem list was retired, and show system subsystem list is the one subsystem listing.";
     }
@@ -214,16 +219,16 @@ nothing matched, and it is still a successful answer.";
     }
 
     rpc dispatch {
-        description "The words are joined with one space and given to the same dispatcher the
-CLI uses, so a plugin command is reachable too. It fails with missing command when no word
-is given.";
+        description "The command line is given to the same dispatcher the CLI uses, so a
+plugin command is reachable too. It fails with missing command when no line is given.";
         ze:help "Dispatch a text command through the command dispatcher.";
         input {
-            leaf-list args {
-                type string;
-                description "The words of the command in order. A word that holds a space is
-joined like any other, so quote it as the target command expects.";
-                ze:help "Command words to join and dispatch";
+            leaf command {
+                type string { length "1..16777216"; }
+                description "The command line to run, as its words are typed. It is the command
+leaf of the system dispatch command (ze-system-cmd.yang), which takes every word after it,
+so no word in the line is read as a keyword of this command.";
+                ze:help "Command line to dispatch";
             }
         }
         output {

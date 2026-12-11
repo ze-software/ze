@@ -6,14 +6,12 @@ package cli
 
 import (
 	"context"
-
 	"time"
-
-	"github.com/ze-software/ze/internal/component/cli/contract"
-	"github.com/ze-software/ze/internal/component/command"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -48,12 +46,42 @@ func isMonitorCommand(input string) bool {
 // judgment the SSH streaming route applies, as the value the stream lookup
 // answers: its tokens and the operations of the typed chain the monitor
 // declares. A refused argument starts no session.
-func extractMonitorCmdArgs(input string) (command.ValidatedArgs, error) {
-	_, validated, err := pluginserver.GetStreamingHandlerForCommand(input)
+//
+// The line is read with the dispatcher's resolver the hub set
+// (SetLineResolver), so the session judges it under the command the daemon
+// runs.
+func (m *Model) extractMonitorCmdArgs(input string) (command.ValidatedArgs, error) {
+	resolve := m.lineResolver
+	// refuse-by-default: guards extractMonitorCmdArgs -- a model with no dispatcher behind it (the offline editor) reads the line with this process's resolver, the one that knows its commands.
+	if resolve == nil {
+		line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+		if err != nil {
+			return command.ValidatedArgs{}, err
+		}
+		return monitorLineArgs(&line)
+	}
+	line, err := command.ReadStreamLineWith(input, command.StreamRenderingEngine, resolve)
+	if err != nil {
+		return command.ValidatedArgs{}, err
+	}
+	return monitorLineArgs(&line)
+}
+
+// monitorLineArgs answers the value the one stream lookup answers for line
+// (pluginserver.GetStreamingHandlerRendered).
+func monitorLineArgs(line *command.StreamLine) (command.ValidatedArgs, error) {
+	_, validated, err := pluginserver.GetStreamingHandlerRendered(line)
 	if err != nil {
 		return command.ValidatedArgs{}, err
 	}
 	return validated, nil
+}
+
+// SetLineResolver sets the resolver of the daemon dispatcher this model's
+// lines go to (pluginserver.Dispatcher.LineResolver, through the SSH server).
+// The formatter and the monitor read judge a line with it.
+func (m *Model) SetLineResolver(resolve command.CommandResolver) {
+	m.lineResolver = resolve
 }
 
 // startMonitorSessionFromInput creates a monitor session. It first checks
@@ -71,6 +99,7 @@ func (m *Model) startMonitorSessionFromInput(args []string, fullInput string) te
 
 	ctx, cancel := context.WithCancel(m.dispatch.ctx)
 	session, err := m.monitorFactory(ctx, args)
+	// refuse-by-default: guards Model.Update -- the error is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
 	if err != nil {
 		cancel()
 		m.setError(err)
@@ -95,6 +124,7 @@ func (m *Model) startMonitorSessionFromInput(args []string, fullInput string) te
 func (m *Model) startProviderMonitor(provider *pluginserver.MonitorProvider, args []string) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.dispatch.ctx)
 	eventCh, renderFn, provCancel, err := provider.CreateFn(ctx, args)
+	// refuse-by-default: guards Model.Update -- the error is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
 	if err != nil {
 		cancel()
 		m.setError(err)

@@ -177,7 +177,7 @@ func TestWorkbenchFormNeverRendersAStoredSecret(t *testing.T) {
 
 	schema, tree := secretSchemaAndTree(true)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/api/", http.NoBody)
-	content, handled := renderPageContent(renderer, req, []string{segAPI}, tree, schema, nil, nil, nil)
+	content, handled := renderPageContent(renderer, req, []string{segAPI}, tree, schema, nil, nil, nil, nil)
 	require.True(t, handled, "the workbench must serve the API page")
 
 	html := string(content)
@@ -201,7 +201,7 @@ func TestWorkbenchFormRendersAnEmptySecretAsEmpty(t *testing.T) {
 
 	schema, _ := secretSchemaAndTree(true)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/api/", http.NoBody)
-	content, handled := renderPageContent(renderer, req, []string{segAPI}, config.NewTree(), schema, nil, nil, nil)
+	content, handled := renderPageContent(renderer, req, []string{segAPI}, config.NewTree(), schema, nil, nil, nil, nil)
 	require.True(t, handled, "the workbench must serve the API page")
 
 	html := string(content)

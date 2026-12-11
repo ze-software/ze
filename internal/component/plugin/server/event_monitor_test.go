@@ -325,7 +325,7 @@ func TestFormatEventMonitorHeaderCombined(t *testing.T) {
 }
 
 // VALIDATES: Case-sensitive peer names preserved through arg extraction.
-// PREVENTS: Peer names lowercased by GetStreamingHandlerForCommand.
+// PREVENTS: Peer names lowercased by the stream lookup (GetStreamingHandlerRendered).
 func TestGetStreamingHandlerPreservesArgCase(t *testing.T) {
 	streamingHandlersMu.Lock()
 	saved := streamingHandlers

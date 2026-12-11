@@ -5,7 +5,7 @@
 // Related: completer.go — pipe completion offers this list
 //
 // pipe_operations.go answers ONE question for one command: what may follow a
-// pipe. `show command help`, `ze help command --json`, the le catalogs and the
+// pipe. `show command help`, `ze help command '|' json`, the le catalogs and the
 // completer all read it, so no surface keeps a list of its own.
 
 package command
@@ -41,7 +41,7 @@ const (
 
 // PipeOperationEntry is one word a command answers to after a pipe, with its
 // contract. The JSON keys are the published `pipe-operations` entry, the same
-// on `show command help` and in `ze help command --json`.
+// on `show command help` and in `ze help command '|' json`.
 type PipeOperationEntry struct {
 	Name string `json:"name"`
 	// Source is one of the PipeSource values.

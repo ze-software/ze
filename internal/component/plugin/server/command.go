@@ -1178,31 +1178,63 @@ func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
 	return checkSubsystems && d.subsystems.hasCommandPath(path)
 }
 
-// lineCommand is the command.CommandResolver Dispatch reads its line with
-// (command.ReadDispatchLineWith): the command this dispatcher runs for words,
-// so the words the reader judges are the tail of that command and of no other.
+// lineMatch is the builtin a line's words name, as the resolver Dispatch
+// reads the line with found it (Dispatcher.resolveLine), carried to
+// dispatchLine so the line is matched once: cmd, the selector values typed
+// inside it, and consumed, how many leading words name it. builtin is false
+// when no builtin names the words, and the other fields are then zero.
 //
-// A builtin answers first, as dispatchLine resolves it (matchBuiltinTokens):
-// its path is its registered name, and the selector values typed inside it
+// The words after consumed may differ between the two: the reader judges them
+// and rewrites a view word or a default-selector value into its pipe stage,
+// but it never rewrites the words that name a builtin, so consumed still
+// counts them on the line as read.
+type lineMatch struct {
+	cmd       *Command
+	selectors map[string]string
+	consumed  int
+	builtin   bool
+}
+
+// lineCommand is the command.CommandResolver of a daemon route that reads a
+// line it does not dispatch itself, the stream route (ReadStreamLine): the
+// command this dispatcher runs for words, resolved as Dispatch resolves it
+// (resolveLine), with no match carried. Safe for concurrent use under
+// Dispatch's registration contract.
+func (d *Dispatcher) lineCommand(words []string) (command.CommandResolution, error) {
+	var match lineMatch
+	return d.resolveLine(words, &match)
+}
+
+// resolveLine answers the command this dispatcher runs for words, so the
+// words the reader judges are the tail of that command and of no other, and
+// writes the builtin it matched into match, for dispatchLine.
+//
+// A builtin answers first, as dispatchLine runs it (matchBuiltinTokens): its
+// path is its registered name, and the selector values typed inside it
 // (`show bgp peer edge1 detail`) are words of the command, never of its tail.
 // Else the longest leading run of words that names a builtin, plugin or
 // subsystem command, a plugin's deprecated alias included (isCommandPath),
 // answers: dispatchLine routes such a line to that owner, so a child a plugin
 // registers under a builtin (`show bgp rpki status` under `show bgp`) is the
-// command, never a word of its parent. A line naming none is unknown, and
+// command, never a word of its parent. A deprecated alias answers the command
+// it names, respelled (deprecatedCommandPath), so the line is judged under the
+// declarations of the command that runs. A line naming none is unknown, and
 // dispatchLine refuses it.
 //
 // The walk is bounded by the longest registered command path
 // (maxCommandTokens), so a long argument list costs no more than that many
-// probes. Safe for concurrent use under Dispatch's registration contract.
-func (d *Dispatcher) lineCommand(words []string) (path string, consumed int, known bool, err error) {
-	if cmd, args, _, found := d.matchBuiltinTokens(words); found {
-		return strings.ToLower(cmd.Name), len(words) - len(args), true, nil
+// probes.
+func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.CommandResolution, error) {
+	if cmd, args, selectors, found := d.matchBuiltinTokens(words); found {
+		consumed := len(words) - len(args)
+		*match = lineMatch{cmd: cmd, selectors: selectors, consumed: consumed, builtin: true}
+		return command.CommandResolution{Path: strings.ToLower(cmd.Name), Consumed: consumed, Known: true}, nil
 	}
+	*match = lineMatch{}
 	limit := min(len(words), d.maxCommandTokens())
 	var tb textbuf.Buffer
 	tb.Reset()
-	matchedEnd := 0
+	consumed, matchedEnd := 0, 0
 	for i := range limit {
 		if i > 0 {
 			tb.Byte(' ')
@@ -1214,9 +1246,32 @@ func (d *Dispatcher) lineCommand(words []string) (path string, consumed int, kno
 	}
 	// refuse-by-default: guards Dispatch -- a line naming no command this dispatcher runs is judged by no command's grammar; dispatchLine refuses it as unknown.
 	if consumed == 0 {
-		return "", 0, false, nil
+		return command.CommandResolution{}, nil
 	}
-	return string(tb.Bytes()[:matchedEnd]), consumed, true, nil
+	path := string(tb.Bytes()[:matchedEnd])
+	if canonical, aliased := d.deprecatedCommandPath(path); aliased {
+		return command.CommandResolution{Path: canonical, Consumed: consumed, Known: true, Respelled: true}, nil
+	}
+	return command.CommandResolution{Path: path, Consumed: consumed, Known: true}, nil
+}
+
+// deprecatedCommandPath answers the command lowerPath names under a plugin's
+// deprecated alias (CommandRegistry.deprecatedCommandPath), and false when a
+// builtin or a subsystem command holds lowerPath under its own name: those
+// win over a plugin's alias, as isCommandPath reads them first.
+func (d *Dispatcher) deprecatedCommandPath(lowerPath string) (string, bool) {
+	if d.registry == nil {
+		return "", false
+	}
+	if d.commands[lowerPath] != nil {
+		return "", false
+	}
+	if d.subsystems != nil {
+		if d.subsystems.hasCommandPath(lowerPath) {
+			return "", false
+		}
+	}
+	return d.registry.deprecatedCommandPath(lowerPath)
 }
 
 // RecognizesCommand reports whether Dispatch can resolve input, without running
@@ -1517,12 +1572,17 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 		ctx.RequestContext = enrichedCtx
 	}
 	// The line is read once (command.ReadDispatchLineWith): the words after
-	// the command this dispatcher runs (lineCommand) judged and a view word or
+	// the command this dispatcher runs (resolveLine) judged and a view word or
 	// default-selector value rewritten into its pipe stage, the command part
 	// and the chain scanned, and the chain partitioned for the command. The
 	// operations the command declares reach its handler as a list, never as
-	// arguments, and the residual chain runs over the answer.
-	line, err := command.ReadDispatchLineWith(input, d.lineCommand)
+	// arguments, and the residual chain runs over the answer. The builtin the
+	// resolver matched is the one dispatchLine runs (lineMatch), so the line
+	// is matched once.
+	var match lineMatch
+	line, err := command.ReadDispatchLineWith(input, func(words []string) (command.CommandResolution, error) {
+		return d.resolveLine(words, &match)
+	})
 	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
 		// line that runs, the rewritten pipe form included.
@@ -1551,11 +1611,11 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 			return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
 		}
 	}
-	resp, err := d.dispatchLine(ctx, line, input)
+	resp, err := d.dispatchLine(ctx, &line, match, input)
 	if !engineApplies {
 		return resp, err
 	}
-	return applyAnswerStep(line, resp, err)
+	return applyAnswerStep(&line, resp, err)
 }
 
 // applyAnswerStep runs line's residual pipe chain over a handler's answer for
@@ -1566,7 +1626,7 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 // as a renderedAnswer, which marshals to a JSON string. That is what
 // `ze cli -c` prints for the same line. A failed answer, or one with no data,
 // belongs to its failure and passes unchanged.
-func applyAnswerStep(line command.DispatchLine, resp *plugin.Response, err error) (*plugin.Response, error) {
+func applyAnswerStep(line *command.DispatchLine, resp *plugin.Response, err error) (*plugin.Response, error) {
 	if err != nil {
 		return resp, err
 	}
@@ -1627,12 +1687,17 @@ func (r renderedAnswer) MarshalJSON() ([]byte, error) {
 }
 
 // dispatchLine resolves and runs line, a line Dispatch already accounted and
-// read. input is the line as read (DispatchLine.Text): what authorization,
-// audit and the refusals name.
-func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine, input string) (*plugin.Response, error) {
+// read. match is the builtin the reader's resolver found on the words as typed
+// (resolveLine), so the line is matched once; its arguments are the words of
+// the line as read after the words that name it. input is the line as read
+// (DispatchLine.Text): what authorization, audit and the refusals name.
+func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLine, match lineMatch, input string) (*plugin.Response, error) {
 	tokens := line.Words()
 	if len(tokens) == 0 {
 		return nil, ErrEmptyCommand
+	}
+	if match.consumed > len(tokens) {
+		return nil, errors.New("BUG: the builtin matched on the typed line names more words than the line as read holds")
 	}
 	declared := line.DeclaredOperations()
 	if ctx == nil {
@@ -1650,9 +1715,15 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 		ctx.Selectors = nil
 	}
 
-	// Find the longest matching builtin command prefix, allowing selector
-	// values to appear inline where the YANG arg metadata expects them.
-	matchedCmd, args, selectors, ok := d.matchBuiltinTokens(tokens)
+	// The longest matching builtin command prefix, selector values allowed
+	// inline where the YANG arg metadata expects them, as the reader's
+	// resolver matched it. The reader rewrites no word that names the
+	// builtin, so its arguments are what follows them on the line as read.
+	matchedCmd, selectors, ok := match.cmd, match.selectors, match.builtin
+	var args []string
+	if ok {
+		args = tokens[match.consumed:]
+	}
 	if ctx != nil {
 		if ctx.PeerOwner != 0 {
 			if !ok {

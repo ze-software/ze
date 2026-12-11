@@ -578,7 +578,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		file: "internal/component/iface/cmd/monitor_netlink.go",
 		old:  selectorValNetlink,
 		lines: []string{
-			`pluginserver.RegisterStreamingHandler("monitor system netlink", pluginserver.OneShotStreamingOnly, streamNetlinkMonitor)`,
+			`const cmdMonitorSystemNetlink = "monitor system netlink"`,
 			`tb.Str("unknown netlink group (valid: ").Join(netlinkGroups, ", ").Byte(')')`,
 			`WireMethod: "ze-iface:monitor-system-netlink",`,
 		},
@@ -777,6 +777,15 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:   selectorValTC,
 		lines: []string{"| `flags <bits>` | the header bits set, in wire order, from `qr aa tc rd ra ad cd` |"},
 		why:   selectorDNSFlagTCWhy,
+	},
+	{
+		file: "docs/guide/command-catalogue.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"`monitor system netlink`",
+			"Wire: `ze-iface:monitor-system-netlink`",
+		},
+		why: selectorMonitorNetlinkWhy,
 	},
 	{
 		file:  "docs/guide/command-reference.md",
@@ -1154,7 +1163,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:  selectorValNetlink,
 		lines: []string{
 			"answer := `{\"ready\":false,\"capabilities\":[{\"subsystem\":\"xfrm-interface\",\"kernel\":\"CONFIG_XFRM_INTERFACE\",\"state\":\"unknown\",\"reason\":\"netlink probe: operation not permitted\"}]}`",
-			`for _, want := range []string{"could not be checked", release, "xfrm-interface", "CONFIG_XFRM_INTERFACE", "unknown", "netlink probe: operation not permitted", "/ze doctor --json kernel-capabilities"} {`,
+			`for _, want := range []string{"could not be checked", release, "xfrm-interface", "CONFIG_XFRM_INTERFACE", "unknown", "netlink probe: operation not permitted", "/ze doctor kernel-capabilities | json"} {`,
 		},
 		why: selectorKernelProbeWhy,
 	},
@@ -1433,7 +1442,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		lines: []string{
 			"// doctor-policyroute-netlink` answers.",
 			`const codePolicyRouteNetlink = "doctor-policyroute-netlink"`,
-			`Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-policyroute-netlink"},`,
+			`Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-policyroute-netlink"},`,
 		},
 		why: selectorPolicyRouteCodeWhy,
 	},
@@ -1519,10 +1528,25 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		file: "plan/post-release/engineering/spec-validated-construction-and-state-types.md",
 		old:  selectorValNetlink,
 		lines: []string{
-			"| `pluginserver.StreamingHandler` | `plugin/server/handler.go` | 5 (`monitor vpn ipsec`, `monitor event`, `monitor traffic stat`, `monitor interface rate`, `monitor system netlink`) | R8 SSH streaming (`cmd/ze/hub/service_ssh.go`, `cmd/ze/hub/api.go`) | Yes, since 62842be4c7: `GetStreamingHandlerForCommand` (`plugin/server/handler.go`) judges the words after the streaming prefix with `ValidateModelArgs` and returns the value with the handler |",
+			"| `pluginserver.StreamingHandler` | `plugin/server/handler.go` | 5 (`monitor vpn ipsec`, `monitor event`, `monitor traffic stat`, `monitor interface rate`, `monitor system netlink`) | R8 SSH streaming (`cmd/ze/hub/service_ssh.go`, `cmd/ze/hub/api.go`) | Yes, since 62842be4c7: `GetStreamingHandlerRendered` (`plugin/server/handler.go`), over the line `Dispatcher.ReadStreamLine` read, judges the words after the streaming prefix with `ValidateModelArgs` and returns the value with the handler |",
 			"| `pluginserver.StreamingHandler` | `(ctx, *Server, io.Writer, username, args []string) error` | 5 handlers (`monitor vpn ipsec`, `monitor event`, `monitor traffic stat`, `monitor interface rate`, `monitor system netlink`) | `iface/cmd`, `trafficstat/cmd`, `ike/cmd`, `bgp/plugins/cmd/monitor`, `plugin/server` (declaration and registry), `cmd/ze/hub` (R8), `internal/component/ssh`, `internal/component/cli`, `internal/test/runner` | R8 | Step 1 |",
 		},
 		why: selectorMonitorNetlinkWhy,
+	},
+	{
+		file: "plan/post-release/features/spec-address-group-consumers-1-forwarding.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"the netlink and vpp backends",
+			"netlink integration test",
+		},
+		why: "the internal/plugins/iface/netlink and iface/vpp backend packages the spec cites as evidence, and the netlink package's integration test, not a selector value",
+	},
+	{
+		file:  "plan/post-release/features/spec-address-group-consumers-1-forwarding.md",
+		old:   selectorValNFT,
+		lines: []string{"the nft and VPP rulesets"},
+		why:   "the nftables ruleset the firewall programs in the Linux kernel, beside the VPP one, not a selector value",
 	},
 	{
 		file:  "plan/release/fixes/spec-iface-ethernet-speed-duplex.md",
@@ -1538,6 +1562,30 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 			"`hw-tc-offload` on a veth or a virtio NIC), or any ethtool or sysfs error, leaves",
 		},
 		why: selectorHWTCOffloadWhy,
+	},
+	{
+		file: "plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"The netlink backend's",
+			"of the netlink backend:",
+		},
+		why: "the internal/plugins/iface/netlink package whose counterSource.consume, ListInterfaces and readLink the spec changes, not a selector value",
+	},
+	{
+		file: "plan/release/fixes/spec-single-owner-reload-reconcile.md",
+		old:  selectorValNFT,
+		lines: []string{
+			"Children 3 (firewall nft ownership,",
+			"the nft `NFTA_TABLE_USERDATA` work",
+		},
+		why: "the title of child spec-single-owner-reload-reconcile-3-firewall-nft-ownership and the nftables NFTA_TABLE_USERDATA attribute, not selector values",
+	},
+	{
+		file:  "plan/release/fixes/spec-startup-deferred-reapply-idempotency.md",
+		old:   selectorValTC,
+		lines: []string{"(interfaces, routes, nft tables, tc, ip rules)"},
+		why:   "the tc qdiscs a previous run left in the kernel, beside nft tables and ip rules, not a selector value",
 	},
 	{
 		file: selectorDoctorForwardingSpecFile,
@@ -1797,6 +1845,18 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:   selectorValNetlink,
 		lines: []string{"expect=stdout:contains=doctor-policyroute-netlink"},
 		why:   selectorPolicyRouteCodeWhy,
+	},
+	{
+		file:  "website/assets/blog/testing-ze-on-my-home-router-dark.svg",
+		old:   selectorValNetlink,
+		lines: []string{"upstream bugs found in Go, netlink and goyang."},
+		why:   selectorVendorPatchWhy,
+	},
+	{
+		file:  "website/assets/blog/testing-ze-on-my-home-router.svg",
+		old:   selectorValNetlink,
+		lines: []string{"upstream bugs found in Go, netlink and goyang."},
+		why:   selectorVendorPatchWhy,
 	},
 	{
 		file:  "website/assets/ze-components-dark.svg",

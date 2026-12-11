@@ -10,7 +10,6 @@
 package command
 
 import (
-	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,7 +104,7 @@ func applyGet(input string, op pipeOp) (string, string) {
 		prefix.Str(seg)
 	}
 
-	out, err := json.Marshal(current)
+	out, err := marshalPipeJSON(current)
 	if err != nil {
 		return input, ""
 	}
@@ -239,7 +238,7 @@ func applyStatus(input string) (string, string) {
 	}
 
 	result := buildGenericStatus(data)
-	out, err := json.Marshal(result)
+	out, err := marshalPipeJSON(result)
 	if err != nil {
 		return input, ""
 	}
@@ -393,7 +392,7 @@ func applySummary(input string) (string, string) {
 	}
 
 	result := buildGenericSummary(data)
-	out, err := json.Marshal(result)
+	out, err := marshalPipeJSON(result)
 	if err != nil {
 		return input, ""
 	}

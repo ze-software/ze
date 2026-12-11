@@ -141,6 +141,7 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		deps.InsecureWeb,
 		deps.WebCertificate,
 		deps.Dispatch,
+		deps.LineResolver,
 		deps.Resolvers,
 		deps.Authorizer,
 		deps.Recorder,
@@ -252,7 +253,7 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	}
 	localUsersLive := liveLocalUsers(powerUsers, noConfigUsers, slogutil.Logger("hub.web.auth"))
 	webCommands := func() []command.CommandEntry { return commands.Dispatcher().Registry().VisibleCommandEntries() }
-	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, resolvers, nil, auditLog, nil, powerUsers, localUsersLive, webCommands, commands.WithArgCompletion, serverOperationalCommand(commands))
+	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, webCommands, commands.WithArgCompletion, serverOperationalCommand(commands))
 	if webSrv == nil {
 		return 1
 	}
@@ -323,7 +324,7 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 //
 // powerUsers is the caller's zefs snapshot, used to NAME those accounts for the
 // UI. It never decides who may log in; localUsersLive already carries them.
-func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), commandEntries func() []command.CommandEntry, argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, streams ...plugin.CommandStreamHandlers) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
+func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), commandEntries func() []command.CommandEntry, argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, streams ...plugin.CommandStreamHandlers) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
 	if insecureWeb {
 		authorizer = nil
 	}
@@ -453,6 +454,9 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		return zeconfigcmd.ValidateContentWithContext(candidate, path, zeconfig.DaemonValidationContext(store != nil))
 	}
 	var editorMgr *zeweb.EditorManager = zeweb.NewEditorManager(store, configPath, schema, configOwner.editorFactory(webValidate), newEditSessionFactory()) //nolint:modernize,staticcheck // inferdecl/QF1011: Keep the concrete editor-owner type so the error inventory can prove Diff's operator-error result.
+	// Every web formatter reads a line with the resolver of the dispatcher
+	// dispatch runs on, set before the server serves its first request.
+	editorMgr.SetLineResolver(lineResolver)
 	var broker *zeweb.EventBroker
 	managerOwned := true
 	defer func() {
@@ -600,7 +604,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	if len(streams) > 0 {
 		streamHandlers = streams[0]
 	}
-	views := zeweb.NewCLIViewTransport(streamHandlers.Admit, webViewBinding(dispatch))
+	views := zeweb.NewCLIViewTransport(streamHandlers.Admit, webViewBinding(dispatch, lineResolver))
 	streamHandler := views.Handler(editorMgr, terminalHandler, streamHandlers.Dispatch, registered)
 	modeHandler := zeweb.HandleCLIModeToggle(editorMgr, schema, renderer)
 	completeHandler := zeweb.HandleCLICompleteWithSource(completer, completionSource, registered, editorMgr, schema)

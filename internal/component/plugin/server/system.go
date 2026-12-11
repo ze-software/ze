@@ -23,7 +23,6 @@ import (
 )
 
 var (
-	errMissingCommand              = errors.New("missing command")
 	errDispatcherNotAvailable      = errors.New("dispatcher not available")
 	errRebootFunctionNotConfigured = errors.New("reboot function not configured")
 	errShutdownNotConfigured       = errors.New("shutdown not available: no daemon shutdown function configured")
@@ -71,17 +70,26 @@ func init() {
 // cmdSystemCommandHelp is the command path of ze-plugin:system-command-help.
 const cmdSystemCommandHelp = "system command help"
 
+// fixSystemDispatch is a complete system dispatch line, the fix of a dispatch
+// that names no command line.
+const fixSystemDispatch = "system dispatch command show version"
+
 // handleSystemDispatch dispatches a text command through the standard command dispatcher.
 // This enables API socket clients to invoke any command reachable through the text
 // dispatcher, including plugin-registered commands (e.g., "request bgp watchdog announce dnsr").
 // Args are joined into a single command string for the dispatcher.
 func handleSystemDispatch(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: system dispatch \"<command>\"",
-		}, errMissingCommand
+	// The line is the value of the `command` leaf, a ze:rest-of-line leaf
+	// (ze-system-cmd.yang), bound by command.ValidateArgs whether typed after
+	// its keyword (`system dispatch command show version`) or alone.
+	line, found := validated.Value("command")
+	if !found {
+		refusal := opererr.New(
+			"system dispatch: missing command",
+			"system dispatch runs the command line typed after it, and none was typed",
+			fixSystemDispatch,
+		)
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	d := ctx.Dispatcher()
@@ -92,8 +100,7 @@ func handleSystemDispatch(ctx *CommandContext, validated command.ValidatedArgs) 
 		}, errDispatcherNotAvailable
 	}
 
-	command := textbuf.Join(args, " ")
-	return d.Dispatch(ctx, command)
+	return d.Dispatch(ctx, line)
 }
 
 // handleSystemHelp returns the list of visible builtin and plugin commands.
@@ -591,26 +598,46 @@ func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 
 // handleSystemCommandHelp returns detailed help for a specific command.
 func handleSystemCommandHelp(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return CommandHelpResponse(ctx, validated)
+	return CommandHelpResponse(ctx, validated, leafName)
 }
 
 // CommandHelpResponse returns detailed help for a specific builtin or plugin
 // command, carrying its help text, arguments, timeout, answer shape, column
 // orders, address fields, and pipe operations. Shared by `system command help`
-// and `show command help`.
-func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if ctx != nil {
-		args = ctx.ArgsOrSelector(args, leafName)
-	}
-	if len(args) < 1 {
+// (leaf `name`) and `show command help` (leaf `path`): leaf is the
+// rest-of-line leaf the command's model binds the looked-up command to, so
+// every word of it is looked up, however the operator spelled it.
+func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs, leaf string) (*plugin.Response, error) {
+	name := boundLeafText(ctx, validated, leaf)
+	if name == "" {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "usage: system command help name \"<name>\"",
 		}, errMissingCommandName
 	}
 
-	return lookupCommandHelp(ctx, textbuf.Join(args, " "), fieldCommand)
+	return lookupCommandHelp(ctx, name, fieldCommand)
+}
+
+// boundLeafText answers the text the model bound to leaf: a rest-of-line
+// leaf's every word, after its keyword or bare, or the value the dispatcher
+// pre-matched as a typed selector of the same name (CommandContext.Selector).
+// Empty when the line bound none, which its caller refuses with its usage.
+func boundLeafText(ctx *CommandContext, validated command.ValidatedArgs, leaf string) string {
+	text, _ := boundLeaf(ctx, validated, leaf)
+	return text
+}
+
+// boundLeaf answers the text the model bound to leaf, as boundLeafText does,
+// and whether the line bound the leaf at all. A completion handler needs the
+// second answer: a bound empty partial asks for every command, while a line
+// that bound no partial is refused with its usage.
+func boundLeaf(ctx *CommandContext, validated command.ValidatedArgs, leaf string) (text string, bound bool) {
+	if value, found := validated.Value(leaf); found {
+		return value, true
+	}
+	text = ctx.Selector(leaf)
+	return text, text != ""
 }
 
 // cmdSystemCommandList is the command that prints every name lookupCommandHelp
@@ -706,7 +733,17 @@ func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArg
 		return handleArgComplete(ctx, cmdName, completedArgs, partialArg)
 	}
 
-	partial := args[0]
+	// Every word of the partial line, as the model bound it: an unquoted
+	// partial of several words is completed whole, not by its first word. A
+	// line that bound no partial is refused rather than read as an empty
+	// one, which would answer every command.
+	partial, bound := boundLeaf(ctx, validated, leafPartial)
+	if !bound {
+		return &plugin.Response{
+			Status: plugin.StatusError,
+			Error:  "usage: system command complete partial \"<partial>\"",
+		}, errMissingPartialInput
+	}
 
 	var completions []Completion
 

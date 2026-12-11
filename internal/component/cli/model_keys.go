@@ -676,7 +676,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if isMonitorCommand(args) {
-			monitorArgs, argErr := extractMonitorCmdArgs(args)
+			monitorArgs, argErr := m.extractMonitorCmdArgs(args)
 			if argErr != nil {
 				m.statusMessage = argErr.Error()
 				return m, nil
@@ -796,7 +796,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if isMonitorCommand(input) {
-			monitorArgs, argErr := extractMonitorCmdArgs(input)
+			monitorArgs, argErr := m.extractMonitorCmdArgs(input)
 			if argErr != nil {
 				m.statusMessage = argErr.Error()
 				return m, nil

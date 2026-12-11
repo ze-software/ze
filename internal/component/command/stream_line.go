@@ -47,7 +47,8 @@ const (
 
 // StreamLine is a monitor line as the stream route reads it, scanned once.
 //
-// words is the command part decoded into words. part is the partition of the
+// text is the line as read (DispatchLine.Text): what the route accounts and
+// authorizes. words is the command part decoded into words. part is the partition of the
 // expanded chain for the command part. applied is what the daemon runs over
 // each event: the residual chain, less the presentation suffix a client
 // presents, with the default format appended where the rendering asks for
@@ -56,6 +57,7 @@ const (
 // A StreamLine is read-only after ReadStreamLine returns it, and safe for
 // concurrent use.
 type StreamLine struct {
+	text    string
 	words   []string
 	part    pipePartition
 	style   tableStyle
@@ -74,13 +76,20 @@ type StreamLine struct {
 // unknown or late operation, a bad argument, and `| save` outside the suffix
 // a client presents, because the daemon never writes a caller's file.
 //
-// The command is resolved as CanonicalLine resolves it (dispatchedCommand):
-// the stream route's handlers are registered at literal prefixes
-// (plugin/server matchStreamingCommand) with no selector typed inside them,
-// and the model declares each monitor command, so the process-wide resolver
-// names the same command the route then looks its handler up by.
+// The command is resolved as CanonicalLine resolves it (dispatchedCommand),
+// so it is for a process that holds no dispatcher. A route inside the daemon
+// reads the line with ReadStreamLineWith and the dispatcher's resolver, as
+// Dispatch reads a one-shot line, so both routes judge the words after the
+// same command.
 func ReadStreamLine(input string, rendering StreamRendering) (StreamLine, error) {
-	read, scanErr, err := readDispatchLine(input, dispatchedCommand)
+	return ReadStreamLineWith(input, rendering, dispatchedCommand)
+}
+
+// ReadStreamLineWith is ReadStreamLine with the command resolved by resolve,
+// the resolver of the route that runs the line (ReadDispatchLineWith).
+// resolve is called once, on the words as typed, and never kept.
+func ReadStreamLineWith(input string, rendering StreamRendering, resolve CommandResolver) (StreamLine, error) {
+	read, scanErr, err := readDispatchLine(input, resolve)
 	if scanErr != nil {
 		return StreamLine{}, scanErr
 	}
@@ -88,6 +97,7 @@ func ReadStreamLine(input string, rendering StreamRendering) (StreamLine, error)
 		return StreamLine{}, err
 	}
 	line := StreamLine{
+		text:  read.text,
 		words: read.words,
 		style: tableStyleForWords(read.words),
 		part:  read.part,
@@ -187,19 +197,29 @@ func withoutPresentationSuffix(residual []pipeOp, length int) []pipeOp {
 	return residual[:len(residual)-length]
 }
 
-// Command answers the command part as typed, trimmed and never rewritten.
-func (l StreamLine) Command() string {
+// Text answers the line as read (DispatchLine.Text): the line as typed, or
+// its pipe form when a word after the command was rewritten, or the command's
+// own path in place of a deprecated alias. The stream route accounts and
+// authorizes this line, as Dispatch does a one-shot line.
+func (l *StreamLine) Text() string {
+	return l.text
+}
+
+// Command answers the command part of the line as read (Text), trimmed: the
+// words a view word or a default-selector value left, which the streaming
+// handler is looked up by.
+func (l *StreamLine) Command() string {
 	return l.part.command
 }
 
 // Words answers a copy of the command part's decoded words.
-func (l StreamLine) Words() []string {
+func (l *StreamLine) Words() []string {
 	return append([]string(nil), l.words...)
 }
 
 // DeclaredOperations answers a copy of the operations the command declares,
 // in chain order, which its streaming handler receives.
-func (l StreamLine) DeclaredOperations() []PipeOperation {
+func (l *StreamLine) DeclaredOperations() []PipeOperation {
 	return append([]PipeOperation(nil), l.part.declared...)
 }
 
@@ -216,7 +236,7 @@ func (l StreamLine) DeclaredOperations() []PipeOperation {
 // Such a stream is read event by event even when the daemon applies no
 // operation to it, so a blank line is dropped and the last event ends in a
 // newline.
-func (l StreamLine) Run(output io.Writer, produce func(io.Writer) error) error {
+func (l *StreamLine) Run(output io.Writer, produce func(io.Writer) error) error {
 	judge, held := overrideEventJudge(l.part.command, l.part.declared)
 	if len(l.applied) == 0 {
 		if !held {

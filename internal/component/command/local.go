@@ -98,13 +98,34 @@ type LocalCommandEntry struct {
 // cannot import this package. Safe for concurrent use.
 var local = struct {
 	sync.RWMutex
-	handlers  map[string]LocalHandler
-	meta      map[string]registry.Meta
+	handlers map[string]LocalHandler
+	meta     map[string]registry.Meta
+	// answers holds the paths whose handler answers data the route renders
+	// (RegisterLocalData, RegisterLocalAnswer), the only handlers a pipe
+	// chain typed on the `ze <verb>` route can reach (judgeLocalLine).
+	answers   map[string]bool
 	fallbacks map[string]OfflineDataHandler
 }{
 	handlers:  make(map[string]LocalHandler),
 	meta:      make(map[string]registry.Meta),
+	answers:   make(map[string]bool),
 	fallbacks: make(map[string]OfflineDataHandler),
+}
+
+// markLocalAnswer records that path's local handler answers data the route
+// renders, so a pipe chain typed after it is applied rather than refused.
+func markLocalAnswer(path string) {
+	local.Lock()
+	local.answers[path] = true
+	local.Unlock()
+}
+
+// rendersLocalAnswer reports whether path's local handler answers data the
+// route renders (markLocalAnswer).
+func rendersLocalAnswer(path string) bool {
+	local.RLock()
+	defer local.RUnlock()
+	return local.answers[path]
 }
 
 // errRegisterLocalEmptyPath is the refusal of a local handler or offline
@@ -249,15 +270,101 @@ func InvokeLocal(path string, handler LocalHandler, args []string) int {
 
 // judgeLocalArgs judges args against the leaves the model declares for path.
 // judged is false when the model refused them: the refusal is then already on
-// stderr, and the caller exits 1 without running a handler.
+// stderr, and the caller exits 1 without running a handler. A pipe chain typed
+// after the command (localChainAt) is read with the line (judgeLocalLine).
 func judgeLocalArgs(path string, args []string) (validated ValidatedArgs, judged bool) {
 	invocation := "ze " + path
+	if at := localChainAt(args); at >= 0 {
+		return judgeLocalLine(invocation, path, args[:at], args[at:])
+	}
 	validated, err := validateModelArgsAs(invocation, path, args, nil)
 	if err != nil {
 		writeLocalRefusal(invocation, err)
 		return ValidatedArgs{}, false
 	}
 	return validated, true
+}
+
+// localChainAt answers the index of the argv word that starts the pipe chain
+// typed after a `ze <verb>` command (`ze show interface '|' json`): the first
+// word that begins with `|`, as the line scanner reads an unquoted `|`. -1
+// when args holds no chain.
+func localChainAt(args []string) int {
+	for i, word := range args {
+		if strings.HasPrefix(word, "|") {
+			return i
+		}
+	}
+	return -1
+}
+
+// judgeLocalLine judges a `ze <verb>` line whose argv carries a pipe chain:
+// words are the command's arguments, chain the argv words of the chain. The
+// line is read as ServeLocalWithOptions reads it on `ze cli -c` (CanonicalLine,
+// then the partition every route runs), so the operations the command
+// declares reach its handler in the declared list and the residual chain
+// renders its answer (plainLocalData). Only a handler that answers data the
+// route renders can take a chain; any other prints its own answer, so a chain
+// typed after it is refused rather than dropped.
+func judgeLocalLine(invocation, path string, words, chain []string) (ValidatedArgs, bool) {
+	if !rendersLocalAnswer(path) {
+		writeLocalRefusal(invocation, unrenderedChainRefusal(invocation, words))
+		return ValidatedArgs{}, false
+	}
+	var line textbuf.Buffer
+	line.Str(path)
+	for _, word := range words {
+		line.Byte(' ')
+		WriteInvocationValue(&line, word)
+	}
+	for _, word := range chain {
+		line.Byte(' ').Str(word)
+	}
+	canonical, err := CanonicalLine(line.String())
+	if err != nil {
+		writeLocalRefusal(invocation, err)
+		return ValidatedArgs{}, false
+	}
+	tokens, _, err := ScanExecution(canonical)
+	if err != nil {
+		writeLocalRefusal(invocation, err)
+		return ValidatedArgs{}, false
+	}
+	var opts RenderOptions
+	if width, ok := currentStdoutWidth(); ok {
+		opts.Width = width
+	}
+	plan, problem := prepareCanonicalDocumentPipes(canonical, "", true, opts)
+	if problem != "" {
+		writeLocalRefusal(invocation, errors.New(problem))
+		return ValidatedArgs{}, false
+	}
+	head := len(strings.Fields(path))
+	if len(tokens) < head {
+		panic("BUG: command.judgeLocalLine: the canonical line lost the words of " + path)
+	}
+	validated, err := validateModelArgsAs(invocation, path, tokens[head:], nil)
+	if err != nil {
+		writeLocalRefusal(invocation, err)
+		return ValidatedArgs{}, false
+	}
+	validated = validated.WithPipeOperations(plan.declared)
+	validated.chain = &plan
+	return validated, true
+}
+
+// unrenderedChainRefusal is the refusal of a pipe chain typed after a local
+// command whose handler prints its own answer, so no chain can reach it.
+func unrenderedChainRefusal(invocation string, words []string) *opererr.Error {
+	var problem, fix textbuf.Buffer
+	problem.Str(invocation).Str(" takes no pipe chain")
+	fix.Str(invocation)
+	for _, word := range words {
+		fix.Byte(' ')
+		WriteInvocationValue(&fix, word)
+	}
+	return opererr.New(problem.String(),
+		"its handler prints its own answer, so a chain typed after it would be dropped", fix.String())
 }
 
 // offlineAnswerNote is the text ServeOfflineDataWithOptions writes after a fallback
@@ -478,5 +585,6 @@ func ResetLocalForTest() {
 	defer local.Unlock()
 	local.handlers = make(map[string]LocalHandler)
 	local.meta = make(map[string]registry.Meta)
+	local.answers = make(map[string]bool)
 	local.fallbacks = make(map[string]OfflineDataHandler)
 }

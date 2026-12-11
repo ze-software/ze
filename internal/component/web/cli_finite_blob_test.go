@@ -26,6 +26,10 @@ func TestWebCLIFiniteBlobPreservesOriginalBytes(t *testing.T) {
 	require.NoError(t, err)
 	var document map[string]any
 	require.NoError(t, json.Unmarshal(wire, &document))
+	// `show data cat <key>` runs as `show data cat | limit key <key>` (its
+	// default selector), and `| json` records that command-owned selection in
+	// the answer's pipe metadata, as it does for the line typed in pipe form.
+	document["pipe"] = []any{map[string]any{"op": "limit", "arg": "key meta/finite-blob"}}
 	compact, err := json.Marshal(document)
 	require.NoError(t, err)
 	for _, tc := range []struct {

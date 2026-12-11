@@ -46,7 +46,7 @@ func TestWebSurfacesSendTheTypedLine(t *testing.T) {
 	t.Run("terminal", func(t *testing.T) {
 		var lines []string
 		var callers []plugin.CallerIdentity
-		output, rendered, _, _, err := executeTerminalOperationalResult(t.Context(), typedLineDispatch(&lines, &callers), "alice", "127.0.0.1", line, "")
+		output, rendered, _, _, err := executeTerminalOperationalResult(t.Context(), typedLineDispatch(&lines, &callers), nil, "alice", "127.0.0.1", line, "")
 		require.NoError(t, err)
 		defer rendered.TransportComplete()
 		require.Equal(t, []string{line}, lines, "the terminal did not dispatch the typed line")
@@ -58,7 +58,7 @@ func TestWebSurfacesSendTheTypedLine(t *testing.T) {
 		var lines []string
 		var callers []plugin.CallerIdentity
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/tools/ping/", nil)
-		data := dispatchToolCommand(request, typedLineDispatch(&lines, &callers), line)
+		data := dispatchToolCommand(request, typedLineDispatch(&lines, &callers), nil, line)
 		require.Empty(t, data.Error)
 		require.Equal(t, []string{line}, lines, "the tool page did not dispatch the typed line")
 		assert.True(t, callers[0].RendersResidualChain, "the tool page did not state that it renders the chain")

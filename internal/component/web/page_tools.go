@@ -42,21 +42,21 @@ const maxMetricNameLen = 256
 // renderToolPageContent dispatches tool sub-pages. The path slice has the
 // leading "tools" segment already stripped. Returns (content, true) if a
 // page handler matched, or ("", false) to fall through.
-func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, dispatch CommandDispatcher) (template.HTML, bool) {
+func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, dispatch CommandDispatcher, resolve command.CommandResolver) (template.HTML, bool) {
 	if len(path) == 0 {
 		// /show/tools/ defaults to ping.
-		return handleToolPingPage(renderer, r, dispatch), true
+		return handleToolPingPage(renderer, r, dispatch, resolve), true
 	}
 
 	switch path[0] {
 	case "ping":
-		return handleToolPingPage(renderer, r, dispatch), true
+		return handleToolPingPage(renderer, r, dispatch, resolve), true
 	case "bgp-decode":
-		return handleToolBGPDecodePage(renderer, r, dispatch), true
+		return handleToolBGPDecodePage(renderer, r, dispatch, resolve), true
 	case "metrics":
-		return handleToolMetricsPage(renderer, r, dispatch), true
+		return handleToolMetricsPage(renderer, r, dispatch, resolve), true
 	case "capture":
-		return handleToolCapturePage(renderer, r, dispatch), true
+		return handleToolCapturePage(renderer, r, dispatch, resolve), true
 	}
 
 	return "", false
@@ -66,18 +66,18 @@ func renderToolPageContent(renderer *Renderer, r *http.Request, path []string, d
 
 // handleToolPingPage returns the rendered HTML for the Ping tool page.
 // GET renders the empty form. POST validates, dispatches, and renders results.
-func handleToolPingPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher) template.HTML {
+func handleToolPingPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handlePingSubmit(r, dispatch)
+		data = handlePingSubmit(r, dispatch, resolve)
 	}
 
 	return renderer.renderComponent("tool_ping", toolPing(data))
 }
 
 // handlePingSubmit validates ping form params and dispatches the command.
-func handlePingSubmit(r *http.Request, dispatch CommandDispatcher) toolPageData {
+func handlePingSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -132,24 +132,24 @@ func handlePingSubmit(r *http.Request, dispatch CommandDispatcher) toolPageData 
 	}
 	cmd := bCmd.Str(" timeout ").Int(int64(timeout)).Str("s").String()
 
-	return dispatchToolCommand(r, dispatch, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd)
 }
 
 // --- BGP Decode ---
 
 // handleToolBGPDecodePage returns the rendered HTML for the BGP Decode tool page.
-func handleToolBGPDecodePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher) template.HTML {
+func handleToolBGPDecodePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleBGPDecodeSubmit(r, dispatch)
+		data = handleBGPDecodeSubmit(r, dispatch, resolve)
 	}
 
 	return renderer.renderComponent("tool_bgp_decode", toolBGPDecode(data))
 }
 
 // handleBGPDecodeSubmit validates hex input and dispatches the decode command.
-func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher) toolPageData {
+func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -172,17 +172,17 @@ func handleBGPDecodeSubmit(r *http.Request, dispatch CommandDispatcher) toolPage
 	var tb textbuf.Buffer
 	cmd := tb.Str("show bgp decode ").Str(compact).String()
 
-	return dispatchToolCommand(r, dispatch, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd)
 }
 
 // --- Metrics Query ---
 
 // handleToolMetricsPage returns the rendered HTML for the Metrics Query tool page.
-func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher) template.HTML {
+func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleMetricsSubmit(r, dispatch)
+		data = handleMetricsSubmit(r, dispatch, resolve)
 	}
 
 	return renderer.renderComponent("tool_metrics", toolMetrics(data))
@@ -195,7 +195,7 @@ func handleToolMetricsPage(renderer *Renderer, r *http.Request, dispatch Command
 const metricsLabelKeyword = "label"
 
 // handleMetricsSubmit validates metric name and dispatches the query command.
-func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher) toolPageData {
+func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
@@ -227,30 +227,34 @@ func handleMetricsSubmit(r *http.Request, dispatch CommandDispatcher) toolPageDa
 	tb.Str(" | limit name ").Str(name)
 	cmd := tb.String()
 
-	return dispatchToolCommand(r, dispatch, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, cmd)
 }
 
 // --- Capture ---
 
 // handleToolCapturePage returns the rendered HTML for the Capture tool page.
-func handleToolCapturePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher) template.HTML {
+func handleToolCapturePage(renderer *Renderer, r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) template.HTML {
 	data := toolPageData{}
 
 	if r.Method == http.MethodPost {
-		data = handleCaptureSubmit(r, dispatch)
+		data = handleCaptureSubmit(r, dispatch, resolve)
 	}
 
 	return renderer.renderComponent("tool_capture", toolCapture(data))
 }
 
 // handleCaptureSubmit validates capture filters and dispatches the command.
-func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher) toolPageData {
+func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver) toolPageData {
 	if err := r.ParseForm(); err != nil {
 		return toolPageData{Error: invalidFormDataMessage}
 	}
 
-	var parts []string
-	parts = append(parts, "show capture")
+	// show capture takes the tunnel ID as its tunnel-id leaf, and the peer and
+	// the message count on the pipes it declares (`| limit peer <address>`,
+	// `| first <count>`, internal/plugins/diag/cmd/register.go): it declares no
+	// peer or count word, so the dispatcher refuses either one typed as a word.
+	var tb textbuf.Buffer
+	tb.Str("show capture")
 
 	tunnelIDStr := strings.TrimSpace(r.PostFormValue("tunnel-id"))
 	if tunnelIDStr != "" {
@@ -259,18 +263,17 @@ func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher) toolPageDa
 			return toolPageData{Error: "Tunnel ID must be between 0 and 65535."}
 		}
 		if v > 0 {
-			var bTun textbuf.Buffer
-			parts = append(parts, bTun.Reset().Str("tunnel-id ").Int(int64(v)).String())
+			tb.Str(" tunnel-id ").Int(int64(v))
 		}
 	}
 
 	peer := strings.TrimSpace(r.PostFormValue("peer"))
 	if peer != "" {
 		if _, err := netip.ParseAddr(peer); err != nil {
-			var tb textbuf.Buffer
-			return toolPageData{Error: tb.Str("Invalid peer IP address: ").Str(peer).String()}
+			var bErr textbuf.Buffer
+			return toolPageData{Error: bErr.Str("Invalid peer IP address: ").Str(peer).String()}
 		}
-		parts = append(parts, "peer "+peer)
+		tb.Str(" | limit peer ").Str(peer)
 	}
 
 	countStr := strings.TrimSpace(r.PostFormValue("count"))
@@ -282,30 +285,28 @@ func handleCaptureSubmit(r *http.Request, dispatch CommandDispatcher) toolPageDa
 		}
 		captureCount = v
 	}
-	var bCount textbuf.Buffer
-	parts = append(parts, bCount.Reset().Str("count ").Int(int64(captureCount)).String())
+	tb.Str(" | first ").Int(int64(captureCount))
 
-	cmd := textbuf.Join(parts, " ")
-
-	return dispatchToolCommand(r, dispatch, cmd)
+	return dispatchToolCommand(r, dispatch, resolve, tb.String())
 }
 
 // --- Shared dispatch ---
 
 // dispatchToolCommand sends a command through the CommandDispatcher and returns
 // the result as ToolPageData. Output is ANSI-stripped, HTML-escaped, and capped.
-func dispatchToolCommand(r *http.Request, dispatch CommandDispatcher, cmd string) toolPageData {
+func dispatchToolCommand(r *http.Request, dispatch CommandDispatcher, resolve command.CommandResolver, cmd string) toolPageData {
 	if dispatch == nil {
 		return toolPageData{Error: "Command dispatch not available."}
 	}
 
 	// A dispatcher answers structured data, so a tool page renders it the same
 	// way the web terminal does: through the configured display default. A tool
-	// command carries no pipe (every input above is validated first), so the
-	// helper only supplies the formatter, and the page sends the command as
-	// written, stating it renders any chain itself. There is no session
-	// format override on this surface.
-	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatChecked(cmd, "")
+	// command carries only the pipes its command declares (`| limit`, `| first`;
+	// every input above is validated first), which the dispatcher hands the
+	// command, so the helper only supplies the formatter, and the page sends the
+	// command as written, stating it renders any chain itself. There is no
+	// session format override on this surface.
+	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(cmd, "", command.RenderOptions{Resolve: resolve})
 	if pipeErr != "" {
 		var tb textbuf.Buffer
 		return toolPageData{Error: tb.Str("pipe error: ").Str(pipeErr).String()}

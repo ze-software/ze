@@ -73,12 +73,25 @@ type tailVerdict struct {
 //
 // The command is the longest leading run of words this process knows as a
 // command (dispatchedCommand). A line naming none is answered unchanged: the
-// route that reads it refuses an unknown command itself.
+// route that reads it refuses an unknown command itself. It is for a process
+// that holds no dispatcher; a route inside the daemon reads the line with the
+// dispatcher's resolver (ReadDispatchLineWith, ReadStreamLineWith), which also
+// knows the commands only the daemon holds.
 //
 // CanonicalLine is idempotent: the line it answers holds no word after its
 // command that it would rewrite again. Safe for concurrent use.
 func CanonicalLine(input string) (string, error) {
-	line, scanErr, err := readDispatchLine(input, dispatchedCommand)
+	return CanonicalLineWith(input, dispatchedCommand)
+}
+
+// CanonicalLineWith is CanonicalLine with the command resolved by resolve: a
+// formatter inside the daemon passes its dispatcher's resolver
+// (Dispatcher.LineResolver, through RenderOptions.Resolve), so it judges the
+// line under the command the dispatcher runs, a selector typed inside a
+// builtin and a plugin's deprecated alias included. Safe for concurrent use
+// when resolve is.
+func CanonicalLineWith(input string, resolve CommandResolver) (string, error) {
+	line, scanErr, err := readDispatchLine(input, resolve)
 	// refuse-by-default: guards ReadDispatchLine -- a line the scanner refuses is answered by its reader with the column; no word of it can be judged here.
 	if scanErr != nil {
 		return input, nil //nolint:nilerr // the scan error is the reader's to refuse with the column; this line is not judged here
@@ -99,37 +112,41 @@ func CanonicalLine(input string) (string, error) {
 // command declares nothing the judgment reads (tailJudgedFor) is answered
 // unrewritten before any word of its tail is read, so a long line of a
 // command that declares nothing costs no allocation here.
+//
+// A line whose words name the command under another spelling (a plugin's
+// deprecated alias, CommandResolution.Respelled) is always answered
+// rewritten, the command's own path in place of those words, and its tail is
+// judged under that path: the alias carries none of the declarations the
+// judgment and the pipe partition read by the typed words.
 func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandResolver) (tailVerdict, error) {
-	path, consumed, known, err := resolve(words)
+	resolved, err := resolve(words)
 	if err != nil {
 		return tailVerdict{}, err
 	}
-	verdict := tailVerdict{path: path, known: known}
+	verdict := tailVerdict{path: resolved.Path, known: resolved.Known}
 	// refuse-by-default: guards ReadDispatchLine -- a line naming no known command is refused as unknown by the route that resolves it, so nothing here may rewrite it.
-	if !known {
+	if !resolved.Known {
 		return verdict, nil
 	}
-	head, tail := words[:consumed], words[consumed:]
-	if len(tail) == 0 {
-		return verdict, nil
+	if resolved.Consumed < 1 {
+		return tailVerdict{}, errors.New("BUG: the command resolver named a command with no word of the line")
 	}
-	if !tailJudgedFor(path, head) {
-		return verdict, nil
+	if resolved.Consumed > len(words) {
+		return tailVerdict{}, errors.New("BUG: the command resolver consumed more words than the line holds")
 	}
-	defs, err := tailArgDefs(path)
-	if err != nil {
-		return tailVerdict{}, err
+	head, tail := words[:resolved.Consumed], words[resolved.Consumed:]
+	if resolved.Respelled {
+		head = strings.Fields(resolved.Path)
 	}
-	groups, err := tailModifierClaims(path)
-	if err != nil {
-		return tailVerdict{}, err
-	}
-	judged, err := judgeTail(path, head, tail, defs, groups)
+	judged, err := judgeResolvedTail(resolved.Path, head, tail)
 	if err != nil {
 		return tailVerdict{}, err
 	}
 	if judged.stages == nil {
-		return verdict, nil
+		if !resolved.Respelled {
+			return verdict, nil
+		}
+		judged.kept = tail
 	}
 	var tb textbuf.Buffer
 	writeLineWords(&tb, head)
@@ -142,6 +159,28 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 	}
 	verdict.rewritten, verdict.text = true, tb.String()
 	return verdict, nil
+}
+
+// judgeResolvedTail judges tail, the words typed after the command path names
+// as head (judgeTail). Its stages are nil when nothing was rewritten: no word
+// after the command, or a command that declares nothing the judgment reads
+// (tailJudgedFor).
+func judgeResolvedTail(path string, head, tail []string) (tailJudgment, error) {
+	if len(tail) == 0 {
+		return tailJudgment{}, nil
+	}
+	if !tailJudgedFor(path, head) {
+		return tailJudgment{}, nil
+	}
+	defs, err := tailArgDefs(path)
+	if err != nil {
+		return tailJudgment{}, err
+	}
+	groups, err := tailModifierClaims(path)
+	if err != nil {
+		return tailJudgment{}, err
+	}
+	return judgeTail(path, head, tail, defs, groups)
 }
 
 // tailJudgedFor reports whether path, typed as head, declares anything
@@ -333,13 +372,18 @@ func writePipeStage(tb *textbuf.Buffer, stage []string) {
 // The candidates are prefixes of one key built on the stack (commandPathKey),
 // so a line naming no recorded or local path costs no allocation until the
 // model is asked; the path string is built only for the one that matched.
-func dispatchedCommand(words []string) (path string, consumed int, known bool, err error) {
+//
+// It knows no other spelling of a command, so it never answers Respelled: a
+// plugin's deprecated alias is held by the daemon dispatcher alone, whose
+// resolver the daemon's routes read with (ReadDispatchLineWith,
+// ReadStreamLineWith).
+func dispatchedCommand(words []string) (CommandResolution, error) {
 	var keyBytes [commandKeyBytesInline]byte
 	var ends [commandPathWordsMax]int
 	key, count := commandPathKey(keyBytes[:0], &ends, words)
 	// refuse-by-default: guards judgeCommandTail -- a line whose first word no command path holds names no command, so the line is answered unchanged.
 	if count == 0 {
-		return "", 0, false, nil
+		return CommandResolution{}, nil
 	}
 	recorded, routed := recordedPathWords(key, ends[:count]), localPathWords(key, ends[:count])
 	n := max(recorded, routed)
@@ -352,14 +396,14 @@ func dispatchedCommand(words []string) (path string, consumed int, known bool, e
 	// paths records every command it runs, children included.
 	modelChild := routed > recorded && count > n
 	if n > 0 && !modelChild {
-		return string(key[:ends[n-1]]), n, true, nil
+		return CommandResolution{Path: string(key[:ends[n-1]]), Consumed: n, Known: true}, nil
 	}
 	// refuse-by-default: guards CanonicalLine -- a process with no model source knows no other command, so the line is answered as the recorded or local match, or unchanged.
 	if declaredCommandSource == nil {
 		if n > 0 {
-			return string(key[:ends[n-1]]), n, true, nil
+			return CommandResolution{Path: string(key[:ends[n-1]]), Consumed: n, Known: true}, nil
 		}
-		return "", 0, false, nil
+		return CommandResolution{}, nil
 	}
 	joined := string(key[:ends[count-1]])
 	for candidateWords := count; candidateWords > n; candidateWords-- {
@@ -367,16 +411,16 @@ func dispatchedCommand(words []string) (path string, consumed int, known bool, e
 		declared, sourceErr := declaredCommandSource(candidate)
 		if sourceErr != nil {
 			var tb textbuf.Buffer
-			return "", 0, false, errors.New(tb.Str("command ").Quoted(candidate).Str(": ").Err(sourceErr).String())
+			return CommandResolution{}, errors.New(tb.Str("command ").Quoted(candidate).Str(": ").Err(sourceErr).String())
 		}
 		if declared {
-			return candidate, candidateWords, true, nil
+			return CommandResolution{Path: candidate, Consumed: candidateWords, Known: true}, nil
 		}
 	}
 	if n > 0 {
-		return joined[:ends[n-1]], n, true, nil
+		return CommandResolution{Path: joined[:ends[n-1]], Consumed: n, Known: true}, nil
 	}
-	return "", 0, false, nil
+	return CommandResolution{}, nil
 }
 
 // commandPathKey appends to key the leading words of a line a command path can

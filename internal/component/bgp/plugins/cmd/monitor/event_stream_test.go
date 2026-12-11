@@ -19,7 +19,7 @@ import (
 // proved this parsing through the one-shot echo
 // (`{"status":"monitor-configured", "include": ...}`); a streaming-only command
 // is refused on a one-shot route, so the proof lives here. Method: resolve the
-// handler the way the SSH executor does (GetStreamingHandlerForCommand) from
+// handler the way the SSH executor does (a read, then GetStreamingHandlerRendered) from
 // the full command line, run it against a server, deliver one event the
 // filter keeps and one it drops, and read the header and the stream. The
 // dropped event is delivered first: the client queue is FIFO, so once the kept
@@ -58,7 +58,7 @@ func TestMonitorEventStreamAppliesFilters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler, validated, err := pluginserver.GetStreamingHandlerForCommand(tt.line)
+			handler, validated, err := lookupStreamingLine(tt.line)
 			require.NoError(t, err)
 			require.NotNil(t, handler, "the streaming executor finds no handler for %q", tt.line)
 

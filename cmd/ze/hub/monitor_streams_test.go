@@ -65,8 +65,8 @@ func TestMonitorStreamGapsDiscriminate(t *testing.T) {
 //
 //   - SSH exec: internal/component/ssh exec dispatch sends a command to the
 //     streaming executor when pluginserver.IsStreamingCommand holds, and the
-//     executor (service_ssh.go) runs the handler
-//     pluginserver.GetStreamingHandlerForCommand answers for it.
+//     executor (service_ssh.go) runs the handler its read line looks up
+//     (Dispatcher.ReadStreamLine, then pluginserver.GetStreamingHandlerRendered).
 //   - `ze cli -c`: internal/component/cli/client main streams when
 //     pluginserver.IsStreamingCommand holds (isMonitorCommand).
 //   - SSH interactive and the `ze cli` TUI: the model (model_keys.go) opens
@@ -85,7 +85,7 @@ func monitorStreamGaps(commands []string) []string {
 				`"`+cmd+`" on ze cli -c: no streaming handler, the client answers one RPC`)
 		}
 		if streaming {
-			handler, _, err := pluginserver.GetStreamingHandlerForCommand(cmd)
+			handler, _, err := lookupStreamingLine(cmd)
 			if handler == nil && err == nil {
 				gaps = append(gaps, `"`+cmd+`" on SSH exec: the streaming executor finds no handler`)
 			}
@@ -149,4 +149,17 @@ func hasViewFor(views []cli.ViewInfo, cmd string) bool {
 		}
 	}
 	return false
+}
+
+// lookupStreamingLine reads a typed streaming line as a stream the engine
+// renders reads it (command.ReadStreamLine, command.StreamRenderingEngine) and
+// looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
+// the read a stream route makes, then the one lookup, a refused read answered
+// first.
+func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+	if err != nil {
+		return nil, command.ValidatedArgs{}, err
+	}
+	return pluginserver.GetStreamingHandlerRendered(&line)
 }

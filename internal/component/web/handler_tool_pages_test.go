@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -19,8 +20,8 @@ import (
 // returns a fixed output string with no error.
 func mockDispatcher(output string) (CommandDispatcher, *string) {
 	var captured string
-	d := func(_ context.Context, _ plugin.CallerIdentity, command string) (*plugin.Response, error) {
-		captured = command
+	d := func(_ context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
+		captured = line
 		if output == "" {
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		}
@@ -38,6 +39,41 @@ func workbenchForTools(t *testing.T, dispatch CommandDispatcher) http.HandlerFun
 	require.NoError(t, schemaErr)
 	tree := config.NewTree()
 	return HandleWorkbench(renderer, schema, tree, nil, true, WithDispatch(dispatch))
+}
+
+// workbenchForToolsResolving is workbenchForTools with the formatter reading
+// each line with resolve, as the hub sets the daemon dispatcher's resolver on
+// the editor manager (EditorManager.SetLineResolver).
+func workbenchForToolsResolving(t *testing.T, dispatch CommandDispatcher, resolve command.CommandResolver) http.HandlerFunc {
+	t.Helper()
+	renderer, err := NewRenderer()
+	require.NoError(t, err)
+	schema, schemaErr := config.YANGSchema()
+	require.NoError(t, schemaErr)
+	mgr := newTestEditorManager(t)
+	mgr.SetLineResolver(resolve)
+	return HandleWorkbench(renderer, schema, config.NewTree(), mgr, true, WithDispatch(dispatch))
+}
+
+// pathShowBGPDecode is the command the BGP Decode page sends.
+const pathShowBGPDecode = "show bgp decode"
+
+// daemonDecodeResolver resolves `show bgp decode` as the daemon dispatcher
+// does: the daemon serves the bgp decode registration under that path. This
+// test binary does not link the ze_bgp command package that registers it, so
+// the process resolver would read decode as a word of show bgp, whose default
+// selector refuses it. Every other line names no command it knows.
+func daemonDecodeResolver(words []string) (command.CommandResolution, error) {
+	head := strings.Fields(pathShowBGPDecode)
+	if len(words) < len(head) {
+		return command.CommandResolution{}, nil
+	}
+	for index, word := range head {
+		if !strings.EqualFold(words[index], word) {
+			return command.CommandResolution{}, nil
+		}
+	}
+	return command.CommandResolution{Path: pathShowBGPDecode, Consumed: len(head), Known: true}, nil
 }
 
 // --- Ping ---
@@ -189,7 +225,7 @@ func TestToolBGPDecodePageRendersForm(t *testing.T) {
 
 func TestToolBGPDecodeDispatchesCommand(t *testing.T) {
 	dispatch, captured := mockDispatcher("decoded output")
-	handler := workbenchForTools(t, dispatch)
+	handler := workbenchForToolsResolving(t, dispatch, daemonDecodeResolver)
 
 	body := "hex=FFFFFFFF00000017"
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/show/tools/bgp-decode/", strings.NewReader(body))
@@ -199,7 +235,7 @@ func TestToolBGPDecodeDispatchesCommand(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show bgp decode FFFFFFFF00000017", *captured)
+	assert.Equal(t, pathShowBGPDecode+" FFFFFFFF00000017", *captured)
 	assert.Contains(t, rec.Body.String(), "decoded output")
 }
 
@@ -376,7 +412,7 @@ func TestToolCaptureDispatchesCommand(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "show capture tunnel-id 100 peer 192.0.2.1 count 50", *captured)
+	assert.Equal(t, "show capture tunnel-id 100 | limit peer 192.0.2.1 | first 50", *captured)
 	assert.Contains(t, rec.Body.String(), "captured 5 packets")
 }
 

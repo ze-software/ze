@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -17,12 +18,12 @@ import (
 // streaming routes (`ze monitor bgp`, `ze cli -c`, SSH exec): the command is a
 // registered streaming command, and the handler the streaming executor runs
 // streams the daemon's BGP events. Method: resolve the handler the way the SSH
-// executor does (GetStreamingHandlerForCommand), run it against a server,
+// executor does (a read, then GetStreamingHandlerRendered), run it against a server,
 // deliver one event to the server's monitor set, and read the header and the
 // event from the stream.
 func TestMonitorBGPStreamingRoute(t *testing.T) {
 	require.True(t, pluginserver.IsStreamingCommand("monitor bgp"), "monitor bgp must be a streaming command")
-	handler, validated, err := pluginserver.GetStreamingHandlerForCommand("monitor bgp")
+	handler, validated, err := lookupStreamingLine("monitor bgp")
 	require.NoError(t, err)
 	require.NotNil(t, handler, "the streaming executor finds no handler for monitor bgp")
 
@@ -45,4 +46,17 @@ func TestMonitorBGPStreamingRoute(t *testing.T) {
 	cancel()
 	require.NoError(t, <-done)
 	require.True(t, strings.HasPrefix(buf.String(), "monitoring: all events, all peers\n"), "stream header: %q", buf.String())
+}
+
+// lookupStreamingLine reads a typed streaming line as a stream the engine
+// renders reads it (command.ReadStreamLine, command.StreamRenderingEngine) and
+// looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
+// the read a stream route makes, then the one lookup, a refused read answered
+// first.
+func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+	if err != nil {
+		return nil, command.ValidatedArgs{}, err
+	}
+	return pluginserver.GetStreamingHandlerRendered(&line)
 }

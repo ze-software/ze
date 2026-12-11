@@ -5,7 +5,6 @@ package command
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/netip"
 	"slices"
@@ -201,9 +200,9 @@ func applyJSONTransform(input string, transform func(any) any) string {
 		var out []byte
 		var marshalErr error
 		if compact {
-			out, marshalErr = json.Marshal(data)
+			out, marshalErr = marshalPipeJSON(data)
 		} else {
-			out, marshalErr = json.MarshalIndent(data, "", "  ")
+			out, marshalErr = marshalPipeJSONIndent(data)
 		}
 		if marshalErr != nil {
 			return input
@@ -223,7 +222,7 @@ func applyJSONTransform(input string, transform func(any) any) string {
 			continue
 		}
 		obj = transform(obj)
-		out, err := json.Marshal(obj)
+		out, err := marshalPipeJSON(obj)
 		if err != nil {
 			sb.Str(line).Byte('\n')
 			continue

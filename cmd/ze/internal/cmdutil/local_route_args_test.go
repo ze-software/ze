@@ -26,20 +26,20 @@ func TestInvokeLocalHandlerJudgesArguments(t *testing.T) {
 	}
 	words := []string{"monitor", "ping"}
 	overLong := []string{strings.Repeat("k", 254)}
-	if code := invokeLocalHandler(record, words, overLong, overLong); code != 1 {
+	if code := invokeLocalHandler(record, words, overLong, overLong, nil); code != 1 {
 		t.Errorf("over-long destination: exit %d, want 1", code)
 	}
 	if ran {
 		t.Fatalf("an over-long destination reached the handler as %q", got)
 	}
-	if code := invokeLocalHandler(record, words, nil, nil); code != 1 {
+	if code := invokeLocalHandler(record, words, nil, nil, nil); code != 1 {
 		t.Errorf("missing mandatory destination: exit %d, want 1", code)
 	}
 	if ran {
 		t.Fatalf("a missing mandatory destination reached the handler as %q", got)
 	}
 	atBound := []string{strings.Repeat("k", 253)}
-	if code := invokeLocalHandler(record, words, atBound, atBound); code != 0 {
+	if code := invokeLocalHandler(record, words, atBound, atBound, nil); code != 0 {
 		t.Errorf("destination at the bound: exit %d, want 0", code)
 	}
 	if len(got) != 1 || got[0] != atBound[0] {

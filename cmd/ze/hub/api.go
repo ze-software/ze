@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
+	zecommand "github.com/ze-software/ze/internal/component/command"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -189,10 +190,29 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 			// the same for the command path).
 			Sender: plugin.OperatorSender(),
 		}
+		// The line is read once, as Dispatch reads a one-shot line
+		// (Dispatcher.ReadStreamLine); the line accounted, authorized and run
+		// is that line as read, and a line the read refuses is accounted as
+		// typed and refused before authorization.
+		line, readErr := d.ReadStreamLine(command, zecommand.StreamRenderingEngine)
+		accounted := command
+		if readErr == nil {
+			accounted = line.Text()
+		}
 		// RFC 8907 Section 8.3: account for "every command entered,
 		// irrespective of how the commands were authorized."
-		stopAccounting := d.BeginAccounting(cmdCtx, command)
-		handler, validated, argErr := pluginserver.GetStreamingHandlerForCommand(command)
+		stopAccounting := d.BeginAccounting(cmdCtx, accounted)
+		if readErr != nil {
+			stopAccounting()
+			return nil, nil, readErr
+		}
+		// Streaming commands are monitor-style read-only commands today.
+		// If write-capable streams are added, the registry must carry metadata.
+		if !d.IsAuthorized(cmdCtx, accounted, true) {
+			stopAccounting()
+			return nil, nil, api.ErrUnauthorized
+		}
+		handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
 		if argErr != nil {
 			stopAccounting()
 			return nil, nil, argErr
@@ -200,12 +220,6 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 		if handler == nil {
 			stopAccounting()
 			return nil, nil, fmt.Errorf("unknown streaming command: %q", command)
-		}
-		// Streaming commands are monitor-style read-only commands today.
-		// If write-capable streams are added, the registry must carry metadata.
-		if !d.IsAuthorized(cmdCtx, command, true) {
-			stopAccounting()
-			return nil, nil, api.ErrUnauthorized
 		}
 
 		streamCtx, cancel := context.WithCancel(ctx)

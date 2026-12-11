@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -29,8 +30,36 @@ func executeTerminalOperationalForUser(ctx context.Context, mgr *EditorManager, 
 	if _, err := mgr.GetOrCreate(username); err != nil {
 		return "error: " + err.Error(), nil, nil, false
 	}
-	output, rendered, selected, complete, _ := executeTerminalOperationalResult(ctx, dispatch, username, remoteAddr, input, mgr.currentCLIFormat(username)) //nolint:errcheck // Failure is already represented in Output and complete.
+	output, rendered, selected, complete, _ := executeTerminalOperationalResult(ctx, dispatch, mgr.LineResolver(), username, remoteAddr, input, mgr.currentCLIFormat(username)) //nolint:errcheck // Failure is already represented in Output and complete.
 	return output, rendered, selected, complete
+}
+
+// SetLineResolver sets the resolver of the dispatcher the web's lines go to
+// (pluginserver.Dispatcher.LineResolver). The web CLI terminal, the supplied
+// inspection, the tool pages and the related-tool overlay build their
+// formatter with it (command.RenderOptions.Resolve), so a formatter and the
+// dispatcher read one line as one command. The hub calls it before the web
+// server serves. Safe for concurrent use.
+func (m *EditorManager) SetLineResolver(resolve command.CommandResolver) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lineResolver = resolve
+}
+
+// LineResolver answers the resolver SetLineResolver set. Nil, from a manager
+// none was set on or from no manager at all, reads a line with this process's
+// own resolver (command.RenderOptions.Resolve): the answer for a web server
+// with no daemon dispatcher behind it. Safe for concurrent use.
+func (m *EditorManager) LineResolver() command.CommandResolver {
+	// refuse-by-default: guards HandleRelatedToolRun -- a handler built with
+	// no manager has no dispatcher resolver to hand, and nil is the
+	// formatter's own statement of the process resolver.
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.lineResolver
 }
 
 // currentCLIFormat reads an existing user's preference without opening an

@@ -769,7 +769,7 @@ func TestHandlePingSubmit_PassesPacketSize(t *testing.T) {
 		"timeout":     {"5"},
 	}
 
-	data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch())
+	data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch(), nil)
 
 	assert.Empty(t, data.Error)
 	assert.Equal(t, "show ping 192.0.2.1 count 3 size 1400 timeout 5s", disp.command)
@@ -790,7 +790,7 @@ func TestHandlePingSubmit_OmitsSizeWhenBlank(t *testing.T) {
 		"timeout":     {"5"},
 	}
 
-	data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch())
+	data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch(), nil)
 
 	assert.Empty(t, data.Error)
 	assert.Equal(t, "show ping 192.0.2.1 count 3 timeout 5s", disp.command)
@@ -811,7 +811,7 @@ func TestHandlePingSubmit_RejectsOutOfRangeSize(t *testing.T) {
 				"size":        {size},
 			}
 
-			data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch())
+			data := handlePingSubmit(toolsRequest(t, "/show/tools/ping/", form, "thomas"), disp.dispatch(), nil)
 
 			assert.Contains(t, data.Error, "Packet size must be")
 			assert.Empty(t, disp.command, "must not dispatch on invalid input")

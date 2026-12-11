@@ -43,9 +43,73 @@ func matchLocalHandler(words, values []string) (cmd.LocalHandler, []string, erro
 // the handler runs on the judged value only. args is matchLocalHandler's answer
 // for words and values, so the matched path is the words its tail did not
 // take.
-func invokeLocalHandler(handler cmd.LocalHandler, words, values, args []string) int {
+//
+// chain is the pipe chain the client appends after every argument
+// (localInvocation), nil when there is none.
+func invokeLocalHandler(handler cmd.LocalHandler, words, values, args, chain []string) int {
 	path := strings.Join(words[:len(words)-(len(args)-len(values))], " ")
-	return cmd.InvokeLocal(path, handler, args)
+	return cmd.InvokeLocal(path, handler, slices.Concat(args, chain))
+}
+
+// localInvocation answers the local handler for res, the words it was matched
+// on, its arguments, and the pipe chain the client appends after them.
+//
+// A trailing output-format word (res.Format) is the format on the daemon
+// route, where the client sends it as `--format`. Local keeps it, so a
+// handler registered at a path that itself ends in the word still matches.
+// When the matched path does not end in it, the word is no argument of the
+// handler: it is taken out of the words and appended as `| <format>`, after
+// every argument, so `ze show interface json` renders JSON as `ze show
+// interface | json` does, and never reaches the handler as a name.
+//
+// A chain typed in argv (`ze show skills '|' json`) is cut from the words
+// first and appended after every argument as typed, so a lifted value never
+// lands inside it, and the format word, which is then the chain's own last
+// word, is never appended a second time.
+func localInvocation(res Resolution) (handler cmd.LocalHandler, words, args, chain []string, err error) {
+	if at := slices.IndexFunc(res.Local, startsChain); at >= 0 {
+		words = res.Local[:at:at]
+		handler, args, err = matchLocalHandler(words, res.LocalValues)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return handler, words, args, res.Local[at:], nil
+	}
+	handler, args, err = matchLocalHandler(res.Local, res.LocalValues)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if res.Format == "" {
+		return handler, res.Local, args, nil, nil
+	}
+	last := len(res.Local) - 1
+	if last < 0 {
+		return handler, res.Local, args, nil, nil
+	}
+	if res.Local[last] != res.Format {
+		return handler, res.Local, args, nil, nil
+	}
+	// The matched path ends in the format word when the handler took every
+	// word of Local, leaving only the lifted values as arguments.
+	if handler != nil && len(args) == len(res.LocalValues) {
+		return handler, res.Local, args, nil, nil
+	}
+	words = res.Local[:last:last]
+	handler, args, err = matchLocalHandler(words, res.LocalValues)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if handler == nil {
+		return nil, words, args, nil, nil
+	}
+	return handler, words, args, []string{"|", res.Format}, nil
+}
+
+// startsChain reports whether an argv word starts the pipe chain: it begins
+// with `|`, as the line scanner reads an unquoted `|` (command.InvokeLocal
+// reads the chain from the same word).
+func startsChain(word string) bool {
+	return strings.HasPrefix(word, "|")
 }
 
 // Resolution is what one argv resolves to against one verb's command tree.
@@ -58,9 +122,11 @@ type Resolution struct {
 	// Tree is the verb's command tree, built once and shared by every walk.
 	Tree *cli.Command
 	// Local is the path a local handler is looked up under. It keeps the
-	// output-format keyword, so a handler that takes `json` as an argument
-	// still receives it, and it keeps every trailing word, because
-	// cmd.LookupLocal ends the path itself (extractLocalValues).
+	// output-format keyword, so a handler registered at a path ending in
+	// `json` still matches; when the matched path does not end in it, the
+	// word becomes the `| <format>` chain (localInvocation), never an
+	// argument. It keeps every trailing word, because cmd.LookupLocal ends
+	// the path itself (extractLocalValues).
 	Local []string
 	// LocalValues are the values an INLINE selector was lifted out of Local
 	// into. A trailing value is not lifted: it stays in Local, where
@@ -252,14 +318,14 @@ func RunCommand(args []string, cmdName string) int {
 	// lookup itself refuses a match that would swallow one (cmd.LookupLocal,
 	// the shadow rule), so the order decides only what happens when nothing is
 	// declared below the handler's path.
-	handler, handlerArgs, err := matchLocalHandler(res.Local, res.LocalValues)
+	handler, localWords, handlerArgs, chain, err := localInvocation(res)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // one-shot error to stderr
 		return 1
 	}
 	if handler != nil {
-		return invokeLocalHandler(handler, res.Local, res.LocalValues, handlerArgs)
+		return invokeLocalHandler(handler, localWords, res.LocalValues, handlerArgs, chain)
 	}
 	if !ok {
 		return -1 // signal caller to show usage

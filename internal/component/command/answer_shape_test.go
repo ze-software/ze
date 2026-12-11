@@ -201,7 +201,7 @@ func TestEmptyAnswerHasZeroRowsRatherThanNone(t *testing.T) {
 // and answered a fragment of the config. The command knows it holds one
 // document; the payload does not say so.
 //
-// It is also what keeps the published catalog true: `ze help command --json`
+// It is also what keeps the published catalog true: `ze help command '|' json`
 // lists a declared command's operators FROM its shape, so without this the
 // catalog promised nine operators while the runtime accepted fifteen.
 //

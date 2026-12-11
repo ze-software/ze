@@ -78,14 +78,14 @@ func TestNetlinkMonitorInvalidGroup(t *testing.T) {
 	}
 }
 
-// streamingLookup is GetStreamingHandlerForCommand for a test that expects the
+// streamingLookup is lookupStreamingLine for a test that expects the
 // arguments to be accepted: it fails the test on a refusal and answers the
 // judged tokens.
 func streamingLookup(t *testing.T, input string) (pluginserver.StreamingHandler, []string) {
 	t.Helper()
-	handler, validated, err := pluginserver.GetStreamingHandlerForCommand(input)
+	handler, validated, err := lookupStreamingLine(input)
 	if err != nil {
-		t.Fatalf("GetStreamingHandlerForCommand(%q): %v", input, err)
+		t.Fatalf("lookupStreamingLine(%q): %v", input, err)
 	}
 	return handler, validated.Tokens()
 }
@@ -119,4 +119,17 @@ func TestNetlinkMonitorStreamGroup(t *testing.T) {
 			t.Errorf("%q: group %q, want %q", tt.line, group, tt.group)
 		}
 	}
+}
+
+// lookupStreamingLine reads a typed streaming line as a stream the engine
+// renders reads it (command.ReadStreamLine, command.StreamRenderingEngine) and
+// looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
+// the read a stream route makes, then the one lookup, a refused read answered
+// first.
+func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+	if err != nil {
+		return nil, command.ValidatedArgs{}, err
+	}
+	return pluginserver.GetStreamingHandlerRendered(&line)
 }

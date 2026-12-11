@@ -44,7 +44,7 @@ func TestStreamingLookupPartitions(t *testing.T) {
 	command.RegisterPipeFilters([]string{prefix},
 		command.PipeFilter{Name: "only", Description: "Keep the events of one state", Argument: command.ArgText})
 
-	handler, validated, err := GetStreamingHandlerForCommand(prefix + " alpha | only up | json")
+	handler, validated, err := lookupStreamingLine(prefix + " alpha | only up | json")
 	if err != nil {
 		t.Fatalf("the typed line was refused: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestStreamingLookupPartitions(t *testing.T) {
 		t.Errorf("stream event = %q, one-shot answer = %q: the two routes disagree", output.String(), got)
 	}
 
-	if _, _, err := GetStreamingHandlerForCommand(prefix + ` alpha | match "up`); err == nil {
+	if _, _, err := lookupStreamingLine(prefix + ` alpha | match "up`); err == nil {
 		t.Error("an unfinished quote in the chain was accepted")
 	}
 }

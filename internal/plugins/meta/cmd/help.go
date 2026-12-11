@@ -15,13 +15,13 @@ import (
 const (
 	// keyAnswerShape, keyColumnOrders and keyAddressFields are the response
 	// payload keys describing what a command's ANSWER holds. They are spelled
-	// exactly as `ze help command --json` spells them (cmd/ze/help_command.go,
+	// exactly as `ze help command '|' json` spells them (cmd/ze/help_command.go,
 	// commandEntry), so one reader parses either surface.
 	keyAnswerShape   = "answer-shape"
 	keyColumnOrders  = "column-orders"
 	keyAddressFields = "address-fields"
 	// keyPipeOperations is the key of the one list of what may follow a pipe,
-	// spelled as `ze help command --json` spells it.
+	// spelled as `ze help command '|' json` spells it.
 	keyPipeOperations = "pipe-operations"
 )
 
@@ -46,6 +46,9 @@ func init() {
 const (
 	// cmdShowCommandHelp is the command path of ze-meta:bgp-command-help.
 	cmdShowCommandHelp = "show command help"
+	// leafCommandPath is the rest-of-line leaf show command help binds the
+	// looked-up command to (ze-command-meta-cmd.yang).
+	leafCommandPath = "path"
 	// cmdShowCommandComplete is the command path of ze-meta:bgp-command-complete.
 	cmdShowCommandComplete = "show command complete"
 	// cmdShowEventList is the command path of ze-meta:bgp-event-list.
@@ -65,7 +68,7 @@ func handleBgpHelp(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 }
 
 func handleBgpCommandHelp(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return pluginserver.CommandHelpResponse(ctx, validated)
+	return pluginserver.CommandHelpResponse(ctx, validated, leafCommandPath)
 }
 
 type commandHelpText = pluginserver.CommandHelpText

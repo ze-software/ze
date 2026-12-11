@@ -20,6 +20,11 @@ module ze-system-cmd {
         description "Document process-mode and pid fields on system subsystem list.";
     }
 
+    revision 2026-12-11 {
+        description "system dispatch declares its command line as the rest-of-line leaf command.
+The name of system command help and the partial of system command complete take the rest of the line.";
+    }
+
     // System group
 
     container system {
@@ -44,10 +49,24 @@ instead.";
             config false;
             ze:command "ze-plugin:system-dispatch";
             ze:rpc "ze-system-api:dispatch";
-            description "Ze joins the words after the keyword into one command string and runs it
-through the text dispatcher the CLI uses. A plugin command is reachable this
-way. With no dispatcher, the command fails with 'dispatcher not available'.";
+            description "Ze runs the command line typed after the keyword through the text
+dispatcher the CLI uses. A plugin command is reachable this way. With no dispatcher, the
+command fails with 'dispatcher not available'.";
             ze:help "Dispatch a text command through the command dispatcher.";
+            // The dispatched line is a command of its own, so no flat leaf
+            // list states it and a word in it can name another leaf.
+            // ze:rest-of-line keeps every such word in the line, typed after
+            // `command` or alone. The length is the 16 MiB a plugin RPC line
+            // carries (rpc.MaxMessageSize), because a plugin may dispatch a
+            // whole batch of routes as one line; without it the line would
+            // meet the 1024-byte cap of an undeclared length.
+            leaf command {
+                type string { length "1..16777216"; }
+                ze:rest-of-line;
+                description "The command line to run, as its words are typed. No word in it is read
+as a keyword of this command, so the line can hold the word command.";
+                ze:help "Command line to dispatch";
+            }
         }
 
         container version {
@@ -101,11 +120,17 @@ explanation. Add the word verbose to put the source of each row beside it.";
 plugin registered also carries args and its timeout. An unknown name fails
 with 'unknown command: <name>'.";
                 ze:help "Show the detailed help for one command.";
+                // A command name is several words, and one of them can name
+                // this leaf; ze:rest-of-line keeps every word in the name,
+                // quoted or not. The 1024-byte cap of an
+                // undeclared length holds every command path.
                 leaf name {
                     type string;
                     mandatory true;
-                    description "The full command name, as command list prints it. A name in
-neither registry fails with unknown command.";
+                    ze:rest-of-line;
+                    description "The full command name, as command list prints it: every word after help, or
+after the keyword name, joined by one space. No word in it is read as a keyword.
+A name in neither registry fails with unknown command.";
                     ze:help "Command name";
                 }
             }
@@ -120,11 +145,19 @@ command name to complete an ARGUMENT of that command instead, in the form
 it lists every candidate. A builtin answers from the daemon's own state, a plugin
 command from the plugin that registered it.";
                 ze:help "List the completion candidates for a partial command.";
+                // The text typed so far is a command line of its own, the args
+                // form included, so a word in it can name this leaf;
+                // ze:rest-of-line keeps every word in the text. The 1024-byte
+                // cap of an undeclared length holds any ASCII line the
+                // interactive editor takes (512 characters, cli.NewModel).
                 leaf partial {
                     type string;
                     mandatory true;
-                    description "The text typed so far. The candidates match it on a
-case-insensitive prefix, and a prefix that matches nothing answers an empty list.";
+                    ze:rest-of-line;
+                    description "The text typed so far: every word after complete, or after the keyword
+partial, joined by one space. No word in it is read as a keyword. The candidates
+match it on a case-insensitive prefix, and a prefix that matches nothing answers
+an empty list.";
                     ze:help "Partial command text";
                 }
             }

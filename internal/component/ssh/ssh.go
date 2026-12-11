@@ -228,6 +228,7 @@ type Server struct {
 	streamingExecutorFactory StreamingExecutorFactory // set after reactor starts; for monitor commands
 	pluginProtocolFunc       PluginProtocolFunc       // set after reactor starts; for plugin debug shell
 	monitorFactory           contract.MonitorFactory  // set after reactor starts; for TUI monitor mode
+	lineResolver             command.CommandResolver  // the dispatcher's resolver, for the formatters (SetLineResolver)
 	sessionModelFactory      SessionModelFactory      // set by hub; creates TUI model per session
 	loginWarningsFunc        LoginWarningsFunc        // set by daemon; returns login warnings for SSH sessions
 }
@@ -441,6 +442,25 @@ func (s *Server) streamingExecutorForUser(username, remoteAddr string, authorize
 		return nil
 	}
 	return factory(username, remoteAddr, authorizer)
+}
+
+// SetLineResolver sets the resolver of the dispatcher this server's lines go
+// to (pluginserver.Dispatcher.LineResolver). The exec formatter and each
+// session model read a line with it, so they judge it under the command the
+// dispatcher runs. Called by the hub beside SetStreamingExecutorFactory.
+func (s *Server) SetLineResolver(resolve command.CommandResolver) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lineResolver = resolve
+}
+
+// LineResolver answers the resolver SetLineResolver set, or nil when none was
+// set: a server with no dispatcher behind it reads lines with this process's
+// own resolver.
+func (s *Server) LineResolver() command.CommandResolver {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lineResolver
 }
 
 // MonitorFactoryFunc returns the monitor factory, or nil if not set.
@@ -1120,7 +1140,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 			// the chain names, or in the configured default (ze.cli.format) when
 			// it names none. An exec channel holds no per-session "set cli
 			// format" override, so the session format is empty.
-			renderOpts := command.RenderOptions{Width: execRenderWidth(sess, envWidth)}
+			renderOpts := command.RenderOptions{Width: execRenderWidth(sess, envWidth), Resolve: s.LineResolver()}
 			_, formatOutput, pipeErr := command.ProcessPipesDefaultFormatCheckedWithOptions(input, "", renderOpts)
 			if pipeErr != "" {
 				fmt.Fprintln(sess.Stderr(), "error:", pipeErr) //nolint:errcheck // best-effort
@@ -1201,7 +1221,8 @@ func execRenderWidth(sess ssh.Session, envWidth int) int {
 }
 
 // Streaming command detection and argument extraction are handled by
-// pluginserver.IsStreamingCommand() and pluginserver.GetStreamingHandlerForCommand().
+// pluginserver.IsStreamingCommand(), then pluginserver.Dispatcher.ReadStreamLine
+// and pluginserver.GetStreamingHandlerRendered().
 // These use a prefix-keyed registry instead of a hardcoded prefix constant.
 
 // teaHandler creates a per-session Bubble Tea model using the session model factory.

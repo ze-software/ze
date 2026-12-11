@@ -22,7 +22,7 @@ import (
 // Re-marshaling its consumed Records walks it again and loses its real output.
 func TestWebRecordOutcomeTerminalKeepsProgressWithoutSecondWalk(t *testing.T) {
 	dispatch, walks := webRecordOutcomeDispatch(t)
-	output, rendered, selected, complete, err := executeTerminalOperationalResult(t.Context(), dispatch, "alice", "127.0.0.1", "show cleanup", "json")
+	output, rendered, selected, complete, err := executeTerminalOperationalResult(t.Context(), dispatch, nil, "alice", "127.0.0.1", "show cleanup", "json")
 	require.Error(t, err)
 	defer rendered.TransportComplete()
 	assert.Nil(t, selected)
@@ -38,7 +38,7 @@ func TestWebRecordOutcomeTerminalKeepsProgressWithoutSecondWalk(t *testing.T) {
 func TestWebRecordOutcomeToolPageKeepsFailureAndProgress(t *testing.T) {
 	dispatch, walks := webRecordOutcomeDispatch(t)
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/tools/ping/", nil)
-	data := dispatchToolCommand(request, dispatch, "show cleanup")
+	data := dispatchToolCommand(request, dispatch, nil, "show cleanup")
 	assert.Contains(t, data.Error, "partial")
 	assert.NotContains(t, data.Error, "complete-native", "the payload replaced the failure explanation")
 	assert.Contains(t, data.Output, "complete-native")
@@ -97,12 +97,12 @@ func TestWebRecordOutcomePermissionDenialKeepsPayloadPrivate(t *testing.T) {
 	dispatch := CommandDispatcher(func(context.Context, plugin.CallerIdentity, string) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusError, Error: denied, Data: plugin.Map{"private": "sensitive-native-state"}}, pluginserver.ErrUnauthorized
 	})
-	output, rendered, _, _, err := executeTerminalOperationalResult(t.Context(), dispatch, "alice", "127.0.0.1", "show cleanup", "json")
+	output, rendered, _, _, err := executeTerminalOperationalResult(t.Context(), dispatch, nil, "alice", "127.0.0.1", "show cleanup", "json")
 	require.Error(t, err)
 	defer rendered.TransportComplete()
 	assert.NotContains(t, output, "sensitive-native-state")
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/tools/ping/", nil)
-	data := dispatchToolCommand(request, dispatch, "show cleanup")
+	data := dispatchToolCommand(request, dispatch, nil, "show cleanup")
 	assert.Equal(t, denied, data.Error)
 	assert.Empty(t, data.Output)
 	assert.NotContains(t, data.Error+"\n"+data.Output, "sensitive-native-state")
@@ -121,7 +121,7 @@ func TestWebRecordOutcomeToolsKeepWarningLines(t *testing.T) {
 	})
 	t.Run("page", func(t *testing.T) {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/tools/ping/", nil)
-		data := dispatchToolCommand(request, dispatch, "show cleanup")
+		data := dispatchToolCommand(request, dispatch, nil, "show cleanup")
 		assert.Empty(t, data.Error)
 		assert.Contains(t, data.Output, "complete-native")
 		assert.Contains(t, data.Output, warning)

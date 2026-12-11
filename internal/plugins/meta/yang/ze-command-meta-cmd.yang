@@ -6,6 +6,7 @@ module ze-command-meta-cmd {
     revision 2026-06-06 { description "Relocated help/command/event/plugin out of the central meta schema (plugin self-containment)."; }
     revision 2026-07-02 { description "Verb-first: event list -> show event list, command list/help/complete -> show command list/help/complete. plugin encoding/format/ack stay noun-first (plugin-session namespace; set plugin collides with the config-tree plugin node)."; }
     revision 2026-12-09 { description "Retired show command list: system command list is the one command listing. show command help and show command complete stay."; }
+    revision 2026-12-11 { description "show command help declares the command path as the rest-of-line leaf path, and show command complete the text typed so far as the rest-of-line leaf partial."; }
 
     container help {
         config false;
@@ -50,6 +51,23 @@ events are available before subscribing.";
                 description "Gives you the full description, expected arguments, and usage pattern for one
 command.";
                 ze:help "Show usage and arguments for a specific command.";
+                // A command path is several words, and one of them can name
+                // this leaf; ze:rest-of-line keeps every word in the path,
+                // quoted or not. The leaf is not called name: a display
+                // command carries no name leaf (grammar rules R10 and P2), and
+                // a leaf named after a word of the path (command) is written
+                // bare after that word. The 1024-byte cap of an undeclared
+                // length holds every command path.
+                leaf path {
+                    type string;
+                    mandatory true;
+                    ze:rest-of-line;
+                    description "The command path, as system command list prints it: every word after help,
+or after the keyword path, joined by one space. No word in it is read as a
+keyword. A path in neither the builtin table nor the plugin registry fails with
+unknown command.";
+                    ze:help "Command path";
+                }
             }
 
             container complete {
@@ -59,6 +77,20 @@ command.";
                 description "Returns possible completions for the given input. Used internally by the CLI
 editor, but also callable for scripting.";
                 ze:help "Get tab-completion candidates for a partial command.";
+                // The text typed so far is a command line of its own, the args
+                // form included, so a word in it can name this leaf;
+                // ze:rest-of-line keeps every word in the text. The 1024-byte
+                // cap of an undeclared length holds any ASCII line the
+                // interactive editor takes (512 characters, cli.NewModel).
+                leaf partial {
+                    type string;
+                    mandatory true;
+                    ze:rest-of-line;
+                    description "The text typed so far: every word after complete, or after the keyword
+partial, joined by one space. No word in it is read as a keyword. Write args
+first to complete an argument of the command named after it.";
+                    ze:help "Partial command text";
+                }
             }
         }
     }

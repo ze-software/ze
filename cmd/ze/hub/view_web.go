@@ -9,12 +9,13 @@ import (
 	"context"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-func webViewBinding(dispatch plugin.CommandDispatcher) zeweb.CLIViewBinding {
+func webViewBinding(dispatch plugin.CommandDispatcher, resolve command.CommandResolver) zeweb.CLIViewBinding {
 	return func(ctx context.Context, caller plugin.CallerIdentity, model *cli.Model) error {
 		if dispatch == nil {
 			return opererr.New("The daemon cannot answer live monitor requests.", "No command dispatcher is available for this web server.", "Start the daemon and open /cli again")
@@ -27,6 +28,9 @@ func webViewBinding(dispatch plugin.CommandDispatcher) zeweb.CLIViewBinding {
 			return dispatch.JSON(ctx, renderer, input)
 		}
 		model.SetCommandExecutor(cliExecutor(execute))
+		// The model reads a line with the resolver of the dispatcher it sends
+		// the line to, as the SSH session models do.
+		model.SetLineResolver(resolve)
 		injectViewFactories(model, execute)
 		return nil
 	}

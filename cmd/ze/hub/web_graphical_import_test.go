@@ -55,7 +55,7 @@ func newGraphicalImportServer(t *testing.T) *graphicalImportServer {
 	policy.AssignProfiles("import-admin", []string{"import-admin"})
 	policy.AssignProfiles("import-reader", []string{"import-reader"})
 	live := func() ([]authz.UserConfig, error) { return users, nil }
-	server, broker, editors := startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "", nil, nil, authz.StoreAuthorizer{Store: policy}, nil, nil, users[:1], live, nil, nil, nil)
+	server, broker, editors := startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "", nil, nil, nil, authz.StoreAuthorizer{Store: policy}, nil, nil, users[:1], live, nil, nil, nil)
 	require.NotNil(t, server)
 	service := newWebService(server, broker, editors)
 	t.Cleanup(func() {

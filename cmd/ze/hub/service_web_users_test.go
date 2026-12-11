@@ -60,7 +60,7 @@ func TestWebServerUsesTheCallersCredentialsWhenZefsIsUnreadable(t *testing.T) {
 	live := func() ([]authz.UserConfig, error) { return powerUsers, nil }
 
 	srv, broker, editors := startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "",
-		nil, nil, nil, nil, nil, powerUsers, live, nil, nil, nil)
+		nil, nil, nil, nil, nil, nil, powerUsers, live, nil, nil, nil)
 	require.NotNil(t, srv, "the web server must serve on the caller's power user; a second zefs read would report no authenticatable users and disable it")
 	t.Cleanup(func() {
 		if broker != nil {
@@ -224,7 +224,7 @@ func TestWebServerRefusesToServeWithNoUserSourceWired(t *testing.T) {
 	var editors *zeweb.EditorManager
 	stderr := captureStderr(t, func() {
 		srv, broker, editors = startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "",
-			nil, nil, nil, nil, nil, powerUsers, nil, nil, nil, nil)
+			nil, nil, nil, nil, nil, nil, powerUsers, nil, nil, nil, nil)
 	})
 	if broker != nil {
 		broker.Close()
@@ -259,7 +259,7 @@ func TestWebServerRefusesToServeWhenTheUserSourceCannotBeRead(t *testing.T) {
 	var editors *zeweb.EditorManager
 	stderr := captureStderr(t, func() {
 		srv, broker, editors = startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "",
-			nil, nil, nil, nil, nil, powerUsers, live, nil, nil, nil)
+			nil, nil, nil, nil, nil, nil, powerUsers, live, nil, nil, nil)
 	})
 	if broker != nil {
 		broker.Close()

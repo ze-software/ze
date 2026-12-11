@@ -526,7 +526,7 @@ func recordsHidden(
 				if err := decodePipeJSON(bytes.NewReader(record.Item), &element); err == nil {
 					if obj, ok := element.(map[string]any); ok {
 						hideRecordFields(obj, hidden)
-						if encoded, marshalErr := json.Marshal(obj); marshalErr == nil {
+						if encoded, marshalErr := marshalPipeJSON(obj); marshalErr == nil {
 							record.Item = encoded
 						}
 					}
@@ -641,7 +641,7 @@ func selectPositionalItem(item json.RawMessage, indices []int, fieldCount int) (
 	for _, index := range indices {
 		selected = append(selected, values[index])
 	}
-	encoded, err := json.Marshal(selected)
+	encoded, err := marshalPipeJSON(selected)
 	if err != nil {
 		return nil, "select cannot select a positional row: selected values cannot be encoded"
 	}
@@ -663,7 +663,7 @@ func selectItem(item json.RawMessage, keep map[string]struct{}) (json.RawMessage
 	if matches == 0 {
 		return nil, false, ""
 	}
-	encoded, err := json.Marshal(selected)
+	encoded, err := marshalPipeJSON(selected)
 	if err != nil {
 		return item, true, ""
 	}
@@ -793,7 +793,7 @@ func transformPositionalAddressItem(
 			}
 		}
 	}
-	encoded, err := json.Marshal(values)
+	encoded, err := marshalPipeJSON(values)
 	if err != nil {
 		return nil, "address operator cannot transform a positional row: derived values cannot be encoded"
 	}
@@ -826,7 +826,7 @@ func transformItem(item json.RawMessage, transform func(any) any) json.RawMessag
 	if err := decodePipeJSON(bytes.NewReader(item), &element); err != nil {
 		return item
 	}
-	transformed, err := json.Marshal(transform(element))
+	transformed, err := marshalPipeJSON(transform(element))
 	if err != nil {
 		return item
 	}
@@ -890,7 +890,7 @@ func faultRecords(message string) iter.Seq[rpc.Record] {
 }
 
 func pipeFault(message string) rpc.Record {
-	fault, err := json.Marshal(struct {
+	fault, err := marshalPipeJSON(struct {
 		Message string `json:"message"`
 	}{Message: message})
 	if err != nil {
@@ -912,7 +912,7 @@ func marshalRecordJSON(record rpc.Record) ([]byte, error) {
 	if err := decodePipeJSON(bytes.NewReader(recordPayload(record)), &value); err != nil {
 		return nil, err
 	}
-	return json.Marshal(value)
+	return marshalPipeJSON(value)
 }
 
 func marshalRecordJSONFields(record rpc.Record, fields []string) ([]byte, error) {
@@ -930,5 +930,5 @@ func marshalRecordJSONFields(record rpc.Record, fields []string) ([]byte, error)
 	for index, field := range fields {
 		object[field] = values[index]
 	}
-	return json.Marshal(object)
+	return marshalPipeJSON(object)
 }

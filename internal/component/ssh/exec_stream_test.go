@@ -26,12 +26,19 @@ import (
 // records each request the exec channel hands it, then runs the line through
 // the one lookup (pluginserver.GetStreamingHandlerRendered), which partitions
 // the chain and applies the daemon's part of it, as the hub's executor does.
+// This package holds no dispatcher, so the line is read with the process's
+// resolver (command.ReadStreamLine), where the hub reads it with the
+// dispatcher's (Dispatcher.ReadStreamLine).
 func lookupStreamExecutor(requests *[]StreamRequest) StreamingExecutor {
 	return func(ctx context.Context, output io.Writer, request StreamRequest) error {
 		if requests != nil {
 			*requests = append(*requests, request)
 		}
-		handler, validated, err := pluginserver.GetStreamingHandlerRendered(request.Line, request.Rendering)
+		line, err := command.ReadStreamLine(request.Line, request.Rendering)
+		if err != nil {
+			return err
+		}
+		handler, validated, err := pluginserver.GetStreamingHandlerRendered(&line)
 		if err != nil {
 			return err
 		}

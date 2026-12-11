@@ -108,6 +108,13 @@ type RenderOptions struct {
 	MaxDepth int
 	// Orientation selects horizontal, transposed, vertical, or automatic layout.
 	Orientation TableOrientation
+	// Resolve is the resolver the formatter reads the line with
+	// (CanonicalLineWith). A daemon surface passes its dispatcher's
+	// (Dispatcher.LineResolver), so the formatter and the dispatcher read one
+	// line as one command. Nil reads it with this process's own resolver
+	// (CanonicalLine), the answer for a process that holds no dispatcher: the
+	// client, the offline editor, a local route.
+	Resolve CommandResolver
 }
 
 const (
@@ -1421,7 +1428,7 @@ func matchRows(input string, data any, rows []any, keys []string, key, pattern s
 			keep = append(keep, i)
 		}
 	}
-	out, marshalErr := json.Marshal(selectRows(data, key, keys, rows, keep))
+	out, marshalErr := marshalPipeJSON(selectRows(data, key, keys, rows, keep))
 	if marshalErr != nil {
 		return input
 	}
@@ -1670,14 +1677,14 @@ func injectPipeMeta(input string, meta pipeChainMeta) (string, string) {
 			return input, `pipe metadata cannot be added: answer already has field "pipe"; use | raw to preserve the unmodified answer`
 		}
 		val[pipeMetaKey] = meta
-		out, err := json.Marshal(val)
+		out, err := marshalPipeJSON(val)
 		if err != nil {
 			return input, ""
 		}
 		return string(out), ""
 	case []any:
 		wrapped := map[string]any{"data": val, pipeMetaKey: meta}
-		out, err := json.Marshal(wrapped)
+		out, err := marshalPipeJSON(wrapped)
 		if err != nil {
 			return input, ""
 		}
@@ -1719,7 +1726,7 @@ func applyTake(input, arg, operator string, fromEnd bool) (string, string) {
 	}
 	keep = sliceInts(keep, n, fromEnd)
 	data = selectRows(data, key, keys, rows, keep)
-	out, err := json.Marshal(data)
+	out, err := marshalPipeJSON(data)
 	if err != nil {
 		return input, ""
 	}
@@ -1794,8 +1801,41 @@ func decodePipeJSON(input io.Reader, target any) error {
 	return nil
 }
 
+// marshalPipeJSON encodes v on one line, as every pipe operation that prints
+// JSON encodes it: `<`, `>` and `&` stay the characters the payload holds.
+// encoding/json escapes them by default for HTML, which printed a usage line's
+// `<id>` as a six-character unicode escape on the `| json` an operator reads,
+// where the retired `--json` flags printed `<id>`. A site that encodes a value
+// only to compare it, never to print it, keeps json.Marshal.
+func marshalPipeJSON(v any) ([]byte, error) {
+	return encodePipeJSON(v, "")
+}
+
+// marshalPipeJSONIndent is marshalPipeJSON indented by two spaces, as
+// json.MarshalIndent(v, "", "  ") lays it out.
+func marshalPipeJSONIndent(v any) ([]byte, error) {
+	return encodePipeJSON(v, "  ")
+}
+
+// encodePipeJSON is the one encoder behind marshalPipeJSON and
+// marshalPipeJSONIndent; an empty indent writes one line.
+func encodePipeJSON(v any, indent string) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if indent != "" {
+		encoder.SetIndent("", indent)
+	}
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	// Encode ends the value with a newline json.Marshal does not write.
+	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
+}
+
 // applyJSON reformats JSON output as valid JSON. Single-key wrapper maps
-// containing arrays are unwrapped. "pretty" indents, "compact" produces one line.
+// containing arrays are unwrapped. "pretty" indents, "compact" produces one
+// line. Neither escapes `<`, `>` or `&` (marshalPipeJSON).
 func applyJSON(input, mode string) string {
 	var data any
 	if err := decodePipeJSON(strings.NewReader(strings.TrimSpace(input)), &data); err != nil {
@@ -1805,14 +1845,14 @@ func applyJSON(input, mode string) string {
 	data = unwrapSingleKeyArray(data)
 
 	if mode == jsonCompact {
-		out, err := json.Marshal(data)
+		out, err := marshalPipeJSON(data)
 		if err != nil {
 			return input
 		}
 		return string(out)
 	}
 
-	out, err := json.MarshalIndent(data, "", "  ")
+	out, err := marshalPipeJSONIndent(data)
 	if err != nil {
 		return input
 	}
@@ -1831,7 +1871,7 @@ func applyNDJSON(input string) string {
 
 	arr, ok := data.([]any)
 	if !ok {
-		out, err := json.Marshal(data)
+		out, err := marshalPipeJSON(data)
 		if err != nil {
 			return input
 		}
@@ -1839,7 +1879,7 @@ func applyNDJSON(input string) string {
 		tb.Str(string(out)).Byte('\n')
 		return tb.String()
 	}
-	return marshalNDJSON(arr, json.Marshal)
+	return marshalNDJSON(arr, marshalPipeJSON)
 }
 
 func unwrapSingleKeyArray(v any) any {
@@ -2107,11 +2147,11 @@ func configuredDefault(sessionFormat string) pipeKind {
 	switch v {
 	case pipeNameText:
 		return pipeText
-	case "table":
+	case pipeNameTable:
 		return pipeTable
 	case pipeNameJSON:
 		return pipeJSON
-	case "yaml":
+	case pipeNameYAML:
 		return pipeYAML
 	case "ndjson":
 		return pipeNDJSON

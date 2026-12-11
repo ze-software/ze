@@ -476,7 +476,7 @@ func applyWhere(input string, op pipeOp) (string, string) {
 			keep = append(keep, i)
 		}
 	}
-	out, marshalErr := json.Marshal(selectRows(data, key, keys, rows, keep))
+	out, marshalErr := marshalPipeJSON(selectRows(data, key, keys, rows, keep))
 	if marshalErr != nil {
 		return input, ""
 	}
@@ -522,7 +522,7 @@ func applyExclude(input, pattern string) (string, string) {
 			keep = append(keep, i)
 		}
 	}
-	out, marshalErr := json.Marshal(selectRows(data, key, keys, rows, keep))
+	out, marshalErr := marshalPipeJSON(selectRows(data, key, keys, rows, keep))
 	if marshalErr != nil {
 		return input, ""
 	}
@@ -657,7 +657,7 @@ func applySort(input string, op pipeOp) (string, string) {
 		}
 		return c
 	})
-	out, marshalErr := json.Marshal(selectRows(data, key, keys, rows, order))
+	out, marshalErr := marshalPipeJSON(selectRows(data, key, keys, rows, order))
 	if marshalErr != nil {
 		return input, ""
 	}

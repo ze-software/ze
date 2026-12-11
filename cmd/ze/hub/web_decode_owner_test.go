@@ -52,7 +52,7 @@ func TestWebDecodeUsesTheNativeCommandProducer(t *testing.T) {
 		}
 		return response, err
 	}
-	server, broker, editors := startWebServer(store, "router.conf", []string{"127.0.0.1:0"}, true, "", dispatch, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	server, broker, editors := startWebServer(store, "router.conf", []string{"127.0.0.1:0"}, true, "", dispatch, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	require.NotNil(t, server)
 	service := newWebService(server, broker, editors)
 	t.Cleanup(func() { require.NoError(t, shutdownWebOnly(context.Background(), service, commands)) })

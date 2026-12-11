@@ -669,8 +669,10 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 		`[{"address":"192.0.2.1","state":"established"},{"address":"192.0.2.2","state":"idle"}]`,
 		`{"peers":[{"address":"192.0.2.1","state":"established"},{"address":"192.0.2.2","state":"idle"}]}`,
 		`{"peers":[]}`,
-		// A value and a key that json.Marshal escapes. The streamed sequence
-		// writes the key itself, so it has its own chance to escape differently.
+		// A value and a key holding `<`, `&` and `>`, which json.Marshal
+		// escapes and the pipe's encoder keeps as typed (marshalPipeJSON). The
+		// streamed sequence writes the key itself, so it has its own chance to
+		// escape differently.
 		`{"peers<&>":[{"state":"a&b<c","address":"192.0.2.1"}]}`,
 	} {
 		streamed, matched, empty, ok, refusal := selectSequence(payload, keep)
@@ -696,12 +698,28 @@ func TestDisplaySelectsPerRecord(t *testing.T) {
 		if want := selectWholePayload(t, payload, keep); streamed != want {
 			t.Errorf("the streamed selection is %q, and a whole decode answers %q", streamed, want)
 		}
+		// `| json` prints `<`, `>` and `&` as typed: each one the payload holds
+		// is in the selection, and no JSON escape of it is. The escapes are
+		// spelled as a backslash and the code so no tool reads them as the
+		// characters themselves.
+		for _, typed := range []struct{ char, code string }{{"<", "u003c"}, {">", "u003e"}, {"&", "u0026"}} {
+			if strings.Contains(streamed, `\`+typed.code) {
+				t.Errorf("the streamed selection %q escapes %s as \\%s; `| json` prints it as typed", streamed, typed.char, typed.code)
+			}
+			if !strings.Contains(payload, typed.char) {
+				continue
+			}
+			if !strings.Contains(streamed, typed.char) {
+				t.Errorf("the streamed selection %q lost the %s its payload %q holds", streamed, typed.char, payload)
+			}
+		}
 	}
 }
 
 // selectWholePayload is the control for the record-at-a-time selection: it
-// decodes the payload whole, which is what applySelect did before it
-// streamed, and answers what that produces.
+// decodes the payload whole and encodes the selection with the pipe's encoder
+// (marshalPipeJSON), which is what applySelect does with a payload it cannot
+// stream, and answers what that produces.
 func selectWholePayload(t *testing.T, payload string, keep map[string]struct{}) string {
 	t.Helper()
 	decoder := json.NewDecoder(strings.NewReader(payload))
@@ -714,7 +732,7 @@ func selectWholePayload(t *testing.T, payload string, keep map[string]struct{}) 
 	if refusal != "" {
 		t.Fatalf("select decoded payload %q: %s", payload, refusal)
 	}
-	out, err := json.Marshal(selected)
+	out, err := marshalPipeJSON(selected)
 	if err != nil {
 		t.Fatalf("marshal the selection of %q: %v", payload, err)
 	}

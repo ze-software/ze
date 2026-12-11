@@ -235,6 +235,9 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 		if m.filesystemAuthority == FilesystemAuthorityOperatorLocal {
 			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatLocalWithOptions(input, m.cliFormat, opts)
 		} else {
+			// The daemon's dispatcher runs the line, so the formatter reads it
+			// with that dispatcher's resolver.
+			opts.Resolve = m.lineResolver
 			_, formatFn, pipeErr = command.ProcessPipesDefaultFormatCheckedWithOptions(input, m.cliFormat, opts)
 		}
 		if pipeErr != "" {

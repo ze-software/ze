@@ -447,7 +447,7 @@ func newSuppliedWeb(t *testing.T, beforeDispatch ...func(context.Context)) *supp
 		}, line)
 	}
 	server, broker, editors := startWebServer(store, "supplied-web.conf", []string{"127.0.0.1:0"}, false, "",
-		dispatch, nil, policy, nil, nil, nil, func() ([]authz.UserConfig, error) { return users, nil },
+		dispatch, nil, nil, policy, nil, nil, nil, func() ([]authz.UserConfig, error) { return users, nil },
 		func() []command.CommandEntry { return dispatcher.Registry().VisibleCommandEntries() }, nil, nil)
 	require.NotNil(t, server)
 	web.editors = editors

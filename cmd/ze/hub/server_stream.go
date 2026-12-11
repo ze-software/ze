@@ -58,14 +58,25 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	if caller.Surface != "" {
 		cmdCtx.Surface = caller.Surface
 	}
-	defer d.BeginAccounting(cmdCtx, input)()
-	if !d.IsAuthorized(cmdCtx, input, true) {
+	// The typed line, chain included, is read once, as Dispatch reads a
+	// one-shot line (Dispatcher.ReadStreamLine): the line accounted,
+	// authorized and run is that line as read, and a line the read refuses is
+	// accounted as typed and refused before authorization.
+	line, readErr := d.ReadStreamLine(input, command.StreamRenderingEngine)
+	accounted := input
+	if readErr == nil {
+		accounted = line.Text()
+	}
+	defer d.BeginAccounting(cmdCtx, accounted)()
+	if readErr != nil {
+		return true, readErr
+	}
+	if !d.IsAuthorized(cmdCtx, accounted, true) {
 		return true, plugin.ErrStreamUnauthorized
 	}
-	// The typed line, chain included: the lookup partitions it, hands the
-	// handler the operations the monitor declares, and runs the residual
-	// chain over each event (GetStreamingHandlerForCommand).
-	handler, args, err := pluginserver.GetStreamingHandlerForCommand(input)
+	// The lookup hands the handler the operations the monitor declares and
+	// runs the residual chain over each event (GetStreamingHandlerRendered).
+	handler, args, err := pluginserver.GetStreamingHandlerRendered(&line)
 	if err != nil {
 		return true, err
 	}

@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1776,7 +1775,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	ctx := &CommandContext{Server: s}
 
 	// Visible command with failures emits "failures" in CommandHelpResponse.
-	visResp, err := CommandHelpResponse(ctx, commandtest.Args(visibleCmd))
+	visResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, visibleCmd), leafName)
 	require.NoError(t, err)
 	visData, ok := visResp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -1788,7 +1787,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 
 	// Hidden command with failures answers exact lookup in CommandHelpResponse
 	// while remaining omitted from visible command entries.
-	hidResp, err := CommandHelpResponse(ctx, commandtest.Args(hiddenCmd))
+	hidResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, hiddenCmd), leafName)
 	require.NoError(t, err)
 	hidData, ok := hidResp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -1802,7 +1801,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	}
 
 	// Undeclared command omits "failures" key completely.
-	noneResp, err := CommandHelpResponse(ctx, commandtest.Args(undeclaredCmd))
+	noneResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, undeclaredCmd), leafName)
 	require.NoError(t, err)
 	noneData, ok := noneResp.Data.(plugin.Map)
 	require.True(t, ok)

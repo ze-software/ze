@@ -3,6 +3,8 @@
 package cmdutil
 
 import (
+	"encoding/json"
+	"io"
 	"os"
 	"slices"
 	"sort"
@@ -265,7 +267,7 @@ const valueCommandFloor = 90
 // Reading node.ArgDefs here instead would restate Usage's own rule. Usage is
 // what decides which definition becomes a bare positional and which sits behind
 // a keyword, and it is the form the published catalog carries (the `grammar`
-// key of `ze help command --json`).
+// key of `ze help command '|' json`).
 //
 // THE SAMPLE AND THE SUBJECT KEY ON DIFFERENT PRODUCERS, which is what makes
 // the test worth running. extractDeclaredValues ends a path where endsDeclaredCommand
@@ -735,6 +737,80 @@ func TestLocalHandlerWithFormatKeywordPathStillRuns(t *testing.T) {
 	}
 	if !called {
 		t.Error("the local handler registered at `show json` was never called")
+	}
+}
+
+// VALIDATES: item 18 of the CLI rationalization: a trailing output-format word
+// typed after a local command whose path does not end in it is the format,
+// as on the daemon route: `ze show <cmd> json` runs as `ze show <cmd> | json`,
+// renders the handler's payload as JSON, and never hands the handler `json`
+// as an argument. A handler that prints its own answer cannot take that
+// chain, so the line is refused rather than the format dropped.
+// PREVENTS: `ze show interface json` reaching the handler as
+// `| limit name json` and answering "unknown interface json".
+// METHOD: synthetic local commands reached through RunCommand, stdout read
+// from a pipe.
+func TestLocalFormatWordBecomesThePipe(t *testing.T) {
+	defer cmd.ResetLocalForTest()
+
+	var tokens []string
+	var operations []cmd.PipeOperation
+	ran := false
+	if err := cmd.RegisterLocalAnswer("show fmtprobe", func(validated cmd.ValidatedArgs) cmd.LocalAnswer {
+		ran, tokens, operations = true, validated.Tokens(), validated.PipeOperations()
+		return cmd.LocalAnswer{Payload: map[string]any{"probe": []map[string]any{{"name": "one"}}}}
+	}, cmd.RenderLocalAnswer); err != nil {
+		t.Fatal(err)
+	}
+
+	// The bare format word, and the chain typed in argv, whose last word the
+	// client also reads as the format: both render the payload as JSON once.
+	for _, argv := range [][]string{{"show", "fmtprobe", "json"}, {"show", "fmtprobe", "|", "json"}} {
+		ran, tokens, operations = false, nil, nil
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Stdout
+		os.Stdout = writer
+		code := RunCommand(argv, "show")
+		os.Stdout = saved
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != 0 || !ran {
+			t.Fatalf("RunCommand(%q) = %d, handler ran %v; want 0 and the handler run", argv, code, ran)
+		}
+		if len(tokens) != 0 || len(operations) != 0 {
+			t.Errorf("%q: handler got tokens %q and operations %v; want neither: `json` is the format", argv, tokens, operations)
+		}
+		// `| json` unwraps a single-key wrapper holding a list on every route
+		// (command.applyJSON), so the rows arrive as a bare array.
+		var decoded []map[string]string
+		if err := json.Unmarshal(out, &decoded); err != nil {
+			t.Fatalf("%q printed %q, want the payload's rows as JSON: %v", argv, out, err)
+		}
+		if len(decoded) != 1 || decoded[0]["name"] != "one" {
+			t.Errorf("%q: JSON answer = %v, want the handler's rows", argv, decoded)
+		}
+	}
+
+	printed := false
+	if err := cmd.RegisterLocal("show plainprobe", func(cmd.ValidatedArgs) int {
+		printed = true
+		return 0
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code := RunCommand([]string{"show", "plainprobe", "json"}, "show"); code != 1 {
+		t.Errorf("RunCommand(`ze show plainprobe json`) = %d, want 1: its handler prints its own answer", code)
+	}
+	if printed {
+		t.Error("a handler that prints its own answer ran with the `| json` chain dropped")
 	}
 }
 

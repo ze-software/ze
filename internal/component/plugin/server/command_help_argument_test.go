@@ -16,7 +16,7 @@ import (
 // TestCommandHelpAndCompleteDeclareTheirArgument verifies that the four
 // command-introspection builtins declare the value an operator types after
 // them on their `-cmd` container, which is the one declaration the command
-// tree, completion, `ze help ai --json` and the web admin form read
+// tree, completion, `ze help ai '|' json` and the web admin form read
 // (extractArgDefs, internal/component/config/yang/command.go).
 //
 // PREVENTS: the leaf living on the rpc input of the `-api` module alone, so

@@ -221,7 +221,9 @@ func TestOverrideShapeCheckedOnEveryRoute(t *testing.T) {
 	// Each route answers its refusal text, or "" when it accepted the answer.
 	stream := func(rendering command.StreamRendering) func(t *testing.T) string {
 		return func(t *testing.T) string {
-			handler, validated, lookupErr := pluginserver.GetStreamingHandlerRendered(monitor+" | count", rendering)
+			line, readErr := server.Dispatcher().ReadStreamLine(monitor+" | count", rendering)
+			require.NoError(t, readErr)
+			handler, validated, lookupErr := pluginserver.GetStreamingHandlerRendered(&line)
 			require.NoError(t, lookupErr)
 			require.NotNil(t, handler, "the monitor is not a streaming command")
 			var output bytes.Buffer

@@ -158,7 +158,7 @@ func TestStreamingLookupInvokesWithValidatedArguments(t *testing.T) {
 	})
 	RegisterStreamingHandler(modelPath, OneShotSample, func(context.Context, *Server, io.Writer, string, command.ValidatedArgs) error { return nil })
 
-	handler, _, err := GetStreamingHandlerForCommand(modelPath + " " + nameOverLong)
+	handler, _, err := lookupStreamingLine(modelPath + " " + nameOverLong)
 	if err == nil {
 		t.Fatal("an over-long name was accepted")
 	}
@@ -168,7 +168,7 @@ func TestStreamingLookupInvokesWithValidatedArguments(t *testing.T) {
 	if !IsStreamingCommand(modelPath + " " + nameOverLong) {
 		t.Error("a refused argument made the command stop being a streaming command")
 	}
-	handler, validated, err := GetStreamingHandlerForCommand(modelPath + " " + nameAtBound)
+	handler, validated, err := lookupStreamingLine(modelPath + " " + nameAtBound)
 	if err != nil {
 		t.Fatalf("a name at the bound was refused: %v", err)
 	}

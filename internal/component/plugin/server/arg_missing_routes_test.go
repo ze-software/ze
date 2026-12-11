@@ -110,11 +110,11 @@ func TestLoneMissingArgumentDaemonRoutes(t *testing.T) {
 			called++
 			return nil
 		})
-		handler, _, err := GetStreamingHandlerForCommand(line)
+		handler, _, err := lookupStreamingLine(line)
 		requireDaemonLoneMissingArgument(t, err)
 		assert.Nil(t, handler)
 		assert.Zero(t, called)
-		handler, validated, err := GetStreamingHandlerForCommand(line + " hold-time 30")
+		handler, validated, err := lookupStreamingLine(line + " hold-time 30")
 		require.NoError(t, err)
 		require.NotNil(t, handler)
 		assert.Equal(t, complete, validated.Tokens())

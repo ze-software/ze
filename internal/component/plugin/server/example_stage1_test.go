@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -247,7 +246,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		ctx := &CommandContext{Server: s}
 
 		// Visible command emits "examples" in CommandHelpResponse.
-		visResp, err := CommandHelpResponse(ctx, commandtest.Args(visibleCmd))
+		visResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, visibleCmd), leafName)
 		require.NoError(t, err)
 		visData, ok := visResp.Data.(plugin.Map)
 		require.True(t, ok)
@@ -258,7 +257,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		assert.Equal(t, wantVisible, visData[fieldExamples])
 
 		// Hidden command answers exact lookup while staying omitted from visible entries.
-		hidResp, err := CommandHelpResponse(ctx, commandtest.Args(hiddenCmd))
+		hidResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, hiddenCmd), leafName)
 		require.NoError(t, err)
 		hidData, ok := hidResp.Data.(plugin.Map)
 		require.True(t, ok)
@@ -272,7 +271,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		}
 
 		// Undeclared command omits "examples" key.
-		noneResp, err := CommandHelpResponse(ctx, commandtest.Args(undeclaredCmd))
+		noneResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, undeclaredCmd), leafName)
 		require.NoError(t, err)
 		noneData, ok := noneResp.Data.(plugin.Map)
 		require.True(t, ok)

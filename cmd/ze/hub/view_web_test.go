@@ -99,7 +99,7 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 	joined := false
 	go func() {
 		done <- cli.RunBrowserView(ctx, "monitor bgp", func(bound context.Context, model *cli.Model) error {
-			return webViewBinding(dispatch)(bound, caller, model)
+			return webViewBinding(dispatch, nil)(bound, caller, model)
 		}, actions, frames)
 	}()
 	t.Cleanup(func() {

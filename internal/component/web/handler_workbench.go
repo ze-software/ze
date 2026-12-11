@@ -107,7 +107,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 
 		// Purpose-built pages handle their own data sourcing and do not
 		// walk the YANG schema. Detect them before the generic schema walk.
-		if pageContent, handled := renderPageContent(renderer, r, path, viewTree, schema, cfg.dispatch, cfg.broker, cfg.powerUsers); handled {
+		if pageContent, handled := renderPageContent(renderer, r, path, viewTree, schema, cfg.dispatch, mgr.LineResolver(), cfg.broker, cfg.powerUsers); handled {
 			if r.Header.Get("HX-Request") == htmxRequestTrue {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				if _, writeErr := w.Write([]byte(pageContent)); writeErr != nil {

@@ -212,13 +212,29 @@ func UnregisterStreamingHandler(prefix string) {
 	streamingHandlersMu.Unlock()
 }
 
-// GetStreamingHandlerForCommand reads a typed streaming line, its pipe chain
-// included, for a caller inside the daemon that leaves the chain to the
-// engine (command.StreamRenderingEngine: the web terminal, the REST and gRPC
-// streams, the daemon-hosted model). It is GetStreamingHandlerRendered with
-// that rendering.
-func GetStreamingHandlerForCommand(input string) (StreamingHandler, command.ValidatedArgs, error) {
-	return GetStreamingHandlerRendered(input, command.StreamRenderingEngine)
+// ReadStreamLine reads a typed streaming line, its pipe chain included, as
+// Dispatch reads a one-shot line: with this dispatcher's resolver
+// (lineCommand), so the words after the command it runs are judged, a view
+// word or a default-selector value is rewritten into its pipe stage, and a
+// deprecated alias is read as the command it names
+// (command.ReadStreamLineWith, rendering stating who presents the events).
+//
+// Every stream route inside the daemon that holds the dispatcher reads the
+// line here first, accounts and authorizes the line as read
+// (command.StreamLine.Text; the line as typed when the read refuses it), and
+// then looks the handler up from that same line (GetStreamingHandlerRendered),
+// so the line accounted, authorized and run is one line.
+func (d *Dispatcher) ReadStreamLine(input string, rendering command.StreamRendering) (command.StreamLine, error) {
+	return command.ReadStreamLineWith(input, rendering, d.lineCommand)
+}
+
+// LineResolver answers this dispatcher's resolver (lineCommand) for a daemon
+// surface that reads a line it hands to this dispatcher: the SSH exec
+// formatter and the session model (command.RenderOptions.Resolve, and the
+// model's monitor read through command.ReadStreamLineWith), so a formatter
+// and the dispatcher never resolve one line as two commands.
+func (d *Dispatcher) LineResolver() command.CommandResolver {
+	return d.lineCommand
 }
 
 // GetStreamingHandlerRendered is the stream route's one lookup: every caller
@@ -226,26 +242,21 @@ func GetStreamingHandlerForCommand(input string) (StreamingHandler, command.Vali
 // TestEveryPipeSplitGoesThroughThePartition refuses a reader of the registry
 // that goes around it.
 //
-// The line is scanned and its chain partitioned once (command.ReadStreamLine,
-// rendering stating who presents the events). The handler is the one
-// registered at the longest prefix of the command part; the words after the
-// prefix are judged against the leaves the model declares for it (route R8),
-// and the operations the command declares are attached to that value
+// line is the line already read, once, its chain partitioned for the
+// rendering its caller stated (Dispatcher.ReadStreamLine). The handler is the
+// one registered at the longest prefix of the command part; the words after
+// the prefix are judged against the leaves the model declares for it (route
+// R8), and the operations the command declares are attached to that value
 // (ValidatedArgs.PipeOperations). The handler answered writes its events
 // through the part of the residual chain the daemon applies
 // (command.StreamLine.Run), so a caller runs the chain by running it. The
 // same method holds each event of a command's override to the shape of the
 // generic it overrides, so no stream site checks it for itself.
 //
-// handler is nil when no prefix matches, and when the line, its chain or an
-// argument is refused: the refusal is then err, and the caller MUST report it
-// rather than run anything. A caller MUST invoke the handler with the value
-// answered.
-func GetStreamingHandlerRendered(input string, rendering command.StreamRendering) (StreamingHandler, command.ValidatedArgs, error) {
-	line, err := command.ReadStreamLine(input, rendering)
-	if err != nil {
-		return nil, command.ValidatedArgs{}, err
-	}
+// handler is nil when no prefix matches, and when an argument is refused: the
+// refusal is then err, and the caller MUST report it rather than run
+// anything. A caller MUST invoke the handler with the value answered.
+func GetStreamingHandlerRendered(line *command.StreamLine) (StreamingHandler, command.ValidatedArgs, error) {
 	producer, prefix := matchStreamingCommand(line.Command())
 	if producer == nil {
 		return nil, command.ValidatedArgs{}, nil
@@ -281,7 +292,7 @@ func GetStreamingHandlerRendered(input string, rendering command.StreamRendering
 // matchStreamingCommand answers the handler registered at the longest prefix
 // of commandPart, a command part with no pipe chain, and that prefix as
 // registered (lowercased). It judges nothing: it answers whether a command IS
-// a streaming command, and GetStreamingHandlerForCommand judges the words
+// a streaming command, and GetStreamingHandlerRendered judges the words
 // before anything runs.
 func matchStreamingCommand(commandPart string) (handler StreamingHandler, prefix string) {
 	lower := strings.ToLower(strings.TrimSpace(commandPart))

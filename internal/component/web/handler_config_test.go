@@ -1667,7 +1667,7 @@ func TestConfigFormKeepsASecretTheOperatorDidNotTouch(t *testing.T) {
 
 	// The page the operator now reads carries the placeholder, not the secret.
 	page := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/api/", http.NoBody)
-	content, handled := renderPageContent(renderer, page, []string{segAPI}, mgr.snapshotTree("alice"), schema, nil, nil, nil)
+	content, handled := renderPageContent(renderer, page, []string{segAPI}, mgr.snapshotTree("alice"), schema, nil, nil, nil, nil)
 	require.True(t, handled, "the workbench must serve the API page")
 	require.NotContains(t, string(content), storedSecret, "the secret must not reach the browser")
 	require.Contains(t, string(content), config.SecretDataPlaceholder)

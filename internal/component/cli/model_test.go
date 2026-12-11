@@ -49,6 +49,7 @@ var knownModelFields = map[string]bool{
 	"pasteModePosition": true, "topOrigin": true, "underTop": true,
 	"history": true, "outputBuf": true, "lastCommand": true,
 	"mode": true, "modeStates": true, "commandCompleter": true, "commandExecutor": true,
+	"lineResolver":          true, // The daemon dispatcher's line resolver the session reads with (SetLineResolver), never live-view state.
 	"filesystemAuthority":   true,
 	"registeredOperational": true, // Registry-derived mode/history authority, never live-view state.
 	"configAuthorizer":      true, // Per-verb config-mode authorization the session installs, never live-view state.

@@ -640,7 +640,10 @@ func (c *cliClient) execute(command, format string, tw *unicli.TranscriptWriter)
 // (ai/rules/cli.md). A handler with nothing to say returned a nil payload, which
 // arrives here as the empty string: command.ServeLocal already printed the
 // reason the handler returned (LocalAnswer.Diagnostic) on stderr, and
-// WriteAnswer prints nothing for it.
+// WriteAnswer prints nothing for it. A failed write of the answer exits 1
+// whatever the handler's code, as the `ze <verb>` route does: the answer did
+// not reach the operator whole, and WriteAnswer has said so on stderr in the
+// phrase runOne uses when the daemon route's output could not be completed.
 func emitLocalResult(input, answer string, code int, tw *unicli.TranscriptWriter) int {
 	if tw != nil {
 		tw.Record(input, answer)
@@ -651,7 +654,9 @@ func emitLocalResult(input, answer string, code int, tw *unicli.TranscriptWriter
 		writeLocalDiagnostic(answer)
 		return 1
 	}
-	cmd.WriteAnswer(answer)
+	if err := cmd.WriteAnswer(answer); err != nil {
+		return 1
+	}
 	return code
 }
 

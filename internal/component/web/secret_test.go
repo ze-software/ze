@@ -360,7 +360,7 @@ func workbenchFormMarkup(t *testing.T, renderer *Renderer, schema *config.Schema
 	t.Helper()
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/api/", http.NoBody)
-	content, handled := renderPageContent(renderer, req, []string{segAPI}, tree, schema, nil, nil, nil)
+	content, handled := renderPageContent(renderer, req, []string{segAPI}, tree, schema, nil, nil, nil, nil)
 	require.True(t, handled, "the workbench must serve /show/api/ as a purpose-built page")
 	require.NotEmpty(t, content, "the API page rendered nothing, so this case would prove nothing")
 

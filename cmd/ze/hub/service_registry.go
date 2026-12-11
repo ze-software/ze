@@ -60,6 +60,10 @@ type serviceDeps struct {
 	// -- so the always-on registry still names no service type. A service adapts
 	// it (rendering typed *plugin.Response at its edge via .JSON) internally.
 	Dispatch plugin.CommandDispatcher
+	// LineResolver is the resolver of the dispatcher Dispatch runs on
+	// (pluginserver.Dispatcher.LineResolver): a service that builds a formatter
+	// for a line it dispatches reads the line with it, as the dispatcher does.
+	LineResolver command.CommandResolver
 	// Streams serves raw and interactive live commands under shared admission
 	// with the same trusted identity. Nil callbacks leave one-shot paths available.
 	Streams plugin.CommandStreamHandlers

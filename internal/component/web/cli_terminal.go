@@ -437,8 +437,8 @@ func executeTerminalOperationalMode(ctx context.Context, schema *config.Schema, 
 	return result
 }
 
-func executeTerminalOperational(ctx context.Context, dispatch CommandDispatcher, username, remoteAddr, input, sessionFormat string) (string, *plugin.RenderedResponse) {
-	output, rendered, _, _, _ := executeTerminalOperationalResult(ctx, dispatch, username, remoteAddr, input, sessionFormat) //nolint:errcheck // Output already carries the original failure; this text projection has no export or status result.
+func executeTerminalOperational(ctx context.Context, dispatch CommandDispatcher, resolve command.CommandResolver, username, remoteAddr, input, sessionFormat string) (string, *plugin.RenderedResponse) {
+	output, rendered, _, _, _ := executeTerminalOperationalResult(ctx, dispatch, resolve, username, remoteAddr, input, sessionFormat) //nolint:errcheck // Output already carries the original failure; this text projection has no export or status result.
 	return output, rendered
 }
 
@@ -446,7 +446,9 @@ func executeTerminalOperational(ctx context.Context, dispatch CommandDispatcher,
 // payload and its original error. A rendered payload never makes a failure
 // complete, and an authorization refusal never exposes attached data.
 // A successful formatter also returns its selected bytes before display warnings.
-func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispatcher, username, remoteAddr, input, sessionFormat string) (string, *plugin.RenderedResponse, *terminalSelectedOutput, bool, error) {
+// resolve is the dispatcher's line resolver (EditorManager.LineResolver), the
+// one the formatter reads the line with; nil reads it with this process's own.
+func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispatcher, resolve command.CommandResolver, username, remoteAddr, input, sessionFormat string) (string, *plugin.RenderedResponse, *terminalSelectedOutput, bool, error) {
 	if dispatch == nil {
 		err := errors.New("operational command dispatch not available")
 		return "error: " + err.Error(), nil, nil, false, err
@@ -454,8 +456,9 @@ func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispa
 	// The typed line goes to the dispatcher whole, and the terminal renders
 	// the residual chain: the dispatcher hands the command its declared
 	// operations and answers data, and formatFn, built from the same
-	// partition, applies the rest of the chain.
-	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatResult(input, sessionFormat)
+	// partition, applies the rest of the chain. It reads the line with the
+	// dispatcher's resolver, so both read one line as one command.
+	_, formatFn, pipeErr := command.ProcessPipesDefaultFormatResultWithOptions(input, sessionFormat, command.RenderOptions{Resolve: resolve})
 	if pipeErr != "" {
 		var tb textbuf.Buffer
 		return tb.Str("pipe error: ").Str(pipeErr).String(), nil, nil, false, errors.New(pipeErr)

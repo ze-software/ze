@@ -253,7 +253,7 @@ func applySelect(input string, request columnRequest) (string, string) {
 	if selectDecodedSelectionMiss(matches > 0, hasRows, len(rows)) {
 		return "", selectNoFieldError(request.selected)
 	}
-	out, err := json.Marshal(selected)
+	out, err := marshalPipeJSON(selected)
 	if err != nil {
 		return input, ""
 	}
@@ -366,7 +366,7 @@ func selectEnvelope(decoder *json.Decoder, keep map[string]struct{}, b *textbuf.
 		return false, false, 0
 	}
 
-	encoded, err := json.Marshal(key)
+	encoded, err := marshalPipeJSON(key)
 	if err != nil {
 		return false, false, 0
 	}
@@ -412,7 +412,7 @@ func selectArray(decoder *json.Decoder, keep map[string]struct{}, b *textbuf.Buf
 			return false, false, 0, refusal
 		}
 		matched = matched || matches > 0
-		encoded, err := json.Marshal(selected)
+		encoded, err := marshalPipeJSON(selected)
 		if err != nil {
 			return false, false, 0, ""
 		}
@@ -723,7 +723,7 @@ func applyHide(input string, fields ColumnOrder) string {
 	}
 	hidden := keepFields(fields)
 	hideValue(data, hidden)
-	out, err := json.Marshal(data)
+	out, err := marshalPipeJSON(data)
 	if err != nil {
 		return input
 	}

@@ -47,11 +47,15 @@ func sshSessionPolicy(authorizer plugin.Authorizer) plugin.Authorizer {
 
 // sshStreamingExecutorFactory is the exec-channel stream executor of the
 // daemon's SSH server: execMiddleware hands it the line as typed, its pipe
-// chain included, and the rendering the session stated. It accounts and
-// authorizes that typed line, chain tokens included (the dispatcher reads
-// them through command.TypedLineTokens), then looks the stream up through the
-// one lookup, which partitions the chain, hands the handler the operations
-// the monitor declares and runs the residual chain over each event
+// chain included, and the rendering the session stated. It reads the line as
+// Dispatch reads a one-shot line (Dispatcher.ReadStreamLine), so a view word
+// or a default-selector value is its pipe stage and a deprecated alias is the
+// command it names, then accounts and authorizes the line as read, chain
+// tokens included (the dispatcher reads them through
+// command.TypedLineTokens); a line the read refuses is accounted as typed and
+// refused before authorization, as Dispatch refuses it. It then looks the stream up
+// from that same line through the one lookup, which hands the handler the
+// operations the monitor declares and runs the residual chain over each event
 // (pluginserver.GetStreamingHandlerRendered). With the client's rendering key
 // the daemon still applies every operation before the presentation suffix.
 func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver.Dispatcher) zessh.StreamingExecutorFactory {
@@ -70,20 +74,31 @@ func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver
 				Authorizer: sshSessionPolicy(authorizer),
 				Sender:     plugin.OperatorSender(),
 			}
+			// The line is read once, as Dispatch reads a one-shot line; the
+			// line accounted, authorized and run is that line as read.
+			line, readErr := d.ReadStreamLine(input, request.Rendering)
+			accounted := input
+			if readErr == nil {
+				accounted = line.Text()
+			}
 			// RFC 8907 Section 8.3 requires a record for every command,
-			// including a command that authorization or lookup refuses.
-			defer d.BeginAccounting(cmdCtx, input)()
+			// including a command that the read, authorization or lookup
+			// refuses; a refused read is accounted as typed.
+			defer d.BeginAccounting(cmdCtx, accounted)()
+			if readErr != nil {
+				return readErr
+			}
 			// Streaming commands are currently monitor-style read-only commands.
 			// They still must pass through the same AAA authorizer/accountant as
 			// normal SSH commands; future write-capable streaming commands need
 			// explicit registry metadata instead of this read-only default.
-			if !d.IsAuthorized(cmdCtx, input, true) {
+			if !d.IsAuthorized(cmdCtx, accounted, true) {
 				return pluginserver.ErrUnauthorized
 			}
 			// Route R8: the arguments are judged against the model's leaves
 			// before the stream starts, and the handler runs on the judged
 			// tokens only.
-			handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(input, request.Rendering)
+			handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
 			if argErr != nil {
 				return argErr
 			}
@@ -212,6 +227,9 @@ func sshWireImpl(handle sshServer, in *sshWireInputs) {
 		}
 	})
 	sshSrv.SetStreamingExecutorFactory(sshStreamingExecutorFactory(apiServer, d))
+	// The exec formatter and every session model read a line with the
+	// resolver of the dispatcher that runs it.
+	sshSrv.SetLineResolver(d.LineResolver())
 	sshSrv.SetMonitorFactory(func(ctx context.Context, args []string) (*contract.MonitorSession, error) {
 		opts, err := pluginserver.ParseEventMonitorArgs(args)
 		if err != nil {
@@ -304,6 +322,10 @@ func sshBuildStandaloneImpl(in *sshStandaloneInputs) func() {
 		zessh.SetPanicMetrics(reg)
 	}
 
+	// The exec formatter and every session model read a line with the
+	// resolver of the dispatcher in.Dispatch runs on, set before the session
+	// model factory reads it and before Start.
+	srv.SetLineResolver(in.LineResolver)
 	// Wire session model factory so interactive SSH sessions work, and the
 	// dispatch executor for non-interactive exec commands.
 	srv.SetSessionModelFactory(buildSessionModelFactory(srv, infra.HookParams{

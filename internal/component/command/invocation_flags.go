@@ -71,12 +71,30 @@ func RefuseUndeclaredFlags(path string, args []string) *opererr.Error {
 	return nil
 }
 
+// renderingFlagFormats maps each retired rendering flag to the pipe operation
+// that renders the answer in its format. A rendering flag MUST NOT exist on
+// any command (ai/rules/cli.md): rendering is the pipe layer's job, so the
+// refusal of one names the pipe form.
+var renderingFlagFormats = map[string]string{
+	"--json":  pipeNameJSON,
+	"--yaml":  pipeNameYAML,
+	"--text":  pipeNameText,
+	"--table": pipeNameTable,
+}
+
 // undeclaredFlagRefusal is the refusal of word, a flag path does not declare,
-// named without the value written after `=`.
+// named without the value written after `=`. A rendering flag is fixed with
+// the pipe operation that renders its format (`show interface | json`); any
+// other with the path's help.
 func undeclaredFlagRefusal(path, word string) *opererr.Error {
 	name, _, _ := strings.Cut(word, "=")
 	var problem, why, fix textbuf.Buffer
 	problem.Str("unexpected flag ").Quoted(name)
+	if format, rendering := renderingFlagFormats[name]; rendering {
+		why.Str(path).Str(" takes no rendering flag: the pipe renders every answer")
+		fix.Str(path).Str(" | ").Str(format)
+		return opererr.New(problem.String(), why.String(), fix.String())
+	}
 	why.Str(path).Str(" declares no flag ").Str(name).Str(", so no handler would read it")
 	fix.Str(`show command help "`).Str(path).Byte('"')
 	return opererr.New(problem.String(), why.String(), fix.String())

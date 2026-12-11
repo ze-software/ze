@@ -97,8 +97,15 @@ func prepareDocumentPipesWithOptions(input, sessionFormat string, saveAllowed bo
 	// The surface reads the line the dispatcher runs (CanonicalLine), so a view
 	// word or default-selector value typed after the command shapes the answer
 	// here as its pipe stage does, and a refused word is answered before the
-	// chain is checked against the command's operations.
-	canonical, err := CanonicalLine(input)
+	// chain is checked against the command's operations. A daemon surface
+	// reads it with its dispatcher's resolver (RenderOptions.Resolve), so the
+	// formatter judges the line under the command the dispatcher runs.
+	resolve := opts.Resolve
+	// refuse-by-default: guards prepareDocumentPipesWithOptions -- a caller in a process with no dispatcher (the client, the offline editor, a local route) passes none, and this process's own resolver is the one that knows its commands.
+	if resolve == nil {
+		resolve = dispatchedCommand
+	}
+	canonical, err := CanonicalLineWith(input, resolve)
 	if err != nil {
 		return documentPipePlan{}, err.Error()
 	}

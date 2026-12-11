@@ -71,6 +71,11 @@ type ValidatedArgs struct {
 	// chain held none. Only the route that partitioned the chain
 	// (partitionPipeChain) attaches it, through WithPipeOperations.
 	pipeOperations []PipeOperation
+	// chain is the residual pipe chain the operator typed on the `ze <verb>`
+	// route, which that route renders a data handler's answer through
+	// (judgeLocalLine, plainLocalData). It is nil when no chain was typed, and
+	// on every other route, which renders the answer itself. Read-only.
+	chain *documentPipePlan
 }
 
 // WithPipeOperations answers v carrying operations as its declared list. The

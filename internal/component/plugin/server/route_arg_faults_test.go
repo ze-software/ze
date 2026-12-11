@@ -173,7 +173,7 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 			for _, arg := range args {
 				line += " " + arg
 			}
-			handler, _, err := GetStreamingHandlerForCommand(line)
+			handler, _, err := lookupStreamingLine(line)
 			assert.Nil(t, handler, "a refused line answered a handler")
 			return err
 		})

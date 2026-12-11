@@ -155,10 +155,13 @@ runtime request, see the gotcha below.
     (`rest/server.go`); gRPC `zeServiceImpl.Stream` (`grpc/server.go`). Both call
     `APIEngine.Stream` (`engine.go`), which re-applies the same read-only/auth gates as
     `Execute` before invoking the `StreamSource`.
-16. **Handler resolution.** `apiStreamSource` (`cmd/ze/hub/api.go`) requires authorization up front
-    (`d.IsAuthorized`, `cmd/ze/hub/api.go`, exported at `internal/component/plugin/server/command.go`), resolves a handler via
-    `pluginserver.GetStreamingHandlerForCommand(command)` (`cmd/ze/hub/api.go`, defined
-    `internal/component/plugin/server/handler.go`), e.g. `monitor event` was registered
+16. **Handler resolution.** `apiStreamSource` (`cmd/ze/hub/api.go`) reads the line once with
+    `d.ReadStreamLine(command, StreamRenderingEngine)` (`internal/component/plugin/server/handler.go`,
+    the dispatcher's own resolver, as a one-shot line is read). It accounts (`d.BeginAccounting`) and
+    authorizes (`d.IsAuthorized`, exported at `internal/component/plugin/server/command.go`) the line
+    as read (`line.Text()`); a line the read refuses is accounted as typed and refused before
+    authorization. It then looks the handler up from that same line with
+    `pluginserver.GetStreamingHandlerRendered(line)` (`handler.go`), e.g. `monitor event` was registered
     as `pluginserver.StreamEventMonitor` (`internal/component/plugin/server/event_monitor.go`)
     by `internal/component/bgp/plugins/cmd/monitor/monitor.go`, then runs it in a goroutine
     (`cmd/ze/hub/api.go`) writing into an `apiStreamLineWriter` (`cmd/ze/hub/api.go`, `Write`) that
@@ -210,7 +213,7 @@ runtime request, see the gotcha below.
 | `internal/core/ipc/message.go` | `MapResponse`/`DispatchResult`/`DispatchError`: response-shape helpers, test-only in practice |
 | `internal/component/plugin/server/command.go` | `Dispatcher`: the real token-based command router used by every transport |
 | `internal/component/plugin/server/server.go` | `Server`: builds `Dispatcher` + `rpcDispatcher`, `wrapHandler` |
-| `internal/component/plugin/server/handler.go` | `StreamingHandler`/`GetStreamingHandlerForCommand`: monitor-style command registry |
+| `internal/component/plugin/server/handler.go` | `StreamingHandler`/`GetStreamingHandlerRendered`: monitor-style command registry, looked up from the line `Dispatcher.ReadStreamLine` read |
 | `internal/component/plugin/ipc/rpc.go` | `PluginConn`: `CallRPC`, `SendExecuteCommandAnswer` and its buffered sibling `SendExecuteCommand`, bridge/mux/direct routing |
 | `pkg/plugin/rpc/mux.go` | `MuxConn`: correlation-ID multiplexing, `readLoop`, `interpretResponse` |
 | `pkg/plugin/rpc/message.go` | `Request`, `ParseLine`, `AppendRequest`/`AppendResult`/`AppendError` (wire line codec) |
