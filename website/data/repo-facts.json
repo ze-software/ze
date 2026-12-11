@@ -167,39 +167,39 @@
     },
     "repo.design_comments": {
       "category": "committed-data",
-      "value": 15366,
+      "value": 15521,
       "source": "git ls-files '*.go', counting the file-header annotations"
     },
     "repo.detail_comments": {
       "category": "committed-data",
-      "value": 16216,
+      "value": 16501,
       "source": "git ls-files '*.go', counting the file-header annotations"
     },
     "repo.go_packages": {
       "category": "committed-data",
-      "value": 1107,
+      "value": 1110,
       "source": "go list ./..., keeping the packages git holds a file for"
     },
     "repo.go_source_lines": {
       "category": "committed-data",
-      "value": 2302533,
+      "value": 2326866,
       "source": "activity Go inventory: tracked first-party non-test Go files, including tooling, comments and blank lines; excluding dependencies"
     },
     "repo.go_test_lines": {
       "category": "committed-data",
-      "value": 2770731,
+      "value": 2799618,
       "source": "activity Go inventory: tracked first-party _test.go files, including comments and blank lines; excluding dependencies"
     },
     "repo.go_vendor_lines": {
       "category": "committed-data",
-      "value": 2085271,
+      "value": 2091672,
       "source": "activity Go inventory: tracked vendor Go files, including comments and blank lines"
     }
   },
   "live": {
     "cli_commands": {
       "category": "built-binary",
-      "source": "ze help command --json, run against the ze the site build found"
+      "source": "ze help command '|' json, run against the ze the site build found"
     },
     "config_sections": {
       "category": "built-binary",
