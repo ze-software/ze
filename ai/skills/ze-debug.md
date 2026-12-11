@@ -19,13 +19,16 @@ parallel lenses one level down and costs exactly the independence they exist to
 provide (`ai/rules/planning.md`).
 
 Launch the 4 hypothesis investigation agents in ONE message with
-`subagent_type: ze-read` on the **strongest tier** (`ai/META-DECISIONS.md`:
-unexplained defect root-cause investigation runs on the strongest tier). Using
+`subagent_type: ze-read`. Finding the cause of an unexplained defect is
+strongest-tier work, and that tier needs Thomas's authorization each time
+(`ai/META-DECISIONS.md`, "Delegate to subagents"): ask him once for the four
+agents before launching them, and run them on the **development tier** when he
+refuses or is away. Using
 `ze-read` for parallel diagnosis prevents 4 concurrent writers from clobbering
 the same failing package with conflicting unverified patches. Once the winning
 root-cause diagnosis is confirmed against source, spawn ONE `ze-work` agent to
 apply the `[source]` fix. You do not need to ask permission to spawn them
-(`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+(`ai/INSTRUCTIONS.md`, STANDING REQUEST); only the strongest tier is asked for.
 
 Neither `ze-read` nor `ze-work` runs tests, builds, lint, or formatters: the
 Bash hook refuses them from a subagent. The `ze-work` fix agent ends its report

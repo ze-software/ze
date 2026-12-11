@@ -24,7 +24,7 @@
 
 <!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes. `-` closes in the same session. -->
 
-<!-- Design tier / Implementation tier: the model tier for the agents that design and review the design, and for the agents that implement, test and review the implementation. Name a tier, never a vendor's model name; each harness maps the tier to its own model. A row fixes the tier for every agent of that phase. An absent row leaves it to the kind of work: the strongest tier for design and the creative parts of implementation, the development tier for legwork. -->
+<!-- Design tier / Implementation tier: the model tier for the agents that design and review the design, and for the agents that implement, test and review the implementation. Name a tier, never a vendor's model name; each harness maps the tier to its own model. A row names the tier for every agent of that phase. An absent row leaves it to the kind of work: the strongest tier for design and the creative parts of implementation, the development tier for legwork. The strongest tier, named by a row or not, is only what the phase asks for: each spawn on it needs Thomas's authorization, asked for each time, and runs on the development tier without it (`ai/META-DECISIONS.md`, "Delegate to subagents"). -->
 
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so

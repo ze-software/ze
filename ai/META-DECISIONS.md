@@ -535,14 +535,25 @@ rule: it goes in the spec or commit it applies to.
   capacity is the failure this rule exists to prevent; Thomas never has to ask
   for more agents.
 - The model follows the kind of work, never the model the main session runs
-  on, and never a cheaper tier than the development tier. Design runs on the
-  strongest tier, and so do the creative parts of implementation: the parts
-  where the agent decides the shape of something no spec, pattern or
+  on, and never a cheaper tier than the development tier. Design is
+  strongest-tier work, and so are the creative parts of implementation: the
+  parts where the agent decides the shape of something no spec, pattern or
   neighbouring code already settles, such as a structure, an interface, an
   algorithm, or the cause of a defect nobody has explained. Legwork runs on
   the development tier, the harness's high-capability model: reading and
   searching, audit, writing out a design that is already decided, a
   mechanical change, tests, docs, bookkeeping and review.
+- An agent is put on the strongest tier only with Thomas's authorization,
+  asked for each time. Before the spawn, the main session asks him, naming
+  the work, the agents it would put on that tier and why the development
+  tier does not serve; one ask may name the agents of one batch sent
+  together. His yes covers the agents that ask names and nothing later: an
+  earlier yes, a spec's tier row, a skill or a rule is never an
+  authorization. Spawning an agent still needs no permission; only this tier
+  does. Work that does not depend on the answer carries on while the ask is
+  open. When he refuses, or is away and cannot be asked, the strongest-tier
+  work runs on the development tier, and the report names the work that ran
+  there.
 - The strongest tier pays for a decision, never for carrying one out. Once
   the cause of a defect is found, a review finding is written, Thomas has
   ruled or a design is approved, the work that follows is legwork and runs
@@ -550,26 +561,30 @@ rule: it goes in the spec or commit it applies to.
   the findings, revising a spec to write in a ruling or a judge's refusal,
   and judging a design or a test change. A brief that mixes a found cause
   with its fix goes to the development tier; one that must still find the
-  cause goes to the strongest tier and hands its fix back.
+  cause is strongest-tier work, asked for as above, and hands its fix back.
 - The main thread cuts the work so that each agent holds one kind, and names
   the tier in every spawn. A harness hands the session's own model to an
   agent whose spawn names none, so a session on the strongest tier puts its
   legwork there by saying nothing, and a session on the development tier
-  puts its design there: a spawn that leaves the model out is a defect. A
-  spec's `Design tier` or `Implementation tier` row, when present, fixes the
-  tier for every agent of that phase.
+  puts its design there: a spawn that leaves the model out is a defect, and
+  on a session that runs on the strongest tier it is also a use of that tier
+  Thomas did not authorize. A spec's `Design tier` or `Implementation tier`
+  row, when present, names the tier for every agent of that phase: a row
+  naming the development tier fixes it, and a row naming the strongest tier
+  says what the phase asks for, which each spawn still owes his
+  authorization for.
 - A rule, spec or skill names a model by tier (the development tier, the
   strongest tier), never by a vendor's model name, because more than one
   harness implements this repository's specs. Each harness maps the tiers to
   its own models. On Claude Code the strongest tier is Fable and the
-  development tier is Opus: every `Agent` call passes `model: "fable"` for
-  design and creative work and `model: "opus"` for legwork, and the
-  definitions in `ai/agents/` carry Opus as their default because most
-  agents do legwork.
+  development tier is Opus: every `Agent` call passes `model: "opus"`,
+  except for an agent Thomas authorized on the strongest tier, whose call
+  passes `model: "fable"`, and the definitions in `ai/agents/` carry Opus as
+  their default because most agents do legwork.
 - The split by kind of work holds only on a harness that runs Anthropic's
   models. A harness that runs another vendor's models, OpenAI's or any
-  other, ignores it and a spec's tier rows with it: its agents run on the
-  model that harness was started with.
+  other, ignores it, and a spec's tier rows and the authorization with it:
+  its agents run on the model that harness was started with.
 - A design is never written into a spec by transcription. The main thread
   does not hand an agent its own framing of a design as fixed requirements:
   a brief carries Thomas's words and the existing mechanisms, and the agent
