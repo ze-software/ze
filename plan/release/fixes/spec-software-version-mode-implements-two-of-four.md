@@ -369,7 +369,7 @@ row.
 | `softver-capability-mode` | `test/plugin/softver-capability-mode.ci` | End-to-end daemon tests for `require` (rejects peer without code 75, accepts peer with code 75), `refuse` (rejects peer with code 75, accepts peer without code 75), and live reload enforcement | |
 
 ### Interop Tests (Scope: protocol)
-N-A: OPEN wire format for code 75 is already proven against FRR in `test/interop/scenarios/frr-software-version`, and RFC 5492 Section 3/5 NOTIFICATION 2/7 framing uses the shared `validateCapabilityModes` / `buildUnsupportedCapabilityDataCodes` producer already covered by unit and functional tests against `internal/test/peer`.
+N-A: this spec leaves the code 75 OPEN encoding unchanged. `test/interop/scenarios/frr-software-version` shows that FRR 10.7.1 reads Ze's whole version from both the legacy and the draft form, so the interop run no longer proves which form Ze sent; that proof rests on the `softver` unit tests and `test/plugin/softver-capability-mode.ci`. RFC 5492 Section 3/5 NOTIFICATION 2/7 framing uses the shared `validateCapabilityModes` / `buildUnsupportedCapabilityDataCodes` producer already covered by unit and functional tests against `internal/test/peer`.
 
 ## Subsystems changed
 
@@ -603,7 +603,7 @@ behavior this spec specifies.
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests N-A (no numeric inputs)
 - [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests N-A (OPEN encoding unchanged, already covered by `frr-software-version`)
+- [ ] Interop tests N-A (OPEN encoding unchanged; FRR 10.7.1 reads Ze's version from both forms in `frr-software-version`, so the form Ze sends is proven by the `softver` unit tests and `test/plugin/softver-capability-mode.ci`, not by the interop run)
 
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it

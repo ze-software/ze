@@ -11,8 +11,8 @@
 # ze-peer cannot refuse ze's OPEN: `action=send` fires after its own
 # OPEN/KEEPALIVE handshake (seq=1 is the first message after it), so ze reads
 # the 2/0 in ESTABLISHED. The same line in OpenSent/OpenConfirm is proved by
-# TestHandleNotificationLogsWarn and by the frr-software-version interop
-# scenario, where FRR refuses ze's OPEN for real.
+# TestHandleNotificationLogsWarn and by the bgp-as-migration-local-as interop
+# scenario, where FRR refuses ze's first OPEN for real with Bad Peer AS (2/2).
 
 # ze-peer: after the handshake, send a raw NOTIFICATION 2/0.
 # Marker (16 x FF), length 21 (0x0015), type 3, code 2, subcode 0.
