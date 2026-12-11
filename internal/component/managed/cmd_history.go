@@ -17,7 +17,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/fleet"
 )
 
 const (
@@ -45,20 +44,22 @@ const (
 )
 
 // fleetSampleLatestLimitKeys and fleetSampleSeriesLimitKeys declare the
-// `| limit` keys of the two sample commands and the example each refusal shows.
+// `| limit` keys of the two sample commands, the value kind of each, and the
+// example each refusal shows. `rank` names a figure to rank by, so it is a
+// sample figure like `figure`.
 var (
 	fleetSampleLatestLimitKeys = newLimitKeySet(pipeOpFigure,
-		limitExample(pipeOpDevice, alarmDeviceExample),
-		limitExample(pipeOpFigure, sampleFigureExample),
-		limitExample(pipeOpLabel, sampleLabelExample),
-		limitExample(pipeOpRank, sampleFigureExample),
+		limitExample(pipeOpDevice, command.ValueKindName, alarmDeviceExample),
+		limitExample(pipeOpFigure, valueKindSampleFigure, sampleFigureExample),
+		limitExample(pipeOpLabel, valueKindFleetLabel, sampleLabelExample),
+		limitExample(pipeOpRank, valueKindSampleFigure, sampleFigureExample),
 	)
 	fleetSampleSeriesLimitKeys = newLimitKeySet(pipeOpFigure,
-		limitExample(pipeOpDevice, alarmDeviceExample),
-		limitExample(pipeOpFigure, sampleFigureExample),
-		limitExample(pipeOpFrom, sampleFromExample),
-		limitExample(pipeOpLabel, sampleLabelExample),
-		limitExample(pipeOpUntil, sampleUntilExample),
+		limitExample(pipeOpDevice, command.ValueKindName, alarmDeviceExample),
+		limitExample(pipeOpFigure, valueKindSampleFigure, sampleFigureExample),
+		limitExample(pipeOpFrom, valueKindSampleTime, sampleFromExample),
+		limitExample(pipeOpLabel, valueKindFleetLabel, sampleLabelExample),
+		limitExample(pipeOpUntil, valueKindSampleTime, sampleUntilExample),
 	)
 )
 
@@ -75,7 +76,10 @@ type latestPipeStep struct {
 }
 
 type latestPipePlan struct {
-	device           string
+	device string
+	// devices is every device the line named, for the unknown-device refusal
+	// of an answer with no rows.
+	devices          []string
 	labels           map[string]string
 	impossibleDevice bool
 	hasReduce        bool
@@ -88,6 +92,9 @@ type latestPipePlan struct {
 type seriesPipePlan struct {
 	query      pluginserver.HistorySeriesQuery
 	impossible bool
+	// devices is every device the line named, for the unknown-device refusal
+	// of an answer with no rows.
+	devices []string
 }
 
 func registerHistoryCommands() {
@@ -136,6 +143,7 @@ func registerHistoryCommands() {
 			Description: "Narrow or rank latest observations by device, figure, label, or rank",
 			Argument:    command.ArgText,
 			Keys:        fleetSampleLatestLimitKeys.names(),
+			KeyKinds:    fleetSampleLatestLimitKeys.kinds(),
 		},
 		command.PipeFilter{Name: pipeOpReduce, Description: "Fold selected observations across matching devices", Argument: command.ArgNone},
 	)
@@ -145,10 +153,14 @@ func registerHistoryCommands() {
 			Description: "Narrow series observations by device, figure, from, label, or until",
 			Argument:    command.ArgText,
 			Keys:        fleetSampleSeriesLimitKeys.names(),
+			KeyKinds:    fleetSampleSeriesLimitKeys.kinds(),
 		},
 		command.PipeFilter{Name: pipeOpReduce, Description: "Fold matching devices per figure and UTC slot", Argument: command.ArgNone},
 		command.PipeFilter{Name: pipeOpPoints, Description: "Limit each series to at most N points (1 to 2112)", Argument: command.ArgCount},
 	)
+	// One word after either sample command names a device:
+	// `show fleet sample latest edge-01` runs as `| limit device edge-01`.
+	command.RegisterDefaultSelector([]string{fleetSampleLatestPath, fleetSampleSeriesPath}, command.SelectByKey(pipeOpDevice))
 	command.RegisterPipeFilters([]string{fleetSampleStoragePath})
 }
 
@@ -173,6 +185,15 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 	}
 	if plan.impossibleDevice {
 		rows = nil
+	}
+	if len(rows) == 0 {
+		refusal, refused, regErr := unheldDeviceRefusal(fleetSampleLatestPath, plan.devices, scope)
+		if regErr != nil {
+			return historyQueryRefusal(fleetSampleLatestPath, regErr), nil
+		}
+		if refused {
+			return refusal, nil
+		}
 	}
 
 	var (
@@ -246,16 +267,26 @@ func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command
 	}
 
 	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	var rows []pluginserver.HistorySeriesRow
 	if plan.impossible {
 		if _, err := pluginserver.ManagedHistory(); err != nil {
 			return historyQueryRefusal(fleetSampleSeriesPath, err), nil
 		}
-		return plugin.NewResponse(plugin.StatusDone, plugin.Slice[pluginserver.HistorySeriesRow]{}), nil
+	} else {
+		var err error
+		rows, err = pluginserver.ManagedHistorySeries(scope, plan.query)
+		if err != nil {
+			return historyQueryRefusal(fleetSampleSeriesPath, err), nil
+		}
 	}
-
-	rows, err := pluginserver.ManagedHistorySeries(scope, plan.query)
-	if err != nil {
-		return historyQueryRefusal(fleetSampleSeriesPath, err), nil
+	if len(rows) == 0 {
+		refusal, refused, regErr := unheldDeviceRefusal(fleetSampleSeriesPath, plan.devices, scope)
+		if regErr != nil {
+			return historyQueryRefusal(fleetSampleSeriesPath, regErr), nil
+		}
+		if refused {
+			return refusal, nil
+		}
 	}
 	if rows == nil {
 		rows = []pluginserver.HistorySeriesRow{}
@@ -330,6 +361,7 @@ func applyLatestLimit(plan *latestPipePlan, args []string) *plugin.Response {
 		if plan.hasReduce {
 			return postReduceRefusal(fleetSampleLatestPath, pipeOpDevice, "edge-01")
 		}
+		plan.devices = append(plan.devices, val)
 		if plan.device != "" && plan.device != val {
 			plan.impossibleDevice = true
 			return nil
@@ -339,9 +371,9 @@ func applyLatestLimit(plan *latestPipePlan, args []string) *plugin.Response {
 		if plan.hasReduce {
 			return postReduceRefusal(fleetSampleLatestPath, pipeOpLabel, "region=west")
 		}
-		labelKey, labelVal, labelRefusal := parseLabelPipeValue(fleetSampleLatestPath, val)
-		if labelRefusal != nil {
-			return labelRefusal
+		labelKey, labelVal, valid := splitFleetLabel(val)
+		if !valid {
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetSampleLatestPath, pipeOpLabel, val))
 		}
 		if plan.labels == nil {
 			plan.labels = make(map[string]string, 2)
@@ -352,16 +384,12 @@ func applyLatestLimit(plan *latestPipePlan, args []string) *plugin.Response {
 		}
 		plan.labels[labelKey] = labelVal
 	case pipeOpFigure:
-		fig, figRefusal := validateFigureValue(fleetSampleLatestPath, pipeOpFigure, val)
-		if figRefusal != nil {
-			return figRefusal
-		}
 		if plan.singleFigure == "" {
-			plan.singleFigure = fig
-		} else if plan.singleFigure != fig {
+			plan.singleFigure = val
+		} else if plan.singleFigure != val {
 			plan.multipleFigures = true
 		}
-		plan.steps = append(plan.steps, latestPipeStep{op: pipeOpFigure, arg: fig})
+		plan.steps = append(plan.steps, latestPipeStep{op: pipeOpFigure, arg: val})
 	case pipeOpRank:
 		if plan.hasReduce {
 			return plugin.OperatorErrorResponse(opererr.New(
@@ -370,12 +398,8 @@ func applyLatestLimit(plan *latestPipePlan, args []string) *plugin.Response {
 				fleetSampleLatestPath+" | "+pipeOpLimit+" "+pipeOpRank+" "+sampleFigureExample,
 			))
 		}
-		fig, figRefusal := validateFigureValue(fleetSampleLatestPath, pipeOpRank, val)
-		if figRefusal != nil {
-			return figRefusal
-		}
 		plan.hasRank = true
-		plan.steps = append(plan.steps, latestPipeStep{op: pipeOpRank, arg: fig})
+		plan.steps = append(plan.steps, latestPipeStep{op: pipeOpRank, arg: val})
 	default:
 		return plugin.OperatorErrorResponse(opererr.New(
 			fleetSampleLatestPath+": unknown limit key "+key,
@@ -470,6 +494,7 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 		if plan.query.Reduce {
 			return postReduceRefusal(fleetSampleSeriesPath, pipeOpDevice, "edge-01")
 		}
+		plan.devices = append(plan.devices, val)
 		if plan.query.Device != "" && plan.query.Device != val {
 			plan.impossible = true
 			return nil
@@ -479,9 +504,9 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 		if plan.query.Reduce {
 			return postReduceRefusal(fleetSampleSeriesPath, pipeOpLabel, "region=west")
 		}
-		labelKey, labelVal, labelRefusal := parseLabelPipeValue(fleetSampleSeriesPath, val)
-		if labelRefusal != nil {
-			return labelRefusal
+		labelKey, labelVal, valid := splitFleetLabel(val)
+		if !valid {
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetSampleSeriesPath, pipeOpLabel, val))
 		}
 		if plan.query.Labels == nil {
 			plan.query.Labels = make(map[string]string, 2)
@@ -492,15 +517,11 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 		}
 		plan.query.Labels[labelKey] = labelVal
 	case pipeOpFigure:
-		fig, figRefusal := validateFigureValue(fleetSampleSeriesPath, pipeOpFigure, val)
-		if figRefusal != nil {
-			return figRefusal
-		}
-		if plan.query.Figure != "" && plan.query.Figure != fig {
+		if plan.query.Figure != "" && plan.query.Figure != val {
 			plan.impossible = true
 			return nil
 		}
-		plan.query.Figure = fig
+		plan.query.Figure = val
 	case pipeOpFrom:
 		if hasPoints {
 			return plugin.OperatorErrorResponse(opererr.New(
@@ -516,11 +537,11 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 				fleetSampleSeriesPath+" | "+pipeOpLimit+" "+pipeOpFrom+" 2026-11-24T00:00:00Z",
 			))
 		}
-		ts, parseErr := parseSeriesInstant(pipeOpFrom, val)
+		ts, parseErr := time.Parse(time.RFC3339Nano, val)
 		if parseErr != nil {
-			return plugin.OperatorErrorResponse(parseErr)
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetSampleSeriesPath, pipeOpFrom, val))
 		}
-		plan.query.From = ts
+		plan.query.From = ts.UTC()
 	case pipeOpUntil:
 		if hasPoints {
 			return plugin.OperatorErrorResponse(opererr.New(
@@ -536,11 +557,11 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 				fleetSampleSeriesPath+" | "+pipeOpLimit+" "+pipeOpUntil+" 2026-11-25T00:00:00Z",
 			))
 		}
-		ts, parseErr := parseSeriesInstant(pipeOpUntil, val)
+		ts, parseErr := time.Parse(time.RFC3339Nano, val)
 		if parseErr != nil {
-			return plugin.OperatorErrorResponse(parseErr)
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetSampleSeriesPath, pipeOpUntil, val))
 		}
-		plan.query.Until = ts
+		plan.query.Until = ts.UTC()
 	default:
 		return plugin.OperatorErrorResponse(opererr.New(
 			fleetSampleSeriesPath+": unknown limit key "+key,
@@ -603,49 +624,6 @@ func requireSinglePipeArg(cmdPath, opName string, args []string, example string)
 		))
 	}
 	return val, nil
-}
-
-func parseLabelPipeValue(cmdPath, pair string) (key, value string, refusal *plugin.Response) {
-	key, value, valid := splitFleetLabel(pair)
-	if !valid {
-		return "", "", plugin.OperatorErrorResponse(opererr.New(
-			"the fleet label filter requires a key=value pair",
-			"each managed device label has a non-empty key and value separated by =",
-			cmdPath+" | "+pipeOpLimit+" "+pipeOpLabel+" region=west",
-		))
-	}
-	return key, value, nil
-}
-
-func validateFigureValue(cmdPath, keyName, fig string) (string, *plugin.Response) {
-	if _, ok := fleet.LookupSampleFigure(fig); !ok {
-		return "", plugin.OperatorErrorResponse(opererr.New(
-			"unknown fleet sample figure "+fig,
-			"the figure name is not in the registered fleet sample vocabulary",
-			cmdPath+" | "+pipeOpLimit+" "+keyName+" "+sampleFigureExample,
-		))
-	}
-	return fig, nil
-}
-
-func parseSeriesInstant(opName, raw string) (time.Time, *opererr.Error) {
-	ts, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return time.Time{}, opererr.Wrap(err,
-			"invalid "+opName+" timestamp "+raw,
-			opName+" requires an RFC 3339 UTC timestamp",
-			fleetSampleSeriesPath+" | "+pipeOpLimit+" "+opName+" 2026-11-24T00:00:00Z",
-		)
-	}
-	_, offset := ts.Zone()
-	if offset != 0 {
-		return time.Time{}, opererr.New(
-			opName+" timestamp "+raw+" must be in UTC",
-			"series time bounds use UTC timestamps ending in Z or +00:00",
-			fleetSampleSeriesPath+" | "+pipeOpLimit+" "+opName+" "+ts.UTC().Format(time.RFC3339),
-		)
-	}
-	return ts.UTC(), nil
 }
 
 func postReduceRefusal(cmdPath, opName, example string) *plugin.Response {

@@ -1215,10 +1215,19 @@ mapping — never issuing per-device remote TACACS+ calls. A retired or absent
 AAA bundle, an authorization generation change, an unsupported provider, or a
 missing or unknown remote profile mapping fails closed; only a live
 policy-free installation with a nil authorizer permits reads without RBAC.
-Absent and denied devices produce the same empty answer, and
+When the answer is empty, a device named with `| limit device` that the hub
+does not hold, or that the caller may not read, is refused rather than
+answered with no rows: both get the same refusal, which lists up to 16 of the
+devices the hub holds that the caller may read (`unheldDeviceRefusal`), so a
+denied device still cannot be told from an absent one. A value of `| limit
+figure`, `| limit rank`, `| limit label`, `| limit from` or `| limit until` is
+judged by the key's value kind before the command runs, and
+`show fleet sample latest edge-01` runs as its `| limit device edge-01` form.
 `show fleet sample storage` additionally requires authorization on that exact
 command path before exposing hub-wide totals while still filtering its
 per-device rows through the same local scope.
+<!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
+<!-- source: internal/component/managed/register_value_kinds.go -- sample-figure, fleet-label, sample-time -->
 <!-- source: internal/component/aaa/command_args.go -- LocalScopeAuthorizer, AuthorizeLocalScope, FleetDeviceReadTokens -->
 <!-- source: internal/component/plugin/server/fleet_visibility.go -- FleetDeviceScope, ResolveFleetDeviceScope, AuthorizeFleetDevice -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
@@ -1472,7 +1481,11 @@ inclusive RFC 3339 bounds on `event-time`. Fleet UI-6 consumes this same
 authorized query contract. Every query resolves a request-bound
 `FleetDeviceScope` against `show fleet device | limit name <device>` before it applies
 caller predicates. Restricted callers see only authorized devices and cannot
-distinguish denied devices from absent ones.
+distinguish denied devices from absent ones: a `| limit device` naming either,
+when no row matches, gets the same refusal, which lists up to 16 of the devices
+the hub holds that the caller may read. `show fleet audit edge-01` runs as
+`show fleet audit | limit device edge-01`, and `type`, `since` and `until`
+values are judged by their value kinds before the command runs.
 <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, fleetAuditRow -->
 <!-- source: internal/component/managed/doctor.go -- managedAuditReceiptsDoctorCheck, checkManagedAuditReceipts -->
 <!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedAuditReceiptGap -->

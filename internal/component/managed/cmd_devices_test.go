@@ -19,6 +19,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/managed/yang" // Link the same command schema the daemon composition root registers.
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -115,10 +116,21 @@ func TestShowFleetDevicesLabelFilter(t *testing.T) {
 		}
 		require.True(t, slices.Equal(tc.want, names), "%s returned %v, want %v", tc.pipe, names, tc.want)
 	}
+	// A malformed label never reaches the handler: the fleet-label kind of the
+	// label key refuses it in the dispatcher (AC-11, AC-13), which answers an
+	// operator error and an error response together, as for every refusal of
+	// the line it reads.
 	for _, bad := range []string{"site", "=lon", "site="} {
-		resp := dispatchRegistry(t, server, fleetDevicesPath+" | limit label "+bad)
-		require.Equal(t, plugin.StatusError, resp.Status)
-		require.Contains(t, resp.Error, "key=value")
+		line := fleetDevicesPath + " | limit label " + bad
+		resp, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+		refusal, operator := errors.AsType[*opererr.Error](err)
+		require.True(t, operator, "%s must be refused by the fleet-label kind: %v", line, err)
+		require.Equal(t, "invalid fleet label in | limit label", refusal.Problem(), line)
+		require.Contains(t, refusal.Why(), "key=value", line)
+		require.Equal(t, fleetDevicesPath+" | limit label region=west", refusal.Fix(), line)
+		require.NotNil(t, resp, line)
+		require.Equal(t, plugin.StatusError, resp.Status, line)
+		require.Equal(t, refusal.Error(), resp.Error, line)
 	}
 	var args command.ValidatedArgs
 	args = args.WithPipeOperations([]command.PipeOperation{{Name: "other", Args: []string{"site=lon"}}})
@@ -158,10 +170,10 @@ func TestShowFleetDeviceUnknownName(t *testing.T) {
 	require.Contains(t, bareResp.Error, "a device name is required")
 	require.Contains(t, bareResp.Error, fleetDevicePath+" | limit name <name>")
 
-	oldFormResp := dispatchRegistry(t, server, fleetDevicePath+" name edge-01")
-	require.Equal(t, plugin.StatusError, oldFormResp.Status)
-	require.Contains(t, oldFormResp.Error, "unexpected positional arguments")
-	require.Contains(t, oldFormResp.Error, fleetDevicePath+" | limit name <name>")
+	// Two words after the command: the dispatcher refuses them with the pipe fix.
+	oldForm := dispatchRefused(t, server, &pluginserver.CommandContext{Server: server}, fleetDevicePath+" name edge-01")
+	require.Contains(t, oldForm, "does not take")
+	require.Contains(t, oldForm, fleetDevicePath+" | limit name name1")
 }
 
 func TestShowFleetDeviceReadsOnlyRequestedConfig(t *testing.T) {

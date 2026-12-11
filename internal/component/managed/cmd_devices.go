@@ -6,6 +6,7 @@ package managed
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,14 +104,73 @@ func splitFleetLabel(pair string) (key, value string, valid bool) {
 	return key, value, key != "" && value != ""
 }
 
-// unknownFleetDeviceRefusal names the device command as the operator types it,
-// `<path> | limit name <name>`, never a positional spelling no parser accepts.
-func unknownFleetDeviceRefusal(path, name string) *plugin.Response {
-	return plugin.OperatorErrorResponse(opererr.New(
-		fleetDeviceLimitFix(path, name)+": unknown device",
-		"the hub has no declaration or record for this device",
-		fleetDevicesPath,
-	))
+// heldNamesShownMax bounds the names a refusal lists, so a hub holding
+// thousands of devices still answers one readable sentence.
+const heldNamesShownMax = 16
+
+// unknownDeviceRefusal refuses a device the hub holds no declaration or record
+// for, or one the caller may not see: both answer the same, so the refusal
+// tells nobody that a hidden device exists. It names the command as the
+// operator types it, `<path> | limit <key> <name>`, and lists the devices the
+// hub holds that the caller may see, bounded, so an unknown name never answers
+// no rows.
+func unknownDeviceRefusal(path, key, name string, scope pluginserver.FleetDeviceScope) *plugin.Response {
+	var problem, why textbuf.Buffer
+	problem.Str(path).Str(" | ").Str(pipeOpLimit).Byte(' ').Str(key).Byte(' ').Str(name).Str(": unknown device")
+	why.Str("the hub has no declaration or record for this device; ").
+		Str(listedNames("the devices it holds are ", "it holds no device you may see", visibleDeviceNames(scope)))
+	return plugin.OperatorErrorResponse(opererr.New(problem.String(), why.String(), fleetDevicesPath))
+}
+
+// visibleDeviceNames answers the devices the running hub holds that scope
+// lets the caller see, sorted.
+func visibleDeviceNames(scope pluginserver.FleetDeviceScope) []string {
+	held := pluginserver.ManagedDeviceNames()
+	names := make([]string, 0, len(held))
+	for _, name := range held {
+		if scope.AllowsDevice(name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// listedNames answers lead followed by names, at most heldNamesShownMax of
+// them, or none when names is empty.
+func listedNames(lead, none string, names []string) string {
+	if len(names) == 0 {
+		return none
+	}
+	shown := names[:min(len(names), heldNamesShownMax)]
+	var tb textbuf.Buffer
+	tb.Str(lead).Str(textbuf.Join(shown, ", "))
+	if rest := len(names) - len(shown); rest > 0 {
+		tb.Str(", and ").Int(int64(rest)).Str(" more")
+	}
+	return tb.String()
+}
+
+// unheldDeviceRefusal judges the devices a line named with `| limit device`,
+// for a query that answered nothing: the first one the caller may not see, or
+// that the hub's registry does not hold, is refused as unknown, and refused is
+// true. refused is false when every named device is held, so an empty answer
+// then means nothing matched; err is a registry read failure other than an
+// unknown device.
+func unheldDeviceRefusal(path string, devices []string, scope pluginserver.FleetDeviceScope) (refusal *plugin.Response, refused bool, err error) {
+	for _, name := range devices {
+		if !scope.AllowsDevice(name) {
+			return unknownDeviceRefusal(path, pipeOpDevice, name, scope), true, nil
+		}
+		_, lookupErr := pluginserver.ManagedDeviceByName(name)
+		if errors.Is(lookupErr, pluginserver.ErrManagedDeviceUnknown) {
+			return unknownDeviceRefusal(path, pipeOpDevice, name, scope), true, nil
+		}
+		if lookupErr != nil {
+			return nil, false, lookupErr
+		}
+	}
+	return nil, false, nil
 }
 
 func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -145,8 +205,7 @@ func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.Vali
 		}
 		key, value, valid := splitFleetLabel(op.Args[1])
 		if !valid {
-			return plugin.OperatorErrorResponse(opererr.New("the fleet label filter requires a key=value pair",
-				"each managed device label has a key and a value", limitLabelFix)), nil
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetDevicesPath, pipeOpLabel, op.Args[1])), nil
 		}
 		matched := rows[:0]
 		for i := range rows {
@@ -165,18 +224,11 @@ func fleetDeviceLimitFix(path, example string) string {
 }
 
 // requireFleetDeviceLimit extracts the single required device name from
-// `| limit name <name>` and refuses positional arguments, unknown pipe
-// operations, missing names, or conflicting device names.
+// `| limit name <name>` and refuses unknown pipe operations, missing names, or
+// conflicting device names. A word typed after the command never reaches it:
+// the dispatcher rewrites one word into `| limit name <word>` (the command's
+// default selector) and refuses more.
 func requireFleetDeviceLimit(path, purpose string, validated command.ValidatedArgs) (string, *plugin.Response) {
-	if args := validated.Tokens(); len(args) > 0 {
-		var what textbuf.Buffer
-		what.Str(path).Str(": unexpected positional arguments")
-		return "", plugin.OperatorErrorResponse(opererr.New(
-			what.String(),
-			path+" takes no positional arguments; narrow to one device with | limit name <name>",
-			fleetDeviceLimitFix(path, "<name>"),
-		))
-	}
 	ops := validated.PipeOperations()
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
@@ -220,12 +272,13 @@ func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.Valid
 	if refusal != nil {
 		return refusal, nil
 	}
-	if !pluginserver.ResolveFleetDeviceScope(ctx).AllowsDevice(name) {
-		return unknownFleetDeviceRefusal(fleetDevicePath, name), nil
+	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	if !scope.AllowsDevice(name) {
+		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	device, err := pluginserver.ManagedDeviceByName(name)
 	if errors.Is(err, pluginserver.ErrManagedDeviceUnknown) {
-		return unknownFleetDeviceRefusal(fleetDevicePath, name), nil
+		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	if err != nil {
 		return registryReadRefusal(fleetDeviceLimitFix(fleetDevicePath, name), err), nil

@@ -429,32 +429,25 @@ func TestDivergenceRefusalNamesTypedCommand(t *testing.T) {
 // PREVENTS: an extra positional word being ignored on either route.
 func TestDivergenceExtraWordRefusedOnBothRoutes(t *testing.T) {
 	const extra = "ze-match-no-such-word"
-	noDaemon := func(string) (string, error) {
-		t.Fatal("a refused line must not reach the daemon")
-		return "", nil
+
+	// The show of one client: the words after the command are judged once, by
+	// the line reader every route uses (command.CanonicalLine, read by the
+	// daemon dispatcher and the local-data route alike), so both routes refuse
+	// an extra word in the same words before the handler runs. One word is the
+	// client (the default selector); two words are refused with the pipe fix.
+	line, err := command.CanonicalLine(pathDivergenceShow + " " + divergenceClient)
+	require.NoError(t, err)
+	assert.Equal(t, pathDivergenceShow+" | limit name "+divergenceClient, line)
+	for _, typed := range []string{
+		pathDivergenceShow + " " + divergenceClient + " " + extra,
+		pathDivergenceShow + " " + leafDivergenceName + " " + divergenceClient,
+	} {
+		_, err := command.CanonicalLine(typed)
+		refusal, operator := errors.AsType[*opererr.Error](err)
+		require.True(t, operator, "%s must be refused: %v", typed, err)
+		assert.Contains(t, refusal.Problem(), "does not take", typed)
+		assert.Equal(t, pathDivergenceShow+" | limit name name1", refusal.Fix(), typed)
 	}
-
-	limitOp := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}}}
-	local := mustValidate(t, []string{extra}, nil).WithPipeOperations(limitOp)
-	daemon := mustValidate(t, []string{extra}, nil).WithPipeOperations(limitOp)
-
-	want := `show fleet divergence | limit name edge-01: unexpected word "ze-match-no-such-word"`
-	localAnswer := answerDivergenceShowWith(local, noDaemon)
-	daemonAnswer := answerDivergenceShowWith(daemon, noDaemon)
-	assert.Equal(t, 1, localAnswer.Code)
-	assert.Contains(t, localAnswer.Diagnostic, want)
-	assert.Equal(t, localAnswer, daemonAnswer, "both routes must refuse the extra word in the same words")
-	_, showRefusal := divergenceShowLimitName(local)
-	require.NotNil(t, showRefusal)
-	assert.Equal(t, want, showRefusal.Problem())
-	assert.Equal(t, "show fleet divergence | limit name edge-01", showRefusal.Fix())
-
-	// Old positional form `show fleet divergence name edge-01` is refused cleanly.
-	oldForm := mustValidate(t, []string{leafDivergenceName, divergenceClient}, nil)
-	_, oldRefusal := divergenceShowLimitName(oldForm)
-	require.NotNil(t, oldRefusal)
-	assert.Contains(t, oldRefusal.Problem(), "unexpected words")
-	assert.Equal(t, "show fleet divergence | limit name <client>", oldRefusal.Fix())
 
 	// Conflicting | limit name values and unknown pipe ops are refused cleanly.
 	conflict := mustValidate(t, nil, nil).WithPipeOperations([]command.PipeOperation{

@@ -88,12 +88,13 @@ func lookupManagedDevice(
 	if refusal != nil {
 		return pluginserver.ManagedDevice{}, refusal
 	}
-	if !pluginserver.ResolveFleetDeviceScope(ctx).AllowsDevice(name) {
-		return pluginserver.ManagedDevice{}, unknownFleetDeviceRefusal(path, name)
+	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	if !scope.AllowsDevice(name) {
+		return pluginserver.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
 	device, err := pluginserver.ManagedDeviceByName(name)
 	if errors.Is(err, pluginserver.ErrManagedDeviceUnknown) {
-		return pluginserver.ManagedDevice{}, unknownFleetDeviceRefusal(path, name)
+		return pluginserver.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
 	if err != nil {
 		return pluginserver.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), err)

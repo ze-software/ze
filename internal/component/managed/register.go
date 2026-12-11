@@ -97,10 +97,19 @@ func init() {
 		Description: "Select devices with a key=value label",
 		Argument:    command.ArgText,
 		Keys:        []string{pipeOpLabel},
+		KeyKinds:    map[string]string{pipeOpLabel: valueKindFleetLabel},
 	})
 	command.RegisterPipeFilters([]string{fleetDevicePath, fleetDeviceInventoryPath, fleetDeviceHealthPath}, command.PipeFilter{
-		Name: pipeOpLimit, Description: "Select one managed device by name", Argument: command.ArgText, Keys: []string{fleetDeviceNameLeaf},
+		Name: pipeOpLimit, Description: "Select one managed device by name", Argument: command.ArgText,
+		Keys: []string{fleetDeviceNameLeaf}, KeyKinds: map[string]string{fleetDeviceNameLeaf: command.ValueKindName},
 	})
+	// One word after the command is the value of its one `| limit` key:
+	// `show fleet devices site=lon` runs as `| limit label site=lon`, and
+	// `show fleet device edge-01` as `| limit name edge-01`. The children
+	// `inventory` and `health` of `show fleet device` win their words.
+	command.RegisterDefaultSelector([]string{fleetDevicesPath}, command.SelectByKey(pipeOpLabel))
+	command.RegisterDefaultSelector([]string{fleetDevicePath, fleetDeviceInventoryPath, fleetDeviceHealthPath},
+		command.SelectByKey(fleetDeviceNameLeaf))
 	registerHistoryCommands()
 	registerAlarmCommands()
 	registerAuditCommands()
@@ -126,7 +135,7 @@ func init() {
 	// on every surface. Its node is in yang/ze-managed-cmd.yang. The child
 	// boundary confines its shape, columns, and pipes from child subjects such
 	// as `show fleet devices`, `show fleet alarm`, `show fleet audit`, etc.
-	command.MustRegisterLocalData(showFleetCommand, answerFleetStatus, registry.Meta{
+	command.MustRegisterLocalData("show fleet", answerFleetStatus, registry.Meta{
 		ShortHelp: "Whether this device follows a hub, and how its configuration compares with the hub's last one.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
@@ -168,13 +177,14 @@ func init() {
 	// The hub's two divergence views read the held copies from the store, so
 	// they answer in the caller's own process and the daemon serves the same
 	// handlers under the same paths, as `show fleet` does. The paths are
-	// constants this file declares: the command-contract gate reads them from
-	// this file alone.
-	command.MustRegisterLocalData(pathDivergenceList, answerDivergenceList, registry.Meta{
+	// string literals at the call: the local-data functional coverage test
+	// (TestEveryLocalDataRegistrationHasAFunctionalCase) reads the registered
+	// path from the call itself and refuses a constant.
+	command.MustRegisterLocalData("show fleet divergence list", answerDivergenceList, registry.Meta{
 		ShortHelp: "The managed clients that hold, and what the hub keeps for each.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.MustRegisterLocalData(pathDivergenceShow, answerDivergenceShow, registry.Meta{
+	command.MustRegisterLocalData("show fleet divergence", answerDivergenceShow, registry.Meta{
 		ShortHelp: "What differs for a managed client that holds.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
@@ -186,8 +196,12 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{pathDivergenceShow, pathDivergenceList})
 	command.RegisterPipeFilters([]string{pathDivergenceShow}, command.PipeFilter{
-		Name: pipeOpLimit, Description: "Select one managed client by name", Argument: command.ArgText, Keys: []string{leafDivergenceName},
+		Name: pipeOpLimit, Description: "Select one managed client by name", Argument: command.ArgText,
+		Keys: []string{leafDivergenceName}, KeyKinds: map[string]string{leafDivergenceName: command.ValueKindName},
 	})
+	// `show fleet divergence edge-01` runs as `| limit name edge-01`; the
+	// child `list` wins its word.
+	command.RegisterDefaultSelector([]string{pathDivergenceShow}, command.SelectByKey(leafDivergenceName))
 	// The daemon serves the show of one client as a builtin over the same
 	// handler, as `show doctor` serves `ze doctor`.
 	pluginserver.RegisterRPCs(

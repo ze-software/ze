@@ -400,9 +400,8 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		fleetDeviceInventoryPath + " name edge-01",
 		fleetDeviceHealthPath + " name edge-01",
 	} {
-		resp := dispatchRegistry(t, server, cmd)
-		require.Equal(t, plugin.StatusError, resp.Status, cmd)
-		require.Contains(t, resp.Error, "unexpected positional arguments", cmd)
+		refusal := dispatchRefused(t, server, &pluginserver.CommandContext{Server: server}, cmd)
+		require.Contains(t, refusal, "does not take", cmd)
 	}
 
 	// Check column and | limit pipe Tab completion for all report commands.

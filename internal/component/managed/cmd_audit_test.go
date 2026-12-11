@@ -162,10 +162,10 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 	}{
 		{fleetAuditPath + " | limit device edge-01 | limit device core-01", "conflicting fleet audit device filters"},
 		{fleetAuditPath + " | limit type config.fetch | limit type config.ack", "conflicting fleet audit type filters"},
-		{fleetAuditPath + " | limit type notdotted", "invalid fleet audit event type notdotted"},
-		{fleetAuditPath + " | limit type Bad.Case", "invalid fleet audit event type Bad.Case"},
-		{fleetAuditPath + " | limit since not-a-timestamp", "invalid since timestamp not-a-timestamp"},
-		{fleetAuditPath + " | limit until 2026-99-99", "invalid until timestamp 2026-99-99"},
+		{fleetAuditPath + " | limit type notdotted", "invalid fleet audit event type in | limit type"},
+		{fleetAuditPath + " | limit type Bad.Case", "invalid fleet audit event type in | limit type"},
+		{fleetAuditPath + " | limit since not-a-timestamp", "invalid RFC 3339 timestamp in | limit since"},
+		{fleetAuditPath + " | limit until 2026-99-99", "invalid RFC 3339 timestamp in | limit until"},
 		{fleetAuditPath + " | limit since 2026-11-28T00:00:00Z | limit since 2026-11-28T01:00:00Z", "cannot specify since more than once"},
 		{fleetAuditPath + " | limit until 2026-11-28T02:00:00Z | limit until 2026-11-28T03:00:00Z", "cannot specify until more than once"},
 		{fleetAuditPath + " | limit since 2026-11-28T05:00:00Z | limit until 2026-11-28T04:00:00Z", "reversed fleet audit time range"},
@@ -387,12 +387,9 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 	assert.Equal(t, testAuditDeviceEdge, scopedRows[0].Device)
 	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, scopedRows[0].Type)
 
-	// Probing a denied device returns the exact same empty [] as an absent device.
-	deniedRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit device "+testAuditDeviceCore).Entries
-	absentRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit device nonexistent").Entries
-	assert.NotNil(t, deniedRows)
-	assert.Empty(t, deniedRows)
-	assert.Equal(t, absentRows, deniedRows)
+	// Probing a denied device is refused in the exact same words as an absent
+	// device, never answered with no entries.
+	requireSameUnknownDeviceRefusal(t, server, edgeCtx, fleetAuditPath+" | limit device")
 
 	// Filtering by type still respects per-device scope.
 	connectRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit type "+pluginserver.FleetAuditDeviceConnect).Entries

@@ -774,6 +774,30 @@ show fleet audit | limit device edge-01 | limit type config.fetch
 show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
 ```
 
+The pipe form above is the canonical spelling. Each of these commands also
+takes one word typed after it as the value of its default `| limit` key, and
+runs it as the pipe form: `show fleet device edge-01` runs as
+`show fleet device | limit name edge-01`, as do `show fleet device inventory`,
+`show fleet device health`, `show fleet alarm history` and
+`show fleet divergence` with a device name; `show fleet devices site=lon` runs
+as `show fleet devices | limit label site=lon`; and `show fleet alarm`,
+`show fleet audit`, `show fleet sample latest` and `show fleet sample series`
+take the word as `| limit device <name>`. A second word is refused, and the
+refusal gives the pipe form.
+
+Every `| limit` value is checked before the command runs. An alarm kind or
+severity the hub does not know, a figure that is not one of the sample
+figures, a label that is not `<key>=<value>`, an audit type that is not a
+dot-separated event type, or a time that is not RFC 3339 is refused with the
+form or the values the key accepts. A device name the hub does not hold is
+refused, never answered with an empty list, and the refusal lists up to 16 of
+the devices the hub holds that you may read. A device you may not read gets
+the same refusal, so it cannot be told from one the hub does not hold.
+
+<!-- source: internal/component/managed/register.go -- RegisterDefaultSelector of show fleet devices, device, divergence -->
+<!-- source: internal/component/managed/register_value_kinds.go -- the value kinds of the fleet | limit keys -->
+<!-- source: internal/component/managed/cmd_devices.go -- unknownDeviceRefusal, unheldDeviceRefusal -->
+
 ### Metric History Settings
 
 Configure device sampling and hub-side storage budgets under
@@ -826,10 +850,12 @@ Query the log on any command surface with `show fleet audit`. Four pipe filters
 narrow results, and every query is scoped to devices the caller is authorized to
 read:
 
-- `| device <name>` selects entries for one managed device.
-- `| type <event-type>` selects entries by dot-separated event type.
-- `| since <rfc3339>` selects entries with `event-time` at or after the timestamp.
-- `| until <rfc3339>` selects entries with `event-time` at or before the timestamp.
+- `| limit device <name>` selects entries for one managed device;
+  `show fleet audit edge-01` is the short form of
+  `show fleet audit | limit device edge-01`.
+- `| limit type <event-type>` selects entries by dot-separated event type.
+- `| limit since <rfc3339>` selects entries with `event-time` at or after the timestamp.
+- `| limit until <rfc3339>` selects entries with `event-time` at or before the timestamp.
 
 The hub records twelve built-in fleet audit event types:
 

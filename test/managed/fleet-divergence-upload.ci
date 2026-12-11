@@ -21,7 +21,7 @@
 #            The hub's `show fleet divergence list` lists the client, declared,
 #            with the hash of the device's configuration and the hash of the
 #            hub's, and the time the copy was received.
-#            `show fleet divergence name <client>` answers the same hashes and
+#            `show fleet divergence | limit name <client>` answers the same hashes and
 #            a change count equal to its changes, at least one. The secret the
 #            device's edit added outside its hub block is a change answered
 #            masked. Neither answer carries the client's secret, the added

@@ -565,7 +565,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 		want string
 	}{
 		{fleetAlarmHistoryPath, "a device name is required"},
-		{fleetAlarmHistoryPath + " device edge-01", "unexpected positional arguments"},
+		{fleetAlarmHistoryPath + " device edge-01", "does not take"},
 		{fleetAlarmHistoryPath + " | limit name nonexistent", "unknown device"},
 		{fleetAlarmHistoryPath + " | limit name edge-01 | first 0", "positive number"},
 		{fleetAlarmHistoryPath + " | limit name edge-01 | first 513", "invalid alarm page size 513"},
@@ -651,12 +651,9 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	assert.Equal(t, 0, westOpen.Counts.Critical)
 	assert.Equal(t, 1, westOpen.Counts.Warning)
 
-	deniedOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | limit device core-01")
-	absentOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath+" | limit device nonexistent")
-	assert.Equal(t, 0, deniedOpen.Total)
-	assert.Empty(t, deniedOpen.Alarms)
-	assert.Equal(t, absentOpen.Total, deniedOpen.Total)
-	assert.Equal(t, absentOpen.Counts, deniedOpen.Counts)
+	// A device the caller may not see and one the hub does not hold are both
+	// refused as unknown, in the same words, never answered with no alarms.
+	requireSameUnknownDeviceRefusal(t, server, westCtx, fleetAlarmPath+" | limit device")
 
 	// Direct handler call verifies unauthorized device returns the exact same
 	// unknown-device refusal shape as a non-existent device.
@@ -840,10 +837,10 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	for _, badVal := range []string{"yes", "1", "TRUE", "invalid"} {
 		line := fleetAlarmPath + " | limit hidden " + badVal
 		resp, dispatchErr := dispatchWithContext(t, server, ctx, line)
-		require.NoError(t, dispatchErr, line)
+		require.Error(t, dispatchErr, line, "the boolean kind refuses the value before the handler runs")
 		require.NotNil(t, resp, line)
 		require.Equal(t, plugin.StatusError, resp.Status, line)
-		assert.Contains(t, resp.Error, "invalid hidden filter value "+badVal, line)
+		assert.Contains(t, resp.Error, "unknown boolean value "+badVal, line)
 		assert.Contains(t, resp.Error, alarmHiddenTrue, line)
 		assert.Contains(t, resp.Error, alarmHiddenFalse, line)
 		assert.Contains(t, resp.Error, hiddenTrueLine, line)

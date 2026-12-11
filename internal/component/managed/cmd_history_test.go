@@ -403,8 +403,8 @@ func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 		{fleetSampleSeriesPath + " | limit label =west", "key=value"},
 		{fleetSampleSeriesPath + " | limit from 2026-11-25T00:00:00Z | limit until 2026-11-24T00:00:00Z", "empty or reversed time range"},
 		{fleetSampleSeriesPath + " | limit from 2026-11-24T00:00:00Z | limit until 2026-11-24T00:00:00Z", "empty or reversed time range"},
-		{fleetSampleSeriesPath + " | limit from not-a-time", "invalid from timestamp"},
-		{fleetSampleSeriesPath + " | limit from 2026-11-24T02:00:00+02:00", "must be in UTC"},
+		{fleetSampleSeriesPath + " | limit from not-a-time", "invalid UTC timestamp in | limit from"},
+		{fleetSampleSeriesPath + " | limit from 2026-11-24T02:00:00+02:00", "invalid UTC timestamp in | limit from"},
 		{fleetSampleSeriesPath + " | points 2113", "invalid points count 2113"},
 		{fleetSampleSeriesPath + " | points 0", "positive number"},
 		{fleetSampleSeriesPath + " | points 10 | reduce", "cannot apply reduce after points"},
@@ -495,10 +495,9 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	assert.Equal(t, "edge-01", latest[0].Device)
 	assert.Equal(t, "edge-02", latest[1].Device)
 
-	deniedLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit device core-01")
-	absentLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit device nonexistent")
-	assert.Empty(t, deniedLatest)
-	assert.Equal(t, absentLatest, deniedLatest)
+	// A device the caller may not see and one the hub does not hold are both
+	// refused as unknown, in the same words, never answered with no rows.
+	requireSameUnknownDeviceRefusal(t, server, westCtx, fleetSampleLatestPath+" | limit device")
 
 	// Reduce averages only edge-01 (40) and edge-02 (20) -> 30, never core-01 (98).
 	reduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](t, server, westCtx, fleetSampleLatestPath+" | limit figure cpu-used | reduce")
@@ -513,19 +512,11 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	assert.Equal(t, "edge-01", ranked[0].Device)
 	assert.Equal(t, "edge-02", ranked[1].Device)
 
-	// 2. Series: denied device matches absent device (empty).
+	// 2. Series: a denied device is refused as an absent one is.
 	fromStr := base.Format(time.RFC3339)
 	untilStr := base.Add(2 * time.Minute).Format(time.RFC3339)
-	deniedSeries := decodePipeData[[]pluginserver.HistorySeriesRow](
-		t, server, westCtx,
-		fleetSampleSeriesPath+" | limit device core-01 | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
-	)
-	absentSeries := decodePipeData[[]pluginserver.HistorySeriesRow](
-		t, server, westCtx,
-		fleetSampleSeriesPath+" | limit device nonexistent | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
-	)
-	assert.Empty(t, deniedSeries)
-	assert.Equal(t, absentSeries, deniedSeries)
+	requireSameUnknownDeviceRefusal(t, server, westCtx, fleetSampleSeriesPath+" | limit figure cpu-used | limit from "+fromStr+
+		" | limit until "+untilStr+" | limit device")
 
 	// 3. Storage filters per-device slice to authorized devices only.
 	storage := decodePipeData[pluginserver.HistoryStorageStatus](t, server, westCtx, fleetSampleStoragePath)

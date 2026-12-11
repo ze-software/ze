@@ -156,7 +156,13 @@ To read fleet audit rows, a user profile must allow both `show fleet audit` and
 `show fleet device | limit name <device>` for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
 restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a denied device returns the same empty result as an unknown device.
+Filtering by a device the hub does not hold, when no row matches, is refused
+rather than answered with an empty list, and the refusal lists up to 16 of the
+devices the hub holds that the user may read. A denied device gets the same
+refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
+`ze show fleet audit | limit device edge-01`.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit -->
+<!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 
 ### Retention Configuration
 

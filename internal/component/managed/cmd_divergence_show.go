@@ -187,29 +187,13 @@ func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk
 }
 
 // divergenceShowLimitName extracts the single required client name from
-// `show fleet divergence | limit name <client>` and refuses unexpected
-// positional words, unknown pipe operations, missing names, or conflicting
-// client names.
+// `show fleet divergence | limit name <client>` and refuses unknown pipe
+// operations, missing names, or conflicting client names. A word typed after
+// the command never reaches it: the dispatcher rewrites one word into
+// `| limit name <word>` (the command's default selector) and refuses more.
 func divergenceShowLimitName(validated command.ValidatedArgs) (string, *opererr.Error) {
 	ops := validated.PipeOperations()
 	names := command.PipeKeyValues(ops, pipeOpLimit, leafDivergenceName)
-	var firstClient string
-	if len(names) > 0 {
-		firstClient = names[0]
-	}
-	if spare := validated.Tokens(); len(spare) > 0 {
-		var problem textbuf.Buffer
-		problem.Str(divergenceShowCommand(firstClient)).Str(": unexpected ")
-		if len(spare) == 1 {
-			problem.Str("word ")
-		} else {
-			problem.Str("words ")
-		}
-		problem.Quoted(textbuf.Join(spare, " "))
-		return "", opererr.New(problem.String(),
-			"the command takes no positional arguments; narrow to one client with "+divergenceShowCommand(""),
-			divergenceShowCommand(firstClient))
-	}
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
@@ -431,9 +415,16 @@ func readDivergenceDetail(store storage.Storage, name string, serves func(string
 		return divergenceDetail{}, err
 	}
 	if !held {
+		holding, listErr := heldClientNames(store)
+		if listErr != nil {
+			return divergenceDetail{}, listErr
+		}
+		holding = slices.Clone(holding)
+		slices.Sort(holding)
 		return divergenceDetail{}, opererr.New(
 			divergenceShowCommand(name)+": the hub keeps no held configuration for client "+name,
-			"a managed client sends the configuration it holds when it connects; this one sent none, or its hold ended",
+			"a managed client sends the configuration it holds when it connects; this one sent none, or its hold ended; "+
+				listedNames("the clients it keeps one for are ", "it keeps one for no client", holding),
 			pathDivergenceList)
 	}
 	hubConfig, served, err := readServedConfig(store, name)

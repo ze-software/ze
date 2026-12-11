@@ -31,13 +31,13 @@ const (
 	auditTimeExample   = "2026-11-28T00:00:00Z"
 )
 
-// fleetAuditLimitKeys declares the `| limit` keys of show fleet audit and the
-// example each refusal shows.
+// fleetAuditLimitKeys declares the `| limit` keys of show fleet audit, the
+// value kind of each, and the example each refusal shows.
 var fleetAuditLimitKeys = newLimitKeySet(pipeOpDevice,
-	limitExample(pipeOpDevice, auditDeviceExample),
-	limitExample(pipeOpSince, auditTimeExample),
-	limitExample(pipeOpType, auditTypeExample),
-	limitExample(pipeOpUntil, auditTimeExample),
+	limitExample(pipeOpDevice, command.ValueKindName, auditDeviceExample),
+	limitExample(pipeOpSince, valueKindFleetAuditTime, auditTimeExample),
+	limitExample(pipeOpType, valueKindAuditType, auditTypeExample),
+	limitExample(pipeOpUntil, valueKindFleetAuditTime, auditTimeExample),
 )
 
 // fleetAuditRow is one structured audit entry returned by `show fleet audit`.
@@ -74,8 +74,12 @@ func registerAuditCommands() {
 			Description: "Narrow fleet audit entries by device, since, type, or until",
 			Argument:    command.ArgText,
 			Keys:        fleetAuditLimitKeys.names(),
+			KeyKinds:    fleetAuditLimitKeys.kinds(),
 		},
 	)
+	// One word after the command names a device:
+	// `show fleet audit edge-01` runs as `| limit device edge-01`.
+	command.RegisterDefaultSelector([]string{fleetAuditPath}, command.SelectByKey(pipeOpDevice))
 }
 
 func handleFleetAudit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -88,6 +92,15 @@ func handleFleetAudit(ctx *pluginserver.CommandContext, validated command.Valida
 	entries, err := pluginserver.ManagedAuditQuery(scope, query)
 	if err != nil {
 		return auditQueryRefusal(err), nil
+	}
+	if len(entries) == 0 && query.Device != "" {
+		refusal, refused, regErr := unheldDeviceRefusal(fleetAuditPath, []string{query.Device}, scope)
+		if regErr != nil {
+			return auditQueryRefusal(regErr), nil
+		}
+		if refused {
+			return refusal, nil
+		}
 	}
 
 	rows := make([]fleetAuditRow, 0, len(entries))
@@ -136,13 +149,6 @@ func parseAuditPipeQuery(ops []command.PipeOperation) (pluginserver.FleetAuditQu
 			}
 			query.Device = raw
 		case pipeOpType:
-			if !pluginserver.ValidFleetAuditEventType(raw) {
-				return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(opererr.New(
-					"invalid fleet audit event type "+raw,
-					"event type must be a dot-separated kebab-case identifier such as "+auditTypeExample,
-					fleetAuditPath+" | "+pipeOpLimit+" "+pipeOpType+" "+auditTypeExample,
-				))
-			}
 			if query.Type != "" && query.Type != raw {
 				return pluginserver.FleetAuditQuery{}, conflictingAuditFilterRefusal(pipeOpType, query.Type, raw)
 			}
@@ -151,20 +157,20 @@ func parseAuditPipeQuery(ops []command.PipeOperation) (pluginserver.FleetAuditQu
 			if !query.Since.IsZero() {
 				return pluginserver.FleetAuditQuery{}, duplicateAuditTimeRefusal(pipeOpSince, "lower")
 			}
-			ts, parseErr := parseAuditInstant(pipeOpSince, raw)
+			ts, parseErr := time.Parse(time.RFC3339Nano, raw)
 			if parseErr != nil {
-				return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(parseErr)
+				return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(unjudgedValueError(fleetAuditPath, pipeOpSince, raw))
 			}
-			query.Since = ts
+			query.Since = ts.UTC()
 		case pipeOpUntil:
 			if !query.Until.IsZero() {
 				return pluginserver.FleetAuditQuery{}, duplicateAuditTimeRefusal(pipeOpUntil, "upper")
 			}
-			ts, parseErr := parseAuditInstant(pipeOpUntil, raw)
+			ts, parseErr := time.Parse(time.RFC3339Nano, raw)
 			if parseErr != nil {
-				return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(parseErr)
+				return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(unjudgedValueError(fleetAuditPath, pipeOpUntil, raw))
 			}
-			query.Until = ts
+			query.Until = ts.UTC()
 		default:
 			return pluginserver.FleetAuditQuery{}, plugin.OperatorErrorResponse(opererr.New(
 				fleetAuditPath+": unknown limit key "+key,
@@ -185,18 +191,6 @@ func parseAuditPipeQuery(ops []command.PipeOperation) (pluginserver.FleetAuditQu
 		}
 	}
 	return query, nil
-}
-
-func parseAuditInstant(opName, raw string) (time.Time, *opererr.Error) {
-	ts, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return time.Time{}, opererr.Wrap(err,
-			"invalid "+opName+" timestamp "+raw,
-			opName+" requires an RFC 3339 timestamp such as "+auditTimeExample,
-			fleetAuditPath+" | "+pipeOpLimit+" "+opName+" "+auditTimeExample,
-		)
-	}
-	return ts.UTC(), nil
 }
 
 func conflictingAuditFilterRefusal(filterName, first, second string) *plugin.Response {

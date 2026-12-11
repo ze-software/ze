@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-alarms.md -- hub-derived fleet alarm and alarm history commands
 // Design: docs/architecture/api/commands.md -- show fleet alarm and show fleet alarm history
 // Related: register.go -- init invokes registerAlarmCommands
-// Related: cmd_devices.go -- shared unknownFleetDeviceRefusal and fleetDeviceLimitFix helpers
+// Related: cmd_devices.go -- shared unknownDeviceRefusal, unheldDeviceRefusal and fleetDeviceLimitFix helpers
 // Related: cmd_history.go -- shared pipeOpDevice and requireSinglePipeArg helpers
 // Related: limit_keys.go -- limitKeySet declares the keyed limit pipe keys
 
@@ -108,6 +108,7 @@ func registerAlarmCommands() {
 			Description: "Narrow open alarms by cursor, device, hidden, kind, or severity",
 			Argument:    command.ArgText,
 			Keys:        fleetAlarmLimitKeys.names(),
+			KeyKinds:    fleetAlarmLimitKeys.kinds(),
 		},
 		command.PipeFilter{Name: pipeOpFirst, Description: "Limit open alarms returned per page (1 to 1024)", Argument: command.ArgCount},
 	)
@@ -117,20 +118,27 @@ func registerAlarmCommands() {
 			Description: "Select one managed device by name or continue from a page cursor",
 			Argument:    command.ArgText,
 			Keys:        []string{fleetDeviceNameLeaf, pipeOpCursor},
+			KeyKinds:    map[string]string{fleetDeviceNameLeaf: command.ValueKindName, pipeOpCursor: valueKindPageToken},
 		},
 		command.PipeFilter{Name: pipeOpFirst, Description: "Limit history events returned per page (1 to 512)", Argument: command.ArgCount},
 	)
+	// One word after either command names a device: `show fleet alarm edge-01`
+	// runs as `| limit device edge-01`, and `show fleet alarm history edge-01`
+	// as `| limit name edge-01`. The history child wins the word `history`.
+	command.RegisterDefaultSelector([]string{fleetAlarmPath}, command.SelectByKey(pipeOpDevice))
+	command.RegisterDefaultSelector([]string{fleetAlarmHistoryPath}, command.SelectByKey(fleetDeviceNameLeaf))
 }
 
-// fleetAlarmLimitKeys declares the `| limit` keys of show fleet alarm and the
-// example each refusal shows. A page cursor is never typed from an example:
-// it comes from the answer of a `| first <n>` page, so that is its fix.
+// fleetAlarmLimitKeys declares the `| limit` keys of show fleet alarm, the
+// value kind of each, and the example each refusal shows. A page cursor is
+// never typed from an example: it comes from the answer of a `| first <n>`
+// page, so that is its fix.
 var fleetAlarmLimitKeys = newLimitKeySet(pipeOpSeverity,
-	limitKey{name: pipeOpCursor, fix: pipeOpFirst + " " + alarmFirstExample},
-	limitExample(pipeOpDevice, alarmDeviceExample),
-	limitExample(pipeOpHidden, alarmHiddenTrue),
-	limitExample(pipeOpKind, pluginserver.AlarmKindDeviceOffline),
-	limitExample(pipeOpSeverity, alarmSeverityExample),
+	limitKey{name: pipeOpCursor, kind: valueKindPageToken, fix: pipeOpFirst + " " + alarmFirstExample},
+	limitExample(pipeOpDevice, command.ValueKindName, alarmDeviceExample),
+	limitExample(pipeOpHidden, command.ValueKindBoolean, alarmHiddenTrue),
+	limitExample(pipeOpKind, valueKindAlarmKind, pluginserver.AlarmKindDeviceOffline),
+	limitExample(pipeOpSeverity, valueKindAlarmSeverity, alarmSeverityExample),
 )
 
 func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -144,6 +152,15 @@ func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.Valida
 	if err != nil {
 		return alarmQueryRefusal(fleetAlarmPath, err), nil
 	}
+	if page.Total == 0 && query.Device != "" {
+		refusal, refused, regErr := unheldDeviceRefusal(fleetAlarmPath, []string{query.Device}, scope)
+		if regErr != nil {
+			return alarmQueryRefusal(fleetAlarmPath, regErr), nil
+		}
+		if refused {
+			return refusal, nil
+		}
+	}
 	if page.Alarms == nil {
 		page.Alarms = []pluginserver.AlarmOccurrence{}
 	}
@@ -151,14 +168,6 @@ func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.Valida
 }
 
 func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if args := validated.Tokens(); len(args) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			fleetAlarmHistoryPath+": unexpected positional arguments",
-			"show fleet alarm history takes no positional arguments; select a device with | limit name <name>",
-			fleetDeviceLimitFix(fleetAlarmHistoryPath, "<name>"),
-		)), nil
-	}
-
 	query, refusal := parseAlarmHistoryPipeQuery(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -167,7 +176,7 @@ func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command
 
 	scope := pluginserver.ResolveFleetDeviceScope(ctx)
 	if !scope.AllowsDevice(name) {
-		return unknownFleetDeviceRefusal(fleetAlarmHistoryPath, name), nil
+		return unknownDeviceRefusal(fleetAlarmHistoryPath, fleetDeviceNameLeaf, name, scope), nil
 	}
 
 	queryPath := fleetDeviceLimitFix(fleetAlarmHistoryPath, name)
@@ -182,7 +191,7 @@ func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command
 		return alarmQueryRefusal(queryPath, err), nil
 	}
 	if unknownDevice && page.Total == 0 {
-		return unknownFleetDeviceRefusal(fleetAlarmHistoryPath, name), nil
+		return unknownDeviceRefusal(fleetAlarmHistoryPath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	if page.Events == nil {
 		page.Events = []pluginserver.AlarmHistoryEvent{}
@@ -229,25 +238,11 @@ func applyAlarmListLimit(query *pluginserver.AlarmListQuery, args []string) *plu
 	}
 	switch key {
 	case pipeOpSeverity:
-		if _, err := pluginserver.ParseAlarmSeverity(raw); err != nil {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"unknown alarm severity "+raw,
-				"alarm severity must be critical, warning, or informational",
-				fleetAlarmPath+" | "+pipeOpLimit+" "+pipeOpSeverity+" "+alarmSeverityExample,
-			))
-		}
 		if query.Severity != "" && query.Severity != raw {
 			return conflictingAlarmFilterRefusal(pipeOpSeverity, query.Severity, raw)
 		}
 		query.Severity = raw
 	case pipeOpKind:
-		if _, ok := pluginserver.LookupAlarmKind(raw); !ok {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"unknown alarm kind "+raw,
-				"the alarm kind is not registered on this hub",
-				fleetAlarmPath+" | "+pipeOpLimit+" "+pipeOpKind+" "+pluginserver.AlarmKindDeviceOffline,
-			))
-		}
 		if query.Kind != "" && query.Kind != raw {
 			return conflictingAlarmFilterRefusal(pipeOpKind, query.Kind, raw)
 		}
@@ -265,11 +260,7 @@ func applyAlarmListLimit(query *pluginserver.AlarmListQuery, args []string) *plu
 		case alarmHiddenFalse:
 			parsed = false
 		default:
-			return plugin.OperatorErrorResponse(opererr.New(
-				"invalid hidden filter value "+raw,
-				"hidden accepts only true (alarms hidden behind a cause) or false (shown alarms)",
-				fleetAlarmPath+" | "+pipeOpLimit+" "+pipeOpHidden+" "+alarmHiddenTrue,
-			))
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetAlarmPath, pipeOpHidden, raw))
 		}
 		if query.Hidden != nil && *query.Hidden != parsed {
 			first := alarmHiddenFalse

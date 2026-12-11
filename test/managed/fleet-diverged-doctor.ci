@@ -20,7 +20,7 @@
 #            a warning that says the configuration differs from the last one
 #            its hub sent, names the active and baseline versions, and whose
 #            fix names the hub commands over the client and the active
-#            version (`show fleet divergence name`, adopt, revert), and not
+#            version (`show fleet divergence | limit name`, adopt, revert), and not
 #            the manual routes of a configuration too large for the hub's
 #            copy (`ze data import client-`, `request fleet disable`). The
 #            same with the daemon running and answering: the same one row.
