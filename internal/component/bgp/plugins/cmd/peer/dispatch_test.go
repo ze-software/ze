@@ -99,7 +99,7 @@ func TestDispatchShowBGPPeerList(t *testing.T) {
 	// Retired `show bgp peer` must refuse with an actionable fix naming `show bgp`.
 	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
 	require.Error(t, retiredErr)
-	assert.ErrorIs(t, retiredErr, pluginserver.ErrUnknownCommand)
+	assertRetiredSpelling(t, retiredErr)
 	require.NotNil(t, retiredResp)
 	assert.Equal(t, plugin.StatusError, retiredResp.Status)
 	assert.Contains(t, retiredResp.Error, "fix: show bgp")

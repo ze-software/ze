@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -46,7 +45,7 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	ctx := newDispatchContext(reactor)
 	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp health")
 	require.Error(t, retiredErr)
-	assert.ErrorIs(t, retiredErr, pluginserver.ErrUnknownCommand)
+	assertRetiredSpelling(t, retiredErr)
 	require.NotNil(t, retiredResp)
 	assert.Contains(t, retiredResp.Error, "show bgp | status")
 }

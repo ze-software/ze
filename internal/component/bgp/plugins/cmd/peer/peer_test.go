@@ -2,7 +2,6 @@ package peer
 
 import (
 	"encoding/json"
-	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -232,7 +231,7 @@ func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
 	// Retired `show bgp peer` refuses with an actionable fix naming `show bgp`.
 	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
 	require.Error(t, retiredErr)
-	assert.ErrorIs(t, retiredErr, pluginserver.ErrUnknownCommand)
+	assertRetiredSpelling(t, retiredErr)
 	require.NotNil(t, retiredResp)
 	assert.Equal(t, plugin.StatusError, retiredResp.Status)
 	assert.Contains(t, retiredResp.Error, "fix: show bgp")
@@ -445,7 +444,7 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		assert.Equal(t, "192.0.2.2", row1[fieldAddress])
 	})
 
-	// Retired `show bgp peer*` path forms fail with ErrUnknownCommand.
+	// Retired `show bgp peer*` path forms are refused as declared retired spellings.
 	for _, retired := range []string{
 		"show bgp peer",
 		"show bgp peer list",
@@ -456,7 +455,7 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		t.Run("retired_"+retired, func(t *testing.T) {
 			_, err := ctx.Server.Dispatcher().Dispatch(ctx, retired)
 			require.Error(t, err)
-			assert.True(t, errors.Is(err, pluginserver.ErrUnknownCommand), "want ErrUnknownCommand for %q, got %v", retired, err)
+			assertRetiredSpelling(t, err)
 		})
 	}
 }

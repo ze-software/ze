@@ -41,6 +41,15 @@ const (
 	limitKeyFamily     = "family"
 )
 
+// The value kinds of the `| limit` keys of `show bgp`, by the names
+// internal/component/bgp/plugin registers them under (ValueKindPeerSelection,
+// ValueKindAddressFamily). A kind is named, never imported: the dispatcher
+// resolves the name when it judges a value.
+const (
+	valueKindPeerSelection = "peer-selection"
+	valueKindAddressFamily = "address-family"
+)
+
 // Additional JSON payload keys written by the unified `show bgp` tree and its
 // pipe views.
 const (
@@ -122,19 +131,26 @@ func messageCounters(opens, updates, notifications, keepalives, refresh, eor uin
 func init() {
 	// Parent overview metadata describes `show bgp` alone. A floor at the next
 	// typed keyword covers all registered branches and sibling subjects without
-	// keeping a second inventory of commands owned by other packages.
-	// Retired single-token family spellings keep the metadata for their
-	// actionable refusal when followed by a pipe.
-	command.RegisterChildBoundary(cmdBgp, isFamilyArg)
+	// keeping a second inventory of commands owned by other packages. No word
+	// keeps the metadata: the dispatcher judges every word typed after
+	// `show bgp` (a view, a retired spelling, the default `peer` key, or a
+	// refusal) before the pipe chain, so no tail reaches the handler.
+	command.RegisterChildBoundary(cmdBgp, nil)
 	registerColumns()
 	registerShapes()
 	registerAliases()
+	command.RegisterDefaultSelector([]string{cmdBgp}, command.SelectByKey(limitKeyPeer))
+	registerShowBgpRetiredSpellings()
 	command.RegisterPipeFilters([]string{cmdBgp},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
 			Description: "Narrow peers by selector or address family",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPeer, limitKeyFamily},
+			KeyKinds: map[string]string{
+				limitKeyPeer:   valueKindPeerSelection,
+				limitKeyFamily: valueKindAddressFamily,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpStatus,

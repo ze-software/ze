@@ -525,8 +525,14 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 // VALIDATES: spec-show-bgp-structured-tree AC-3 — all five retired paths
 // (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
 // `show bgp health`, `show bgp family`) are unregistered and return actionable
-// `opererr` refusals wrapping `ErrUnknownCommand` with exact Stage 3 fixes.
-// PREVENTS: silent acceptance of retired paths or missing replacement fixes.
+// `opererr` refusals with exact Stage 3 fixes. Since
+// spec-cli-command-rationalization-families AC-11 the refusal is the
+// dispatcher's answer to a retired spelling `show bgp` declares
+// (show_bgp_retired.go): it names the line typed, the declared why and the
+// replacement, and it is given before resolution, so the `show bgp` handler
+// never runs for a retired line.
+// PREVENTS: silent acceptance of retired paths, missing replacement fixes, and
+// a retired line reaching the handler that no longer judges its words.
 func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 	retiredWireMethods := map[string]bool{
 		"ze-bgp:peer-list":       true,
@@ -538,31 +544,55 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 		assert.False(t, retiredWireMethods[reg.WireMethod], "retired RPC %q must not remain registered", reg.WireMethod)
 	}
 
-	d, ctx := newStage3OverviewDispatcher(t, newStage3OverviewReactor())
+	// The dispatcher of newStage3OverviewDispatcher, with the `show bgp`
+	// handler counted, so a refusal the handler gave is told apart from one
+	// the dispatcher gave before resolution.
+	overviewCalls := 0
+	d := pluginserver.NewDispatcher()
+	require.NoError(t, d.Register(cmdBgp, func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		overviewCalls++
+		return handleBgpOverview(ctx, validated)
+	}, "BGP speaker and peer overview"))
+	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
+	ctx := newTestContext(newStage3OverviewReactor())
+
 	cases := []struct {
 		input   string
+		wantWhy string
 		wantFix string
 	}{
-		{"show bgp peer", "show bgp"},
-		{"show bgp peer history", "show bgp | history"},
-		{"show bgp peer rib", "show bgp rib | limit peer <sel>"},
-		{"show bgp health", "show bgp | status"},
-		{"show bgp family ipv4 unicast", "show bgp | limit family ipv4/unicast"},
-		{"show bgp family", "show bgp | limit family <afi/safi>"},
+		{"show bgp peer", "peer inspection moved onto show bgp; narrow by peer with | limit peer <sel>", "show bgp"},
+		{"show bgp peer history", "peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>", "show bgp | history"},
+		{"show bgp peer rib", "per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>", "show bgp rib | limit peer <sel>"},
+		{"show bgp health", "BGP speaker health moved onto show bgp as the | status pipe view", "show bgp | status"},
+		{"show bgp family ipv4 unicast", "BGP address-family scoping moved onto show bgp with | limit family <afi/safi>", "show bgp | limit family ipv4/unicast"},
+		{"show bgp family", "BGP address-family scoping moved onto show bgp with | limit family <afi/safi>", "show bgp | limit family <afi/safi>"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
+			assert.Nil(t, d.Lookup(tc.input), "retired path %q must not be a registered command", tc.input)
+
 			resp, err := d.Dispatch(ctx, tc.input)
 			require.Error(t, err)
-			assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Nil(t, resp.Data, "a refused line answers no data")
 
 			var opErr *opererr.Error
 			require.ErrorAs(t, err, &opErr, "refusal for %q must be an opererr.Error", tc.input)
+			assert.Equal(t, `"`+tc.input+`" is a retired spelling`, opErr.Problem())
+			assert.Equal(t, tc.wantWhy, opErr.Why())
 			assert.Equal(t, tc.wantFix, opErr.Fix())
 			assert.Contains(t, resp.Error, "fix: "+tc.wantFix)
+			assert.Zero(t, overviewCalls, "the show bgp handler must not run for retired %q", tc.input)
 		})
 	}
+
+	// The counter is live: the bare command reaches the handler.
+	resp, err := d.Dispatch(ctx, cmdBgp)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	assert.Equal(t, 1, overviewCalls, "the bare show bgp line runs its handler once")
 }

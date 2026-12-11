@@ -191,14 +191,15 @@ func TestBgpSummary_FamilyPath(t *testing.T) {
 	assert.Equal(t, "ipv4/unicast", summary["family"])
 
 	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp family ipv4 unicast")
-	require.ErrorIs(t, retiredErr, pluginserver.ErrUnknownCommand)
+	assertRetiredSpelling(t, retiredErr)
 	require.NotNil(t, retiredResp)
 	assert.Equal(t, plugin.StatusError, retiredResp.Status)
 	assert.Contains(t, retiredResp.Error, "show bgp | limit family ipv4/unicast")
 }
 
-// TestBgpSummary_UnknownFamilyRejects verifies the handler refuses an
-// unregistered family with the valid-list in the error message.
+// TestBgpSummary_UnknownFamilyRejects verifies the dispatcher refuses an
+// unregistered family, judged by the `| limit family` key's address-family
+// kind before the handler runs, with the valid-list in the error message.
 //
 // VALIDATES: exact-or-reject rule; operator gets the concrete valid set.
 func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
@@ -241,23 +242,32 @@ func TestBgpSummary_NilReactor(t *testing.T) {
 	})
 }
 
-// TestBgpSummary_FamilyArgValidation covers the boundary + charset
-// guard on the address-family argument in `| limit family`. Each case asserts
-// StatusError + a non-empty Error string without a reactor call.
+// TestBgpSummary_FamilyArgValidation covers a `| limit family` value that
+// reaches the handler without the dispatcher's judgment. The operator-facing
+// judgment (bound, charset, registered name) is the address-family kind's
+// (TestAddressFamilyKind, internal/component/bgp/plugin) and the dispatcher's
+// (TestShowBgpTailIsJudgedByTheDispatcher); the handler only converts.
 //
-// VALIDATES: ISSUE #2 from /ze-review -- unbounded operator string is
-// rejected at the boundary before it lands in the response envelope.
+// VALIDATES: an unjudged value, whatever it holds, is refused as the Ze
+// defect it is, without a reactor call and without echoing the value.
+// PREVENTS: an unjudged value answering every peer or no rows, or an
+// unbounded operator string landing in the response envelope.
 func TestBgpSummary_FamilyArgValidation(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
+	// checkEcho is false where the value is text the refusal's fixed wording
+	// holds anyway (the fix names ipv4/unicast), so its absence proves nothing.
 	cases := []struct {
-		name string
-		arg  string
+		name      string
+		arg       string
+		checkEcho bool
 	}{
-		{"empty", ""},
-		{"too long", strings.Repeat("a", maxFamilyArgLen+1)},
-		{"shell meta", "ipv4;rm -rf /"},
-		{"whitespace", "ipv4 unicast"},
-		{"control char", "ipv4\n"},
+		{"empty", "", false},
+		{"too long", strings.Repeat("a", 33), true},
+		{"shell meta", "ipv4;rm -rf /", true},
+		{"whitespace", "ipv4 unicast", true},
+		{"control char", "ipv4\n", true},
+		{"short form", "ipv4", false},
+		{"not lowered", "IPv4/Unicast", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -268,7 +278,10 @@ func TestBgpSummary_FamilyArgValidation(t *testing.T) {
 			require.Error(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.NotEmpty(t, resp.Error)
+			assert.Contains(t, resp.Error, "did not judge")
+			if tc.checkEcho {
+				assert.NotContains(t, resp.Error, tc.arg, "an unjudged value is never echoed")
+			}
 		})
 	}
 }
@@ -1072,13 +1085,10 @@ func TestBgpSummaryFamilyKeysAreSiblings(t *testing.T) {
 
 // TestBgpOverviewAnswersTheSummary verifies AC-1 and AC-6.
 //
-// VALIDATES: `show bgp` typed with no subcommand gives the overview, retired
-// paths name their pipe replacements, and a leftover token that is not an
-// address family is reported as naming no subcommand.
+// VALIDATES: `show bgp` typed with no subcommand gives the overview.
 //
-// PREVENTS: the object command answering a family-validation error for a
-// subcommand nobody registered, which is the wrong diagnosis to hand an
-// operator who mistyped a subcommand.
+// PREVENTS: the object command answering anything but the overview tree for
+// the bare command.
 func TestBgpOverviewAnswersTheSummary(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -1107,44 +1117,10 @@ func TestBgpOverviewAnswersTheSummary(t *testing.T) {
 		assert.Equal(t, "192.0.2.1", peers[0]["address"])
 	})
 
-	t.Run("retired family argument", func(t *testing.T) {
-		resp, err := handleBgpOverview(newTestContext(reactor), commandtest.Args("ipv4"))
-		require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "show bgp | limit family ipv4/unicast")
-	})
-
-	t.Run("an oversized token is bounded in the message", func(t *testing.T) {
-		resp, err := handleBgpOverview(newTestContext(reactor), commandtest.Args(strings.Repeat("z", 4096)))
-		require.Error(t, err)
-		assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
-		assert.Less(t, len(resp.Error), 256, "operator input must not reach the envelope unbounded")
-		assert.NotContains(t, resp.Error, strings.Repeat("z", maxFamilyArgLen+1))
-	})
-
-	t.Run("unregistered subcommand", func(t *testing.T) {
-		resp, err := handleBgpOverview(newTestContext(reactor), commandtest.Args("nonsense"))
-		require.Error(t, err)
-		assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "show bgp nonsense")
-		assert.Contains(t, resp.Error, "names no subcommand")
-		assert.NotContains(t, resp.Error, "invalid family", "an unregistered subcommand is not a family typo")
-	})
-
-	// AC-4. The retired spelling carries no dispatcher key of its own, so the
-	// word arrives here as the overview's leftover token and points the
-	// operator at `show bgp | summary`.
-	t.Run("the retired summary subcommand", func(t *testing.T) {
-		resp, err := handleBgpOverview(newTestContext(reactor), commandtest.Args("summary"))
-		require.Error(t, err)
-		assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "is retired")
-		assert.Contains(t, resp.Error, "show bgp | summary")
-		assert.NotContains(t, resp.Error, "invalid family", "a retired command is not a family typo")
-		assert.NotContains(t, resp.Error, "negotiated", "the family rejection lists families; this must not")
-	})
+	// The words typed after `show bgp` (a retired family, an oversized word,
+	// a peer name, the `summary` view word) never reach this handler: the
+	// dispatcher judges them first, and TestShowBgpTailIsJudgedByTheDispatcher
+	// (summary_trailing_token_test.go) drives each through it.
 }
 
 // aliasNames returns the name of every pipe alias a command answers to.

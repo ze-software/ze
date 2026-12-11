@@ -111,8 +111,11 @@ cmd=foreground:seq=7:exec=ze cli -c "show bgp rib protocol bmp"
 expect=stderr:contains=retired
 expect=stderr:contains=show bgp rib | limit protocol bmp
 
-# Stage 3 retirement: `show bgp peer rib` is retired, naming `show bgp rib | limit peer <sel>`.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp peer rib received"
+# Stage 3 retirement: `show bgp peer peer1 rib` is retired, naming `show bgp rib | limit peer <sel>`.
+# A retired pattern matches the whole tail, never its leading words
+# (spec-cli-command-rationalization-families AC-11), so the line ends at `rib`;
+# the trailing operation word of the old form is the pipe form's concern below.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer peer1 rib"
 expect=stderr:contains=retired
 expect=stderr:contains=show bgp rib | limit peer <sel>
 

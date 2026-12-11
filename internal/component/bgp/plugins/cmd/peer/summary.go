@@ -6,10 +6,7 @@ package peer
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,10 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-)
-
-var (
-	errFamilyArgumentIsEmpty = errors.New("family argument is empty")
 )
 
 func init() {
@@ -285,28 +278,14 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 	}
 }
 
-// maxFamilyArgLen caps the address-family argument echoed back in
-// rejection messages so an unbounded operator string cannot be mirrored
-// into the JSON response envelope.
-const maxFamilyArgLen = 32
-
-// familyArgRE constrains the address-family argument to the shape of
-// an AFI/SAFI or a short form: lowercase letters, digits, slash,
-// hyphen. Blocks shell meta, whitespace, and control chars from
-// reaching the rejection message.
-var familyArgRE = regexp.MustCompile(`^[a-z0-9/_-]+$`)
-
 // handleBgpOverview answers the unified `show bgp` tree, all of its declared
 // pipe views (`| status`, `| summary`, `| extensive`, `| capabilities`,
 // `| statistics`, `| history`, `| session-facts`, `| get`, `| depth`,
-// `| recursive`), server-side narrowing (`| limit peer`, `| limit family`),
-// and actionable refusals for retired command paths.
+// `| recursive`) and server-side narrowing (`| limit peer`, `| limit family`).
+// It reads pipes only: the dispatcher judges every word typed after `show bgp`
+// (a view word, a retired spelling declared in show_bgp_retired.go, the
+// default `peer` key, or a refusal) and every `| limit` value before this runs.
 func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) > 0 {
-		return refuseRetiredOrUnknownBgpPath(args)
-	}
-
 	families, errResp, err := parseLimitFamilies(validated)
 	if err != nil {
 		return errResp, err
@@ -392,28 +371,26 @@ func bgpBaseCommandWithLimits(selectors []string, families []family.Family) stri
 	return tb.String()
 }
 
+// parseLimitFamilies converts the `| limit family` values to families. The
+// dispatcher judged each value by the key's address-family kind before the
+// handler ran and handed it the registered name, so this converts and never
+// judges: a name the registry does not hold here reached the handler past the
+// dispatcher, a Ze defect, refused as such rather than as a second operator
+// refusal of the value (ai/rules/no-layering.md). The value is not echoed,
+// because nothing bounded it.
 func parseLimitFamilies(validated command.ValidatedArgs) ([]family.Family, *plugin.Response, error) {
-	rawValues := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
-	if len(rawValues) == 0 {
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
+	if len(names) == 0 {
 		return nil, nil, nil
 	}
-	families := make([]family.Family, 0, len(rawValues))
-	for _, raw := range rawValues {
-		if err := validateFamilyArg(raw); err != nil {
-			fault := opererr.Wrap(err,
-				"invalid BGP family in | limit family",
-				"Address family must use registered afi/safi notation such as ipv4/unicast.",
-				"show bgp | limit family ipv4/unicast",
-			)
-			return nil, plugin.OperatorErrorResponse(fault), fault
-		}
-		fam, ok := family.LookupFamily(strings.ToLower(raw))
+	families := make([]family.Family, 0, len(names))
+	for _, name := range names {
+		fam, ok := family.LookupFamily(name)
 		if !ok {
-			known := family.RegisteredFamilyNames()
-			slices.Sort(known)
 			fault := opererr.New(
-				"unknown BGP family "+raw,
-				"Registered address families are "+textbuf.Join(known, ", ")+".",
+				"show bgp received a | limit family value the dispatcher did not judge",
+				"the dispatcher answers every | limit family value of show bgp as a registered family name "+
+					"before the handler runs, so this value took a route past it, which is a Ze defect",
 				"show bgp | limit family ipv4/unicast",
 			)
 			return nil, plugin.OperatorErrorResponse(fault), fault
@@ -465,307 +442,6 @@ func wantsLazyBranch(depth int, recursive bool, getPaths []string, branch string
 		}
 	}
 	return false
-}
-
-// refuseRetiredOrUnknownBgpPath refuses retired `show bgp` subcommands with
-// actionable `opererr` errors naming their exact Stage 3 replacement, and
-// refuses any other unknown token with a bounded path quoting operator input.
-func refuseRetiredOrUnknownBgpPath(args []string) (*plugin.Response, error) {
-	first := strings.ToLower(args[0])
-	switch first {
-	case "peer":
-		return refuseRetiredPeerPath(args)
-	case "health":
-		return retiredBgpPathError(args[:1],
-			"BGP speaker health moved onto show bgp as the | status pipe view",
-			"show bgp | status",
-		)
-	case fieldFamily:
-		fix := retiredFamilyFix(args[1:])
-		return retiredBgpPathError(args[:min(len(args), 3)],
-			"BGP address-family scoping moved onto show bgp with | limit family <afi/safi>",
-			fix,
-		)
-	case pipeOpSummary:
-		fix := "show bgp | summary"
-		if fam := retiredFamilyToken(args[1:]); fam != "" {
-			fix = "show bgp | limit family " + fam + " | summary"
-		}
-		return retiredBgpPathError(args[:min(len(args), 2)],
-			"BGP summary moved onto show bgp as the | summary pipe view",
-			fix,
-		)
-	case "adj-rib-in":
-		return refuseRetiredAdjRIBInPath(args)
-	case "rpki":
-		if r, ok := matchRetiredRPKIPath(args); ok {
-			return retiredBgpPathError(r.tokens, r.why, r.fix)
-		}
-	case "rs":
-		if r, ok := matchRetiredRSPath(args); ok {
-			return retiredBgpPathError(r.tokens, r.why, r.fix)
-		}
-	case "irr":
-		if r, ok := matchRetiredIRRPath(args); ok {
-			return retiredBgpPathError(r.tokens, r.why, r.fix)
-		}
-	}
-	if fam := retiredBareFamilyToken(args); fam != "" {
-		return retiredBgpPathError(args[:min(len(args), 2)],
-			"BGP address-family scoping moved onto show bgp with | limit family <afi/safi>",
-			"show bgp | limit family "+fam,
-		)
-	}
-	return unknownBgpPath(args[:min(len(args), 2)])
-}
-
-func refuseRetiredAdjRIBInPath(args []string) (*plugin.Response, error) {
-	if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
-		return retiredBgpPathError(args[:2],
-			"Adj-RIB-In status moved onto show bgp rib as | adj-rib-in | status",
-			"show bgp rib | adj-rib-in | status",
-		)
-	}
-	if len(args) >= 2 && strings.EqualFold(args[1], "pre-policy") {
-		return retiredBgpPathError(args[:2],
-			"Pre-policy Adj-RIB-In routes moved onto show bgp rib as | pre-policy",
-			"show bgp rib | pre-policy",
-		)
-	}
-	return retiredBgpPathError(args[:1],
-		"Adj-RIB-In inspection moved onto show bgp rib as the | adj-rib-in pipe view",
-		"show bgp rib | adj-rib-in",
-	)
-}
-
-type retiredPathRefusal struct {
-	tokens []string
-	why    string
-	fix    string
-}
-
-func matchRetiredRPKIPath(args []string) (retiredPathRefusal, bool) {
-	if len(args) < 2 {
-		return retiredPathRefusal{}, false
-	}
-	switch strings.ToLower(args[1]) {
-	case pipeOpStatus:
-		return retiredPathRefusal{
-			tokens: args[:2],
-			why:    "RPKI status moved onto show bgp rpki as the | status pipe view",
-			fix:    "show bgp rpki | status",
-		}, true
-	case pipeOpSummary:
-		return retiredPathRefusal{
-			tokens: args[:2],
-			why:    "RPKI summary moved onto show bgp rpki as the | summary pipe view",
-			fix:    "show bgp rpki | summary",
-		}, true
-	case "cache":
-		return retiredPathRefusal{
-			tokens: args[:2],
-			why:    "RPKI cache servers moved onto show bgp rpki as the | cache pipe view",
-			fix:    "show bgp rpki | cache",
-		}, true
-	case "roa":
-		fix := "show bgp rpki | roas"
-		if len(args) >= 3 {
-			if tok := boundedBgpToken(args[2]); tok != "" {
-				fix = "show bgp rpki | roas | limit prefix " + tok
-			}
-		}
-		return retiredPathRefusal{
-			tokens: args[:min(len(args), 3)],
-			why:    "RPKI ROA inspection moved onto show bgp rpki | roas; narrow with | limit prefix <pfx> or | limit asn <asn>",
-			fix:    fix,
-		}, true
-	case "aspa":
-		fix := "show bgp rpki | aspas"
-		if len(args) >= 3 {
-			if tok := boundedBgpToken(args[2]); tok != "" {
-				fix = "show bgp rpki | aspas | limit asn " + tok
-			}
-		}
-		return retiredPathRefusal{
-			tokens: args[:min(len(args), 3)],
-			why:    "RPKI ASPA inspection moved onto show bgp rpki | aspas; narrow with | limit asn <asn>",
-			fix:    fix,
-		}, true
-	default:
-		return retiredPathRefusal{}, false
-	}
-}
-
-func matchRetiredRSPath(args []string) (retiredPathRefusal, bool) {
-	if len(args) < 2 {
-		return retiredPathRefusal{}, false
-	}
-	switch strings.ToLower(args[1]) {
-	case fieldPeers:
-		return retiredPathRefusal{
-			tokens: args[:2],
-			why:    "Route server peer inspection moved onto bare show bgp rs",
-			fix:    "show bgp rs",
-		}, true
-	case pipeOpStatus:
-		return retiredPathRefusal{
-			tokens: args[:2],
-			why:    "Route server status moved onto show bgp rs as the | status pipe view",
-			fix:    "show bgp rs | status",
-		}, true
-	default:
-		return retiredPathRefusal{}, false
-	}
-}
-
-func matchRetiredIRRPath(args []string) (retiredPathRefusal, bool) {
-	if len(args) < 2 {
-		return retiredPathRefusal{}, false
-	}
-	if !strings.EqualFold(args[1], "prefix") {
-		return retiredPathRefusal{}, false
-	}
-	fix := "show bgp irr | get prefixes | limit peer <peer>"
-	if len(args) >= 3 {
-		if tok := boundedBgpToken(args[2]); tok != "" {
-			fix = "show bgp irr | get prefixes | limit peer " + tok
-		}
-	}
-	return retiredPathRefusal{
-		tokens: args[:min(len(args), 3)],
-		why:    "IRR per-peer prefix lists moved onto show bgp irr with | get prefixes | limit peer <peer>",
-		fix:    fix,
-	}, true
-}
-
-func boundedBgpToken(token string) string {
-	token = strings.TrimSpace(token)
-	if len(token) > maxFamilyArgLen {
-		token = token[:maxFamilyArgLen]
-	}
-	for i := range len(token) {
-		if token[i] < 0x21 {
-			return ""
-		}
-		if token[i] == 0x7f {
-			return ""
-		}
-	}
-	return token
-}
-
-func refuseRetiredPeerPath(args []string) (*plugin.Response, error) {
-	if len(args) >= 2 && strings.EqualFold(args[1], pipeOpHistory) {
-		return retiredBgpPathError(args[:2],
-			"peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>",
-			"show bgp | history",
-		)
-	}
-	if len(args) >= 3 && strings.EqualFold(args[2], pipeOpHistory) {
-		return retiredBgpPathError(args[:3],
-			"peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>",
-			"show bgp | history",
-		)
-	}
-	if len(args) >= 2 && strings.EqualFold(args[1], "rib") {
-		return retiredBgpPathError(args[:2],
-			"per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>",
-			"show bgp rib | limit peer <sel>",
-		)
-	}
-	if len(args) >= 3 && strings.EqualFold(args[2], "rib") {
-		return retiredBgpPathError(args[:3],
-			"per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>",
-			"show bgp rib | limit peer <sel>",
-		)
-	}
-	return retiredBgpPathError(args[:min(len(args), 2)],
-		"peer inspection moved onto show bgp; narrow by peer with | limit peer <sel>",
-		cmdBgp,
-	)
-}
-
-func retiredFamilyFix(args []string) string {
-	if fam := retiredFamilyToken(args); fam != "" {
-		return "show bgp | limit family " + fam
-	}
-	return "show bgp | limit family <afi/safi>"
-}
-
-func retiredFamilyToken(args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-	if len(args) >= 2 && validateFamilyArg(args[0]) == nil && validateFamilyArg(args[1]) == nil {
-		pair := strings.ToLower(args[0] + "/" + args[1])
-		if _, ok := family.LookupFamily(pair); ok {
-			return pair
-		}
-	}
-	if isFamilyArg(args[0]) {
-		return expandFamilyShorthand(strings.ToLower(args[0]))
-	}
-	return ""
-}
-
-func retiredBareFamilyToken(args []string) string {
-	if len(args) == 1 && isFamilyArg(args[0]) {
-		return expandFamilyShorthand(strings.ToLower(args[0]))
-	}
-	if len(args) == 2 && validateFamilyArg(args[0]) == nil && validateFamilyArg(args[1]) == nil {
-		pair := strings.ToLower(args[0] + "/" + args[1])
-		if _, ok := family.LookupFamily(pair); ok {
-			return pair
-		}
-	}
-	return ""
-}
-
-func boundedBgpPath(tokens []string) string {
-	var path textbuf.Buffer
-	path.Str(cmdBgp)
-	for _, token := range tokens {
-		if len(token) > maxFamilyArgLen {
-			token = token[:maxFamilyArgLen]
-		}
-		path.Byte(' ').Str(token)
-	}
-	return path.String()
-}
-
-func retiredBgpPathError(tokens []string, why, fix string) (*plugin.Response, error) {
-	var problem textbuf.Buffer
-	problem.Quoted(boundedBgpPath(tokens)).Str(" is retired")
-	fault := opererr.Wrap(pluginserver.ErrUnknownCommand, problem.String(), why, fix)
-	return plugin.OperatorErrorResponse(fault), fault
-}
-
-// unknownBgpPath answers the refusal for tokens below `show bgp` that name no
-// command, quoting the bounded path the operator typed.
-//
-// Every token lands in the response envelope, so each is bounded here.
-// validateFamilyArg bounds its own for the same reason: it is operator input of
-// any length.
-func unknownBgpPath(tokens []string) (*plugin.Response, error) {
-	var problem textbuf.Buffer
-	problem.Quoted(boundedBgpPath(tokens)).Str(" names no subcommand")
-	fault := opererr.Wrap(
-		pluginserver.ErrUnknownCommand,
-		problem.String(),
-		"show bgp takes no positional arguments; use pipe views or check available commands",
-		"ze help command",
-	)
-	return plugin.OperatorErrorResponse(fault), fault
-}
-
-// isFamilyArg reports whether in names a registered address family, in the full
-// afi/safi form or in one of the shorthands expandFamilyShorthand accepts.
-func isFamilyArg(in string) bool {
-	if validateFamilyArg(in) != nil {
-		return false
-	}
-	_, ok := family.LookupFamily(expandFamilyShorthand(strings.ToLower(in)))
-	return ok
 }
 
 // applyOverviewGetPaths traverses any remaining `| get <dot-path>` operations
@@ -1141,40 +817,6 @@ func mergeRibPeerCounts(row map[string]any, p *plugin.PeerInfo, rib *ribSummary)
 		row["accepted-prefixes"] = 0
 		row["sent-prefixes"] = 0
 	}
-}
-
-// validateFamilyArg caps length + charset on the operator-supplied
-// address-family argument before it reaches any formatter or log.
-//
-// Ordering matters: the length check runs BEFORE strings.ToLower so a
-// malicious caller cannot force a multi-megabyte allocation by passing
-// a huge input (ToLower would otherwise allocate a full copy before we
-// ever reach the charset check). Do not reorder.
-func validateFamilyArg(in string) error {
-	if in == "" {
-		return errFamilyArgumentIsEmpty
-	}
-	if len(in) > maxFamilyArgLen {
-		return fmt.Errorf("family argument too long (%d > %d chars)", len(in), maxFamilyArgLen)
-	}
-	lowered := strings.ToLower(in)
-	if !familyArgRE.MatchString(lowered) {
-		return fmt.Errorf("invalid family %q: expected afi/safi (e.g. ipv4/unicast)", in)
-	}
-	return nil
-}
-
-// expandFamilyShorthand expands only former spellings for the migration hint.
-func expandFamilyShorthand(in string) string {
-	switch strings.ToLower(in) {
-	case "ipv4":
-		return family.IPv4Unicast.String()
-	case "ipv6":
-		return family.IPv6Unicast.String()
-	case "l2vpn":
-		return family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}.String()
-	}
-	return in
 }
 
 // buildPeerCapabilitiesResponse builds the negotiated capabilities response
