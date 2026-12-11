@@ -557,7 +557,8 @@ func resolveCheckPath(baseDir, rel string) (string, error) {
 	return filepath.Join(baseDir, clean), nil
 }
 
-// decodeToEnvelope decodes a hex message using ze bgp decode and returns the envelope.
+// decodeToEnvelope decodes a hex message with `ze show bgp decode --update
+// <hex> | json` and returns the Ze event of that one message (decodedEvent).
 func (r *Runner) decodeToEnvelope(hexMsg string) (map[string]any, error) {
 	// Scale the per-decode fork budget by the parallel headroom (identity for
 	// serial runs): under oversubscription a slow `ze bgp decode` fork must not
@@ -566,17 +567,21 @@ func (r *Runner) decodeToEnvelope(hexMsg string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.withParallelHeadroom(5*time.Second))
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, r.zePath, "bgp", "decode", "--json", "--update", hexMsg) //nolint:gosec // test runner
+	cmd := exec.CommandContext(ctx, r.zePath, "show", "bgp", "decode", "--update", hexMsg, "|", "json") //nolint:gosec // test runner
 	output, err := cmd.Output()
 	if err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-			return nil, fmt.Errorf("ze bgp decode: %w: %s", err, string(ee.Stderr))
+			return nil, fmt.Errorf("ze show bgp decode: %w: %s", err, string(ee.Stderr))
 		}
-		return nil, fmt.Errorf("ze bgp decode: %w", err)
+		return nil, fmt.Errorf("ze show bgp decode: %w", err)
+	}
+	event, err := decodedEvent(output)
+	if err != nil {
+		return nil, fmt.Errorf("ze show bgp decode: %w", err)
 	}
 
 	var envelope map[string]any
-	if err := json.Unmarshal(output, &envelope); err != nil {
+	if err := json.Unmarshal(event, &envelope); err != nil {
 		return nil, fmt.Errorf("parse JSON: %w", err)
 	}
 

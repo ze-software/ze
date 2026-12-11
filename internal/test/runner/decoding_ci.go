@@ -16,8 +16,11 @@ import (
 
 // decodeProgram is the command a decode .ci names. The suite runs the exec=
 // line as written, with "ze" replaced by the binary under test, so a line
-// naming another program is refused: it belongs to another suite.
-const decodeProgram = "ze bgp decode"
+// naming another program is refused: it belongs to another suite. The line
+// ends in `| json`, the pipe that renders the decode as JSON (no flag picks a
+// rendering, ai/rules/cli.md), and the suite compares the Ze event of the one
+// message that answer carries (decodedEvent).
+const decodeProgram = "ze show bgp decode"
 
 // flagPlugin is ze's --plugin flag, which the decode command a legacy decode
 // file builds and the daemon argument scanner both name.
@@ -52,7 +55,7 @@ var decodeCIDirectives = []decodeCIDirective{
 // Format:
 //
 //	stdin=payload:hex=<hex-payload>
-//	cmd=foreground:seq=1:exec=ze bgp decode --family <family> -:stdin=payload
+//	cmd=foreground:seq=1:exec=ze show bgp decode --family <family> - | json:stdin=payload
 //	expect=json:json=<expected-json>
 //
 // Legacy format (still supported):
@@ -209,7 +212,7 @@ func parseDecodeExpectDirective(st *decodeCIState, rest string, _ int) error {
 // parseDecodeCmdLine reads the tail of a cmd= line (the text after "cmd=")
 // into the exec= text, the argv to run after the program, and the hex payload
 // of the stdin= block it names.
-// Format: foreground:seq=1:exec=ze bgp decode <flags> -:stdin=payload.
+// Format: foreground:seq=1:exec=ze show bgp decode <flags> - | json:stdin=payload.
 //
 // The words of exec= are not interpreted here: the suite runs them, so a flag
 // ze does not know fails the test the way it fails an operator. The reader used
@@ -249,7 +252,7 @@ func parseDecodeCmdLine(cmdLine string, stdinBlocks map[string]string) (execText
 // Those formats name a message type and a family rather than a command, so
 // the suite writes the command for them; a type it has no flag for is refused.
 func legacyDecodeArgs(msgType, family, hex string) ([]string, error) {
-	args := []string{"bgp", "decode"}
+	args := []string{"show", "bgp", "decode"}
 	switch msgType {
 	case msgTypeOpen:
 		args = append(args, "--open")
@@ -271,5 +274,5 @@ func legacyDecodeArgs(msgType, family, hex string) ([]string, error) {
 		return nil, fmt.Errorf("unknown message type %q (accepts %s, %s, %s, %s, %s)",
 			msgType, msgTypeKeepalive, msgTypeNLRI, msgTypeNotification, msgTypeOpen, msgTypeUpdate)
 	}
-	return append(args, hex), nil
+	return append(args, hex, "|", "json"), nil
 }

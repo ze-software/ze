@@ -11,5 +11,5 @@
 # 00 00 FD E9 00 00 00 64 = RD type 0: ASN=65001, value=100
 # 0a 00 00 01 = originator 10.0.0.1
 stdin=payload:hex=010c0000fde9000000640a000001
-cmd=foreground:seq=1:exec=ze bgp decode --json --nlri ipv4/mvpn -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --nlri ipv4/mvpn - | json:stdin=payload
 expect=json:json={"code":1,"parsed":false,"raw":"010C0000FDE9000000640A000001"}

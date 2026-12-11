@@ -9,5 +9,5 @@
 # 18 = prefix length 24 bits
 # 0a 00 00 = 10.0.0.0, the 3 significant octets of the prefix
 stdin=payload:hex=0100010c0000fde900000064180a0000
-cmd=foreground:seq=1:exec=ze bgp decode --json --nlri ipv4/mup -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --nlri ipv4/mup - | json:stdin=payload
 expect=json:json={ "arch": 1, "code": 1, "name": "InterworkSegmentDiscoveryRoute", "prefix_ip": "10.0.0.0", "prefix_ip_len": 24, "raw": "0100010C0000FDE900000064180A0000", "rd": "0:65001:100" }

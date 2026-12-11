@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -59,14 +60,11 @@ func stdinRefusal(invocation string) command.LocalAnswer {
 }
 
 // decodeAnswer is the answer of show bgp decode: one envelope key, so the text
-// drawing registered under it renders the text route.
-//
-// asJSON records the local `--json` rendering flag. It is not part of the
-// data, so JSON never carries it: the daemon route has no rendering flag, and
-// its caller's `| json` renders the same fields.
+// drawing registered under it renders the text route, and `| json` renders
+// the same fields as JSON on every route. No flag picks the rendering
+// (ai/rules/cli.md).
 type decodeAnswer struct {
 	Decode decodeResult `json:"bgp-decode"`
-	asJSON bool
 }
 
 // decodeResult is every message one decode read, the form it was read from,
@@ -98,7 +96,6 @@ type decodeRequest struct {
 	msgType string
 	family  string
 	plugins decodePlugins
-	asJSON  bool
 	// inputs is the positional words: one hex payload (possibly split on
 	// spaces), the stdin token, or the pcap keyword and its path.
 	inputs []string
@@ -113,7 +110,6 @@ func (r *decodeRequest) answer(input string, messages []decodedMessage, code int
 				Input: input, MessageType: r.msgType, Family: r.family,
 				Plugins: r.plugins.spellings(), Messages: messages,
 			},
-			asJSON: r.asJSON,
 		},
 		Code:       code,
 		Diagnostic: diagnostic,
@@ -226,7 +222,6 @@ func parseDecode(validated command.ValidatedArgs, words []string, route command.
 	nlriFamily := fs.String("nlri", "", "decode as NLRI with family (e.g., 'ipv4/flow')")
 	fam := fs.String("f", "", "address family for UPDATE (e.g., 'ipv4/unicast', 'l2vpn/evpn')")
 	fs.StringVar(fam, "family", "", "address family for UPDATE (long form of -f)")
-	outputJSON := fs.Bool("json", false, "output JSON instead of human-readable format")
 	var plugins pluginFlags
 	fs.Var(&plugins, "plugin", "plugin that decodes capabilities and NLRI first (e.g., ze.bgp-hostname, bgp-nlri-flowspec)")
 	fs.Usage = func() { writeDecodeUsage(&diag) }
@@ -265,7 +260,7 @@ func parseDecode(validated command.ValidatedArgs, words []string, route command.
 		return decodeRequest{}, &refusal
 	}
 
-	request := decodeRequest{asJSON: *outputJSON, plugins: named, inputs: inputs}
+	request := decodeRequest{plugins: named, inputs: inputs}
 	switch {
 	case *openMsg:
 		request.msgType = msgTypeOpen
@@ -372,7 +367,6 @@ func writeDecodeUsage(diag *textbuf.Buffer) {
 				{Name: "--keepalive", Desc: "Decode as KEEPALIVE message"},
 				{Name: "--nlri <family>", Desc: "Decode as NLRI with family (e.g., 'ipv4/flow')"},
 				{Name: "-f <family>", Desc: "Address family for UPDATE (e.g., 'ipv4/unicast', 'l2vpn/evpn')"},
-				{Name: "--json", Desc: "Output JSON instead of human-readable format"},
 				{Name: "--plugin <name>", Desc: "Plugin that decodes capabilities and NLRI before the registered ones: <name>, ze.<name>, ze-<name> or a program path (repeatable)"},
 			}},
 		},
@@ -384,6 +378,7 @@ func writeDecodeUsage(diag *textbuf.Buffer) {
 			"ze bgp decode --plugin bgp-nlri-flowspec --nlri ipv4/flow 07...  Decode NLRI via plugin",
 			"ze bgp decode pcap session.pcap                       Decode a tcpdump or ze capture",
 			"tcpdump -w - port 179 | ze bgp decode pcap -           Decode a capture from a pipe",
+			"ze show bgp decode --update FFFF... '|' json         Answer the decode as JSON",
 		},
 	}
 	p.WriteTo(diag, slogutil.UseColor(os.Stderr))
@@ -426,30 +421,6 @@ func drawDecode(result *decodeResult) (string, error) {
 	return out.String(), nil
 }
 
-// drawDecodeJSON is the local `--json` rendering: one compact Ze event for
-// each message, and for a payload that did not decode the error object it has
-// always printed.
-func drawDecodeJSON(result *decodeResult) (string, error) {
-	var out textbuf.Buffer
-	for i := range result.Messages {
-		message := &result.Messages[i]
-		if message.Error != "" {
-			// The capture and standard-input forms reported it on stderr.
-			if result.Input != inputFormMessage {
-				continue
-			}
-			line, err := json.Marshal(map[string]any{"error": message.Error, jsonKeyParsed: false})
-			if err != nil {
-				return "", err
-			}
-			out.Str(string(line)).Byte('\n')
-			continue
-		}
-		out.Str(string(message.Decoded)).Byte('\n')
-	}
-	return out.String(), nil
-}
-
 // drawDecodeText is the text renderer registered under keyDecode.
 func drawDecodeText(raw json.RawMessage) (string, error) {
 	var result decodeResult
@@ -459,28 +430,27 @@ func drawDecodeText(raw json.RawMessage) (string, error) {
 	return drawDecode(&result)
 }
 
-// renderDecode prints dataDecode's answer on the local route. `--json` prints
-// the compact events, as it always did; every other answer goes through the
-// configured default format, whose text form is drawDecodeText.
-func renderDecode(path string, payload any) int {
-	answer, ok := payload.(decodeAnswer)
-	if !ok || !answer.asJSON {
-		return command.RenderLocalAnswer(path, payload)
+// cmdDecode is the root `ze bgp decode` route: it answers through the same
+// handler body and prints the tool's own human drawing. The flags it reads
+// are the ones show bgp decode declares (decodeFlags), so a flag neither
+// declares, the retired `--json` among them, is refused by name before any
+// input is read, its fix the pipe that renders the answer
+// (`show bgp decode | json`). A help request is the one option every command
+// answers (ai/rules/cli.md), so it reaches the flag parser's help page.
+func cmdDecode(args []string) int {
+	if !slices.ContainsFunc(args, isHelpWord) {
+		if refusal := command.RefuseUndeclaredFlags(pathDecode, args); refusal != nil {
+			os.Stderr.WriteString("error: " + refusal.Error() + "\n") //nolint:errcheck // CLI diagnostic
+			return 1
+		}
 	}
-	text, err := drawDecodeJSON(&answer.Decode)
-	if err != nil {
-		os.Stderr.WriteString(command.LocalErrorLine(err)) //nolint:errcheck // CLI diagnostic
-		return 1
-	}
-	os.Stdout.WriteString(text) //nolint:errcheck // CLI output
-	return 0
+	return printDecode(answerDecode(command.ValidatedArgs{}, args, command.RouteLocal))
 }
 
-// cmdDecode is the root `ze bgp decode` route: it answers through the same
-// handler body and prints the tool's own drawing, human or `--json`, which is
-// what scripts of that spelling have always read.
-func cmdDecode(args []string) int {
-	return printDecode(answerDecode(command.ValidatedArgs{}, args, command.RouteLocal))
+// isHelpWord reports whether word asks for the help page: `-h` or `--help`,
+// the help spellings every command keeps (ai/rules/cli.md).
+func isHelpWord(word string) bool {
+	return word == "-h" || word == "--help"
 }
 
 // printDecode prints a decode answer as the root route does: its Diagnostic on
@@ -494,11 +464,7 @@ func printDecode(answer command.LocalAnswer) int {
 	if !ok {
 		panic("BUG: printDecode: the decode handler answered a foreign payload")
 	}
-	draw := drawDecode
-	if decoded.asJSON {
-		draw = drawDecodeJSON
-	}
-	text, err := draw(&decoded.Decode)
+	text, err := drawDecode(&decoded.Decode)
 	if err != nil {
 		os.Stderr.WriteString(command.LocalErrorLine(err)) //nolint:errcheck // CLI diagnostic
 		return 1

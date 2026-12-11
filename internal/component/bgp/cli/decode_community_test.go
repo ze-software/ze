@@ -206,7 +206,7 @@ func TestDecodeUpdateGivesAMalformedCommunityAttributeItsOctets(t *testing.T) {
 }
 
 // TestFormatUpdateHumanNamesEveryCommunityAttribute checks the default output
-// mode, which is what an operator gets without --json.
+// mode, which is what an operator gets without `| json`.
 //
 // VALIDATES: formatAttributesHuman writes a line for each of the four
 // community attributes, reading the Go types renderAttributeZe puts in the map.

@@ -20,7 +20,7 @@ import (
 
 const (
 	decodeStdinLine  = "stdin=payload:hex=FFFF"
-	decodeCmdLine    = "cmd=foreground:seq=1:exec=ze bgp decode --json -:stdin=payload"
+	decodeCmdLine    = "cmd=foreground:seq=1:exec=ze show bgp decode - | json:stdin=payload"
 	decodeExpectLine = `expect=json:json={"a":1}`
 )
 
@@ -48,10 +48,10 @@ func TestDecodeCIRefusesWhatItCannotRead(t *testing.T) {
 		{"second cmd", []string{decodeStdinLine, decodeCmdLine, decodeCmdLine, decodeExpectLine},
 			[]string{"line 3", "second cmd="}},
 		{"wrong program", []string{decodeStdinLine,
-			"cmd=foreground:seq=1:exec=ze bgp encode --json -:stdin=payload", decodeExpectLine},
-			[]string{"line 2", "ze bgp decode"}},
+			"cmd=foreground:seq=1:exec=ze show bgp encode - | json:stdin=payload", decodeExpectLine},
+			[]string{"line 2", "ze show bgp decode"}},
 		{"stdin name with no block", []string{decodeStdinLine,
-			"cmd=foreground:seq=1:exec=ze bgp decode --json -:stdin=other", decodeExpectLine},
+			"cmd=foreground:seq=1:exec=ze show bgp decode - | json:stdin=other", decodeExpectLine},
 			[]string{"line 2", `"other"`}},
 	}
 	for _, tt := range tests {
@@ -67,11 +67,11 @@ func TestDecodeCIRefusesWhatItCannotRead(t *testing.T) {
 
 func TestDecodeCIStrictStillParses(t *testing.T) {
 	test, err := parseDecodeCI(t, decodeStdinLine,
-		"cmd=foreground:seq=1:exec=ze bgp decode --json --plugin bgp-ls --family ipv4/unicast --open -:stdin=payload",
+		"cmd=foreground:seq=1:exec=ze show bgp decode --plugin bgp-ls --family ipv4/unicast --open - | json:stdin=payload",
 		decodeExpectLine)
 	require.NoError(t, err)
 	assert.Equal(t, "FFFF", test.HexPayload)
-	assert.Equal(t, []string{"bgp", "decode", "--json", "--plugin", "bgp-ls", "--family", "ipv4/unicast", "--open", "-"}, test.Args)
+	assert.Equal(t, []string{"show", "bgp", "decode", "--plugin", "bgp-ls", "--family", "ipv4/unicast", "--open", "-", "|", "json"}, test.Args)
 	assert.Equal(t, "FFFF\n", test.Stdin)
 }
 

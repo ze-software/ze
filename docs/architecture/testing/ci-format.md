@@ -260,7 +260,7 @@ does not have and a block the file does not declare.
 **Single-line hex (decode test):**
 ```
 stdin=payload:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003C020000001C...
-cmd=foreground:seq=1:exec=ze bgp decode --json --family ipv4/unicast -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --family ipv4/unicast - | json:stdin=payload
 expect=json:json={ "type": "update", ... }
 ```
 
@@ -268,9 +268,14 @@ The block is PIPED: the `-` belongs to `decode`, not to the daemon. The decode
 suite runs that `exec=` line as written, with `ze` replaced by the binary under
 test and the block piped as one line. Until 2026-10-14 it lifted the flags off
 the line and ran an argv of its own ending in the hex string, so the command
-text was never executed.
+text was never executed. The line ends in `| json`, the pipe that renders the
+decode as JSON: no flag picks a rendering, so the retired `--json` is refused
+by name. The suite reads the `bgp-decode` envelope that answers and compares
+the Ze event of its one message (`decodedEvent`); an answer that is not that
+envelope, holds other than one message, or whose message did not decode fails
+the test with what it held.
 <!-- source: internal/test/runner/decoding_ci.go -- parseDecodeCmdLine -->
-<!-- source: internal/test/runner/decoding.go -- decodingRunner.runTest -->
+<!-- source: internal/test/runner/decoding.go -- decodingRunner.runTest, decodedEvent -->
 <!-- test: internal/test/runner/decoding_exec_test.go TestDecodeRunnerExecutesExecLine, TestDecodeRunnerFailsWhenCommandRefuses -->
 
 **Single-line text:**

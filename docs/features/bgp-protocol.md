@@ -53,7 +53,7 @@ address is refused at load with the token and the fix. One Binding SID
 sub-TLV is written per route: when a route names several `binding-sid` forms,
 `mpls` wins over `srv6`, which wins over `null`.
 
-`ze bgp decode --json` shows a received Tunnel Encapsulation attribute under
+`ze show bgp decode ... | json` shows a received Tunnel Encapsulation attribute under
 `tunnel-encapsulation`, one entry per tunnel TLV. A Binding SID sub-TLV is shown
 with its `flags` and its `mpls-label` (Length 6), its `srv6-sid` (Length 18), or
 neither (Length 2); any other length is shown `malformed` with its value octets

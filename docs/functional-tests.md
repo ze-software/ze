@@ -764,6 +764,35 @@ its later steps assert the doctor row and the health row.
 <!-- source: internal/test/fixture/daemon_await_answer_fixture.go -- daemonAwaitAnswer, awaitAnswerFailure -->
 <!-- test: internal/test/fixture/daemon_await_answer_fixture_test.go TestDaemonAwaitAnswer -->
 
+### Comparing two spellings of one command
+
+A shorthand such as `show bgp edge1` must answer exactly what its pipe form
+`show bgp | limit peer edge1` answers. `le test fixture daemon/same-answer
+<needle> <pipe-form> <shorthand>` runs `ze cli -c <pipe-form>`, then
+`ze cli -c <shorthand>`, then the pipe form again. The shorthand sits between
+the two pipe-form runs so a state that moves while the test runs (an uptime, a
+counter) cannot make two honest answers differ: only when both pipe-form runs
+exit zero with the same stdout is the shorthand judged, and it must then exit
+zero with those same bytes, or the step fails at once, naming the first octet
+where the answers part.
+
+The needle is text only the expected answer carries. It keeps two identical
+refusals, or two empty answers, from passing as "the same answer", and an
+empty needle is refused. When the pipe form moved between its two runs, or
+does not yet hold the needle, the three runs repeat, bounded by a share of the
+test's budget (`WaitBudget`); a budget that ends with no stable pair of
+pipe-form answers fails the step, never passes it. The client takes the
+daemon's address and credentials from the environment, as
+`daemon/await-answer` does. The runner has no backslash escapes, so a needle
+holding double quotes is single-quoted:
+
+```
+cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"peer":"edge1"' "show bgp | limit peer edge1 | json compact" "show bgp edge1 | json compact":exit=0
+```
+
+<!-- source: internal/test/fixture/daemon_same_answer_fixture.go -- daemonSameAnswer, judgeSameAnswer, sameAnswerMismatch -->
+<!-- test: internal/test/fixture/daemon_same_answer_fixture_test.go TestDaemonSameAnswer, TestJudgeSameAnswer -->
+
 ### Reading a link inside another process's network namespace
 
 The host namespace cannot show the peer end of a link whose other end is in
@@ -1733,7 +1762,7 @@ widens the sender namespace's `ping_group_range`, and after the start reads
 the daemon's own `CapEff` from `/proc`, printing `DROPPED:` or refusing with
 `GUARD:` when the bit is still held. The doctor variant runs
 `le test fixture plugin/isolated-netns netns <name> without-net-raw run ze
-doctor --json <conf>`: one fresh namespace whose `ping_group_range` is the
+doctor config <conf> '|' json`: one fresh namespace whose `ping_group_range` is the
 kernel default. No shell, `ip` or `capsh` is involved, which is what the
 repository contract `TestNoPythonLeRemains` (`internal/le/contract_test.go`)
 requires of a tracked `.ci`. The three tests are
@@ -3253,9 +3282,11 @@ BGP message decoding tests verify that wire bytes decode to the expected JSON.
 They use `.ci` files for command-based tests and still accept legacy `.test`
 fixtures. The runner executes the `exec=` line as written, with `ze` replaced by
 the binary under test and the named `stdin=` block piped to it as one line, so a
-flag `ze bgp decode` does not know fails the test. A legacy `.test` or `decode=`
-file names a message type rather than a command, so the runner builds
-`ze bgp decode --<type> [-f <family>] <hex>` for it and refuses a type it has no
+flag `ze show bgp decode` does not know fails the test. The line ends in `| json`,
+and the runner compares the Ze event of the one message the `bgp-decode`
+envelope carries. A legacy `.test` or `decode=` file names a message type
+rather than a command, so the runner builds
+`ze show bgp decode --<type> [-f <family>] <hex> | json` for it and refuses a type it has no
 flag for.
 <!-- source: internal/test/runner/decoding.go -- DecodingTests.Discover, DecodingRunner.Run -->
 <!-- source: internal/test/runner/decoding_ci.go -- parseDecodeCmdLine, legacyDecodeArgs -->
@@ -3263,7 +3294,7 @@ flag for.
 **Format:**
 ```
 stdin=payload:hex=<hex-encoded-bgp-message>
-cmd=foreground:seq=1:exec=ze bgp decode --json --family <family> -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --family <family> - | json:stdin=payload
 expect=json:json=<expected-json>
 ```
 
@@ -3362,7 +3393,7 @@ LSDB, SPF, and FRR interop run as QEMU integration tests (raw L2 needs
 | `isis-redist-bgp.ci` | The redistribution config surface validates through the real YANG schema: `redistribute { destination bgp { import isis } }` is accepted (the single source name `isis` is registered with the source registry, so the `redistribute-source` validator/completion accept it), and `redistribute { destination isis { import connected/static/bgp } }` is accepted (`destination isis` is a runtime-validated free-form list key); `destination isis { import isis }` validates but is a runtime no-op (loop prevention). Live route flow (an IS-IS SPF route in the BGP RIB; a connected/static/BGP prefix as a TLV 135 entry in an IS-IS LSP and in a peer's RIB) is proven by the unit tests in `internal/plugins/isis/redistribute` (`TestISISProducerRegistered`, `TestISISRegisterSource`, `TestISISRedistSourceToBGP`, `TestISISRedistSourceWithdrawToBGP`, `TestISISRedistConsumerConnected`/`Static`/`BGP`/`Withdraw`/`UpDownBit`/`Name`/`LogsFailure`, `TestISISConnectedAdvertise`, `TestISISRedistSelfImportRejected`, `TestISISRedistRegistrationOrder`, `TestISISRedistMetricBoundary`) plus the QEMU `isis-redist-frr` interop scenario |
 | `isis-ipv6.ci` | A dual-stack `isis { ... }` config (per-interface `address-family ipv6-unicast`) validates through the real YANG schema, the IPv6 SPF + install pass is wired (a second `BuildRoutesV6` over the shared tree feeding an IPv6-family Loc-RIB Installer), and `show isis route \| limit family ipv6` returns an empty list with no adjacency (no phantom IPv6 routes). Live dual-stack flow (TLV 232 link-local in the Hello, TLV 236 in the LSP, an fe80:: next-hop IPv6 route in the kernel, IPv6 redistribution both ways) is proven by the unit tests (`TestISISOriginateTLV236`, `TestISISOriginateTLV232Scope`, `TestISISProtocolsSupportedDualStack`, `TestISISIIHTLV232LinkLocal`, `TestISISIPv6SPFNextHop`, `TestISISIPv6LinkLocalNextHop`, `TestISISIPv6RouteLocRIBInsert`, `TestISISIPv6MetricAboveMaxIgnored`, `TestISISRedistConsumerIPv6`, `TestISISRedistSourceIPv6`) plus the QEMU `isis-dualstack-frr` interop scenario (isis-13) |
 | `isis-show.ci` | The full `show isis <noun>` / `clear isis <action>` surface dispatches through the engine: with a NET and a passive interface (so the engine starts without `CAP_NET_RAW`), `show isis neighbor` returns an empty array, `show isis database` carries the own LSP, `show isis database \| recursive` expands TLVs, `show isis route` is present, `show isis interface` reports the passive circuit, `show isis hostname` maps the local System ID to the configured name (TLV 137), `show isis spf-log` is present, the bare `clear isis adjacency` is refused naming `clear isis adjacency all`, and `clear isis adjacency all` / `clear isis counters` return a status payload (no `unknown command`). Proxy arg-rejection and render shape are unit-tested in `cmd_show_test.go` / `show_test.go` |
-| `isis-doctor.ci` | The IS-IS doctor codes are explainable (`ze show diagnostic doctor-isis-net-missing` / `doctor-isis-system-id-mismatch` / `doctor-isis-raw-socket`), and `ze doctor --json` against a config whose `system-id` disagrees with the NET emits `doctor-isis-system-id-mismatch`. The net-missing and raw-socket firing paths are unit-tested (`doctor_test.go`, isis-3 `transport/doctor_test.go`) |
+| `isis-doctor.ci` | The IS-IS doctor codes are explainable (`ze show diagnostic doctor-isis-net-missing` / `doctor-isis-system-id-mismatch` / `doctor-isis-raw-socket`), and `ze doctor '\|' json` against a config whose `system-id` disagrees with the NET emits `doctor-isis-system-id-mismatch`. The net-missing and raw-socket firing paths are unit-tested (`doctor_test.go`, isis-3 `transport/doctor_test.go`) |
 
 The nine FRR interop scenarios (`test/interop/scenarios/isis-{p2p,lan-dis,dualstack,auth,convergence,redist,purge-reorig,max-metric,per-level-hello}-frr`)
 exercise the protocol against a live FRR `isisd` over the shared Docker bridge: P2P

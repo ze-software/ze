@@ -283,10 +283,49 @@ func (r *decodingRunner) runTest(ctx context.Context, test *decodingTest) bool {
 		return false
 	}
 
-	test.ActualJSON = strings.TrimSpace(stdoutBuf.String())
+	event, err := decodedEvent(stdoutBuf.Bytes())
+	if err != nil {
+		test.Error = err
+		return false
+	}
+	test.ActualJSON = string(event)
 
 	// Compare JSON (ignoring volatile fields)
 	return r.compareJSON(test)
+}
+
+// decodedEvent answers the Ze event of the one message a
+// `show bgp decode ... | json` answer carries: the `decoded` member of the
+// only entry of `bgp-decode.messages`. An answer that is not that envelope,
+// that holds other than one message, or whose message did not decode is
+// refused with what it held, so a decode test never compares an answer it
+// could not have read.
+func decodedEvent(answer []byte) (json.RawMessage, error) {
+	var envelope struct {
+		Decode *struct {
+			Messages []struct {
+				Decoded json.RawMessage `json:"decoded"`
+				Error   string          `json:"error"`
+			} `json:"messages"`
+		} `json:"bgp-decode"`
+	}
+	if err := json.Unmarshal(answer, &envelope); err != nil {
+		return nil, fmt.Errorf("the decode answer is not JSON; the command must end in | json: %w: %s", err, answer)
+	}
+	if envelope.Decode == nil {
+		return nil, fmt.Errorf("the decode answer holds no bgp-decode envelope: %s", answer)
+	}
+	messages := envelope.Decode.Messages
+	if len(messages) != 1 {
+		return nil, fmt.Errorf("the decode answer holds %d messages where one was decoded: %s", len(messages), answer)
+	}
+	if messages[0].Error != "" {
+		return nil, fmt.Errorf("the message did not decode: %s", messages[0].Error)
+	}
+	if len(messages[0].Decoded) == 0 {
+		return nil, fmt.Errorf("the decode answer's message carries no decoded event: %s", answer)
+	}
+	return messages[0].Decoded, nil
 }
 
 // compareJSON compares actual vs expected JSON, ignoring volatile fields.

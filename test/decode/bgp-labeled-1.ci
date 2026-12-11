@@ -9,5 +9,5 @@
 # traffic class and the bottom-of-stack bit. 0x000641 is 1601.
 # 0A = 10 (10.0.0.0/8)
 stdin=payload:hex=200006410A
-cmd=foreground:seq=1:exec=ze bgp decode --json --nlri ipv4/mpls-label -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --nlri ipv4/mpls-label - | json:stdin=payload
 expect=json:json={"labels":[[100,1601]],"prefix":"10.0.0.0/8"}

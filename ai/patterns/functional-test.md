@@ -188,7 +188,7 @@ expect=stdout:contains=<expected output>
 # Test: decode <family> produces correct JSON
 
 stdin=payload:hex=<full-bgp-message-hex>
-cmd=foreground:seq=1:exec=ze bgp decode --json --family <afi/safi> -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --family <afi/safi> - | json:stdin=payload
 expect=json:json=<expected-json>
 ```
 

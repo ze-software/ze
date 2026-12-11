@@ -92,9 +92,44 @@ func init() {
 	command.MustRegisterLocalData("show bgp decode", dataDecode, registry.Meta{
 		ShortHelp: "Decode a hex-encoded BGP message into readable JSON.",
 		Mode:      bgpModeOffline,
-	}, renderDecode)
+	}, command.RenderLocalAnswer)
 	command.MustRegisterLocalData("show bgp encode", dataEncode, registry.Meta{
 		ShortHelp: "Turn a route announcement into wire-format hex.",
 		Mode:      bgpModeOffline,
 	}, command.RenderLocalAnswer)
+
+	// Each tool's flags are declared once and keyed by both paths an operator
+	// types them after: the local-data path the local routes judge
+	// (`ze show bgp decode`) and the root spelling (`ze bgp decode`), so
+	// completion offers them on both and a flag neither declares is refused by
+	// name (command.RefuseUndeclaredFlags) instead of reaching the flag parser.
+	registry.RegisterCommandFlags(pathDecode, decodeFlags)
+	registry.RegisterCommandFlags("bgp "+bgpCmdDecode, decodeFlags)
+	registry.RegisterCommandFlags(pathEncode, encodeFlags)
+	registry.RegisterCommandFlags("bgp "+bgpCmdEncode, encodeFlags)
+}
+
+// decodeFlags are the options parseDecode reads. A family names its value
+// source; `--plugin` is repeatable and takes a name or a program path.
+var decodeFlags = []registry.FlagSpec{
+	{Name: "--open", Description: "decode as OPEN message", ValueHint: registry.FlagValueNone},
+	{Name: "--update", Description: "decode as UPDATE message", ValueHint: registry.FlagValueNone},
+	{Name: "--notification", Description: "decode as NOTIFICATION message", ValueHint: registry.FlagValueNone},
+	{Name: "--keepalive", Description: "decode as KEEPALIVE message", ValueHint: registry.FlagValueNone},
+	{Name: "--nlri", Description: "decode as NLRI of the given family", ValueHint: registry.FlagValueFamily},
+	{Name: "-f", Description: "address family for UPDATE", ValueHint: registry.FlagValueFamily},
+	{Name: "--family", Description: "address family for UPDATE (long form of -f)", ValueHint: registry.FlagValueFamily},
+	{Name: "--plugin", Description: "plugin that decodes capabilities and NLRI first (repeatable)", ValueHint: registry.FlagValueText},
+}
+
+// encodeFlags are the options parseEncode reads. `--asn4` is a boolean the
+// operator turns off with `--asn4=false`, so it takes no separate word.
+var encodeFlags = []registry.FlagSpec{
+	{Name: "-f", Description: "address family", ValueHint: registry.FlagValueFamily},
+	{Name: "-a", Description: "local AS number", ValueHint: registry.FlagValueText},
+	{Name: "-z", Description: "peer AS number", ValueHint: registry.FlagValueText},
+	{Name: "-i", Description: "enable ADD-PATH (include path-id)", ValueHint: registry.FlagValueNone},
+	{Name: "-n", Description: "output only NLRI bytes", ValueHint: registry.FlagValueNone},
+	{Name: "--no-header", Description: "exclude the 19-byte BGP header", ValueHint: registry.FlagValueNone},
+	{Name: "--asn4", Description: "use 4-byte ASN encoding (default true; --asn4=false for 2-byte)", ValueHint: registry.FlagValueNone},
 }

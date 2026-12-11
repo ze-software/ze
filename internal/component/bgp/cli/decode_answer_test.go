@@ -30,11 +30,11 @@ func TestBGPToolsLocalGrammarSurvivesTheDeclaredLeaves(t *testing.T) {
 	for _, tokens := range [][]string{
 		{keepaliveHex},
 		{"--open", keepaliveHex},
-		{"--json", "--family", "ipv4/flow", "-"},
+		{"--family", "ipv4/flow", "-"},
 		{"--nlri", "l2vpn/evpn", "02"},
 		{"--plugin", "flowspec", "--keepalive", keepaliveHex},
 		{"pcap", "session.pcap"},
-		{"--json", "pcap", "-"},
+		{"pcap", "-"},
 		{"-"},
 		{"--help"},
 	} {
@@ -98,27 +98,26 @@ func TestShowBGPDecodeAnswersDataAndWritesNothing(t *testing.T) {
 	require.Equal(t, "bgp", result.Messages[0].Decoded["type"])
 }
 
-// TestShowBGPDecodeLocalOutputIsUnchanged renders the handler's answer on both
-// local routes and compares the bytes with what the decoder printed before the
-// conversion: its human text, or its compact JSON, and a newline.
+// TestShowBGPDecodeLocalOutputIsUnchanged renders the handler's answer as the
+// local route does with no pipe (command.RenderLocalAnswer) and through the
+// root `ze bgp decode` route, and compares each with what the decoder printed
+// before the conversion: its human text and a newline. On the root route a
+// payload that does not decode still prints its reason on stdout and exits 1.
+//
+// This test renders no JSON. The `| json` rendering of the answer is pinned end
+// to end by the decode functional tests in test/decode/: each runs
+// `ze show bgp decode ... | json` and compares the decoded message with its
+// expectation.
 func TestShowBGPDecodeLocalOutputIsUnchanged(t *testing.T) {
 	human, err := decodeHexPacket(nil, keepaliveHex, "", "", false)
 	require.NoError(t, err)
-	compact, err := decodeHexPacket(nil, keepaliveHex, "", "", true)
-	require.NoError(t, err)
 
 	stdout, stderr, code := run(t, func() int {
-		return renderDecode(pathDecode, dataDecode(judged(t, pathDecode, keepaliveHex)).Payload)
+		return command.RenderLocalAnswer(pathDecode, dataDecode(judged(t, pathDecode, keepaliveHex)).Payload)
 	})
 	require.Equal(t, 0, code)
 	require.Empty(t, stderr)
 	require.Equal(t, human+"\n", stdout)
-
-	stdout, _, code = run(t, func() int {
-		return renderDecode(pathDecode, dataDecode(judged(t, pathDecode, "--json", keepaliveHex)).Payload)
-	})
-	require.Equal(t, 0, code)
-	require.Equal(t, compact+"\n", stdout)
 
 	stdout, _, code = run(t, func() int { return cmdDecode([]string{keepaliveHex}) })
 	require.Equal(t, 0, code)
@@ -129,9 +128,6 @@ func TestShowBGPDecodeLocalOutputIsUnchanged(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Empty(t, stderr)
 	require.Equal(t, "Error: invalid hex: encoding/hex: invalid byte: U+005A 'Z'\n", stdout)
-	stdout, _, code = run(t, func() int { return cmdDecode([]string{"--json", "ZZ"}) })
-	require.Equal(t, 1, code)
-	require.Equal(t, `{"error":"invalid hex: encoding/hex: invalid byte: U+005A 'Z'","parsed":false}`+"\n", stdout)
 }
 
 // TestShowBGPDecodeUndecodedPayloadIsRefusedWithItsReason proves show bgp

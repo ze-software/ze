@@ -16,11 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// echoZeScript stands in for ze: it prints its argv and its standard input as
-// one JSON object, so the expectation pins exactly what the runner executed.
+// echoZeScript stands in for ze: it answers the `show bgp decode | json`
+// envelope, its one message decoded as a JSON object of its argv and its
+// standard input, so the expectation pins exactly what the runner executed.
 const echoZeScript = `#!/bin/sh
 stdin=$(cat)
-printf '{"args":"%s","stdin":"%s"}\n' "$*" "$stdin"
+printf '{"bgp-decode":{"input":"stdin","messages":[{"hex":"%s","decoded":{"args":"%s","stdin":"%s"}}]}}\n' "$stdin" "$*" "$stdin"
 `
 
 // TestDecodeRunnerExecutesExecLine drives runTest over a .ci whose expectation
@@ -30,8 +31,8 @@ func TestDecodeRunnerExecutesExecLine(t *testing.T) {
 	zePath := filepath.Join(dir, "ze")
 	require.NoError(t, os.WriteFile(zePath, []byte(echoZeScript), 0o700)) //nolint:gosec // test stand-in must be executable
 	ci := "stdin=payload:hex=FFFF\n" +
-		"cmd=foreground:seq=1:exec=ze bgp decode --json --family ipv4/unicast -:stdin=payload\n" +
-		`expect=json:json={"args":"bgp decode --json --family ipv4/unicast -","stdin":"FFFF"}` + "\n"
+		"cmd=foreground:seq=1:exec=ze show bgp decode --family ipv4/unicast - | json:stdin=payload\n" +
+		`expect=json:json={"args":"show bgp decode --family ipv4/unicast - | json","stdin":"FFFF"}` + "\n"
 	file := filepath.Join(dir, "literal.ci")
 	require.NoError(t, os.WriteFile(file, []byte(ci), 0o600))
 
@@ -53,7 +54,7 @@ func TestDecodeRunnerFailsWhenCommandRefuses(t *testing.T) {
 	refuse := "#!/bin/sh\necho 'flag provided but not defined: -famly' >&2\nexit 2\n"
 	require.NoError(t, os.WriteFile(zePath, []byte(refuse), 0o700)) //nolint:gosec // test stand-in must be executable
 	test, err := parseDecodeCI(t, decodeStdinLine,
-		"cmd=foreground:seq=1:exec=ze bgp decode --json --famly ipv4/unicast -:stdin=payload", decodeExpectLine)
+		"cmd=foreground:seq=1:exec=ze show bgp decode --famly ipv4/unicast - | json:stdin=payload", decodeExpectLine)
 	require.NoError(t, err, "the reader no longer interprets exec= words; ze does")
 
 	r := NewDecodingRunner(NewDecodingTests(dir), dir, zePath)
