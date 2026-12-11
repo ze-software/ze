@@ -24,7 +24,14 @@ govern every design choice on this surface:
    through `| text` and `| table` on any terminal width. Scripts read the exact
    same data through `| json`, `| yaml`, `| ndjson`, or `| raw`.
 
+The JSON that `| json` and `| ndjson` print, and the JSON any pipe operation
+writes after them, keeps `<`, `>` and `&` as those characters, so a usage line
+reads `request cache expire <id>` as its owner wrote it. Go's encoder escapes
+them for HTML by default; the pipe layer turns that off in its one encoder.
+`| raw` is the dispatcher's own bytes and is not re-encoded.
+
 <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog, AnswerShape -->
+<!-- source: internal/component/command/pipe.go -- marshalPipeJSON, encodePipeJSON -->
 
 ## Why one rich data tree beats fragmented subcommands
 
@@ -273,8 +280,8 @@ or pipe aliases, runs that view, by the same rewrite into the pipe form:
 
 The word is judged in this order: a registered child command first, then a
 view of the command, then the value of its default selector. A registered
-child command wins over the word: `show l2tp tunnel history` is the `history`
-child, and a tunnel named `history` is `show l2tp tunnel | limit id history`.
+child command wins over the word: `show pki certificate pem` is the `pem`
+child, and a certificate named `pem` is `show pki certificate | limit name pem`.
 A peer or an interface whose name is a view's name is reached with the full
 pipe: `show interface | limit name summary`. Two words are refused with the
 `| limit` form as the fix. A command that declares no default selector
