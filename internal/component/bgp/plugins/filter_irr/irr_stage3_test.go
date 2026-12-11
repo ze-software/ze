@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	// The BGP subsystem registers the nonzero-as-number and peer-selector
+	// value kinds the `| limit` keys name, so the dispatcher can judge them.
+	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -37,6 +40,13 @@ func registerIRRPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q", decl.Argument)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -44,6 +54,7 @@ func registerIRRPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
@@ -59,7 +70,15 @@ func registerIRRPipesForTest(t *testing.T) {
 		command.UnregisterPluginPipeFilters(owner)
 		t.Fatalf("RegisterPluginAliases: %v", err)
 	}
+	// The default selector and the retired spellings, as Stage 1 records them,
+	// so command.CanonicalLine judges the words typed after the command.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
 	t.Cleanup(func() {
+		command.UnregisterPluginCommandDeclarations(owner)
 		command.UnregisterPluginAliases(owner)
 		command.UnregisterPluginPipeFilters(owner)
 	})
@@ -244,12 +263,93 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 		}
 	}
 
-	// 9. Retired `show bgp irr prefix` positional argument refuses with exact Stage 3 fix.
-	st, _, err = plug.handleCommandWithPipes(cmdShowIRR, []string{"prefix", "192.0.2.1"}, nil)
-	if err == nil || st != statusError {
-		t.Fatalf("retired prefix arg succeeded; want error")
+	// 9. The words typed after the command are judged by the dispatcher from
+	// the declarations alone (spec-cli-command-rationalization-families AC-9,
+	// AC-11): views run, one peer is the default selector's value, the retired
+	// `prefix` spellings are refused with their fix (the typed peer filled only
+	// when the peer-selector kind accepts it), and a bad `| limit` value is
+	// refused by its kind.
+	for _, tc := range []struct {
+		line string
+		want string
+	}{
+		{"show bgp irr status", "show bgp irr | status"},
+		{"show bgp irr 192.0.2.1", "show bgp irr | limit peer 192.0.2.1"},
+	} {
+		got, canonErr := command.CanonicalLine(tc.line)
+		if canonErr != nil {
+			t.Errorf("CanonicalLine(%q) refused: %v", tc.line, canonErr)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.line, got, tc.want)
+		}
 	}
-	if !strings.Contains(err.Error(), "show bgp irr | get prefixes | limit peer 192.0.2.1") {
-		t.Errorf("refusal = %q, want Stage 3 fix", err.Error())
+	for _, tc := range []struct {
+		line    string
+		wantFix string
+		absent  string
+	}{
+		{"show bgp irr prefix", "show bgp irr | get prefixes | limit peer <peer>", ""},
+		{"show bgp irr prefix 192.0.2.1", "show bgp irr | get prefixes | limit peer 192.0.2.1", ""},
+		{"show bgp irr prefix as65001", "show bgp irr | get prefixes | limit peer <peer>", "limit peer as65001"},
+		{"show bgp irr | get prefixes | limit peer as65001", "show bgp irr | get prefixes | limit peer 192.0.2.1", ""},
+		{"show bgp irr | limit asn 0", "show bgp irr | limit asn", ""},
+		{"show bgp irr | limit asn -1", "show bgp irr | limit asn", ""},
+		{"show bgp irr | limit asn 4294967296", "show bgp irr | limit asn", ""},
+	} {
+		got, canonErr := command.CanonicalLine(tc.line)
+		if canonErr == nil {
+			t.Errorf("CanonicalLine(%q) = %q; want a refusal", tc.line, got)
+			continue
+		}
+		if !strings.Contains(canonErr.Error(), tc.wantFix) {
+			t.Errorf("CanonicalLine(%q) refusal = %q, want fix %q", tc.line, canonErr.Error(), tc.wantFix)
+		}
+		if tc.absent != "" && strings.Contains(canonErr.Error(), tc.absent) {
+			t.Errorf("CanonicalLine(%q) refusal = %q copies the unchecked word (%q)", tc.line, canonErr.Error(), tc.absent)
+		}
+	}
+	if _, canonErr := command.CanonicalLine("show bgp irr | get prefixes | limit peer as65001"); canonErr == nil ||
+		!strings.Contains(canonErr.Error(), "invalid peer in | limit peer") {
+		t.Errorf("| limit peer as65001 refusal = %v, want the peer-selector kind's problem", canonErr)
+	}
+
+	// 10. A peer no enrolled ASN lists is refused by this plugin, naming the
+	// enrolled peers, never answered with no rows (AC-11, AC-13).
+	st, _, err = plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+		{Name: "get", Args: []string{"prefixes"}},
+		{Name: "limit", Args: []string{"peer", "nosuchpeer"}},
+	})
+	if err == nil || st != statusError {
+		t.Fatalf("| limit peer nosuchpeer succeeded (%q, %v); want the unknown-peer refusal", st, err)
+	}
+	for _, want := range []string{`"nosuchpeer"`, "192.0.2.1, 192.0.2.2", "show bgp irr | limit peer 192.0.2.1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("unknown-peer refusal = %q, want it to hold %q", err.Error(), want)
+		}
+	}
+}
+
+// VALIDATES: the unknown-peer refusal of an empty enrollment says no peer is
+// enrolled and points at the bare command, and an enrolled peer passes by
+// address in any spelling netip reads as the same address.
+// PREVENTS: an empty enrollment answering every `| limit peer` with no rows.
+func TestIRRUnenrolledPeerRefusal(t *testing.T) {
+	empty := &irrPlugin{byASN: map[uint32]*asnState{}}
+	err := empty.unenrolledPeerRefusal([]string{"192.0.2.1"})
+	if err == nil {
+		t.Fatal("empty enrollment accepted a peer; want the refusal")
+	}
+	if !strings.Contains(err.Error(), "no peer is enrolled in IRR filtering") {
+		t.Errorf("empty-enrollment refusal = %q, want it to say no peer is enrolled", err.Error())
+	}
+
+	plug := newStage3IRRPlugin()
+	if refusal := plug.unenrolledPeerRefusal([]string{"192.0.2.2"}); refusal != nil {
+		t.Errorf("enrolled peer 192.0.2.2 refused: %v", refusal)
+	}
+	if refusal := plug.unenrolledPeerRefusal(nil); refusal != nil {
+		t.Errorf("no peer filter refused: %v", refusal)
 	}
 }

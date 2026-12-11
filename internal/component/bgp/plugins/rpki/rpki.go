@@ -246,6 +246,10 @@ func commandDecls() []sdk.CommandDecl {
 				"expire-interval",
 			},
 			AddressFields: []string{columnAddress},
+			// One word after the command is a prefix: `show bgp rpki
+			// 192.0.2.0/24` answers as `show bgp rpki | limit prefix 192.0.2.0/24`.
+			DefaultSelector:  limitKeyPrefix,
+			RetiredSpellings: rpkiRetiredSpellings(),
 			Examples: []sdk.CommandExampleDecl{
 				{Command: "show bgp rpki", Summary: "Show RPKI validation overview and RTR cache servers"},
 				{Command: "show bgp rpki | status", Summary: "Show RPKI health and cache session rollups"},
@@ -290,6 +294,12 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow ROA or ASPA entries by prefix or ASN",
 			Argument:    "text",
 			Keys:        []string{limitKeyPrefix, limitKeyASN},
+			// The dispatcher judges each value by its kind before the command
+			// runs and hands the handler the canonical value (parseRPKILimits).
+			KeyValues: []rpc.KeyValueDecl{
+				{Key: limitKeyPrefix, Kind: valueKindIPPrefix},
+				{Key: limitKeyASN, Kind: valueKindASNumber},
+			},
 		},
 		{
 			Command:     commandShowRPKI,
@@ -1623,11 +1633,11 @@ func hasPipeOp(ops []sdk.PipeOperation, name string) bool {
 func (rp *rPKIPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case commandShowRPKI:
-		return rp.showRPKICommand(args, pipes)
+		return rp.showRPKICommand(pipes)
 	case "request bgp rpki validate":
 		return rp.validateCommand(args)
 	default:
-		return statusError, "", refuseRetiredRPKICommand(command, args)
+		return statusError, "", refuseUnknownRPKICommand(command)
 	}
 }
 

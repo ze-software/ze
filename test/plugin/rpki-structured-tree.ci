@@ -5,16 +5,23 @@
 # (settings, counters, full-RTR `cache-servers`, and count-only `roas`/`aspas`
 # objects without serializing entry arrays), do `| status`, `| summary`,
 # `| cache`, `| roas`, `| roas | limit prefix <pfx>`, and `| aspas | limit asn <asn>`
-# materialize and filter server-side via Stage 1 `PipeDecl.Keys`, and do all five
-# retired RPKI subcommands refuse with exact Stage 3 fixes?
+# materialize and filter server-side via Stage 1 `PipeDecl.Keys`, do the view
+# words run as their pipes, and are the retired `roa`/`aspa` spellings and a
+# malformed `| limit prefix` refused by the dispatcher from the plugin's Stage 1
+# declarations (retired spellings, key value kinds), with the typed value filled
+# into the fix only when its kind accepts it?
 # WHY NOT A UNIT TEST: Unit tests call `rPKIPlugin.handleCommandWithPipes`
-# directly; only a live daemon proves Stage 1 `PipeDecl.Keys` registration,
-# live RTR sync into the VRP and ASPA caches, SSH pipe alias expansion
-# (`| cache`, `| roas`, `| aspas`), and retired-command refusal routing end-to-end.
+# directly, and command.CanonicalLine tests register the declarations by hand;
+# only a live daemon proves the Stage 1 `PipeDecl.Keys`, key-values and
+# retired-spelling declarations reach the dispatcher, live RTR sync into the
+# VRP and ASPA caches, SSH pipe alias expansion (`| cache`, `| roas`,
+# `| aspas`), and retired-spelling refusal routing end-to-end.
 #
-# VALIDATES: spec-show-bgp-structured-tree User Story 2, AC-4, AC-11, R-7.
+# VALIDATES: spec-show-bgp-structured-tree User Story 2, AC-4, AC-11, R-7;
+#   spec-cli-command-rationalization-families AC-9, AC-11, AC-13.
 # PREVENTS: bare `show bgp rpki` serializing full VRP/ASPA arrays, broken Stage 1
-#   keyed `| limit` registration, or retired RPKI subcommands remaining accepted.
+#   keyed `| limit` registration, retired RPKI subcommands remaining accepted,
+#   or a word no kind accepted being copied into a fix.
 
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -177,8 +184,35 @@ cmd=foreground:seq=16:exec=ze cli -c "show bgp rpki aspa":exit=1
 expect=stderr:contains=show bgp rpki | aspas
 reject=stdout:contains="aspas":[
 
+# AC-11: the word after `roa` is the typed `<prefix>` or `<asn>` placeholder,
+# filled into the fix only when the key's kind (ip-prefix, as-number) accepts
+# it; any other word meets `roa *`, whose fix names the key with usage text and
+# never copies the word.
+cmd=foreground:seq=17:exec=ze cli -c "show bgp rpki roa 192.0.2.0/24":exit=1
+expect=stderr:contains=show bgp rpki | roas | limit prefix 192.0.2.0/24
+reject=stdout:contains="roas":[
+
+cmd=foreground:seq=18:exec=ze cli -c "show bgp rpki roa 65001":exit=1
+expect=stderr:contains=show bgp rpki | roas | limit asn 65001
+reject=stdout:contains="roas":[
+
+cmd=foreground:seq=19:exec=ze cli -c "show bgp rpki roa foo":exit=1
+expect=stderr:contains=show bgp rpki | roas | limit prefix <pfx>
+reject=stderr:contains=limit prefix foo
+reject=stdout:contains="roas":[
+
+cmd=foreground:seq=20:exec=ze cli -c "show bgp rpki aspa 65001":exit=1
+expect=stderr:contains=show bgp rpki | aspas | limit asn 65001
+reject=stdout:contains="aspas":[
+
+# AC-13: `| limit prefix` is of the ip-prefix kind, so the dispatcher refuses a
+# value that is no prefix before bgp-rpki runs, rather than answering no rows.
+cmd=foreground:seq=21:exec=ze cli -c "show bgp rpki | roas | limit prefix foo":exit=1
+expect=stderr:contains=invalid IP prefix in | limit prefix
+reject=stdout:contains="roas":[
+
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=17:name=daemon:signal=term
-cmd=stop:seq=18:name=rtr
+cmd=stop:seq=22:name=daemon:signal=term
+cmd=stop:seq=23:name=rtr

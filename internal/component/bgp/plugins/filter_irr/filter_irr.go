@@ -951,6 +951,10 @@ func commandDecls() []sdk.CommandDecl {
 				"and narrow with | limit asn <asn> or | limit peer <sel>.",
 			Shape:   "tab",
 			Columns: irrEntryColumns,
+			// One word after the command is a peer: `show bgp irr 192.0.2.1`
+			// answers as `show bgp irr | limit peer 192.0.2.1`.
+			DefaultSelector:  limitKeyPeer,
+			RetiredSpellings: irrRetiredSpellings(),
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowIRR, Summary: "Show IRR filter enforcement status for all enrolled ASNs"},
 				{Command: cmdShowIRR + " | status", Summary: "Show IRR filter health rollups and entries"},
@@ -995,6 +999,12 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow IRR entries or prefix lists by ASN or peer",
 			Argument:    "text",
 			Keys:        []string{limitKeyASN, limitKeyPeer},
+			// The dispatcher judges each value by its kind before the command
+			// runs and hands the handler the canonical value (parseIRRLimits).
+			KeyValues: []rpc.KeyValueDecl{
+				{Key: limitKeyASN, Kind: valueKindNonzeroASNumber},
+				{Key: limitKeyPeer, Kind: valueKindPeerSelector},
+			},
 		},
 		{
 			Command:     cmdShowIRR,

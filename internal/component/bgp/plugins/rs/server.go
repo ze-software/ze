@@ -132,6 +132,13 @@ const (
 	tokenPeers    = "peers"
 	tokenRunning  = "running"
 
+	// valueKindPeerSelector is the value kind of `| limit peer`, by the name
+	// the BGP subsystem registers it under (internal/component/bgp/plugin):
+	// one peer, by address or name, because matchesRSPeerSelector matches a
+	// peer's name or address and nothing else. A glob, a list, an exclusion
+	// or as<N> is refused by the dispatcher rather than answering no rows.
+	valueKindPeerSelector = "peer-selector"
+
 	// Text format tokens of a peer event's source identity and session facts,
 	// which the show rows also use as their keys.
 	tokenPeerOwner          = "peer-owner"
@@ -367,6 +374,18 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:         "tab",
 			Columns:       []string{tokenPeer, tokenAddress, tokenRemote, "up"},
 			AddressFields: []string{tokenAddress},
+			// One word after the command is a peer: `show bgp rs edge1`
+			// answers as `show bgp rs | limit peer edge1`. The retired
+			// `peers` subcommand is refused with its fix before the word
+			// could be read as a peer; `status` is a view and runs.
+			DefaultSelector: tokenPeer,
+			RetiredSpellings: []rpc.RetiredSpellingDecl{
+				{
+					Pattern:     tokenPeers,
+					Why:         "route server peer listing moved onto bare show bgp rs",
+					Replacement: cmdShowBGPRS,
+				},
+			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowBGPRS, Summary: "Show route server status and all tracked peers"},
 				{Command: cmdShowBGPRS + " | limit peer edge1", Summary: "Show route server state narrowed to one peer"},
@@ -388,6 +407,9 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow route server peers by peer name or address",
 			Argument:    "text",
 			Keys:        []string{tokenPeer},
+			// The dispatcher judges the value by the BGP subsystem's
+			// peer-selector kind before the command runs (parseRSLimitPeers).
+			KeyValues: []rpc.KeyValueDecl{{Key: tokenPeer, Kind: valueKindPeerSelector}},
 		},
 		{
 			Command:     cmdShowBGPRS,
@@ -516,8 +538,8 @@ func RunRouteServer(conn net.Conn) int {
 	})
 
 	// Register command handler: responds to "show bgp rs" and its declared pipes.
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
-		return rs.handleCommandWithPipes(command, args, pipes)
+	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return rs.handleCommandWithPipes(command, pipes)
 	})
 
 	// Register the config transaction for YANG-delivered worker-queue-size.

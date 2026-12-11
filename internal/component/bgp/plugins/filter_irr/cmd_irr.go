@@ -4,12 +4,9 @@
 package filter_irr
 
 import (
-	"strings"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -59,34 +56,15 @@ func registerIRRShapes() {
 	command.RegisterAddressFields([]string{cmdShowIRR, cmdShowIRRCheck})
 }
 
-func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) > 0 {
-		return plugin.OperatorErrorResponse(refuseIRRPositionalArgs(args)), nil
-	}
+// forwardShowIRR forwards `show bgp irr` to the plugin. It reads no word typed
+// after the command: the dispatcher has rewritten one word into
+// `| limit peer <word>` or a view, or refused it with its fix, before this
+// handler runs (commandDecls, DefaultSelector and RetiredSpellings).
+func forwardShowIRR(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, nil, ctx.PeerSelector())
 }
 
 func forwardShowIRRCheck(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRCheck, args, ctx.PeerSelector())
-}
-
-func refuseIRRPositionalArgs(args []string) *opererr.Error {
-	if strings.EqualFold(args[0], "prefix") {
-		fix := "show bgp irr | get prefixes | limit peer <peer>"
-		if len(args) > 1 && args[1] != "" {
-			fix = "show bgp irr | get prefixes | limit peer " + args[1]
-		}
-		return opererr.New(
-			`"show bgp irr prefix" is retired`,
-			"IRR prefix list queries moved onto show bgp irr with | get prefixes (or | prefixes) and | limit peer / | limit asn",
-			fix,
-		)
-	}
-	return opererr.New(
-		"show bgp irr does not accept positional arguments",
-		"narrow IRR entries or prefix lists with | limit asn <asn> or | limit peer <sel>, or use | prefixes",
-		"show bgp irr | limit peer <peer>",
-	)
 }

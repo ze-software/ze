@@ -1212,27 +1212,17 @@ func (rs *routeServer) runCapturedRefresh(ctx context.Context, done chan struct{
 
 // handleCommand processes command requests without declared pipe operations.
 func (rs *routeServer) handleCommand(command string) (string, any, error) {
-	return rs.handleCommandWithPipes(command, nil, nil)
+	return rs.handleCommandWithPipes(command, nil)
 }
 
 // handleCommandWithPipes processes command requests via SDK execute-command callback.
-// Returns (status, data, error) for the SDK to send back to the engine.
-func (rs *routeServer) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+// It takes no words typed after the command: the dispatcher has already
+// rewritten or refused them (showRSCommand). Returns (status, data, error) for
+// the SDK to send back to the engine.
+func (rs *routeServer) handleCommandWithPipes(command string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowBGPRS:
-		return rs.showRSCommand(args, pipes)
-	case "show bgp rs peers":
-		return statusError, "", opererr.New(
-			`"show bgp rs peers" is retired`,
-			"route server peer listing moved onto bare show bgp rs",
-			cmdShowBGPRS,
-		)
-	case "show bgp rs status":
-		return statusError, "", opererr.New(
-			`"show bgp rs status" is retired`,
-			"route server status moved onto show bgp rs as the | status pipe view",
-			cmdShowBGPRS+" | status",
-		)
+		return rs.showRSCommand(pipes)
 	default:
 		return statusError, "", opererr.New(
 			"unknown command: "+command,
@@ -1242,33 +1232,18 @@ func (rs *routeServer) handleCommandWithPipes(command string, args []string, pip
 	}
 }
 
-func (rs *routeServer) showRSCommand(args []string, pipes []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		switch strings.ToLower(args[0]) {
-		case tokenPeers:
-			return statusError, "", opererr.New(
-				`"show bgp rs peers" is retired`,
-				"route server peer listing moved onto bare show bgp rs",
-				cmdShowBGPRS,
-			)
-		case pipeOpStatus:
-			return statusError, "", opererr.New(
-				`"show bgp rs status" is retired`,
-				"route server status moved onto show bgp rs as the | status pipe view",
-				cmdShowBGPRS+" | status",
-			)
-		default:
-			return statusError, "", opererr.New(
-				"show bgp rs does not accept positional arguments",
-				"narrow route server peers with | limit peer <sel>, or view | status or | summary",
-				cmdShowBGPRS+" | limit peer <peer>",
-			)
-		}
-	}
-
+// showRSCommand answers `show bgp rs` and its declared pipes. It reads no word
+// typed after the command: the dispatcher rewrites one word into
+// `| limit peer <word>` or a view, refuses the retired `peers` with its fix,
+// and refuses any other word, before the command reaches this plugin
+// (commandDecls, DefaultSelector and RetiredSpellings).
+func (rs *routeServer) showRSCommand(pipes []sdk.PipeOperation) (string, any, error) {
 	selectors, err := parseRSLimitPeers(pipes)
 	if err != nil {
 		return statusError, "", err
+	}
+	if refusal := rs.unknownPeerRefusal(selectors); refusal != nil {
+		return statusError, "", refusal
 	}
 
 	wantStatus := rsHasPipeOp(pipes, pipeOpStatus)
@@ -1319,6 +1294,12 @@ func rsHasPipeOp(pipes []sdk.PipeOperation, name string) bool {
 	return false
 }
 
+// parseRSLimitPeers reads the `| limit peer` values. The dispatcher has already
+// judged each operation: its arity and key against the declared keys
+// (pipeDecls) and its value against the `peer-selector` kind, so the value
+// arrives in its canonical form. An operation it did not judge means the
+// declaration and this reader disagree, a Ze defect answered as an internal
+// fault, never as a second operator refusal (ai/rules/no-layering.md).
 func parseRSLimitPeers(pipes []sdk.PipeOperation) ([]string, error) {
 	var selectors []string
 	for _, op := range pipes {
@@ -1326,29 +1307,107 @@ func parseRSLimitPeers(pipes []sdk.PipeOperation) ([]string, error) {
 			continue
 		}
 		if len(op.Args) != 2 {
-			return nil, opererr.New(
-				"show bgp rs | limit requires <key> <value>",
-				"valid limit key for show bgp rs is peer",
-				cmdShowBGPRS+" | limit peer <peer>",
-			)
+			return nil, rsLimitFault(op.Args)
 		}
 		if !strings.EqualFold(op.Args[0], tokenPeer) {
-			return nil, opererr.New(
-				"unknown | limit key for show bgp rs: "+op.Args[0],
-				"valid limit key for show bgp rs is peer",
-				cmdShowBGPRS+" | limit peer <peer>",
-			)
-		}
-		if strings.TrimSpace(op.Args[1]) == "" {
-			return nil, opererr.New(
-				"show bgp rs | limit peer requires a non-empty peer selector",
-				"provide a configured peer name or peer IP address",
-				cmdShowBGPRS+" | limit peer <peer>",
-			)
+			return nil, rsLimitFault(op.Args)
 		}
 		selectors = append(selectors, op.Args[1])
 	}
 	return selectors, nil
+}
+
+// rsLimitFault is the internal fault of a `| limit` operation the dispatcher
+// passed and this plugin cannot read. The words are bounded before they are
+// quoted.
+func rsLimitFault(args []string) error {
+	const echoMax = 64
+	var tb textbuf.Buffer
+	tb.Str("BUG: bgp-rs: show bgp rs | limit")
+	for _, arg := range args {
+		tb.Byte(' ').Quoted(arg[:min(len(arg), echoMax)])
+	}
+	tb.Str(" passed the dispatcher's judgment but this plugin does not read it")
+	return errors.New(tb.String())
+}
+
+// rsPeersShownMax bounds the peers an unknown-peer refusal lists, so a large
+// route server cannot flood the operator's terminal.
+const rsPeersShownMax = 16
+
+// unknownPeerRefusal answers the refusal of the first `| limit peer` value no
+// route-server peer matches, or nil when every value names one. The
+// dispatcher's peer-selector kind judges the value's form; only this plugin
+// holds its peers, so only it can tell a peer it serves from one it does not,
+// and an unknown peer is refused here rather than answered with no rows
+// (spec-cli-command-rationalization-families AC-13). A word the default
+// selector made a peer (`show bgp rs staus`) meets the same refusal.
+//
+// Safe for concurrent use: it holds rs.mu for reading.
+func (rs *routeServer) unknownPeerRefusal(selectors []string) error {
+	if len(selectors) == 0 {
+		return nil
+	}
+	rs.mu.RLock()
+	defer rs.mu.RUnlock()
+	for _, selector := range selectors {
+		if rs.anyPeerMatchesLocked(selector) {
+			continue
+		}
+		return unknownRSPeerError(selector, rs.heldPeersLocked())
+	}
+	return nil
+}
+
+// anyPeerMatchesLocked reports whether a peer of the route server matches
+// selector. The caller MUST hold rs.mu.
+func (rs *routeServer) anyPeerMatchesLocked(selector string) bool {
+	one := []string{selector}
+	for _, p := range rs.peers {
+		if matchesRSPeerSelector(p, one) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldPeersLocked answers each route-server peer once, by its configured name
+// or, when it has none, its address, sorted. The caller MUST hold rs.mu.
+func (rs *routeServer) heldPeersLocked() []string {
+	var held []string
+	for _, p := range rs.peers {
+		label := p.Name
+		if label == "" {
+			label = p.Address
+		}
+		if !slices.Contains(held, label) {
+			held = append(held, label)
+		}
+	}
+	slices.Sort(held)
+	return held
+}
+
+// unknownRSPeerError words the refusal of a peer the route server does not
+// hold: the value, the peers it holds (at most rsPeersShownMax of them), and a
+// fix that narrows to a held peer, or shows the route server when it holds none.
+func unknownRSPeerError(selector string, held []string) error {
+	const echoMax = 64
+	var problem, why, fix textbuf.Buffer
+	problem.Str("no route-server peer matches ").
+		Quoted(selector[:min(len(selector), echoMax)]).Str(" in | limit peer")
+	if len(held) == 0 {
+		why.Str("the route server holds no peer yet, so no peer has rows to show")
+		return opererr.New(problem.String(), why.String(), cmdShowBGPRS)
+	}
+	why.Str("the route-server peers are ")
+	shown := held[:min(len(held), rsPeersShownMax)]
+	why.Str(strings.Join(shown, ", "))
+	if more := len(held) - len(shown); more > 0 {
+		why.Str(" and ").Int(int64(more)).Str(" more")
+	}
+	fix.Str(cmdShowBGPRS).Str(" | limit peer ").Str(held[0])
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 func matchesRSPeerSelector(p *PeerState, selectors []string) bool {

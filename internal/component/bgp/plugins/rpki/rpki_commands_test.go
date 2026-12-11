@@ -180,6 +180,11 @@ func TestRoaLookupNotCovered(t *testing.T) {
 	assert.EqualValues(t, 0, m["covering-vrps"])
 }
 
+// VALIDATES: a `| limit prefix` value the handler cannot convert is answered as
+// an internal fault, never with rows and never as a second operator refusal:
+// the operator's refusal is the dispatcher's, from the ip-prefix kind
+// (TestShowBGPRPKILazyTreeWiring, part 7).
+// PREVENTS: an unconvertible value silently answering every ROA.
 func TestRoaInvalidPrefix(t *testing.T) {
 	rp := newTestPlugin()
 	status, _, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
@@ -187,8 +192,9 @@ func TestRoaInvalidPrefix(t *testing.T) {
 		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "not-a-prefix"}},
 	})
 	assert.Equal(t, statusError, status)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid prefix")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BUG: bgp-rpki")
+	assert.Contains(t, err.Error(), "does not convert")
 }
 
 func TestSummaryCommand(t *testing.T) {
@@ -346,6 +352,9 @@ func TestAspaCommandLookupNotFound(t *testing.T) {
 	assert.Equal(t, false, m["found"])
 }
 
+// VALIDATES: a `| limit asn` value the handler cannot convert is an internal
+// fault; the operator's refusal is the dispatcher's, from the as-number kind.
+// PREVENTS: an unconvertible AS number silently answering every ASPA record.
 func TestAspaCommandBadASN(t *testing.T) {
 	rp := newTestPlugin()
 	status, _, err := rp.handleCommandWithPipes(commandShowRPKI, nil, []sdk.PipeOperation{
@@ -353,8 +362,9 @@ func TestAspaCommandBadASN(t *testing.T) {
 		{Name: pipeOpLimit, Args: []string{limitKeyASN, "notanumber"}},
 	})
 	assert.Equal(t, statusError, status)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid ASN")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BUG: bgp-rpki")
+	assert.Contains(t, err.Error(), "does not convert")
 }
 
 // jsonKeys returns an object's field names in sorted order, so two answers can be
@@ -441,11 +451,14 @@ func TestHandleCommandDispatch(t *testing.T) {
 		{"show bgp rpki | get roas", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpGet, Args: []string{branchROAs}}}, true, ""},
 		{"show bgp rpki | get aspas", "show bgp rpki", nil, []sdk.PipeOperation{{Name: pipeOpGet, Args: []string{branchASPAs}}}, true, ""},
 		{"request bgp rpki validate", "request bgp rpki validate", []string{"10.0.0.0/8", "65001"}, nil, true, ""},
-		{"retired show bgp rpki status", "show bgp rpki status", nil, nil, false, "show bgp rpki | status"},
-		{"retired show bgp rpki cache", "show bgp rpki cache", nil, nil, false, "show bgp rpki | cache"},
-		{"retired show bgp rpki roa", "show bgp rpki roa", nil, nil, false, "show bgp rpki | roas"},
-		{"retired show bgp rpki summary", "show bgp rpki summary", nil, nil, false, "show bgp rpki | summary"},
-		{"retired show bgp rpki aspa", "show bgp rpki aspa", nil, nil, false, "show bgp rpki | aspas"},
+		// The retired paths are no command this plugin serves: the dispatcher
+		// answers their words before dispatch (TestShowBGPRPKILazyTreeWiring,
+		// part 7), and a caller that bypassed it is told the command is unknown.
+		{"retired show bgp rpki status", "show bgp rpki status", nil, nil, false, "unknown RPKI command"},
+		{"retired show bgp rpki cache", "show bgp rpki cache", nil, nil, false, "unknown RPKI command"},
+		{"retired show bgp rpki roa", "show bgp rpki roa", nil, nil, false, "unknown RPKI command"},
+		{"retired show bgp rpki summary", "show bgp rpki summary", nil, nil, false, "unknown RPKI command"},
+		{"retired show bgp rpki aspa", "show bgp rpki aspa", nil, nil, false, "unknown RPKI command"},
 		{"unknown command", "rpki unknown", nil, nil, false, "unknown RPKI command"},
 	}
 	for _, tt := range tests {

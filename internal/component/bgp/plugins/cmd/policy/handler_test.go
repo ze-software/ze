@@ -357,7 +357,13 @@ func TestPolicyLimitPeerNarrowsChainAndDryRun(t *testing.T) {
 	assert.Contains(t, string(raw), "192.0.2.2")
 	assert.Contains(t, string(raw), "198.51.100.3")
 
-	narrowResp, err := handleShowPolicyChain(ctx, commandtest.Args("import").WithPipeOperations([]command.PipeOperation{limitOp("edge-1")}))
+	// The direction reaches the handler bound to the model's `direction` leaf,
+	// as ValidateArgs binds it on the daemon route.
+	directionDefs := []command.ArgDef{commandtest.Must(command.NewEnumArg(policyLeafDirection,
+		[]string{policyDirImport, policyDirExport}, command.ArgOptions{}))}
+	importArgs, err := command.ValidateArgs([]string{policyDirImport}, directionDefs, nil)
+	require.NoError(t, err)
+	narrowResp, err := handleShowPolicyChain(ctx, importArgs.WithPipeOperations([]command.PipeOperation{limitOp("edge-1")}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, narrowResp.Status)
 	raw, err = json.Marshal(narrowResp.Data)
@@ -376,14 +382,12 @@ func TestPolicyLimitPeerNarrowsChainAndDryRun(t *testing.T) {
 	assert.Contains(t, string(raw), "192.0.2.2")
 	assert.NotContains(t, string(raw), "198.51.100.3")
 
-	// Unknown peer and invalid positional args are refused.
+	// An unknown peer is refused. Words left after the direction (`show policy
+	// chain peer edge-1`) never reach the handler: the dispatcher refuses them
+	// (test/ui/limit-old-form-is-refused.ci, seq 7).
 	missingResp, err := handleShowPolicyChain(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{limitOp("nosuch")}))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, missingResp.Status)
-
-	extraResp, err := handleShowPolicyChain(ctx, commandtest.Args("peer", "edge-1"))
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, extraResp.Status)
 
 	// 3. `show policy test` preserves direction, filter, update, route-kind, source-asn4 and narrows via `| limit peer`.
 	// Minimal valid 23-byte BGP UPDATE (16x 0xFF marker, length 23 = 0x0017, type 2, 0 withdrawn, 0 path attrs).

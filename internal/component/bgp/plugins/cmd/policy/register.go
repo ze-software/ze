@@ -12,6 +12,12 @@ const (
 	cmdShowPolicyTest  = "show policy test"
 	pipeOpLimit        = "limit"
 	limitKeyPeer       = "peer"
+
+	// valueKindPeerSelection is the value kind of `| limit peer`, by the name
+	// the BGP subsystem registers it under (internal/component/bgp/plugin):
+	// every form of the peer selector grammar, which filterPeersByPolicySelector
+	// reads.
+	valueKindPeerSelection = "peer-selection"
 )
 
 func init() {
@@ -30,8 +36,16 @@ func init() {
 			Description: "Narrow policy inspection by peer selector",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPeer},
+			KeyKinds:    map[string]string{limitKeyPeer: valueKindPeerSelection},
 		},
 	)
+	// One word left after the command's own leaves is a peer selector:
+	// `show policy chain import edge1` answers as
+	// `show policy chain import | limit peer edge1`. The first unclaimed word is
+	// the direction leaf's, as the dispatcher gives an open positional leaf its
+	// word before the default selector runs.
+	command.RegisterDefaultSelector([]string{cmdShowPolicyChain, cmdShowPolicyTest},
+		command.SelectByKey(limitKeyPeer))
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-bgp:show-policy-chain",

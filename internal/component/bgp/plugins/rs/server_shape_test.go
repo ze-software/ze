@@ -199,7 +199,7 @@ func sortedRowKeys(row map[string]any) string {
 
 // TestStatusHoldsNoRowSet proves the `show bgp rs | status` view carries
 // distinct lifecycle collections and peer rollup scalars (no single row set),
-// while retired `show bgp rs status` refuses with an actionable fix.
+// while the plugin serves no retired `show bgp rs status` path.
 //
 // VALIDATES: A-4 for `show bgp rs | status`.
 // PREVENTS: status view drifting from its structured lifecycle + rollup
@@ -207,7 +207,7 @@ func sortedRowKeys(row map[string]any) string {
 func TestStatusHoldsNoRowSet(t *testing.T) {
 	rs := newTestRouteServer(t)
 
-	status, answer, err := rs.handleCommandWithPipes("show bgp rs", nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
+	status, answer, err := rs.handleCommandWithPipes("show bgp rs", []sdk.PipeOperation{{Name: pipeOpStatus}})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -226,8 +226,10 @@ func TestStatusHoldsNoRowSet(t *testing.T) {
 		"peers-down":  0,
 	}, envelope, "the complete status document holds distinct collections and scalar fields")
 
+	// `show bgp rs status` runs as the `| status` view in the dispatcher
+	// (TestShowBGPRSStructuredWiring); this plugin serves no such path.
 	st, _, retiredErr := rs.handleCommand("show bgp rs status")
 	require.Error(t, retiredErr)
 	require.Equal(t, statusError, st)
-	require.Contains(t, retiredErr.Error(), "show bgp rs | status")
+	require.Contains(t, retiredErr.Error(), "unknown command")
 }

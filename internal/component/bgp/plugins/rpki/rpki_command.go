@@ -6,6 +6,7 @@ package rpki
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -29,6 +31,12 @@ const (
 
 	limitKeyPrefix = "prefix"
 	limitKeyASN    = "asn"
+
+	// The value kinds of the `| limit` keys, by the names the BGP subsystem
+	// registers them under (internal/component/bgp/plugin). The dispatcher
+	// judges a value by its kind before this plugin sees it.
+	valueKindIPPrefix = "ip-prefix"
+	valueKindASNumber = "as-number"
 
 	branchCacheServers = "cache-servers"
 	branchROAs         = "roas"
@@ -46,11 +54,12 @@ type rpkiLimitFilter struct {
 // Bare `show bgp rpki` emits settings, counters, effective actions, full-RTR
 // `cache-servers[]`, and lazy counts for `roas` and `aspas` without ever
 // serializing full VRP or ASPA tables.
-func (rp *rPKIPlugin) showRPKICommand(args []string, pipes []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		return statusError, "", refuseRPKIPositionalArgs(args)
-	}
-
+//
+// It reads no word typed after the command: the dispatcher rewrites one word
+// into `| limit prefix <word>` or a view, refuses a retired spelling with its
+// fix, and refuses any other word, before the command reaches this plugin
+// (commandDecls, DefaultSelector and RetiredSpellings).
+func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseRPKILimits(pipes)
 	if err != nil {
 		return statusError, "", err
@@ -144,6 +153,13 @@ func remainingGetPaths(firstRest, extra []string) []string {
 	return out
 }
 
+// parseRPKILimits converts the `| limit` operations into the filter. The
+// dispatcher has already judged each operation: its arity and key against the
+// declared keys (pipeDecls) and its value against the key's kind (`ip-prefix`
+// for prefix, `as-number` for asn), so the value arrives in its canonical form.
+// This function only converts it. A value it cannot convert means the kind
+// and this conversion disagree, a Ze defect answered as an internal fault and
+// never as a second operator refusal (ai/rules/no-layering.md).
 func parseRPKILimits(pipes []sdk.PipeOperation) (rpkiLimitFilter, error) {
 	var filter rpkiLimitFilter
 	for _, op := range pipes {
@@ -151,11 +167,7 @@ func parseRPKILimits(pipes []sdk.PipeOperation) (rpkiLimitFilter, error) {
 			continue
 		}
 		if len(op.Args) != 2 {
-			return rpkiLimitFilter{}, opererr.New(
-				"show bgp rpki | limit requires <key> <value>",
-				"valid limit keys for show bgp rpki are prefix and asn",
-				"show bgp rpki | roas | limit prefix 192.0.2.0/24",
-			)
+			return rpkiLimitFilter{}, rpkiLimitFault(op.Args, nil)
 		}
 		key := strings.ToLower(op.Args[0])
 		val := op.Args[1]
@@ -163,34 +175,40 @@ func parseRPKILimits(pipes []sdk.PipeOperation) (rpkiLimitFilter, error) {
 		case limitKeyPrefix:
 			_, ipnet, err := net.ParseCIDR(val)
 			if err != nil {
-				return rpkiLimitFilter{}, opererr.New(
-					"invalid prefix in | limit prefix: "+val,
-					"prefix must be a valid IPv4 or IPv6 CIDR such as 192.0.2.0/24",
-					"show bgp rpki | roas | limit prefix 192.0.2.0/24",
-				)
+				return rpkiLimitFilter{}, rpkiLimitFault(op.Args, err)
 			}
 			filter.prefix = ipnet.String()
 			filter.hasPrefix = true
 		case limitKeyASN:
 			parsed, err := asn.Parse(val)
 			if err != nil {
-				return rpkiLimitFilter{}, opererr.New(
-					"invalid ASN in | limit asn: "+val,
-					"ASN must be a valid 32-bit AS number in range 0..4294967295",
-					"show bgp rpki | roas | limit asn 65001",
-				)
+				return rpkiLimitFilter{}, rpkiLimitFault(op.Args, err)
 			}
 			filter.asn = parsed
 			filter.hasASN = true
 		default:
-			return rpkiLimitFilter{}, opererr.New(
-				"unknown | limit key for show bgp rpki: "+op.Args[0],
-				"valid limit keys for show bgp rpki are prefix and asn",
-				"show bgp rpki | roas | limit prefix 192.0.2.0/24",
-			)
+			return rpkiLimitFilter{}, rpkiLimitFault(op.Args, nil)
 		}
 	}
 	return filter, nil
+}
+
+// rpkiLimitFault is the internal fault of a `| limit` operation the dispatcher
+// passed and this plugin cannot read: the declaration and the conversion
+// disagree, which no operator input can cause. The words are bounded before
+// they are quoted.
+func rpkiLimitFault(args []string, cause error) error {
+	const echoMax = 64
+	var tb textbuf.Buffer
+	tb.Str("BUG: bgp-rpki: show bgp rpki | limit")
+	for _, arg := range args {
+		tb.Byte(' ').Quoted(arg[:min(len(arg), echoMax)])
+	}
+	tb.Str(" passed the dispatcher's judgment but does not convert")
+	if cause != nil {
+		tb.Str(": ").Err(cause)
+	}
+	return errors.New(tb.String())
 }
 
 func rpkiGetPaths(pipes []sdk.PipeOperation) []string {
@@ -210,75 +228,41 @@ func rpkiGetPaths(pipes []sdk.PipeOperation) []string {
 	return paths
 }
 
-func refuseRPKIPositionalArgs(args []string) error {
-	sub := strings.ToLower(args[0])
-	switch sub {
-	case pipeOpStatus:
-		return opererr.New(
-			`"show bgp rpki status" is retired`,
-			"RPKI status moved onto show bgp rpki as the | status pipe view",
-			"show bgp rpki | status",
-		)
-	case "summary":
-		return opererr.New(
-			`"show bgp rpki summary" is retired`,
-			"RPKI summary moved onto show bgp rpki as the | summary pipe view",
-			"show bgp rpki | summary",
-		)
-	case "cache":
-		return opererr.New(
-			`"show bgp rpki cache" is retired`,
-			"RPKI cache server inspection moved onto show bgp rpki as the | cache pipe view",
-			"show bgp rpki | cache",
-		)
-	case "roa":
-		fix := "show bgp rpki | roas"
-		if len(args) > 1 && args[1] != "" {
-			fix = "show bgp rpki | roas | limit prefix " + args[1]
-		}
-		return opererr.New(
-			`"show bgp rpki roa" is retired`,
-			"ROA table queries moved onto show bgp rpki with | roas and | limit prefix / | limit asn",
-			fix,
-		)
-	case "aspa":
-		fix := "show bgp rpki | aspas"
-		if len(args) > 1 && args[1] != "" {
-			fix = "show bgp rpki | aspas | limit asn " + args[1]
-		}
-		return opererr.New(
-			`"show bgp rpki aspa" is retired`,
-			"ASPA table queries moved onto show bgp rpki with | aspas and | limit asn",
-			fix,
-		)
-	default:
-		return opererr.New(
-			"show bgp rpki does not accept positional arguments",
-			"use pipe views (| status, | summary, | cache, | roas, | aspas) or | limit prefix / | limit asn",
-			"show bgp rpki",
-		)
+// The why sentences of the retired `roa` and `aspa` spellings.
+const (
+	whyRetiredROA  = "ROA table queries moved onto show bgp rpki with | roas and | limit prefix / | limit asn"
+	whyRetiredASPA = "ASPA table queries moved onto show bgp rpki with | aspas and | limit asn"
+)
+
+// rpkiRetiredSpellings declares the spellings `show bgp rpki` no longer
+// accepts, which the dispatcher refuses with their fix before the command
+// runs (docs/architecture/api/commands.md, "Per-command declarations"). A
+// typed placeholder fills the fix only when the bound key's kind accepts the
+// word: `roa 192.0.2.0/24` fills `| limit prefix`, `roa 64500` fills
+// `| limit asn`, and any other word meets `roa *`, whose fix carries usage
+// text and never the word. `status`, `summary` and `cache` are views of the
+// command and run, so they have no entry.
+func rpkiRetiredSpellings() []rpc.RetiredSpellingDecl {
+	return []rpc.RetiredSpellingDecl{
+		{Pattern: "roa", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas"},
+		{Pattern: "roa <prefix>", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit prefix <prefix>"},
+		{Pattern: "roa <asn>", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit asn <asn>"},
+		{Pattern: "roa *", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit prefix <pfx>"},
+		{Pattern: "aspa", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas"},
+		{Pattern: "aspa <asn>", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas | limit asn <asn>"},
+		{Pattern: "aspa *", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas | limit asn <asn>"},
 	}
 }
 
-func refuseRetiredRPKICommand(command string, args []string) error {
-	switch command {
-	case "show bgp rpki status":
-		return refuseRPKIPositionalArgs([]string{pipeOpStatus})
-	case "show bgp rpki summary":
-		return refuseRPKIPositionalArgs([]string{"summary"})
-	case "show bgp rpki cache":
-		return refuseRPKIPositionalArgs([]string{"cache"})
-	case "show bgp rpki roa":
-		return refuseRPKIPositionalArgs(append([]string{"roa"}, args...))
-	case "show bgp rpki aspa":
-		return refuseRPKIPositionalArgs(append([]string{"aspa"}, args...))
-	default:
-		return opererr.New(
-			"unknown RPKI command: "+command,
-			"bgp-rpki serves show bgp rpki and request bgp rpki validate",
-			"show bgp rpki",
-		)
-	}
+// refuseUnknownRPKICommand answers a command this plugin does not serve. The
+// dispatcher routes only the commands commandDecls declares, so it is reached
+// by a caller that bypassed the registry.
+func refuseUnknownRPKICommand(command string) error {
+	return opererr.New(
+		"unknown RPKI command: "+command,
+		"bgp-rpki serves show bgp rpki and request bgp rpki validate",
+		commandShowRPKI,
+	)
 }
 
 // appendFullCacheServers writes the full RTR cache server array including

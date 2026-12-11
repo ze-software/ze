@@ -32,18 +32,18 @@ func TestROARowsFollowTheConfiguredNotation(t *testing.T) {
 	}
 
 	configureNotation(t, asn.NotationPlain)
-	plain := payloadOf(t, commandResult(rp.showRPKICommand(nil, roasPipes)))
+	plain := payloadOf(t, commandResult(rp.showRPKICommand(roasPipes)))
 	if !strings.Contains(plain, `"asn":65546`) {
 		t.Errorf("asplain roa = %s, want the AS number as a JSON number", plain)
 	}
 
 	configureNotation(t, asn.NotationDot)
-	dotted := payloadOf(t, commandResult(rp.showRPKICommand(nil, roasPipes)))
+	dotted := payloadOf(t, commandResult(rp.showRPKICommand(roasPipes)))
 	if !strings.Contains(dotted, `"asn":"1.10"`) {
 		t.Errorf("asdot roa = %s, want \"asn\":\"1.10\"", dotted)
 	}
 
-	lookup := payloadOf(t, commandResult(rp.showRPKICommand(nil, lookupPipes)))
+	lookup := payloadOf(t, commandResult(rp.showRPKICommand(lookupPipes)))
 	if !strings.Contains(lookup, `"asn":"1.10"`) {
 		t.Errorf("asdot roa lookup = %s, want \"asn\":\"1.10\"", lookup)
 	}
@@ -66,7 +66,7 @@ func TestASPACustomerFollowsTheConfiguredNotation(t *testing.T) {
 	rp := newTestPlugin()
 	rp.aspaCache.Set(65546, []uint32{65547})
 
-	found := payloadOf(t, commandResult(rp.showRPKICommand(nil, []sdk.PipeOperation{
+	found := payloadOf(t, commandResult(rp.showRPKICommand([]sdk.PipeOperation{
 		{Name: pipeOpGet, Args: []string{branchASPAs}},
 		{Name: pipeOpLimit, Args: []string{limitKeyASN, "1.10"}},
 	})))

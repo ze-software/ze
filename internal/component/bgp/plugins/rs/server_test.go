@@ -487,15 +487,15 @@ func TestFilterReplayByFamily(t *testing.T) {
 // --- Command tests ---
 
 // TestHandleCommand_Status verifies "show bgp rs | status" command response
-// and refusal of retired "show bgp rs status".
+// and that the plugin serves no retired "show bgp rs status" path.
 //
 // VALIDATES: RS responds to status view with done status and running JSON, and
-// refuses retired "show bgp rs status" with its Stage 3 fix.
+// answers a retired "show bgp rs status" call as an unknown command.
 // PREVENTS: Command handler returning wrong status or data.
 func TestHandleCommand_Status(t *testing.T) {
 	rs := newTestRouteServer(t)
 
-	status, data, err := rs.handleCommandWithPipes("show bgp rs", nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
+	status, data, err := rs.handleCommandWithPipes("show bgp rs", []sdk.PipeOperation{{Name: pipeOpStatus}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -510,20 +510,24 @@ func TestHandleCommand_Status(t *testing.T) {
 		t.Errorf("expected running:true in data, got %s", raw)
 	}
 
+	// `show bgp rs status` is no command this plugin serves: the dispatcher
+	// runs the word as the `| status` view before dispatch
+	// (TestShowBGPRSStructuredWiring), and a caller that bypassed it is told
+	// the command is unknown.
 	retiredStatus, _, retiredErr := rs.handleCommand("show bgp rs status")
 	if retiredErr == nil || retiredStatus != statusError {
 		t.Fatalf("retired show bgp rs status: status=%q err=%v, want error", retiredStatus, retiredErr)
 	}
-	if !strings.Contains(retiredErr.Error(), "show bgp rs | status") {
-		t.Errorf("retired error = %q, want fix naming show bgp rs | status", retiredErr.Error())
+	if !strings.Contains(retiredErr.Error(), "unknown command") {
+		t.Errorf("retired error = %q, want the unknown-command refusal", retiredErr.Error())
 	}
 }
 
 // TestHandleCommand_Peers verifies "show bgp rs" peer listing response and
-// refusal of retired "show bgp rs peers".
+// that the plugin serves no retired "show bgp rs peers" path.
 //
 // VALIDATES: RS responds to bare show bgp rs with peer list JSON and refuses
-// retired "show bgp rs peers" with its Stage 3 fix.
+// a retired "show bgp rs peers" call as an unknown command.
 // PREVENTS: Command handler missing peer data.
 func TestHandleCommand_Peers(t *testing.T) {
 	rs := newTestRouteServer(t)
@@ -544,12 +548,16 @@ func TestHandleCommand_Peers(t *testing.T) {
 		t.Errorf("expected peer 10.0.0.1 in data, got %q", data)
 	}
 
+	// `show bgp rs peers` is no command this plugin serves: the dispatcher
+	// refuses the retired spelling with its fix before dispatch
+	// (TestShowBGPRSStructuredWiring), and a caller that bypassed it is told
+	// the command is unknown.
 	retiredStatus, _, retiredErr := rs.handleCommand("show bgp rs peers")
 	if retiredErr == nil || retiredStatus != statusError {
 		t.Fatalf("retired show bgp rs peers: status=%q err=%v, want error", retiredStatus, retiredErr)
 	}
-	if !strings.Contains(retiredErr.Error(), "show bgp rs") {
-		t.Errorf("retired error = %q, want fix naming show bgp rs", retiredErr.Error())
+	if !strings.Contains(retiredErr.Error(), "unknown command") {
+		t.Errorf("retired error = %q, want the unknown-command refusal", retiredErr.Error())
 	}
 }
 

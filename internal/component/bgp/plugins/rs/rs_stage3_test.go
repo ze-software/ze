@@ -10,6 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	// The BGP subsystem registers the peer-selector value kind the
+	// `| limit peer` key names, so the dispatcher can judge its value here.
+	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -24,6 +27,13 @@ func registerRSPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q", decl.Argument)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -31,13 +41,23 @@ func registerRSPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
 	if err := command.RegisterPluginPipeFilters(owner, []string{cmdShowBGPRS}, filters); err != nil {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
-	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	// The default selector and the retired spellings, as Stage 1 records them,
+	// so command.CanonicalLine judges the words typed after the command.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(commandDecls())); err != nil {
+		command.UnregisterPluginPipeFilters(owner)
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
+	t.Cleanup(func() {
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginPipeFilters(owner)
+	})
 }
 
 // TestShowBGPRSStructuredWiring verifies Stage 3 unification of `show bgp rs`
@@ -75,7 +95,7 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 	}
 
 	// Bare `show bgp rs` returns running, lifecycle, and peers[] with peer+address.
-	st, data, err := rs.handleCommandWithPipes(cmdShowBGPRS, nil, nil)
+	st, data, err := rs.handleCommandWithPipes(cmdShowBGPRS, nil)
 	if err != nil || st != statusDone {
 		t.Fatalf("bare show bgp rs failed: (%q, %v)", st, err)
 	}
@@ -117,7 +137,7 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 	}
 
 	// `| limit peer edge2` narrows server-side by configured name.
-	st, data, err = rs.handleCommandWithPipes(cmdShowBGPRS, nil, []sdk.PipeOperation{
+	st, data, err = rs.handleCommandWithPipes(cmdShowBGPRS, []sdk.PipeOperation{
 		{Name: "limit", Args: []string{"peer", "edge2"}},
 	})
 	if err != nil || st != statusDone {
@@ -131,8 +151,30 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 		t.Errorf("| limit peer edge2 peers = %#v, want 1 row for 2001:db8::2", limited)
 	}
 
+	// A well-formed peer the route server does not hold is refused, naming the
+	// peers it holds, rather than answered with no rows (AC-13); `| status`
+	// counts over the same selection, so it is refused too.
+	for _, pipes := range [][]sdk.PipeOperation{
+		{{Name: "limit", Args: []string{"peer", "nosuchpeer"}}},
+		{{Name: "limit", Args: []string{"peer", "nosuchpeer"}}, {Name: "status"}},
+	} {
+		st, _, err = rs.handleCommandWithPipes(cmdShowBGPRS, pipes)
+		if err == nil || st != statusError {
+			t.Fatalf("%v succeeded (%q, %v); want the unknown-peer refusal", pipes, st, err)
+		}
+		for _, want := range []string{`"nosuchpeer"`, "edge1, edge2", "show bgp rs | limit peer edge1"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("unknown-peer refusal = %q, want it to hold %q", err.Error(), want)
+			}
+		}
+	}
+	if refusal := (&routeServer{}).unknownPeerRefusal([]string{"edge1"}); refusal == nil ||
+		!strings.Contains(refusal.Error(), "holds no peer yet") {
+		t.Errorf("empty route server refusal = %v, want it to say no peer is held", refusal)
+	}
+
 	// `| status` and `| summary`.
-	st, statusData, err := rs.handleCommandWithPipes(cmdShowBGPRS, nil, []sdk.PipeOperation{{Name: "status"}})
+	st, statusData, err := rs.handleCommandWithPipes(cmdShowBGPRS, []sdk.PipeOperation{{Name: "status"}})
 	if err != nil || st != statusDone {
 		t.Fatalf("| status failed: (%q, %v)", st, err)
 	}
@@ -142,7 +184,7 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 		t.Errorf("| status counts = %#v, want total=2 up=1 down=1", statusMap)
 	}
 
-	st, sumData, err := rs.handleCommandWithPipes(cmdShowBGPRS, nil, []sdk.PipeOperation{{Name: "summary"}})
+	st, sumData, err := rs.handleCommandWithPipes(cmdShowBGPRS, []sdk.PipeOperation{{Name: "summary"}})
 	if err != nil || st != statusDone {
 		t.Fatalf("| summary failed: (%q, %v)", st, err)
 	}
@@ -152,20 +194,62 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 		t.Errorf("| summary unexpectedly included lifecycle")
 	}
 
-	// Retired paths refuse cleanly with Stage 3 fixes.
+	// The words typed after the command are judged by the dispatcher from the
+	// declarations alone (spec-cli-command-rationalization-families AC-9,
+	// AC-11): the view word runs as its pipe, one peer is the default
+	// selector's value, the retired `peers` is refused with its fix before it
+	// could be read as a peer, and two words are refused.
 	for _, tc := range []struct {
-		args    []string
+		line string
+		want string
+	}{
+		{"show bgp rs status", "show bgp rs | status"},
+		{"show bgp rs summary", "show bgp rs | summary"},
+		{"show bgp rs edge1", "show bgp rs | limit peer edge1"},
+		{"show bgp rs 192.0.2.1", "show bgp rs | limit peer 192.0.2.1"},
+	} {
+		got, err := command.CanonicalLine(tc.line)
+		if err != nil {
+			t.Errorf("CanonicalLine(%q) refused: %v", tc.line, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.line, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		line    string
 		wantFix string
 	}{
-		{[]string{"peers"}, "show bgp rs"},
-		{[]string{"status"}, "show bgp rs | status"},
+		{"show bgp rs peers", "show bgp rs"},
+		{"show bgp rs edge1 edge2", "show bgp rs | limit peer"},
 	} {
-		st, _, err = rs.handleCommandWithPipes(cmdShowBGPRS, tc.args, nil)
-		if err == nil || st != statusError {
-			t.Fatalf("retired args %v succeeded; want error", tc.args)
+		got, err := command.CanonicalLine(tc.line)
+		if err == nil {
+			t.Errorf("CanonicalLine(%q) = %q; want a refusal", tc.line, got)
+			continue
 		}
 		if !strings.Contains(err.Error(), tc.wantFix) {
-			t.Errorf("retired args %v error = %q, want fix %q", tc.args, err.Error(), tc.wantFix)
+			t.Errorf("CanonicalLine(%q) refusal = %q, want fix %q", tc.line, err.Error(), tc.wantFix)
+		}
+	}
+	if _, err := command.CanonicalLine("show bgp rs peers"); err == nil ||
+		!strings.Contains(err.Error(), "retired") {
+		t.Errorf("show bgp rs peers refusal = %v, want the retired-spelling refusal", err)
+	}
+	// The key is the one-peer peer-selector kind, because matchesRSPeerSelector
+	// matches a name or an address alone: a selector of several peers is
+	// refused by the dispatcher rather than answering no rows (AC-13).
+	for _, line := range []string{
+		"show bgp rs | limit peer as65001",
+		"show bgp rs | limit peer 192.0.2.*",
+		"show bgp rs | limit peer 192.0.2.1,192.0.2.2",
+		"show bgp rs | limit peer !edge1",
+		"show bgp rs | limit peer *",
+	} {
+		if got, err := command.CanonicalLine(line); err == nil ||
+			!strings.Contains(err.Error(), "invalid peer in | limit peer") {
+			t.Errorf("CanonicalLine(%q) = (%q, %v), want the peer-selector kind's refusal", line, got, err)
 		}
 	}
 }

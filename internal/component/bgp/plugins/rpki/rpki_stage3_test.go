@@ -12,6 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	// The BGP subsystem registers the ip-prefix and as-number value kinds the
+	// `| limit` keys name, so the dispatcher can judge their values here.
+	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -106,6 +109,13 @@ func registerRPKIPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe argument kind %q on %q", decl.Argument, decl.Name)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -113,6 +123,7 @@ func registerRPKIPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
@@ -128,7 +139,15 @@ func registerRPKIPipesForTest(t *testing.T) {
 		command.UnregisterPluginPipeFilters(owner)
 		t.Fatalf("RegisterPluginAliases: %v", err)
 	}
+	// The default selector and the retired spellings, as Stage 1 records them,
+	// so command.CanonicalLine judges the words typed after the command.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
 	t.Cleanup(func() {
+		command.UnregisterPluginCommandDeclarations(owner)
 		command.UnregisterPluginAliases(owner)
 		command.UnregisterPluginPipeFilters(owner)
 	})
@@ -293,24 +312,66 @@ func TestShowBGPRPKILazyTreeWiring(t *testing.T) {
 		t.Errorf("| recursive aspas = %#v, want 3 ASPAs", recObj["aspas"])
 	}
 
-	// 7. Positional args and retired subcommands refuse with exact Stage 3 fixes.
+	// 7. The words typed after the command are judged by the dispatcher, from
+	// the declarations alone (spec-cli-command-rationalization-families AC-9,
+	// AC-11): a lone view word runs as its pipe, one prefix is the default
+	// selector's value, and a retired spelling or any other word is refused
+	// with its fix before the command reaches this plugin.
 	for _, tc := range []struct {
-		args    []string
-		wantFix string
+		line string
+		want string
 	}{
-		{[]string{"status"}, "show bgp rpki | status"},
-		{[]string{"summary"}, "show bgp rpki | summary"},
-		{[]string{"cache"}, "show bgp rpki | cache"},
-		{[]string{"roa", "192.0.2.0/24"}, "show bgp rpki | roas | limit prefix 192.0.2.0/24"},
-		{[]string{"aspa", "65001"}, "show bgp rpki | aspas | limit asn 65001"},
-		{[]string{"unknown"}, "show bgp rpki"},
+		{"show bgp rpki status", "show bgp rpki | status"},
+		{"show bgp rpki summary", "show bgp rpki | summary"},
+		{"show bgp rpki cache", "show bgp rpki | cache"},
+		{"show bgp rpki 192.0.2.0/24", "show bgp rpki | limit prefix 192.0.2.0/24"},
 	} {
-		st, _, err := rp.handleCommandWithPipes(commandShowRPKI, tc.args, nil)
-		if err == nil || st != statusError {
-			t.Fatalf("positional args %v accepted (%q, %v); want error", tc.args, st, err)
+		got, err := command.CanonicalLine(tc.line)
+		if err != nil {
+			t.Errorf("CanonicalLine(%q) refused: %v", tc.line, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.line, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		line    string
+		wantFix string
+		absent  string
+	}{
+		{"show bgp rpki roa", "show bgp rpki | roas", ""},
+		{"show bgp rpki roa 192.0.2.0/24", "show bgp rpki | roas | limit prefix 192.0.2.0/24", ""},
+		{"show bgp rpki roa 64500", "show bgp rpki | roas | limit asn 64500", ""},
+		{"show bgp rpki roa foo", "show bgp rpki | roas | limit prefix <pfx>", "limit prefix foo"},
+		{"show bgp rpki aspa", "show bgp rpki | aspas", ""},
+		{"show bgp rpki aspa 65001", "show bgp rpki | aspas | limit asn 65001", ""},
+		{"show bgp rpki aspa foo", "show bgp rpki | aspas | limit asn <asn>", "limit asn foo"},
+		{"show bgp rpki unknown", "show bgp rpki", ""},
+		{"show bgp rpki | roas | limit prefix foo", "show bgp rpki | roas | limit prefix 192.0.2.0/24", ""},
+		{"show bgp rpki | roas | limit asn -1", "show bgp rpki | roas | limit asn", ""},
+		{"show bgp rpki | roas | limit asn 4294967296", "show bgp rpki | roas | limit asn", ""},
+	} {
+		got, err := command.CanonicalLine(tc.line)
+		if err == nil {
+			t.Errorf("CanonicalLine(%q) = %q; want a refusal", tc.line, got)
+			continue
 		}
 		if !strings.Contains(err.Error(), tc.wantFix) {
-			t.Errorf("positional args %v error = %q, want fix %q", tc.args, err.Error(), tc.wantFix)
+			t.Errorf("CanonicalLine(%q) refusal = %q, want fix %q", tc.line, err.Error(), tc.wantFix)
 		}
+		if tc.absent != "" && strings.Contains(err.Error(), tc.absent) {
+			t.Errorf("CanonicalLine(%q) refusal = %q copies the unchecked word (%q)", tc.line, err.Error(), tc.absent)
+		}
+	}
+	// The value kinds answer the canonical value the handler filters on.
+	if got, err := command.CanonicalLine("show bgp rpki | roas | limit prefix 192.0.2.1/24"); err != nil {
+		t.Errorf("canonical prefix refused: %v", err)
+	} else if !strings.Contains(got, "limit prefix 192.0.2.0/24") {
+		t.Errorf("canonical prefix line = %q, want the network 192.0.2.0/24", got)
+	}
+	if _, err := command.CanonicalLine("show bgp rpki | roas | limit prefix foo"); err == nil ||
+		!strings.Contains(err.Error(), "invalid IP prefix in | limit prefix") {
+		t.Errorf("| limit prefix foo refusal = %v, want the ip-prefix kind's problem", err)
 	}
 }

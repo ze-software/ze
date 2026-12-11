@@ -45,6 +45,10 @@ const (
 	bgpMaxMessageLen = 65535
 	policyDirImport  = "import"
 	policyDirExport  = "export"
+
+	// policyLeafDirection is the YANG leaf of `show policy chain` that holds
+	// the direction (ze-policy-cmd.yang, the `direction` choice group).
+	policyLeafDirection = "direction"
 )
 
 func reactorUnavailableResponse() (*plugin.Response, error) {
@@ -64,28 +68,12 @@ func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.V
 		return reactorUnavailableResponse()
 	}
 
-	args := validated.Tokens()
-	if len(args) > 1 {
-		fault := opererr.New(
-			"unexpected positional arguments for show policy chain",
-			"peer narrowing uses the | limit peer pipe operation",
-			"show policy chain [import|export] | limit peer <peer>",
-		)
-		return plugin.OperatorErrorResponse(fault), nil
-	}
-	direction := ""
-	if len(args) == 1 {
-		direction = args[0]
-		if direction != policyDirImport && direction != policyDirExport {
-			var tb textbuf.Buffer
-			fault := opererr.New(
-				tb.Str("invalid direction ").Str(strconv.Quote(direction)).String(),
-				"expected import or export; narrow peers with | limit peer <peer>",
-				"show policy chain [import|export] | limit peer <peer>",
-			)
-			return plugin.OperatorErrorResponse(fault), nil
-		}
-	}
+	// The direction is the `direction` leaf of the command's choice modifier
+	// group, which the model binds to import or export; every other word was
+	// rewritten into `| limit peer <word>` or refused by the dispatcher before
+	// this handler runs, so it reads no positional word itself. Absent, both
+	// halves are shown.
+	direction, _ := validated.Value(policyLeafDirection)
 
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
 	matched := ctx.Reactor().Peers()
@@ -302,7 +290,7 @@ func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.Va
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
 	if len(selectors) == 0 {
 		var fix textbuf.Buffer
-		fix.Str("show policy test ").Str(parsed.direction).Str(" update hex <hex> | limit peer <peer>")
+		fix.Str("show policy test ").Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
 		fault := opererr.New(
 			"no peer specified for policy test",
 			"show policy test runs a dry-run against one peer's policy chain",
@@ -329,7 +317,7 @@ func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.Va
 	if len(matched) > 1 {
 		var problem, fix textbuf.Buffer
 		problem.Str("selector matches multiple peers, narrow to one: ").Str(selectors[len(selectors)-1])
-		fix.Str("show policy test ").Str(parsed.direction).Str(" update hex <hex> | limit peer <peer>")
+		fix.Str("show policy test ").Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
 		fault := opererr.New(
 			problem.String(),
 			"show policy test evaluates one peer's policy chain at a time",

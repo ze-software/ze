@@ -4,6 +4,7 @@ package filter_irr
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -33,6 +35,32 @@ const (
 	branchPrefixes = "prefixes"
 )
 
+// The value kinds of the `| limit` keys, by the names the BGP subsystem
+// registers them under (internal/component/bgp/plugin). The dispatcher judges
+// a value by its kind before this plugin sees it.
+const (
+	valueKindNonzeroASNumber = "nonzero-as-number"
+	valueKindPeerSelector    = "peer-selector"
+)
+
+// whyRetiredIRRPrefix is the why sentence of the retired `prefix` spellings.
+const whyRetiredIRRPrefix = "IRR prefix list queries moved onto show bgp irr with | get prefixes (or | prefixes) and | limit peer / | limit asn"
+
+// irrRetiredSpellings declares the spellings `show bgp irr` no longer accepts,
+// which the dispatcher refuses with their fix before the command runs
+// (docs/architecture/api/commands.md, "Per-command declarations"). The typed
+// `<peer>` fills the fix only when the peer-selector kind accepts the word;
+// any other word meets `prefix *`, whose fix carries usage text and never the
+// word. The lone `prefix` is declared too, so it is never read as a peer.
+func irrRetiredSpellings() []rpc.RetiredSpellingDecl {
+	const usage = cmdShowIRR + " | get prefixes | limit peer <peer>"
+	return []rpc.RetiredSpellingDecl{
+		{Pattern: "prefix", Why: whyRetiredIRRPrefix, Replacement: usage},
+		{Pattern: "prefix <peer>", Why: whyRetiredIRRPrefix, Replacement: usage},
+		{Pattern: "prefix *", Why: whyRetiredIRRPrefix, Replacement: usage},
+	}
+}
+
 type irrLimitFilter struct {
 	asns  []uint32
 	peers []string
@@ -49,11 +77,9 @@ func (plug *irrPlugin) handleCommand(command string, args []string) (string, any
 func (plug *irrPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowIRR:
-		return plug.showIRRWithPipes(args, pipes)
+		return plug.showIRRWithPipes(pipes)
 	case cmdShowIRRCheck:
 		return plug.showIRRCheck(args)
-	case "show bgp irr prefix":
-		return statusError, nil, refuseIRRPositionalArgs(append([]string{"prefix"}, args...))
 	default:
 		return statusError, nil, opererr.New(
 			"unknown IRR command: "+command,
@@ -65,17 +91,21 @@ func (plug *irrPlugin) handleCommandWithPipes(command string, args []string, pip
 
 // showIRR answers bare `show bgp irr` with no filters or lazy prefix expansion.
 func (plug *irrPlugin) showIRR() (string, any, error) {
-	return plug.showIRRWithPipes(nil, nil)
+	return plug.showIRRWithPipes(nil)
 }
 
-func (plug *irrPlugin) showIRRWithPipes(args []string, pipes []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		return statusError, nil, refuseIRRPositionalArgs(args)
-	}
-
+// showIRRWithPipes answers `show bgp irr` and its declared pipes. It reads no
+// word typed after the command: the dispatcher rewrites one word into
+// `| limit peer <word>` or a view, refuses the retired `prefix` spellings with
+// their fix, and refuses any other word, before the command reaches this
+// plugin (commandDecls, DefaultSelector and RetiredSpellings).
+func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseIRRLimits(pipes)
 	if err != nil {
 		return statusError, nil, err
+	}
+	if refusal := plug.unenrolledPeerRefusal(filter.peers); refusal != nil {
+		return statusError, nil, refusal
 	}
 
 	wantStatus := irrHasPipeOp(pipes, pipeOpStatus)
@@ -367,6 +397,15 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
+// parseIRRLimits converts the `| limit` operations into the filter. The
+// dispatcher has already judged each operation: its arity and key against the
+// declared keys (pipeDecls) and its value against the key's kind
+// (`nonzero-as-number` for asn, which refuses AS 0, and `peer-selector` for
+// peer, which takes one peer by name or address), so the value arrives in its
+// canonical form. This function only converts it. A value it cannot convert
+// means the kind and this conversion disagree, a Ze defect answered as an
+// internal fault and never as a second operator refusal
+// (ai/rules/no-layering.md).
 func parseIRRLimits(pipes []sdk.PipeOperation) (irrLimitFilter, error) {
 	var filter irrLimitFilter
 	for _, op := range pipes {
@@ -374,11 +413,7 @@ func parseIRRLimits(pipes []sdk.PipeOperation) (irrLimitFilter, error) {
 			continue
 		}
 		if len(op.Args) != 2 {
-			return irrLimitFilter{}, opererr.New(
-				"show bgp irr | limit requires <key> <value>",
-				"valid limit keys for show bgp irr are asn and peer",
-				cmdShowIRR+" | limit asn 65001",
-			)
+			return irrLimitFilter{}, irrLimitFault(op.Args, nil)
 		}
 		key := strings.ToLower(op.Args[0])
 		val := op.Args[1]
@@ -386,38 +421,105 @@ func parseIRRLimits(pipes []sdk.PipeOperation) (irrLimitFilter, error) {
 		case limitKeyASN:
 			parsed, err := asn.Parse(val)
 			if err != nil {
-				return irrLimitFilter{}, opererr.New(
-					"invalid ASN in | limit asn: "+val,
-					"IRR ASN must be a valid 32-bit AS number in range 1..4294967295",
-					cmdShowIRR+" | limit asn 65001",
-				)
+				return irrLimitFilter{}, irrLimitFault(op.Args, err)
 			}
+			// AS 0 is reserved (RFC 7607), so no IRR entry holds it and the
+			// nonzero-as-number kind refuses it before this point.
 			if parsed == 0 {
-				return irrLimitFilter{}, opererr.New(
-					"invalid ASN 0 in | limit asn",
-					"AS 0 is reserved (RFC 7607); IRR ASN must be in range 1..4294967295",
-					cmdShowIRR+" | limit asn 65001",
-				)
+				return irrLimitFilter{}, irrLimitFault(op.Args, nil)
 			}
 			filter.asns = append(filter.asns, parsed)
 		case limitKeyPeer:
-			if strings.TrimSpace(val) == "" {
-				return irrLimitFilter{}, opererr.New(
-					"show bgp irr | limit peer requires a non-empty peer selector",
-					"provide a peer address enrolled in IRR filtering",
-					cmdShowIRR+" | limit peer 192.0.2.1",
-				)
-			}
 			filter.peers = append(filter.peers, val)
 		default:
-			return irrLimitFilter{}, opererr.New(
-				"unknown | limit key for show bgp irr: "+op.Args[0],
-				"valid limit keys for show bgp irr are asn and peer",
-				cmdShowIRR+" | limit asn 65001",
-			)
+			return irrLimitFilter{}, irrLimitFault(op.Args, nil)
 		}
 	}
 	return filter, nil
+}
+
+// irrLimitFault is the internal fault of a `| limit` operation the dispatcher
+// passed and this plugin cannot read. The words are bounded before they are
+// quoted.
+func irrLimitFault(args []string, cause error) error {
+	var tb textbuf.Buffer
+	tb.Str("BUG: bgp-filter-irr: show bgp irr | limit")
+	for _, arg := range args {
+		tb.Byte(' ').Quoted(arg[:min(len(arg), irrEchoMax)])
+	}
+	tb.Str(" passed the dispatcher's judgment but does not convert")
+	if cause != nil {
+		tb.Str(": ").Err(cause)
+	}
+	return errors.New(tb.String())
+}
+
+const (
+	// irrEchoMax bounds a typed value quoted back in a refusal or a fault.
+	irrEchoMax = 64
+	// enrolledPeersShownMax bounds the enrolled peers an unknown-peer refusal
+	// lists, so a large enrollment cannot flood the operator's terminal.
+	enrolledPeersShownMax = 16
+)
+
+// unenrolledPeerRefusal answers the refusal of the first `| limit peer` value
+// no enrolled peer matches, or nil when every value names one. The dispatcher's
+// peer-selector kind judges the value's form; only this plugin holds the peers
+// enrolled in IRR filtering, so only it can tell a peer it covers from one it
+// does not, and an unknown peer is refused here rather than answered with no
+// rows (spec-cli-command-rationalization-families AC-11, AC-13).
+//
+// Safe for concurrent use: it holds plug.mu for reading.
+func (plug *irrPlugin) unenrolledPeerRefusal(selectors []string) error {
+	if len(selectors) == 0 {
+		return nil
+	}
+	plug.mu.RLock()
+	defer plug.mu.RUnlock()
+	enrolled := plug.enrolledPeersLocked()
+	for _, selector := range selectors {
+		if matchesIRRPeer(enrolled, selector) {
+			continue
+		}
+		return unenrolledPeerError(selector, enrolled)
+	}
+	return nil
+}
+
+// enrolledPeersLocked answers every peer an enrolled ASN lists, once each and
+// sorted. The caller MUST hold plug.mu.
+func (plug *irrPlugin) enrolledPeersLocked() []string {
+	var peers []string
+	for _, st := range plug.byASN {
+		for _, addr := range st.peerAddrs {
+			if !slices.Contains(peers, addr) {
+				peers = append(peers, addr)
+			}
+		}
+	}
+	slices.Sort(peers)
+	return peers
+}
+
+// unenrolledPeerError words the refusal of a peer no enrolled ASN lists: the
+// value, the enrolled peers (at most enrolledPeersShownMax of them), and a fix
+// that narrows to an enrolled peer, or shows the enrollment when none is.
+func unenrolledPeerError(selector string, enrolled []string) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("no peer enrolled in IRR filtering matches ").
+		Quoted(selector[:min(len(selector), irrEchoMax)]).Str(" in | limit peer")
+	if len(enrolled) == 0 {
+		why.Str("no peer is enrolled in IRR filtering, so no peer has IRR entries to show")
+		return opererr.New(problem.String(), why.String(), cmdShowIRR)
+	}
+	why.Str("the peers enrolled in IRR filtering are ")
+	shown := enrolled[:min(len(enrolled), enrolledPeersShownMax)]
+	why.Str(strings.Join(shown, ", "))
+	if more := len(enrolled) - len(shown); more > 0 {
+		why.Str(" and ").Int(int64(more)).Str(" more")
+	}
+	fix.Str(cmdShowIRR).Str(" | limit peer ").Str(enrolled[0])
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 func irrHasPipeOp(pipes []sdk.PipeOperation, name string) bool {
