@@ -5,11 +5,15 @@
 package cmd
 
 import (
+	"errors"
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -40,7 +44,12 @@ func init() {
 		Description: "Show the full qdisc and class breakdown of one interface",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	// `show traffic control eth0` runs as `show traffic control | limit name
+	// eth0` (the 2026-12-09 ruling): the dispatcher rewrites the word, so the
+	// handler reads no positional word.
+	command.RegisterDefaultSelector([]string{cmdShowTrafficControl}, command.SelectByKey(limitKeyName))
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -52,16 +61,10 @@ func init() {
 
 // handleShowTraffic lists every interface's qdisc summary, or the full qdisc
 // and class breakdown of the one interface `| limit name <interface>` names.
-// The model declares no leaf, so a positional word is refused with the pipe
-// form as its fix rather than read as an interface name.
+// A word typed after the command reaches it already rewritten into that pipe
+// form by the dispatcher (the command's default selector), which also judged
+// the value by the name kind.
 func handleShowTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show traffic control: unexpected positional argument",
-			"select one interface through | limit name <interface>, not a command argument",
-			fixShowTrafficControl,
-		)), nil
-	}
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -73,8 +76,11 @@ func handleShowTraffic(_ *pluginserver.CommandContext, validated command.Validat
 
 	if len(names) == 1 {
 		qos, qErr := traffic.ReadQdiscs(names[0])
-		if qErr != nil {
+		if errors.Is(qErr, traffic.ErrNoBackendAvailable) {
 			return &plugin.Response{Status: plugin.StatusError, Error: qErr.Error()}, nil //nolint:nilerr // operational error in Response
+		}
+		if qErr != nil {
+			return plugin.OperatorErrorResponse(unreadInterfaceRefusal(names[0], qErr)), nil
 		}
 		return &plugin.Response{
 			Status: plugin.StatusDone,
@@ -95,6 +101,31 @@ func handleShowTraffic(_ *pluginserver.CommandContext, validated command.Validat
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{"interfaces": rows, "count": len(rows)},
 	}, nil
+}
+
+// unreadInterfaceRefusal refuses `| limit name <name>` when the backend could
+// not read that interface, the answer to a name traffic control does not hold,
+// and lists the interfaces it does hold so the operator need not ask twice.
+// The backend's error stays the cause: a read failure on a known interface
+// reads as itself rather than as a missing name.
+func unreadInterfaceRefusal(name string, cause error) *opererr.Error {
+	var problem, why textbuf.Buffer
+	problem.Str("show traffic control: cannot read interface ").Quoted(name)
+	all, listErr := traffic.ReadAllQdiscs()
+	switch {
+	case listErr != nil:
+		why.Str("the interface list could not be read either: ").Str(listErr.Error())
+	case len(all) == 0:
+		why.Str("traffic control holds no interface")
+	default:
+		held := make([]string, 0, len(all))
+		for i := range all {
+			held = append(held, all[i].Interface)
+		}
+		slices.Sort(held)
+		why.Str("traffic control holds the interfaces ").Str(textbuf.Join(held, ", "))
+	}
+	return opererr.Wrap(cause, problem.String(), why.String(), cmdShowTrafficControl)
 }
 
 func buildTrafficDetail(qos traffic.InterfaceQoS) plugin.Map {

@@ -914,6 +914,9 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"name", "ipv4-count", "ipv6-count", "ttl-floor-seconds", "ipv4-set", "ipv6-set", "names"},
 			AddressFields: []string{"addresses"},
+			// One word after the command is the group (`show firewall
+			// domain-group cdn` runs as `| limit name cdn`).
+			DefaultSelector: leafName,
 		},
 		{Name: cmdUpdateDomainGroup, ShortHelp: "Resolve a domain group's DNS names now and program its set", Args: []string{"<name>"}},
 		{Name: cmdClearDomainGroup, ShortHelp: "Remove the addresses cached for a domain group", Args: []string{"<name>"}},
@@ -928,6 +931,7 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow domain groups by configured group name",
 			Argument:    pipeArgText,
 			Keys:        []string{leafName},
+			KeyValues:   []rpc.KeyValueDecl{{Key: leafName, Kind: valueKindName}},
 		},
 	}
 }

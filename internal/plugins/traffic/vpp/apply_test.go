@@ -1179,3 +1179,51 @@ func TestVPPListAllQdiscsLeavesStatsNil(t *testing.T) {
 		t.Fatalf("ListQdiscs(eth0) = %+v, want 2 classes and nil Stats", single.Qdisc)
 	}
 }
+
+// VALIDATES: ListQdiscs refuses an interface no Apply recorded with an
+// error naming it, before and after an Apply on another interface, and still
+// answers the recorded qdisc for an interface Apply configured.
+// PREVENTS: `show traffic control | limit name <unknown>` under backend vpp
+// answering a zero-value qdisc row instead of the refusal the kernel backend
+// gives for an unknown link.
+func TestVPPListQdiscsRefusesUnknownInterface(t *testing.T) {
+	b := newOpsBackend()
+	var reader traffic.QdiscReader = b
+
+	if qos, err := reader.ListQdiscs("eth9"); err == nil {
+		t.Fatalf("ListQdiscs(eth9) on empty backend = %+v, nil error; want an error", qos)
+	}
+
+	fake := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 5})
+	desired := map[string]traffic.InterfaceQoS{
+		"eth0": {
+			Interface: "eth0",
+			Qdisc: traffic.Qdisc{
+				Type:    traffic.QdiscHTB,
+				Classes: []traffic.TrafficClass{{Name: "c1", Rate: 1_000_000}},
+			},
+		},
+	}
+	if err := applyWithOpsLocked(b, fake, desired); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	qos, err := reader.ListQdiscs("eth9")
+	if err == nil {
+		t.Fatalf("ListQdiscs(eth9) after Apply on eth0 = %+v, nil error; want an error", qos)
+	}
+	if !strings.Contains(err.Error(), `"eth9"`) {
+		t.Fatalf("ListQdiscs(eth9) error = %q, want it to name \"eth9\"", err)
+	}
+
+	known, err := reader.ListQdiscs("eth0")
+	if err != nil {
+		t.Fatalf("ListQdiscs(eth0): %v", err)
+	}
+	if known.Interface != "eth0" || known.Qdisc.Type != traffic.QdiscHTB {
+		t.Fatalf("ListQdiscs(eth0) = %+v, want interface eth0 with HTB", known)
+	}
+	if len(known.Qdisc.Classes) != 1 || known.Qdisc.Classes[0].Name != "ze/eth0/c1" {
+		t.Fatalf("ListQdiscs(eth0) classes = %+v, want [ze/eth0/c1]", known.Qdisc.Classes)
+	}
+}

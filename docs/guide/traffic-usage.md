@@ -107,9 +107,11 @@ interface's `track-ip` or `max-entries` rebuilds and re-attaches its eBPF progra
 
 ## Operational Command
 
-`show traffic usage [name <interface>]` reports the accounted byte totals. With
-no argument it lists every monitored interface; with `name <interface>` it
-returns one interface. Output is structured per interface: `ingress-ports`,
+`show traffic usage` reports the accounted byte totals. With nothing after it,
+it lists every monitored interface; `show traffic usage | limit name <interface>`,
+or the interface alone after the command (`show traffic usage eth0`), returns
+one interface. An interface traffic usage does not monitor is refused, listing
+the monitored ones. Output is structured per interface: `ingress-ports`,
 `egress-ports`, and (only when `track-ip` is enabled) `ingress-ips` and
 `egress-ips`, plus `map-entries` reporting per-map fill levels.
 

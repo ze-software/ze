@@ -24,12 +24,12 @@ const (
 	fixShowIRRPrefixPipe = "show firewall irr prefix | limit name <asn-or-as-set>"
 )
 
-func (plug *irrPlugin) handleCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+func (plug *irrPlugin) handleCommand(command string, _ []string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowIRR:
 		return plug.showIRR()
 	case cmdShowIRRPrefix:
-		return plug.showIRRPrefix(args, pipe)
+		return plug.showIRRPrefix(pipe)
 	}
 	return statusError, nil, errors.New("unknown command")
 }
@@ -114,15 +114,11 @@ func writeShowEntry(b *textbuf.Buffer, st *refState, now time.Time) {
 // showIRRPrefix answers the prefixes enforced for every configured reference
 // when called bare, or for one configured reference when narrowed with
 // `| limit name <asn-or-as-set>`. The name is the one the config spells; an
-// AS-SET matches in any case.
-func (plug *irrPlugin) showIRRPrefix(args []string, pipe []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		return statusError, nil, opererr.New(
-			"show firewall irr prefix: unexpected positional argument",
-			"narrow enforced prefixes through the limit pipe operation",
-			fixShowIRRPrefixPipe,
-		)
-	}
+// AS-SET matches in any case. A word typed after the command reaches the
+// plugin already rewritten into that pipe by the daemon's dispatcher, which
+// judged the value by the name kind; a name no enforced reference matches is
+// refused here, listing the enforced ones.
+func (plug *irrPlugin) showIRRPrefix(pipe []sdk.PipeOperation) (string, any, error) {
 	name, err := limitNameFromPipe(pipe)
 	if err != nil {
 		return statusError, nil, err
@@ -163,18 +159,37 @@ func (plug *irrPlugin) showIRRPrefix(args []string, pipe []sdk.PipeOperation) (s
 		}
 	}
 	if st == nil {
-		return statusError, nil, opererr.New("firewall irr: no list is enforced for "+name,
-			"no firewall rule names it, or nothing is stored for it", cmdShowIRR)
+		return statusError, nil, notEnforcedRefusal(plug.refs, name)
 	}
 	if st.copy == nil {
-		return statusError, nil, opererr.New("firewall irr: no list is enforced for "+name,
-			"no firewall rule names it, or nothing is stored for it", cmdShowIRR)
+		return statusError, nil, notEnforcedRefusal(plug.refs, name)
 	}
 
 	b := textbuf.Get()
 	defer b.Release()
 	writePrefixEntry(b, st)
 	return statusDone, json.RawMessage(b.String()), nil
+}
+
+// notEnforcedRefusal refuses `| limit name <name>` for a reference with no
+// enforced list, naming the references that have one, so an unknown name is
+// never answered with no rows. The caller holds plug.mu.
+func notEnforcedRefusal(refs map[string]*refState, name string) error {
+	enforced := make([]string, 0, len(refs))
+	for refName, st := range refs {
+		if st.copy != nil {
+			enforced = append(enforced, refName)
+		}
+	}
+	slices.Sort(enforced)
+	var why textbuf.Buffer
+	why.Str("no firewall rule names it, or nothing is stored for it; ")
+	if len(enforced) == 0 {
+		why.Str("no list is enforced")
+	} else {
+		why.Str("lists are enforced for ").Str(textbuf.Join(enforced, ", "))
+	}
+	return opererr.New("firewall irr: no list is enforced for "+name, why.String(), cmdShowIRR)
 }
 
 // writePrefixEntry writes one enforced reference's IPv4 and IPv6 prefix lists.
@@ -201,6 +216,8 @@ func writePrefixEntry(b *textbuf.Buffer, st *refState) {
 
 // limitNameFromPipe extracts a single `| limit name <val>` target from pipe,
 // refusing unsupported operations, unknown keys, or repeated limit filters.
+// The value itself was judged by the name kind in the daemon's dispatcher, so
+// an empty value never arrives.
 func limitNameFromPipe(pipe []sdk.PipeOperation) (string, error) {
 	var wanted string
 	for _, op := range pipe {
@@ -222,13 +239,6 @@ func limitNameFromPipe(pipe []sdk.PipeOperation) (string, error) {
 			return "", opererr.New(
 				"show firewall irr prefix: unknown limit key "+op.Args[0],
 				"valid limit keys for show firewall irr prefix: name",
-				fixShowIRRPrefixPipe,
-			)
-		}
-		if op.Args[1] == "" {
-			return "", opererr.New(
-				"show firewall irr prefix: empty limit name value",
-				"provide a non-empty ASN or AS-SET name",
 				fixShowIRRPrefixPipe,
 			)
 		}

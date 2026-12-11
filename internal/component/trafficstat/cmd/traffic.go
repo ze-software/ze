@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/portname"
 	"github.com/ze-software/ze/internal/core/stats"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -36,7 +37,15 @@ func init() {
 		Description: "Narrow traffic statistics to one interface",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	// One word after either command is the interface (`show traffic stat eth0`
+	// runs as `show traffic stat | limit name eth0`). The `name <interface>`
+	// spelling the handlers once answered stays a declared retired spelling, so
+	// `name` is never taken as an interface name.
+	command.RegisterDefaultSelector(trafficStatCommands, command.SelectByKey(limitKeyName))
+	command.RegisterRetiredSpellings([]string{cmdShowTrafficStat}, retiredNameSpellings(cmdShowTrafficStat, fixShowTrafficStatLimit)...)
+	command.RegisterRetiredSpellings([]string{cmdMonitorTrafficStat}, retiredNameSpellings(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit)...)
 
 	pluginserver.RegisterStreamingHandler(cmdMonitorTrafficStat, pluginserver.OneShotSample, streamTraffic)
 	pluginserver.RegisterMonitorProvider(pluginserver.MonitorProvider{
@@ -55,21 +64,22 @@ func init() {
 	)
 }
 
-func parseTrafficStatFilter(cmdPath, fix string, tokens []string, ops []command.PipeOperation) (string, *opererr.Error) {
-	if len(tokens) > 0 {
-		if strings.EqualFold(tokens[0], limitKeyName) {
-			return "", opererr.New(
-				cmdPath+" name <interface> is retired",
-				"narrow traffic statistics by interface through the limit pipe operation",
-				fix,
-			)
-		}
-		return "", opererr.New(
-			cmdPath+": unexpected positional argument",
-			cmdPath+" takes no positional arguments; narrow by interface with | limit name <interface>",
-			fix,
-		)
+// retiredNameSpellings is the `name <interface>` spelling cmdPath answered
+// before `| limit name`, declared for the dispatcher: `name` alone gets the
+// pipe form as usage text, and `name <interface>` gets it filled with the
+// interface the name kind accepted.
+func retiredNameSpellings(cmdPath, fix string) []command.RetiredSpelling {
+	why := cmdPath + " narrows traffic statistics by interface through the limit pipe operation"
+	return []command.RetiredSpelling{
+		{Pattern: limitKeyName, Why: why, Replacement: fix},
+		{Pattern: limitKeyName + " <interface>", Why: why, Replacement: fix},
 	}
+}
+
+// parseTrafficStatFilter answers the interface `| limit name` names, or "".
+// A word typed after the command reaches it already rewritten into that pipe
+// by the dispatcher, which judged the value by the name kind.
+func parseTrafficStatFilter(cmdPath, fix string, ops []command.PipeOperation) (string, *opererr.Error) {
 	names := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return "", opererr.New(
@@ -97,7 +107,7 @@ func handleMonitorTraffic(_ *pluginserver.CommandContext, validated command.Vali
 }
 
 func serveTrafficStat(cmdPath, fix string, validated command.ValidatedArgs) (*plugin.Response, error) {
-	filterName, opErr := parseTrafficStatFilter(cmdPath, fix, validated.Tokens(), validated.PipeOperations())
+	filterName, opErr := parseTrafficStatFilter(cmdPath, fix, validated.PipeOperations())
 	if opErr != nil {
 		return plugin.OperatorErrorResponse(opErr), nil
 	}
@@ -111,6 +121,9 @@ func serveTrafficStat(cmdPath, fix string, validated command.ValidatedArgs) (*pl
 	defer svc.Detach(id)
 
 	snap := svc.Snapshot()
+	if refusal := unknownInterfaceRefusal(cmdPath, snap, filterName); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
@@ -119,10 +132,14 @@ func serveTrafficStat(cmdPath, fix string, validated command.ValidatedArgs) (*pl
 }
 
 func streamTraffic(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
-	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, args.Tokens(), args.PipeOperations())
+	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, args.PipeOperations())
 	if opErr != nil {
 		return opErr
 	}
+	// The name is judged against the first sampled snapshot: before it, the
+	// service holds no interface and cannot tell a mistyped name from one
+	// not sampled yet.
+	judged := filterName == ""
 
 	svc := trafficstat.EnsureGlobal()
 	if svc == nil {
@@ -147,11 +164,62 @@ func streamTraffic(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ s
 			if snap == nil {
 				continue
 			}
+			if !judged {
+				if refusal := unknownInterfaceRefusal(cmdMonitorTrafficStat, snap, filterName); refusal != nil {
+					return refusal
+				}
+				judged = snapshotHoldsInterfaces(snap)
+			}
 			if err := enc.Encode(snapshotToMap(snap, filterName)); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// snapshotHoldsInterfaces reports whether snap carries an interface list a
+// name can be judged against. A snapshot that holds collector data
+// (non-degraded) does, even an empty one. A degraded snapshot does only when
+// the rate sampler filled its interface rates: before the first tick, or with
+// no rate source, it holds none, and its answer says degraded, so the empty
+// list it carries is never read as absence.
+func snapshotHoldsInterfaces(snap *trafficstat.Snapshot) bool {
+	if snap.Degraded {
+		return len(snap.Interfaces) > 0
+	}
+	return true
+}
+
+// unknownInterfaceRefusal refuses `| limit name <name>` for an interface the
+// sampled snapshot does not hold, listing the interfaces it holds, so a
+// mistyped name is never answered with an empty interface list. A degraded
+// snapshot that carries interface rates (no traffic collector configured) is
+// judged too: its interface list is the rate sampler's, not the collector's.
+func unknownInterfaceRefusal(cmdPath string, snap *trafficstat.Snapshot, name string) *opererr.Error {
+	// refuse-by-default: guards serveTrafficStat -- no name asked, nothing to judge.
+	if name == "" {
+		return nil
+	}
+	// refuse-by-default: guards serveTrafficStat -- a snapshot with no interface list cannot tell a mistyped name from one not sampled yet.
+	if !snapshotHoldsInterfaces(snap) {
+		return nil
+	}
+	held := make([]string, 0, len(snap.Interfaces))
+	for _, ie := range snap.Interfaces {
+		if ie.Name == name {
+			return nil
+		}
+		held = append(held, ie.Name)
+	}
+	slices.Sort(held)
+	var problem, why textbuf.Buffer
+	problem.Str(cmdPath).Str(": no interface ").Quoted(name).Str(" in the traffic statistics")
+	if len(held) == 0 {
+		why.Str("the traffic statistics hold no interface")
+	} else {
+		why.Str("the traffic statistics hold the interfaces ").Str(textbuf.Join(held, ", "))
+	}
+	return opererr.New(problem.String(), why.String(), cmdPath)
 }
 
 // Keys in the plugin.Map payload snapshotToMap builds. They spell the json

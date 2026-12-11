@@ -8,6 +8,7 @@ package irr
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -62,7 +64,7 @@ func TestHandleCommandUnknown(t *testing.T) {
 
 // VALIDATES: `show firewall irr prefix` registers `| limit name <name>`,
 // answers all enforced references bare, narrows server-side to one reference on
-// `| limit name`, refuses unknown keys and retired positional arguments.
+// `| limit name`, refuses unknown keys and an unknown reference.
 // PREVENTS: Class K display-selector regressions on firewall IRR prefixes.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowIRRPrefix)
@@ -125,7 +127,11 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	var all struct {
 		Entries []map[string]any `json:"entries"`
 	}
-	if err := json.Unmarshal(data.(json.RawMessage), &all); err != nil {
+	bareRaw, isRaw := data.(json.RawMessage)
+	if !isRaw {
+		t.Fatalf("bare data = %T, want json.RawMessage", data)
+	}
+	if err := json.Unmarshal(bareRaw, &all); err != nil {
 		t.Fatalf("unmarshal bare: %v", err)
 	}
 	if len(all.Entries) != 2 {
@@ -143,25 +149,59 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		t.Fatalf("narrowed status = %q", status)
 	}
 	var one map[string]any
-	if err := json.Unmarshal(data.(json.RawMessage), &one); err != nil {
+	narrowedRaw, isRaw := data.(json.RawMessage)
+	if !isRaw {
+		t.Fatalf("narrowed data = %T, want json.RawMessage", data)
+	}
+	if err := json.Unmarshal(narrowedRaw, &one); err != nil {
 		t.Fatalf("unmarshal narrowed: %v", err)
 	}
 	if one["name"] != "AS-EXAMPLE" {
 		t.Fatalf("narrowed name = %v, want AS-EXAMPLE", one["name"])
 	}
 
-	// Retired positional form refused.
-	status, _, err = plug.handleCommand(cmdShowIRRPrefix, []string{"AS64500"}, nil)
-	if err == nil || status != statusError || !strings.Contains(err.Error(), "| limit name") {
-		t.Fatalf("retired positional = (%q, %v), want error with | limit name", status, err)
-	}
-
-	// Unknown reference refused.
+	// Unknown reference refused, naming the enforced ones.
 	status, _, err = plug.handleCommand(cmdShowIRRPrefix, nil, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyName, "AS-NOPE"}},
 	})
 	if err == nil || status != statusError {
 		t.Fatalf("unknown ref = (%q, %v), want error", status, err)
+	}
+	if !strings.Contains(err.Error(), "AS-EXAMPLE, AS64500") {
+		t.Errorf("unknown ref refusal %q does not list the enforced references", err)
+	}
+}
+
+// VALIDATES: `show firewall irr prefix` types its `| limit name` key by the
+// name kind and declares name as its default selector, so `show firewall irr
+// prefix AS-TEST` runs as `| limit name AS-TEST` and two words are refused by
+// the dispatcher.
+// PREVENTS: the forwarder or the plugin reading or refusing a positional
+// word itself (AC-9).
+func TestShowIRRPrefixWordJudgedByDispatcher(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowIRRPrefix)
+	if len(filters) != 1 || filters[0].KeyKinds[limitKeyName] != command.ValueKindName {
+		t.Fatalf("filters = %+v, want | limit name of the name kind", filters)
+	}
+	selector, declared := command.DefaultSelectorForCommand(cmdShowIRRPrefix)
+	if key, isKey := selector.Key(); !declared || !isKey || key != limitKeyName {
+		t.Fatalf("default selector = %v (declared %v), want | limit name", selector, declared)
+	}
+
+	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
+	if err := command.RegisterCommandPath(cmdShowIRRPrefix); err != nil {
+		t.Fatalf("record %s: %v", cmdShowIRRPrefix, err)
+	}
+	got, err := command.CanonicalLine("show firewall irr prefix AS-TEST")
+	if err != nil {
+		t.Fatalf("show firewall irr prefix AS-TEST refused: %v", err)
+	}
+	if got != "show firewall irr prefix | limit name AS-TEST" {
+		t.Errorf("show firewall irr prefix AS-TEST = %q, want the | limit name AS-TEST pipe form", got)
+	}
+	if _, err := command.CanonicalLine("show firewall irr prefix AS-TEST AS-OTHER"); !errors.As(err, new(*opererr.Error)) {
+		t.Errorf("two words = %v, want an operator refusal", err)
 	}
 }
 

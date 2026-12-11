@@ -73,7 +73,7 @@ type viewProto struct {
 }
 
 func createTrafficMonitorSession(ctx context.Context, args []string) (eventCh <-chan string, renderFn func(w, h int) string, cancel func(), err error) {
-	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, args, command.PipeOperationsFromContext(ctx))
+	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, command.PipeOperationsFromContext(ctx))
 	if opErr != nil {
 		return nil, nil, nil, opErr
 	}

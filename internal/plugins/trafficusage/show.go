@@ -7,12 +7,13 @@ package trafficusage
 
 import (
 	"net/netip"
-	"strings"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -36,7 +37,18 @@ func init() {
 		Description: "Narrow traffic usage to one monitored interface",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	// One word after the command is the interface (`show traffic usage eth0`
+	// runs as `| limit name eth0`). The `name <interface>` spelling the handler
+	// once answered stays a declared retired spelling, so `name` is never taken
+	// as an interface name.
+	command.RegisterDefaultSelector([]string{cmdShowTrafficUsage}, command.SelectByKey(limitKeyName))
+	retiredWhy := cmdShowTrafficUsage + " narrows traffic usage by interface through the limit pipe operation"
+	command.RegisterRetiredSpellings([]string{cmdShowTrafficUsage},
+		command.RetiredSpelling{Pattern: limitKeyName, Why: retiredWhy, Replacement: fixShowTrafficUsageLimit},
+		command.RetiredSpelling{Pattern: limitKeyName + " <interface>", Why: retiredWhy, Replacement: fixShowTrafficUsageLimit},
+	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -48,24 +60,11 @@ func init() {
 
 // handleShowTrafficUsage renders the current per-interface byte counters.
 // Without a pipe it lists every monitored interface wrapped in a named
-// `{"interfaces": [...]}` envelope; `| limit name <interface>` filters to one.
-// Reports not-configured when the plugin is idle.
+// `{"interfaces": [...]}` envelope; `| limit name <interface>` filters to one,
+// and a word typed after the command reaches it already rewritten into that
+// pipe by the dispatcher, which judged the value by the name kind. Reports
+// not-configured when the plugin is idle.
 func handleShowTrafficUsage(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if args := validated.Tokens(); len(args) > 0 {
-		if strings.EqualFold(args[0], limitKeyName) {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"show traffic usage name <interface> is retired",
-				"narrow traffic usage by interface through the limit pipe operation",
-				fixShowTrafficUsageLimit,
-			)), nil
-		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show traffic usage: unexpected positional argument",
-			"show traffic usage takes no positional arguments; narrow by interface with | limit name <interface>",
-			fixShowTrafficUsageLimit,
-		)), nil
-	}
-
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -86,14 +85,23 @@ func handleShowTrafficUsage(_ *pluginserver.CommandContext, validated command.Va
 	snapshot := mon.Snapshot()
 	if len(names) == 1 {
 		name := names[0]
+		monitored := make([]string, 0, len(snapshot))
 		for i := range snapshot {
 			if snapshot[i].ifname == name {
 				return &plugin.Response{Status: plugin.StatusDone, Data: renderInterface(snapshot[i])}, nil
 			}
+			monitored = append(monitored, snapshot[i].ifname)
+		}
+		slices.Sort(monitored)
+		var why textbuf.Buffer
+		if len(monitored) == 0 {
+			why.Str("traffic usage monitors no interface")
+		} else {
+			why.Str("traffic usage monitors the interfaces ").Str(textbuf.Join(monitored, ", "))
 		}
 		return plugin.OperatorErrorResponse(opererr.New(
 			"interface not monitored: "+name,
-			"that interface is not configured under traffic usage",
+			why.String(),
 			cmdShowTrafficUsage,
 		)), nil
 	}

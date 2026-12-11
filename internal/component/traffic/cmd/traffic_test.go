@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/traffic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -282,13 +284,37 @@ func trafficLimitName(name string) command.ValidatedArgs {
 	})
 }
 
-// VALIDATES: a word typed after `show traffic control` is refused with the
-// `| limit name <interface>` pipe form as its fix, and two `| limit name`
-// filters are refused too.
-// PREVENTS: the handler reading the first non-dash word as an interface name
-// the model never declares, so the usage line shows nothing to type and the
-// validator judges nothing.
-func TestShowTrafficControlRefusesPositionalInterface(t *testing.T) {
+// VALIDATES: `show traffic control eth0` runs as `show traffic control |
+// limit name eth0` (the 2026-12-09 default selector, typed by the name kind),
+// two words are refused by the dispatcher, and two `| limit name` filters are
+// refused by the handler.
+// PREVENTS: the handler reading or refusing a positional word itself (AC-9).
+func TestShowTrafficControlWordJudgedByDispatcher(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowTrafficControl)
+	if len(filters) != 1 || filters[0].KeyKinds[limitKeyName] != command.ValueKindName {
+		t.Fatalf("show traffic control filters = %+v, want | limit name of the name kind", filters)
+	}
+	selector, declared := command.DefaultSelectorForCommand(cmdShowTrafficControl)
+	if key, isKey := selector.Key(); !declared || !isKey || key != limitKeyName {
+		t.Fatalf("default selector = %v (declared %v), want | limit name", selector, declared)
+	}
+
+	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
+	if err := command.RegisterCommandPath(cmdShowTrafficControl); err != nil {
+		t.Fatalf("record %s: %v", cmdShowTrafficControl, err)
+	}
+	got, err := command.CanonicalLine("show traffic control eth0")
+	if err != nil {
+		t.Fatalf("show traffic control eth0 refused: %v", err)
+	}
+	if got != "show traffic control | limit name eth0" {
+		t.Errorf("show traffic control eth0 = %q, want the | limit name eth0 pipe form", got)
+	}
+	if _, err := command.CanonicalLine("show traffic control eth0 lo"); !isOperatorRefusal(err) {
+		t.Errorf("two words = %v, want an operator refusal", err)
+	}
+
 	t.Cleanup(traffic.ResetBackendsForTest())
 	reader := &fakeTrafficReader{byName: map[string]traffic.InterfaceQoS{
 		testShowIfaceEth0: {Interface: testShowIfaceEth0, Qdisc: traffic.Qdisc{Type: traffic.QdiscHTB, Kind: "htb"}},
@@ -300,26 +326,69 @@ func TestShowTrafficControlRefusesPositionalInterface(t *testing.T) {
 		t.Fatalf("LoadBackend: %v", err)
 	}
 
-	resp, err := handleShowTraffic(nil, commandtest.Args(testShowIfaceEth0))
-	if err != nil {
-		t.Fatalf("handleShowTraffic error: %v", err)
-	}
-	if resp.Status != plugin.StatusError {
-		t.Fatalf("show traffic control eth0 answered status %q (%v), want a refusal", resp.Status, resp.Data)
-	}
-	if !strings.Contains(resp.Error, "fix: "+fixShowTrafficControl) {
-		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
-	}
-
 	two := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyName, testShowIfaceEth0}},
 		{Name: pipeOpLimit, Args: []string{limitKeyName, testShowIfaceLo}},
 	})
-	resp, err = handleShowTraffic(nil, two)
+	resp, err := handleShowTraffic(nil, two)
 	if err != nil {
 		t.Fatalf("handleShowTraffic error: %v", err)
 	}
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("two | limit name filters answered status %q, want a refusal", resp.Status)
+	}
+}
+
+// isOperatorRefusal reports whether err is an operator refusal.
+func isOperatorRefusal(err error) bool {
+	_, ok := errors.AsType[*opererr.Error](err)
+	return ok
+}
+
+// missingLinkReader is a traffic reader that holds eth0 and lo and fails to
+// read any other interface, as the netlink reader does for a missing link.
+type missingLinkReader struct{ fakeTrafficReader }
+
+var errNoSuchLink = errors.New("link not found")
+
+func (r *missingLinkReader) ListQdiscs(name string) (traffic.InterfaceQoS, error) {
+	qos, held := r.byName[name]
+	if !held {
+		return traffic.InterfaceQoS{}, errNoSuchLink
+	}
+	return qos, nil
+}
+
+// VALIDATES: `| limit name <interface>` naming an interface the backend
+// cannot read is refused with the backend's error as its cause and the held
+// interfaces listed, never answered with an empty breakdown.
+// PREVENTS: an unknown interface name answering a raw backend error with no
+// fix (the name-kind owner refusal of AC-13).
+func TestShowTrafficControlRefusesUnknownInterface(t *testing.T) {
+	t.Cleanup(traffic.ResetBackendsForTest())
+	eth0 := traffic.InterfaceQoS{Interface: testShowIfaceEth0, Qdisc: traffic.Qdisc{Type: traffic.QdiscHTB, Kind: "htb"}}
+	lo := traffic.InterfaceQoS{Interface: testShowIfaceLo, Qdisc: traffic.Qdisc{Kind: "noqueue"}}
+	reader := &missingLinkReader{fakeTrafficReader{
+		byName: map[string]traffic.InterfaceQoS{testShowIfaceEth0: eth0, testShowIfaceLo: lo},
+		all:    []traffic.InterfaceQoS{lo, eth0},
+	}}
+	if err := traffic.RegisterBackend("kernel-test", func() (traffic.Backend, error) { return reader, nil }); err != nil {
+		t.Fatalf("RegisterBackend: %v", err)
+	}
+	if err := traffic.LoadBackend("kernel-test"); err != nil {
+		t.Fatalf("LoadBackend: %v", err)
+	}
+
+	resp, err := handleShowTraffic(nil, trafficLimitName("eth9"))
+	if err != nil {
+		t.Fatalf("handleShowTraffic error: %v", err)
+	}
+	if resp.Status != plugin.StatusError {
+		t.Fatalf("| limit name eth9 answered status %q (%v), want a refusal", resp.Status, resp.Data)
+	}
+	for _, want := range []string{`"eth9"`, "eth0, lo", errNoSuchLink.Error(), "fix: " + cmdShowTrafficControl} {
+		if !strings.Contains(resp.Error, want) {
+			t.Errorf("refusal %q does not hold %q", resp.Error, want)
+		}
 	}
 }

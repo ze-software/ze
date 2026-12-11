@@ -23,7 +23,7 @@ const (
 func (plug *domainPlugin) handleCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowDomainGroup:
-		return plug.showDomainGroup(args, pipe)
+		return plug.showDomainGroup(pipe)
 	case cmdUpdateDomainGroup:
 		return plug.updateDomainGroup(args)
 	case cmdClearDomainGroup:
@@ -40,14 +40,12 @@ func (plug *domainPlugin) handleCommand(command string, args []string, pipe []sd
 // "missing" rather than as an empty list, because an empty permit set blocks
 // everything and an empty deny set blocks nothing, and the operator needs to
 // know which situation they are in.
-func (plug *domainPlugin) showDomainGroup(args []string, pipe []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		return statusError, nil, opererr.New(
-			"show firewall domain-group: unexpected positional argument",
-			"narrow domain groups through the limit pipe operation",
-			fixShowDomainGroupPipe,
-		)
-	}
+//
+// A word typed after the command reaches the plugin already rewritten into
+// `| limit name <group>` by the daemon's dispatcher, which judged the value by
+// the name kind; a group the config does not hold is refused here, listing the
+// configured ones.
+func (plug *domainPlugin) showDomainGroup(pipe []sdk.PipeOperation) (string, any, error) {
 	wanted, pipeErr := limitGroupNameFromPipe(pipe)
 	if pipeErr != nil {
 		return statusError, nil, pipeErr
@@ -252,20 +250,21 @@ func (plug *domainPlugin) clearDomainGroup(args []string) (string, any, error) {
 // that do, so an operator who mistyped one sees the answer without a second
 // command.
 func unknownGroupError(cfg *domainConfig, wanted string) error {
-	var tb textbuf.Buffer
-	tb.Str("firewall domain-group: no group named ").Str(wanted)
+	var why textbuf.Buffer
 	names := cfg.groupNames()
 	if len(names) == 0 {
-		tb.Str("; no domain groups are configured")
-		return errors.New(tb.String())
+		why.Str("no domain groups are configured")
+	} else {
+		slices.Sort(names)
+		why.Str("configured: ").Str(textbuf.Join(names, ", "))
 	}
-	slices.Sort(names)
-	tb.Str("; configured: ").Str(textbuf.Join(names, ", "))
-	return errors.New(tb.String())
+	return opererr.New("firewall domain-group: no group named "+wanted, why.String(), cmdShowDomainGroup)
 }
 
 // limitGroupNameFromPipe extracts a single `| limit name <group>` filter from
 // pipe, refusing unsupported operations, unknown keys, or repeated limit filters.
+// The value itself was judged by the name kind in the daemon's dispatcher, so
+// an empty value never arrives.
 func limitGroupNameFromPipe(pipe []sdk.PipeOperation) (string, error) {
 	var wanted string
 	for _, op := range pipe {
@@ -287,13 +286,6 @@ func limitGroupNameFromPipe(pipe []sdk.PipeOperation) (string, error) {
 			return "", opererr.New(
 				"show firewall domain-group: unknown limit key "+op.Args[0],
 				"valid limit keys for show firewall domain-group: name",
-				fixShowDomainGroupPipe,
-			)
-		}
-		if op.Args[1] == "" {
-			return "", opererr.New(
-				"show firewall domain-group: empty limit name value",
-				"provide a non-empty domain group name",
 				fixShowDomainGroupPipe,
 			)
 		}

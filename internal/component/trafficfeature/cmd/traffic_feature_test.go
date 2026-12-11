@@ -1,19 +1,23 @@
 // VALIDATES: show traffic feature declares ShapeTab, human-first Columns,
-// AddressFields, and keyed | limit name, and refuses retired positional name
-// arguments with actionable pipe guidance.
-// PREVENTS: Gate 1/2/3 regressions on show traffic feature.
+// AddressFields, a keyed | limit name typed by the name kind with name as its
+// default selector; the dispatcher judges a word typed after it, and the
+// handler refuses a source it does not hold.
+// PREVENTS: Gate 1/2/3 regressions on show traffic feature; a handler reading
+// a positional word (AC-9); an unknown source answered with no rows (AC-13).
 
 package cmd
 
 import (
+	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
-	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/trafficfeature"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestShowTrafficFeatureMetadataAndPipes(t *testing.T) {
@@ -27,9 +31,59 @@ func TestShowTrafficFeatureMetadataAndPipes(t *testing.T) {
 	assert.Equal(t, pipeOpLimit, filters[0].Name)
 	assert.Equal(t, command.ArgText, filters[0].Argument)
 	assert.Equal(t, []string{limitKeyName}, filters[0].Keys)
+	assert.Equal(t, map[string]string{limitKeyName: command.ValueKindName}, filters[0].KeyKinds)
 
-	resp, err := handleShowTrafficFeature(nil, commandtest.Args("name", "203.0.113.1"))
+	selector, declared := command.DefaultSelectorForCommand(cmdShowTrafficFeature)
+	require.True(t, declared)
+	key, isKey := selector.Key()
+	assert.True(t, isKey)
+	assert.Equal(t, limitKeyName, key)
+}
+
+// TestShowTrafficFeatureWordJudgedByDispatcher drives command.CanonicalLine
+// over this package's declarations: one word is the source address, the
+// retired `name` spellings keep their pipe fix, and two words are refused.
+func TestShowTrafficFeatureWordJudgedByDispatcher(t *testing.T) {
+	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
+	require.NoError(t, command.RegisterCommandPath(cmdShowTrafficFeature))
+
+	got, err := command.CanonicalLine("show traffic feature 203.0.113.1")
 	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, fixShowTrafficFeatureLimit)
+	assert.Equal(t, "show traffic feature | limit name 203.0.113.1", got)
+
+	for _, tc := range []struct{ input, fix string }{
+		{"show traffic feature name", fixShowTrafficFeatureLimit},
+		{"show traffic feature name 203.0.113.1", "show traffic feature | limit name 203.0.113.1"},
+	} {
+		_, err := command.CanonicalLine(tc.input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
+		assert.Equal(t, tc.fix, refusal.Fix(), tc.input)
+	}
+
+	_, err = command.CanonicalLine("show traffic feature 203.0.113.1 203.0.113.2")
+	_, ok := errors.AsType[*opererr.Error](err)
+	assert.True(t, ok, "two words: want an operator refusal, got %v", err)
+}
+
+// TestShowTrafficFeatureRefusesUnknownSource proves a source the sampled
+// snapshot does not hold is refused, listing the held sources, and a held
+// source and a degraded (unsampled) snapshot pass.
+func TestShowTrafficFeatureRefusesUnknownSource(t *testing.T) {
+	snap := &trafficfeature.Snapshot{Sources: []trafficfeature.FeatureEntry{
+		{Addr: netip.MustParseAddr("203.0.113.2")},
+		{Addr: netip.MustParseAddr("203.0.113.1")},
+	}}
+
+	assert.Nil(t, unknownSourceRefusal(snap, ""))
+	assert.Nil(t, unknownSourceRefusal(snap, "203.0.113.1"))
+
+	refusal := unknownSourceRefusal(snap, "198.51.100.9")
+	require.NotNil(t, refusal)
+	assert.Contains(t, refusal.Problem(), `"198.51.100.9"`)
+	assert.Contains(t, refusal.Why(), "203.0.113.1, 203.0.113.2")
+	assert.Equal(t, cmdShowTrafficFeature, refusal.Fix())
+
+	assert.Nil(t, unknownSourceRefusal(&trafficfeature.Snapshot{Degraded: true}, "198.51.100.9"))
 }

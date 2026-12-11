@@ -3,6 +3,7 @@
 package firewallnft
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: wiring -- firewall show RPCs reachable via the dispatcher.
@@ -35,18 +37,47 @@ func TestShowFirewall_RegisteredWireMethods(t *testing.T) {
 	}
 }
 
-// VALIDATES: show firewall ruleset refuses missing limit value and retired positional arguments.
+// VALIDATES: show firewall ruleset refuses a missing limit value.
 func TestHandleShowFirewallRuleset_MissingArg(t *testing.T) {
 	line, err := command.ReadDispatchLine("show firewall ruleset | limit name")
 	require.NoError(t, err)
 	require.Error(t, line.ResidualRefusal())
 	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+}
 
-	resp, err := handleShowFirewallRuleset(nil, commandtest.Args("wan"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "| limit name")
+// VALIDATES: both show firewall commands type their | limit name key by the
+// name kind and declare name as their default selector, so one word typed
+// after either runs as its `| limit name <word>` pipe form (`show firewall
+// group web-servers`, the 2026-12-09 ruling) and two words are refused by the
+// dispatcher.
+// PREVENTS: a handler reading or refusing a positional word itself (AC-9).
+func TestShowFirewallWordJudgedByDispatcher(t *testing.T) {
+	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
+	for _, cmdPath := range []string{showFirewallRulesetCommand, showFirewallGroupCommand} {
+		filters := command.PipeFiltersForCommand(cmdPath)
+		require.Len(t, filters, 1, cmdPath)
+		assert.Equal(t, map[string]string{keyName: command.ValueKindName}, filters[0].KeyKinds, cmdPath)
+		selector, declared := command.DefaultSelectorForCommand(cmdPath)
+		require.True(t, declared, cmdPath)
+		key, isKey := selector.Key()
+		assert.True(t, isKey, cmdPath)
+		assert.Equal(t, keyName, key, cmdPath)
+		require.NoError(t, command.RegisterCommandPath(cmdPath))
+	}
+
+	for _, tc := range []struct{ input, want string }{
+		{"show firewall group web-servers", "show firewall group | limit name web-servers"},
+		{"show firewall ruleset wan", "show firewall ruleset | limit name wan"},
+	} {
+		got, err := command.CanonicalLine(tc.input)
+		require.NoError(t, err, tc.input)
+		assert.Equal(t, tc.want, got, tc.input)
+	}
+
+	_, err := command.CanonicalLine("show firewall group web-servers mail-servers")
+	_, ok := errors.AsType[*opererr.Error](err)
+	assert.True(t, ok, "two words: want an operator refusal, got %v", err)
 }
 
 // VALIDATES: reject clearly under exact-or-reject when the firewall plugin is idle.
@@ -79,7 +110,7 @@ func (s *stubRulesetBackend) GetCounters(tableName string) ([]firewall.ChainCoun
 
 // VALIDATES: `show firewall ruleset` registers `| limit name <name>`, answers
 // every applied table when bare, narrows server-side to one table on `| limit name`,
-// and refuses unknown keys, unknown tables, and retired positional forms.
+// and refuses unknown keys and unknown tables.
 // PREVENTS: Class K display-selector regressions on firewall rulesets.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(showFirewallRulesetCommand)
@@ -200,6 +231,7 @@ func TestHandleShowFirewallGroup_Lookup(t *testing.T) {
 	msg := resp.Error
 	assert.Contains(t, msg, "nonexistent")
 	assert.Contains(t, msg, "allow-src")
+	assert.Contains(t, msg, "fix: "+showFirewallGroupCommand)
 }
 
 // groupLimitName builds the arguments of `show firewall group | limit name
@@ -210,13 +242,10 @@ func groupLimitName(name string) command.ValidatedArgs {
 	})
 }
 
-// VALIDATES: a word typed after `show firewall group` is refused with the `|
-// limit name <group>` pipe form as its fix, and two `| limit name` filters are
-// refused too.
-// PREVENTS: the handler reading its first word as a group name the model
-// never declares, so the usage line shows nothing to type and the validator
-// judges nothing.
-func TestHandleShowFirewallGroup_RefusesPositionalName(t *testing.T) {
+// VALIDATES: two `| limit name` filters on `show firewall group` are refused
+// with the pipe form as the fix.
+// PREVENTS: the handler silently answering only one of two named groups.
+func TestHandleShowFirewallGroup_RefusesTwoNames(t *testing.T) {
 	firewall.StoreLastApplied([]firewall.Table{{
 		Name:   "ze_wan",
 		Family: firewall.FamilyInet,
@@ -224,13 +253,7 @@ func TestHandleShowFirewallGroup_RefusesPositionalName(t *testing.T) {
 	}})
 	defer firewall.StoreLastApplied(nil)
 
-	resp, err := handleShowFirewallGroup(nil, commandtest.Args("allow-src"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status, "a positional group name must be refused, got %v", resp.Data)
-	assert.Contains(t, resp.Error, "fix: "+fixShowGroupPipe)
-
-	resp, err = handleShowFirewallGroup(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+	resp, err := handleShowFirewallGroup(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{keyName, "allow-src"}},
 		{Name: pipeOpLimit, Args: []string{keyName, "other"}},
 	}))

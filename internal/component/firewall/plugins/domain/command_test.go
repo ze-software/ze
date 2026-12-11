@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -104,7 +105,8 @@ func TestShowDomainGroupSeparatesMissingFromEmpty(t *testing.T) {
 }
 
 // TestShowDomainGroupFiltersByName proves `| limit name <group>` selects one
-// group and retired positional arguments are refused with pipe guidance.
+// group. A word typed after the command is the dispatcher's to judge
+// (TestShowDomainGroupDeclaresNameSelector), so the handler takes none.
 func TestShowDomainGroupFiltersByName(t *testing.T) {
 	cfg := &domainConfig{
 		groups: []group{
@@ -123,11 +125,30 @@ func TestShowDomainGroupFiltersByName(t *testing.T) {
 	g, ok := groups[0].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "mail", g["name"])
+}
 
-	status, _, err := plug.handleCommand(cmdShowDomainGroup, []string{"mail"}, nil)
-	require.Error(t, err, "retired positional group name must be refused")
-	assert.Equal(t, statusError, status)
-	assert.Contains(t, err.Error(), fixShowDomainGroupPipe)
+// TestShowDomainGroupDeclaresNameSelector proves the plugin's Stage 1
+// declarations type the `| limit name` key by the name kind and make name the
+// command's default selector, so the dispatcher rewrites `show firewall
+// domain-group mail` into `| limit name mail`, and that Stage 1 accepts them.
+//
+// VALIDATES: AC-9 (default selector declared through the per-command entry)
+// and AC-11 (key-values on the keyed pipes[] entry).
+// PREVENTS: an untyped key or a missing default on an external plugin.
+func TestShowDomainGroupDeclaresNameSelector(t *testing.T) {
+	commands, pipes := commandDecls(), pipeDecls()
+	require.NoError(t, rpc.ValidateCommandDeclarations(commands, pipes))
+
+	var selector string
+	for i := range commands {
+		if commands[i].Name == cmdShowDomainGroup {
+			selector = commands[i].DefaultSelector
+		}
+	}
+	assert.Equal(t, leafName, selector)
+
+	require.Len(t, pipes, 1)
+	assert.Equal(t, []rpc.KeyValueDecl{{Key: leafName, Kind: "name"}}, pipes[0].KeyValues)
 }
 
 // TestCommandsNameTheConfiguredGroupsOnAnUnknownName proves an operator who

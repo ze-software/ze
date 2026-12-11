@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Plugin command names -- shared with the plugin-side CommandDecl and
@@ -25,9 +24,14 @@ const (
 
 	pipeOpLimit = "limit"
 	pipeArgText = "text"
+
+	// valueKindName types the `| limit name` key: the dispatcher judges the
+	// value as one word, and showDomainGroup refuses a group it does not hold.
+	valueKindName = command.ValueKindName
 )
 
-// leafName is the YANG leaf carrying the group name on all three commands.
+// leafName is the YANG leaf carrying the group name on update and clear, and
+// the `| limit name` key (and default selector) of show. On update and clear,
 // matchCommandTokens treats a key token that names an ArgDef as a typed
 // selector keyword, so it binds the value into ctx.Selectors and leaves args
 // empty (internal/component/plugin/server/command.go). The leaf here is `name`,
@@ -57,14 +61,12 @@ func init() {
 	)
 }
 
-func forwardShowDomainGroup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show firewall domain-group: unexpected positional argument",
-			"narrow domain groups through the limit pipe operation",
-			fixShowDomainGroupPipe,
-		)), nil
-	}
+// forwardShowDomainGroup forwards `show firewall domain-group` and its
+// `| limit name <group>` pipe operation (carried by ForwardToPlugin from
+// ctx.PipeOperations()). A word typed after the command reaches it already
+// rewritten into that pipe by the dispatcher (the command's default
+// selector), so no positional word is forwarded.
+func forwardShowDomainGroup(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowDomainGroup, nil, ctx.PeerSelector())
 }
 

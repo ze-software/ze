@@ -513,11 +513,31 @@ func (b *backend) reconcileRemovals(
 // CLI `ze cli traffic show` useful against a VPP backend. The qdisc
 // type comes from interfaceQdiscTypes so the returned shape matches
 // what the operator actually configured (HTB vs TBF). Stats remain nil
-// because VPP has no Linux egress qdisc queue.
+// because VPP has no Linux egress qdisc queue. An interface no Apply
+// recorded is an error, as an unknown link is on the kernel backend: an
+// empty qdisc would read as "configured with nothing" rather than "not
+// held", and `show traffic control | limit name` refuses on this error.
 func (b *backend) ListQdiscs(ifaceName string) (traffic.InterfaceQoS, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if !b.holdsInterfaceLocked(ifaceName) {
+		return traffic.InterfaceQoS{}, fmt.Errorf("traffic-vpp: interface %q: no traffic control applied to it", ifaceName)
+	}
 	return b.listQdiscsLocked(ifaceName), nil
+}
+
+// holdsInterfaceLocked reports whether any Apply-state map records
+// ifaceName: the same three maps ListAllQdiscs enumerates. MUST be
+// called with b.mu held.
+func (b *backend) holdsInterfaceLocked(ifaceName string) bool {
+	if _, ok := b.interfaceQdiscTypes[ifaceName]; ok {
+		return true
+	}
+	if _, ok := b.interfaceOutputPolicers[ifaceName]; ok {
+		return true
+	}
+	_, ok := b.interfaceClassifyBindings[ifaceName]
+	return ok
 }
 
 // ListAllQdiscs returns the tracked QoS state for every VPP interface managed
@@ -574,8 +594,10 @@ func (b *backend) listQdiscsLocked(ifaceName string) traffic.InterfaceQoS {
 	}
 	qdiscType, ok := b.interfaceQdiscTypes[ifaceName]
 	if !ok {
-		// No apply recorded for this interface; surface as zero-value
-		// qdisc (Type=qdiscUnknown) rather than lying with HTB.
+		// A policer map holds the interface but no qdisc type was
+		// recorded for it; surface the zero-value qdisc
+		// (Type=qdiscUnknown) rather than lying with HTB. An interface no
+		// map holds never reaches here: ListQdiscs refuses it.
 		qdiscType = 0
 	}
 	return traffic.InterfaceQoS{

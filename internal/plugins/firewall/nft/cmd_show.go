@@ -58,13 +58,19 @@ func init() {
 		Description: "Narrow firewall rulesets by table name",
 		Argument:    command.ArgText,
 		Keys:        []string{keyName},
+		KeyKinds:    map[string]string{keyName: command.ValueKindName},
 	})
 	command.RegisterPipeFilters([]string{showFirewallGroupCommand}, command.PipeFilter{
 		Name:        pipeOpLimit,
 		Description: "Show the set elements of one firewall group",
 		Argument:    command.ArgText,
 		Keys:        []string{keyName},
+		KeyKinds:    map[string]string{keyName: command.ValueKindName},
 	})
+	// One word after either command is the table or group name: `show firewall
+	// group web-servers` runs as `| limit name web-servers` (the 2026-12-09
+	// ruling), `show firewall ruleset wan` as `| limit name wan`.
+	command.RegisterDefaultSelector([]string{showFirewallRulesetCommand, showFirewallGroupCommand}, command.SelectByKey(keyName))
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -78,14 +84,11 @@ func init() {
 	)
 }
 
+// handleShowFirewallRuleset lists every applied table, or the one table
+// `| limit name <table>` names. A word typed after the command reaches it
+// already rewritten into that pipe by the dispatcher, which judged the value
+// by the name kind.
 func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show firewall ruleset: unexpected positional argument",
-			"narrow firewall rulesets through the limit pipe operation",
-			fixShowRulesetPipe,
-		)), nil
-	}
 	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(wantedNames) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -286,17 +289,10 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 }
 
 // handleShowFirewallGroup lists every applied group, or the set elements of
-// the one group `| limit name <group>` names. The model declares no leaf, so a
-// positional word is refused with the pipe form as its fix rather than read as
-// a group name.
+// the one group `| limit name <group>` names. A word typed after the command
+// reaches it already rewritten into that pipe by the dispatcher (the 2026-12-09
+// default selector), which judged the value by the name kind.
 func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show firewall group: unexpected positional argument",
-			"select one group through | limit name <group>, not a command argument",
-			fixShowGroupPipe,
-		)), nil
-	}
 	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(wantedNames) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -354,14 +350,18 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 	wanted := wantedNames[0]
 	entries, ok := groups[wanted]
 	if !ok {
-		var buf textbuf.Buffer
-		buf.Str("firewall: group \"").Str(wanted).Str("\" not found")
+		var what, why textbuf.Buffer
+		what.Str("firewall: group \"").Str(wanted).Str("\" not found")
 		if len(names) == 0 {
-			buf.Str("; no firewall groups have been applied")
+			why.Str("no firewall groups have been applied")
 		} else {
-			buf.Str("; valid: ").Str(textbuf.Join(names, ", "))
+			why.Str("valid groups: ").Str(textbuf.Join(names, ", "))
 		}
-		return &plugin.Response{Status: plugin.StatusError, Error: buf.String()}, nil
+		return plugin.OperatorErrorResponse(opererr.New(
+			what.String(),
+			why.String(),
+			showFirewallGroupCommand,
+		)), nil
 	}
 	perTable := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {

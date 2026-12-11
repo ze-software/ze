@@ -5,6 +5,7 @@
 package trafficusage
 
 import (
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestShowTrafficUsageRegistered(t *testing.T) {
@@ -73,18 +75,53 @@ func TestShowTrafficUsage(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "eth0", one["interface"])
 
-	// unknown interface -> error.
+	// unknown interface -> error naming the monitored interfaces.
 	limitMissing := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyName, "missing"}},
 	})
 	resp, _ = handleShowTrafficUsage(nil, limitMissing)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "missing")
+	assert.Contains(t, resp.Error, "traffic usage monitors the interfaces eth0")
+}
 
-	// retired positional `name eth0` -> error pointing to pipe fix.
-	resp, err = handleShowTrafficUsage(nil, commandtest.Args("name", "eth0"))
+// VALIDATES: show traffic usage types its | limit name key by the name kind
+// and declares name as its default selector, so the dispatcher judges a word
+// typed after it: one word is the interface, the retired `name` spellings
+// keep their pipe fix, and two words are refused.
+// PREVENTS: the handler reading or refusing a positional word itself (AC-9),
+// and `name` taken as an interface name.
+func TestShowTrafficUsageWordJudgedByDispatcher(t *testing.T) {
+	filters := command.PipeFiltersForCommand(cmdShowTrafficUsage)
+	require.Len(t, filters, 1)
+	assert.Equal(t, map[string]string{limitKeyName: command.ValueKindName}, filters[0].KeyKinds)
+	selector, declared := command.DefaultSelectorForCommand(cmdShowTrafficUsage)
+	require.True(t, declared)
+	key, isKey := selector.Key()
+	assert.True(t, isKey)
+	assert.Equal(t, limitKeyName, key)
+
+	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
+	require.NoError(t, command.RegisterCommandPath(cmdShowTrafficUsage))
+
+	got, err := command.CanonicalLine("show traffic usage eth0")
 	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, fixShowTrafficUsageLimit)
+	assert.Equal(t, "show traffic usage | limit name eth0", got)
+
+	for _, tc := range []struct{ input, fix string }{
+		{"show traffic usage name", fixShowTrafficUsageLimit},
+		{"show traffic usage name eth0", "show traffic usage | limit name eth0"},
+	} {
+		_, err := command.CanonicalLine(tc.input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
+		assert.Equal(t, tc.fix, refusal.Fix(), tc.input)
+	}
+
+	_, err = command.CanonicalLine("show traffic usage eth0 eth1")
+	_, ok := errors.AsType[*opererr.Error](err)
+	assert.True(t, ok, "two words: want an operator refusal, got %v", err)
 }
 
 // VALIDATES: AC-6 — show traffic usage renders canonical RFC 5952 IPv6

@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Plugin command names -- shared with the plugin-side CommandDecl/handleCommand
@@ -34,7 +33,14 @@ func init() {
 		Description: "Narrow enforced prefixes by ASN or AS-SET name",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	// One word after the command is the reference (`show firewall irr prefix
+	// AS-TEST` runs as `| limit name AS-TEST`). Declared here beside the pipe
+	// filter, not in the plugin's Stage 1 command entry, because the keyed
+	// `limit` operation is this compiled-in registration's, not a `pipes[]`
+	// entry of the plugin's.
+	command.RegisterDefaultSelector([]string{cmdShowIRRPrefix}, command.SelectByKey(limitKeyName))
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -57,15 +63,9 @@ func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.Validate
 
 // forwardShowIRRPrefix forwards `show firewall irr prefix` and any declared
 // `| limit name <name>` pipe operation (carried automatically by
-// ForwardToPlugin from ctx.PipeOperations()). Stray positional arguments are
-// refused with the pipe form as the fix.
-func forwardShowIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show firewall irr prefix: unexpected positional argument",
-			"narrow enforced prefixes through the limit pipe operation",
-			fixShowIRRPrefixPipe,
-		)), nil
-	}
+// ForwardToPlugin from ctx.PipeOperations()). A word typed after the command
+// reaches it already rewritten into that pipe by the dispatcher (the default
+// selector), so no positional word is forwarded.
+func forwardShowIRRPrefix(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRPrefix, nil, ctx.PeerSelector())
 }
