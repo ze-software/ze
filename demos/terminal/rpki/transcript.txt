@@ -34,13 +34,13 @@ $ ze cli -c 'show bgp rpki roa 10.43.0.0/24 | yaml | no-more'
 
 Capture this outage's log boundary, then stop only the RTR service with
 ze-demo run showcase-lab control rtr-cache stop.
-Use show log recent component bgp.rpki, show bgp rpki cache and status to
+Use show log recent | limit component bgp.rpki, show bgp rpki cache and status to
 diagnose a failed poll newer than that boundary. Idle is the state between polls, not
 proof of an outage. The last complete VRP set remains valid until expiry.
 
 $ ze-demo card topic-rpki failure
 $ ze-demo run showcase-lab control rtr-cache stop
-$ ze cli -c 'show log recent component bgp.rpki level warn count 3 | yaml | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'
 $ ze cli -c 'show bgp rpki cache | yaml | no-more'
 $ ze cli -c 'show bgp rpki status | yaml | no-more'
 
@@ -52,7 +52,7 @@ whole chapter, so replacing a Ze Peer cannot hide a reconnect.
 
 $ ze-demo card topic-rpki recovery
 $ ze-demo run showcase-lab control rtr-cache start
-$ ze cli -c 'show log recent component bgp.rpki count 4 | yaml | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | first 4 | yaml | no-more'
 $ ze cli -c 'show bgp rpki status | yaml | no-more'
 $ ze cli -c 'show bgp peer | limit peer transit | extensive | yaml | match connections-established | no-more'
 

@@ -17,13 +17,13 @@ Long shell commands below quote their first painted-row prefix, not invented out
 $ ze-demo card topic-traffic proof
 $ ip netns exec traffic-peer ping -c 3 -W 2 10.77.0.1
 $ ip netns exec traffic-peer curl --fail --silent --show-error --max-time 5
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 
 Failure: bounded heavier senders increase those specific totals in successive snapshots; filtered metrics identify the source.
 $ ze-demo card topic-traffic failure
 $ ze-demo run showcase-lab control traffic burst
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 $ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
 $ ze cli -c 'show metrics label interface traffic0 label dst_port 8080 label protocol tcp | limit name ze_traffic_usage_ingress_port
 $ ze cli -c 'show metrics label interface traffic0 label dst_port 0 label protocol icmp | limit name ze_traffic_usage_ingress_port
@@ -31,7 +31,7 @@ $ ze cli -c 'show metrics label interface traffic0 label dst_port 0 label protoc
 Fix: stop the senders and require cumulative totals to settle for two seconds within ten seconds, without resetting counters or replacing Ze.
 $ ze-demo card topic-traffic fix
 $ ze-demo run showcase-lab control traffic stop
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-traffic recap

@@ -11,7 +11,7 @@ Sleep 3s
 Type "ze cli -c 'show bfd profile | limit name fast | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show bfd session address 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | extensive | no-more'"
@@ -32,7 +32,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show bfd session address 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 1500ms
 Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | extensive | no-more'"
@@ -51,7 +51,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show bfd sessions | no-more'"
+Type "ze cli -c 'show bfd | no-more'"
 Enter
 Sleep 2s
 Type "ze-demo run showcase-lab control frr up"
@@ -63,7 +63,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show bfd session address 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | extensive | no-more'"

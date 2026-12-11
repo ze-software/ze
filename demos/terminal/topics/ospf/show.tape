@@ -8,13 +8,13 @@ Show
 Type "ze-demo card topic-ospf proof"
 Enter
 Sleep 3s
-Type "ze cli -c 'show ospf neighbor detail | no-more'"
+Type "ze cli -c 'show ospf neighbor | recursive | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf interface detail | no-more'"
+Type "ze cli -c 'show ospf interface | recursive | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf database router | no-more'"
+Type "ze cli -c 'show ospf database | limit type router | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show ospf route | no-more'"
@@ -51,10 +51,10 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show ospf neighbor detail | no-more'"
+Type "ze cli -c 'show ospf neighbor | recursive | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf interface detail | no-more'"
+Type "ze cli -c 'show ospf interface | recursive | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'"
@@ -94,10 +94,10 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show ospf neighbor detail | no-more'"
+Type "ze cli -c 'show ospf neighbor | recursive | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf database router | no-more'"
+Type "ze cli -c 'show ospf database | limit type router | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show ospf route | no-more'"

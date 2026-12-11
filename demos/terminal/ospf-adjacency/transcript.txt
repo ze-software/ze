@@ -12,11 +12,11 @@ ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor detail, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
 $ ze-demo card topic-ospf proof
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
 $ ze cli -c 'show ospf route | no-more'
 
 Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
@@ -25,8 +25,8 @@ $ sshpass -e ssh ze-demo
 ze# load file absolute merge topics/ospf/3-mismatch.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
 $ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
 $ ze cli -c 'show ospf route | no-more'
 
@@ -36,8 +36,8 @@ $ sshpass -e ssh ze-demo
 ze# load file absolute merge topics/ospf/4-recovery.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
 $ ze cli -c 'show ospf route | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap

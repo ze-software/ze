@@ -10,10 +10,10 @@ Type "ze-demo card topic-ipsec proof"
 Enter
 Wait+Screen /====/
 Sleep 2s
-Type "ze cli -c 'show vpn ipsec status | no-more'"
+Type "ze cli -c 'show vpn ipsec | status | no-more'"
 Enter
 Wait+Screen /established-sas/
-Type "ze cli -c 'show vpn ipsec sa | no-more'"
+Type "ze cli -c 'show vpn ipsec | no-more'"
 Enter
 Wait+Screen /inbound-spi/
 Sleep 1500ms
@@ -24,7 +24,7 @@ Sleep 1500ms
 Type "ze-demo run showcase-lab control vpn ping"
 Enter
 Wait+Screen /4 received/
-Type "ze cli -c 'show vpn ipsec sa | no-more'"
+Type "ze cli -c 'show vpn ipsec | no-more'"
 Enter
 Wait+Screen /packets-in/
 Sleep 1500ms
@@ -64,11 +64,11 @@ Type "ze-demo card topic-ipsec diagnosis"
 Enter
 Wait+Screen /====/
 Sleep 2500ms
-Type "ze cli -c 'show vpn ipsec peer | limit name responder | no-more'"
+Type "ze cli -c 'show vpn ipsec | limit peer responder | no-more'"
 Enter
 Wait+Screen /established/
 Sleep 1500ms
-Type "ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'"
+Type "ze cli -c 'show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'"
 Enter
 Wait+Screen /notify: NO_PROPOSAL_CHOSEN/
 Wait+Screen /peer: responder/
@@ -112,7 +112,7 @@ Show
 Type "ze-demo run showcase-lab control vpn ping"
 Enter
 Wait+Screen /4 received/
-Type "ze cli -c 'show vpn ipsec sa | no-more'"
+Type "ze cli -c 'show vpn ipsec | no-more'"
 Enter
 Wait+Screen /packets-in/
 Sleep 1500ms

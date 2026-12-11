@@ -41,7 +41,7 @@ Enter
 Wait+Screen /ipsec/
 Wait+Screen /status\s+down/
 Sleep 3s
-Type "sshpass -e ssh ze-demo 'show warnings source bgp'"
+Type "sshpass -e ssh ze-demo 'show warnings | limit source bgp'"
 Enter
 Wait+Screen /prefix-stale/
 Wait+Screen /count\s+1/

@@ -43,7 +43,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show log recent component bgp.rpki level warn count 3 | yaml | no-more'"
+Type "ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'"
 Enter
 Wait+Screen /cache did not answer/
 Sleep 2500ms
@@ -69,7 +69,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show log recent component bgp.rpki count 4 | yaml | no-more'"
+Type "ze cli -c 'show log recent | limit component bgp.rpki | first 4 | yaml | no-more'"
 Enter
 Wait+Screen /sync complete/
 Sleep 2s

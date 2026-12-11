@@ -21,7 +21,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show traffic usage name traffic0 | no-more'"
+Type "ze cli -c 'show traffic usage | limit name traffic0 | no-more'"
 Enter
 Sleep 2s
 Type "ze-demo card topic-traffic failure"
@@ -36,7 +36,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show traffic usage name traffic0 | no-more'"
+Type "ze cli -c 'show traffic usage | limit name traffic0 | no-more'"
 Enter
 Sleep 2s
 Hide
@@ -46,7 +46,7 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show traffic usage name traffic0 | no-more'"
+Type "ze cli -c 'show traffic usage | limit name traffic0 | no-more'"
 Enter
 Sleep 2s
 Type "ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'"
@@ -70,11 +70,11 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
-Type "ze cli -c 'show traffic usage name traffic0 | no-more'"
+Type "ze cli -c 'show traffic usage | limit name traffic0 | no-more'"
 Enter
 Sleep 2s
 Sleep 1s
-Type "ze cli -c 'show traffic usage name traffic0 | no-more'"
+Type "ze cli -c 'show traffic usage | limit name traffic0 | no-more'"
 Enter
 Sleep 2s
 Type "cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid"

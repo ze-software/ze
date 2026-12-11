@@ -12,7 +12,7 @@ Show
 Type "cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid"
 Enter
 Sleep 1s
-Type "ze cli -c 'show bfd sessions | no-more'"
+Type "ze cli -c 'show bfd | no-more'"
 Enter
 Sleep 2s
 Type "ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'"

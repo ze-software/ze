@@ -23,11 +23,11 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec proof
-$ ze cli -c 'show vpn ipsec status | no-more'
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | status | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 
 The kernel SPIs must match the negotiated Child SA. The protected ping
 must succeed and the same inbound SA's packets-in must increase.
@@ -44,8 +44,8 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec diagnosis
-$ ze cli -c 'show vpn ipsec peer | limit name responder | no-more'
-$ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
+$ ze cli -c 'show vpn ipsec | limit peer responder | no-more'
+$ ze cli -c 'show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'
 
@@ -64,7 +64,7 @@ ze# exit
 ze> exit
 $ ze cli -c 'clear vpn ipsec sa peer responder | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo card topic-ipsec recap
 

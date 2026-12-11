@@ -15,19 +15,19 @@ Hide
 Type "clear"
 Enter
 Show
-Type "ze show host kernel | ze pipe yaml"
+Type "ze show host | kernel | ze pipe yaml"
 Enter
 Wait+Screen /architecture:/
 Sleep 3500ms
 Type "clear"
 Enter
-Type "ze show host cpu | ze pipe yaml"
+Type "ze show host | cpu | ze pipe yaml"
 Enter
 Wait+Screen /cores:/
 Sleep 3500ms
 Type "clear"
 Enter
-Type "ze show host memory | ze pipe yaml"
+Type "ze show host | memory | ze pipe yaml"
 Enter
 Wait+Screen /total-bytes:/
 Sleep 3500ms
