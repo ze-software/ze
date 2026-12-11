@@ -37,7 +37,7 @@ func TestShowRIBCandidatesNamesOSPFRouteType(t *testing.T) {
 	client, _ := candidatesThroughAuthority(t, ctx, loc)
 	defer closeRuntimeFeedClient(t, ctx, client)
 
-	data, err := client.Candidates(ctx, nil)
+	data, err := client.Candidates(ctx)
 	if err != nil {
 		t.Fatalf("show rib candidates: %v", err)
 	}

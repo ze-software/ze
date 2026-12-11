@@ -463,7 +463,7 @@ func TestRouteViewRuntimeQueuedOperationsHaveDeadline(t *testing.T) {
 					result <- client.applyConfiguration(caller, client.configuration.distances, client.configuration.permitted)
 					return
 				}
-				_, err := client.Candidates(caller, nil)
+				_, err := client.Candidates(caller)
 				result <- err
 			}()
 			var task routeViewTask

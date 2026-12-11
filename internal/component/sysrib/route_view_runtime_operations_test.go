@@ -79,7 +79,7 @@ func TestRouteViewRuntimeResetReopensCurrentSelection(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("reset never opened a replacement: %v", client.Failure())
 	}
-	if _, err := client.Candidates(ctx, nil); err != nil {
+	if _, err := client.Candidates(ctx); err != nil {
 		t.Fatalf("reset did not reconstruct a current session: %v", err)
 	}
 	client.rib.mu.RLock()
@@ -227,7 +227,7 @@ func TestRouteViewRuntimeCandidatesRefuseChangedPin(t *testing.T) {
 			if err := client.Start(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := client.Candidates(ctx, nil); err == nil {
+			if _, err := client.Candidates(ctx); err == nil {
 				t.Fatalf("candidate scan accepted changed %s", change)
 			}
 			if pages != 2 {

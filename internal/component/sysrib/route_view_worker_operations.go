@@ -68,10 +68,10 @@ func (client *routeViewClient) applyConfiguration(ctx context.Context, distances
 	}
 }
 
-func (client *routeViewClient) Candidates(ctx context.Context, args []string, pipes ...sdk.PipeOperation) (any, error) {
+func (client *routeViewClient) Candidates(ctx context.Context, pipes ...sdk.PipeOperation) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, routeViewSnapshotLifetime)
 	defer cancel()
-	prefix, filtered, err := candidatesPrefix(args, pipes)
+	prefix, filtered, err := candidatesPrefix(pipes)
 	if err != nil {
 		return nil, err
 	}

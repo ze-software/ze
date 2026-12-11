@@ -61,7 +61,7 @@ func TestRouteViewRuntimeCandidatesKeepPinnedRawRows(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := client.Candidates(ctx, nil)
+	answer, err := client.Candidates(ctx)
 	if err != nil {
 		t.Fatalf("read authoritative candidate pages: %v", err)
 	}
