@@ -133,7 +133,7 @@ system {
 //
 // A running daemon answers `show command help "<name>"` from the registries a
 // plugin's Stage 1 message filled. A short-lived client answers
-// `ze help command --json` from registry.Registration, with no daemon in reach.
+// `ze help command '|' json` from registry.Registration, with no daemon in reach.
 // Both are read here for one command and compared, because the contract is that
 // they agree by deriving from one declaration rather than by a check
 // reconciling two producers.
@@ -252,7 +252,7 @@ func catalogCheckDaemon(ctx context.Context, cliEnv []string, rpkiHelp map[strin
 	return nil
 }
 
-// catalogCheckClient reads the same declarations from `ze help command --json`,
+// catalogCheckClient reads the same declarations from `ze help command '|' json`,
 // which runs in a short-lived process with no daemon in reach.
 func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) {
 	entries, err := catalogPublished(ctx, catalogCommandRPKI)
@@ -261,9 +261,9 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	}
 	rpki := entries[catalogCommandRPKI]
 	if rpki == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: a plugin's command is absent from the published catalog: %v", catalogCommandRPKI, catalogCommandRPKI, catalogPaths(entries))
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: a plugin's command is absent from the published catalog: %v", catalogCommandRPKI, catalogCommandRPKI, catalogPaths(entries))
 	}
-	if err := catalogCheckRPKIFields(rpki, "ze help command --json"); err != nil {
+	if err := catalogCheckRPKIFields(rpki, "ze help command '|' json"); err != nil {
 		return nil, err
 	}
 
@@ -273,19 +273,19 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	}
 	irrParent := irrEntries[catalogCommandIRR]
 	if irrParent == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
 			catalogCommandIRR, catalogCommandIRR, catalogPaths(irrEntries))
 	}
 	irrChild := irrEntries[catalogCommandIRRCheck]
 	if irrChild == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
 			catalogCommandIRR, catalogCommandIRRCheck, catalogPaths(irrEntries))
 	}
 	if catalogSummaryOverride(irrParent) == nil {
-		return nil, fmt.Errorf("`ze help command --json` reports no `%s` override on %q, only %v", aliasSummary, catalogCommandIRR, catalogOverrideNames(irrParent))
+		return nil, fmt.Errorf("`ze help command '|' json` reports no `%s` override on %q, only %v", aliasSummary, catalogCommandIRR, catalogOverrideNames(irrParent))
 	}
 	if catalogSummaryOverride(irrChild) != nil {
-		return nil, fmt.Errorf("`ze help command --json` gives %q the `%s` override its parent declares: the override barrier is gone", catalogCommandIRRCheck, aliasSummary)
+		return nil, fmt.Errorf("`ze help command '|' json` gives %q the `%s` override its parent declares: the override barrier is gone", catalogCommandIRRCheck, aliasSummary)
 	}
 
 	ntpEntries, err := catalogPublished(ctx, catalogCommandNTP)
@@ -294,9 +294,9 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	}
 	ntp := ntpEntries[catalogCommandNTP]
 	if ntp == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v", catalogCommandNTP, catalogCommandNTP, catalogPaths(ntpEntries))
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v", catalogCommandNTP, catalogCommandNTP, catalogPaths(ntpEntries))
 	}
-	if err := catalogCheckNTPFields(ntp, "ze help command --json"); err != nil {
+	if err := catalogCheckNTPFields(ntp, "ze help command '|' json"); err != nil {
 		return nil, err
 	}
 
@@ -306,15 +306,15 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 	}
 	rib := ribEntries[catalogCommandRib]
 	if rib == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
 			catalogCommandRib, catalogCommandRib, catalogPaths(ribEntries))
 	}
 	ribRPF := ribEntries[catalogCommandRibRPF]
 	if ribRPF == nil {
-		return nil, fmt.Errorf("`ze help command %q --json` names no %q: %v",
+		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
 			catalogCommandRib, catalogCommandRibRPF, catalogPaths(ribEntries))
 	}
-	if err := catalogCheckExactPathWins(rib, ribRPF, "ze help command --json"); err != nil {
+	if err := catalogCheckExactPathWins(rib, ribRPF, "ze help command '|' json"); err != nil {
 		return nil, err
 	}
 	return entries, nil
@@ -448,13 +448,13 @@ func catalogHelp(ctx context.Context, cliEnv []string, name string) (map[string]
 // commandModeOffline (cmd/ze/ze_core_dispatch.go), so it answers from what its
 // own process links.
 func catalogPublished(ctx context.Context, filter string) (map[string]map[string]any, error) {
-	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "help", "command", filter, "--json")
+	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "help", "command", filter, "|", "json")
 	if err != nil || code != 0 {
-		return nil, fmt.Errorf("ze help command %q --json exit=%d: %w %s%s", filter, code, err, stdout, stderr)
+		return nil, fmt.Errorf("ze help command %q '|' json exit=%d: %w %s%s", filter, code, err, stdout, stderr)
 	}
 	var list []map[string]any
 	if err := json.Unmarshal([]byte(stdout), &list); err != nil {
-		return nil, fmt.Errorf("decode ze help command %q --json: %w: %s", filter, err, stdout)
+		return nil, fmt.Errorf("decode ze help command %q '|' json: %w: %s", filter, err, stdout)
 	}
 	entries := make(map[string]map[string]any, len(list))
 	for _, entry := range list {

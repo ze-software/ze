@@ -30,7 +30,7 @@ unregistered access (`env.MustRegister()`).
 | `ze show plugin declarations` | One row for each plugin, with the state that says whether its declaration was read |
 | `ze show plugin declarations config <path>` | The same, plus a row for each plugin that config file names |
 | `ze help command [filter]` | Full command catalog, filterable, with descriptions |
-| `ze help command --json` | Command catalog as JSON (for wiki generation, tooling) |
+| `ze help command '\|' json` | Command catalog as JSON (for wiki generation, tooling) |
 | `ze help ai` | Machine-readable command reference generated from live binary |
 | `ze help ai api` | Daemon API endpoints (`ze-bgp:*`, `ze-iface:*`, ...) with parameters |
 

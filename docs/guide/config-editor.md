@@ -591,7 +591,7 @@ changes stop a session, and in what order, is in
 
 The `|` after an editor command belongs to the editor's own filter language.
 It is separate from the operational command operators published by
-`ze help command --json`, so names such as `blame`, `compare`, and `history`
+`ze help command '|' json`, so names such as `blame`, `compare`, and `history`
 apply here without becoming operational pipe operators.
 <!-- source: internal/component/cli/model_load.go -- dispatchWithPipe, ClassifyShowPipes -->
 <!-- source: internal/component/cli/completer.go -- showPipeFilters, completePipeFilter -->

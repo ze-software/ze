@@ -43,7 +43,7 @@ func TestCLISubcommandsSurfacesLoaderError(t *testing.T) {
 // set, Build returns that error instead of a reference whose dispatch keys
 // are an empty map. Method: register the probe for this test only.
 //
-// VALIDATES: `ze help ai --json` and the MCP ze_reference tool report the
+// VALIDATES: `ze help ai '|' json` and the MCP ze_reference tool report the
 // loader error.
 // PREVENTS: a reference published with no dispatch keys and no cause.
 func TestBuildSurfacesLoaderError(t *testing.T) {

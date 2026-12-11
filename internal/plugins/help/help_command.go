@@ -1,6 +1,7 @@
 // Design: docs/architecture/api/commands.md — command catalog
 //
-// help_command.go implements `ze help command [<filter>] [--json] [--verbose]`.
+// help_command.go implements `ze help command [<filter>] [--verbose]`, whose
+// catalog `| json` renders as JSON.
 // It walks the full command tree (YANG verbs + offline local commands)
 // and emits a flat, greppable catalog with descriptions.
 
@@ -158,16 +159,16 @@ type commandEntry struct {
 }
 
 // catalogAnswer is the answer of `help command`: the catalog rows the filter
-// kept. asJSON and verbose record the local `--json`, `--verbose` and `-v`
-// rendering flags; they are not data, so JSON never carries them, and the
-// daemon dispatcher refuses a flag before a handler runs.
+// kept. verbose records the local `--verbose` (or `-v`) flag, which picks the
+// detailed text drawing; it is not data, so JSON never carries it, and the
+// daemon dispatcher refuses a flag before a handler runs. `ze help command
+// '|' json` renders the rows through the pipe layer.
 type catalogAnswer struct {
 	Commands []commandEntry `json:"command-catalog"`
-	asJSON   bool
 	verbose  bool
 }
 
-// answerHelpCommand answers `help command [<filter>] [--json] [--verbose]`
+// answerHelpCommand answers `help command [<filter>] [--verbose]`
 // with the catalog rows as DATA, so `| json` reaches them on every route.
 // The local route prints them through render, the daemon's text route
 // through drawCatalog. The handler writes nothing.
@@ -177,6 +178,12 @@ func answerHelpCommand(validated command.ValidatedArgs) command.LocalAnswer {
 
 // helpCommandAnswer builds the `help command` answer from the tokens.
 func helpCommandAnswer(args []string) command.LocalAnswer {
+	// Only the flags registered on the path are read (flagsHelpCommand), so any
+	// other is refused by name: the retired `--json` with the fix
+	// `help command | json`.
+	if refusal := command.RefuseUndeclaredFlags(cmdHelpCommand, args); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+	}
 	entries, err := collectCommands()
 	if err != nil {
 		var tb textbuf.Buffer
@@ -188,8 +195,7 @@ func helpCommandAnswer(args []string) command.LocalAnswer {
 	}
 	return command.LocalAnswer{Payload: catalogAnswer{
 		Commands: entries,
-		asJSON:   slices.Contains(args, flagJSON),
-		verbose:  slices.Contains(args, "--verbose") || slices.Contains(args, "-v"),
+		verbose:  slices.Contains(args, flagVerbose) || slices.Contains(args, flagVerboseShort),
 	}}
 }
 
@@ -197,9 +203,6 @@ func helpCommandAnswer(args []string) command.LocalAnswer {
 // returns the exit code: 1 when a write to w fails, so `ze help command |
 // head` closing the pipe does not report a truncated page as whole.
 func printCatalog(w, diag io.Writer, answer catalogAnswer) int {
-	if answer.asJSON {
-		return printCommandJSON(w, diag, answer.Commands)
-	}
 	rw := helpfmt.NewRenderWriter(w)
 	if answer.verbose {
 		printCommandVerbose(rw, diag, answer.Commands)
@@ -346,7 +349,7 @@ func collectCommands() ([]commandEntry, error) {
 //
 // A plugin's command is dispatched through the plugin, so it reaches neither
 // the YANG command tree nor the local command registry, and the catalog named
-// none of them however much each declared. `show bgp rpki roa` states a shape,
+// none of them however much each declared. `show bgp rpki roa` stated a shape,
 // a column order and an address field, and this catalog answered that the
 // command does not exist.
 //
@@ -494,27 +497,6 @@ func filterCommands(entries []commandEntry, filter string) []commandEntry {
 		}
 	}
 	return filtered
-}
-
-// printCommandJSON writes entries as a JSON array to w and returns the exit code.
-func printCommandJSON(w, diag io.Writer, entries []commandEntry) int {
-	rw := helpfmt.NewRenderWriter(w)
-	enc := json.NewEncoder(rw)
-	// A usage line spells an argument as <id>, and encoding/json escapes the
-	// angle brackets to their six-character unicode escape form unless it is
-	// told not to. This answer is read by an operator, by a tool, and by the
-	// published command catalog, and none of them embeds it in HTML, so the escape buys
-	// nothing and costs legibility. Every other encoder in the tree passes
-	// false already.
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(entries); err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: ").Err(err).Byte('\n')
-		diag.Write(tb.Bytes()) //nolint:errcheck // a best-effort diagnostic
-		return 1
-	}
-	return rw.ExitCode()
 }
 
 // printCommandVerbose writes a detailed entry for each command through rw.

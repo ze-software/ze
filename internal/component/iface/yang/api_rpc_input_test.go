@@ -14,7 +14,7 @@ import (
 // ze-iface-api.yang declares exactly the leaves the command tree binds for the
 // path that reaches it, under the same names.
 //
-// VALIDATES: the parameters the API, `ze help ai --json` and the MCP tool
+// VALIDATES: the parameters the API, `ze help ai '|' json` and the MCP tool
 // publish for a command are the ones the dispatcher accepts. The API reads the
 // rpc input (buildParamMeta, cmd/ze/hub/command_meta.go) and the dispatcher
 // reads the command tree (PathToArgDefs), so a leaf present on one side only is

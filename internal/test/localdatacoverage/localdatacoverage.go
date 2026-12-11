@@ -593,11 +593,31 @@ func runBlobCommands(output io.Writer, configPath, blobPath string) error {
 	if err := checkHelpCatalog(output); err != nil {
 		return err
 	}
-	content, err = blobContent("help ai cli | json compact", "help ai", output)
+	return checkHelpReference(output)
+}
+
+// checkHelpReference covers `help ai`, which answers its reference as data:
+// `help ai cli` answers `{"command-reference":{...}}` narrowed to the cli
+// section, so it holds the CLI commands and no rpc.
+func checkHelpReference(output io.Writer) error {
+	payload, err := localJSON("help ai cli | json compact", "help ai", output)
 	if err != nil {
 		return err
 	}
-	return require(strings.HasPrefix(content, "# Ze AI Reference"), "help ai cli answered no reference: %q", content)
+	envelope, isObject := object(payload)
+	if err := require(isObject, "help ai cli answered no object: %#v", payload); err != nil {
+		return err
+	}
+	reference, isReference := object(envelope["command-reference"])
+	if err := require(isReference, "help ai cli answered no command-reference: %#v", payload); err != nil {
+		return err
+	}
+	commands, isList := reference["commands"].([]any)
+	if err := require(isList && len(commands) > 0, "help ai cli answered no CLI command: %#v", reference); err != nil {
+		return err
+	}
+	_, holdsRPCs := reference["rpcs"]
+	return require(!holdsRPCs, "help ai cli answered rpcs, which only the api and dispatch sections carry: %#v", reference)
 }
 
 // checkHelpCatalog covers `help command`, which answers its catalog as rows:

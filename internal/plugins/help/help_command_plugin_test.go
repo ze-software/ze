@@ -1,6 +1,6 @@
 //go:build ze_bgp
 
-// VALIDATES: AC-3. `ze help command --json` names a command only a PLUGIN
+// VALIDATES: AC-3. `ze help command '|' json` names a command only a PLUGIN
 // provides, and reports the shape, the column order and the address fields that
 // plugin declares. The path reaches no YANG command tree and no local command
 // registry, so before this the catalog answered that the command did not exist.
@@ -28,7 +28,7 @@ import (
 
 func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))
@@ -72,7 +72,7 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 // to close.
 func TestHelpCommandReportsAPluginDeclaredAlias(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))
@@ -119,7 +119,7 @@ func TestHelpCommandReportsAPluginDeclaredAlias(t *testing.T) {
 // onto child commands across a child boundary.
 func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))

@@ -6,10 +6,12 @@
 // registries and YANG schemas, so the reference always matches this binary.
 //
 // It is the single source of truth shared by two surfaces:
-//   - the CLI: `ze help ai` / `ze help ai --json` (cmd/ze/help_ai.go)
+//   - the CLI: `ze help ai`, which answers this data (internal/plugins/help);
+//     `ze help ai '|' json` prints it, and the Markdown page is its text drawing
 //   - the MCP server: the `ze_reference` tool (internal/component/mcp)
 //
-// The CLI renders these structures as text; Build returns the JSON shape.
+// Every fact the Markdown page shows is a field here, so the page is drawn
+// from the data alone and `| json` loses nothing the page shows.
 package aihelp
 
 import (
@@ -26,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -38,43 +41,62 @@ type CLICommand struct {
 	Subs      string `json:"subs,omitempty"`
 }
 
-// ServiceLeaf is one config leaf of a YANG environment service (text rendering).
+// ServiceLeaf is one config leaf of a YANG environment service.
 type ServiceLeaf struct {
-	Name      string
-	Type      string
-	Default   string
-	ShortHelp string
+	Name      string `json:"name"`
+	Type      string `json:"type,omitempty"`
+	Default   string `json:"default,omitempty"`
+	ShortHelp string `json:"short-help,omitempty"`
 }
 
 // Service is a YANG "environment" container, e.g. web, mcp, looking-glass.
 type Service struct {
-	Name      string
-	ShortHelp string
-	Leaves    []ServiceLeaf
-	EnvVars   []string // registered ze.* env vars for this service
+	Name      string        `json:"name"`
+	ShortHelp string        `json:"short-help,omitempty"`
+	Leaves    []ServiceLeaf `json:"leaves,omitempty"`
+	EnvVars   []string      `json:"env-vars,omitempty"` // registered ze.* env vars for this service
 }
 
-// Reference is the machine-readable AI reference (the `ze help ai --json` shape).
+// Reference is the machine-readable AI reference: the answer of `ze help ai`
+// and of the MCP ze_reference tool. Build fills every field, an empty list
+// included, so the whole reference writes every key on every binary: a binary
+// whose plugins handle no family answers `"families": []`, never a missing
+// key a client reads as a different shape. `ze help ai <section>` answers a
+// reference narrowed to the fields its sections draw and leaves the others
+// nil, and omitzero writes no key for a nil field (narrowReference,
+// internal/plugins/help).
 type Reference struct {
-	Commands      []CLICommand      `json:"commands"`
-	RPCs          []RPC             `json:"rpcs"`
-	Notifications []Notification    `json:"notifications,omitempty"`
-	DispatchKeys  map[string]string `json:"dispatch-keys"`
-	Plugins       []Plugin          `json:"plugins"`
-	Families      []string          `json:"families"`
-	Services      []ServiceRef      `json:"services"`
+	Commands      []CLICommand      `json:"commands,omitzero"`
+	RPCs          []RPC             `json:"rpcs,omitzero"`
+	Notifications []Notification    `json:"notifications,omitzero"`
+	DispatchKeys  map[string]string `json:"dispatch-keys,omitzero"`
+	Plugins       []Plugin          `json:"plugins,omitzero"`
+	// Families are the address families the plugins handle.
+	Families []string `json:"families,omitzero"`
+	// BuiltinFamilies are the families the engine registers that no plugin
+	// handles.
+	BuiltinFamilies []string  `json:"builtin-families,omitzero"`
+	Services        []Service `json:"services,omitzero"`
 }
 
 // RPC is one daemon API endpoint (wire method) with its two declared help
 // texts: the one-line summary, and the long explanation where one was written.
-// The keys match the pair `ze help command --json` carries for a command.
+// The keys match the pair `ze help command '|' json` carries for a command.
 // Input and Output list the rpc's leaves, each with the same pair.
+//
+// Modeled says a YANG rpc declares the method, so its texts and leaves come
+// from the schema; Builtin says the engine serves it with a builtin handler.
+// An rpc can be both, and one that is only builtin carries no text. ReadOnly
+// says its dispatch key is a path an operator holding read-only access runs.
 type RPC struct {
 	WireMethod  string `json:"wire-method"`
 	ShortHelp   string `json:"short-help,omitempty"`
 	Description string `json:"description,omitempty"`
 	Input       []Leaf `json:"input,omitempty"`
 	Output      []Leaf `json:"output,omitempty"`
+	Modeled     bool   `json:"modeled,omitempty"`
+	Builtin     bool   `json:"builtin,omitempty"`
+	ReadOnly    bool   `json:"read-only,omitempty"`
 }
 
 // Leaf is one rpc input, rpc output or notification leaf with its two
@@ -115,17 +137,13 @@ func leavesOf(metas []yang.LeafMeta) []Leaf {
 	return leaves
 }
 
-// Plugin is one loaded plugin with the address families it handles.
+// Plugin is one loaded plugin with the RFCs it implements and the address
+// families it handles.
 type Plugin struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
+	RFCs        []string `json:"rfcs,omitempty"`
 	Families    []string `json:"families,omitempty"`
-}
-
-// ServiceRef is the flattened service shape used in the JSON reference.
-type ServiceRef struct {
-	Name   string   `json:"name"`
-	Leaves []string `json:"leaves,omitempty"`
 }
 
 // CLISubcommands returns the CLI subcommand tree.
@@ -323,7 +341,7 @@ func serviceEnvVars(service string, keys []string) []string {
 }
 
 // Build assembles the full machine-readable reference from the live registries
-// and YANG schemas. The result is identical to `ze help ai --json`.
+// and YANG schemas: the answer of `ze help ai` and of the MCP ze_reference tool.
 // A YANG loader failure or a broken ze:rpc pointer is returned with its
 // cause: the reference would otherwise publish no YANG verb, no documented
 // RPC, no service, and an empty dispatch-key map.
@@ -334,9 +352,24 @@ func Build() (Reference, error) {
 	}
 	ref := Reference{Commands: commands}
 
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		return Reference{}, fmt.Errorf("YANG schema: %w", err)
+	}
+	// The dispatch keys come first: an rpc's read-only mark is its key's.
+	ref.DispatchKeys = yang.WireMethodToPath(schema)
+	if ref.DispatchKeys == nil {
+		ref.DispatchKeys = map[string]string{}
+	}
+
 	schemaReg, err := SchemaRegistry()
 	if err != nil {
 		return Reference{}, err
+	}
+	builtins := pluginserver.AllBuiltinRPCs()
+	served := make(map[string]bool, len(builtins))
+	for _, brpc := range builtins {
+		served[brpc.WireMethod] = true
 	}
 	for _, rpc := range schemaReg.ListRPCs("") {
 		ref.RPCs = append(ref.RPCs, RPC{
@@ -345,6 +378,9 @@ func Build() (Reference, error) {
 			Description: rpc.Description,
 			Input:       leavesOf(rpc.Input),
 			Output:      leavesOf(rpc.Output),
+			Modeled:     true,
+			Builtin:     served[rpc.WireMethod],
+			ReadOnly:    readOnlyKey(ref.DispatchKeys[rpc.WireMethod]),
 		})
 	}
 	for _, notif := range schemaReg.ListNotifications("") {
@@ -355,17 +391,21 @@ func Build() (Reference, error) {
 		})
 	}
 	// A builtin RPC that YANG documents is already published with its help
-	// text; only an undocumented builtin earns a bare row. `ze help ai` text
-	// output applies the same rule (printAPICommands in cmd/ze/help_ai.go).
+	// text; only an undocumented builtin earns a bare row, which the Markdown
+	// page lists after the documented ones (drawAPICommands, internal/plugins/help).
 	documented := make(map[string]bool, len(ref.RPCs))
 	for _, rpc := range ref.RPCs {
 		documented[rpc.WireMethod] = true
 	}
-	for _, brpc := range pluginserver.AllBuiltinRPCs() {
+	for _, brpc := range builtins {
 		if documented[brpc.WireMethod] {
 			continue
 		}
-		ref.RPCs = append(ref.RPCs, RPC{WireMethod: brpc.WireMethod})
+		ref.RPCs = append(ref.RPCs, RPC{
+			WireMethod: brpc.WireMethod,
+			Builtin:    true,
+			ReadOnly:   readOnlyKey(ref.DispatchKeys[brpc.WireMethod]),
+		})
 	}
 	// The schema registry holds RPCs and notifications in maps, so both are
 	// ordered here: two runs of the same binary print the same reference.
@@ -374,18 +414,11 @@ func Build() (Reference, error) {
 		return strings.Compare(a.WireMethod, b.WireMethod)
 	})
 
-	schema, err := yang.DefaultLoader()
-	if err != nil {
-		return Reference{}, fmt.Errorf("YANG schema: %w", err)
-	}
-	ref.DispatchKeys = yang.WireMethodToPath(schema)
-	if ref.DispatchKeys == nil {
-		ref.DispatchKeys = map[string]string{}
-	}
-
 	seen := make(map[string]bool)
 	for _, r := range registry.All() {
-		ref.Plugins = append(ref.Plugins, Plugin{Name: r.Name, Description: r.Description, Families: r.Families})
+		ref.Plugins = append(ref.Plugins, Plugin{
+			Name: r.Name, Description: r.Description, RFCs: r.RFCs, Families: r.Families,
+		})
 		for _, f := range r.Families {
 			if !seen[f] {
 				seen[f] = true
@@ -394,18 +427,47 @@ func Build() (Reference, error) {
 		}
 	}
 	slices.Sort(ref.Families)
+	for _, name := range family.RegisteredFamilyNames() {
+		if !seen[name] {
+			ref.BuiltinFamilies = append(ref.BuiltinFamilies, name)
+		}
+	}
+	slices.Sort(ref.BuiltinFamilies)
 
 	services, err := Services()
 	if err != nil {
 		return Reference{}, err
 	}
-	for _, svc := range services {
-		leafNames := make([]string, len(svc.Leaves))
-		for i, l := range svc.Leaves {
-			leafNames[i] = l.Name
-		}
-		ref.Services = append(ref.Services, ServiceRef{Name: svc.Name, Leaves: leafNames})
-	}
+	ref.Services = services
 
+	// Every key is written, an empty list included (Reference): a field this
+	// binary found nothing for is an empty list, never nil.
+	ref.Commands = orEmpty(ref.Commands)
+	ref.RPCs = orEmpty(ref.RPCs)
+	ref.Notifications = orEmpty(ref.Notifications)
+	ref.Plugins = orEmpty(ref.Plugins)
+	ref.Families = orEmpty(ref.Families)
+	ref.BuiltinFamilies = orEmpty(ref.BuiltinFamilies)
+	ref.Services = orEmpty(ref.Services)
 	return ref, nil
+}
+
+// orEmpty answers list, or an empty list when list is nil, so omitzero writes
+// its key as `[]`.
+func orEmpty[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
+// readOnlyKey reports whether an operator holding read-only access runs the
+// command at dispatch key path. A method with no key has no path to run, so
+// it is not read-only. The predicate is the one authorization uses
+// (pluginserver.IsReadOnlyPath), as CLISubcommands' mode is.
+func readOnlyKey(path string) bool {
+	if path == "" {
+		return false
+	}
+	return pluginserver.IsReadOnlyPath(path)
 }

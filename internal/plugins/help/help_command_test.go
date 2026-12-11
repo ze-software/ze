@@ -107,8 +107,8 @@ func TestFilterCommands(t *testing.T) {
 }
 
 func TestExtractCommandFilter(t *testing.T) {
-	assert.Equal(t, "bgp", help.ExtractCommandFilter([]string{"bgp", "--json"}))
-	assert.Equal(t, "", help.ExtractCommandFilter([]string{"--json"}))
+	assert.Equal(t, "bgp", help.ExtractCommandFilter([]string{"bgp", "--verbose"}))
+	assert.Equal(t, "", help.ExtractCommandFilter([]string{"--verbose"}))
 	assert.Equal(t, "show", help.ExtractCommandFilter([]string{"show"}))
 	assert.Equal(t, "", help.ExtractCommandFilter(nil))
 }
@@ -253,7 +253,7 @@ func TestHelpCommandJSONGrammarRoundTrips(t *testing.T) {
 // asserts the two declared help texts arrive under two distinct kebab-case
 // keys, each holding what its node declares.
 //
-// VALIDATES: AC-6 -- `ze help command --json` carries the summary and the long
+// VALIDATES: AC-6 -- `ze help command '|' json` carries the summary and the long
 // help separately.
 // PREVENTS: an agent parsing one string for two answers, and the table row
 // cutting a summary at the first newline.
@@ -335,7 +335,7 @@ func TestCommandCatalogDerivesNeitherHelpTextFromTheOther(t *testing.T) {
 // silent about the order of its columns.
 func TestHelpCommandReportsTheDeclaredColumnOrder(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))
@@ -408,7 +408,7 @@ func TestHelpCommandDerivesEveryDeclarationFromOneReader(t *testing.T) {
 // website and in `show command help`.
 func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))
@@ -427,7 +427,7 @@ func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-19 on `ze help command --json`. Each catalog row publishes one
+// VALIDATES: AC-19 on `ze help command '|' json`. Each catalog row publishes one
 // `pipe-operations` list, the same list `show command help` answers for that
 // command (command.PipeOperationsForCommand, read by commandHelp in
 // internal/plugins/meta/cmd/help.go), and none of the retired keys.
@@ -444,7 +444,7 @@ func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 // empty pair cannot pass.
 func TestCatalogPipeOperations(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var raw []map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &raw))
@@ -520,7 +520,7 @@ func names(filters []command.PipeFilter) []string {
 	return out
 }
 
-// TestHelpCommandIncludesDeclaredFailures verifies that `ze help command --json`
+// TestHelpCommandIncludesDeclaredFailures verifies that `ze help command '|' json`
 // and `--verbose` include declared failures for visible built-in and plugin
 // commands, omit `"failures"` and `failures:` when a command declares none, and
 // keep `Hidden: true` plugin commands absent from the operator listing.
@@ -590,7 +590,7 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 	// JSON output carries failures for visible built-in and plugin commands,
 	// omits "failures" for undeclared commands, and hides Hidden: true commands.
 	var jsonOut bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&jsonOut, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&jsonOut, nil))
 
 	var rawRows []map[string]any
 	require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &rawRows))
@@ -602,7 +602,7 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 	}
 
 	_, hiddenPresent := rawByPath[hiddenPath]
-	assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command --json")
+	assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command '|' json")
 	require.Len(t, command.DeclaredForCommand(hiddenPath).Failures, 1,
 		"hidden command failures must remain readable via command.DeclaredForCommand")
 

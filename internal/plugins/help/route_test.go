@@ -36,10 +36,10 @@ func answerSilently(t *testing.T, path string, handler func(command.ValidatedArg
 	return answer, string(written)
 }
 
-// VALIDATES: help command answers its rows as DATA and help ai its Markdown
-// page as a command.Blob (or the reference as data under --json); neither
-// handler writes, and a bare word keeps its local meaning (A-6): `json` is a
-// filter word for help command and names no section for help ai.
+// VALIDATES: help command answers its rows as DATA and help ai its reference
+// as DATA; neither handler writes, and a bare word keeps its local meaning
+// (A-6): `json` is a filter word for help command and names no section for
+// help ai, whose answer is then the whole reference, as with no word.
 // PREVENTS: a handler that prints on the caller's terminal, which on the
 // daemon route would print on the daemon's stdout and answer nothing, and a
 // model leaf that turns a bare filter word into a rendering option.
@@ -47,7 +47,7 @@ func TestHelpHandlersAnswerDataAndWriteNothing(t *testing.T) {
 	all, err := help.CollectCommands()
 	require.NoError(t, err)
 
-	for _, args := range [][]string{nil, {"json"}, {"peer"}, {help.FlagJSON}} {
+	for _, args := range [][]string{nil, {"json"}, {"peer"}} {
 		answer, written := answerSilently(t, "help command", help.AnswerHelpCommand, args)
 		assert.Empty(t, written, "help command %v wrote on stdout or stderr", args)
 		assert.Equal(t, 0, answer.Code, "help command %v", args)
@@ -62,30 +62,17 @@ func TestHelpHandlersAnswerDataAndWriteNothing(t *testing.T) {
 
 	summary, written := answerSilently(t, "help ai", help.AnswerAIHelp, nil)
 	assert.Empty(t, written)
-	summaryBlob, isBlob := summary.Payload.(command.Blob)
-	require.True(t, isBlob, "help ai answered %T", summary.Payload)
+	whole, isReference := summary.Payload.(help.ReferenceAnswer)
+	require.True(t, isReference, "help ai answered %T", summary.Payload)
 	for _, args := range [][]string{{"json"}, {"cli", "api"}} {
 		answer, written := answerSilently(t, "help ai", help.AnswerAIHelp, args)
 		assert.Empty(t, written, "help ai %v wrote on stdout or stderr", args)
-		blob, isBlob := answer.Payload.(command.Blob)
-		require.True(t, isBlob, "help ai %v answered %T", args, answer.Payload)
-		assert.Equal(t, string(c(renderReference(args))), string(blob), "help ai %v", args)
+		reference, isReference := answer.Payload.(help.ReferenceAnswer)
+		require.True(t, isReference, "help ai %v answered %T", args, answer.Payload)
+		assert.Equal(t, help.AIHelpAnswer(args).Payload, reference, "help ai %v", args)
 	}
 	jsonWord, _ := answerSilently(t, "help ai", help.AnswerAIHelp, []string{"json"})
-	assert.Equal(t, summaryBlob, jsonWord.Payload, "a bare json must print the summary")
-
-	reference, written := answerSilently(t, "help ai", help.AnswerAIHelp, []string{help.FlagJSON})
-	assert.Empty(t, written)
-	_, isReference := reference.Payload.(help.ReferenceAnswer)
-	assert.True(t, isReference, "help ai --json answered %T", reference.Payload)
-}
-
-func c(b []byte) []byte { return b }
-
-func renderReference(args []string) []byte {
-	var out bytes.Buffer
-	help.RenderAIHelp(&out, args)
-	return out.Bytes()
+	assert.Equal(t, whole, jsonWord.Payload, "a bare json must answer the whole reference")
 }
 
 // VALIDATES: the renderer both commands register prints every answer and
@@ -101,9 +88,8 @@ func TestHelpRouteExitsNonZeroOnABrokenPipe(t *testing.T) {
 	}{
 		{"help command", help.AnswerHelpCommand, nil},
 		{"help command", help.AnswerHelpCommand, []string{"--verbose"}},
-		{"help command", help.AnswerHelpCommand, []string{help.FlagJSON}},
 		{"help ai", help.AnswerAIHelp, nil},
-		{"help ai", help.AnswerAIHelp, []string{help.FlagJSON}},
+		{"help ai", help.AnswerAIHelp, []string{"all"}},
 	}
 	for _, tc := range cases {
 		answer, _ := answerSilently(t, tc.path, tc.handler, tc.args)

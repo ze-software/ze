@@ -267,7 +267,7 @@ func runZEStrippedSurface(parent context.Context) (retErr error) {
 		}
 	}()
 
-	help, err := h.Dispatch(ctx, nil, "", true, "help", "command", "--json")
+	help, err := h.Dispatch(ctx, nil, "", true, "help", "command", "|", "json")
 	if err != nil {
 		return err
 	}

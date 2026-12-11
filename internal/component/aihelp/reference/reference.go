@@ -1,5 +1,5 @@
 // Design: docs/contributing/running-commands.md -- `le help ai`, the reference an agent reads
-// Related: ../aihelp.go -- ze's own reference, assembled for `ze help ai --json` and MCP
+// Related: ../aihelp.go -- ze's own reference, assembled for `ze help ai '|' json` and MCP
 //
 // Package reference holds the program-neutral shape of an AI reference: what a
 // program is, the sections it answers, and for each section its rows. A program

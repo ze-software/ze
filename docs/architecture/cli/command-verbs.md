@@ -513,7 +513,7 @@ its display. An override keeps the generic's argument contract and answer shape;
 an operation that means something else takes a name of its own. The daemon does
 the selecting, and only the matching rows cross the wire. What a command takes
 after the pipe, generic, override, own operation or alias, is one derivation
-(`PipeOperationsForCommand`): `show command help`, `ze help command --json` and
+(`PipeOperationsForCommand`): `show command help`, `ze help command '|' json` and
 Tab completion after `|` all read it, and a word it holds is refused when typed
 as an argument.
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, CheckOverrideAnswer -->

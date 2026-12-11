@@ -20,7 +20,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestHelpCommandIncludesDeclaredExamples verifies that `ze help command --json`
+// TestHelpCommandIncludesDeclaredExamples verifies that `ze help command '|' json`
 // and `--verbose` include declared canonical examples for real built-in and
 // local commands (`help command`, `system command help`) as well as synthetic
 // plugin commands, omit `"examples"` and `examples:` when a command declares
@@ -36,7 +36,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 
 	t.Run("real init examples on help command and system command help", func(t *testing.T) {
 		var jsonOut bytes.Buffer
-		require.Equal(t, 0, help.RenderHelpCommand(&jsonOut, []string{help.FlagJSON}))
+		require.Equal(t, 0, help.RenderHelpCommandJSON(&jsonOut, nil))
 
 		var entries []help.CommandEntry
 		require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &entries))
@@ -50,7 +50,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 		require.GreaterOrEqual(t, len(helpCmdEntry.Examples), 2)
 		assert.Equal(t, "help command", helpCmdEntry.Examples[0].Command)
 		assert.NotEmpty(t, helpCmdEntry.Examples[0].Summary)
-		assert.Equal(t, "help command --json", helpCmdEntry.Examples[1].Command)
+		assert.Equal(t, "help command | json", helpCmdEntry.Examples[1].Command)
 		assert.NotEmpty(t, helpCmdEntry.Examples[1].Summary)
 
 		sysHelpEntry, found := byPath["system command help"]
@@ -119,7 +119,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 		}))
 
 		var jsonOut bytes.Buffer
-		require.Equal(t, 0, help.RenderHelpCommand(&jsonOut, []string{help.FlagJSON}))
+		require.Equal(t, 0, help.RenderHelpCommandJSON(&jsonOut, nil))
 
 		var rawRows []map[string]any
 		require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &rawRows))
@@ -131,7 +131,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 		}
 
 		_, hiddenPresent := rawByPath[hiddenPath]
-		assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command --json")
+		assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command '|' json")
 		require.Len(t, command.DeclaredForCommand(hiddenPath).Examples, 1,
 			"hidden command examples must remain readable via command.DeclaredForCommand")
 

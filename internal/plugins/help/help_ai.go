@@ -5,119 +5,181 @@ package help
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aihelp"
-	cli "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// answerAIHelp answers `help ai`: registry-derived listings with authored guidance.
-// Listings read the binary's registrations and schemas. Recipes and explanatory
-// text are maintained here and must change when the commands they describe do.
+// The section words of `help ai`, the leaves ze-help-cmd.yang declares on
+// `show command reference`.
+const (
+	sectionCLI      = "cli"
+	sectionAPI      = "api"
+	sectionMCP      = "mcp"
+	sectionDispatch = "dispatch"
+	sectionAll      = "all"
+)
+
+// aiSections is every section `all` selects, in the order the page draws them.
+var aiSections = []string{sectionCLI, sectionAPI, sectionDispatch, sectionMCP}
+
+// errEmptyReference refuses a reference that holds nothing the page draws: a
+// drawing of it would read as a binary with no command, rpc or service.
+var errEmptyReference = errors.New("the reference holds no command, rpc or service to draw")
+
+// answerAIHelp answers `help ai`: the reference this binary builds from its
+// own registries and schemas (aihelp.Build), as DATA, so `| json` prints it and
+// MCP's ze_reference returns the same reference. The Markdown page is the text
+// drawing of that data (drawReference): its listings come from the answer
+// alone, and its recipes and explanatory text are authored here and must
+// change when the commands they describe do.
 //
-// Sections are selected positionally:
+// Section words narrow the reference to the fields their part of the page
+// draws, and the page draws those sections:
 //
-//	ze help ai           Summary / table of contents
+//	ze help ai           the whole reference, drawn as a summary with counts
 //	ze help ai cli       CLI subcommands (ze bgp, ze config, ...)
-//	ze help ai api       Daemon API commands (YANG RPCs)
+//	ze help ai api       Daemon API commands (YANG RPCs), families, plugins
+//	ze help ai dispatch  Dispatch keys of the builtin commands
 //	ze help ai mcp       MCP tools with parameters
 //	ze help ai all       Everything
 //
-// The legacy flag form (ze help --ai --api) is accepted as a hidden alias, so
-// section detection matches both "api" and "--api". --json stays a format flag.
-//
-// The Markdown reference is a document, so it is rendered into a buffer and
-// returned as a command.Blob, its diagnostics in the answer's Diagnostic. The
-// local `--json` form is the reference as DATA (referenceAnswer), which the
-// local renderer prints indented. The handler writes nothing either way, and a
-// failed write (`ze help ai | head` closing the pipe) is the printing route's
-// to report as a non-zero exit (render), never swallowed.
+// The handler writes nothing, and a failed write (`ze help ai | head` closing
+// the pipe) is the printing route's to report as a non-zero exit (render),
+// never swallowed.
 func answerAIHelp(validated command.ValidatedArgs) command.LocalAnswer {
 	return aiHelpAnswer(validated.Tokens())
 }
 
-// referenceAnswer is the answer of `help ai --json`. The assembly lives in
-// internal/component/aihelp so the MCP ze_reference tool returns identical data.
+// referenceAnswer is the answer of `help ai`, under the envelope key its text
+// drawing is registered on (keyReference).
 type referenceAnswer struct {
-	Reference aihelp.Reference `json:"reference"`
+	Reference referenceView `json:"command-reference"`
 }
 
-// aiHelpAnswer builds the `help ai` answer from the tokens. Only the local
-// flag `--json` selects the data form: a bare `json` names no section, so it
-// keeps meaning what it always meant, the summary.
+// referenceView is the reference narrowed to Sections. No section is the
+// whole reference, which the page draws as the summary.
+type referenceView struct {
+	Sections []string `json:"sections,omitempty"`
+	aihelp.Reference
+}
+
+// aiHelpAnswer builds the `help ai` answer from the tokens. No flag is read
+// (rendering is the pipe's), so a flag is refused by name: the retired
+// `--json` with the fix `help ai | json`. A bare `json` names no section, so
+// it answers the whole reference.
 func aiHelpAnswer(args []string) command.LocalAnswer {
-	var diag bytes.Buffer
-	if slices.Contains(args, flagJSON) {
-		ref, err := aihelp.Build()
-		if err != nil {
-			return command.LocalAnswer{Code: reportAIHelpError(&diag, err), Diagnostic: diag.String()}
+	if refusal := command.RefuseUndeclaredFlags(cmdHelpAI, args); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+	}
+	ref, err := aihelp.Build()
+	if err != nil {
+		var diag bytes.Buffer
+		return command.LocalAnswer{Code: reportAIHelpError(&diag, err), Diagnostic: diag.String()}
+	}
+	sections := selectSections(args)
+	return command.LocalAnswer{Payload: referenceAnswer{Reference: referenceView{
+		Sections:  sections,
+		Reference: narrowReference(&ref, sections),
+	}}}
+}
+
+// selectSections answers the sections the words name, in page order; `all`
+// names every one. No section answers nil.
+func selectSections(args []string) []string {
+	all := slices.Contains(args, sectionAll)
+	var sections []string
+	for _, name := range aiSections {
+		if all || slices.Contains(args, name) {
+			sections = append(sections, name)
 		}
-		return command.LocalAnswer{Payload: referenceAnswer{Reference: ref}}
+	}
+	return sections
+}
+
+// narrowReference keeps the fields of ref the page draws for sections: the
+// whole reference when no section is named.
+func narrowReference(ref *aihelp.Reference, sections []string) aihelp.Reference {
+	if len(sections) == 0 {
+		return *ref
+	}
+	showCLI := slices.Contains(sections, sectionCLI)
+	showAPI := slices.Contains(sections, sectionAPI)
+	showMCP := slices.Contains(sections, sectionMCP)
+	var narrowed aihelp.Reference
+	if showCLI {
+		narrowed.Commands = ref.Commands
+	}
+	if showAPI {
+		narrowed.Notifications = ref.Notifications
+		narrowed.Plugins = ref.Plugins
+		narrowed.Families = ref.Families
+		narrowed.BuiltinFamilies = ref.BuiltinFamilies
+	}
+	if showAPI || slices.Contains(sections, sectionDispatch) {
+		narrowed.RPCs = ref.RPCs
+		narrowed.DispatchKeys = ref.DispatchKeys
+	}
+	if showCLI || showAPI || showMCP {
+		narrowed.Services = ref.Services
+	}
+	return narrowed
+}
+
+// drawReference is the text drawing of a `help ai` answer, registered under
+// keyReference: it draws the Markdown page from the answer's JSON alone, so
+// every route that renders the answer as text prints the page the local
+// `ze help ai` prints.
+func drawReference(answer json.RawMessage) (string, error) {
+	var view referenceView
+	if err := json.Unmarshal(answer, &view); err != nil {
+		return "", err
 	}
 	var out bytes.Buffer
-	code := renderAIHelpDocument(&out, &diag, args)
-	return command.LocalAnswer{Payload: command.Blob(out.Bytes()), Code: code, Diagnostic: diag.String()}
+	if err := drawReferencePage(helpfmt.NewRenderWriter(&out), &view); err != nil {
+		return "", err
+	}
+	return out.String(), nil
 }
 
-// renderAIHelpDocument writes the Markdown reference to w, its diagnostics to
-// diag, and returns the exit code.
-func renderAIHelpDocument(w, diag io.Writer, args []string) int {
-	showCLI := hasSection(args, "cli")
-	showAPI := hasSection(args, "api")
-	showMCP := hasSection(args, "mcp")
-	showDispatch := hasSection(args, "dispatch")
-	showAll := hasSection(args, "all")
-
-	if showAll {
-		showCLI = true
-		showAPI = true
-		showMCP = true
-		showDispatch = true
+// drawReferencePage writes the Markdown page of view to rw. A failed write is
+// rw's to report (ExitCode); the error is a reference with nothing to draw.
+func drawReferencePage(rw *helpfmt.RenderWriter, view *referenceView) error {
+	if len(view.Commands) == 0 && len(view.RPCs) == 0 && len(view.Services) == 0 {
+		return errEmptyReference
 	}
-
-	summaryOnly := !showCLI && !showAPI && !showMCP && !showDispatch
-
-	rw := helpfmt.NewRenderWriter(w)
 	rw.Line("# Ze AI Reference")
 	rw.Line("# Registry-derived listings with hand-written recipes and guidance.")
 	rw.Line("")
 
-	if summaryOnly {
-		if err := printSummary(rw); err != nil {
-			return reportAIHelpError(diag, err)
-		}
-		return rw.ExitCode()
+	if len(view.Sections) == 0 {
+		drawSummary(rw, &view.Reference)
+		return nil
 	}
+	showCLI := slices.Contains(view.Sections, sectionCLI)
+	showAPI := slices.Contains(view.Sections, sectionAPI)
+	showMCP := slices.Contains(view.Sections, sectionMCP)
 
 	if showCLI {
-		if err := printCLICommands(rw); err != nil {
-			return reportAIHelpError(diag, err)
-		}
+		drawCLICommands(rw, view.Commands)
 	}
 	if showAPI {
-		if err := printAPICommands(rw); err != nil {
-			return reportAIHelpError(diag, err)
-		}
+		drawAPICommands(rw, &view.Reference)
 		printUpdateSyntax(rw)
-		printFamilies(rw)
-		printAIPlugins(rw)
+		drawFamilies(rw, &view.Reference)
+		drawPlugins(rw, view.Plugins)
 		printPeerSelectors(rw)
 		printFamilyAttributes(rw)
 		printRIBPipeline(rw)
 	}
-	if showDispatch {
-		if err := printDispatchKeys(rw); err != nil {
-			return reportAIHelpError(diag, err)
-		}
+	if slices.Contains(view.Sections, sectionDispatch) {
+		drawDispatchKeys(rw, &view.Reference)
 	}
 	if showMCP {
 		printMCPTools(rw)
@@ -125,16 +187,14 @@ func renderAIHelpDocument(w, diag io.Writer, args []string) int {
 
 	// Recipes and errors are useful in any detailed view.
 	if showCLI || showAPI || showMCP {
-		if err := printServices(rw); err != nil {
-			return reportAIHelpError(diag, err)
-		}
+		drawServices(rw, view.Services)
 		printRecipes(rw)
 		printCommonErrors(rw)
 	}
 	if showCLI || showMCP {
 		printMinimalConfig(rw)
 	}
-	return rw.ExitCode()
+	return nil
 }
 
 // reportAIHelpError writes a reference that could not be assembled to stderr
@@ -147,7 +207,9 @@ func reportAIHelpError(diag io.Writer, err error) int {
 	return 1
 }
 
-func printSummary(rw *helpfmt.RenderWriter) error {
+// drawSummary draws the page of the whole reference: the sections, the counts
+// of what this binary carries, and a quick start.
+func drawSummary(rw *helpfmt.RenderWriter, ref *aihelp.Reference) {
 	rw.Line("## Sections (use 'ze help ai <section>' for details)")
 	rw.Line("")
 	rw.Line("  cli       Registered CLI commands and their descriptions")
@@ -157,28 +219,19 @@ func printSummary(rw *helpfmt.RenderWriter) error {
 	rw.Line("  all       Everything")
 	rw.Line("")
 
-	regs := registry.All()
-	var familyCount int
-	seen := make(map[string]bool)
-	for _, r := range regs {
-		for _, f := range r.Families {
-			if !seen[f] {
-				seen[f] = true
-				familyCount++
-			}
+	var modeled, builtin int64
+	for i := range ref.RPCs {
+		if ref.RPCs[i].Modeled {
+			modeled++
+		}
+		if ref.RPCs[i].Builtin {
+			builtin++
 		}
 	}
 
-	schemaReg, err := aihelp.SchemaRegistry()
-	if err != nil {
-		return err
-	}
-	rpcCount := len(schemaReg.ListRPCs(""))
-	builtinCount := len(pluginserver.AllBuiltinRPCs())
-
 	var tb textbuf.Buffer
-	rw.Line(tb.Reset().Str("  ").Int(int64(len(regs))).Str(" plugins, ").Int(int64(familyCount)).Str(" address families").String())
-	rw.Line(tb.Reset().Str("  ").Int(int64(rpcCount)).Str(" YANG RPCs, ").Int(int64(builtinCount)).Str(" builtin RPCs").String())
+	rw.Line(tb.Reset().Str("  ").Int(int64(len(ref.Plugins))).Str(" plugins, ").Int(int64(len(ref.Families))).Str(" address families").String())
+	rw.Line(tb.Reset().Str("  ").Int(modeled).Str(" YANG RPCs, ").Int(builtin).Str(" builtin RPCs").String())
 	rw.Line("  MCP tools: ze_execute, ze_reference + generated command groups; typed inputs where metadata supplies them")
 	rw.Line("")
 	rw.Line("## Quick Start")
@@ -188,10 +241,9 @@ func printSummary(rw *helpfmt.RenderWriter) error {
 	rw.Line("  CLI:     ze cli")
 	rw.Line("  Show:    ze cli -c \"show bgp\"")
 	rw.Line("  Help:    ze help ai all")
-	return nil
 }
 
-func printCLICommands(rw *helpfmt.RenderWriter) error {
+func drawCLICommands(rw *helpfmt.RenderWriter, cmds []aihelp.CLICommand) {
 	rw.Line("## CLI Subcommands")
 	rw.Line("")
 	rw.Line("  ze [global-flags] <command> [options]")
@@ -210,12 +262,8 @@ func printCLICommands(rw *helpfmt.RenderWriter) error {
 	rw.Line("    -V, --version          Show version")
 	rw.Line("")
 
-	// CLI tree. The subcommand list is static text that matches the dispatcher
-	// in cmd/ze/main.go. It changes rarely and is verified by functional tests.
-	cmds, err := aihelp.CLISubcommands()
-	if err != nil {
-		return err
-	}
+	// The CLI tree is the reference's commands (aihelp.CLISubcommands): the
+	// YANG verbs and the registered `ze <name>` roots.
 	for _, c := range cmds {
 		var tb textbuf.Buffer
 		tb.Str("  ze ").PadRight(c.Name, 14).Str(" [").PadRight(c.Mode, 7).Str("] ").Str(c.ShortHelp)
@@ -227,48 +275,28 @@ func printCLICommands(rw *helpfmt.RenderWriter) error {
 		}
 	}
 	rw.Line("")
-	return nil
 }
 
-func printAPICommands(rw *helpfmt.RenderWriter) error {
+// drawAPICommands lists the rpcs a YANG module declares, then the builtin
+// methods no module documents, each in wire-method order (the reference's).
+func drawAPICommands(rw *helpfmt.RenderWriter, ref *aihelp.Reference) {
 	rw.Line("## Daemon API Commands (YANG RPCs)")
 	rw.Line("")
 	rw.Line("Format: wire-method (dispatch-key) description")
 	rw.Line("")
 
-	wireToPath, err := cli.WireToPath()
-	if err != nil {
-		return err
-	}
-	schemaReg, err := aihelp.SchemaRegistry()
-	if err != nil {
-		return err
-	}
-
-	rpcs := schemaReg.ListRPCs("")
-	sort.Slice(rpcs, func(i, j int) bool {
-		return rpcs[i].WireMethod < rpcs[j].WireMethod
-	})
-
 	var tb textbuf.Buffer
-	for _, rpc := range rpcs {
+	for i := range ref.RPCs {
+		rpc := &ref.RPCs[i]
+		if !rpc.Modeled {
+			continue
+		}
 		// The RPC description is the declared one-line summary, printed whole.
 		desc := rpc.ShortHelp
 		if desc == "" {
 			desc = "(no description)"
 		}
-
-		ro := ""
-		if cliPath := wireToPath[rpc.WireMethod]; cliPath != "" && pluginserver.IsReadOnlyPath(cliPath) {
-			ro = " [read-only]"
-		}
-
-		dispatch := wireToPath[rpc.WireMethod]
-		if dispatch == "" {
-			rw.Line(tb.Reset().Str("  ").PadRight(rpc.WireMethod, 44).Byte(' ').PadRight("", 32).Byte(' ').Str(desc).Str(ro).String())
-		} else {
-			rw.Line(tb.Reset().Str("  ").PadRight(rpc.WireMethod, 44).Str(" (").PadRight(dispatch, 30).Str(") ").Str(desc).Str(ro).String())
-		}
+		drawRPCLine(rw, &tb, rpc, ref.DispatchKeys[rpc.WireMethod], desc)
 		for _, leaf := range rpc.Input {
 			req := ""
 			if leaf.Mandatory {
@@ -282,49 +310,41 @@ func printAPICommands(rw *helpfmt.RenderWriter) error {
 		}
 	}
 
-	// Builtin RPCs without YANG metadata.
-	shown := make(map[string]bool, len(rpcs))
-	for _, rpc := range rpcs {
-		shown[rpc.WireMethod] = true
-	}
-
-	builtins := pluginserver.AllBuiltinRPCs()
-	sort.Slice(builtins, func(i, j int) bool {
-		return builtins[i].WireMethod < builtins[j].WireMethod
-	})
-
-	for _, bi := range builtins {
-		if shown[bi.WireMethod] {
+	// Builtin RPCs without YANG metadata: the method is their only text.
+	for i := range ref.RPCs {
+		rpc := &ref.RPCs[i]
+		if rpc.Modeled {
 			continue
 		}
-		help := bi.WireMethod
-		ro := ""
-		dispatch := wireToPath[bi.WireMethod]
-		if dispatch == "" {
-			rw.Line(tb.Reset().Str("  ").PadRight(bi.WireMethod, 44).Byte(' ').PadRight("", 32).Byte(' ').Str(help).Str(ro).String())
-		} else {
-			if pluginserver.IsReadOnlyPath(dispatch) {
-				ro = " [read-only]"
-			}
-			rw.Line(tb.Reset().Str("  ").PadRight(bi.WireMethod, 44).Str(" (").PadRight(dispatch, 30).Str(") ").Str(help).Str(ro).String())
-		}
+		drawRPCLine(rw, &tb, rpc, ref.DispatchKeys[rpc.WireMethod], rpc.WireMethod)
 	}
 	rw.Line("")
-	return nil
 }
 
-func printDispatchKeys(rw *helpfmt.RenderWriter) error {
+// drawRPCLine draws one rpc row: its method, its dispatch key when it has
+// one, its description and its read-only mark.
+func drawRPCLine(rw *helpfmt.RenderWriter, tb *textbuf.Buffer, rpc *aihelp.RPC, dispatch, desc string) {
+	ro := ""
+	if rpc.ReadOnly {
+		ro = " [read-only]"
+	}
+	tb.Reset().Str("  ").PadRight(rpc.WireMethod, 44)
+	if dispatch == "" {
+		tb.Byte(' ').PadRight("", 32).Byte(' ')
+	} else {
+		tb.Str(" (").PadRight(dispatch, 30).Str(") ")
+	}
+	rw.Line(tb.Str(desc).Str(ro).String())
+}
+
+// drawDispatchKeys lists the dispatch key of every builtin method that has
+// one, in key order.
+func drawDispatchKeys(rw *helpfmt.RenderWriter, ref *aihelp.Reference) {
 	rw.Line("## Dispatch Keys (what you type)")
 	rw.Line("")
 	rw.Line("These are the strings accepted by the daemon dispatcher.")
 	rw.Line("Use with: ze cli -c \"<dispatch-key>\"")
 	rw.Line("")
-
-	wireToPath, err := cli.WireToPath()
-	if err != nil {
-		return err
-	}
-	builtins := pluginserver.AllBuiltinRPCs()
 
 	type entry struct {
 		dispatch   string
@@ -332,16 +352,23 @@ func printDispatchKeys(rw *helpfmt.RenderWriter) error {
 	}
 
 	var entries []entry
-	for _, b := range builtins {
-		path := wireToPath[b.WireMethod]
+	for i := range ref.RPCs {
+		if !ref.RPCs[i].Builtin {
+			continue
+		}
+		method := ref.RPCs[i].WireMethod
+		path := ref.DispatchKeys[method]
 		if path == "" {
 			continue
 		}
-		entries = append(entries, entry{dispatch: path, wireMethod: b.WireMethod})
+		entries = append(entries, entry{dispatch: path, wireMethod: method})
 	}
 
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].dispatch < entries[j].dispatch
+	slices.SortFunc(entries, func(a, b entry) int {
+		if order := strings.Compare(a.dispatch, b.dispatch); order != 0 {
+			return order
+		}
+		return strings.Compare(a.wireMethod, b.wireMethod)
 	})
 
 	var tb textbuf.Buffer
@@ -350,7 +377,6 @@ func printDispatchKeys(rw *helpfmt.RenderWriter) error {
 		rw.Line(tb.Reset().Str("  ").PadRight(e.dispatch, 40).Byte(' ').Str(e.wireMethod).String())
 	}
 	rw.Line("")
-	return nil
 }
 
 func printUpdateSyntax(rw *helpfmt.RenderWriter) {
@@ -382,19 +408,21 @@ func printUpdateSyntax(rw *helpfmt.RenderWriter) {
 	rw.Line("")
 }
 
-func printFamilies(rw *helpfmt.RenderWriter) {
+// drawFamilies lists every address family with the plugins that handle it,
+// or `builtin` for one only the engine registers.
+func drawFamilies(rw *helpfmt.RenderWriter, ref *aihelp.Reference) {
 	rw.Line("## Address Families")
 	rw.Line("")
 
 	families := make(map[string][]string)
-	for _, reg := range registry.All() {
-		for _, fam := range reg.Families {
-			families[fam] = append(families[fam], reg.Name)
+	for i := range ref.Plugins {
+		for _, fam := range ref.Plugins[i].Families {
+			families[fam] = append(families[fam], ref.Plugins[i].Name)
 		}
 	}
 
 	// Builtin families (engine, not registered by plugins).
-	for _, fam := range family.RegisteredFamilyNames() {
+	for _, fam := range ref.BuiltinFamilies {
 		if _, ok := families[fam]; !ok {
 			families[fam] = []string{"builtin"}
 		}
@@ -414,17 +442,19 @@ func printFamilies(rw *helpfmt.RenderWriter) {
 	rw.Line("")
 }
 
-func printAIPlugins(rw *helpfmt.RenderWriter) {
+// drawPlugins lists every plugin in name order with its RFCs and families.
+func drawPlugins(rw *helpfmt.RenderWriter, plugins []aihelp.Plugin) {
 	rw.Line("## Plugins")
 	rw.Line("")
 
-	regs := registry.All()
-	sort.Slice(regs, func(i, j int) bool {
-		return regs[i].Name < regs[j].Name
+	regs := slices.Clone(plugins)
+	slices.SortStableFunc(regs, func(a, b aihelp.Plugin) int {
+		return strings.Compare(a.Name, b.Name)
 	})
 
 	var tb textbuf.Buffer
-	for _, reg := range regs {
+	for i := range regs {
+		reg := &regs[i]
 		rw.Line(tb.Reset().Str("  ").PadRight(reg.Name, 24).Byte(' ').Str(reg.Description).String())
 		if len(reg.RFCs) > 0 {
 			rw.Line(tb.Reset().Str("    RFCs: ").Str(textbuf.Join(reg.RFCs, ", ")).String())
@@ -461,7 +491,7 @@ func printMCPTools(rw *helpfmt.RenderWriter) {
 	rw.Line("  ze_execute          Dispatch a daemon command within the caller's permissions")
 	rw.Line("    command           Daemon command string; required unless form-mode elicitation is declared")
 	rw.Line("")
-	rw.Line("  ze_reference        Full AI reference for this daemon (same as 'ze help ai --json')")
+	rw.Line("  ze_reference        Full AI reference for this daemon (the one 'ze help ai | json' prints)")
 	rw.Line("")
 	rw.Line("  Call server/discover first to learn the supported versions and capabilities,")
 	rw.Line("  then tools/list against a live daemon for the full tool inventory.")
@@ -552,24 +582,20 @@ func printRIBPipeline(rw *helpfmt.RenderWriter) {
 	rw.Line("")
 }
 
-// printServices generates the Services section from YANG conf modules.
-// It walks all registered YANG modules looking for environment containers,
-// extracts leaves with their types and defaults, and matches env vars.
-func printServices(rw *helpfmt.RenderWriter) error {
+// drawServices draws the Services section from the reference's services: the
+// YANG environment containers with their leaves, types, defaults and env vars
+// (aihelp.Services).
+func drawServices(rw *helpfmt.RenderWriter, services []aihelp.Service) {
 	rw.Line("## Services (from YANG environment containers)")
 	rw.Line("")
 	rw.Line("  Optional services started alongside the BGP daemon.")
 	rw.Line("  Enable via config block or CLI flag. Web UI requires ze init (blob storage).")
 	rw.Line("")
 
-	services, err := aihelp.Services()
-	if err != nil {
-		return err
-	}
 	if len(services) == 0 {
 		rw.Line("  (no services found)")
 		rw.Line("")
-		return nil
+		return
 	}
 
 	// CLI flag mapping: service name -> flag syntax. The flags are parsed by
@@ -631,7 +657,6 @@ func printServices(rw *helpfmt.RenderWriter) error {
 
 		rw.Line("")
 	}
-	return nil
 }
 
 func printRecipes(rw *helpfmt.RenderWriter) {
@@ -732,27 +757,13 @@ func printMinimalConfig(rw *helpfmt.RenderWriter) {
 	rw.Line("")
 }
 
-// printReference writes the reference as indented JSON to w and returns the
-// exit code. Writes route through a RenderWriter so a broken pipe yields a
-// non-zero exit.
-func printReference(w, diag io.Writer, answer *referenceAnswer) int {
+// printReferencePage draws the page of a `help ai` answer on w, the local
+// route's rendering, and returns the exit code: 1 when a write to w fails, so
+// `ze help ai | head` closing the pipe never reads as a whole page.
+func printReferencePage(w, diag io.Writer, answer *referenceAnswer) int {
 	rw := helpfmt.NewRenderWriter(w)
-	enc := json.NewEncoder(rw)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(answer.Reference); err != nil {
+	if err := drawReferencePage(rw, &answer.Reference); err != nil {
 		return reportAIHelpError(diag, err)
 	}
 	return rw.ExitCode()
-}
-
-// hasSection reports whether an AI-help section was requested. It accepts both
-// the canonical positional form ("api", from "ze help ai api") and the legacy
-// flag form ("--api", from "ze help --ai --api").
-func hasSection(args []string, name string) bool {
-	for _, a := range args {
-		if strings.TrimLeft(a, "-") == name {
-			return true
-		}
-	}
-	return false
 }

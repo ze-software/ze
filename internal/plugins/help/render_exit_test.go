@@ -20,7 +20,8 @@ func (brokenPipeWriter) Write([]byte) (int, error) { return 0, errors.New("broke
 // reference render path.
 //
 // VALIDATES: help.RenderAIHelp returns 0 when output succeeds and 1 when a write
-// fails, across the section, summary, and --json paths.
+// fails, across the section and summary paths, and so does the `| json`
+// rendering of the reference.
 // PREVENTS: a regression back to the old behavior where fmt.Println swallowed
 // the write error and the command exited 0 despite a truncated page.
 func TestRenderAIHelpErrorExit(t *testing.T) {
@@ -30,10 +31,10 @@ func TestRenderAIHelpErrorExit(t *testing.T) {
 
 	assert.Equal(t, 1, help.RenderAIHelp(brokenPipeWriter{}, []string{"cli"}), "broken pipe on a section -> exit 1")
 	assert.Equal(t, 1, help.RenderAIHelp(brokenPipeWriter{}, nil), "broken pipe on the summary -> exit 1")
-	assert.Equal(t, 1, help.RenderAIHelp(brokenPipeWriter{}, []string{"--json"}), "broken pipe on --json -> exit 1")
+	assert.Equal(t, 1, help.RenderAIHelpJSON(brokenPipeWriter{}, nil), "broken pipe on | json -> exit 1")
 
 	var jbuf bytes.Buffer
-	assert.Equal(t, 0, help.RenderAIHelp(&jbuf, []string{"--json"}), "healthy --json -> exit 0")
+	assert.Equal(t, 0, help.RenderAIHelpJSON(&jbuf, nil), "healthy | json -> exit 0")
 	assert.NotEmpty(t, jbuf.String())
 }
 
@@ -41,7 +42,7 @@ func TestRenderAIHelpErrorExit(t *testing.T) {
 // command-catalog render path.
 //
 // VALIDATES: help.RenderHelpCommand returns 0 on success and 1 on a write error for
-// the table, verbose, and --json variants.
+// the table, verbose, and `| json` variants.
 // PREVENTS: silent zero-exit on a truncated `ze help command` page.
 func TestRenderHelpCommandErrorExit(t *testing.T) {
 	var buf bytes.Buffer
@@ -50,5 +51,5 @@ func TestRenderHelpCommandErrorExit(t *testing.T) {
 
 	assert.Equal(t, 1, help.RenderHelpCommand(brokenPipeWriter{}, nil), "broken pipe table -> exit 1")
 	assert.Equal(t, 1, help.RenderHelpCommand(brokenPipeWriter{}, []string{"--verbose"}), "broken pipe verbose -> exit 1")
-	assert.Equal(t, 1, help.RenderHelpCommand(brokenPipeWriter{}, []string{"--json"}), "broken pipe json -> exit 1")
+	assert.Equal(t, 1, help.RenderHelpCommandJSON(brokenPipeWriter{}, nil), "broken pipe json -> exit 1")
 }

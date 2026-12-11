@@ -38,7 +38,7 @@ the failure the ownership model exists to prevent.
   registers in `internal/appliance/`.
 - The blank import lives in `cmd/ze/setup_features_appliance.go` behind the
   `ze_appliance` build tag.
-- `ze help --ai` derives from the registry listing, so a newly registered root
+- `ze help ai` derives from the registry listing, so a newly registered root
   appears with no help edit.
 
 ## Trap

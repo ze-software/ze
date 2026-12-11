@@ -21,7 +21,7 @@ pipe operations.
 | Tool | Description |
 |------|-------------|
 | `ze_execute` | Dispatch a supported daemon command string with the caller's permissions. |
-| `ze_reference` | Reference assembled from this binary's registries and schemas; the same JSON data as `ze help ai --json`. |
+| `ze_reference` | Reference assembled from this binary's registries and schemas; the reference `ze help ai '\|' json` prints under its `command-reference` key. |
 | Generated groups | Discover current names and action/input schemas through `tools/list`; do not assume a route-specific tool name. <!-- doc-links: ignore (MCP method name, not a path) --> |
 
 `ze_execute` and `ze_reference` are the fixed tools. Generated tool groups read
@@ -82,15 +82,16 @@ A secret is not enough for a listener off loopback. A non-loopback MCP listener 
 ```
 ze help ai              # summary
 ze help ai all          # detailed listings and authored guidance
-ze help ai --json       # registry-derived JSON reference
+ze help ai '|' json     # registry-derived JSON reference
 ze help ai api          # daemon RPCs, update syntax, families and plugins
 ```
 
 The listings come from the binary's registrations and schemas. Recipes and
 explanations are maintained text, not a guarantee that every example is current.
-`ze_reference` returns the JSON reference inside MCP text content. The legacy
-`ze help --ai` flag form is still accepted.
-<!-- source: internal/plugins/help/help_ai.go -- renderAIHelpDocument, printSummary -->
+`ze help ai` answers the reference as data, and its Markdown page is the text
+drawing of that data. `ze_reference` returns the JSON reference inside MCP text
+content.
+<!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, drawReferencePage, drawSummary -->
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
 
 ## Example: AI-Driven Route Announcement

@@ -16,7 +16,7 @@ const buildRepeats = 20
 // TestBuildIsDeterministic assembles the reference repeatedly in one process
 // and compares the JSON byte for byte.
 //
-// VALIDATES: `ze help ai --json` and MCP ze_reference print the same bytes on
+// VALIDATES: `ze help ai '|' json` and MCP ze_reference print the same reference on
 // every run (spec-le-cli-usability, journal reference-output-depends-on-map-order).
 // PREVENTS: an RPC, notification or service order taken from a map range.
 func TestBuildIsDeterministic(t *testing.T) {

@@ -131,7 +131,7 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	// These are the exact fields the primary website renders from the same
 	// machine contract.
 	monitorResult := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", "help", argCommand, "monitor ping", "--json"}, nil)
+		[]string{"ze", "help", argCommand, "monitor ping", "|", "json"}, nil)
 	monitorPing, err := oneJSONObject(monitorResult, "monitor ping published contract")
 	if err != nil {
 		return err
@@ -241,13 +241,13 @@ type publishedOperators struct {
 	streaming map[string]struct{}
 }
 
-// requirePublishedOperators reads the contract `ze help command <path> --json`
+// requirePublishedOperators reads the contract `ze help command <path> '|' json`
 // publishes for path and checks its catalog operators against want: the exact
 // population, each availability qualifier, save alone local-only, and a class
 // on every operator. It answers the published object for further checks.
 func requirePublishedOperators(ctx context.Context, path string, want publishedOperators) (map[string]any, error) {
 	result := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", "help", argCommand, path, flagJSON}, nil)
+		[]string{"ze", "help", argCommand, path, "|", "json"}, nil)
 	published, err := oneJSONObject(result, path+" published contract")
 	if err != nil {
 		return nil, err

@@ -64,8 +64,9 @@ matches the running version. With no section it prints a summary with counts.";
                     description "Print the all section: Every section combined. Sections combine.";
                     ze:help "Every section combined.";
                 }
-                // The JSON rendering is a local flag of `ze help ai`, never a leaf:
-                // a bare `json` names no section, so it prints the summary.
+                // The answer is the reference as data; `| json` prints it and the
+                // text drawing is the Markdown page. A bare `json` names no
+                // section, so it answers the whole reference, drawn as the summary.
             }
         }
     }

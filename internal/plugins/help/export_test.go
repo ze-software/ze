@@ -1,6 +1,7 @@
 package help
 
 import (
+	"encoding/json"
 	"io"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -19,7 +20,7 @@ type (
 	ReferenceAnswer = referenceAnswer
 )
 
-const FlagJSON = flagJSON
+const KeyReference = keyReference
 
 var (
 	CollectCommands      = collectCommands
@@ -27,17 +28,64 @@ var (
 	ExtractCommandFilter = extractCommandFilter
 	FilterCommands       = filterCommands
 	FindNode             = findNode
-	HasSection           = hasSection
+	SelectSections       = selectSections
 	OperatorsFor         = pipeOperationsFor
 	PluginUsage          = pluginUsage
 	RenderTo             = renderTo
 	DrawCatalog          = drawCatalog
+	DrawReference        = drawReference
 	AnswerHelpCommand    = answerHelpCommand
 	AnswerAIHelp         = answerAIHelp
+	AIHelpAnswer         = aiHelpAnswer
 )
 
+// RenderAIHelpJSON writes what `ze help ai <args> '|' json` prints: the
+// handler's payload rendered by the pipe layer's own `| json`.
+func RenderAIHelpJSON(w io.Writer, args []string) int {
+	answer := aiHelpAnswer(args)
+	if answer.Code != 0 {
+		return answer.Code
+	}
+	return renderPipeJSONAt(w, cmdHelpAI, answer.Payload)
+}
+
+// PrintCommandJSON writes what `| json` renders for a catalog answer holding
+// entries, through the pipe layer's own `| json` (renderPipeJSON).
 func PrintCommandJSON(w io.Writer, entries []commandEntry) int {
-	return printCommandJSON(w, io.Discard, entries)
+	return renderPipeJSON(w, catalogAnswer{Commands: entries})
+}
+
+// RenderHelpCommandJSON writes what `ze help command <args> '|' json` prints:
+// the handler's payload rendered by the pipe layer's own `| json`.
+func RenderHelpCommandJSON(w io.Writer, args []string) int {
+	answer := helpCommandAnswer(args)
+	if answer.Code != 0 {
+		return answer.Code
+	}
+	return renderPipeJSON(w, answer.Payload)
+}
+
+// renderPipeJSON encodes payload as the local route encodes an answer and
+// formats it with the `| json` the pipe layer resolves for help command, so
+// the bytes are the ones the operator reads.
+func renderPipeJSON(w io.Writer, payload any) int {
+	return renderPipeJSONAt(w, cmdHelpCommand, payload)
+}
+
+// renderPipeJSONAt is renderPipeJSON for the command at path.
+func renderPipeJSONAt(w io.Writer, path string, payload any) int {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return 1
+	}
+	_, format, errMsg := command.ProcessPipesDefaultFormatLocalWithOptions(path+" | json", "", command.RenderOptions{})
+	if errMsg != "" {
+		return 1
+	}
+	if _, err := io.WriteString(w, format(string(encoded))); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func PrintCommandVerbose(rw *helpfmt.RenderWriter, entries []commandEntry) {

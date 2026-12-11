@@ -20,28 +20,38 @@ import (
 )
 
 // TestReferenceJSONShape locks the wire shape of the AI reference so the CLI
-// (ze help ai --json) and the MCP ze_reference tool stay byte-compatible. The
-// top-level keys and the kebab-case "wire-method"/"dispatch-keys" tags are the
-// contract both surfaces depend on.
+// (`ze help ai '|' json`, whose Markdown page is drawn from the same fields)
+// and the MCP ze_reference tool stay byte-compatible. The top-level keys and
+// the kebab-case tags are the contract both surfaces depend on.
 //
-// VALIDATES: the Reference JSON keys and tags that the CLI and MCP both emit.
-// PREVENTS: a struct-tag change silently diverging ze help ai --json from the
-// ze_reference MCP tool.
+// VALIDATES: the Reference JSON keys and tags that the CLI and MCP both emit,
+// including every fact the Markdown page draws (rpc marks, plugin RFCs,
+// builtin families, service leaf details and env vars).
+// PREVENTS: a struct-tag change silently diverging `ze help ai '|' json` from
+// the ze_reference MCP tool, or a fact the page shows that the data drops.
 func TestReferenceJSONShape(t *testing.T) {
 	ref := Reference{
-		Commands:     []CLICommand{{Name: "show", Mode: "read-only", ShortHelp: "Show state", Subs: "ze show help"}},
-		RPCs:         []RPC{{WireMethod: "ze-cmd:show-version", ShortHelp: "Show version"}, {WireMethod: "ze-cmd:show-uptime"}},
-		DispatchKeys: map[string]string{"ze-cmd:show-version": "show version"},
-		Plugins:      []Plugin{{Name: "bgp", Description: "core", Families: []string{"ipv4/unicast"}}},
-		Families:     []string{"ipv4/unicast"},
-		Services:     []ServiceRef{{Name: "web", Leaves: []string{"listen"}}},
+		Commands: []CLICommand{{Name: "show", Mode: "read-only", ShortHelp: "Show state", Subs: "ze show help"}},
+		RPCs: []RPC{
+			{WireMethod: "ze-cmd:show-version", ShortHelp: "Show version", Modeled: true, Builtin: true, ReadOnly: true},
+			{WireMethod: "ze-cmd:show-uptime"},
+		},
+		DispatchKeys:    map[string]string{"ze-cmd:show-version": "show version"},
+		Plugins:         []Plugin{{Name: "bgp", Description: "core", RFCs: []string{"4271"}, Families: []string{"ipv4/unicast"}}},
+		Families:        []string{"ipv4/unicast"},
+		BuiltinFamilies: []string{"ipv6/unicast"},
+		Services: []Service{{
+			Name: "web", ShortHelp: "Web UI",
+			Leaves:  []ServiceLeaf{{Name: "listen", Type: "string", Default: "0.0.0.0:3443", ShortHelp: "Address"}},
+			EnvVars: []string{"ze.web.listen"},
+		}},
 	}
 	data, err := json.Marshal(ref)
 	require.NoError(t, err)
 
 	var got map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(data, &got))
-	for _, key := range []string{"commands", "rpcs", "dispatch-keys", "plugins", "families", "services"} {
+	for _, key := range []string{"commands", "rpcs", "dispatch-keys", "plugins", "families", "builtin-families", "services"} {
 		_, ok := got[key]
 		assert.True(t, ok, "reference JSON must contain top-level key %q", key)
 	}
@@ -49,11 +59,18 @@ func TestReferenceJSONShape(t *testing.T) {
 	s := string(data)
 	assert.Contains(t, s, `"wire-method":"ze-cmd:show-version"`)
 	assert.Contains(t, s, `"dispatch-keys":{"ze-cmd:show-version":"show version"}`)
+	assert.Contains(t, s, `"modeled":true,"builtin":true,"read-only":true`)
+	assert.Contains(t, s, `"rfcs":["4271"]`)
+	assert.Contains(t, s, `"builtin-families":["ipv6/unicast"]`)
+	assert.Contains(t, s, `"leaves":[{"name":"listen","type":"string","default":"0.0.0.0:3443","short-help":"Address"}]`)
+	assert.Contains(t, s, `"env-vars":["ze.web.listen"]`)
+	assert.Contains(t, s, `{"wire-method":"ze-cmd:show-uptime"}`, "an unmarked rpc writes no mark")
 }
 
 // TestBuildRunsAndInitializesDispatchKeys verifies Build assembles from the live
 // registries without panicking and always returns a non-nil dispatch-keys map
-// (so the JSON has a stable {} rather than null).
+// (a caller ranges over it with no nil check; the reference writes an empty
+// map as `{}` and omits only a nil one).
 func TestBuildRunsAndInitializesDispatchKeys(t *testing.T) {
 	ref, err := Build()
 	require.NoError(t, err)
@@ -64,9 +81,47 @@ func TestBuildRunsAndInitializesDispatchKeys(t *testing.T) {
 	assert.NotEmpty(t, data)
 }
 
+// referenceKeys are the top-level keys of the whole reference.
+var referenceKeys = []string{
+	"commands", "rpcs", "notifications", "dispatch-keys", "plugins",
+	"families", "builtin-families", "services",
+}
+
+// TestBuildWritesEveryKey proves the whole reference writes every top-level
+// key whatever this binary registered, an empty list as `[]`, while a
+// narrowed reference (nil fields, as narrowReference leaves them) writes no
+// key for a field it did not keep.
+//
+// VALIDATES: Build answers one JSON shape on every binary: a list it found
+// nothing for (no plugin handling a family, as on a binary built without the
+// BGP plugins) is `[]`, and a nil field writes no key.
+// PREVENTS: the MCP ze_reference answer losing its "families" key on a binary
+// whose plugins handle no family, a different shape a client reads as a
+// different contract. Method: Build over whatever this test binary
+// registered, then the zero Reference; TestZeReferenceTool
+// (internal/component/mcp) covers the binary with no family-handling plugin.
+func TestBuildWritesEveryKey(t *testing.T) {
+	ref, err := Build()
+	require.NoError(t, err)
+	data, err := json.Marshal(ref)
+	require.NoError(t, err)
+	var got map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &got))
+	for _, key := range referenceKeys {
+		value, ok := got[key]
+		if assert.True(t, ok, "the whole reference must write key %q", key) {
+			assert.NotEqual(t, "null", string(value), "key %q is null: Build left the field nil", key)
+		}
+	}
+
+	narrowed, err := json.Marshal(Reference{})
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(narrowed), "a nil field must write no key")
+}
+
 // TestReferenceRPCCarriesDescription pins the two RPC help keys in the JSON both
-// `ze help ai --json` and the MCP ze_reference tool emit. They are the RPC half
-// of the pair `ze help command --json` already carries for a command.
+// `ze help ai '|' json` and the MCP ze_reference tool emit. They are the RPC half
+// of the pair `ze help command '|' json` already carries for a command.
 //
 // VALIDATES: an RPC's summary and its long explanation are two distinct
 // kebab-case keys, and the long one is omitted when nobody wrote it.
@@ -230,7 +285,7 @@ func TestCLISubcommandModeMatchesTheVerbRegistry(t *testing.T) {
 // is dropped, the same rule `ze help ai` text output applies.
 //
 // VALIDATES: Build adds a builtin RPC only when no documented row names it.
-// PREVENTS: `ze help ai --json` and the MCP ze_reference tool listing a method
+// PREVENTS: `ze help ai '|' json` and the MCP ze_reference tool listing a method
 // twice, once with its help text and once bare, so an agent sees two
 // contradictory descriptions of one method.
 func TestBuildPublishesEachRPCOnce(t *testing.T) {

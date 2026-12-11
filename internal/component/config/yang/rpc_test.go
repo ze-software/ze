@@ -123,7 +123,7 @@ func TestPublishedRPCsRefuseABrokenPointer(t *testing.T) {
 //
 // VALIDATES: a ze:command with whitespace, one longer than
 // ipc.MaxMethodLength, and a ze:method with no colon are each an ErrRPCMethod.
-// PREVENTS: `ze help ai --json` and `ze schema methods` publishing a raw YANG
+// PREVENTS: `ze help ai '|' json` and `ze schema methods` publishing a raw YANG
 // string as a wire method no sender could put on a line.
 func TestPublishedRPCsRefuseAMalformedMethod(t *testing.T) {
 	commands := map[string]string{

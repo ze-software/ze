@@ -126,7 +126,7 @@ show bgp update-delay | count
 count cannot apply here: this command answers one document, and count acts on rows; to act on the rendered lines instead, use | text | count
 ```
 
-`ze help command "<path>" --json` lists the operators a declared command
+`ze help command "<path>" '|' json` lists the operators a declared command
 supports, and it reads the same declaration, so the published list and the
 runtime cannot disagree. `| resolve` and `| origin` are listed only where the
 command declares a field that holds an address.

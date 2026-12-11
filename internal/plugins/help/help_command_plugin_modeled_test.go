@@ -31,7 +31,7 @@ import (
 
 func TestHelpCommandKeepsTheModelHelpOfAPluginCommand(t *testing.T) {
 	var out bytes.Buffer
-	require.Equal(t, 0, help.RenderHelpCommand(&out, []string{help.FlagJSON}))
+	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
 	var entries []help.CommandEntry
 	require.NoError(t, json.Unmarshal(out.Bytes(), &entries))

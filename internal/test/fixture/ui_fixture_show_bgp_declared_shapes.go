@@ -291,7 +291,7 @@ system {
 	}
 
 	published := func(command string) (string, map[string]struct{}, error) {
-		result, runErr := showBGPDeclaredShapesRun(ctx, workDir, cliEnv, "", "help", "command", command, "--json")
+		result, runErr := showBGPDeclaredShapesRun(ctx, workDir, cliEnv, "", "help", "command", command, "|", "json")
 		if runErr != nil {
 			return "", nil, fmt.Errorf("ze help command %q: %w", command, runErr)
 		}

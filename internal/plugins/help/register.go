@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	// flagJSON asks either command for its JSON form on the local route.
-	flagJSON = "--json"
+	// flagVerbose and flagVerboseShort ask help command for the detailed text
+	// drawing (flagsHelpCommand).
+	flagVerbose      = "--verbose"
+	flagVerboseShort = "-v"
 	// keywordFilter is the filter leaf ze-help-cmd.yang declares.
 	keywordFilter = "filter"
 	// modeOffline is the registry mode of a command that needs no daemon.
@@ -31,15 +33,20 @@ const (
 	keyCatalog = "command-catalog"
 	// cmdHelpCommand is the local command path of `ze help command`.
 	cmdHelpCommand = "help command"
+	// keyReference is the envelope key of the `help ai` answer.
+	keyReference = "command-reference"
+	// cmdHelpAI is the local command path of `ze help ai`.
+	cmdHelpAI = "help ai"
 )
 
 func init() {
-	// `help command` answers its catalog rows as DATA, so `| json` reaches
-	// them on every route; drawCatalog gives the daemon's text route the table
-	// the local route prints. `help ai` answers a Markdown document (a Blob,
-	// as `show yang doc` is), or the reference as data under the local
-	// `--json` flag.
+	// `help command` answers its catalog rows as DATA, so `| json` renders
+	// them on every route (`ze help command '|' json`); drawCatalog gives the daemon's text route the table
+	// the local route prints. `help ai` answers the reference as DATA too
+	// (`ze help ai '|' json`), and drawReference draws its Markdown page on
+	// every text route.
 	command.MustRegisterTextRenderer(keyCatalog, drawCatalog)
+	command.MustRegisterTextRenderer(keyReference, drawReference)
 	command.MustRegisterLocalData("help command", answerHelpCommand, registry.Meta{
 		ShortHelp: "List every command this binary carries with its summary.",
 		Description: "A filter word keeps the commands whose path holds it, and the answer renders as " +
@@ -47,7 +54,7 @@ func init() {
 		Mode:       modeOffline,
 		DaemonPath: "show command catalog",
 	}, render)
-	command.MustRegisterLocalData("help ai", answerAIHelp, registry.Meta{
+	command.MustRegisterLocalData(cmdHelpAI, answerAIHelp, registry.Meta{
 		ShortHelp: "Print the agent reference this binary builds from its own registries.",
 		Description: "The sections are cli, api, mcp, dispatch and all, and the answer renders as JSON " +
 			"for a program to read.",
@@ -60,7 +67,19 @@ func init() {
 	command.RegisterColumns([]string{cmdHelpCommand, "show command catalog"}, command.ColumnOrder{
 		"path", "short-help", "mode", "usage", "description",
 	})
-	command.RegisterShape([]string{"help ai", "show command reference"}, command.ShapeBlob)
+	command.RegisterShape([]string{cmdHelpAI, "show command reference"}, command.ShapeDoc)
+	registry.RegisterCommandFlags(cmdHelpCommand, flagsHelpCommand)
+	command.RegisterExamples(
+		[]string{cmdHelpAI},
+		command.CommandExample{
+			Command: cmdHelpAI + " api",
+			Summary: "Print the daemon API section of the agent reference.",
+		},
+		command.CommandExample{
+			Command: cmdHelpAI + " | json",
+			Summary: "Print the whole agent reference as JSON.",
+		},
+	)
 	command.RegisterExamples(
 		[]string{cmdHelpCommand},
 		command.CommandExample{
@@ -68,17 +87,26 @@ func init() {
 			Summary: "List every command this binary carries with its summary.",
 		},
 		command.CommandExample{
-			Command: cmdHelpCommand + " --json",
+			Command: cmdHelpCommand + " | json",
 			Summary: "Print the full command catalog as JSON.",
 		},
 	)
 }
 
+// flagsHelpCommand are the flags help command reads: the detailed text
+// drawing. Rendering is the pipe's, so no format flag is among them.
+var flagsHelpCommand = []registry.FlagSpec{
+	{Name: flagVerbose, Description: "Print each command in detail"},
+	{Name: flagVerboseShort, Description: "Print each command in detail"},
+}
+
 // render prints a help answer on the local `ze help` route.
 //
-// It replaces command.RenderLocalAnswer for these two commands because that
-// renderer drops a failed write, and `ze help ai | head` closing the pipe
-// must exit non-zero rather than report a truncated page as whole.
+// It draws the catalog and reference answers of these two commands itself
+// (printCatalog, printReferencePage), and answers 1 when a write fails, as
+// command.RenderLocalAnswer does for every other payload, so `ze help ai |
+// head` closing the pipe exits non-zero rather than report a truncated page
+// as whole.
 func render(path string, payload any) int {
 	return renderTo(os.Stdout, os.Stderr, path, payload)
 }
@@ -91,12 +119,7 @@ func renderTo(w, diag io.Writer, path string, payload any) int {
 	case catalogAnswer:
 		return printCatalog(w, diag, answer)
 	case referenceAnswer:
-		return printReference(w, diag, &answer)
-	case command.Blob:
-		if _, err := w.Write(answer); err != nil {
-			return 1
-		}
-		return 0
+		return printReferencePage(w, diag, &answer)
 	}
 	return command.RenderLocalAnswer(path, payload)
 }
