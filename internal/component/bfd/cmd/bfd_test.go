@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/command"
@@ -13,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // stubService is a tiny api.Service impl that returns canned snapshot
@@ -140,10 +144,25 @@ func TestHandleShowSession_NotFound(t *testing.T) {
 	}
 }
 
-// VALIDATES: handleShowBFD rejects invalid peer arguments on `| limit address`
-// at parse time so operators see a descriptive error instead of "not found".
+// VALIDATES: an invalid peer on `| limit address` is refused by the key's
+// ip-address kind before the command runs, with problem, why and fix (AC-11,
+// AC-13: netip.ParseAddr judged it in the handler before), and a value that
+// reaches the handler unjudged is answered as a disagreement, never looked up.
 // PREVENTS: confusing error when the operator types garbage.
 func TestHandleShowSession_InvalidPeer(t *testing.T) {
+	require.NoError(t, command.RegisterCommandPath(cmdShowBFD))
+	_, err := command.CanonicalLine("show bfd | limit address not-an-ip")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("CanonicalLine accepted an invalid peer: %v", err)
+	}
+	if refusal.Problem() != "invalid IP address in | limit address" {
+		t.Fatalf("problem = %q", refusal.Problem())
+	}
+	if refusal.Fix() != "show bfd | limit address 192.0.2.1" {
+		t.Fatalf("fix = %q", refusal.Fix())
+	}
+
 	withStubService(t, &stubService{})
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyAddress, "not-an-ip"}},
@@ -155,9 +174,8 @@ func TestHandleShowSession_InvalidPeer(t *testing.T) {
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("status = %q, want %q", resp.Status, plugin.StatusError)
 	}
-	msg := resp.Error
-	if !strings.Contains(msg, "invalid peer") {
-		t.Fatalf("message = %q", msg)
+	if !strings.Contains(resp.Error, "disagree") {
+		t.Fatalf("message = %q", resp.Error)
 	}
 }
 
@@ -259,33 +277,48 @@ func TestHandleShowBFD_StatusAndSummary(t *testing.T) {
 	}
 }
 
-// VALIDATES: retired positional forms (`sessions`, `session`, `address`) on
-// `show bfd` are refused with actionable pipe guidance.
-// PREVENTS: silent acceptance or unhelpful errors for retired subcommand paths.
+// VALIDATES: AC-9 and AC-11 on `show bfd`: one word is the peer address of
+// the default key, judged by its ip-address kind, a view word runs the view,
+// and the retired forms (`sessions`, `session address <peer>`,
+// `address <peer>`) are refused by the dispatcher with actionable pipe
+// guidance, the accepted address filled into the fix.
+// PREVENTS: silent acceptance or unhelpful errors for retired subcommand paths,
+// and a positional word reaching the handler.
 func TestHandleShowBFD_RefusesRetiredPositionalArgs(t *testing.T) {
-	withStubService(t, &stubService{sessions: []bfdapi.SessionState{{Peer: "203.0.113.1", State: "up"}}})
-
-	for _, tc := range []struct {
-		name    string
-		args    []string
-		wantFix string
-	}{
-		{name: "sessions", args: []string{"sessions"}, wantFix: "show bfd"},
-		{name: "session", args: []string{"session", "address", "203.0.113.1"}, wantFix: "| limit address"},
-		{name: "address", args: []string{"address", "203.0.113.1"}, wantFix: "| limit address"},
+	for _, path := range []string{cmdShowBFD, cmdShowBFDProfile} {
+		require.NoError(t, command.RegisterCommandPath(path))
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"show bfd 203.0.113.1", "show bfd | limit address 203.0.113.1"},
+		{"show bfd status", "show bfd | status"},
+		{"show bfd profile fast", "show bfd profile | limit name fast"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resp, err := handleShowBFD(nil, commandtest.Args(tc.args...))
-			if err != nil {
-				t.Fatalf("handleShowBFD(%v): %v", tc.args, err)
-			}
-			if resp.Status != plugin.StatusError {
-				t.Fatalf("status = %q, want %q", resp.Status, plugin.StatusError)
-			}
-			if !strings.Contains(resp.Error, tc.wantFix) {
-				t.Fatalf("error = %q, want substring %q", resp.Error, tc.wantFix)
-			}
-		})
+		got, err := command.CanonicalLine(tc.input)
+		if err != nil {
+			t.Fatalf("CanonicalLine(%q): %v", tc.input, err)
+		}
+		if got != tc.want {
+			t.Fatalf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+	for _, tc := range []struct{ input, wantFix string }{
+		{"show bfd sessions", cmdShowBFD},
+		{"show bfd session", fixShowBFDLimitAddress},
+		{"show bfd session address 203.0.113.1", "show bfd | limit address 203.0.113.1"},
+		{"show bfd session address foo", fixShowBFDLimitAddress},
+		{"show bfd address 203.0.113.1", "show bfd | limit address 203.0.113.1"},
+		{"show bfd address", fixShowBFDLimitAddress},
+		{"show bfd foo", "show bfd | limit address 192.0.2.1"},
+		{"show bfd profile name fast", "show bfd profile | limit name name1"},
+	} {
+		_, err := command.CanonicalLine(tc.input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("CanonicalLine(%q) = %v, want an operator refusal", tc.input, err)
+		}
+		if refusal.Fix() != tc.wantFix {
+			t.Fatalf("CanonicalLine(%q) fix = %q, want %q", tc.input, refusal.Fix(), tc.wantFix)
+		}
 	}
 }
 
@@ -354,6 +387,10 @@ func TestHandleShowProfile(t *testing.T) {
 	if !strings.Contains(resp.Error, "no profile named nope") {
 		t.Fatalf("nope error = %q", resp.Error)
 	}
+	// The name-kind owner rule: the refusal lists the names the owner holds.
+	if !strings.Contains(resp.Error, "the configured BFD profiles are fast, slow") {
+		t.Fatalf("nope error = %q, want the configured profile names", resp.Error)
+	}
 }
 
 // VALIDATES: `show bfd` and `show bfd profile` declare keyed `| limit` pipes
@@ -361,7 +398,7 @@ func TestHandleShowProfile(t *testing.T) {
 // partition valid keyed pipes through ReadDispatchLine, refuse unknown keys,
 // and reject retired positional arguments.
 // PREVENTS: Class K display-selector regressions and parent-pipe leakage.
-func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+func TestBFDClassKDisplayCommandsLimitByKey(t *testing.T) {
 	bfdFilters := command.PipeFiltersForCommand(cmdShowBFD)
 	if len(bfdFilters) != 3 || bfdFilters[0].Name != pipeOpLimit || bfdFilters[0].Argument != command.ArgText || !slices.Equal(bfdFilters[0].Keys, []string{limitKeyAddress}) {
 		t.Fatalf("PipeFiltersForCommand(%q) = %+v, want limit(address), status, summary", cmdShowBFD, bfdFilters)
@@ -406,20 +443,22 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		t.Fatal("ReadDispatchLine accepted unknown limit key bogus")
 	}
 
-	svc := &stubService{profiles: []bfdapi.ProfileState{
-		{Name: "fast", DetectMult: 3, DesiredMinTxUs: 50_000, RequiredMinRxUs: 50_000},
-	}}
-	withStubService(t, svc)
-
-	resp, err := handleShowProfile(nil, commandtest.Args("name", "fast"))
-	if err != nil {
-		t.Fatalf("handleShowProfile retired positional: %v", err)
+	// The two words of the retired `show bfd profile name fast` are refused by
+	// the dispatcher with the | limit fix; the handler never sees them.
+	require.NoError(t, command.RegisterCommandPath(cmdShowBFDProfile))
+	_, err = command.CanonicalLine("show bfd profile name fast")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("CanonicalLine accepted the retired positional form: %v", err)
 	}
-	if resp.Status != plugin.StatusError {
-		t.Fatalf("retired positional status = %q, want %q", resp.Status, plugin.StatusError)
+	if !strings.Contains(refusal.Fix(), "| limit name") {
+		t.Fatalf("retired positional fix = %q, want | limit name fix", refusal.Fix())
 	}
-	if !strings.Contains(resp.Error, "| limit name") {
-		t.Fatalf("retired positional error = %q, want | limit name fix", resp.Error)
+	if filters[0].KeyKinds[limitKeyName] != command.ValueKindName {
+		t.Fatalf("show bfd profile limit name kind = %q, want %q", filters[0].KeyKinds[limitKeyName], command.ValueKindName)
+	}
+	if bfdFilters[0].KeyKinds[limitKeyAddress] != command.ValueKindIPAddress {
+		t.Fatalf("show bfd limit address kind = %q, want %q", bfdFilters[0].KeyKinds[limitKeyAddress], command.ValueKindIPAddress)
 	}
 }
 

@@ -19,6 +19,7 @@ package cmd
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
@@ -27,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -53,6 +55,12 @@ const (
 	fieldCount             = "count"
 	fixShowBFDLimitAddress = "show bfd | limit address <peer>"
 	fixShowBFDProfile      = "show bfd profile | limit name <name>"
+
+	// fillShowBFDLimitAddress is the replacement of a retired spelling whose
+	// <address> placeholder the dispatcher fills with the accepted address.
+	fillShowBFDLimitAddress = "show bfd | limit address <address>"
+	whyBFDSessionRetired    = "show bfd session address was retired: narrow to one peer with | limit address <peer>"
+	whyBFDAddressRetired    = "show bfd address was retired: narrow to one peer with | limit address <peer>"
 )
 
 type showBFDView uint8
@@ -92,6 +100,7 @@ func init() {
 			Description: "Narrow BFD sessions by peer address",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyAddress},
+			KeyKinds:    map[string]string{limitKeyAddress: command.ValueKindIPAddress},
 		},
 		command.PipeFilter{
 			Name:        pipeOpStatus,
@@ -103,6 +112,21 @@ func init() {
 			Description: "Show compact one-line summary per BFD session",
 			Argument:    command.ArgNone,
 		},
+	)
+	// One word after `show bfd` is a peer address; the retired `sessions`,
+	// `session address <peer>` and `address <peer>` spellings keep their hints.
+	// The dispatcher judges both (docs/architecture/api/commands.md,
+	// "Per-command declarations"), so no handler reads a positional word.
+	command.RegisterDefaultSelector([]string{cmdShowBFD}, command.SelectByKey(limitKeyAddress))
+	command.RegisterRetiredSpellings([]string{cmdShowBFD},
+		command.RetiredSpelling{Pattern: fieldSessions, Why: "show bfd sessions was retired: bare show bfd lists all BFD sessions", Replacement: cmdShowBFD},
+		command.RetiredSpelling{Pattern: "session", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: "session address", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: "session address <address>", Why: whyBFDSessionRetired, Replacement: fillShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: "session address *", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: limitKeyAddress, Why: whyBFDAddressRetired, Replacement: fixShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: "address <address>", Why: whyBFDAddressRetired, Replacement: fillShowBFDLimitAddress},
+		command.RetiredSpelling{Pattern: "address *", Why: whyBFDAddressRetired, Replacement: fixShowBFDLimitAddress},
 	)
 
 	command.RegisterShape([]string{cmdShowBFDProfile}, command.ShapeTab)
@@ -117,7 +141,9 @@ func init() {
 		Description: "Narrow BFD profiles by profile name",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyName},
+		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
+	command.RegisterDefaultSelector([]string{cmdShowBFDProfile}, command.SelectByKey(limitKeyName))
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -134,12 +160,10 @@ func init() {
 // handleShowBFD serves `show bfd`, narrowing server-side when
 // `| limit address <peer>` is present and projecting views for `| status`
 // and `| summary`. Bare `show bfd` returns a named `{"sessions": [...]}`
-// envelope; stray positional tokens are refused with pipe guidance.
+// envelope. The dispatcher judges every word typed after the command
+// (command.CanonicalLine) and the address by its ip-address kind, so no
+// positional word reaches this handler.
 func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	tokens := validated.Tokens()
-	if len(tokens) > 0 {
-		return refuseShowBFDPositional(tokens[0]), nil
-	}
 	ops := validated.PipeOperations()
 	addresses := command.PipeKeyValues(ops, pipeOpLimit, limitKeyAddress)
 	if len(addresses) > 1 {
@@ -158,12 +182,13 @@ func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	var sessions []bfdapi.SessionState
 	if len(addresses) == 1 {
 		peer := addresses[0]
+		// refuse-by-default: guards SessionDetail -- the ip-address kind accepted this value at dispatch, so a value it cannot parse means the kind and this handler disagree, a Ze defect answered as one rather than looked up.
 		if _, err := netip.ParseAddr(peer); err != nil {
-			//nolint:nilerr // false positive: the refusal is the answer, carried in the Response; the handler did not fail
+			//nolint:nilerr // false positive: the disagreement is the answer, carried in the Response; the handler did not fail
 			return plugin.OperatorErrorResponse(opererr.New(
-				"bfd: invalid peer address "+peer+": "+err.Error(),
-				"peer must be a valid IPv4 or IPv6 address",
-				fixShowBFDLimitAddress,
+				"show bfd cannot read the accepted | limit address value "+peer,
+				"The dispatcher accepts this value as an IP address, and this handler reads it as none, so the command and its declaration disagree.",
+				`show command help "show bfd"`,
 			)), nil
 		}
 		svc := bfdapi.GetService()
@@ -224,35 +249,6 @@ func selectShowBFDView(ops []command.PipeOperation) (showBFDView, *opererr.Error
 		)
 	}
 	return view, nil
-}
-
-func refuseShowBFDPositional(tok string) *plugin.Response {
-	switch strings.ToLower(tok) {
-	case fieldSessions:
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show bfd: unexpected positional argument "sessions"`,
-			"show bfd sessions was retired; bare show bfd lists all BFD sessions",
-			cmdShowBFD,
-		))
-	case "session":
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show bfd: unexpected positional argument "session"`,
-			"show bfd session address was retired; narrow to one peer with | limit address <peer>",
-			fixShowBFDLimitAddress,
-		))
-	case limitKeyAddress:
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show bfd: unexpected positional argument "address"`,
-			"narrow to one peer with | limit address <peer>",
-			fixShowBFDLimitAddress,
-		))
-	default:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show bfd: unexpected positional argument",
-			"narrow BFD sessions with | limit address <peer>, or select a view with | status or | summary",
-			fixShowBFDLimitAddress,
-		))
-	}
 }
 
 func formatShowBFDStatus(sessions []bfdapi.SessionState) *plugin.Response {
@@ -329,16 +325,11 @@ func formatShowBFDSummary(sessions []bfdapi.SessionState) *plugin.Response {
 
 // handleShowProfile returns the set of configured profiles. Bare
 // `show bfd profile` returns a named `{"profiles": [...]}` envelope;
-// `show bfd profile | limit name <name>` filters to one entry. An unknown
-// profile returns an error so operators see a clear "not found" message.
+// `show bfd profile | limit name <name>` filters to one entry, and one word
+// after the command is that name (the dispatcher's default selector). An
+// unknown profile is refused, listing the configured profile names, so an
+// unknown name never answers an empty table.
 func handleShowProfile(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"bfd: unexpected argument on show bfd profile",
-			"narrow BFD profiles through the limit pipe operation",
-			fixShowBFDProfile,
-		)), nil
-	}
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -359,11 +350,7 @@ func handleShowProfile(_ *pluginserver.CommandContext, validated command.Validat
 				return &plugin.Response{Status: plugin.StatusDone, Data: profiles[i]}, nil
 			}
 		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"bfd: no profile named "+wanted,
-			"no configured BFD profile carries that name",
-			cmdShowBFDProfile,
-		)), nil
+		return plugin.OperatorErrorResponse(unknownProfile(wanted, profiles)), nil
 	}
 	if profiles == nil {
 		profiles = []bfdapi.ProfileState{}
@@ -372,4 +359,21 @@ func handleShowProfile(_ *pluginserver.CommandContext, validated command.Validat
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{fieldProfiles: profiles},
 	}, nil
+}
+
+// unknownProfile refuses a profile name no configured profile carries, listing
+// the names the configured profiles carry.
+func unknownProfile(name string, profiles []bfdapi.ProfileState) *opererr.Error {
+	held := make([]string, 0, len(profiles))
+	for i := range profiles {
+		held = append(held, profiles[i].Name)
+	}
+	slices.Sort(held)
+	var why textbuf.Buffer
+	if len(held) == 0 {
+		why.Str("no BFD profile is configured")
+	} else {
+		why.Str("the configured BFD profiles are ").Join(held, ", ")
+	}
+	return opererr.New("bfd: no profile named "+name, why.String(), cmdShowBFDProfile)
 }
