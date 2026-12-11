@@ -76,6 +76,10 @@ func runShowOfflineData(validated command.ValidatedArgs, _ command.DaemonUnanswe
 }
 
 func evaluateOfflineHost(validated command.ValidatedArgs) command.LocalAnswer {
+	// CanonicalLine refuses every word typed after `show host`, except on a
+	// line that also holds a client flag the command does not declare: it then
+	// keeps the tail as typed (command.judgeTail), and this route has no flag
+	// refusal of its own, so the word reaches this handler and is refused here.
 	if refusal := hostinv.RefuseShowHostPositionalArgs(validated.Tokens()); refusal != nil {
 		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
 	}

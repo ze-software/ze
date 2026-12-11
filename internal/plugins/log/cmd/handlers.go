@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -123,13 +124,11 @@ func handleLogSet(_ *pluginserver.CommandContext, validated command.ValidatedArg
 	return setLevel(subsystem, levelStr), nil
 }
 
+// handleLogRecent answers `show log recent`. A word typed after the command is
+// the count of `| first`, rewritten by the dispatcher (the default selector in
+// register.go), and the dispatcher judges every `| limit` value by its key's
+// kind, so the handler reads only pipes.
 func handleLogRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if args := validated.Tokens(); len(args) > 0 {
-		return logRecentRefusal(
-			"log recent: unknown option "+strconv.Quote(args[0]),
-			"show log recent takes no argument; it is narrowed by | limit and | first",
-		), nil
-	}
 	filter, refusal := parseLogRecentPipes(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -140,6 +139,9 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 	}
 
 	ring := slogutil.GlobalLogRing()
+	if refusal := logRecentUnheldRefusal(ring, filter); refusal != nil {
+		return refusal, nil
+	}
 	entries, err := ring.SnapshotWithOp(filter.limit, filter.level, filter.component, filter.opID)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: "log recent: " + err.Error()}, nil //nolint:nilerr // the operator's error travels in the Response, the transport succeeded
@@ -166,6 +168,81 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{fieldEntries: out, fieldCount: len(out)},
 	}, nil
+}
+
+// heldNamesShownMax bounds how many held values a refusal lists.
+const heldNamesShownMax = 16
+
+// logRecentUnheldRefusal refuses a `| limit component` or `| limit operation`
+// value that no entry of the local log ring carries, listing the values the
+// ring holds, so an unknown name is never answered with no rows (the name
+// kind of both keys, AC-13). The held set is read from the whole ring, never
+// from the filtered answer, so a held name another filter excludes still
+// answers. A `| limit plugin` chain never reaches it: that ring is the
+// plugin's own, in its process. It answers nil when every value is held.
+func logRecentUnheldRefusal(ring *slogutil.LogRing, filter logRecentFilter) *plugin.Response {
+	if filter.component == "" {
+		if filter.opID == "" {
+			return nil
+		}
+	}
+	// An empty level filter cannot fail to parse, so the error is never set.
+	entries, err := ring.SnapshotWithOp(0, "", "", "")
+	if err != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: "log recent: " + err.Error()}
+	}
+	if filter.component != "" {
+		held := make([]string, 0, len(entries))
+		for i := range entries {
+			held = append(held, entries[i].Component)
+		}
+		if refusal := unheldLogValueRefusal(fieldComponent, filter.component, held); refusal != nil {
+			return refusal
+		}
+	}
+	if filter.opID != "" {
+		held := make([]string, 0, len(entries))
+		for i := range entries {
+			held = append(held, entries[i].OpID)
+		}
+		return unheldLogValueRefusal(limitKeyOperation, filter.opID, held)
+	}
+	return nil
+}
+
+// unheldLogValueRefusal refuses value for `| limit <key>` when held does not
+// carry it, listing at most heldNamesShownMax of the held values, sorted, and
+// naming the first as the fix. It answers nil when held carries value.
+func unheldLogValueRefusal(key, value string, held []string) *plugin.Response {
+	names := make([]string, 0, len(held))
+	for _, name := range held {
+		if name == "" {
+			continue
+		}
+		if name == value {
+			return nil
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+
+	what := cmdShowLogRecent + " holds no " + key + " " + strconv.Quote(value)
+	if len(names) == 0 {
+		return plugin.OperatorErrorResponse(opererr.New(
+			what,
+			"no buffered log entry carries a "+key+" now, so | limit "+key+" selects nothing",
+			"ze "+cmdShowLogRecent,
+		))
+	}
+	why := "the " + key + " values the buffered log holds are " + strings.Join(names[:min(len(names), heldNamesShownMax)], ", ")
+	if len(names) > heldNamesShownMax {
+		why += " and " + strconv.Itoa(len(names)-heldNamesShownMax) + " more"
+	}
+	return plugin.OperatorErrorResponse(opererr.New(
+		what, why, "ze "+cmdShowLogRecent+" | "+pipeOpLimit+" "+key+" "+names[0],
+	))
 }
 
 // logRecentRefusal answers an operator error about the pipe chain of

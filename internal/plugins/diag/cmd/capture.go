@@ -29,7 +29,7 @@ func handleShowCapture(ctx *pluginserver.CommandContext, validated command.Valid
 			tunnelIDFilter = uint16(n)
 		}
 	}
-	limit, _, refusal := captureFirstCount(validated.PipeOperations(), "show capture")
+	limit, _, refusal := captureFirstCount(validated.PipeOperations(), cmdShowCapture)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}

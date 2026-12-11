@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -132,7 +133,8 @@ func runOfflineCapture(t *testing.T, input string) (code int, served bool, stdou
 // bare `show host` skips heavy probes, each branch pipe (`| cpu`..`| platform`,
 // `| get`) runs only its detector, `| nics | where` composes with generic row
 // operators, `| recursive` collects all 9 sections, a word naming no view
-// exits 1 with pipe guidance, a lone view word (`cpu`, `platform`) runs as its
+// exits 1 with the dispatcher's refusal and fix (the declared pipe form for
+// the retired `all` and `nic`, the bare command for any other), a lone view word (`cpu`, `platform`) runs as its
 // pipe form (AC-9, Choice B), and `show host trend` is never shadowed.
 // PREVENTS: online/offline divergence on `show host` or silent positional args.
 func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
@@ -207,16 +209,37 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 		}{
 			{"show host all", "show host | recursive"},
 			{"show host nic", "show host | nics"},
-			{"show host bogus", "show host | cpu"},
+			{"show host bogus", "show host"},
 		} {
 			code, served, stdout, stderr := runOfflineCapture(t, tc.input)
 			require.True(t, served, "%s must be served by offline fallback", tc.input)
 			assert.Equal(t, 1, code, "%s must exit 1", tc.input)
 			assert.Empty(t, stdout)
 			assert.Contains(t, stderr, tc.wantFix)
+			// The fix is the last line of the refusal, so the bare command
+			// is told apart from a pipe form that starts with it.
+			assert.True(t, strings.HasSuffix(strings.TrimRight(stderr, "\n"), "fix: "+tc.wantFix),
+				"%s must end its refusal with the fix %q, got %q", tc.input, tc.wantFix, stderr)
 			assert.NotContains(t, stderr, "note: this ze process answered", "failed refusal must not emit success note")
 		}
 		assert.Empty(t, spy.snapshot(), "refused positional args must not run any detector")
+	})
+
+	// A line that holds a client flag `show host` does not declare keeps its
+	// words as typed in the line reader, so this route must still refuse the
+	// word beside the flag rather than answer the overview.
+	t.Run("word beside an undeclared flag exits 1 and runs no detector", func(t *testing.T) {
+		spy := newSpyOfflineDetector()
+		t.Cleanup(setOfflineDetectorForTest(spy))
+
+		for _, input := range []string{"show host all --bogus-flag", "show host bogus --bogus-flag"} {
+			code, served, stdout, stderr := runOfflineCapture(t, input)
+			require.True(t, served, "%s must be served by offline fallback", input)
+			assert.Equal(t, 1, code, "%s must exit 1, stderr: %s", input, stderr)
+			assert.Empty(t, stdout, "%s must print no inventory", input)
+			assert.NotContains(t, stderr, "note: this ze process answered", "failed refusal must not emit success note")
+		}
+		assert.Empty(t, spy.snapshot(), "a refused line must not run any detector")
 	})
 
 	// AC-9, Choice B: the offline route runs a lone view word as the daemon

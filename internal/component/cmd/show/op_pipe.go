@@ -6,12 +6,14 @@
 package show
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -89,6 +91,48 @@ func extractLimitKeyValue(ops []command.PipeOperation, key, example string) (val
 		))
 	}
 	return value, true, nil
+}
+
+// heldNamesShownMax bounds how many held names a refusal lists.
+const heldNamesShownMax = 16
+
+// unheldNameRefusal refuses the value of a `| limit <key>` key of the name
+// kind that the command's owner does not hold, listing the names it holds, so
+// an unknown name is never answered with no rows. held is the whole set the
+// owner holds for key, never a filtered answer, so an empty conjunction of
+// held names still answers. fold matches without regard to case, as the
+// owner's filter does. It answers nil when held holds value.
+func unheldNameRefusal(command, key, value string, held []string, fold bool) *plugin.Response {
+	names := make([]string, 0, len(held))
+	for _, name := range held {
+		if name == "" {
+			continue
+		}
+		if name == value {
+			return nil
+		}
+		if fold && strings.EqualFold(name, value) {
+			return nil
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+
+	var what, why, fix textbuf.Buffer
+	what.Str(command).Str(" holds no ").Str(key).Byte(' ').Quoted(value)
+	fix.Str(command)
+	if len(names) == 0 {
+		why.Str(command).Str(" holds no ").Str(key).Str(" value now, so | limit ").Str(key).Str(" selects nothing")
+		return plugin.OperatorErrorResponse(opererr.New(what.String(), why.String(), fix.String()))
+	}
+	why.Str("the ").Str(key).Str(" values it holds are ").Str(strings.Join(names[:min(len(names), heldNamesShownMax)], ", "))
+	if len(names) > heldNamesShownMax {
+		why.Str(" and ").Int(int64(len(names) - heldNamesShownMax)).Str(" more")
+	}
+	fix.Str(" | ").Str(pipeOpLimit).Byte(' ').Str(key).Byte(' ').Str(names[0])
+	return plugin.OperatorErrorResponse(opererr.New(what.String(), why.String(), fix.String()))
 }
 
 func extractLimitOperationTarget(validated command.ValidatedArgs, example string) (opID string, present bool, refusal *plugin.Response) {

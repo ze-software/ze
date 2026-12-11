@@ -144,9 +144,11 @@ func Flavor() string {
 	return buildFlavor
 }
 
-// Answer is the one producer of `show version`: Extended when extended, else
-// Short. The no-daemon route (`ze show version`, `ze --version`) prints it and
-// the daemon RPC (ze-cmd:show-version) answers it, so both report alike.
+// Answer is the text the roots print (`ze version [--extended]`): Extended
+// when extended, else Short. `show version` answers the same facts as data,
+// the release line Short draws and, under `| extensive`, the fields
+// BuildIdentity holds, and its text drawing is DrawExtended, the formatter
+// Extended uses, so the roots and the command read alike.
 func Answer(extended bool) string {
 	if extended {
 		return Extended()
@@ -169,33 +171,37 @@ func Short() string {
 	return tb.Str(" (built ").Str(d).Byte(')').String()
 }
 
-// Extended returns multi-line version details including VCS and build metadata.
+// Extended returns multi-line version details including VCS and build
+// metadata: the running binary's release line and BuildIdentity, drawn by
+// DrawExtended.
 func Extended() string {
-	i := readInfo()
-	rev, mod := resolvedCommit(i)
+	return DrawExtended(Short(), BuildIdentity())
+}
 
+// DrawExtended draws the build details as lines: the release line (as Short
+// writes it) first, then one indented line per detail id holds, with no
+// trailing newline. It formats only what it is given, so `show version |
+// extensive` draws the payload it received, from whichever process answered,
+// the way Extended draws the running binary's.
+func DrawExtended(releaseLine string, id Identity) string {
 	var b textbuf.Buffer
-	b.Str(Short()).Byte('\n')
-	if rev != "" {
-		b.Str("  commit:   ").Str(rev)
-		if mod {
+	b.Str(releaseLine).Byte('\n')
+	if id.Commit != "" {
+		b.Str("  commit:   ").Str(id.Commit)
+		if id.Modified {
 			b.Str(" (modified)")
 		}
 		b.Byte('\n')
 	}
-	if i.vcsTime != "" {
-		b.Str("  vcs-time: ").Str(i.vcsTime).Byte('\n')
+	if id.VCSTime != "" {
+		b.Str("  vcs-time: ").Str(id.VCSTime).Byte('\n')
 	}
-	b.Str("  go:       ").Str(i.goVer).Byte('\n')
-	b.Str("  os/arch:  ").Str(runtime.GOOS).Byte('/').Str(runtime.GOARCH)
-	if i.cgo != "" {
-		cgoLabel := "disabled"
-		if i.cgo == "1" {
-			cgoLabel = "enabled"
-		}
-		b.Byte('\n').Str("  cgo:      ").Str(cgoLabel)
+	b.Str("  go:       ").Str(id.Go).Byte('\n')
+	b.Str("  os/arch:  ").Str(id.OS).Byte('/').Str(id.Arch)
+	if id.CGO != "" {
+		b.Byte('\n').Str("  cgo:      ").Str(id.CGO)
 	}
-	if img, ok := readImageManifest(); ok {
+	if img := id.Image; img != nil {
 		b.Byte('\n').Str("  image:    ").Str(img.Image)
 		if img.Timestamp != "" {
 			b.Str(" (built ").Str(img.Timestamp).Byte(')')
@@ -228,7 +234,8 @@ type ImageInfo struct {
 }
 
 // Identity holds structured build and appliance provenance for machine-readable
-// diagnostics such as `show system triage`.
+// diagnostics such as `show system triage`, and is the build details of `show
+// version | extensive`, which DrawExtended draws as text.
 type Identity struct {
 	Release   string     `json:"release"`
 	BuildDate string     `json:"build-date"`

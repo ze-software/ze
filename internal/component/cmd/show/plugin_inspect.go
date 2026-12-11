@@ -64,6 +64,7 @@ var pluginLimitPipeFilter = command.PipeFilter{
 	Description: "Inspect a running plugin process by endpoint name instead of the daemon",
 	Argument:    command.ArgText,
 	Keys:        []string{limitKeyPlugin},
+	KeyKinds:    pluginNameKinds,
 }
 
 // inspectPluginFunc routes runtime inspection through Server.InspectPlugin.

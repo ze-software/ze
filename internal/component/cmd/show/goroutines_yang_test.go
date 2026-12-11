@@ -103,21 +103,27 @@ func TestGoroutinesSummaryPipe(t *testing.T) {
 }
 
 // VALIDATES: a mode word typed after the command (`show system goroutines
-// blocked`) is refused, naming the word and giving `| limit mode` as its fix.
-// PREVENTS: the retired positional form answering the summary, or selecting a
-// view the model never declares, so the operator never learns the pipe form.
+// blocked`) is refused by the dispatcher as a retired spelling, giving
+// `| limit mode` as its fix, while any other word is the value of the default
+// key `plugin`. Moved from the handler's own refusal of the positional word.
+// PREVENTS: the retired positional form answering the summary, or being taken
+// as a plugin name, so the operator never learns the pipe form.
 func TestGoroutinesRefusesPositionalMode(t *testing.T) {
-	resp, err := handleShowSystemGoroutines(nil, commandtest.Args(goroutineModeBlocked))
+	for _, mode := range []string{goroutineModeBlocked, goroutineModeFull} {
+		line := "show system goroutines " + mode
+		_, err := command.CanonicalLine(line)
+		if err == nil {
+			t.Fatalf("%s was accepted, want a retired-spelling refusal", line)
+		}
+		if !strings.Contains(err.Error(), "show system goroutines | limit mode "+mode) {
+			t.Errorf("the refusal of %s does not give | limit mode as its fix: %q", line, err.Error())
+		}
+	}
+	got, err := command.CanonicalLine("show system goroutines bgp-rib")
 	if err != nil {
-		t.Fatalf("show system goroutines blocked: %v", err)
+		t.Fatalf("show system goroutines bgp-rib: %v", err)
 	}
-	if resp.Status != plugin.StatusError {
-		t.Fatalf("show system goroutines blocked answered status %v (%v), want a refusal", resp.Status, resp.Data)
-	}
-	if !strings.Contains(resp.Error, `"blocked"`) {
-		t.Errorf("the refusal does not name the typed word: %q", resp.Error)
-	}
-	if !strings.Contains(resp.Error, "fix: ze show system goroutines | limit mode blocked") {
-		t.Errorf("the refusal does not give | limit mode as its fix: %q", resp.Error)
+	if got != "show system goroutines | limit plugin bgp-rib" {
+		t.Errorf("show system goroutines bgp-rib = %q, want the | limit plugin form", got)
 	}
 }

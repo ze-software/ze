@@ -24,6 +24,15 @@ const (
 	hostPipeGet       = "get"
 	hostPipeDepth     = "depth"
 	hostPipeRecursive = "recursive"
+
+	// The retired `show host` words that name no view of it. The section
+	// words (`cpu`, `nics`, ...) are views, which the dispatcher runs.
+	hostRetiredAll    = "all"
+	hostRetiredAllWhy = "bare show host returns the hardware overview directly, and | recursive expands every section"
+	hostRetiredAllFix = cmdShowHost + " | " + hostPipeRecursive
+	hostRetiredNIC    = "nic"
+	hostRetiredNICWhy = "hardware sections are selected after a pipe on show host, using the plural branch name nics"
+	hostRetiredNICFix = cmdShowHost + " | nics"
 )
 
 var (
@@ -128,6 +137,13 @@ func registerShowHost() {
 			Expansion:   "get platform",
 		},
 	)
+	// `show host` has no `| limit` key, so it declares no default selector.
+	// Its retired spellings are answered by the dispatcher on every route,
+	// and any other word left after it is refused there too.
+	command.RegisterRetiredSpellings([]string{cmdShowHost},
+		command.RetiredSpelling{Pattern: hostRetiredAll, Why: hostRetiredAllWhy, Replacement: hostRetiredAllFix},
+		command.RetiredSpelling{Pattern: hostRetiredNIC, Why: hostRetiredNICWhy, Replacement: hostRetiredNICFix},
+	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -138,9 +154,15 @@ func registerShowHost() {
 }
 
 func handleShowHost(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	// The line reader refuses every word typed after `show host` (its retired
+	// spellings and the leftover-word refusal), except beside a client flag
+	// the command does not declare: it then keeps the tail as typed
+	// (command.judgeTail). Dispatch refuses that flag before this handler,
+	// but the RPC wrapper route (Server.wrapHandler, command.ValidateModelArgs)
+	// has no flag refusal, so a word can still arrive here and is refused.
+	// The refusal is the operator's mistake, never an unknown command.
 	if refusal := host.RefuseShowHostPositionalArgs(validated.Tokens()); refusal != nil {
-		wrapped := opererr.Wrap(pluginserver.ErrUnknownCommand, refusal.Problem(), refusal.Why(), refusal.Fix())
-		return plugin.OperatorErrorResponse(wrapped), wrapped
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	req, conflict := parseShowHostPipeRequest(validated.PipeOperations())

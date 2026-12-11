@@ -153,6 +153,13 @@ const (
 // validLevelNames lists the words parseLevel accepts.
 var validLevelNames = []string{levelDisabled, levelDebug, levelInfo, levelWarn, "warning", "err", levelError}
 
+// LevelNames answers the words ValidateLevel accepts, lower-case, as a copy
+// the caller may keep. It is the one list a command's value kind enumerates
+// for a log level.
+func LevelNames() []string {
+	return slices.Clone(validLevelNames)
+}
+
 // disabledLevel sits above every slog level, so a LevelVar holding it enables
 // no record. It is the one mechanism that silences a subsystem:
 // `ze.log.<subsystem>=disabled` at startup and `request log level <subsystem>

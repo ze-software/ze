@@ -1,7 +1,6 @@
-// VALIDATES: parseLevelArg maps kmsg level names and 0..7 numerics to their level
-// index and refuses anything else with the eight names and a fix,
-// parseKernelLogPipeOps accepts a `| first` count from 1 to 10000 and refuses
-// any other count, a missing count and an unknown level,
+// VALIDATES: parseKernelLogPipeOps accepts a `| first` count from 1 to 10000
+// and refuses any other count and a missing count, answers a level the
+// kernel-log-level kind would refuse as an internal fault,
 // drainKmsg terminates on BOTH of its exits, and isEAGAIN unwraps wrapped
 // syscall.EAGAIN errors.
 // PREVENTS: a mis-parsed kernel-log level filter (silently widening/narrowing the
@@ -22,63 +21,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 )
-
-func TestParseLevelArg(t *testing.T) {
-	for _, tc := range []struct {
-		in   string
-		want int
-	}{
-		{"emerg", 0},
-		{"err", 3},
-		{"warning", 4},
-		{"debug", 7},
-		{"0", 0},
-		{"5", 5},
-		{"7", 7},
-	} {
-		got, refusal := parseLevelArg(tc.in)
-		if refusal != nil {
-			t.Errorf("parseLevelArg(%q) refused: %v", tc.in, refusal)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("parseLevelArg(%q) = %d, want %d", tc.in, got, tc.want)
-		}
-	}
-
-	// A level the kernel does not define is refused, never widened to debug.
-	for _, in := range []string{
-		"8",     // numeric out of range
-		"-1",    // negative
-		"bogus", // unknown name
-		"",
-	} {
-		_, refusal := parseLevelArg(in)
-		if refusal == nil {
-			t.Errorf("parseLevelArg(%q) accepted, want a refusal", in)
-			continue
-		}
-		assertKernelLevelRefusal(t, in, refusal.Error())
-	}
-}
-
-// assertKernelLevelRefusal holds an unknown-level refusal to its contract: it
-// names the word typed, lists every kernel level name, and gives a pasteable
-// fix.
-func assertKernelLevelRefusal(t *testing.T, typed, refusal string) {
-	t.Helper()
-	if !strings.Contains(refusal, "unknown kernel log level") {
-		t.Errorf("refusal for %q does not name the problem: %q", typed, refusal)
-	}
-	for _, name := range kmsgLevelNames {
-		if !strings.Contains(refusal, name) {
-			t.Errorf("refusal for %q does not list level %q: %q", typed, name, refusal)
-		}
-	}
-	if !strings.Contains(refusal, "show system kernel-log | limit level err") {
-		t.Errorf("refusal for %q does not carry the fix: %q", typed, refusal)
-	}
-}
 
 // assertKernelFirstRefusal holds a `| first` refusal to its contract: it names
 // the count typed (when one was typed), states the accepted range, and gives
@@ -112,8 +54,7 @@ func recordPair(t *testing.T) (r, w int) {
 // parseKernelLogPipeOps must accept `| first` only in 1..maxKernelLogCount and
 // refuse anything else, because the value sizes the slice the handler returns to
 // an operator over the wire and a silent fallback to the default would answer a
-// typo with a count nobody asked for, and retired positional path args must be
-// refused.
+// typo with a count nobody asked for.
 func TestParseKernelLogArgsBounds(t *testing.T) {
 	firstOp := func(args ...string) command.PipeOperation {
 		return command.PipeOperation{Name: kernelLogPipeFirst, Args: args}
@@ -136,9 +77,12 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 		{"count and level", []command.PipeOperation{firstOp("5"), levelOp("warning")}, 5, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			count, level, refusal := parseKernelLogPipeOps(tc.ops)
+			count, level, refusal, fault := parseKernelLogPipeOps(tc.ops)
 			if refusal != nil {
 				t.Fatalf("parseKernelLogPipeOps refused: %v", refusal)
+			}
+			if fault != nil {
+				t.Fatalf("parseKernelLogPipeOps faulted: %v", fault)
 			}
 			if count != tc.wantCount {
 				t.Errorf("count = %d, want %d", count, tc.wantCount)
@@ -149,22 +93,26 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 		})
 	}
 
-	// `| limit level <word>` with a word the kernel does not define is refused,
-	// including after a valid `| first`.
+	// `| limit level <word>` with a word the kernel does not define never
+	// reaches the handler: the kernel-log-level kind refuses it at the
+	// dispatcher (TestKernelLogDispatcherRefusesLevelOutsideKind). A caller
+	// that hands one in anyway gets an internal fault, never the widest level
+	// and never a second operator refusal.
 	for _, tc := range []struct {
-		name  string
-		ops   []command.PipeOperation
-		typed string
+		name string
+		ops  []command.PipeOperation
 	}{
-		{"unknown level word", []command.PipeOperation{levelOp("warn")}, "warn"},
-		{"level number above range", []command.PipeOperation{firstOp("5"), levelOp("8")}, "8"},
+		{"unknown level word", []command.PipeOperation{levelOp("warn")}},
+		{"level number above range", []command.PipeOperation{firstOp("5"), levelOp("8")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, refusal := parseKernelLogPipeOps(tc.ops)
-			if refusal == nil {
-				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
+			_, _, refusal, fault := parseKernelLogPipeOps(tc.ops)
+			if refusal != nil {
+				t.Fatalf("parseKernelLogPipeOps(%v) refused as an operator error %v, want an internal fault", tc.ops, refusal)
 			}
-			assertKernelLevelRefusal(t, tc.typed, refusal.Error())
+			if fault == nil {
+				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want an internal fault", tc.ops)
+			}
 		})
 	}
 
@@ -185,7 +133,7 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 		{"count with no value", []command.PipeOperation{firstOp()}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, refusal := parseKernelLogPipeOps(tc.ops)
+			_, _, refusal, _ := parseKernelLogPipeOps(tc.ops)
 			if refusal == nil {
 				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
 			}
@@ -209,7 +157,7 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 		{"limit with an unknown key", []command.PipeOperation{firstOp("5"), limitOp("facility", "kern")}, `unknown | limit key "facility" for show system kernel-log`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, refusal := parseKernelLogPipeOps(tc.ops)
+			_, _, refusal, _ := parseKernelLogPipeOps(tc.ops)
 			if refusal == nil {
 				t.Fatalf("parseKernelLogPipeOps(%v) accepted, want a refusal", tc.ops)
 			}
@@ -221,27 +169,9 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 			}
 		})
 	}
-
-	for _, tc := range []struct {
-		name    string
-		args    []string
-		wantFix string
-	}{
-		{"retired count arg", []string{"count", "5"}, "show system kernel-log | first 5"},
-		{"retired level arg", []string{"level", "err"}, "show system kernel-log | limit level err"},
-		{"retired count and level", []string{"count", "5", "level", "warning"}, "show system kernel-log | first 5"},
-		{"unexpected positional arg", []string{"bogus"}, "show system kernel-log | limit level warning | first 50"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			refusal := refuseKernelLogPositionalArgs(tc.args)
-			if refusal == nil {
-				t.Fatalf("refuseKernelLogPositionalArgs(%v) = nil, want refusal", tc.args)
-			}
-			if !strings.Contains(refusal.Error(), tc.wantFix) {
-				t.Errorf("refusal %q does not contain fix %q", refusal.Error(), tc.wantFix)
-			}
-		})
-	}
+	// The retired positional spellings (`count <n>`, `level <lvl>`) are judged
+	// by the dispatcher (TestKernelLogDispatcherRetiredSpellings), and so is a
+	// stray word (TestKernelLogDispatcherRefusesLeftoverWord).
 }
 
 // drainKmsg must RETURN once the descriptor has no more records queued.

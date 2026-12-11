@@ -80,7 +80,7 @@ request data backup path /perm/ze/pre-upgrade.zefs
 4. Verify health and running version over SSH before making the new slot permanent:
 
 ```text
-show version --extended
+show version | extensive
 show host | platform
 show doctor
 show config running

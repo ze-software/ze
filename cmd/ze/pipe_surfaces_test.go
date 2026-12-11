@@ -77,7 +77,7 @@ func TestPipeHelpSeparatesStreamingOperators(t *testing.T) {
 }
 
 // TestPipeRootSubsNamesEveryOperator holds the one-line summary in root help,
-// which `ze help ai --json` also publishes, to the same set.
+// which `ze help ai '|' json` also publishes, to the same set.
 func TestPipeRootSubsNamesEveryOperator(t *testing.T) {
 	ensureLocalCommandsRegistered()
 
@@ -103,7 +103,7 @@ func TestPipeRootSubsNamesEveryOperator(t *testing.T) {
 // TestPipeCatalogJSONPublishesEveryContract holds the machine surface a tool
 // author reads. Before it, the only place all sixteen names reached a machine
 // was an authenticated web completion endpoint; every CLI surface carried a
-// hand-typed subset, and `ze help command --json` carried a boolean.
+// hand-typed subset, and `ze help command '|' json` carried a boolean.
 func TestPipeCatalogJSONPublishesEveryContract(t *testing.T) {
 	var buf bytes.Buffer
 	if code := printPipeCatalogJSON(&buf); code != 0 {

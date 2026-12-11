@@ -303,12 +303,24 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 		{"count", "-1"},
 		{"count", "33"},
 		{"count", "abc"},
-		{"bogus"},
 	} {
 		badResp, badErr := reloadHistoryView(ctx, countFirstArgs(badArgs...))
 		require.NoError(t, badErr)
 		assert.Equal(t, plugin.StatusError, badResp.Status, "args %v should be refused", badArgs)
 	}
+
+	// A word typed after the command is its `| limit operation` value (the
+	// dispatcher's rewrite, TestSystemMetaDispatcherRewritesShorthand), so the
+	// retired `bogus` positional is now the operation ID `bogus`, which the
+	// history does not hold: the owner refuses it, listing the held IDs.
+	unheldResp, err := reloadHistoryView(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyOperation, "bogus"}},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, unheldResp.Status, "an operation ID the history does not hold must be refused")
+	assert.Contains(t, unheldResp.Error, `"bogus"`)
+	assert.Contains(t, unheldResp.Error, "op-rel-2")
+	assert.Contains(t, unheldResp.Error, "show system reload | limit operation ")
 
 	assertOperationPipeRefusals(t, func(ops []command.PipeOperation) (*plugin.Response, error) {
 		return reloadHistoryView(ctx, commandtest.Args().WithPipeOperations(ops))

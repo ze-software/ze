@@ -26,16 +26,9 @@ const (
 
 // handleShowSystemTrace answers the flight-recorder status and snapshot
 // metadata, or one snapshot's trace bytes when narrowed with `| limit id <id>`.
-// The model declares no leaf, so a positional word is refused with the pipe
-// form as its fix rather than read as an identifier.
+// A word typed after the command is its `| limit id` value, rewritten by the
+// dispatcher (the default selector in register_limit_kinds.go).
 func handleShowSystemTrace(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show system trace: unexpected positional argument",
-			"a trace snapshot is selected through | limit id <id>, not a command argument",
-			tracePipeExample,
-		)), nil
-	}
 	id, hasID, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeyID, tracePipeExample)
 	if refusal != nil {
 		return refusal, nil

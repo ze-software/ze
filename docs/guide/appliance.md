@@ -556,11 +556,11 @@ the previous image. After reboot, query the appliance through its SSH management
 endpoint, using its provisioned address, SSH port and credentials:
 
 ```bash
-ssh -p <ssh-port> <username>@<device-address> "show version --extended"
+ssh -p <ssh-port> <username>@<device-address> "show version | extensive"
 ssh -p <ssh-port> <username>@<device-address> "show doctor"
 ```
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
-<!-- source: internal/component/cmd/show/show.go -- handleShowVersion -->
+<!-- source: internal/component/cmd/show/version.go -- handleShowVersion, drawShowVersionExtensive -->
 <!-- source: internal/component/doctor/cmd/show.go -- HandleDoctor -->
 
 Compare the returned version with the selected image, then verify the hostname,

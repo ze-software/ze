@@ -10,11 +10,13 @@ import (
 	zeversion "github.com/ze-software/ze/internal/core/version"
 )
 
-// TestPrintVersionOneProducer proves AC-14 for show version on the no-daemon
-// route: printVersion, which `ze show version`, `ze version` and
-// `ze --version` reach, prints zeversion.Answer, the producer the daemon's
-// show version RPC answers (TestShowVersionOneProducer in
-// internal/component/cmd/show judges that side).
+// TestPrintVersionOneProducer proves AC-14 for the version roots: printVersion,
+// which `ze version` and `ze --version` reach, prints zeversion.Answer: the
+// release line both routes of show version answer, and the build details
+// drawn by zeversion.DrawExtended, the formatter show version's `| extensive`
+// drawing uses (judged by TestShowVersionOneProducer and
+// TestShowVersionLocalRendersTheBuildDetailsAsLines in
+// internal/component/cmd/show).
 //
 // Method: capture stdout around printVersion, short and extended, and compare
 // it with the producer's line.

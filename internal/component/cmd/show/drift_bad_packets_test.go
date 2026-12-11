@@ -265,7 +265,8 @@ func TestShowSystemBadPackets(t *testing.T) {
 		{"count", "-1"},
 		{"count", "17"},
 		{"count", "abc"},
-		{"bogus"},
+		// A lone word after the command is its `| limit protocol` value, judged
+		// and rewritten by the dispatcher (TestSystemMetaDispatcherRewritesShorthand).
 	} {
 		badResp, badErr := handleShowSystemBadPackets(nil, countFirstArgs(badArgs...))
 		require.NoError(t, badErr)

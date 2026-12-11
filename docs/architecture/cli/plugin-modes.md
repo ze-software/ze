@@ -7,7 +7,11 @@ Plugins have four distinct operating modes with different input/output formats.
 A command registers its flags through `registry.RegisterCommandFlags`, by the
 exact path the operator types after `ze`: an offline subcommand
 (`exabgp plugin`) and a command whose local handler reads a flag
-(`show data cat --path <store>`) alike. Each `FlagSpec` declares its name,
+(`show data cat --path <store>`) alike. A tool with two spellings declares
+its flags under each, because the match is exact (`bgp decode` and
+`show bgp decode`, `yang tree` and `show yang tree`), and completion offers
+only the flags the typed path declares. A rendering flag is declared
+nowhere: `| json` renders the answer. Each `FlagSpec` declares its name,
 description, and `ValueHint`. `FlagValueNone` means a switch. `FlagValueText`
 consumes a value without suggesting candidates. `FlagValueFamily` and
 `FlagValueFile` consume values from their named sources. This one declaration

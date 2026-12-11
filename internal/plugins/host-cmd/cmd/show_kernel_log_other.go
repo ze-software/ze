@@ -17,9 +17,9 @@ func registerShowKernelLog() {
 	)
 }
 
-func handleShowSystemKernelLog(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if refusal := refuseKernelLogPositionalArgs(validated.Tokens()); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), refusal
-	}
+// handleShowSystemKernelLog answers that this platform has no kernel log. The
+// dispatcher judges every word typed after the command (show_kernel_log.go),
+// so the handler reads none.
+func handleShowSystemKernelLog(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{Status: plugin.StatusError, Error: "not available on this platform"}, nil
 }

@@ -6,7 +6,6 @@
 package show
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -54,6 +53,7 @@ func init() {
 			Description: "Narrow the reload history to one transaction by operation ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyOperation},
+			KeyKinds:    map[string]string{limitKeyOperation: command.ValueKindName},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
@@ -67,14 +67,9 @@ func init() {
 // the reload history side by side, `| status` for the status alone and
 // `| history` for the history alone. `| limit operation <id>` and `| first <n>`
 // narrow the history.
+// A word typed after the command is its `| limit operation` value, rewritten
+// by the dispatcher (the default selector in register_limit_kinds.go).
 func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if args := validated.Tokens(); len(args) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show system reload: unknown option "+strconv.Quote(args[0]),
-			"show system reload takes no argument; it is narrowed by pipes",
-			reloadCommandExample,
-		)), nil
-	}
 	ops := validated.PipeOperations()
 	opID, _, refusal := extractLimitOperationTarget(validated, reloadHistoryOpExample)
 	if refusal != nil {
@@ -83,6 +78,11 @@ func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.
 	limit, refusal := extractFirstPipeCount(ops, defaultReloadHistoryLimit, maxReloadHistoryLimit, cmdShowSystemReload, reloadHistoryExample)
 	if refusal != nil {
 		return refusal, nil
+	}
+	if opID != "" {
+		if refusal := reloadOperationRefusal(ctx, opID); refusal != nil {
+			return refusal, nil
+		}
 	}
 
 	wantStatus := command.HasPipeOperation(ops, pipeOpStatus)
@@ -147,6 +147,28 @@ func reloadStatusData(ctx *pluginserver.CommandContext) (plugin.Map, *plugin.Res
 		data["last-operation-id"] = opID
 	}
 	return data, nil
+}
+
+// reloadOperationRefusal refuses a `| limit operation` value that no recorded
+// reload transaction carries, listing the operation IDs the history holds, so
+// an unknown ID is never answered with an empty history. With no daemon there
+// is no history to judge against: the history view then answers empty and
+// the status view refuses through reloadStatusData.
+func reloadOperationRefusal(ctx *pluginserver.CommandContext, opID string) *plugin.Response {
+	if ctx == nil {
+		// refuse-by-default: guards handleShowSystemReload -- no daemon, no history to judge
+		return nil
+	}
+	if ctx.Server == nil {
+		// refuse-by-default: guards handleShowSystemReload -- no daemon, no history to judge
+		return nil
+	}
+	records := ctx.Server.ReloadHistory(0, "")
+	held := make([]string, 0, len(records))
+	for _, record := range records {
+		held = append(held, record.OpID)
+	}
+	return unheldNameRefusal(cmdShowSystemReload, limitKeyOperation, opID, held, false)
 }
 
 func reloadDaemonRefusal() *plugin.Response {

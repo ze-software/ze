@@ -5,6 +5,7 @@ package show
 
 import (
 	"encoding/base64"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/flightrec"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestHandleSystemTraceSnapshotAndFetch exercises request system trace snapshot,
@@ -105,8 +107,10 @@ func traceLimitID(id string) command.ValidatedArgs {
 	})
 }
 
-// VALIDATES: a positional word after `show system trace` (the retired `id
-// <id>` form) is refused with the `| limit id <id>` pipe form as its fix.
+// VALIDATES: the retired `show system trace id <id>` form is refused by the
+// dispatcher with the `| limit id` pipe form as its fix (AC-9, two words), and
+// the one-word shorthand `show system trace <id>` runs as `| limit id <id>`.
+// Moved from the handler's own refusal of a positional ID.
 // PREVENTS: the handler reading an identifier from words the model never
 // declares, so the usage line shows nothing to type and the validator judges
 // nothing.
@@ -123,9 +127,20 @@ func TestShowSystemTraceRefusesPositionalID(t *testing.T) {
 	snapID, ok := snapData["id"].(string)
 	require.True(t, ok, "snapshot id is %T, want string", snapData["id"])
 
-	resp, err := handleShowSystemTrace(nil, commandtest.Args("id", snapID))
+	// The retired `id <id>` form is two words after the command: the
+	// dispatcher refuses it with the `| limit id` fix. The one-word shorthand
+	// of the same snapshot runs as its pipe form, which the handler answers.
+	_, err = command.CanonicalLine("show system trace id " + snapID)
+	require.Error(t, err, "the retired id <id> form must be refused")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "the refusal is not an operator error: %v", err)
+	assert.Contains(t, refusal.Fix(), "show system trace | limit id")
+
+	got, err := command.CanonicalLine("show system trace " + snapID)
+	require.NoError(t, err)
+	assert.Equal(t, "show system trace | limit id "+snapID, got)
+	resp, err := handleShowSystemTrace(nil, traceLimitID(snapID))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status, "a positional id must be refused, got data %v", resp.Data)
-	assert.Contains(t, resp.Error, "fix: ze show system trace | limit id <id>")
+	assert.Equal(t, plugin.StatusDone, resp.Status, "error=%s", resp.Error)
 }

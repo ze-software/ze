@@ -2,9 +2,10 @@
 //
 // Goal: prove show/system/kernel-log no longer declares retired YANG path
 // leaves (level, count), that its pipe registration declares `| limit` with
-// key `level` (and `| first`), and that every kmsgLevelNames entry round-trips
-// through parseLevelArg to its exact priority index, while an unknown word or a
-// number past the last priority is refused rather than read as debug.
+// key `level` typed by the kernel-log-level kind (and `| first`), and that
+// every kmsgLevelNames entry round-trips through kernelLogLevelIndex to its
+// exact priority index, while the kind refuses an unknown word or a number
+// past the last priority rather than reading it as debug.
 
 //go:build linux
 
@@ -55,26 +56,32 @@ func TestKernelLogLevelsMatchTheModel(t *testing.T) {
 		t.Errorf("%s must register pipe filter | first with ArgCount, got %+v", cmdShowKernelLog, filters)
 	}
 
-	for wantIndex, level := range kmsgLevelNames {
-		index, refusal := parseLevelArg(level)
-		if refusal != nil {
-			t.Errorf("parseLevelArg(%q) refused a kernel level: %v", level, refusal)
-			continue
-		}
-		if index != wantIndex || kmsgLevelNames[index] != level {
-			t.Errorf("parseLevelArg(%q) = %d (%s), want %d", level, index, kmsgLevelNames[index], wantIndex)
+	for _, filter := range filters {
+		if filter.Name == kernelLogPipeLimit {
+			if kind := filter.KeyKinds[kernelLogLimitKeyLvl]; kind != kindKernelLogLevel {
+				t.Errorf("%s | limit level is typed %q, want %q", cmdShowKernelLog, kind, kindKernelLogLevel)
+			}
 		}
 	}
 
-	// The retired YANG enumeration refused a word outside the table; the pipe
-	// must too, for an unknown word and for a number past the last priority,
-	// so a typo never widens the filter to debug.
-	for _, typed := range []string{"warn", "8"} {
-		_, refusal := parseLevelArg(typed)
-		if refusal == nil {
-			t.Errorf("parseLevelArg(%q) accepted, want a refusal naming the kernel levels", typed)
+	for wantIndex, level := range kmsgLevelNames {
+		index, known := kernelLogLevelIndex(level)
+		if !known {
+			t.Errorf("kernelLogLevelIndex(%q) does not know a kernel level", level)
 			continue
 		}
-		assertKernelLevelRefusal(t, typed, refusal.Error())
+		if index != wantIndex || kmsgLevelNames[index] != level {
+			t.Errorf("kernelLogLevelIndex(%q) = %d (%s), want %d", level, index, kmsgLevelNames[index], wantIndex)
+		}
+	}
+
+	// The retired YANG enumeration refused a word outside the table; the kind
+	// must too, for an unknown word and for a number past the last priority,
+	// so a typo never widens the filter to debug. The refusal text is held by
+	// TestKernelLogDispatcherRefusesLevelOutsideKind.
+	for _, typed := range []string{"warn", "8"} {
+		if _, verdict := checkKernelLogLevel(typed); verdict == command.ValueAccepted {
+			t.Errorf("checkKernelLogLevel(%q) accepted, want a refusal naming the kernel levels", typed)
+		}
 	}
 }

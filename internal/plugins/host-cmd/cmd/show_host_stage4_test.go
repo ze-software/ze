@@ -308,10 +308,12 @@ func TestShowHostBranchAliasesAndGetAreSingleSectionLazy(t *testing.T) {
 
 // VALIDATES: spec-cli-command-rationalization-families AC-2, AC-6 -- the
 // retired `show host` section RPCs and `show system platform` are
-// unregistered, and a word after `show host` that names no view of it
-// (`all`, `nic`, `bogus`) is refused with an actionable pipe fix wrapping
-// ErrUnknownCommand. A word that names a view (`cpu`, `dmi`, ...) runs as that
-// view (AC-9, Choice B): TestShowHostLoneViewWordRunsAsTheView.
+// unregistered, and a word after `show host` that names no view of it is
+// refused by the daemon dispatcher before any detector runs: the declared
+// retired spellings `all` and `nic` with their pipe fix (AC-11), any other
+// word with the generic leftover refusal and the bare command as its fix
+// (AC-10). A word that names a view (`cpu`, `dmi`, ...) runs as that view
+// (AC-9, Choice B): TestShowHostLoneViewWordRunsAsTheView.
 // PREVENTS: hidden aliases or silent positional execution of retired paths.
 func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 	retiredMethods := map[string]bool{
@@ -336,14 +338,17 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 	}{
 		{"show host all", "show host | recursive"},
 		{"show host nic", "show host | nics"},
-		{"show host bogus", "show host | cpu"},
+		{"show host bogus", "show host"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
+			spy := newSpyHostDetector()
+			restore := setShowHostDetectorForTest(spy)
 			resp, err := d.Dispatch(ctx, tc.input)
+			restore()
+			assert.Empty(t, spy.snapshot(), "%s must be refused before any detector runs", tc.input)
 			require.Error(t, err)
-			assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 

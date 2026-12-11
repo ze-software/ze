@@ -1,5 +1,5 @@
 // VALIDATES: the log command RPC registrations and the arg-parsing error branches
-// of handleLogRecent (missing values, unknown option, non-positive count) and
+// of handleLogRecent (missing values, non-positive count) and
 // handleLogSet (usage on too few args), plus the happy path of handleLogRecent.
 // PREVENTS: a malformed log-recent/log-set invocation being accepted, or the RPC
 // set losing a wire method.
@@ -53,7 +53,6 @@ func TestHandleLogRecentErrors(t *testing.T) {
 		{"count missing value", []string{"count"}},
 		{"count non-numeric", []string{"count", "abc"}},
 		{"count zero", []string{"count", "0"}},
-		{"unknown option", []string{"bogus"}},
 	} {
 		resp, err := handleLogRecent(nil, logRecentArgs(tc.args...))
 		if err != nil {

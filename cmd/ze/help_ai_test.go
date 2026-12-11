@@ -13,13 +13,18 @@ import (
 // the usage signpost and wrong-altitude (a per-command special case instead of
 // the generic suggest.Command engine). No source defect; the feature is gone.
 
-// TestAIHelpRequested verifies the deprecated --ai flag is still detected so the
-// alias path in dispatchHelp keeps working.
-func TestAIHelpRequested(t *testing.T) {
-	assert.True(t, aiHelpRequested([]string{"--ai"}))
-	assert.True(t, aiHelpRequested([]string{"--ai", "--api"}))
-	assert.False(t, aiHelpRequested([]string{"ai"}),
-		"the canonical 'ai' subcommand is handled by dispatchHelp, not aiHelpRequested")
-	assert.False(t, aiHelpRequested([]string{"command"}))
-	assert.False(t, aiHelpRequested(nil))
+// TestHelpRefusesAFlagSubject verifies `ze help` refuses a flag where it reads
+// its subject: the retired `ze help --ai` alias is refused rather than read as
+// `ze help ai`, and rather than answered with the usage page and exit 0.
+//
+// VALIDATES: the `--ai` alias is removed outright (ai/rules/cli.md: a retired
+// spelling is replaced, never aliased), and a dash-leading word asks a
+// question that starts no work.
+// PREVENTS: `ze help --ai` printing the reference, or printing the usage page
+// and exiting 0 as though it had been understood.
+func TestHelpRefusesAFlagSubject(t *testing.T) {
+	for _, args := range [][]string{{"--ai"}, {"--ai", "--api"}, {"--json"}} {
+		assert.Equal(t, 1, dispatchHelp(args), "ze help %v", args)
+	}
+	assert.Equal(t, 0, dispatchHelp([]string{"--help"}), "ze help --help prints the help page")
 }

@@ -114,9 +114,10 @@ func init() {
 	binaryUsage = zeUsage
 }
 
-// printVersion writes zeversion.Answer, the producer the daemon's show version
-// RPC answers, through a RenderWriter and returns the exit code (non-zero on a
-// broken pipe).
+// printVersion writes zeversion.Answer through a RenderWriter and returns the
+// exit code (non-zero on a broken pipe). Its lines are the ones show version
+// draws from its answer: the release line, and under `| extensive` the build
+// details, through the same formatter (zeversion.DrawExtended).
 func printVersion(extended bool) int {
 	rw := helpfmt.NewRenderWriter(os.Stdout)
 	rw.Line(zeversion.Answer(extended))
@@ -463,7 +464,7 @@ func reportDispatchError(err error) int {
 }
 
 // pipeOperatorSubs answers the one-line operator summary shown in root help
-// and published by `ze help ai --json`, derived from the operator catalog. It
+// and published by `ze help ai '|' json`, derived from the operator catalog. It
 // was a hand-typed list of ten, missing raw, no-more, log, display, fill and
 // origin.
 func pipeOperatorSubs() string {
@@ -480,15 +481,11 @@ func pipeOperatorSubs() string {
 	return tb.String()
 }
 
+// registerLocalCommands registers the root commands of the ze personality.
+// `show version` is not one of them: its local route lives with its daemon
+// RPC in internal/component/cmd/show (version.go), and answers the same
+// payload, with its build details as the `| extensive` view.
 func registerLocalCommands() {
-	command.MustRegisterLocalMeta("show version", func(validated command.ValidatedArgs) int {
-		args := validated.Tokens()
-		return printVersion(slices.Contains(args, "--extended"))
-	}, registry.Meta{
-		ShortHelp: "Show the running Ze version and build date",
-		Mode:      commandModeOffline,
-	})
-
 	registry.MustRegisterRootHandler("start", func(rctx *registry.RuntimeContext, args []string) int {
 		if len(args) > 0 && isHelpArg(args[0]) {
 			startUsage()
@@ -515,7 +512,7 @@ func registerLocalCommands() {
 		ShortHelp: "Show available commands and how to use them",
 		Mode:      commandModeOffline,
 		Section:   registry.SectionSystem,
-		Subs:      "command [<filter>] [--json], ai [cli|api|mcp|dispatch|all] [--json]",
+		Subs:      "command [<filter>] [--verbose], ai [cli|api|mcp|dispatch|all]",
 	})
 	registry.MustRegisterRootHandler("pipe", func(_ *registry.RuntimeContext, args []string) int {
 		return runPipe(args)
@@ -730,6 +727,19 @@ func invokeHelp(path string, args []string) int {
 	return command.InvokeLocal(path, handler, args)
 }
 
+// refuseHelpFlag refuses word, a flag typed where `ze help` reads its
+// subject, and answers exit code 1, the code invokeHelp's refusals answer.
+func refuseHelpFlag(word string) int {
+	var problem textbuf.Buffer
+	problem.Str("unexpected flag ").Quoted(word)
+	refusal := opererr.New(problem.String(),
+		"ze help takes its subject as a word (ze help command, ze help ai), never as a flag",
+		"ze help --help")
+	var tb textbuf.Buffer
+	tb.Str(command.LocalErrorLine(refusal)).StdErr() //nolint:errcheck // CLI diagnostic
+	return 1
+}
+
 func dispatchHelp(args []string) int {
 	switch {
 	case len(args) > 0 && args[0] == "command":
@@ -737,14 +747,15 @@ func dispatchHelp(args []string) int {
 		// answers it from the model, as for every declared command.
 		return invokeHelp("help command", args[1:])
 	case len(args) > 0 && args[0] == "ai":
-		// Canonical form: ze help ai [cli|api|mcp|dispatch|all] [--json].
+		// ze help ai [cli|api|mcp|dispatch|all] ['|' json].
 		return invokeHelp("help ai", args[1:])
-	case aiHelpRequested(args):
-		// Deprecated alias: ze help --ai [--cli|--api|...]. Still accepted.
-		return invokeHelp("help ai", args)
 	case slices.Contains(args, "--help") || slices.Contains(args, "-h"):
 		helpUsage()
 		return 0
+	case len(args) > 0 && command.FlagShaped(args[0]):
+		// `ze help` takes its subject as a word, so a flag in its place asks
+		// a question no subject answers, such as the retired `ze help --ai`.
+		return refuseHelpFlag(args[0])
 	default:
 		if err := zeUsage(); err != nil {
 			return reportDispatchError(err)

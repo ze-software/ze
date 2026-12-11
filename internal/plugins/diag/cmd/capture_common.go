@@ -33,6 +33,10 @@ var captureProtocols = map[string]bool{
 	capBGP:  true,
 }
 
+// cmdShowCapture is the command path of the BGP and L2TP message capture, as
+// its registrations and refusals name it.
+const cmdShowCapture = "show capture"
+
 // cmdCaptureInterface is the command path of the live interface capture, as
 // its refusals name it.
 const cmdCaptureInterface = "show capture interface"
@@ -52,7 +56,7 @@ const captureFirstExample = 100
 // a count that is not a number of 1 or more is refused rather than read as
 // "every message". line is the command the refusal's fix completes with a
 // valid `| first`.
-func captureFirstCount(ops []command.PipeOperation, line string) (count int, present bool, refusal *opererr.Error) {
+func captureFirstCount(ops []command.PipeOperation, line string) (count int, present bool, refusal *opererr.Error) { //nolint:unparam // present is read by handleCaptureInterface in capture_interface_linux.go; only a non-Linux build leaves it unread
 	const why = "| first takes one whole number of 1 or more: the count of messages to keep"
 	var fix textbuf.Buffer
 	fix.Str(line).Str(" | first ").Int(captureFirstExample)
@@ -83,7 +87,10 @@ func captureFirstCount(ops []command.PipeOperation, line string) (count int, pre
 }
 
 // capturePeerFilter returns the address `| limit peer <addr>` names, empty
-// when the chain carries none (every peer).
+// when the chain carries none (every peer). The key's value kind is
+// ip-address, so the dispatcher has already refused a value that is not an
+// address: the BGP and L2TP capture rings parse it with netip.ParseAddr and
+// match by address alone.
 func capturePeerFilter(ops []command.PipeOperation) string {
 	values := command.PipeKeyValues(ops, pipeOpLimit, limitKeyPeer)
 	if len(values) == 0 {

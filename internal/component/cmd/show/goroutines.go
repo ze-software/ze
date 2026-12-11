@@ -46,6 +46,9 @@ func init() {
 			Description: "Select the goroutine view by mode (summary, blocked, full), or inspect a running plugin process by endpoint name",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPlugin, limitKeyMode},
+			KeyKinds: map[string]string{
+				limitKeyPlugin: pluginserver.ValueKindPluginName, limitKeyMode: kindGoroutineMode,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpSummary,
@@ -238,17 +241,12 @@ var goroutineModes = []string{goroutineModeBlocked, goroutineModeFull, goroutine
 
 // goroutineMode reads the view `show system goroutines` answers: `| limit mode
 // <word>`, `| recursive` (the full dump) or `| summary`, and the summary when
-// none is given. A word outside goroutineModes, a typed argument, or two
-// views that disagree are refused rather than answered as the summary.
+// none is given. Two views that disagree are refused rather than answered as
+// the summary. The goroutine-mode kind judged `| limit mode` before the handler
+// runs, and a word typed after the command is its `| limit plugin` value,
+// rewritten by the dispatcher (the default selector in register_limit_kinds.go).
 func goroutineMode(validated command.ValidatedArgs) (string, *plugin.Response) {
 	const example = "ze show system goroutines | limit mode blocked"
-	if args := validated.Tokens(); len(args) > 0 {
-		return "", plugin.OperatorErrorResponse(opererr.New(
-			"show system goroutines: unknown option "+strconv.Quote(args[0]),
-			"the goroutine view is chosen by | limit mode, | summary or | recursive",
-			example,
-		))
-	}
 	ops := validated.PipeOperations()
 	mode, present, refusal := extractLimitKeyValue(ops, limitKeyMode, example)
 	if refusal != nil {
@@ -256,11 +254,14 @@ func goroutineMode(validated command.ValidatedArgs) (string, *plugin.Response) {
 	}
 	if present {
 		if !slices.Contains(goroutineModes, mode) {
-			return "", plugin.OperatorErrorResponse(opererr.New(
-				"show system goroutines: unknown mode "+strconv.Quote(mode),
-				"| limit mode accepts "+strings.Join(goroutineModes, ", "),
-				example,
-			))
+			// The dispatcher judged the value by the goroutine-mode kind, so a
+			// mode outside the set never came from an operator: an internal
+			// fault, never answered as the summary.
+			return "", &plugin.Response{
+				Status: plugin.StatusError,
+				Error: "show system goroutines: internal fault: | limit mode " + strconv.Quote(mode) +
+					" passed the goroutine-mode kind and is not one of " + strings.Join(goroutineModes, ", "),
+			}
 		}
 	}
 	recursive := command.HasPipeOperation(ops, pipeOpRecursive)

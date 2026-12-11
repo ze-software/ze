@@ -27,8 +27,8 @@ Symptom-based troubleshooting using Ze's built-in diagnostic commands. `ze docto
 | Latency or reachability | `monitor ping <target>` |
 | Process killed | `show system kernel-log \| limit level err` |
 | Route, link, or address changes | `monitor system netlink all` |
-| Packet-level debugging | `show capture interface eth0 tcp port 179 count 10 format text` |
-| Config commits but does nothing | `ze doctor --json` (look for `doctor-config-root-unclaimed`) |
+| Packet-level debugging | `show capture interface eth0 tcp port 179 format text \| first 10` |
+| Config commits but does nothing | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
 
 ## Failure Categories
 
@@ -118,7 +118,7 @@ unavailable, the start command reports why it could not start the capture.
 **Live packet capture on the interface (replaces tcpdump):**
 
 ```
-show capture interface eth0 tcp port 179 count 20 format text
+show capture interface eth0 tcp port 179 format text | first 20
 show capture interface eth0 tcp port 179 duration 10s format pcap
 ```
 
@@ -336,7 +336,7 @@ against the config roots each plugin declares. A path that matches nothing is
 stored and delivered to no one.
 
 ```
-ze doctor --json
+ze doctor '|' json
 ze show diagnostic doctor-config-root-unclaimed
 ```
 
@@ -348,7 +348,7 @@ that is not in this binary or did not start; check with `ze plugin list`.
 ### 13b. IPsec Peers Never Establish
 
 ```
-ze doctor --json
+ze doctor '|' json
 ze show diagnostic doctor-ipsec-iface
 ```
 

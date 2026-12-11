@@ -8,8 +8,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
+	"os"
 	"time"
 
 	"github.com/mdlayher/packet"
@@ -22,17 +24,19 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pcap"
+	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const maxPcapBufSize = 64 << 20
 
-// The fixes of the capture refusals that name another command: the interfaces
-// a capture can open, and the doctor that reports a missing capability.
-const (
-	fixShowInterface = "show interface"
-	fixShowDoctor    = "show doctor"
-)
+// fixShowInterface is the fix of a capture refusal that names another command:
+// the interfaces a capture can open.
+const fixShowInterface = "show interface"
+
+// capNetRaw is the capability an AF_PACKET socket needs, as capabilities(7)
+// spells it and privilege.CapabilityRemedy takes it.
+const capNetRaw = "CAP_NET_RAW"
 
 func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
@@ -99,8 +103,16 @@ func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.Va
 	conn, err := packet.Listen(ifc, packet.Raw, 0, nil)
 	if err != nil {
 		problem.Str(cmdCaptureInterface).Str(": cannot open a packet socket on ").Str(ca.iface)
+		// Only a refused permission is the missing capability. `show doctor`
+		// reports the capability set as information alone, so the fix is the
+		// remedy that grants it, worded for how this process was started.
+		if errors.Is(err, os.ErrPermission) {
+			return plugin.OperatorErrorResponse(opererr.Wrap(err, problem.String(),
+				"a capture needs the CAP_NET_RAW capability, which this ze process does not hold",
+				privilege.CapabilityRemedy(capNetRaw))), nil
+		}
 		return plugin.OperatorErrorResponse(opererr.Wrap(err, problem.String(),
-			"a capture needs the CAP_NET_RAW capability", fixShowDoctor)), nil
+			"the kernel refused a packet socket on that device", fixShowInterface)), nil
 	}
 	defer func() { _ = conn.Close() }()
 

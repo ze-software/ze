@@ -415,7 +415,7 @@ see nothing from this peer'.";
 
         // NOTE: the entire `show bgp ...` subtree is owned by the BGP command
         // packages so that removing the BGP surface removes it (no dangling
-        // command node). `show bgp peer ...` and `show bgp rib ...` live in
+        // command node). `show bgp` and `show bgp rib` live in
         // internal/component/bgp/plugins/cmd/{peer,rib}/schema; the offline
         // `show bgp decode` / `show bgp encode` diagnostics live in
         // cmd/ze/bgp/schema next to their handlers. The central show schema

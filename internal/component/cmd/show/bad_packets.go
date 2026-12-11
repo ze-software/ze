@@ -5,13 +5,10 @@
 package show
 
 import (
-	"strconv"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/badpacket"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -26,6 +23,7 @@ var protocolLimitPipeFilter = command.PipeFilter{
 	Description: "Narrow captured bad packets to one protocol",
 	Argument:    command.ArgText,
 	Keys:        []string{limitKeyProtocol},
+	KeyKinds:    map[string]string{limitKeyProtocol: kindBadPacketProtocol},
 }
 
 func extractProtocolPipeTarget(validated command.ValidatedArgs) (protocol string, present bool, refusal *plugin.Response) {
@@ -34,15 +32,10 @@ func extractProtocolPipeTarget(validated command.ValidatedArgs) (protocol string
 
 // handleShowSystemBadPackets returns the bounded circular ring of captured
 // offending wire frames, newest first, optionally limited by `| first <1..16>`
-// and narrowed by `| limit protocol <name>`.
+// and narrowed by `| limit protocol <name>`. A word typed after the command is
+// its `| limit protocol` value, rewritten by the dispatcher (the default
+// selector in register_limit_kinds.go).
 func handleShowSystemBadPackets(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if args := validated.Tokens(); len(args) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show system bad-packets: unknown option "+strconv.Quote(args[0]),
-			"show system bad-packets takes no argument; it is narrowed by | limit protocol and | first",
-			badPacketsCountExample,
-		)), nil
-	}
 	protocol, _, refusal := extractProtocolPipeTarget(validated)
 	if refusal != nil {
 		return refusal, nil

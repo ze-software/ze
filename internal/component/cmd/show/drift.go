@@ -25,6 +25,7 @@ var subsystemLimitPipeFilter = command.PipeFilter{
 	Description: "Narrow the drift check to one registered subsystem",
 	Argument:    command.ArgText,
 	Keys:        []string{limitKeySubsystem},
+	KeyKinds:    map[string]string{limitKeySubsystem: kindSubsystemName},
 }
 
 func extractSubsystemPipeTarget(validated command.ValidatedArgs) (name string, present bool, refusal *plugin.Response) {

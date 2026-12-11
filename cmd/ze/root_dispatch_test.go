@@ -114,7 +114,7 @@ func TestRootDispatchPassesRuntimeContext(t *testing.T) {
 
 // TestHelpAIUsesOwnerRegistry proves the CLI help/AI inventory is derived from
 // the same registry, so an owner-backed root registered with a handler appears
-// in `ze help --ai` exactly like a metadata-only root.
+// in `ze help ai` exactly like a metadata-only root.
 func TestHelpAIUsesOwnerRegistry(t *testing.T) {
 	const name = "ztest-help-root"
 	const desc = "sentinel owner root for help inventory"

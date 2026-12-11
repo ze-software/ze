@@ -3,8 +3,12 @@
 package cmd
 
 import (
+	"strings"
+	"unicode"
+
 	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func init() {
@@ -24,6 +28,17 @@ func init() {
 			Description: "Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID",
 			Argument:    command.ArgText,
 			Keys:        logRecentLimitKeyNames,
+			// component and operation are names the local ring holds, and
+			// handleLogRecent refuses one it does not hold. plugin is judged by
+			// form because the running set is daemon state the CLI process,
+			// which also judges the line, does not hold; InspectPlugin refuses
+			// a well-formed name no process runs.
+			KeyKinds: map[string]string{
+				fieldLevel:        kindLogLevel,
+				fieldComponent:    command.ValueKindName,
+				limitKeyPlugin:    pluginserver.ValueKindPluginName,
+				limitKeyOperation: command.ValueKindName,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
@@ -31,4 +46,38 @@ func init() {
 			Argument:    command.ArgCount,
 		},
 	)
+	// `show log recent 50` runs as `show log recent | first 50`.
+	command.RegisterDefaultSelector([]string{cmdShowLogRecent}, command.SelectFirst())
+	command.RegisterValueKind(command.ValueKind{
+		Name: kindLogLevel, Check: checkLogLevel,
+		Noun: "log level", Plural: "log levels", Example: "warn",
+		Enumerate: slogutil.LevelNames,
+	})
+}
+
+// kindLogLevel names the value kind of `show log recent | limit level`: a
+// word slogutil parses as a level, in any case.
+const kindLogLevel = "log-level"
+
+// logLevelLenMax bounds a word judged as a log level; the longest level word
+// is far shorter, so a longer one is malformed rather than unknown.
+const logLevelLenMax = 64
+
+// checkLogLevel accepts what the log ring's level filter accepts
+// (slogutil.ValidateLevel, any case), answered lower-case as LevelNames
+// spells it.
+func checkLogLevel(value string) (string, command.ValueVerdict) {
+	if slogutil.ValidateLevel(value) {
+		return strings.ToLower(value), command.ValueAccepted
+	}
+	if value == "" {
+		return "", command.ValueMalformed
+	}
+	if len(value) > logLevelLenMax {
+		return "", command.ValueMalformed
+	}
+	if strings.ContainsFunc(value, unicode.IsSpace) {
+		return "", command.ValueMalformed
+	}
+	return "", command.ValueUnknown
 }

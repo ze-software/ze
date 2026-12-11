@@ -29,16 +29,6 @@ const (
 	kmsgRecordMax = 8192
 )
 
-// kmsgLevelNames is the kernel's own syslog level vocabulary, indexed by the
-// priority number a /dev/kmsg record carries, so the position is what Go
-// holds and the pipe filter accepts. TestKernelLogLevelsMatchTheModel holds
-// the pipe registration, YANG absence, and parseLevelArg together
-// (ai/rules/principles.md).
-// enumeration: gated by TestKernelLogLevelsMatchTheModel
-var kmsgLevelNames = [8]string{
-	"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
-}
-
 func registerShowKernelLog() {
 	registerKernelLogMetadata()
 	pluginserver.RegisterRPCs(
@@ -46,13 +36,17 @@ func registerShowKernelLog() {
 	)
 }
 
+// handleShowSystemKernelLog answers `show system kernel-log`. A word typed
+// after the command is its `| limit level` value or a retired spelling, both
+// judged and rewritten by the dispatcher (show_kernel_log.go), so the handler
+// reads only pipes.
 func handleShowSystemKernelLog(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if refusal := refuseKernelLogPositionalArgs(validated.Tokens()); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), refusal
-	}
-	count, maxLevel, refusal := parseKernelLogPipeOps(validated.PipeOperations())
+	count, maxLevel, refusal, fault := parseKernelLogPipeOps(validated.PipeOperations())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	if fault != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: fault.Error()}, nil //nolint:nilerr // internal fault in Response
 	}
 
 	entries, err := readKmsg(count, maxLevel)
@@ -72,13 +66,16 @@ func handleShowSystemKernelLog(_ *pluginserver.CommandContext, validated command
 // parseKernelLogPipeOps reads `| first <n>` and `| limit level <lvl>` out of
 // the declared pipe operations. A chain with no `| first` keeps the default
 // count, and the smallest of several counts wins. A count that is missing, not
-// a number, or outside 1..maxKernelLogCount is refused, and so is a level the
-// kernel does not define, a `| limit` with other than one key and one value,
-// and a `| limit` key other than level: answering a typo with the default count, or with
-// every level, would show output the operator did not ask for. Split out of
-// the handler so the checks are reachable from a test on every host: the
-// handler itself cannot run without /dev/kmsg.
-func parseKernelLogPipeOps(ops []command.PipeOperation) (count, maxLevel int, refusal *opererr.Error) {
+// a number, or outside 1..maxKernelLogCount is refused, and so is a `| limit`
+// with other than one key and one value, and a `| limit` key other than
+// level: answering a typo with the default count would show output the
+// operator did not ask for. The level value was judged by the
+// kernel-log-level kind before the line reached the handler, so a level it
+// cannot convert is an internal fault, answered in fault and never as a
+// second operator refusal. Split out of the handler so the checks are
+// reachable from a test on every host: the handler itself cannot run without
+// /dev/kmsg.
+func parseKernelLogPipeOps(ops []command.PipeOperation) (count, maxLevel int, refusal *opererr.Error, fault error) {
 	count = defaultKernelLogCount
 	maxLevel = len(kmsgLevelNames) - 1
 	countSet := false
@@ -88,7 +85,7 @@ func parseKernelLogPipeOps(ops []command.PipeOperation) (count, maxLevel int, re
 		case kernelLogPipeFirst:
 			n, firstRefusal := parseFirstArg(op.Args)
 			if firstRefusal != nil {
-				return 0, 0, firstRefusal
+				return 0, 0, firstRefusal, nil
 			}
 			if !countSet || n < count {
 				count = n
@@ -99,21 +96,22 @@ func parseKernelLogPipeOps(ops []command.PipeOperation) (count, maxLevel int, re
 			// this command refuses them itself so its answer never depends on
 			// that earlier guard staying in place.
 			if len(op.Args) != 2 {
-				return 0, 0, kernelLogLimitRefusal("| limit on " + cmdShowKernelLog + " needs one key and one value")
+				return 0, 0, kernelLogLimitRefusal("| limit on " + cmdShowKernelLog + " needs one key and one value"), nil
 			}
 			if !strings.EqualFold(op.Args[0], kernelLogLimitKeyLvl) {
 				var problem textbuf.Buffer
 				problem.Str("unknown | limit key ").Quoted(op.Args[0]).Str(" for ").Str(cmdShowKernelLog)
-				return 0, 0, kernelLogLimitRefusal(problem.String())
+				return 0, 0, kernelLogLimitRefusal(problem.String()), nil
 			}
-			level, levelRefusal := parseLevelArg(op.Args[1])
-			if levelRefusal != nil {
-				return 0, 0, levelRefusal
+			level, known := kernelLogLevelIndex(op.Args[1])
+			if !known {
+				return 0, 0, nil, fmt.Errorf("%s: | limit level %q reached the handler unjudged by the %s kind",
+					cmdShowKernelLog, op.Args[1], kindKernelLogLevel)
 			}
 			maxLevel = level
 		}
 	}
-	return count, maxLevel, nil
+	return count, maxLevel, nil, nil
 }
 
 // parseFirstArg reads the message count of one `| first <n>` operation. The
@@ -163,32 +161,6 @@ func kernelLogLimitRefusal(problem string) *opererr.Error {
 		Str(", which takes one kernel level name or priority number")
 	return opererr.New(problem, why.String(),
 		cmdShowKernelLog+" | "+kernelLogPipeLimit+" "+kernelLogLimitKeyLvl+" "+kernelLogLevelExample)
-}
-
-// parseLevelArg maps a kernel level name, or its priority number, to the
-// priority index kmsgLevelNames holds. Any other word or number is refused,
-// and the refusal lists the names from that table, so the accepted words are
-// declared once.
-func parseLevelArg(s string) (int, *opererr.Error) {
-	for i, name := range kmsgLevelNames {
-		if s == name {
-			return i, nil
-		}
-	}
-	n, err := strconv.Atoi(s)
-	if err == nil && n >= 0 && n < len(kmsgLevelNames) {
-		return n, nil
-	}
-	var problem textbuf.Buffer
-	problem.Str("unknown kernel log level ").Quoted(s)
-	var why textbuf.Buffer
-	why.Str("the level is one of ").Str(strings.Join(kmsgLevelNames[:], ", ")).
-		Str(", or its priority number from 0 to ").Int(int64(len(kmsgLevelNames) - 1))
-	return 0, opererr.New(
-		problem.String(),
-		why.String(),
-		cmdShowKernelLog+" | "+kernelLogPipeLimit+" "+kernelLogLimitKeyLvl+" "+kernelLogLevelExample,
-	)
 }
 
 // readKmsg drains the kernel ring buffer and returns the newest count entries

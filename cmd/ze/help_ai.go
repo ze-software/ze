@@ -5,23 +5,16 @@
 
 // The reference itself is answered by the help plugin (internal/plugins/help),
 // which registers `help ai` as a local-data command. What stays here is the
-// `ze help` page and the deprecated --ai spelling dispatchHelp still accepts.
+// `ze help` page.
 
 package main
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/cmd/ze/internal/helpfmt"
 	"github.com/ze-software/ze/internal/component/command"
 )
-
-// aiHelpRequested checks if the deprecated --ai flag was passed in the help args.
-// The canonical form is the "ai" subcommand (ze help ai); --ai is a hidden alias.
-func aiHelpRequested(args []string) bool {
-	return slices.Contains(args, "--ai")
-}
 
 func helpUsage() {
 	// Derive help subcommands from the local command registry.
@@ -41,7 +34,7 @@ func helpUsage() {
 	sections = append(sections, helpfmt.HelpSection{
 		Title: "AI reference", Entries: []helpfmt.HelpEntry{
 			{Name: "ai", Desc: "Summary with counts and quick start"},
-			{Name: "ai --json", Desc: "Machine-readable JSON reference"},
+			{Name: "ai '|' json", Desc: "The whole reference as JSON (a section word narrows it)"},
 			{Name: "ai cli", Desc: "CLI subcommands"},
 			{Name: "ai api", Desc: "Daemon API commands with parameters"},
 			{Name: "ai mcp", Desc: "MCP tools with parameters and examples"},
@@ -53,7 +46,7 @@ func helpUsage() {
 	p := helpfmt.Page{
 		Command:   "ze help",
 		ShortHelp: "Show help and AI reference",
-		Usage:     []string{"ze help ai [cli|api|mcp|dispatch|all] [--json]"},
+		Usage:     []string{"ze help ai [cli|api|mcp|dispatch|all] ['|' json]"},
 		Sections:  sections,
 	}
 	p.WriteErr()

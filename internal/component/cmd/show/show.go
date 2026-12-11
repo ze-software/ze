@@ -7,7 +7,6 @@ package show
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,7 +26,6 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	zeversion "github.com/ze-software/ze/internal/core/version"
 )
 
 // The response payload keys.
@@ -154,13 +152,17 @@ const (
 	cmdShowSystemSockets         = "show system sockets"
 	cmdShowSystemFileDescriptors = "show system file-descriptors"
 	cmdShowSystemTrace           = "show system trace"
+	cmdShowSystemGoroutines      = "show system goroutines"
+	cmdShowSystemProfile         = "show system profile"
+	cmdShowSystemMemory          = "show system memory"
 )
 
 func registerShowMetadata() {
 	// Version, uptime, health.
-	command.RegisterChildBoundary("show version", nil)
-	command.RegisterShape([]string{"show version"}, command.ShapeDoc)
-	command.RegisterColumns([]string{"show version"}, command.ColumnOrder{keyVersion})
+	command.RegisterChildBoundary(cmdShowVersion, nil)
+	command.RegisterShape([]string{cmdShowVersion}, command.ShapeDoc)
+	command.RegisterColumns([]string{cmdShowVersion}, command.ColumnOrder{keyVersion, keyVersionBuild})
+	registerShowVersion()
 	command.RegisterShape([]string{"show uptime"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show uptime"}, command.ColumnOrder{"uptime", "start-time", "hardware"})
 	command.RegisterShape([]string{"show health"}, command.ShapeTab)
@@ -176,6 +178,7 @@ func registerShowMetadata() {
 		Description: "Filter active warnings by source subsystem",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeySource},
+		KeyKinds:    map[string]string{limitKeySource: command.ValueKindName},
 	})
 
 	command.RegisterShape([]string{cmdShowErrors}, command.ShapeTab)
@@ -188,6 +191,9 @@ func registerShowMetadata() {
 			Description: "Filter errors by source subsystem or operation ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeySource, limitKeyOperation},
+			KeyKinds: map[string]string{
+				limitKeySource: command.ValueKindName, limitKeyOperation: command.ValueKindName,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
@@ -207,6 +213,11 @@ func registerShowMetadata() {
 			Description: "Filter audit entries by action, actor, surface, since, until, or operation ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyAction, limitKeyActor, limitKeySurface, limitKeySince, limitKeyUntil, limitKeyOperation},
+			KeyKinds: map[string]string{
+				limitKeyAction: kindAuditAction, limitKeyActor: command.ValueKindName,
+				limitKeySurface: kindAuditSurface, limitKeySince: kindAuditTime, limitKeyUntil: kindAuditTime,
+				limitKeyOperation: command.ValueKindName,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
@@ -226,6 +237,9 @@ func registerShowMetadata() {
 			Description: "Filter recent events by namespace or operation ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyNamespace, limitKeyOperation},
+			KeyKinds: map[string]string{
+				limitKeyNamespace: kindEventNamespace, limitKeyOperation: command.ValueKindName,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
@@ -249,6 +263,7 @@ func registerShowMetadata() {
 			Description: "Filter Prometheus metrics to one metric by name",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyName},
+			KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 		},
 	)
 
@@ -335,6 +350,7 @@ func registerShowMetadata() {
 		Description: "Fetch one flight-recorder trace snapshot by ID",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyID},
+		KeyKinds:    map[string]string{limitKeyID: kindTraceSnapshotID},
 	})
 }
 
@@ -366,20 +382,18 @@ func handleShowEventDelivery(ctx *pluginserver.CommandContext, _ command.Validat
 
 // handleShowWarnings returns the snapshot of all active warnings on the report bus.
 // Narrow by source with `| limit source <name>`.
+// A word typed after the command is its `| limit source` value, rewritten by
+// the dispatcher (the default selector in register_limit_kinds.go).
 func handleShowWarnings(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show warnings: unexpected positional argument",
-			"narrow warnings by subsystem through | limit source <name> instead of a command argument",
-			"ze show warnings | limit source <name>",
-		)), nil
-	}
 	source, hasSource, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeySource, "ze show warnings | limit source <name>")
 	if refusal != nil {
 		return refusal, nil
 	}
 	issues := report.Warnings()
 	if hasSource {
+		if refusal := unheldNameRefusal(cmdShowWarnings, limitKeySource, source, issueSources(issues), true); refusal != nil {
+			return refusal, nil
+		}
 		issues = filterIssuesBySource(issues, source)
 	}
 	return &plugin.Response{
@@ -394,14 +408,9 @@ func handleShowWarnings(_ *pluginserver.CommandContext, validated command.Valida
 // handleShowErrors returns the most-recent error events on the report bus,
 // newest first. Narrow with `| limit source <name>`, `| limit operation <id>`,
 // and `| first <N>`.
+// A word typed after the command is its `| limit source` value, rewritten by
+// the dispatcher (the default selector in register_limit_kinds.go).
 func handleShowErrors(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show errors: unexpected positional argument",
-			"narrow errors through pipes instead of command arguments",
-			"ze show errors | limit source <name> | first 20",
-		)), nil
-	}
 	ops := validated.PipeOperations()
 	opID, hasOp, refusal := extractLimitOperationTarget(validated, "ze show errors | limit operation <id>")
 	if refusal != nil {
@@ -416,6 +425,16 @@ func handleShowErrors(_ *pluginserver.CommandContext, validated command.Validate
 		return limitRefusal, nil
 	}
 	issues := report.Errors(0)
+	if hasSource {
+		if refusal := unheldNameRefusal(cmdShowErrors, limitKeySource, source, issueSources(issues), true); refusal != nil {
+			return refusal, nil
+		}
+	}
+	if hasOp {
+		if refusal := unheldNameRefusal(cmdShowErrors, limitKeyOperation, opID, issueOpIDs(issues), false); refusal != nil {
+			return refusal, nil
+		}
+	}
 	if hasSource {
 		issues = filterIssuesBySource(issues, source)
 	}
@@ -432,6 +451,25 @@ func handleShowErrors(_ *pluginserver.CommandContext, validated command.Validate
 			keyCount: len(issues),
 		},
 	}, nil
+}
+
+// issueSources answers the source of every issue, the names `| limit source`
+// selects among.
+func issueSources(issues []report.Issue) []string {
+	sources := make([]string, 0, len(issues))
+	for i := range issues {
+		sources = append(sources, issues[i].Source)
+	}
+	return sources
+}
+
+// issueOpIDs answers the operation ID of every issue that carries one.
+func issueOpIDs(issues []report.Issue) []string {
+	opIDs := make([]string, 0, len(issues))
+	for i := range issues {
+		opIDs = append(opIDs, issues[i].OpID)
+	}
+	return opIDs
 }
 
 func filterIssuesBySource(issues []report.Issue, source string) []report.Issue {
@@ -519,6 +557,11 @@ func handleShowMetricsQuery(_ *pluginserver.CommandContext, validated command.Va
 	promReg.Handler().ServeHTTP(rec, req)
 	text := rec.Body.String()
 
+	if metricName != "" {
+		if refusal := unheldNameRefusal(cmdShowMetrics, limitKeyName, metricName, metricNames(text), false); refusal != nil {
+			return refusal, nil
+		}
+	}
 	matched := filterMetricLines(text, metricName, labelFilters)
 	data := plugin.Map{"series": matched, keyCount: len(matched)}
 	if metricName != "" {
@@ -604,6 +647,29 @@ func metricLabelFilters(args []string) ([]string, error) {
 // filterMetricLines returns each sample line matching name (or all metrics when
 // name is empty) that carries every label filter. labelFilters holds the
 // `key="value"` text of each one.
+// metricNames answers the series name of every sample line of text, the
+// names `| limit name` selects among (filterMetricLines matches the same
+// prefix, ended by `{` or a space).
+func metricNames(text string) []string {
+	var names []string
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		end := strings.IndexAny(line, "{ ")
+		if end < 0 {
+			end = len(line)
+		}
+		names = append(names, line[:end])
+	}
+	return names
+}
+
 func filterMetricLines(text, name string, labelFilters []string) []map[string]any {
 	// The reader is a strings.Reader over this process's own Prometheus text,
 	// so Read returns only io.EOF and every sample line is short. There is no
@@ -649,16 +715,12 @@ func hasEveryLabel(line string, labelFilters []string) bool {
 	return true
 }
 
+// A word typed after the command is its `| limit namespace` value, rewritten
+// by the dispatcher (the default selector in register_limit_kinds.go), whose
+// event-namespace kind judged it.
 func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show event recent: unexpected positional argument",
-			"narrow recent events through pipes instead of command arguments",
-			"ze show event recent | limit namespace <name> | first 20",
-		)), nil
-	}
 	ops := validated.PipeOperations()
-	opID, _, refusal := extractLimitOperationTarget(validated, "ze show event recent | limit operation <id>")
+	opID, hasOp, refusal := extractLimitOperationTarget(validated, "ze show event recent | limit operation <id>")
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -691,6 +753,16 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 			"the daemon event history ring has not been initialized",
 			"ze show system triage",
 		)), nil
+	}
+	if hasOp {
+		held := ring.SnapshotWithOp(0, "", "")
+		opIDs := make([]string, 0, len(held))
+		for i := range held {
+			opIDs = append(opIDs, held[i].OpID)
+		}
+		if refusal := unheldNameRefusal(cmdShowEventRecent, limitKeyOperation, opID, opIDs, false); refusal != nil {
+			return refusal, nil
+		}
 	}
 	records := ring.SnapshotWithOp(limit, namespace, opID)
 	out := make([]map[string]any, 0, len(records))
@@ -769,17 +841,6 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 			keyCount:        len(components),
 			"checked-at":    report.CheckedAt,
 		},
-	}, nil
-}
-
-// handleShowVersion answers the daemon's version through zeversion.Answer, the
-// producer `ze show version` prints with no daemon. The model declares no leaf
-// for show version, so `--extended` reaches both routes as a token.
-func handleShowVersion(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	extended := slices.Contains(validated.Tokens(), "--extended")
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data:   plugin.Map{keyVersion: zeversion.Answer(extended)},
 	}, nil
 }
 
