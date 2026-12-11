@@ -6,6 +6,7 @@ package vrrp
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -15,9 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/command/grammar"
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -31,6 +32,13 @@ func registerVRRPPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q on %q %q", decl.Argument, decl.Command, decl.Name)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -38,6 +46,7 @@ func registerVRRPPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
@@ -57,7 +66,15 @@ func registerVRRPPipesForTest(t *testing.T) {
 		command.UnregisterPluginShapes(owner)
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
+	// The default selector and retired spellings, as Stage 1 feeds them
+	// (registerPluginCommandDeclarations in plugin/server/startup.go).
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginShapes(owner)
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
 	t.Cleanup(func() {
+		command.UnregisterPluginCommandDeclarations(owner)
 		command.UnregisterPluginPipeFilters(owner)
 		command.UnregisterPluginShapes(owner)
 	})
@@ -138,14 +155,14 @@ func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
 	eng.apply([]GroupSpec{spec})
 	waitSettled(t, eng)
 
-	status, payload, err := handleCommand(eng, cmdShowVRRP, nil, nil)
+	status, payload, err := handleCommand(eng, cmdShowVRRP, nil)
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowVRRP, raw)
 
-	status, statsPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpStatistics}})
+	status, statsPayload, err := handleCommand(eng, cmdShowVRRP, []sdk.PipeOperation{{Name: pipeOpStatistics}})
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	statsMap, ok := statsPayload.(map[string]any)
@@ -154,14 +171,14 @@ func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, statsRows, 1)
 
-	status, statusPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpStatus}})
+	status, statusPayload, err := handleCommand(eng, cmdShowVRRP, []sdk.PipeOperation{{Name: pipeOpStatus}})
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	statusRaw, err := json.Marshal(statusPayload)
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowVRRP, statusRaw)
 
-	status, summaryPayload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{{Name: pipeOpSummary}})
+	status, summaryPayload, err := handleCommand(eng, cmdShowVRRP, []sdk.PipeOperation{{Name: pipeOpSummary}})
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	summaryMap, ok := summaryPayload.(map[string]any)
@@ -171,13 +188,29 @@ func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
 	_, hasInstances := summaryMap["instances"]
 	require.False(t, hasInstances)
 
-	resp, err := forwardShowVRRP(&pluginserver.CommandContext{}, commandtest.Args("interface"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, fixShowVRRPLimit)
-
-	resp, err = forwardShowVRRP(&pluginserver.CommandContext{}, commandtest.Args("statistics"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, fixShowVRRPStatistics)
+	// AC-9 and AC-11: the dispatcher judges the words after `show vrrp` from
+	// the declarations, before the proxy runs. A view word runs its view, one
+	// word is the parent interface of the default key, and the retired
+	// `interface` spelling is refused with its pipe form.
+	for _, tc := range []struct{ input, want string }{
+		{"show vrrp statistics", fixShowVRRPStatistics},
+		{"show vrrp eth0", "show vrrp | limit name eth0"},
+	} {
+		got, err := command.CanonicalLine(tc.input)
+		require.NoError(t, err, tc.input)
+		require.Equal(t, tc.want, got, tc.input)
+	}
+	for _, tc := range []struct{ input, wantFix string }{
+		{"show vrrp interface", fixShowVRRPLimit},
+		{"show vrrp interface eth0", "show vrrp | limit name eth0"},
+	} {
+		_, err := command.CanonicalLine(tc.input)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
+		require.Equal(t, tc.wantFix, refusal.Fix(), tc.input)
+	}
+	_, err = command.CanonicalLine("show vrrp eth0 eth1")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "two words: want an operator refusal, got %v", err)
+	require.Contains(t, refusal.Fix(), "| limit name")
 }

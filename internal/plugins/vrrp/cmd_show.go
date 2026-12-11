@@ -12,6 +12,7 @@
 package vrrp
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -35,11 +36,40 @@ const (
 
 	shapeTab = "tab"
 
+	// The column* constants name the `show vrrp` columns, each the JSON name
+	// of the instanceView field it reads, and every column has one. The same
+	// words recur in the package as log keys, config keys and Prometheus
+	// labels; those keep their own literals because they name something else.
+	// columnInterface is the column, never the `interface` config section this
+	// plugin consumes (configRoot).
+	columnInterface            = "interface"
+	columnUnit                 = "unit"
+	columnGroup                = "group"
+	columnVRID                 = "vrid"
+	columnFamily               = "family"
+	columnState                = "state"
+	columnPriority             = "priority"
+	columnEffectivePriority    = "effective-priority"
+	columnVirtualAddresses     = "virtual-addresses"
+	columnDevice               = "device"
+	columnVersion              = "version"
+	columnIsOwner              = "is-owner"
+	columnPreempt              = "preempt"
+	columnAcceptMode           = "accept-mode"
+	columnConfiguredIntervalMs = "configured-interval-milliseconds"
+	columnActiveIntervalMs     = "active-interval-milliseconds"
+	columnSince                = "since"
+
 	// selectorKeyword names the registered limit key for `show vrrp`.
 	selectorKeyword = "name"
 
 	fixShowVRRPLimit      = "show vrrp | limit name <interface>"
 	fixShowVRRPStatistics = "show vrrp | statistics"
+
+	whyRetiredShowVRRPInterface = "show vrrp interface is retired: virtual routers on one parent interface are selected through | limit name"
+
+	// heldParentsListed bounds the parent interfaces a refusal lists.
+	heldParentsListed = 16
 )
 
 type vrrpShowView uint8
@@ -106,38 +136,13 @@ func init() {
 	)
 }
 
-// refuseVRRPExtraArgs rejects stray positional tokens on `show vrrp` with
-// actionable pipe guidance for retired subcommand paths.
-func refuseVRRPExtraArgs(args []string) *opererr.Error {
-	if len(args) > 0 {
-		switch strings.ToLower(args[0]) {
-		case "interface":
-			return opererr.New(
-				"show vrrp interface is retired",
-				"select virtual routers on one parent interface through | limit name",
-				fixShowVRRPLimit,
-			)
-		case pipeOpStatistics:
-			return opererr.New(
-				"show vrrp statistics is retired",
-				"view per-virtual-router counters through | statistics",
-				fixShowVRRPStatistics,
-			)
-		}
-	}
-	return opererr.New(
-		"unexpected argument on "+cmdShowVRRP,
-		"show vrrp takes no positional arguments; narrow or select a view with pipes",
-		fixShowVRRPLimit,
-	)
-}
-
 // forwardShowVRRP proxies `show vrrp` and its declared pipe operations
-// (carried automatically by ForwardToPlugin), refusing retired positional tokens.
-func forwardShowVRRP(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		return plugin.OperatorErrorResponse(refuseVRRPExtraArgs(tokens)), nil
-	}
+// (carried automatically by ForwardToPlugin). It reads no positional word: the
+// dispatcher judges every word typed after `show vrrp` from the declarations
+// below (a view word runs its view, one word is the parent interface of the
+// default `| limit name`, `interface` is a retired spelling) before this
+// handler runs.
+func forwardShowVRRP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forward(ctx, cmdShowVRRP, nil)
 }
 
@@ -185,12 +190,22 @@ func commandDecls() []sdk.CommandDecl {
 				"compact totals with | statistics, | status, or | summary.",
 			Shape: shapeTab,
 			Columns: []string{
-				"interface", "unit", "group", "vrid", "family", "state",
-				"priority", "effective-priority", "virtual-addresses", "device",
-				"version", "is-owner", "preempt", "accept-mode",
-				"configured-interval-milliseconds", "active-interval-milliseconds", "since",
+				columnInterface, columnUnit, columnGroup, columnVRID, columnFamily, columnState,
+				columnPriority, columnEffectivePriority, columnVirtualAddresses, columnDevice,
+				columnVersion, columnIsOwner, columnPreempt, columnAcceptMode,
+				columnConfiguredIntervalMs, columnActiveIntervalMs, columnSince,
 			},
-			AddressFields: []string{"virtual-addresses"},
+			AddressFields: []string{columnVirtualAddresses},
+			// One word after `show vrrp` is the parent interface:
+			// `show vrrp eth0` runs as `show vrrp | limit name eth0`.
+			DefaultSelector: selectorKeyword,
+			// The retired `show vrrp interface` subcommand, refused by the
+			// dispatcher with the pipe form that replaced it. `statistics` is
+			// a view word of `show vrrp` and runs as `| statistics`.
+			RetiredSpellings: []rpc.RetiredSpellingDecl{
+				{Pattern: "interface", Why: whyRetiredShowVRRPInterface, Replacement: fixShowVRRPLimit},
+				{Pattern: "interface <" + selectorKeyword + ">", Why: whyRetiredShowVRRPInterface, Replacement: cmdShowVRRP + " | limit name <" + selectorKeyword + ">"},
+			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowVRRP, Summary: "Show all VRRP virtual routers"},
 				{Command: cmdShowVRRP + " | limit name eth0", Summary: "Show virtual routers on parent interface eth0"},
@@ -216,6 +231,9 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Select virtual routers hosted on one parent interface",
 			Argument:    pipeArgText,
 			Keys:        []string{selectorKeyword},
+			// The parent interface is a name; this plugin refuses one that
+			// hosts no virtual router (refuseUnhostedParent).
+			KeyValues: []rpc.KeyValueDecl{{Key: selectorKeyword, Kind: command.ValueKindName}},
 		},
 		{
 			Command:     cmdShowVRRP,
@@ -239,15 +257,19 @@ func pipeDecls() []sdk.PipeDecl {
 }
 
 // handleCommand answers one command from the engine side.
-func handleCommand(eng *engine, cmdName string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+// It takes no positional word: the dispatcher judged every word typed after
+// the command against the declarations above, and the proxies forward none.
+func handleCommand(eng *engine, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch cmdName {
 	case cmdShowVRRP:
-		if len(args) > 0 {
-			return rpc.StatusError, nil, refuseVRRPExtraArgs(args)
-		}
 		query, err := parseVRRPShowPipe(pipe)
 		if err != nil {
 			return rpc.StatusError, nil, err
+		}
+		if query.ifaceName != "" {
+			if refusal := refuseUnhostedParent(eng, query.ifaceName); refusal != nil {
+				return rpc.StatusError, nil, refusal
+			}
 		}
 		return rpc.StatusDone, buildVRRPShowPayload(eng, query), nil
 
@@ -258,6 +280,42 @@ func handleCommand(eng *engine, cmdName string, args []string, pipe []sdk.PipeOp
 	default:
 		return rpc.StatusError, nil, errUnknownCommand(cmdName)
 	}
+}
+
+// refuseUnhostedParent refuses `| limit name <interface>` naming a parent
+// interface that hosts no virtual router, listing the parents that do (at
+// most heldParentsListed), so a mistyped or unconfigured parent is never
+// answered with an empty list. It answers nil when the parent hosts one.
+func refuseUnhostedParent(eng *engine, ifaceName string) error {
+	views := eng.snapshots()
+	parents := make([]string, 0, len(views))
+	for i := range views {
+		if views[i].Interface == ifaceName {
+			return nil
+		}
+		if !slices.Contains(parents, views[i].Interface) {
+			parents = append(parents, views[i].Interface)
+		}
+	}
+	var problem textbuf.Buffer
+	problem.Str("show vrrp: no virtual router runs on parent interface ").Quoted(ifaceName)
+	var why textbuf.Buffer
+	if len(parents) == 0 {
+		why.Str("this system runs no virtual router")
+	} else {
+		slices.Sort(parents)
+		why.Str("the parent interfaces hosting virtual routers are ")
+		for i, parent := range parents[:min(len(parents), heldParentsListed)] {
+			if i > 0 {
+				why.Str(", ")
+			}
+			why.Str(parent)
+		}
+		if len(parents) > heldParentsListed {
+			why.Str(" and ").Int(int64(len(parents) - heldParentsListed)).Str(" more")
+		}
+	}
+	return opererr.New(problem.String(), why.String(), cmdShowVRRP)
 }
 
 func buildVRRPShowPayload(eng *engine, query vrrpShowQuery) map[string]any {
@@ -278,28 +336,13 @@ func buildVRRPShowPayload(eng *engine, query vrrpShowQuery) map[string]any {
 	case vrrpViewStatus:
 		views := selectVRRPViews(eng, query.ifaceName)
 		counts := countVRRPViews(views)
-		return map[string]any{
-			"healthy":         counts.initialize == 0,
-			"instances-total": counts.total,
-			"master":          counts.master,
-			"backup":          counts.backup,
-			"initialize":      counts.initialize,
-			"ipv4":            counts.ipv4,
-			"ipv6":            counts.ipv6,
-			"instances":       views,
-		}
+		payload := counts.payload()
+		payload["healthy"] = counts.initialize == 0
+		payload["instances"] = views
+		return payload
 
 	case vrrpViewSummary:
-		views := selectVRRPViews(eng, query.ifaceName)
-		counts := countVRRPViews(views)
-		return map[string]any{
-			"instances-total": counts.total,
-			"master":          counts.master,
-			"backup":          counts.backup,
-			"initialize":      counts.initialize,
-			"ipv4":            counts.ipv4,
-			"ipv6":            counts.ipv6,
-		}
+		return countVRRPViews(selectVRRPViews(eng, query.ifaceName)).payload()
 
 	case vrrpViewDefault:
 		return map[string]any{"instances": selectVRRPViews(eng, query.ifaceName)}
@@ -323,6 +366,20 @@ type vrrpViewCounts struct {
 	initialize int
 	ipv4       int
 	ipv6       int
+}
+
+// payload renders the totals `| status` and `| summary` share. Each per-state
+// key is the state value viewState renders, so a key and the state it counts
+// are spelled once.
+func (c vrrpViewCounts) payload() map[string]any {
+	return map[string]any{
+		"instances-total":              c.total,
+		viewState(fsm.StateMaster):     c.master,
+		viewState(fsm.StateBackup):     c.backup,
+		viewState(fsm.StateInitialize): c.initialize,
+		"ipv4":                         c.ipv4,
+		"ipv6":                         c.ipv6,
+	}
 }
 
 func countVRRPViews(views []instanceView) vrrpViewCounts {
@@ -369,11 +426,14 @@ func parseVRRPShowPipe(pipe []sdk.PipeOperation) (vrrpShowQuery, error) {
 					fixShowVRRPLimit,
 				)
 			}
+			// The dispatcher judged the value with the `name` kind the key
+			// declares, which refuses an empty word, so an empty value here
+			// is a fault between the two, never the operator's typing.
 			if op.Args[1] == "" {
 				return vrrpShowQuery{}, opererr.New(
-					"show vrrp: empty limit name value",
-					"provide a non-empty parent interface name",
-					fixShowVRRPLimit,
+					"show vrrp: the dispatcher passed an empty | limit name value",
+					"the name kind the key declares refuses an empty word, so the dispatcher and this plugin disagree",
+					"ze show doctor",
 				)
 			}
 			if foundLimit {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -1183,7 +1184,6 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		key     string
 	}{
 		{"show vrrp", "instances"},
-		{"show vrrp | limit name eth0", "instances"},
 		{"show vrrp | statistics", "statistics"},
 	} {
 		value, err := vrrpShowPayload(ctx, plugin, assertion.command, assertion.key)
@@ -1195,11 +1195,29 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			return fmt.Errorf("%s: expected empty list with zero groups, got %#v", assertion.command, value)
 		}
 	}
+	// A parent no virtual router runs on names nothing `show vrrp` holds, so it
+	// is refused listing the parents that host one (the owner's name-kind rule,
+	// spec-cli-command-rationalization-families AC-13), never answered an empty
+	// list.
+	if err := routingRefused(ctx, plugin, "show vrrp | limit name eth0", "no virtual router runs on parent interface"); err != nil {
+		return err
+	}
 	if err := routingRefused(ctx, plugin, "show vrrp interface", "show vrrp | limit name <interface>"); err != nil {
 		return err
 	}
-	if err := routingRefused(ctx, plugin, "show vrrp statistics", "show vrrp | statistics"); err != nil {
+	// `statistics` typed alone is a view word of `show vrrp`: the line runs as
+	// its pipe form and answers what the pipe form answers
+	// (spec-cli-command-rationalization-families AC-9, Choice B).
+	viewWord, err := routingObject(ctx, plugin, "show vrrp statistics")
+	if err != nil {
+		return fmt.Errorf("show vrrp statistics must run as show vrrp | statistics: %w", err)
+	}
+	viewPipe, err := routingObject(ctx, plugin, "show vrrp | statistics")
+	if err != nil {
 		return err
+	}
+	if !reflect.DeepEqual(viewWord, viewPipe) {
+		return fmt.Errorf("show vrrp statistics answered %#v, want what show vrrp | statistics answers: %#v", viewWord, viewPipe)
 	}
 	if err := routingRefused(ctx, plugin, "clear vrrp statistics", "clear vrrp statistics all"); err != nil {
 		return err

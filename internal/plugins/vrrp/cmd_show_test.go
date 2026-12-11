@@ -96,12 +96,15 @@ func TestWaitSettledActuallySettles(t *testing.T) {
 // would be a command that exists in the CLI and errors at runtime.
 func TestCommandDeclsMatchDispatch(t *testing.T) {
 	eng, _ := newTestEngine(t)
+	// A virtual router on eth0, so the `| limit name eth0` below names a
+	// parent this plugin holds (refuseUnhostedParent refuses one it does not).
+	eng.apply([]GroupSpec{testSpec()})
 	for _, decl := range commandDecls() {
 		var pipe []sdk.PipeOperation
 		if decl.Name == cmdShowVRRP {
 			pipe = []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth0"}}}
 		}
-		status, payload, err := handleCommand(eng, decl.Name, nil, pipe)
+		status, payload, err := handleCommand(eng, decl.Name, pipe)
 		if err != nil {
 			t.Errorf("declared command %q returned an error: %v", decl.Name, err)
 			continue
@@ -119,7 +122,7 @@ func TestCommandDeclsMatchDispatch(t *testing.T) {
 // silently answered with an empty result.
 func TestHandleUnknownCommand(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	status, _, err := handleCommand(eng, "show vrrp nonsense", nil, nil)
+	status, _, err := handleCommand(eng, "show vrrp nonsense", nil)
 	if err == nil {
 		t.Fatal("unknown command must return an error")
 	}
@@ -133,7 +136,7 @@ func TestHandleUnknownCommand(t *testing.T) {
 // rather than executing silently.
 func TestShowInterfaceRequiresSelector(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	status, _, err := handleCommand(eng, retiredShowVRRPInterface, nil, nil)
+	status, _, err := handleCommand(eng, retiredShowVRRPInterface, nil)
 	if err == nil {
 		t.Fatal("retired show vrrp interface must error")
 	}
@@ -144,7 +147,7 @@ func TestShowInterfaceRequiresSelector(t *testing.T) {
 		t.Errorf("error = %q, want | limit name <interface> fix", err.Error())
 	}
 
-	status, _, err = handleCommand(eng, retiredShowVRRPStatistics, nil, nil)
+	status, _, err = handleCommand(eng, retiredShowVRRPStatistics, nil)
 	if err == nil {
 		t.Fatal("retired show vrrp statistics must error")
 	}
@@ -248,7 +251,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	eth1.Interface = "eth1"
 	eng.apply([]GroupSpec{eth0, eth1})
 
-	status, payload, err := handleCommand(eng, cmdShowVRRP, nil, []sdk.PipeOperation{
+	status, payload, err := handleCommand(eng, cmdShowVRRP, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth1"}},
 	})
 	if err != nil {
@@ -269,13 +272,40 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		t.Fatalf("narrowed views = %+v, want only eth1", views)
 	}
 
-	status, _, err = handleCommand(eng, cmdShowVRRP, []string{"interface", "eth1"}, nil)
-	if err == nil || status != rpc.StatusError || !strings.Contains(err.Error(), "| limit name <interface>") {
-		t.Fatalf("retired interface positional = (%q, %v), want error naming | limit name <interface>", status, err)
+	// The owner rule of the `name` kind (AC-13): a parent hosting no virtual
+	// router is refused, naming the parents that do, never answered with an
+	// empty list. The retired positional words are the dispatcher's to refuse
+	// (TestVRRPStage4PayloadContractAndPipes).
+	for _, pipe := range [][]sdk.PipeOperation{
+		{{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth9"}}},
+		{{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth9"}}, {Name: pipeOpStatistics}},
+	} {
+		status, _, err = handleCommand(eng, cmdShowVRRP, pipe)
+		if err == nil || status != rpc.StatusError {
+			t.Fatalf("unhosted parent %v = (%q, %v), want a refusal", pipe, status, err)
+		}
+		for _, want := range []string{`"eth9"`, "eth0, eth1", cmdShowVRRP} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("unhosted parent refusal %q does not name %q", err.Error(), want)
+			}
+		}
 	}
-	status, _, err = handleCommand(eng, cmdShowVRRP, []string{"statistics"}, nil)
-	if err == nil || status != rpc.StatusError || !strings.Contains(err.Error(), "| statistics") {
-		t.Fatalf("retired statistics positional = (%q, %v), want error naming | statistics", status, err)
+}
+
+// VALIDATES: a parent refusal on a system that runs no virtual router says
+// so, rather than listing nothing.
+// PREVENTS: `show vrrp | limit name eth0` with no group answering an empty
+// list that reads as "no virtual router on eth0" when none runs anywhere.
+func TestShowVRRPRefusesAParentWhenNoneRuns(t *testing.T) {
+	eng, _ := newTestEngine(t)
+	status, _, err := handleCommand(eng, cmdShowVRRP, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{selectorKeyword, "eth0"}},
+	})
+	if err == nil || status != rpc.StatusError {
+		t.Fatalf("no groups = (%q, %v), want a refusal", status, err)
+	}
+	if !strings.Contains(err.Error(), "runs no virtual router") {
+		t.Fatalf("refusal %q does not say no virtual router runs", err.Error())
 	}
 }
 

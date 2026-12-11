@@ -293,8 +293,8 @@ func runVRRPEngine(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(_ string, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(eng, command, args, pipe)
+	p.OnExecuteCommand(func(_ string, command string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return handleCommand(eng, command, pipe)
 	})
 
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
