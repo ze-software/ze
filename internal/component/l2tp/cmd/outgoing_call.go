@@ -71,7 +71,7 @@ func handleOutgoingCall(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 		"remote":      remote,
 		"called":      called,
 		"established": true,
-		"local-sid":   int(result.LocalSID),
-		"remote-sid":  int(result.RemoteSID),
+		keyLocalSID:   int(result.LocalSID),
+		keyRemoteSID:  int(result.RemoteSID),
 	})
 }

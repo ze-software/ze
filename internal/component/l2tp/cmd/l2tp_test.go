@@ -600,7 +600,7 @@ func TestSessionJSONProxyLCPOutcome(t *testing.T) {
 	require.Nil(t, v, "proxy-lcp is null before LCP opens")
 }
 
-// TestClassKDisplayCommandsLimitByKey proves the five converted L2TP display
+// TestL2TPClassKDisplayCommandsLimitByKey proves the five converted L2TP display
 // commands declare `| limit id <id>` without leaking onto child or action
 // commands, enforce bare/narrowed/retired rules, and format ambiguous read
 // candidates using `| limit id`.
@@ -610,7 +610,7 @@ func TestSessionJSONProxyLCPOutcome(t *testing.T) {
 // `show l2tp observer`).
 // PREVENTS: pipe filter leakage onto list or action commands, or silent
 // acceptance of retired `id <n>` and bare `<n>` positional paths.
-func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+func TestL2TPClassKDisplayCommandsLimitByKey(t *testing.T) {
 	converted := []string{
 		cmdShowL2TPTunnel,
 		cmdShowL2TPTunnelHistory,
@@ -665,30 +665,9 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		}
 	})
 
-	t.Run("retired path selectors are refused", func(t *testing.T) {
-		publishFake(t, &fakeService{})
-		for _, tc := range []struct {
-			name    string
-			handler pluginserver.Handler
-			tokens  []string
-		}{
-			{name: "tunnel", handler: handleTunnel, tokens: []string{"id", "100"}},
-			{name: "tunnel-history", handler: handleTunnelHistory, tokens: []string{"id", "100"}},
-			{name: "tunnel-history-bare-id", handler: handleTunnelHistory, tokens: []string{"100"}},
-			{name: "session", handler: handleSession, tokens: []string{"id", "7"}},
-			{name: "session-history", handler: handleSessionHistory, tokens: []string{"id", "7"}},
-			{name: "session-traffic", handler: handleSessionTraffic, tokens: []string{"id", "7"}},
-			{name: "observer", handler: handleObserver, tokens: []string{"id", "7"}},
-			{name: "observer-all", handler: handleObserver, tokens: []string{"all"}},
-			{name: "statistics", handler: handleSummary, tokens: []string{"statistics"}},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				resp, err := tc.handler(nil, commandtest.Args(tc.tokens...))
-				require.NoError(t, err)
-				require.Equal(t, plugin.StatusError, resp.Status)
-			})
-		}
-	})
+	// The retired path selectors (`show l2tp tunnel id 100`, `observer all`,
+	// the `statistics` word) are judged by the dispatcher before a handler
+	// runs: l2tp_dispatch_test.go.
 
 	t.Run("multiple limit id values are refused", func(t *testing.T) {
 		publishFake(t, &fakeService{})
@@ -764,11 +743,13 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 }
 
 // TestTunnelHistorySelectsByLimitID checks that `show l2tp tunnel history`
-// reads its tunnel only from `| limit id <id>` and refuses a positional word.
+// reads its tunnel only from `| limit id <id>`, the form the dispatcher
+// rewrites a one-word ID into before the handler runs.
 //
 // VALIDATES: the pipe selects the tunnel whose history is answered, inside the
-// named `transitions` envelope, and a positional ID is refused with the pipe form.
-// PREVENTS: the handler reading an undeclared positional argument as the tunnel ID.
+// named `transitions` envelope; a bare command, two IDs and an unknown tunnel
+// are refused with a fix.
+// PREVENTS: the handler reading its tunnel from anywhere but the `| limit id` stage.
 func TestTunnelHistorySelectsByLimitID(t *testing.T) {
 	stamp := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	var asked []uint16
@@ -816,34 +797,31 @@ func TestTunnelHistorySelectsByLimitID(t *testing.T) {
 		require.Contains(t, resp.Error, "fix: show l2tp tunnel")
 	})
 
-	t.Run("invalid ID is refused naming the pipe form", func(t *testing.T) {
-		resp, err := handleTunnelHistory(nil, limitID("0"))
+	t.Run("bare is refused naming the pipe form", func(t *testing.T) {
+		asked = nil
+		resp, err := handleTunnelHistory(nil, commandtest.Args())
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
 		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
+		require.Empty(t, asked, "no ID must not reach the history lookup")
 	})
 
-	t.Run("positional ID is refused naming the pipe form", func(t *testing.T) {
+	t.Run("two IDs are refused naming the pipe form", func(t *testing.T) {
 		asked = nil
-		resp, err := handleTunnelHistory(nil, commandtest.Args("42"))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, resp.Status)
-		require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp tunnel history")
-		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
-		require.Empty(t, asked, "a refused positional ID must not reach the history lookup")
-	})
-
-	t.Run("positional ID beside the pipe is still refused", func(t *testing.T) {
-		asked = nil
-		args := commandtest.Args("42").WithPipeOperations([]command.PipeOperation{
+		resp, err := handleTunnelHistory(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
-		})
-		resp, err := handleTunnelHistory(nil, args)
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
+		}))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, "multiple L2TP IDs")
 		require.Contains(t, resp.Error, "fix: "+fixShowL2TPTunnelHistory)
-		require.Empty(t, asked)
+		require.Empty(t, asked, "two IDs must not reach the history lookup")
 	})
+
+	// An invalid ID and a positional ID are judged by the dispatcher before
+	// the handler runs (`show l2tp tunnel history 42` is `| limit id 42`):
+	// l2tp_dispatch_test.go.
 }
 
 // limitArgs builds validated arguments carrying one `| limit <key> <value>` pipe.
@@ -872,8 +850,9 @@ func TestLineQualityCommandsDeclareLimitLogin(t *testing.T) {
 // reads one login only from `| limit login <login>`.
 //
 // VALIDATES: bare answers the `logins` envelope, the pipe answers the `buckets`
-// envelope of the selected login, and positional words are refused with the pipe form.
-// PREVENTS: the handler reading an undeclared positional argument as the login.
+// envelope of the selected login, and an unknown login and two logins are
+// refused.
+// PREVENTS: the handler reading its login from anywhere but the `| limit login` stage.
 func TestCQMSelectsByLimitLogin(t *testing.T) {
 	stamp := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	var asked []string
@@ -923,20 +902,13 @@ func TestCQMSelectsByLimitLogin(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status)
 		require.Contains(t, resp.Error, `no CQM data for login "bob"`)
+		require.Contains(t, resp.Error, "CQM tracks these subscriber logins: alice",
+			"the name-kind owner lists the logins it holds")
 		require.Contains(t, resp.Error, "fix: "+cmdShowL2TPCQM)
 	})
 
-	for _, tokens := range [][]string{{"alice"}, {"summary"}, {"all"}} {
-		t.Run("positional "+tokens[0]+" is refused naming the pipe form", func(t *testing.T) {
-			asked = nil
-			resp, err := handleCQM(nil, commandtest.Args(tokens...))
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusError, resp.Status)
-			require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp cqm")
-			require.Contains(t, resp.Error, "fix: "+fixShowL2TPCQM)
-			require.Empty(t, asked)
-		})
-	}
+	// A positional login is the value of `| limit login` (`show l2tp cqm alice`),
+	// rewritten by the dispatcher: l2tp_dispatch_test.go.
 
 	t.Run("multiple logins are refused", func(t *testing.T) {
 		multi := commandtest.Args().WithPipeOperations([]command.PipeOperation{
@@ -954,8 +926,8 @@ func TestCQMSelectsByLimitLogin(t *testing.T) {
 // only from `| limit login <login>`.
 //
 // VALIDATES: the pipe selects the login whose echo state is answered; a bare
-// command, a positional login and an unknown login are refused with a fix.
-// PREVENTS: the handler reading an undeclared positional argument as the login.
+// command and an unknown login are refused with a fix.
+// PREVENTS: the handler reading its login from anywhere but the `| limit login` stage.
 func TestEchoSelectsByLimitLogin(t *testing.T) {
 	publishFake(t, &cqmEchoReadService{echo: l2tppkg.LoginEchoState{
 		Login: "alice", LastRTT: 2 * time.Millisecond, BucketState: "established",
@@ -985,21 +957,16 @@ func TestEchoSelectsByLimitLogin(t *testing.T) {
 		require.Contains(t, resp.Error, "fix: "+fixShowL2TPEcho)
 	})
 
-	t.Run("positional login is refused naming the pipe form", func(t *testing.T) {
-		resp, err := handleEcho(nil, commandtest.Args("alice"))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, resp.Status)
-		require.Contains(t, resp.Error, "unexpected positional arguments for show l2tp echo")
-		require.Contains(t, resp.Error, "fix: "+fixShowL2TPEcho)
-	})
+	// A positional login is the value of `| limit login` (`show l2tp echo
+	// alice`), rewritten by the dispatcher: l2tp_dispatch_test.go.
 }
 
 // TestReliableSelectsByLimitID checks that `show l2tp reliable` reads its
 // tunnel only from `| limit id <id>`.
 //
 // VALIDATES: the pipe selects the tunnel whose window is answered; a bare
-// command, a positional ID, an invalid ID and an unknown tunnel are refused with a fix.
-// PREVENTS: the handler reading an undeclared positional argument as the tunnel ID.
+// command and an unknown tunnel are refused with a fix.
+// PREVENTS: the handler reading its tunnel from anywhere but the `| limit id` stage.
 func TestReliableSelectsByLimitID(t *testing.T) {
 	var asked []uint16
 	publishFake(t, &fakeService{
@@ -1037,10 +1004,11 @@ func TestReliableSelectsByLimitID(t *testing.T) {
 		name string
 		args command.ValidatedArgs
 	}{
+		// An invalid ID and a positional ID are judged by the dispatcher
+		// before the handler runs: l2tp_dispatch_test.go.
 		{name: "bare", args: commandtest.Args()},
-		{name: "invalid ID", args: limitArgs(limitKeyID, "0")},
-		{name: "positional ID", args: commandtest.Args("42")},
-		{name: "positional ID beside the pipe", args: commandtest.Args("42").WithPipeOperations([]command.PipeOperation{
+		{name: "two IDs (positional beside the pipe)", args: commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
 			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
 		})},
 	} {

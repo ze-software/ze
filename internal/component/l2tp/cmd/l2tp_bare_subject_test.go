@@ -39,24 +39,9 @@ func TestL2TPBareSingularSubjectListsTable(t *testing.T) {
 	}
 }
 
-// VALIDATES: the retired `show l2tp tunnels` and `show l2tp sessions` reach
-// `show l2tp` as a stray word and are refused naming the singular subject.
-// PREVENTS: a retired plural path answering, or failing with no fix.
-func TestL2TPRetiredPluralPathsAreRefused(t *testing.T) {
-	publishFake(t, &fakeService{})
-	for word, fix := range map[string]string{
-		"tunnels":  "fix: " + cmdShowL2TPTunnel,
-		"sessions": "fix: " + cmdShowL2TPSession,
-	} {
-		t.Run(word, func(t *testing.T) {
-			resp, err := handleSummary(nil, commandtest.Args(word))
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusError, resp.Status)
-			require.Contains(t, resp.Error, "show l2tp "+word+" was retired")
-			require.Contains(t, resp.Error, fix)
-		})
-	}
-}
+// The retired `show l2tp tunnels` and `show l2tp sessions` are retired
+// spellings of `show l2tp`, refused by the dispatcher before handleSummary
+// runs: TestL2TPDispatcherRefusesRetiredSpellings in l2tp_dispatch_test.go.
 
 // VALIDATES: session qualifiers without `| limit id` are refused, since they
 // select within one session ID.

@@ -355,6 +355,25 @@ datagram whose message type is not SCCRQ keeps its silent drop.
 
 <!-- source: internal/component/l2tp/cmd/l2tp.go -->
 
+The pipe form is the canonical spelling. One word typed after the command is a
+short form of it:
+
+- After `show l2tp tunnel`, `show l2tp tunnel history`, `show l2tp session`,
+  `show l2tp session history`, `show l2tp session traffic`,
+  `show l2tp observer` and `show l2tp reliable`, the word is the value of
+  `| limit id`. `show l2tp session 7` runs as `show l2tp session | limit id 7`.
+- After `show l2tp cqm` and `show l2tp echo`, the word is the value of
+  `| limit login`. `show l2tp cqm alice` runs as
+  `show l2tp cqm | limit login alice`.
+- `show l2tp statistics` runs as `show l2tp | statistics`.
+
+An ID is a decimal number from 1 to 65535, because RFC 2661 reserves 0. A
+login that CQM does not track is refused, and the refusal names the logins
+that CQM tracks. The retired spellings `show l2tp tunnels`,
+`show l2tp sessions` and `show l2tp observer all` are refused, and each
+refusal gives the command to type.
+<!-- source: internal/component/l2tp/cmd/l2tp.go -- registerL2TPDisplayMetadata, idCommands, loginCommands, checkL2TPID, unknownLoginResponse -->
+
 A bare session ID is useful only when it identifies one original. If the ID
 occurs on several tunnels, add `tunnel-id`; if those coordinates also occur
 on several listeners, add the configured listener name or its bound IP:port.
@@ -1339,7 +1358,8 @@ retires the session's accounting while the session stays up (the accounting
 plugin stopping, or its RADIUS configuration removed); the entry, and the id
 with it, goes when the session ends. `show subscriber | limit id <id> | extensive` prints
 that id as `acct-session-id`, and prints none before accounting starts or after
-it was retired. No other id selects a session: the canonical subscriber ID
+it was retired. The short form `show subscriber <id> | extensive` runs the same
+read. No other id selects a session: the canonical subscriber ID
 `show subscriber` lists, an id from an earlier boot, an earlier incarnation of
 the same tunnel and session numbers, or a retired id each get NAK 503. The
 boot tag and sequence are never discarded, so an old id cannot select a later

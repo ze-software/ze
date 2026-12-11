@@ -6,10 +6,10 @@
 #            at the no-NCP bound?
 # VALIDATES: spec-ppp-ncp-independent-lifetime AC-4 (IPv4 form: the frame is read
 #            from the unit fd, the Terminate-Ack carries the request's
-#            Identifier, the address leaves pppN, `show subscriber id <id>
-#            detail` stops printing ipv4), AC-6 (b) (the no-NCP bound armed when
-#            IPCP left Opened is cancelled by the reopen: LCP echo still
-#            answered and no CDN past the bound) and AC-8 (IPCP renegotiates
+#            Identifier, the address leaves pppN, `show subscriber | limit id
+#            <id> | extensive` stops printing ipv4), AC-6 (b) (the no-NCP
+#            bound armed when IPCP left Opened is cancelled by the reopen: LCP
+#            echo still answered and no CDN past the bound) and AC-8 (IPCP renegotiates
 #            on the held address, the address and ipv4 return). User story 3,
 #            on ze's IPv4-only pool, the only pool ze ships.
 # PREVENTS:  an IPCP close after up that leaves the registry announcing an
@@ -26,7 +26,8 @@
 #
 # Every assertion is on state, never on elapsed time, but one. The peer waits
 # until `show subscriber` lists the session active with its address, `show
-# subscriber id <id> detail` prints ipv4, and pppN holds an IPv4 address: those
+# subscriber | limit id <id> | extensive` prints ipv4, and pppN holds an IPv4
+# address: those
 # are the positive controls, so an empty field after the Terminate-Request is
 # not a broken command. Each later wait polls the same reads. The one horizon
 # is the no-NCP bound itself: an idle close is an event that does NOT happen,
@@ -45,8 +46,8 @@
 # Revert walk: remove the `s.publishNCPRelease(family)` call in the LCPActTLD
 # case of performNCPAction (internal/component/l2tp/ppp/ncp.go). The address
 # still leaves pppN (withdrawNCPFamily runs either way), but no release reaches
-# the subscriber bridge, so the wait for `show subscriber id <id> detail` to
-# print no ipv4 fails.
+# the subscriber bridge, so the wait for `show subscriber | limit id <id> |
+# extensive` to print no ipv4 fails.
 #
 # A session that reaches an assigned IPv4 needs kernel PPPoL2TP, which needs
 # CAP_NET_ADMIN, so this test is needs-linux and runs in QEMU as root. It SKIPS

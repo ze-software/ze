@@ -19,8 +19,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp"
@@ -53,8 +55,9 @@ const (
 )
 
 // The retired plural paths, folded into bare `show l2tp tunnel` and
-// `show l2tp session`. No node declares them: handleSummary meets the word
-// after `show l2tp` and refuses it with the singular subject.
+// `show l2tp session`. No node declares them: `show l2tp` declares each word as
+// a retired spelling, and the dispatcher refuses it with the singular subject
+// before any handler runs.
 const (
 	cmdShowL2TPSessions = "show l2tp sessions"
 	cmdShowL2TPTunnels  = "show l2tp tunnels"
@@ -62,6 +65,23 @@ const (
 	retiredWordSessions = "sessions"
 	retiredWordTunnels  = "tunnels"
 )
+
+// valueKindID types every `| limit id` this package declares: a local tunnel
+// or session ID.
+const valueKindID = "l2tp-id"
+
+// valueKindLogin types every `| limit login` this package declares: a
+// subscriber login as the PPP peer sent it, which may hold a space.
+const valueKindLogin = "subscriber-login"
+
+// subscriberLoginOctetsMax is the longest login the subscriber-login kind
+// accepts, the longest User-Name RADIUS carries.
+//
+// RFC 2865 Section 5: "string 1-253 octets containing binary data".
+const subscriberLoginOctetsMax = 253
+
+// heldLoginsShownMax bounds the tracked logins a refusal names.
+const heldLoginsShownMax = 10
 
 // The CLI argument keywords these handlers read.
 const (
@@ -77,18 +97,31 @@ const (
 	kwCause  = "cause"
 )
 
-// The response payload keys. Two of them hold the same text as an argument
-// keyword above and name something else: one is what an operator types, the
-// other is what the JSON carries.
+// The response payload keys, which the column orders below name too. Some of
+// them hold the same text as an argument keyword or a retired word above and
+// name something else: one is what an operator types, the other is what the
+// JSON carries.
 const (
 	keyAction       = "action"
+	keyAuthMethod   = "auth-method"
+	keyAvgRTTMs     = "avg-rtt-ms"
 	keyCount        = "count"
+	keyCreatedAt    = "created-at"
+	keyEchoCount    = "echo-count"
+	keyListeners    = "listeners"
+	keyLocalSID     = "local-sid"
 	keyLogin        = "login"
+	keyMaxSessions  = "max-sessions"
+	keyMRU          = "mru"
+	keyRemoteSID    = "remote-sid"
+	keySessionCount = "session-count"
+	keySessions     = "sessions"
 	keySubscriberID = "subscriber-id"
 	keyPPPInterface = "ppp-interface"
 	keyError        = "error"
 	keySessionID    = "session-id"
 	keyState        = "state"
+	keyTimestamp    = "timestamp"
 	keyTunnelID     = "tunnel-id"
 )
 
@@ -118,7 +151,66 @@ func init() {
 	)
 }
 
+// idCommands are the commands whose `| limit id` names a local tunnel or
+// session ID, and whose default selector is that key.
+var idCommands = []string{
+	cmdShowL2TPTunnel,
+	cmdShowL2TPTunnelHistory,
+	cmdShowL2TPSession,
+	cmdShowL2TPSessionHistory,
+	cmdShowL2TPSessionTraffic,
+	cmdShowL2TPObserver,
+	cmdShowL2TPReliable,
+}
+
+// loginCommands are the commands whose `| limit login` names a subscriber
+// login, and whose default selector is that key.
+var loginCommands = []string{cmdShowL2TPCQM, cmdShowL2TPEcho}
+
+// registerL2TPDisplayMetadata declares what the dispatcher judges before a
+// handler runs: the ID kind, each command's default selector
+// (`show l2tp session 7` runs as `| limit id 7`), and the retired spellings.
+// `show l2tp statistics` is the `| statistics` view of `show l2tp`, which the
+// dispatcher runs as that view.
 func registerL2TPDisplayMetadata() {
+	command.RegisterValueKind(command.ValueKind{
+		Name:    valueKindID,
+		Check:   checkL2TPID,
+		Noun:    "L2TP tunnel or session ID",
+		Plural:  "L2TP tunnel and session IDs",
+		Example: "1",
+		Form: "An L2TP tunnel or session ID is a decimal number from 1 to 65535: RFC 2661 " +
+			"reserves 0, which is never assigned",
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name:    valueKindLogin,
+		Check:   checkSubscriberLogin,
+		Noun:    "subscriber login",
+		Plural:  "subscriber logins",
+		Example: "alice",
+		Form: "A subscriber login is text of 1 to 253 bytes with no control character, " +
+			"the longest User-Name RADIUS carries; a login holding a space is typed in quotes",
+	})
+	command.RegisterDefaultSelector(idCommands, command.SelectByKey(limitKeyID))
+	command.RegisterDefaultSelector(loginCommands, command.SelectByKey(limitKeyLogin))
+	command.RegisterRetiredSpellings([]string{cmdShowL2TP},
+		command.RetiredSpelling{
+			Pattern:     retiredWordTunnels,
+			Why:         "show l2tp tunnel lists every tunnel bare and answers one with | limit id <id>",
+			Replacement: cmdShowL2TPTunnel,
+		},
+		command.RetiredSpelling{
+			Pattern:     retiredWordSessions,
+			Why:         "show l2tp session lists every session bare and answers one with | limit id <id>",
+			Replacement: cmdShowL2TPSession,
+		},
+	)
+	command.RegisterRetiredSpellings([]string{cmdShowL2TPObserver}, command.RetiredSpelling{
+		Pattern:     argAll,
+		Why:         "bare show l2tp observer returns the summary of all current event rings",
+		Replacement: cmdShowL2TPObserver,
+	})
+
 	command.RegisterChildBoundary(cmdShowL2TP, nil)
 	command.RegisterChildBoundary(cmdShowL2TPTunnel, nil)
 
@@ -131,32 +223,23 @@ func registerL2TPDisplayMetadata() {
 		},
 	)
 	command.RegisterPipeFilters(
-		[]string{
-			cmdShowL2TPTunnel,
-			cmdShowL2TPTunnelHistory,
-			cmdShowL2TPSession,
-			cmdShowL2TPSessionHistory,
-			cmdShowL2TPSessionTraffic,
-			cmdShowL2TPObserver,
-			cmdShowL2TPReliable,
-		},
+		idCommands,
 		command.PipeFilter{
 			Name:        pipeOpLimit,
 			Description: "Narrow L2TP display output by local tunnel or session ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyID},
+			KeyKinds:    map[string]string{limitKeyID: valueKindID},
 		},
 	)
 	command.RegisterPipeFilters(
-		[]string{
-			cmdShowL2TPCQM,
-			cmdShowL2TPEcho,
-		},
+		loginCommands,
 		command.PipeFilter{
 			Name:        pipeOpLimit,
 			Description: "Narrow L2TP line-quality output by subscriber login",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyLogin},
+			KeyKinds:    map[string]string{limitKeyLogin: valueKindLogin},
 		},
 	)
 
@@ -180,17 +263,17 @@ func registerL2TPDisplayMetadata() {
 	}, command.ShapeTab)
 
 	command.RegisterColumns([]string{cmdShowL2TP}, command.ColumnOrder{
-		"tunnel-count", "session-count", "listener-count", "captured-at",
+		"tunnel-count", keySessionCount, "listener-count", "captured-at",
 		"tunnels-active", "sessions-active",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPConfig}, command.ColumnOrder{
-		"enabled", "max-tunnels", "max-sessions", "auth-method", "mru",
+		"enabled", "max-tunnels", keyMaxSessions, keyAuthMethod, keyMRU,
 		"authentication-allow", "allow-no-auth", "hello-interval", "hello-retries",
-		"shared-secret", "listeners",
+		"shared-secret", keyListeners,
 	})
 	command.RegisterColumns([]string{cmdShowL2TPCQM}, command.ColumnOrder{
-		"login", "last-state", "echo-count", "avg-rtt-ms", "bucket-count",
-		"start", "state", "min-rtt-ms", "max-rtt-ms",
+		"login", "last-state", keyEchoCount, keyAvgRTTMs, "bucket-count",
+		"start", keyState, "min-rtt-ms", "max-rtt-ms",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPEcho}, command.ColumnOrder{
 		"login", "bucket-state", "last-rtt-ms", "echo-interval", "loss-ratio",
@@ -199,34 +282,34 @@ func registerL2TPDisplayMetadata() {
 		"name", "address", "port",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPObserver}, command.ColumnOrder{
-		"session-id", "tunnel-id", "subscriber-id", "event-count",
-		"last-event-type", "last-event-time", "timestamp", "type",
+		"session-id", keyTunnelID, keySubscriberID, "event-count",
+		"last-event-type", "last-event-time", keyTimestamp, "type",
 		"rtt-ms", "actor", "reason", "cause",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPReliable}, command.ColumnOrder{
-		"tunnel-id", "ns", "nr", "peer-nr", "outstanding",
+		keyTunnelID, "ns", "nr", "peer-nr", "outstanding",
 		"retransmit-count", "cwnd", "ssthresh", "peer-rws",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPSession}, command.ColumnOrder{
-		"local-sid", "remote-sid", "tunnel-local-tid", "state", "username",
-		"assigned-addr", "family", "mru", "mtu", "auth-method", "proxy-lcp",
-		"listener", "subscriber-id", "created-at",
+		keyLocalSID, keyRemoteSID, "tunnel-local-tid", keyState, "username",
+		"assigned-addr", "family", keyMRU, "mtu", keyAuthMethod, "proxy-lcp",
+		"listener", keySubscriberID, keyCreatedAt,
 	})
 	command.RegisterColumns([]string{cmdShowL2TPSessionHistory, cmdShowL2TPTunnelHistory}, command.ColumnOrder{
-		"timestamp", "from", "to", "trigger",
+		keyTimestamp, "from", "to", "trigger",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPSessionTraffic}, command.ColumnOrder{
-		"session-id", "tunnel-id", "ppp-interface", "rx-bytes", "tx-bytes",
+		"session-id", keyTunnelID, "ppp-interface", "rx-bytes", "tx-bytes",
 		"rx-packets", "tx-packets", "rx-errors", "tx-errors",
-		"rx-dropped", "tx-dropped", "subscriber-id", "listener",
+		"rx-dropped", "tx-dropped", keySubscriberID, "listener",
 	})
 	command.RegisterColumns([]string{cmdShowL2TPTunnel}, command.ColumnOrder{
-		"local-tid", "remote-tid", "peer", "peer-hostname", "state",
-		"session-count", "max-sessions", "peer-framing", "peer-bearer",
-		"peer-recv-window", "created-at", "last-activity", "sessions",
+		"local-tid", "remote-tid", "peer", "peer-hostname", keyState,
+		keySessionCount, keyMaxSessions, "peer-framing", "peer-bearer",
+		"peer-recv-window", keyCreatedAt, "last-activity", keySessions,
 	})
 
-	command.RegisterAddressFields([]string{cmdShowL2TPConfig}, "listeners")
+	command.RegisterAddressFields([]string{cmdShowL2TPConfig}, keyListeners)
 	command.RegisterAddressFields([]string{cmdShowL2TPListeners}, "address")
 	command.RegisterAddressFields([]string{cmdShowL2TPSession}, "assigned-addr", "listener")
 	command.RegisterAddressFields([]string{cmdShowL2TPSessionTraffic}, "listener")
@@ -244,34 +327,6 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		if tokens[0] == pipeOpStatistics {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"show l2tp statistics was retired",
-				"aggregate L2TP protocol counters are now a pipe view on show l2tp",
-				fixShowL2TPStatistics,
-			)), nil
-		}
-		if tokens[0] == retiredWordTunnels {
-			return plugin.OperatorErrorResponse(opererr.New(
-				cmdShowL2TPTunnels+" was retired",
-				"show l2tp tunnel lists every tunnel bare and answers one with | limit id <id>",
-				cmdShowL2TPTunnel,
-			)), nil
-		}
-		if tokens[0] == retiredWordSessions {
-			return plugin.OperatorErrorResponse(opererr.New(
-				cmdShowL2TPSessions+" was retired",
-				"show l2tp session lists every session bare and answers one with | limit id <id>",
-				cmdShowL2TPSession,
-			)), nil
-		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp",
-			"show l2tp takes no positional arguments; pipe to | statistics for counters",
-			fixShowL2TPStatistics,
-		)), nil
-	}
 	snap := svc.Snapshot()
 	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
 		return jsonResponse("l2tp statistics", map[string]any{
@@ -282,7 +337,7 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 	listeners := svc.Listeners()
 	payload := map[string]any{
 		"tunnel-count":   snap.TunnelCount,
-		"session-count":  snap.SessionCount,
+		keySessionCount:  snap.SessionCount,
 		"listener-count": len(listeners),
 		"captured-at":    snap.CapturedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 	}
@@ -305,7 +360,6 @@ func handleTunnels(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 }
 
 const (
-	fixShowL2TPStatistics     = "show l2tp | statistics"
 	fixShowL2TPTunnel         = "show l2tp tunnel | limit id <id>"
 	fixShowL2TPTunnelHistory  = "show l2tp tunnel history | limit id <id>"
 	fixShowL2TPSession        = "show l2tp session | limit id <id>"
@@ -364,6 +418,91 @@ func optionalSingleLimitLogin(validated command.ValidatedArgs, fix string) (stri
 	return logins[0], true, nil
 }
 
+// checkL2TPID is the l2tp-id kind's check: a decimal number from 1 to 65535,
+// answered without leading zeros. Bounded and safe for concurrent use.
+func checkL2TPID(value string) (string, command.ValueVerdict) {
+	id, valid := parseL2TPID(value)
+	if !valid {
+		return "", command.ValueMalformed
+	}
+	var tb textbuf.Buffer
+	return tb.Uint16(id).String(), command.ValueAccepted
+}
+
+// checkSubscriberLogin is the subscriber-login kind's check: text of 1 to
+// subscriberLoginOctetsMax bytes with no control character, answered as typed.
+// A space is accepted, because a PPP peer may send a login holding one and the
+// handlers look a login up as given. The loop is bounded by the length check
+// before it. Safe for concurrent use.
+func checkSubscriberLogin(value string) (string, command.ValueVerdict) {
+	if value == "" {
+		return "", command.ValueMalformed
+	}
+	if len(value) > subscriberLoginOctetsMax {
+		return "", command.ValueMalformed
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) {
+			return "", command.ValueMalformed
+		}
+	}
+	return value, command.ValueAccepted
+}
+
+// parseL2TPID is the one parse of a `| limit id` value, shared by the kind's
+// check and the handlers' conversion of the value the check accepted. It
+// accepts what strconv.ParseUint accepts in base 10 and 16 bits, which refuses
+// a sign, a space and an empty value: the set parseIDArg and parseTeardownID
+// accept.
+func parseL2TPID(value string) (uint16, bool) {
+	n, err := strconv.ParseUint(value, 10, 16)
+	if err != nil {
+		return 0, false
+	}
+	// RFC 2661 Section 5.3: "The value of 0 for Session ID and Tunnel ID is
+	// special and MUST NOT be used as an Assigned Session ID or Assigned
+	// Tunnel ID." No local tunnel or session holds 0.
+	if n == 0 {
+		return 0, false
+	}
+	return uint16(n), true
+}
+
+// convertLimitID converts the `| limit id` value of path, which the l2tp-id
+// kind accepted before the handler ran. A value that does not convert is an
+// internal fault, never a second operator refusal: every route judges the value
+// by the kind first.
+func convertLimitID(path, raw string) (uint16, error) {
+	id, valid := parseL2TPID(raw)
+	if !valid {
+		return 0, fmt.Errorf("l2tp: | limit id %q reached %s without the %s check", raw, path, valueKindID)
+	}
+	return id, nil
+}
+
+// unknownLoginResponse refuses a subscriber login CQM does not track, naming
+// the tracked logins (at most heldLoginsShownMax, sorted), so an unknown login
+// never answers no rows. The walk is bounded by the logins CQM tracks.
+func unknownLoginResponse(svc l2tp.Service, problem string) *plugin.Response {
+	summaries := svc.LoginSummaries()
+	logins := make([]string, 0, len(summaries))
+	for i := range summaries {
+		logins = append(logins, summaries[i].Login)
+	}
+	slices.Sort(logins)
+	var why textbuf.Buffer
+	if len(logins) == 0 {
+		why.Str("CQM tracks no subscriber login now")
+	} else {
+		shown := logins[:min(len(logins), heldLoginsShownMax)]
+		why.Str("CQM tracks these subscriber logins: ").Str(textbuf.Join(shown, ", "))
+		if hidden := len(logins) - len(shown); hidden > 0 {
+			why.Str(", and ").Int(int64(hidden)).Str(" more")
+		}
+	}
+	return plugin.OperatorErrorResponse(opererr.New(problem, why.String(), cmdShowL2TPCQM))
+}
+
 func observerNotEnabledResponse() *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
 		"l2tp: observer not enabled (CQM disabled)",
@@ -379,13 +518,6 @@ func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
 	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp tunnel",
-			"narrow by local tunnel ID with | limit id <id>",
-			fixShowL2TPTunnel,
-		)), nil
-	}
 	rawID, hasID, errResp := optionalSingleLimitID(validated, fixShowL2TPTunnel)
 	if errResp != nil {
 		return errResp, nil
@@ -393,14 +525,9 @@ func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	if !hasID {
 		return handleTunnels(ctx, validated)
 	}
-	tid, err := parseIDArg([]string{rawID}, argTunnelID)
+	tid, err := convertLimitID(cmdShowL2TPTunnel, rawID)
 	if err != nil {
-		return plugin.OperatorErrorResponse(opererr.Wrap(
-			err,
-			"L2TP tunnel ID is invalid",
-			"supply a decimal local tunnel ID between 1 and 65535",
-			fixShowL2TPTunnel,
-		)), nil
+		return nil, err
 	}
 	ts, ok := svc.LookupTunnel(tid)
 	if !ok {
@@ -429,7 +556,7 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 			out = append(out, sessionJSON(&snap.Tunnels[i].Sessions[j], false))
 		}
 	}
-	return jsonResponse("l2tp sessions", map[string]any{"sessions": out})
+	return jsonResponse("l2tp sessions", map[string]any{keySessions: out})
 }
 
 // handleSession answers `show l2tp session`: the session table bare, or one
@@ -457,6 +584,10 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 	if errResp != nil {
 		return errResp, nil
 	}
+	if _, err := convertLimitID(cmdShowL2TPSession, rawID); err != nil {
+		return nil, err
+	}
+	// Tokens are the declared tunnel-id, listener and expected-id qualifiers.
 	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, validated.Tokens()...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -486,7 +617,7 @@ func handleListeners(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) 
 		}
 		out = append(out, row)
 	}
-	return jsonResponse("l2tp listeners", map[string]any{"listeners": out})
+	return jsonResponse("l2tp listeners", map[string]any{keyListeners: out})
 }
 
 // handleConfig returns the effective runtime configuration.
@@ -503,15 +634,15 @@ func handleConfig(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*p
 	payload := map[string]any{
 		"enabled":              cs.Enabled,
 		"max-tunnels":          int(cs.MaxTunnels),
-		"max-sessions":         int(cs.MaxSessions),
-		"auth-method":          cs.AuthMethod,
-		"mru":                  int(cs.MRU),
+		keyMaxSessions:         int(cs.MaxSessions),
+		keyAuthMethod:          cs.AuthMethod,
+		keyMRU:                 int(cs.MRU),
 		"authentication-allow": cs.AuthAllow,
 		"allow-no-auth":        cs.AllowNoAuth,
 		"hello-interval":       int(cs.HelloInterval.Seconds()),
 		"hello-retries":        int(cs.HelloRetries),
 		"shared-secret":        cs.SharedSecret,
-		"listeners":            listenAddrs,
+		keyListeners:           listenAddrs,
 	}
 	return jsonResponse("l2tp config", payload)
 }
@@ -529,16 +660,11 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 	if errResp != nil {
 		return errResp, nil
 	}
+	// Tokens are the declared tunnel-id, listener and expected-id qualifiers;
+	// the retired `show l2tp observer all` is refused by the dispatcher.
 	tokens := validated.Tokens()
 	if !hasID {
 		if len(tokens) > 0 {
-			if tokens[0] == argAll {
-				return plugin.OperatorErrorResponse(opererr.New(
-					"show l2tp observer all was retired",
-					"bare show l2tp observer returns the summary of all current event rings",
-					cmdShowL2TPObserver,
-				)), nil
-			}
 			return plugin.OperatorErrorResponse(opererr.New(
 				"L2TP observer summary accepts no session qualifiers",
 				"supply a session ID with | limit id <id> when qualifying a session",
@@ -565,9 +691,12 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 			out = append(out, m)
 		}
 		return jsonResponse("l2tp observer", map[string]any{
-			"sessions": out,
-			keyCount:   len(out),
+			keySessions: out,
+			keyCount:    len(out),
 		})
+	}
+	if _, err := convertLimitID(cmdShowL2TPObserver, rawID); err != nil {
+		return nil, err
 	}
 	captured, sid, refusal := captureSessionRead(svc, append([]string{rawID}, tokens...))
 	if refusal != nil {
@@ -584,7 +713,7 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 	for i := range events {
 		ev := &events[i]
 		m := map[string]any{
-			"timestamp":     ev.Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			keyTimestamp:    ev.Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
 			keySubscriberID: ev.Birth,
 			"type":          ev.Type.String(),
 			keyTunnelID:     int(ev.TunnelID),
@@ -615,19 +744,13 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 }
 
 // handleCQM returns the CQM summary of every tracked login, or the bucket
-// history of one login selected through `| limit login <login>`. The command
-// declares no argument, so a positional word is refused with the pipe form.
+// history of one login selected through `| limit login <login>`
+// (`show l2tp cqm alice` reaches here as `| limit login alice`). A login CQM
+// does not track is refused, naming the tracked ones.
 func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
-	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp cqm",
-			"bare show l2tp cqm summarizes every tracked login; select one login with | limit login <login>",
-			fixShowL2TPCQM,
-		)), nil
 	}
 	login, hasLogin, errResp := optionalSingleLimitLogin(validated, fixShowL2TPCQM)
 	if errResp != nil {
@@ -645,8 +768,8 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 				keyLogin:       s.Login,
 				"bucket-count": s.BucketCount,
 				"last-state":   s.LastState,
-				"echo-count":   s.EchoCount,
-				"avg-rtt-ms":   float64(s.AvgRTT.Microseconds()) / 1000.0,
+				keyEchoCount:   s.EchoCount,
+				keyAvgRTTMs:    float64(s.AvgRTT.Microseconds()) / 1000.0,
 			})
 		}
 		return jsonResponse("l2tp cqm", map[string]any{
@@ -656,11 +779,7 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 	}
 	buckets := svc.LoginSamples(login)
 	if buckets == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"l2tp: no CQM data for login "+strconv.Quote(login),
-			"CQM holds no latency samples for this subscriber login",
-			cmdShowL2TPCQM,
-		)), nil
+		return unknownLoginResponse(svc, "l2tp: no CQM data for login "+strconv.Quote(login)), nil
 	}
 	out := make([]map[string]any, 0, len(buckets))
 	for i := range buckets {
@@ -668,10 +787,10 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 		out = append(out, map[string]any{
 			"start":      b.Start.UTC().Format("2006-01-02T15:04:05Z07:00"),
 			keyState:     b.State.String(),
-			"echo-count": b.EchoCount,
+			keyEchoCount: b.EchoCount,
 			"min-rtt-ms": float64(b.MinRTT.Microseconds()) / 1000.0,
 			"max-rtt-ms": float64(b.MaxRTT.Microseconds()) / 1000.0,
-			"avg-rtt-ms": float64(b.AvgRTT().Microseconds()) / 1000.0,
+			keyAvgRTTMs:  float64(b.AvgRTT().Microseconds()) / 1000.0,
 		})
 	}
 	return jsonResponse("l2tp cqm", map[string]any{
@@ -682,19 +801,13 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 }
 
 // handleEcho returns the LCP echo state of one login selected through
-// `| limit login <login>`. The command declares no argument, so a positional
-// word is refused with the pipe form.
+// `| limit login <login>` (`show l2tp echo alice` reaches here as
+// `| limit login alice`). A login CQM does not track is refused, naming the
+// tracked ones.
 func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
-	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp echo",
-			"select the subscriber login with | limit login <login>",
-			fixShowL2TPEcho,
-		)), nil
 	}
 	login, hasLogin, errResp := optionalSingleLimitLogin(validated, fixShowL2TPEcho)
 	if errResp != nil {
@@ -709,11 +822,7 @@ func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 	}
 	state := svc.EchoState(login)
 	if state == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"l2tp: no echo data for login "+strconv.Quote(login),
-			"CQM holds no LCP echo state for this subscriber login",
-			cmdShowL2TPCQM,
-		)), nil
+		return unknownLoginResponse(svc, "l2tp: no echo data for login "+strconv.Quote(login)), nil
 	}
 	m := map[string]any{
 		keyLogin:       state.Login,
@@ -730,19 +839,12 @@ func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 }
 
 // handleReliable returns the reliable transport window of one tunnel selected
-// through `| limit id <id>`. The command declares no argument, so a positional
-// word is refused with the pipe form.
+// through `| limit id <id>` (`show l2tp reliable 7` reaches here as
+// `| limit id 7`).
 func handleReliable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
-	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp reliable",
-			"select the tunnel by local tunnel ID with | limit id <id>",
-			fixShowL2TPReliable,
-		)), nil
 	}
 	rawID, errResp := requireSingleLimitID(
 		validated,
@@ -753,14 +855,9 @@ func handleReliable(ctx *pluginserver.CommandContext, validated command.Validate
 	if errResp != nil {
 		return errResp, nil
 	}
-	tid, err := parseIDArg([]string{rawID}, argTunnelID)
+	tid, err := convertLimitID(cmdShowL2TPReliable, rawID)
 	if err != nil {
-		return plugin.OperatorErrorResponse(opererr.Wrap(
-			err,
-			"L2TP tunnel ID is invalid",
-			"supply a decimal local tunnel ID between 1 and 65535",
-			fixShowL2TPReliable,
-		)), nil
+		return nil, err
 	}
 	stats := svc.ReliableStats(tid)
 	if stats == nil {
@@ -789,19 +886,12 @@ func handleReliable(ctx *pluginserver.CommandContext, validated command.Validate
 // -----------------------------------------------------------------
 
 // handleTunnelHistory returns the FSM transitions of one tunnel selected
-// through `| limit id <id>`. The command declares no argument, so a positional
-// word is refused with the pipe form rather than read as the tunnel ID.
+// through `| limit id <id>` (`show l2tp tunnel history 7` reaches here as
+// `| limit id 7`).
 func handleTunnelHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
-	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show l2tp tunnel history",
-			"select the tunnel by local tunnel ID with | limit id <id>",
-			fixShowL2TPTunnelHistory,
-		)), nil
 	}
 	rawID, errResp := requireSingleLimitID(
 		validated,
@@ -812,14 +902,9 @@ func handleTunnelHistory(ctx *pluginserver.CommandContext, validated command.Val
 	if errResp != nil {
 		return errResp, nil
 	}
-	tid, err := parseIDArg([]string{rawID}, argTunnelID)
+	tid, err := convertLimitID(cmdShowL2TPTunnelHistory, rawID)
 	if err != nil {
-		return plugin.OperatorErrorResponse(opererr.Wrap(
-			err,
-			"L2TP tunnel ID is invalid",
-			"supply a decimal local tunnel ID between 1 and 65535",
-			fixShowL2TPTunnelHistory,
-		)), nil
+		return nil, err
 	}
 	history := svc.TunnelFSMHistory(tid)
 	if history == nil {
@@ -847,6 +932,10 @@ func handleSessionHistory(ctx *pluginserver.CommandContext, validated command.Va
 	if errResp != nil {
 		return errResp, nil
 	}
+	if _, err := convertLimitID(cmdShowL2TPSessionHistory, rawID); err != nil {
+		return nil, err
+	}
+	// Tokens are the declared tunnel-id, listener and expected-id qualifiers.
 	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, validated.Tokens()...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -878,7 +967,7 @@ func fsmTransitionsJSON(transitions []l2tp.FSMTransition) map[string]any {
 			"to":   t.To,
 		}
 		if !t.Timestamp.IsZero() {
-			m["timestamp"] = t.Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00")
+			m[keyTimestamp] = t.Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00")
 		}
 		if t.Trigger != "" {
 			m["trigger"] = t.Trigger
@@ -983,10 +1072,10 @@ func tunnelJSON(t *l2tp.TunnelSnapshot, detail bool) map[string]any {
 		"peer":          t.PeerAddr.String(),
 		"peer-hostname": t.PeerHostName,
 		keyState:        t.State,
-		"session-count": t.SessionCount,
-		"created-at":    t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		keySessionCount: t.SessionCount,
+		keyCreatedAt:    t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 		"last-activity": formatTime(t.LastActivity),
-		"max-sessions":  int(t.MaxSessions),
+		keyMaxSessions:  int(t.MaxSessions),
 	}
 	if detail {
 		m["peer-framing"] = l2tp.FormatFraming(t.PeerFraming)
@@ -996,7 +1085,7 @@ func tunnelJSON(t *l2tp.TunnelSnapshot, detail bool) map[string]any {
 		for i := range t.Sessions {
 			ss = append(ss, sessionJSON(&t.Sessions[i], false))
 		}
-		m["sessions"] = ss
+		m[keySessions] = ss
 	}
 	return m
 }
@@ -1010,14 +1099,14 @@ func sessionJSON(s *l2tp.SessionSnapshot, detail bool) map[string]any {
 		assigned = s.AssignedAddr.String()
 	}
 	m := map[string]any{
-		"local-sid":        int(s.LocalSID),
-		"remote-sid":       int(s.RemoteSID),
+		keyLocalSID:        int(s.LocalSID),
+		keyRemoteSID:       int(s.RemoteSID),
 		"tunnel-local-tid": int(s.TunnelLocalTID),
 		keyState:           s.State,
 		"username":         s.Username,
 		"assigned-addr":    assigned,
 		"family":           s.Family,
-		"created-at":       s.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		keyCreatedAt:       s.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 	}
 	if s.Birth.IsValid() {
 		m["birth"] = s.Birth.String()
@@ -1030,11 +1119,11 @@ func sessionJSON(s *l2tp.SessionSnapshot, detail bool) map[string]any {
 	}
 	// A session may exist before LCP opens or while it renegotiates. Keep
 	// unknown distinct from an agreed no-auth method and from local config.
-	m["mru"] = nil
-	m["auth-method"] = nil
+	m[keyMRU] = nil
+	m[keyAuthMethod] = nil
 	if s.MRU != 0 {
-		m["mru"] = int(s.MRU)
-		m["auth-method"] = s.AuthMethod
+		m[keyMRU] = int(s.MRU)
+		m[keyAuthMethod] = s.AuthMethod
 	}
 	// The IP MTU PPP configured on pppN: the LCP transmit limit, lowered to
 	// an accepted RADIUS Framed-MTU (RFC 2865 Section 5.12). Null until the
@@ -1197,6 +1286,10 @@ func handleSessionTraffic(ctx *pluginserver.CommandContext, validated command.Va
 		return sessionTrafficAll(svc)
 	}
 
+	if _, err := convertLimitID(cmdShowL2TPSessionTraffic, rawID); err != nil {
+		return nil, err
+	}
+	// Tokens are the declared tunnel-id, listener and expected-id qualifiers.
 	captured, _, refusal := captureSessionRead(svc, append([]string{rawID}, tokens...))
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -1244,8 +1337,8 @@ func sessionTrafficAll(svc l2tp.Service) (*plugin.Response, error) {
 		}
 	}
 	return jsonResponse("l2tp session-traffic", map[string]any{
-		"sessions": rows,
-		keyCount:   len(rows),
+		keySessions: rows,
+		keyCount:    len(rows),
 	})
 }
 
