@@ -354,6 +354,12 @@ The enricher answers with the whole `sets` value rather than a side map, because
 through every set it does not own, so the other owners' sets render exactly as
 they did.
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Two published address blocklists each answer a request with one HTTP validator and not the other: the Spamhaus DROP list (`drop/drop_v4.json`) sends `Last-Modified` and no `ETag`, and the FireHOL level 1 list on GitHub (`firehol_level1.netset`) sends `ETag` and no `Last-Modified` | https://www.spamhaus.org 2026-12-11 drop/drop_v4.json, https://raw.githubusercontent.com 2026-12-11 firehol/blocklist-ipsets/master/firehol_level1.netset | verified: a HEAD request to each answered 200 with the validator named and without the other | 2026-12-11 |
+
 ## Related
 
 - `docs/guide/firewall.md` -- the operator-facing description
