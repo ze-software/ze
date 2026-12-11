@@ -166,7 +166,7 @@ const (
 // operator error, worded from the kind's declared data alone: `unknown <noun>
 // <value>` for a value of the right form the kind does not hold, `invalid
 // <noun> in | <operation> <key>` for a value of the wrong form, which is not
-// echoed; the why is the kind's sorted enumeration, or its form sentence; the
+// echoed, and for an empty value whatever the verdict; the why is the kind's sorted enumeration, or its form sentence; the
 // fix is fixHead, then the operation, the key and the kind's example.
 //
 // Safe for concurrent use.
@@ -214,7 +214,13 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, 
 	var problem textbuf.Buffer
 	switch verdict {
 	case ValueUnknown:
-		problem.Str("unknown ").Str(kind.Noun).Str(" ").Str(echoValue(value))
+		// An empty value leaves nothing to echo after `unknown <noun>`, so it
+		// is worded as a value of the wrong form.
+		if value == "" {
+			problem.Str("invalid ").Str(kind.Noun).Str(" in | ").Str(operation).Str(" ").Str(key)
+		} else {
+			problem.Str("unknown ").Str(kind.Noun).Str(" ").Str(echoValue(value))
+		}
 	case ValueMalformed:
 		problem.Str("invalid ").Str(kind.Noun).Str(" in | ").Str(operation).Str(" ").Str(key)
 	case ValueVerdictUnspecified, ValueAccepted:

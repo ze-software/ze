@@ -184,10 +184,22 @@ func pathHeld[T any](r *commandRegistry[T], path string) bool {
 // walking the chain in order. One a pipe alias expanded into has no typed
 // operation: a value its kind refuses is still refused, and an accepted one
 // stays as the alias spells it, because the line holds no word to rewrite.
-func judgeDeclaredLimits(path string, line DispatchLine) (text string, changed bool, err error) {
+//
+// A `| limit <key> ""` the partition refused for its empty value alone
+// (line.part.emptyValues) is judged too, in the order it was typed among the
+// declared ones, so a typed key answers its kind's problem, why and fix rather
+// than the partition's generic sentence (judgeEmptyLimitValue).
+func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed bool, err error) {
 	var chain [][]string
 	cursor := 0
-	for _, operation := range line.part.declared {
+	empties := line.part.emptyValues
+	for declaredAt, operation := range line.part.declared {
+		for len(empties) > 0 && empties[0].declaredBefore == declaredAt {
+			if refusal := judgeEmptyLimitValue(path, line.chain, empties[0].operation); refusal != nil {
+				return "", false, refusal
+			}
+			empties = empties[1:]
+		}
 		if operation.Name != pipeNameLimit {
 			continue
 		}
@@ -224,6 +236,11 @@ func judgeDeclaredLimits(path string, line DispatchLine) (text string, changed b
 			// Not judged by a kind: the partition judged the operation's form.
 		}
 	}
+	for _, empty := range empties {
+		if refusal := judgeEmptyLimitValue(path, line.chain, empty.operation); refusal != nil {
+			return "", false, refusal
+		}
+	}
 	if chain == nil {
 		return line.text, false, nil
 	}
@@ -233,6 +250,31 @@ func judgeDeclaredLimits(path string, line DispatchLine) (text string, changed b
 		writePipeStage(&tb, typed)
 	}
 	return tb.String(), true, nil
+}
+
+// judgeEmptyLimitValue judges the empty value of operation, a `| limit <key>
+// ""` the partition refused, by the key's kind, and answers the kind's
+// refusal, whose fix repeats path and the operations typed before it. It
+// answers nil for a key that is untyped or undeclared, or whose kind accepts
+// the empty value: the partition's refusal in the residual chain then stands,
+// so the empty value is refused on every route either way.
+func judgeEmptyLimitValue(path string, chain [][]string, operation PipeOperation) *opererr.Error {
+	if operation.Name != pipeNameLimit {
+		return nil
+	}
+	key := operation.Args[0]
+	var fixHead textbuf.Buffer
+	fixHead.Str(path)
+	if typedAt := typedLimitAt(chain, 0, key, ""); typedAt >= 0 {
+		for _, typed := range chain[:typedAt] {
+			writePipeStage(&fixHead, typed)
+		}
+	}
+	_, verdict, refusal := JudgeKeyValue(path, fixHead.String(), operation.Name, key, "")
+	if verdict == KeyValueRefused {
+		return refusal
+	}
+	return nil
 }
 
 // typedLimitAt answers the index of the first operation of chain, from from

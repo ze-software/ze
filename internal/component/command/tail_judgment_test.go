@@ -420,6 +420,67 @@ func TestCanonicalLineLimitValueJudgedByKind(t *testing.T) {
 	}
 }
 
+// TestCanonicalLineEmptyLimitValueJudgedByKind asks whether an empty quoted
+// value of a typed key, `| limit <key> ""`, is refused by the key's kind with
+// its problem, why and fix, in the order the operations were typed, while the
+// partition's own refusal stands where the kind has no say: an untyped key,
+// and a `| limit` typed after a residual operation.
+//
+// VALIDATES: AC-11, and commands.md design decisions "A value the key's type
+// refuses is refused with a problem, a why and a fix" for the empty value,
+// which the partition refused first with a generic sentence and no why.
+// PREVENTS: the partition's earlier guard hiding the kind's refusal, a fix
+// that repeats a chain the partition refuses (`| json | limit pair a/b`), and
+// a kind that answers ValueUnknown for "" worded `unknown color ` with
+// nothing after it.
+func TestCanonicalLineEmptyLimitValueJudgedByKind(t *testing.T) {
+	tailFixture(t)
+	for _, tc := range []struct{ input, problem, fix string }{
+		{`show tailtest | limit pair ""`, "invalid pair in | limit pair", "show tailtest | limit pair a/b"},
+		{`show tailtest | peers | limit pair ""`, "invalid pair in | limit pair", "show tailtest | peers | limit pair a/b"},
+		// The empty value is typed first, so its refusal answers before the
+		// refusal of the value typed after it.
+		{`show tailtest | limit pair "" | limit color blue`, "invalid pair in | limit pair", "show tailtest | limit pair a/b"},
+		// test-color answers ValueUnknown for every value it does not hold.
+		{`show tailtest | limit color ""`, "invalid color in | limit color", "show tailtest | limit color red"},
+	} {
+		_, err := CanonicalLine(tc.input)
+		refusal := operatorError(t, err)
+		if refusal.Problem() != tc.problem {
+			t.Errorf("%s: problem = %q, want %q", tc.input, refusal.Problem(), tc.problem)
+		}
+		if refusal.Why() == "" {
+			t.Errorf("%s: the refusal gives no why", tc.input)
+		}
+		if refusal.Fix() != tc.fix {
+			t.Errorf("%s: fix = %q, want %q", tc.input, refusal.Fix(), tc.fix)
+		}
+	}
+	_, err := CanonicalLine(`show tailtest | limit pair ""`)
+	if why := operatorError(t, err).Why(); why != "A pair is two words joined by a slash" {
+		t.Errorf("why = %q, want the kind's form sentence", why)
+	}
+	for input, want := range map[string]string{
+		`show tailtest | limit name ""`:         "non-empty value",
+		`show tailtest | json | limit pair ""`:  "before json",
+		`show tailtest | json | limit color ""`: "before json",
+		`show tailtest | limit name "" | peers`: "non-empty value",
+		`show tailtest | peers | limit name ""`: "non-empty value",
+	} {
+		line, err := ReadDispatchLine(input)
+		if err != nil {
+			t.Fatalf("ReadDispatchLine(%q) = %v, want the partition's refusal in the residual chain", input, err)
+		}
+		refusal := line.ResidualRefusal()
+		if refusal == nil {
+			t.Fatalf("%s: ResidualRefusal = nil, want the partition's refusal", input)
+		}
+		if !strings.Contains(refusal.Error(), want) {
+			t.Errorf("%s: refusal = %q, want it to hold %q", input, refusal.Error(), want)
+		}
+	}
+}
+
 // TestCanonicalLineKeepsInvocationFlags asks whether a client's invocation
 // flag typed after a command, with its value, is left out of the judgment and
 // kept on the line where it was typed, while the value word beside it is still

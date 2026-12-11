@@ -86,7 +86,8 @@ func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, 
 
 // readDispatchLine reads input once (scanDispatchLine) and judges it: the
 // words after the command resolve names (judgeCommandTail), then the value of
-// each `| limit` the partition hands the command (judgeDeclaredLimits). A line
+// each `| limit` the partition hands the command, and of each it refused for an
+// empty value alone, by its key's kind (judgeDeclaredLimits). A line
 // the judgment leaves unchanged is answered from that one scan; a rewritten
 // line is read again, so every field of the answer describes the line as read.
 // scanErr is the scanner's refusal of input, with the column; err is the
@@ -112,7 +113,7 @@ func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine,
 			return DispatchLine{}, nil, err
 		}
 	}
-	text, changed, err := judgeDeclaredLimits(tail.path, line)
+	text, changed, err := judgeDeclaredLimits(tail.path, &line)
 	if err != nil {
 		return DispatchLine{}, nil, err
 	}

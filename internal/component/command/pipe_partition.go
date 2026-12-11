@@ -33,13 +33,25 @@ import (
 // pipeInvalid operation, which every caller's validation reports by its text.
 // meta records every row-shaping operation of the whole chain, declared ones
 // included, because they shaped the answer as much as a generic one.
+// emptyValues records each keyed operation refused only for its empty value
+// (`| limit name ""`), whose refusal also sits in residual: the line reader
+// has the key's kind word that refusal (judgeDeclaredLimits).
 type pipePartition struct {
 	command     string
 	declared    []PipeOperation
 	residual    []pipeOp
+	emptyValues []emptyKeyedValue
 	meta        pipeChainMeta
 	renderDepth int
 	didGet      bool
+}
+
+// emptyKeyedValue is a keyed operation the partition refused for its empty
+// value: the operation, key lowercased and value "", and how many declared
+// operations were typed before it, which places it in typed order among them.
+type emptyKeyedValue struct {
+	operation      PipeOperation
+	declaredBefore int
 }
 
 // partitionPipeChain splits ops, the expanded and bound chain typed after
@@ -135,6 +147,12 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		}
 		if msg := validateDeclaredArgument(filter, args); msg != "" {
 			part.residual = append(part.residual, pipeOp{kind: pipeInvalid, arg: msg})
+			if isEmptyKeyedValue(filter, args) {
+				part.emptyValues = append(part.emptyValues, emptyKeyedValue{
+					operation:      PipeOperation{Name: filter.Name, Args: []string{strings.ToLower(args[0]), ""}},
+					declaredBefore: len(part.declared),
+				})
+			}
 			continue
 		}
 		if len(filter.Keys) > 0 {
@@ -308,6 +326,8 @@ func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
 	}
 
 	val := values[1]
+	// This refusal is the guard on every route; the line reader answers the
+	// key's kind's refusal before it where the key is typed (isEmptyKeyedValue).
 	if val == "" {
 		return tb.Str(" requires a non-empty value after key ").Str(key).
 			Str("; use: | ").Str(filter.Name).Byte(' ').Str(key).Str(valuePlaceholder).String()
@@ -318,6 +338,22 @@ func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
 			Str(" bytes); shorten it to ").Int(maxArgLength).Str(" bytes or fewer").String()
 	}
 	return ""
+}
+
+// isEmptyKeyedValue reports whether validateKeyedDeclaredArgument refused
+// values for its empty value alone: a keyed filter, exactly `<key> <value>`, a
+// key the filter declares, and an empty value.
+func isEmptyKeyedValue(filter PipeFilter, values []string) bool {
+	if len(filter.Keys) == 0 {
+		return false
+	}
+	if len(values) != 2 {
+		return false
+	}
+	if values[1] != "" {
+		return false
+	}
+	return slices.Contains(filter.Keys, strings.ToLower(values[0]))
 }
 
 // unknownFilterError names the operation words holds, its name first, as no
