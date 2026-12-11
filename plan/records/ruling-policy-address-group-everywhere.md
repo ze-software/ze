@@ -48,3 +48,8 @@ These points are readings, not his words.
 - `docs/architecture/core-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "A BGP prefix-list entry may name an address group": that page documents the policy filter chain the prefix-list filter runs in.
 - `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the rows of 2026-12-11 that begin "Refuse the commit: a deny, drop or reject rule" (third ruling) and "One keyword, `none`, may stand alone in any address list" (fourth ruling).
 - `docs/architecture/firewall/firewall-domain-group.md`, `## Design decisions`, the row of 2026-12-11 that begins "Replace `firewall domain-group` with an address group" (fifth ruling): that page documents the DNS-fed list it replaces.
+- `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "A deny, drop or reject rule whose own address list is the literal `[ none ]`" (sixth ruling).
+
+## Sixth ruling: a blocking rule written with the literal `[ none ]`
+
+Asked whether Ze should refuse a blocking rule whose list is the literal `[ none ]` (for example `from source-address [ none ]; then drop;`), Thomas chose "Accept it" over the recommended "Refuse it": writing `none` is explicit, so the rule is accepted and blocks nobody, for example as a placeholder. Not yet settled: whether the same reasoning applies to a blocking rule naming a group that explicitly holds `none`, which the fourth ruling's confirmed reading refuses.
