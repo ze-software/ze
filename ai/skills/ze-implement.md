@@ -22,7 +22,7 @@ phase itself.
   its phase number, and the per-spec state file path (below), on
   `subagent_type: ze-work` (`ai/rules/context-economy.md`). Do not run the
   steps below inline. You do not need to ask permission first
-  (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+  (`ai/META-DECISIONS.md`, "Delegate to subagents").
 - **Read the documentation for every surface the spec touches BEFORE you spawn
   the first phase agent (`ai/rules/documentation.md`).**
   `./le spec design documents spec <path>` names the pages the spec's

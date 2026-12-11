@@ -21,7 +21,7 @@ on the **development tier** (`ai/META-DECISIONS.md`: review runs on the
 development tier, never on a cheaper tier than development tier, and the spawn
 always names the tier rather than inheriting blindly). Never trade their model
 down for cost; cut their NUMBER instead (`ai/rules/planning.md`). You do not
-need to ask permission to spawn them (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+need to ask permission to spawn them (`ai/META-DECISIONS.md`, "Delegate to subagents").
 
 The lens agents read and run nothing heavy. `./le test weakened check` is a
 light action and stays theirs. A test rerun, a lint or another heavy gate a

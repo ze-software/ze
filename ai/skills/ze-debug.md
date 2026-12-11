@@ -28,7 +28,7 @@ refuses or is away. Using
 the same failing package with conflicting unverified patches. Once the winning
 root-cause diagnosis is confirmed against source, spawn ONE `ze-work` agent to
 apply the `[source]` fix. You do not need to ask permission to spawn them
-(`ai/INSTRUCTIONS.md`, STANDING REQUEST); only the strongest tier is asked for.
+(`ai/META-DECISIONS.md`, "Delegate to subagents"); only the strongest tier is asked for.
 
 Neither `ze-read` nor `ze-work` runs tests, builds, lint, or formatters: the
 Bash hook refuses them from a subagent. The `ze-work` fix agent ends its report

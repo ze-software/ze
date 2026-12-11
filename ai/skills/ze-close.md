@@ -19,7 +19,7 @@ phase itself.
   `subagent_type: ze-work` (closure edits the spec, writes news fragments, and
   fixes stale docs, so never spawn `ze-read`), hand it the spec path, then stop.
   Do not run the steps below inline. You do not need to ask permission first
-  (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+  (`ai/META-DECISIONS.md`, "Delegate to subagents").
 - **AT MOST THREE CLOSURES AT ONCE** (why: `ai/rationale/ze-close.md`, "At most
   three closures"). Up to three may run together, each
   on a different spec in its own agent with its own claim (`ai/META-DECISIONS.md`);

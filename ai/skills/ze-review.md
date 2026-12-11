@@ -20,7 +20,7 @@ phase itself.
   spec path and the phase, then stop. Use `subagent_type: ze-read`, which costs
   about 6k fewer startup tokens per agent than the default
   (`ai/rules/context-economy.md`). Do not run the steps below inline. You do
-  not need to ask permission first (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+  not need to ask permission first (`ai/META-DECISIONS.md`, "Delegate to subagents").
   Independent work goes out in ONE message with parallel `Agent` calls.
 - **Write the diff to a file ONCE and hand every reviewer its path** (why:
   `ai/rationale/ze-review.md`, "One diff file for every reviewer"). Put the diff under

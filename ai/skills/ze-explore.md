@@ -20,7 +20,7 @@ phase itself.
   spec path and the phase, then stop. Use `subagent_type: ze-read`, which costs
   about 6k fewer startup tokens per agent than the default
   (`ai/rules/context-economy.md`). Do not run the steps below inline. You do
-  not need to ask permission first (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
+  not need to ask permission first (`ai/META-DECISIONS.md`, "Delegate to subagents").
   Independent work goes out in ONE message with parallel `Agent` calls.
 - **If you are that agent:** run the steps below. Resolve symbols with the LSP
   tool if your registry carries it and with `gopls` from Bash if it does not
