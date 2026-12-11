@@ -36,6 +36,9 @@ tmp/*
 # The old location, kept ignored so a stale path cannot commit private work.
 /plan/private/
 
+# Local code security audit working documents, never committed.
+/docs/architecture/security/
+
 # Build outputs (kernel, initrd, pxe, ipxe)
 build/
 # le's `build` command area is source, not output.

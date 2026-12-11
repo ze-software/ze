@@ -1,4 +1,5 @@
 {
+  "viewMode": "focus",
   "worktree": {
     "bgIsolation": "none"
   },
