@@ -132,6 +132,13 @@ Operators expand nested data in two explicit ways:
   `| match`, `| exclude`, `| sort`, `| count`, `| first`, `| transpose`) acts
   directly on its rows.
 
+An answer whose bare text must show values below the depth limit registers its
+own text drawing instead (`docs/architecture/api/commands.md`, "A drawing for an
+answer: the registered text renderer"): `show config diff` prints each changed
+leaf as `~ path: old -> new`, where the summary would print the pair as
+`2 fields`.
+<!-- source: internal/component/config/cli/config_data.go -- renderConfigDiffText -->
+
 ### Lazy server-side evaluation for heavy collections
 
 Heavy child collections (such as `roas` in `show bgp rpki` or full FSM history
@@ -278,13 +285,15 @@ documentation.
 
 These are Thomas's two decisions of 2026-12-09, recorded as rows of the
 `## Design decisions` table in `docs/architecture/api/commands.md`. The
-dispatcher does not rewrite the word yet: today a word after a command that
-declares no argument reaches the handler unjudged
-(`commands.md`, "Every route validates"), and a word that names one of the
-command's pipe operations is refused with the pipe form as its fix
-(`RefusePipeOperationWords`).
+dispatcher rewrites a lone view word into its pipe stage today, refuses a pipe
+operation typed inside a longer line with the pipe form as its fix, and
+rewrites or refuses the words of a command that declares a default selector
+or retired spellings (`command.CanonicalLine`, `commands.md`, "Every route
+validates"). Until every command declares its default selector, another word
+after a command that declares no argument still reaches the handler unjudged.
 <!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs -->
+<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->
 
 ## Checklist for agents adding or updating a display command
 

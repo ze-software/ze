@@ -1,14 +1,16 @@
-# Test: `show bgp summary` is no longer a command.
+# Test: `show bgp summary` is no longer a command; the word runs the view.
 #
 # VALIDATES: spec-cli-show-bgp-is-the-command AC-4. The `summary` container is
 #            gone from ze-peer-cmd.yang and ze-bgp:summary is registered
-#            nowhere, so the tokens match `show bgp` and `summary` arrives at
-#            handleBgpOverview as an argument. It names no address family, so
-#            the operator is told the command is unknown.
+#            nowhere, so the tokens match `show bgp`. `summary` is a view of
+#            `show bgp`, so typed alone the line runs as `show bgp | summary`
+#            and answers what the pipe form answers
+#            (spec-cli-command-rationalization-families AC-9, Choice B), while
+#            `show bgp summary ipv4` is still refused naming its pipe form.
 # PREVENTS:  R-3. The operator with muscle memory for the retired spelling being
 #            told that `summary` is an invalid address family, which is the
-#            wrong diagnosis, and the command quietly still working because a
-#            registration survived somewhere.
+#            wrong diagnosis, and a registration of the retired child command
+#            surviving somewhere.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

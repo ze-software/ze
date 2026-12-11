@@ -192,9 +192,11 @@ cmd=foreground:seq=12:exec=ze cli -c "show bgp rs peers":exit=1
 expect=stderr:contains=show bgp rs
 reject=stdout:contains="peers":[
 
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rs status":exit=1
-expect=stderr:contains=show bgp rs | status
-reject=stdout:contains="peers-total"
+# `status` is a view of `show bgp rs`: typed alone it runs as its pipe form and
+# answers what seq 10 answers (spec-cli-command-rationalization-families AC-9).
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rs status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="peers-total":2
 
 # --- IRR (AC-9, Choice C-1(a)) ---
 # `| raw` preserves the single-key `{"entries": [...]}` envelope (`| json` unwraps single-key arrays).

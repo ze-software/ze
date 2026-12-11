@@ -140,7 +140,9 @@ const (
 	eventState              = "state"  // The event kind a plugin subscribes to.
 	eventUpdate             = "update" // The event kind a plugin subscribes to.
 	fieldASPath             = "as-path"
-	fieldAddress            = "address" // The peer address field in a payload.
+	fieldAddress            = "address"    // The peer address field in a payload.
+	fieldAnnounce           = "announce"   // The summary-format NLRI flag for a legacy announcement.
+	fieldAttributes         = "attributes" // The path-attribute object of a route row.
 	fieldChecks             = "checks"
 	fieldCommand            = "command" // The field in a payload or a query.
 	fieldCommands           = "commands"

@@ -306,10 +306,12 @@ func TestShowHostBranchAliasesAndGetAreSingleSectionLazy(t *testing.T) {
 	})
 }
 
-// VALIDATES: spec-cli-command-rationalization-families AC-2, AC-6 -- retired
-// `show host` subcommands (`all`, `cpu`, `nic`, `dmi`, `memory`, `thermal`,
-// `storage`, `kernel`, `platform`) and `show system platform` are unregistered
-// and refused with actionable pipe fixes wrapping ErrUnknownCommand.
+// VALIDATES: spec-cli-command-rationalization-families AC-2, AC-6 -- the
+// retired `show host` section RPCs and `show system platform` are
+// unregistered, and a word after `show host` that names no view of it
+// (`all`, `nic`, `bogus`) is refused with an actionable pipe fix wrapping
+// ErrUnknownCommand. A word that names a view (`cpu`, `dmi`, ...) runs as that
+// view (AC-9, Choice B): TestShowHostLoneViewWordRunsAsTheView.
 // PREVENTS: hidden aliases or silent positional execution of retired paths.
 func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 	retiredMethods := map[string]bool{
@@ -333,14 +335,7 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 		wantFix string
 	}{
 		{"show host all", "show host | recursive"},
-		{"show host cpu", "show host | cpu"},
 		{"show host nic", "show host | nics"},
-		{"show host dmi", "show host | dmi"},
-		{"show host memory", "show host | memory"},
-		{"show host thermal", "show host | thermal"},
-		{"show host storage", "show host | storage"},
-		{"show host kernel", "show host | kernel"},
-		{"show host platform", "show host | platform"},
 		{"show host bogus", "show host | cpu"},
 	}
 
@@ -356,6 +351,38 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 			require.ErrorAs(t, err, &opErr)
 			assert.Equal(t, tc.wantFix, opErr.Fix())
 			assert.Contains(t, resp.Error, "fix: "+tc.wantFix)
+		})
+	}
+}
+
+// VALIDATES: spec-cli-command-rationalization-families AC-9, Choice B -- the
+// one word after `show host` that names one of its section views (`cpu`,
+// `dmi`, `memory`, `thermal`, `storage`, `kernel`, `platform`) runs as that
+// view through the daemon dispatcher: it answers Done, calls that section's
+// detector alone, and answers the same JSON as the pipe form
+// `show host | <word>`.
+// PREVENTS: a view word refused with a pipe-form hint, read as an argument, or
+// answered by a second implementation that drifts from the pipe form.
+func TestShowHostLoneViewWordRunsAsTheView(t *testing.T) {
+	d, ctx := newShowHostTestDispatcher(t)
+
+	for _, view := range []string{"cpu", "dmi", "memory", "thermal", "storage", "kernel", "platform"} {
+		t.Run(view, func(t *testing.T) {
+			spyWord := newSpyHostDetector()
+			restoreWord := setShowHostDetectorForTest(spyWord)
+			wordRaw := dispatchHostJSON(t, d, ctx, "show host "+view)
+			restoreWord()
+
+			assert.Equal(t, map[string]int{view: 1}, spyWord.snapshot(),
+				"show host %s must call ONLY detector %q", view, view)
+
+			spyPipe := newSpyHostDetector()
+			restorePipe := setShowHostDetectorForTest(spyPipe)
+			pipeRaw := dispatchHostJSON(t, d, ctx, "show host | "+view)
+			restorePipe()
+
+			assert.JSONEq(t, string(pipeRaw), string(wordRaw),
+				"show host %s must answer what show host | %s answers", view, view)
 		})
 	}
 }
@@ -430,7 +457,10 @@ func TestHostFamilyDisplayGatesAndMetadata(t *testing.T) {
 		line    string
 		wantFix string
 	}{
-		{"show system kernel-log count 5", "show system kernel-log | first 5"},
+		// A retired `count <n>` is answered with the usage fix: `| first` is no
+		// `| limit` key, so no typed placeholder binds the count and AC-11
+		// never copies an unjudged word into a fix.
+		{"show system kernel-log count 5", "show system kernel-log | first <n>"},
 		{"show system kernel-log level warning", "show system kernel-log | limit level warning"},
 	} {
 		resp, err := d.Dispatch(ctx, tc.line)

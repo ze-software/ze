@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -224,23 +225,39 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	if _, ok := half["cache-servers"]; ok {
 		return fmt.Errorf("a cache server row survived `| summary`: %v", half)
 	}
-	for _, retired := range []struct {
-		command string
-		wantFix string
+	// `summary` and `status` typed alone are view words of `show bgp rpki`:
+	// each line runs as its pipe form and answers what the pipe form answers
+	// (spec-cli-command-rationalization-families AC-9, Choice B).
+	// No cache listens on the fixture's cache port, so each cache server row's
+	// `state` cycles between idle and connect (rtr_session.go) and two calls
+	// may differ there: `| status` is compared on every other field, and the
+	// state must be present in both. `| summary` carries no such field.
+	for _, view := range []struct {
+		command    string
+		pipeForm   string
+		cycleState bool
 	}{
-		{"show bgp rpki summary", "show bgp rpki | summary"},
-		{"show bgp rpki status", "show bgp rpki | status"},
+		{"show bgp rpki summary | json", "show bgp rpki | summary | json", false},
+		{"show bgp rpki status | json", "show bgp rpki | status | json", true},
 	} {
-		code, out, stderr, runErr := cli(retired.command)
-		combined := out + stderr
-		if runErr != nil {
-			return fmt.Errorf("%s failed to execute: %w", retired.command, runErr)
+		viewAnswer, viewErr := cliJSON(view.command)
+		if viewErr != nil {
+			return fmt.Errorf("%s failed: %w", view.command, viewErr)
 		}
-		if code == 0 {
-			return fmt.Errorf("%s unexpectedly succeeded: %s", retired.command, combined)
+		pipeAnswer, pipeErr := cliJSON(view.pipeForm)
+		if pipeErr != nil {
+			return fmt.Errorf("%s failed: %w", view.pipeForm, pipeErr)
 		}
-		if !strings.Contains(combined, retired.wantFix) {
-			return fmt.Errorf("%s refusal did not name %q: %s", retired.command, retired.wantFix, combined)
+		if view.cycleState {
+			if viewAnswer, viewErr = rpkiWithoutCacheServerState(viewAnswer); viewErr != nil {
+				return fmt.Errorf("%s: %w", view.command, viewErr)
+			}
+			if pipeAnswer, pipeErr = rpkiWithoutCacheServerState(pipeAnswer); pipeErr != nil {
+				return fmt.Errorf("%s: %w", view.pipeForm, pipeErr)
+			}
+		}
+		if !reflect.DeepEqual(viewAnswer, pipeAnswer) {
+			return fmt.Errorf("%s answered %v, want what %s answers: %v", view.command, viewAnswer, view.pipeForm, pipeAnswer)
 		}
 	}
 	statusView, err := cliJSON("show bgp rpki | status | json")
@@ -278,6 +295,33 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	}
 	fmt.Println("OK")
 	return nil
+}
+
+// rpkiWithoutCacheServerState answers a copy of a `show bgp rpki | status`
+// answer with the `state` field removed from each cache server row, leaving
+// every other field to compare. A row that carries no state, or an answer with
+// no cache server list, is refused: the removal must not hide a missing field.
+func rpkiWithoutCacheServerState(answer map[string]any) (map[string]any, error) {
+	rows, ok := answer["cache-servers"].([]any)
+	if !ok {
+		return nil, fmt.Errorf("the answer carries no cache-servers list: %v", answer)
+	}
+	stripped := maps.Clone(answer)
+	strippedRows := make([]any, 0, len(rows))
+	for _, entry := range rows {
+		row, isRow := entry.(map[string]any)
+		if !isRow {
+			return nil, fmt.Errorf("a cache server row is not an object: %v", entry)
+		}
+		if _, hasState := row["state"]; !hasState {
+			return nil, fmt.Errorf("a cache server row carries no state: %v", row)
+		}
+		strippedRow := maps.Clone(row)
+		delete(strippedRow, "state")
+		strippedRows = append(strippedRows, strippedRow)
+	}
+	stripped["cache-servers"] = strippedRows
+	return stripped, nil
 }
 
 func slicesSort(values []string) {
@@ -569,49 +613,41 @@ func plugin15SummaryFormat(ctx context.Context, _ []string) error {
 	p.SetEventFormat("summary")
 	var validated sync.Once
 	validatedCh := make(chan struct{})
+	// The first summary event the format check refuses fails the scenario:
+	// rejection is written once, before rejectedCh closes, and read only
+	// after a receive from rejectedCh, so the close orders the two.
+	var rejected sync.Once
+	rejectedCh := make(chan struct{})
+	var rejection error
+	reject := func(err error) error {
+		rejected.Do(func() {
+			rejection = err
+			ReportFailure(err)
+			close(rejectedCh)
+		})
+		return err
+	}
 	p.OnEvent(func(event string) error {
+		select {
+		case <-rejectedCh:
+			return rejection
+		default:
+		}
 		var root map[string]any
 		if json.Unmarshal([]byte(event), &root) != nil {
-			return nil //nolint:nilerr // a malformed event is skipped, and failing the handler would end the session
+			return nil //nolint:nilerr // appendSummaryJSON writes every summary UPDATE as JSON, so an event that does not parse is not one this check reads
 		}
 		bgp, _ := root["bgp"].(map[string]any)
 		message, _ := bgp["message"].(map[string]any)
 		if message["type"] != eventUpdate {
 			return nil
 		}
-		nlri, ok := bgp["nlri"].(map[string]any)
-		if !ok {
-			fmt.Fprintf(os.Stderr, "FAIL: bgp.nlri not a dict: %T\n", bgp["nlri"])
-			return nil
+		nlri, err := plugin15SummaryNLRI(bgp, message)
+		if err != nil {
+			return reject(err)
 		}
-		for _, key := range []string{"announce", "withdrawn", "mp-reach", "mp-unreach"} {
-			if _, ok := nlri[key]; !ok {
-				fmt.Fprintf(os.Stderr, "FAIL: missing key %s in %v\n", key, nlri)
-				return nil
-			}
-		}
-		if _, ok := nlri["announce"].(bool); !ok {
-			fmt.Fprintf(os.Stderr, "FAIL: announce not bool: %T\n", nlri["announce"])
-			return nil
-		}
-		if _, ok := nlri["withdrawn"].(bool); !ok {
-			fmt.Fprintf(os.Stderr, "FAIL: withdrawn not bool: %T\n", nlri["withdrawn"])
-			return nil
-		}
-		if _, ok := nlri["mp-reach"].(string); !ok {
-			fmt.Fprintf(os.Stderr, "FAIL: mp-reach not str: %T\n", nlri["mp-reach"])
-			return nil
-		}
-		if _, ok := nlri["mp-unreach"].(string); !ok {
-			fmt.Fprintf(os.Stderr, "FAIL: mp-unreach not str: %T\n", nlri["mp-unreach"])
-			return nil
-		}
-		if nlri["announce"] != true {
+		if nlri[fieldAnnounce] != true {
 			fmt.Fprintln(os.Stderr, "FAIL: announce should be true for default route")
-			return nil
-		}
-		if _, ok := message["id"]; !ok {
-			fmt.Fprintln(os.Stderr, "FAIL: message.id missing")
 			return nil
 		}
 		var updateErr error
@@ -630,12 +666,21 @@ func plugin15SummaryFormat(ctx context.Context, _ []string) error {
 				updateErr = fmt.Errorf("peer1 was never sent the summary success signal")
 			}
 		})
-		return updateErr
+		if updateErr != nil {
+			return reject(updateErr)
+		}
+		return nil
 	})
 	timedOut := make(chan struct{})
 	var timer *time.Timer
 	p.OnStarted(func(context.Context) error {
 		timer = time.AfterFunc(8*time.Second, func() {
+			select {
+			case <-rejectedCh:
+				_ = p.Close()
+				return
+			default:
+			}
 			select {
 			case <-validatedCh:
 				return
@@ -652,9 +697,44 @@ func plugin15SummaryFormat(ctx context.Context, _ []string) error {
 		timer.Stop()
 	}
 	select {
+	case <-rejectedCh:
+		return rejection
+	default:
+	}
+	select {
 	case <-timedOut:
 		return fmt.Errorf("timeout waiting for summary event")
 	default:
 		return runErr
 	}
+}
+
+// plugin15SummaryNLRI answers the bgp.nlri object of one summary-format
+// UPDATE event, or an error naming the first field the summary format always
+// writes (appendSummaryJSON, internal/component/bgp/format/summary.go) that
+// the event lacks or carries with another type.
+func plugin15SummaryNLRI(bgp, message map[string]any) (map[string]any, error) {
+	nlri, isObject := bgp["nlri"].(map[string]any)
+	if !isObject {
+		return nil, fmt.Errorf("summary event bgp.nlri is not an object: %T", bgp["nlri"])
+	}
+	for _, key := range []string{fieldAnnounce, "withdrawn", "mp-reach", "mp-unreach"} {
+		if _, held := nlri[key]; !held {
+			return nil, fmt.Errorf("summary event bgp.nlri lacks %s: %v", key, nlri)
+		}
+	}
+	for _, key := range []string{fieldAnnounce, "withdrawn"} {
+		if _, isBool := nlri[key].(bool); !isBool {
+			return nil, fmt.Errorf("summary event bgp.nlri.%s is not a boolean: %T", key, nlri[key])
+		}
+	}
+	for _, key := range []string{"mp-reach", "mp-unreach"} {
+		if _, isString := nlri[key].(string); !isString {
+			return nil, fmt.Errorf("summary event bgp.nlri.%s is not a string: %T", key, nlri[key])
+		}
+	}
+	if _, held := message["id"]; !held {
+		return nil, fmt.Errorf("summary event bgp.message lacks id: %v", message)
+	}
+	return nlri, nil
 }

@@ -35,7 +35,7 @@ func init() {
 	})
 	RegisterValueKind(ValueKind{
 		Name: ValueKindBoolean, Check: checkBoolean,
-		Noun: "boolean value", Plural: "boolean values", Example: "true",
-		Enumerate: func() []string { return []string{"false", "true"} },
+		Noun: "boolean value", Plural: "boolean values", Example: booleanTrue,
+		Enumerate: func() []string { return []string{booleanFalse, booleanTrue} },
 	})
 }

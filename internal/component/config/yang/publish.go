@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -45,8 +44,9 @@ type publishedModules struct {
 // the module set for its whole life. Every such value says so with
 // KeepsModuleSet, and a publish that would change the set after one of them
 // read it is refused, naming each: the alternative is a value that answers
-// without the published modules, in silence. The command argument definitions
-// (SeedCommandArgDefs) are not one of them: a publish rebuilds them.
+// without the published modules, in silence. The command model (the argument
+// definitions, declared paths and modifier claims, SeedCommandModel) is not
+// one of them: a publish rebuilds it.
 //
 // A reader that already holds a *Resolved keeps the set it took: a Resolved is
 // immutable, and the publish swaps which one DefaultLoader answers. A reader
@@ -318,7 +318,7 @@ func publishedModuleCountLocked() int {
 // ResetPublishedModulesForTest puts the process back to before any publish:
 // no external layer, DefaultLoader answering the compiled-in set, and no
 // recorded keeper. It returns the function that restores what it found,
-// the command argument definitions included, since a publish rebuilds them.
+// the command model included, since a publish rebuilds it.
 // A test that publishes calls it first.
 // MUST be paired with the returned restore, typically through t.Cleanup. Not
 // safe for concurrent use: a test that calls it MUST NOT run in parallel with
@@ -338,7 +338,10 @@ func ResetPublishedModulesForTest() (restore func()) {
 	moduleSetKeepers.names = nil
 	moduleSetKeepers.mu.Unlock()
 
-	savedArgDefs := heldCommandArgDefs()
+	// A publish in between rebuilds the command model from the set the
+	// restore puts away, so the restore puts back the model of the set it
+	// restores, all three maps of it, each as it was held.
+	savedModel := heldCommandModel()
 
 	return func() {
 		defaultSchema.mu.Lock()
@@ -349,23 +352,16 @@ func ResetPublishedModulesForTest() (restore func()) {
 		moduleSetKeepers.names = savedKeepers
 		moduleSetKeepers.mu.Unlock()
 
-		SeedCommandArgDefs(savedArgDefs)
+		installCommandModel(savedModel)
 	}
 }
 
-// heldCommandArgDefs answers the argument definitions commandArgDefs holds,
-// nil when none were built or seeded.
-func heldCommandArgDefs() map[string][]command.ArgDef {
-	modelArgDefsMu.Lock()
-	defer modelArgDefsMu.Unlock()
-	return modelArgDefs
-}
-
 // rebuildCommandArgDefs replaces the argument definitions every dispatch
-// route reads with the ones schema declares, when they were already built or
-// seeded: they were built from the set before the publish. When none were
-// built, nothing is done, and the first use builds them from the set
-// DefaultLoader answers then, which is the published one.
+// route reads, the declared command paths and the modifier-group claims the
+// tail judgment reads with the ones schema declares, each when it was already
+// built or seeded: it was built from the set before the publish. One not built
+// is left alone, and its first use builds it from the set DefaultLoader
+// answers then, which is the published one.
 func rebuildCommandArgDefs(schema *Resolved) {
 	modelArgDefsMu.Lock()
 	defer modelArgDefsMu.Unlock()
@@ -374,5 +370,8 @@ func rebuildCommandArgDefs(schema *Resolved) {
 	}
 	if modelDeclaredCommands != nil {
 		modelDeclaredCommands = declaredCommandPaths(schema)
+	}
+	if modelModifierClaims != nil {
+		modelModifierClaims = pathToModifierClaims(schema)
 	}
 }

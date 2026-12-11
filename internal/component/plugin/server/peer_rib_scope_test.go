@@ -24,9 +24,12 @@ import (
 // argument, the form the removed YANG scope leaf accepted.
 //
 // VALIDATES: AC-34, refusal half. `received` is a pipe operation of
-// `show bgp rib` (D-9), so the dispatcher's argument validator refuses it
-// before forwardRibRoutes runs, names it as a pipe operation, and gives the
-// line in the pipe form as its fix.
+// `show bgp rib` (D-9), so typed inside a longer line the dispatcher's reader
+// refuses it before forwardRibRoutes runs, names it as a pipe operation, and
+// gives the line in the pipe form as its fix. Typed alone it is a view word,
+// which runs as `show bgp rib | received` (spec-cli-command-rationalization-
+// families AC-9, Choice B): the handler receives it in its declared list and
+// no argument.
 // PREVENTS: the word reaching the plugin as an argument the model no longer
 // declares, or a fix line the operator cannot type.
 func TestPeerRibRefusesScopeArgument(t *testing.T) {
@@ -36,19 +39,31 @@ func TestPeerRibRefusesScopeArgument(t *testing.T) {
 	defs := yang.PathToArgDefs(loader)[path]
 
 	called := false
-	handler := func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	var operations []command.PipeOperation
+	var tokens []string
+	handler := func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
+		operations = args.PipeOperations()
+		tokens = args.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	d := pluginserver.NewDispatcher()
 	require.NoError(t, d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
 
-	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp rib received")
+	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp rib received count")
 	require.Error(t, dispatchErr, "the scope typed as an argument was accepted")
 	assert.Contains(t, dispatchErr.Error(), "received is a pipe operation of "+path+", not an argument")
-	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp rib | received",
+	assert.Contains(t, dispatchErr.Error(), "\nfix: show bgp rib | received | count",
 		"the fix is not the typed line in the pipe form")
 	assert.False(t, called, "the handler ran on a refused argument")
+
+	_, viewErr := d.Dispatch(&pluginserver.CommandContext{}, "show bgp rib received")
+	require.NoError(t, viewErr, "the lone view word was refused")
+	require.True(t, called, "the lone view word did not run the command")
+	assert.Empty(t, tokens, "the view word reached the handler as an argument")
+	require.Len(t, operations, 1, "the view word is the one declared operation")
+	assert.Equal(t, "received", operations[0].Name)
+	called = false
 
 	// A limit peer operation typed as an argument is refused naming the pipe form.
 	_, limitErr := d.Dispatch(&pluginserver.CommandContext{}, `show bgp rib limit peer "edge 1"`)

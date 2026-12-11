@@ -302,7 +302,7 @@ type RetiredOutcome struct {
 // Safe for concurrent use.
 func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 	set, found := retiredSpellingRegistry.get(command)
-	// refuse-by-default: guards RetiredOutcome -- a command that declares no retired spelling has none to match, so Matched stays false and the caller goes on to the default key and the leftover-word refusal.
+	// refuse-by-default: guards RetiredOutcome -- a command that declares no retired spelling has none to match, so Matched stays false and the caller goes on to the operation-word refusal, the default key and the leftover-word refusal.
 	if !found {
 		return RetiredOutcome{}
 	}

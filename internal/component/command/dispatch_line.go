@@ -17,39 +17,127 @@ import (
 
 // DispatchLine is a typed line as the dispatcher reads it, scanned once.
 //
-// words is the command part decoded into words. chain is each operation of the
-// pipe chain as typed, its decoded words, name first, before any alias is
-// expanded: what the operator entered, for accounting and authorization. part
+// text is the line as read (CanonicalLine). words is its command part decoded
+// into words. chain is each operation of its pipe chain, its decoded words,
+// name first, before any alias is expanded, for accounting and authorization.
+// part
 // is the partition of the expanded chain for the command part, and style is
 // the command's display settings for the answer step.
 //
 // A DispatchLine is read-only after ReadDispatchLine returns it, and safe for
 // concurrent use.
 type DispatchLine struct {
+	text  string
 	words []string
 	chain [][]string
 	part  pipePartition
 	style tableStyle
 }
 
-// ReadDispatchLine scans input once under the one grammar and partitions its
-// pipe chain for the command part (partitionPipeChain). It refuses, with the
+// CommandResolver answers the command a line's words name, as the route that
+// runs the line resolves it: path is the command's path, normalized (lower-case
+// words joined by one space), and consumed is how many leading words name it,
+// which is more than the words of path when a selector value is typed inside
+// the command (`show bgp peer edge1 detail`). The words after consumed are the
+// command's tail, which the reader judges. known is false when the words name
+// no command: the line is then answered unjudged, for the route that resolves
+// it to refuse as unknown. err is the resolver's failure to answer.
+//
+// A resolver MUST NOT keep words, and MUST be safe for concurrent use.
+type CommandResolver func(words []string) (path string, consumed int, known bool, err error)
+
+// ReadDispatchLine reads input as every consumer reads it (CanonicalLine):
+// scanned once under the one grammar, its pipe chain partitioned for the
+// command part (partitionPipeChain), the words after the command judged, a
+// view word or default-selector value rewritten into its pipe stage, and the
+// value of each `| limit` the command declares judged by its key's kind. A
+// line the judgment leaves unchanged is scanned once (readDispatchLine). It
+// refuses a word or a `| limit` value the judgment refuses, and, with the
 // column, an unfinished quote anywhere on the line and a backslash outside
-// quotes in the command part (scanExecution). A fault of the chain itself (an
-// unknown operation on a command that declares a set, a declared operation
-// typed after a residual one, a bad argument) is no read error: the partition
-// carries it in the residual chain, and ResidualRefusal reports it for the
-// caller that applies that chain.
+// quotes in the command part (scanExecution). A refused word is answered
+// here, before the caller asks ResidualRefusal about an unknown pipe. A fault of the chain itself (an unknown operation on a
+// command that declares a set, a declared operation typed after a residual
+// one, a bad argument) is no read error: the partition carries it in the
+// residual chain, and ResidualRefusal reports it for the caller that applies
+// that chain.
+//
+// The command is the one this process knows from its registries
+// (dispatchedCommand). A route that resolves commands from registries of its
+// own, the daemon dispatcher, reads the line with ReadDispatchLineWith.
 func ReadDispatchLine(input string) (DispatchLine, error) {
-	scanned, chain, err := scanExecution(input)
+	return ReadDispatchLineWith(input, dispatchedCommand)
+}
+
+// ReadDispatchLineWith is ReadDispatchLine with the command resolved by
+// resolve, the resolver of the route that runs the line, so the words judged
+// are the tail of the command that route runs: a child command it holds wins
+// over a word of its parent, and a selector value typed inside the command
+// belongs to the command, never to its tail. resolve is called and never kept.
+func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, error) {
+	line, scanErr, err := readDispatchLine(input, resolve)
+	if scanErr != nil {
+		return DispatchLine{}, scanErr
+	}
 	if err != nil {
 		return DispatchLine{}, err
 	}
-	line := DispatchLine{words: scanned.tokens}
+	return line, nil
+}
+
+// readDispatchLine reads input once (scanDispatchLine) and judges it: the
+// words after the command resolve names (judgeCommandTail), then the value of
+// each `| limit` the partition hands the command (judgeDeclaredLimits). A line
+// the judgment leaves unchanged is answered from that one scan; a rewritten
+// line is read again, so every field of the answer describes the line as read.
+// scanErr is the scanner's refusal of input, with the column; err is the
+// judgment's refusal of a word or value.
+func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine, scanErr, err error) {
+	line, pipeAt, scanErr := scanDispatchLine(input)
+	if scanErr != nil {
+		return DispatchLine{}, scanErr, nil
+	}
+	tail, err := judgeCommandTail(input, line.words, pipeAt, resolve)
+	if err != nil {
+		return DispatchLine{}, nil, err
+	}
+	// refuse-by-default: guards ReadDispatchLine -- a line naming no known command is refused as unknown by the route that resolves it, so no `| limit` of it is judged here.
+	if !tail.known {
+		return line, nil, nil
+	}
+	if tail.rewritten {
+		// The rewrite writes every word in the chain grammar, so a refusal of
+		// it here is a defect of the writer, answered rather than run.
+		line, _, err = scanDispatchLine(tail.text)
+		if err != nil {
+			return DispatchLine{}, nil, err
+		}
+	}
+	text, changed, err := judgeDeclaredLimits(tail.path, line)
+	if err != nil {
+		return DispatchLine{}, nil, err
+	}
+	if changed {
+		line, _, err = scanDispatchLine(text)
+		if err != nil {
+			return DispatchLine{}, nil, err
+		}
+	}
+	return line, nil, nil
+}
+
+// scanDispatchLine scans input once under the one grammar and partitions its
+// pipe chain for the command part (partitionPipeChain), judging no word. It
+// also answers the byte offset of the first unquoted pipe, -1 when none.
+func scanDispatchLine(input string) (DispatchLine, int, error) {
+	scanned, chain, err := scanExecution(input)
+	if err != nil {
+		return DispatchLine{}, -1, err
+	}
+	line := DispatchLine{text: input, words: scanned.tokens}
 	commandPart := strings.TrimSpace(input)
 	if scanned.pipeAt < 0 {
 		line.part = partitionPipeChain(commandPart, nil)
-		return line, nil
+		return line, -1, nil
 	}
 	commandPart = strings.TrimSpace(input[:scanned.pipeAt])
 	line.chain = chain.operations
@@ -59,7 +147,7 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 		line.style = tableStyleForWords(scanned.tokens)
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
-	return line, nil
+	return line, scanned.pipeAt, nil
 }
 
 // TypedLineTokens scans input under the one grammar and answers its typed
@@ -76,7 +164,14 @@ func TypedLineTokens(input string) ([]string, error) {
 	return typedTokens(scanned.tokens, chain.operations), nil
 }
 
-// Command answers the command part as typed, trimmed and never rewritten.
+// Text answers the line as read (CanonicalLine): the line as typed, or its
+// pipe form when a word after the command was rewritten. Accounting,
+// authorization and every refusal name this line.
+func (l DispatchLine) Text() string {
+	return l.text
+}
+
+// Command answers the command part of the line as read, trimmed.
 func (l DispatchLine) Command() string {
 	return l.part.command
 }
@@ -86,12 +181,12 @@ func (l DispatchLine) Words() []string {
 	return append([]string(nil), l.words...)
 }
 
-// TypedTokens answers the line's tokens as the operator typed them: the
-// command part's words, then each operation of the chain as a pipe token, its
-// name and its argument words, decoded by the chain grammar, so a backslash
-// in the chain stays a literal character (`| match a\b`). They are for
-// accounting and authorization only, which judge what was entered; no handler
-// receives a chain token.
+// TypedTokens answers the tokens of the line as read (Text): the command
+// part's words, then each operation of the chain as a pipe token, its name and
+// its argument words, decoded by the chain grammar, so a backslash in the
+// chain stays a literal character (`| match a\b`). They are for accounting and
+// authorization only, which judge the line that runs; no handler receives a
+// chain token.
 func (l DispatchLine) TypedTokens() []string {
 	return typedTokens(l.words, l.chain)
 }

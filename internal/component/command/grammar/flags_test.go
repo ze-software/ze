@@ -23,12 +23,12 @@ import (
 // values, not flags.
 func TestFlagShapeMatchesWhatTheDaemonRefuses(t *testing.T) {
 	for _, token := range []string{"-u", "--user", "-V", "--dry-run"} {
-		if !FlagShaped(token) {
+		if !command.FlagShaped(token) {
 			t.Errorf("%q is not read as a flag", token)
 		}
 	}
 	for _, token := range []string{"-", "--", "-5", "", "user", "10.0.0.1/24"} {
-		if FlagShaped(token) {
+		if command.FlagShaped(token) {
 			t.Errorf("%q is read as a flag", token)
 		}
 	}

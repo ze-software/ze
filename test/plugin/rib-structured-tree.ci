@@ -182,14 +182,16 @@ reject=stdout:contains="gr-state":{
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="owner":"
 
-# AC-5: Retired RIB paths refuse cleanly with exact Stage 3 fixes.
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib status":exit=1
-expect=stderr:contains=show bgp rib | status
-reject=stdout:contains="route-counts":[
+# AC-5, retired child paths: `status` and `best` are views of `show bgp rib`,
+# so typed alone each runs as its pipe form and answers what seq 12 and the
+# `| best` view answer (spec-cli-command-rationalization-families AC-9).
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rib status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="route-counts":[
+reject=stdout:contains="route-counts":{
 
-cmd=foreground:seq=14:exec=ze cli -c "show bgp rib best":exit=1
-expect=stderr:contains=show bgp rib | best
-reject=stdout:contains="best-path":[
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rib best | json compact":exit=0
+expect=stdout:contains="best-path":[
 
 cmd=foreground:seq=15:exec=ze cli -c "show bgp rib protocol bmp":exit=1
 expect=stderr:contains=show bgp rib | limit protocol bmp

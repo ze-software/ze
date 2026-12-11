@@ -859,7 +859,7 @@ registered itself. The two routes call one producer, so they cannot drift:
 | `doctor` (daemon path `show doctor`) | `doctor.Answer` | the local-data handler `ze doctor` runs: it asks the running daemon's `show doctor` over SSH and draws that answer, and only when no daemon answers runs the checks in the caller's process, with no plugin check, plus a `doctor-runtime-not-checked` warning (`docs/architecture/doctor-and-health-checks.md`) | `HandleDoctor`, the RPC for `ze-doctor:show-doctor`, adding the runtime-phase checks and the doctor checks of the plugins the daemon runs |
 | `show ping` | `pingResults` | `showPingLocal` prints it | `handleShowPing` |
 | `show traceroute` | `tracerouteResults` | `showTracerouteLocal` prints it | `handleTraceroute` |
-| `show interface` | `iface.ListInterfaces`, `iface.GetInterface` | `cmdShow` renders the list or one interface (`--json` prints the payload) | `handleShowInterface`, `handleShowInterfaceDetail` answer it as data |
+| `show interface` | `iface.ShowInterfaceQuery`: `NewShowInterfaceQuery` judges the pipe operations (`\| limit name`, `\| limit type`, the views `\| summary`, `\| status`, `\| errors`, `\| counters`, and `\| extensive` or `\| recursive`) and `Answer` reads `iface.ListInterfaces` or `iface.GetInterface` and projects the view | `showInterfaceLocal` takes the name from `\| limit name` and the view from its pipe, as the judgment hands them for a word typed after the command (`ze show interface eth0`, `ze show interface errors`); its tokens hold only `--json`, which prints the payload as JSON, and any other token is refused. It renders the payload through `command.RenderLocalAnswer` | `handleShowInterface` answers the same payload as data |
 | `show version` | `zeversion.Answer` | `printVersion` prints it (`ze show version`, `ze version`, `ze --version`) | `handleShowVersion`; `--extended` reaches both routes as a token, since the model declares no leaf |
 | `show version list` | `listInstalledVersions` (with appliance/fallback default in `internal/component/cmd/show/version_list.go`) | `showVersionListLocal` renders `plugin.Map{"versions": rows}` through `command.RenderLocalAnswer` (`ShapeTab`, columns `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`) | `handleShowVersionList` (`ze-cmd:show-version-list`) returns the same `plugin.Map{"versions": rows}` payload so `\| json` and `\| table` match across local and daemon surfaces |
 | `create agent skill`, `show agent skill`, `delete agent skill` | `agentPlan`, the skills plugin's plan producer: per harness, the stub and, in its local form, the hook item, at the default paths relative to the home directory | `createAgentSkillLocal`, `showAgentSkillLocal`, `deleteAgentSkillLocal` (`localAnswer`): they resolve the caller's own harness directories and write, inspect or remove each item of the local form | `handleCreateAgentSkill`, `handleShowAgentSkill`, `handleDeleteAgentSkill` (`remoteAnswer`), the RPCs for `ze-skills:create-agent-skill` and its siblings: they call no file or environment function and answer the remote form, every row `not-inspected`, with the stub a remote agent places |
@@ -887,7 +887,8 @@ fleet ...` at a shell writes the store itself, when no daemon holds it.
 daemon route like every other caller path (`command.CallerPath`).
 <!-- source: internal/component/doctor/answer.go -- Answer, answerLocal, renderDoctor -->
 <!-- source: internal/core/version/version.go -- Answer -->
-<!-- source: internal/component/iface/cli/show.go -- cmdShow -->
+<!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal -->
+<!-- source: internal/component/iface/show_interface.go -- NewShowInterfaceQuery, ShowInterfaceQuery.Answer -->
 <!-- source: internal/component/cli/client/main.go -- injectViewFactories -->
 <!-- source: internal/component/doctor/cmd/show.go -- HandleDoctor, collectDoctorChecksFrom -->
 <!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData, AnswerLocalData -->
@@ -1516,8 +1517,13 @@ REST and gRPC streams' `apiStreamSource`, the SSH exec executor and the
 daemon-hosted model's `extractMonitorCmdArgs`) hands the typed line, chain
 included, to `pluginserver.GetStreamingHandlerRendered`, which
 `GetStreamingHandlerForCommand` calls with the engine's rendering. It reads
-the line once (`command.ReadStreamLine`): one scan under the chain grammar,
-the alias expansion and the partition the one-shot route runs. The handler
+the line once (`command.ReadStreamLine`) through the one-shot route's reader
+(`readDispatchLine`): one scan under the chain grammar, the tail judgment
+("Arguments"), so a view word or a default selector's value becomes its pipe
+stage (`monitor interface rate eth0` streams as `monitor interface rate |
+limit name eth0`) and a refused word or `| limit` value is refused before the
+stream opens, then the alias expansion and the partition of that canonical
+line. The handler
 receives the operations the monitor declares in `ValidatedArgs`
 (`PipeOperations`), never a chain word among its arguments, and the handler
 it answers writes every event through the residual chain (`RunStreamPipes`):
@@ -3135,18 +3141,34 @@ func Dispatch(tree DispatchTree, tokens *Tokenizer, reactor *Reactor) (Handler, 
 #### The dispatcher takes the line with its pipe chain
 
 `Dispatch` accepts a line with a pipe chain from every caller. It reads the
-line once (`command.ReadDispatchLine`): the command part and the chain under
+line once (`command.ReadDispatchLineWith`): the command part and the chain under
 the one grammar, the chain's aliases expanded, and the chain partitioned for
 the command (`partitionPipeChain`). An unfinished quote anywhere on the line is
 refused with its column before anything resolves.
-<!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine, DispatchLine -->
+
+The reader judges the words after the command the dispatcher itself runs
+(`Dispatcher.lineCommand`, the `command.CommandResolver` it passes): a builtin
+first, as `dispatchLine` matches it, so a selector value typed inside the
+command (`show bgp peer edge1 detail`) is a word of the command and never of
+its tail; else the longest leading run of words that is a builtin, plugin or
+subsystem command path, a plugin's deprecated alias included, so a child a
+plugin registers under a builtin (`show bgp rpki status` under `show bgp`) is
+the command, never a word its parent would judge. A reader that holds no
+dispatcher (`command.ReadDispatchLine`, `command.CanonicalLine`, and the stream
+route's `command.ReadStreamLine`) resolves the
+command from the paths its process recorded and the model declares
+(`dispatchedCommand`), which knows literal paths only.
+<!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine, ReadDispatchLineWith, CommandResolver, DispatchLine -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
+<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine, judgeCommandTail, judgeTail, judgeDeclaredLimits, dispatchedCommand -->
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, scanDispatchLine -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.lineCommand, Dispatcher.matchBuiltinTokens, Dispatcher.isCommandPath -->
 
 | Step | What `Dispatch` does with a piped line |
 |------|----------------------------------------|
-| Accounting | starts on the line as typed, chain included, masked by `config.DisplayCommand`; a typed accountant receives its tokens: the command's words, then a `\|` token, the name and the argument words of each operation |
-| Arguments | a word the command declares as a pipe operation is refused as an argument, with the pipe form of the line as the fix (`command.RefusePipeOperationWords`), before `ValidateArgs` binds anything |
-| Authorization | a string authorizer receives the typed line; a typed one the command, its arguments, then the chain tokens, for authorization only. Read-only is the command path's flag, and a chain never changes it |
+| Arguments | the words after the command the dispatcher runs are judged first, by the line reader every consumer reads through (`ReadDispatchLineWith` with the dispatcher's own resolver here, `command.CanonicalLine` on the other routes), before the chain is checked against the command's operations: a word a keyword of the model claims stays an argument; one word that names a view of the command (one of its pipe operations or pipe aliases) is rewritten into that pipe stage, so `show bmp peers` runs as `show bmp \| peers`; a declared retired spelling that matches the whole leftover answers with its own why and fix, even when it holds a view word (`show bgp rib best status`); a pipe operation typed inside a longer line that no retired spelling matched is refused, its fix the line in pipe form; and each `\| limit <key> <value>` the command declares, as the partition hands it to the command (one a pipe alias expands into included), whose key declares a value kind is judged by that kind, a refused value answered with the kind's problem, why and fix and an accepted typed one replaced by its canonical spelling. The line is scanned once; only a line the judgment rewrote is read again. A client's invocation flag (`command.FlagShaped`) and the value typed after it (`--path <store>`, or `--path=<store>`) are no words of the command's grammar: the judgment leaves them out and keeps them on the line where they were typed, so `show data cat --path <store> <key>` keeps `--path <store>` for the daemon's flag refusal and the local route while `<key>` is judged. A command that declares a default selector or retired spellings has its leftover words matched with those spellings, then one word taken as its default selector's value when the key's kind accepts it, and anything else refused; a command that declares neither keeps its other words as arguments for `ValidateArgs` and its handler until every command declares its selector |
+| Accounting | starts on the line as read, the rewritten pipe form included, chain included, masked by `config.DisplayCommand` (a line the reader refused is accounted as typed); a typed accountant receives its tokens: the command's words, then a `\|` token, the name and the argument words of each operation |
+| Authorization | a string authorizer receives the line as read; a typed one the command, its arguments, then the chain tokens, for authorization only. Read-only is the command path's flag, and a chain never changes it |
 | Handler | receives the operations the command declares, in the order typed, in `CommandContext.PipeOperations` and `ValidatedArgs.PipeOperations`, and never as arguments. An override's answer is held to its generic's shape (`command.CheckOverrideAnswer`). An answer the handler delivers as a generator of rows is judged without being read: it is rows, which a `count` override never answers, and its rows are not counted |
 | Answer | the residual chain runs over the answer through `ApplyPipes`, for every caller that does not render the chain itself. A format that prints text (`table`, `text`, `yaml`, `ndjson`) answers that text, carried as a JSON string: what `ze cli -c` prints for the line. `json` and `raw` answer the JSON document they print |
 
@@ -3174,7 +3196,11 @@ interactive model (`cli.Model`, on SSH, in the web CLI's views and in `ze start
 --cli`), the web CLI terminal and the web tool pages dispatch the whole line
 with `RendersResidualChain` set, and build their formatter from the same
 partition with `ProcessPipesDefaultFormatChecked` (or its `Local` or `Result`
-form), which applies only the residual chain. A `zessh.CommandExecutor` and a
+form), which applies only the residual chain. That formatter reads the line
+through `command.CanonicalLine` as the dispatcher does, so a view word or a
+default-selector value typed after the command shapes the answer as its pipe
+stage on both sides, and `ze <verb>` sends the daemon the line in that form
+(`cmdutil.RunCommand`). A `zessh.CommandExecutor` and a
 `cli.CommandExecutor` are called only by such a renderer, so the daemon's
 factories for them set the statement.
 <!-- source: internal/component/command/pipe.go -- ProcessPipesDefaultFormatChecked -->
@@ -3445,19 +3471,46 @@ many more it did not list.
 <!-- source: internal/component/command/usage.go -- keywordUsage -->
 
 Every route that invokes a handler calls the validator, including for a path
-whose model declares no definition: that call passes the tokens through
-unchanged. The `## Design decisions` rows of 2026-12-09 on a command's
-default selector, on a word that names a view, and on a leftover word reverse
-this pass-through: the code still passes the words through, and once the
-dispatcher carries those rows, a word that the command's leaves and its
-`ze:modifier` groups do not claim is read as a view or as the command's
-default selector, or refused. Each route then invokes the handler only with the tokens of the
-value it got. A route that holds no definitions of its own judges against the
-model through `command.ValidateModelArgs`. The daemon builds those definitions once
-at startup and seeds them (`yang.SeedCommandArgDefs` in `NewServer`), so the
+whose model declares no definition. Before it, the words after the command are
+judged in one order, on the daemon dispatcher's route (`command.CanonicalLine`)
+and on the model route (`validateModelArgsAs`) alike (`judgeTail`): a child
+command (the longest known path wins the word); a word a keyword claims (a
+keyword-form leaf of the command and the value after it; a `ze:modifier`
+group's keyword and the words of the leaves the model declares on that group,
+`update <hex>` and `update hex <hex>` alike; a word of a `choice` group), so
+`show policy test export update <hex>` still reaches its handler; one word that
+names a view of the command, which runs (`show bmp peers` answers as
+`show bmp | peers`; on the model route the view reaches the handler in its
+declared list); an open positional leaf, which is a leaf a spare word may fill
+(a flag and a `ze:keyword-only` leaf take no bare word, so the qualifiers of
+`show l2tp session` leave `7` of `show l2tp session 7` to the default
+selector); for a command that declares retired spellings, the retired spelling
+that matches the whole leftover (most specific first), which answers with its
+owner's why and fix even when it holds a view word (`show bgp rib best status`);
+a pipe operation inside a longer line that no retired spelling matched,
+refused with the pipe form as its fix, even where an open leaf would take the
+word; then, for a command that declares a
+default selector or retired spellings, the default selector's value when its
+key's kind accepts the word (`show interface eth0` runs as
+`show interface | limit name eth0`), and else a refusal whose why says what a
+refusing kind expected and whose fix names the pipe form. Until every command
+declares its default selector, a command that
+declares neither passes its other words through to the validator unchanged, as
+a path whose model declares no definition did before; the registry walk of the
+rationalization spec then refuses that pass-through, so a word such as
+`show l2tp listeners eth0` is refused. Each route then invokes the handler
+only with the tokens of the value it got.
+<!-- source: internal/component/command/tail_judgment.go -- judgeTail, leftoverWords, selectorStage, leftoverRefusal -->
+<!-- source: internal/component/command/modifier_claims.go -- ModifierClaimsOf, ModifierClaims.claimAt -->
+<!-- source: internal/component/command/local_data.go -- modelRouteOperations --> A route that holds no definitions of its own judges against the
+model through `command.ValidateModelArgs`. The daemon builds those definitions
+once at startup, with the modifier-group claims and the declared command paths
+the tail judgment reads from the same command tree (`yang.BuildCommandMetadata`),
+and seeds all three together (`yang.SeedCommandModel` in `NewServer`), so the
 first plugin command is not held up while the model loads a second time; a
-process that seeds nothing loads the model on its first call.
-<!-- source: internal/component/config/yang/command_argdefs.go -- SeedCommandArgDefs, commandArgDefs -->
+process that seeds nothing builds each of them from the model on its first use.
+<!-- source: internal/component/config/yang/command_argdefs.go -- SeedCommandModel, commandArgDefs, commandModifierClaims, commandDeclared -->
+<!-- source: internal/component/config/yang/command.go -- BuildCommandMetadata -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer -->
 
 | Route | Where | Definitions |
@@ -3489,9 +3542,12 @@ would judge the positional one as the family.
 R6 runs its handler through `command.InvokeLocal(path, handler, args)`, and R7
 through `command.ServeOfflineDataWithOptions(line, format, options, unanswered)`.
 Both judge the tokens with `ValidateModelArgs` and run the handler on the value it
-returned; a process that registered no definition source refuses both. R7 also
-attaches the pipe operations the command declares and hands the fallback why the
-daemon did not answer ("Offline fallback" above).
+returned; a process that registered no definition source refuses both. R7 first
+reads the line through `command.CanonicalLine`, as the dispatcher does, and takes
+both the tokens and the pipe plan from that one canonical line, so `show host cpu`
+offline runs as `show host | cpu` with no positional token. R7 also attaches the
+pipe operations the command declares and hands the fallback why the daemon did
+not answer ("Offline fallback" above).
 
 Every handler type takes the `command.ValidatedArgs` itself: a daemon handler
 (`pluginserver.Handler`, which is also the type of an ensure-exists step's
@@ -3550,7 +3606,10 @@ The keyword phase binds and judges the leaf as it does any other. No later step
 reads it: `positionalDef` skips it, the count of open definitions that decides
 whether a spare word is blamed on a leaf leaves it out (`awaitsPositional`),
 and the dispatcher's inline-selector guess never picks it
-(`implicitSelectorDef`). A spare word beside it therefore goes where it went
+(`implicitSelectorDef`). The tail judgment (`judgeTail`) reads the same
+predicate, so a keyword-only leaf is never an open positional leaf there: the
+bare word reaches the retired spellings and the default selector
+(`leftoverWords`). A spare word beside it therefore goes where it went
 before the leaf existed: to another open leaf, or to the handler. A mandatory
 one left out is reported missing with its keyword form (`required argument
 missing: content`, fix `content <content>`). Usage writes the keyword in front
@@ -4099,7 +4158,7 @@ modes and canonical examples belong to one command and never inherit.
 | `RegisterShape` | whether the answer holds rows (`tab`, `map`) or one document (`doc`) | `validateDeclaredShape`, before the command runs, and `ze help command --json` |
 | `RegisterColumns` | the order the table and text renderers put this command's columns in | `tableStyle.orderKeys`, through the four `ProcessPipes*` wrappers, and the four catalog readers as `column-orders` |
 | `RegisterAddressFields` | that a field of the answer holds an IP address | `validateDeclaredShape`, which admits `\| resolve` and `\| origin` only where a field is declared |
-| `RegisterPipeFilters` | the pipe operations this command runs in its own handler. Each states `PipeFilter.Argument` (none, optional, text, count, fields, or path) and optional `PipeFilter.Keys` (`ArgText` on non-overrides, for `\| limit <key> <val>`). A generic name is an override for any data operator (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`). Formats, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log` cannot be overridden. Each override keeps the generic's argument kind (no `Keys`) and answer shape: an integer `count` object for `count`, one JSON object for `status`/`summary` (`overrideDocument`), any JSON value for `get`/`depth`/`recursive` (`overrideStructured`), at most N rows for `first`/`last`, and rows for the rest. On a monitor, each event is checked instead ("The stream route partitions in one lookup"). | `partitionPipeChain` validates declared arguments (keyed arity, key membership, value length) and saves `renderDepth` and `didGet` before it strips overrides. It hands declared operations to the handler in `ValidatedArgs.PipeOperations` (read with `PipeDepth`, `PipeGetPaths`, `HasPipeOperation`, `PipeKeyValues`). `RefusePipeOperationWords` refuses declared words typed as arguments. `CheckOverrideAnswer`, `StreamLine.Run`, and the completer also read this registry. |
+| `RegisterPipeFilters` | the pipe operations this command runs in its own handler. Each states `PipeFilter.Argument` (none, optional, text, count, fields, or path) and optional `PipeFilter.Keys` (`ArgText` on non-overrides, for `\| limit <key> <val>`). A generic name is an override for any data operator (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`). Formats, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log` cannot be overridden. Each override keeps the generic's argument kind (no `Keys`) and answer shape: an integer `count` object for `count`, one JSON object for `status`/`summary` (`overrideDocument`), any JSON value for `get`/`depth`/`recursive` (`overrideStructured`), at most N rows for `first`/`last`, and rows for the rest. On a monitor, each event is checked instead ("The stream route partitions in one lookup"). | `partitionPipeChain` validates declared arguments (keyed arity, key membership, value length) and saves `renderDepth` and `didGet` before it strips overrides. It hands declared operations to the handler in `ValidatedArgs.PipeOperations` (read with `PipeDepth`, `PipeGetPaths`, `HasPipeOperation`, `PipeKeyValues`). The line reader (`CanonicalLine`) runs a declared word typed alone after the command as its view and refuses one typed inside a longer line, and judges a `\| limit` value by its key's kind (`PipeFilter.KeyKinds`). `CheckOverrideAnswer`, `StreamLine.Run`, and the completer also read this registry. |
 | `RegisterAliases` | a name an operator types in the operator slot, standing for a chain (see "Pipe aliases" below) | `lookupAlias` |
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
@@ -4144,14 +4203,20 @@ the YANG package registers with `RegisterArgDefSource`). The selector is
 skipped exactly where dispatch binds it, so a command-declared pipe operation
 resolves cleanly on both the dispatcher and every surface's own partition. A word
 the model places nowhere inside the path still does not reach the declaration.
-The refusal of an operation typed as an argument names the registered path and
-writes its fix from the command as typed, for example `fix: show bgp rib | received`.
-A word counts as an operation wherever it is typed, whether or not the model
-declares arguments, when the words typed before it resolve to a declaration
-that holds it, the lookup the partition makes for the fix line
-(`pipeOperationWordAt`). Past a child boundary those words name another
-subject: `show bgp peer history` reaches the `show bgp` handler, which refuses
-the retired path with its replacement, `show bgp | history`.
+An operation word typed alone after its command runs as that view:
+`show bgp rib received` answers what `show bgp rib | received` answers. Typed
+inside a longer line that no retired spelling of the command matches (a
+declared spelling such as `show bgp rib best status` answers first, with its
+own why and fix), it is refused, naming the registered path, with its fix
+written from the command as typed, for example
+`fix: show bgp rib | received | count`. A word counts as an operation wherever
+it is typed, whether or not the model declares arguments, when the words typed
+before it resolve to a declaration that holds it, the lookup the partition
+makes for the fix line (`pipeOperationWordAt`). Past a child boundary those
+words name another subject: `show bgp peer history` reaches the `show bgp`
+handler, which refuses the retired path with its replacement,
+`show bgp | history`, until `show bgp` declares that spelling in its
+retired-spelling list and the dispatcher refuses it with the same fix.
 
 An override keeps its generic's meaning as well as its answer shape, and the
 shape check cannot see meaning. For `match` the meaning has one definition,
@@ -4176,7 +4241,7 @@ generic over the same rows.
 <!-- source: internal/component/command/answer_shape.go -- RegisterShape, ShapeForCommand, RegisterAddressFields, AddressFieldsForCommand -->
 <!-- source: internal/component/command/column_order.go -- commandRegistry, lookup -->
 <!-- source: internal/component/command/invocation_path.go -- invocationReachesCommandPath -->
-<!-- source: internal/component/command/argbind.go -- RefusePipeOperationWords, pipeOperationWordAt -->
+<!-- source: internal/component/command/tail_judgment.go -- operationWordRefusal, pipeOperationWordAt, isViewOf -->
 <!-- source: internal/component/plugin/server/command.go -- typedCommandHead -->
 
 An owner can confine its shape, columns, address fields, aliases and pipe
@@ -4192,13 +4257,13 @@ keeps the parent's metadata; two or more tokens still meet the child floor.
 Quoted spaces remain inside that one argument, and virtual floor paths preserve
 that word with the shared invocation writer's quoting.
 The predicate runs under the registry's read lock, so it must be bounded, safe
-for concurrent use and must not call the declaration registries. `show bgp`
-passes its overview handler's `isFamilyArg`, which reads the family registry.
-An explicit declaration on that argument path still wins. A registered child
-whose name is also an accepted family token must declare its own metadata.
+for concurrent use and must not call the declaration registries. An explicit
+declaration on that argument path still wins. `show bgp` registers its boundary
+with no predicate: the dispatcher judges every word typed after it by the
+command's own declarations before the pipe chain is checked, so no tail reaches
+the handler and no family token keeps the parent's metadata.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, isFamilyArg -->
 
 #### Two packages, one path: empty is a floor and a disagreement is a defect
 
@@ -4508,13 +4573,18 @@ registers the drawing under the answer's envelope key with
 `command.MustRegisterTextRenderer` from its own `register.go` (`bgp-rib`
 registers `graph`). The `text` format, the default one or an explicit `| text`,
 draws an answer whose one envelope key has a renderer with it; the pipe
-metadata key beside the answer does not count. Every other answer is the
-generic text table. A renderer that cannot draw what it was given answers an
+metadata key beside the answer does not count. An answer of several top-level
+keys registers its drawing on their exact set with
+`command.MustRegisterEnvelopeTextRenderer`: `{config, implied}` draws the
+written configuration with its implied lines, and the config comparison
+`{added, removed, changed}` draws the `ze config diff` lines, each change with
+its values. Every other answer is the generic text table. A renderer that cannot draw what it was given answers an
 error, and the operator reads it as a pipe error naming the key, never an empty
 screen. A topology past 100 ASes is refused by the command itself, with the
 filter that narrows it.
 
-<!-- source: internal/component/command/text_renderer.go -- TextRenderer, RegisterTextRenderer, applyRegisteredText -->
+<!-- source: internal/component/command/text_renderer.go -- TextRenderer, RegisterTextRenderer, RegisterEnvelopeTextRenderer, applyRegisteredText -->
+<!-- source: internal/component/config/cli/config_data.go -- renderConfigDiffText -->
 <!-- source: internal/component/command/pipe.go -- ApplyPipes pipeText -->
 <!-- source: internal/component/bgp/plugins/rib/rib_topology.go -- graphAnswer, renderGraphText, errGraphTooManyNodes -->
 

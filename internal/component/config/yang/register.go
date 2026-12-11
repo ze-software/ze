@@ -14,6 +14,7 @@ import (
 func init() {
 	command.RegisterArgDefSource(commandArgDefs)
 	command.RegisterDeclaredCommandSource(commandDeclared)
+	command.RegisterModifierClaimSource(commandModifierClaims)
 }
 
 var compiledModules []*model.Module

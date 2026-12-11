@@ -179,6 +179,7 @@ const (
 	pipeNameJSON      = "json"
 	pipeNameText      = "text"
 	pipeNameCount     = "count"
+	pipeNameFirst     = "first"
 	pipeNameSelect    = "select"
 	pipeNameHide      = "hide"
 	pipeNameGet       = "get"

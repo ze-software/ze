@@ -459,11 +459,12 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	// A plugin's commands are listed with these same texts when it registers
 	// them (registerProcessCommands): the set is kept, so they cannot go stale.
 	s.commandHelp = commandModelHelp{summary: commands.Descriptions, explanation: commands.Help}
-	// Every dispatch route (command.ValidateModelArgs) judges arguments
-	// against these same definitions. Seeding them here spares the first
-	// plugin command a second load of the model, which delayed it past the
-	// first BGP UPDATE it was sent to precede.
-	yang.SeedCommandArgDefs(commands.ArgDefs)
+	// Every dispatch route (command.ValidateModelArgs, the tail judgment)
+	// judges a line against this same model: its argument definitions, its
+	// modifier-group claims and its declared paths. Seeding all three here
+	// spares the first plugin command a second load of the model, which
+	// delayed it past the first BGP UPDATE it was sent to precede.
+	yang.SeedCommandModel(commands)
 
 	// Register core handlers (text dispatcher for plugin protocol),
 	// including all YANG command aliases. Two builtins holding one command

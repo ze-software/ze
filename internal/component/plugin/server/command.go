@@ -20,7 +20,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
@@ -28,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/opid"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1178,6 +1178,47 @@ func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
 	return checkSubsystems && d.subsystems.hasCommandPath(path)
 }
 
+// lineCommand is the command.CommandResolver Dispatch reads its line with
+// (command.ReadDispatchLineWith): the command this dispatcher runs for words,
+// so the words the reader judges are the tail of that command and of no other.
+//
+// A builtin answers first, as dispatchLine resolves it (matchBuiltinTokens):
+// its path is its registered name, and the selector values typed inside it
+// (`show bgp peer edge1 detail`) are words of the command, never of its tail.
+// Else the longest leading run of words that names a builtin, plugin or
+// subsystem command, a plugin's deprecated alias included (isCommandPath),
+// answers: dispatchLine routes such a line to that owner, so a child a plugin
+// registers under a builtin (`show bgp rpki status` under `show bgp`) is the
+// command, never a word of its parent. A line naming none is unknown, and
+// dispatchLine refuses it.
+//
+// The walk is bounded by the longest registered command path
+// (maxCommandTokens), so a long argument list costs no more than that many
+// probes. Safe for concurrent use under Dispatch's registration contract.
+func (d *Dispatcher) lineCommand(words []string) (path string, consumed int, known bool, err error) {
+	if cmd, args, _, found := d.matchBuiltinTokens(words); found {
+		return strings.ToLower(cmd.Name), len(words) - len(args), true, nil
+	}
+	limit := min(len(words), d.maxCommandTokens())
+	var tb textbuf.Buffer
+	tb.Reset()
+	matchedEnd := 0
+	for i := range limit {
+		if i > 0 {
+			tb.Byte(' ')
+		}
+		tb.Str(strings.ToLower(words[i]))
+		if d.isCommandPath(tb.Bytes(), i+1) {
+			consumed, matchedEnd = i+1, tb.Len()
+		}
+	}
+	// refuse-by-default: guards Dispatch -- a line naming no command this dispatcher runs is judged by no command's grammar; dispatchLine refuses it as unknown.
+	if consumed == 0 {
+		return "", 0, false, nil
+	}
+	return string(tb.Bytes()[:matchedEnd]), consumed, true, nil
+}
+
 // RecognizesCommand reports whether Dispatch can resolve input, without running
 // authorization, accounting or a handler. Interactive surfaces use this before
 // entering the config editor, so an operational command keeps its meaning even
@@ -1463,7 +1504,9 @@ func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string
 // `show demo name <name> detail` and for positional selector slots that
 // appear before a later action token.
 //
-// The line is accounted and authorized as typed. The operations the command
+// The line is accounted and authorized as read (command.ReadDispatchLineWith): as
+// typed, or in its pipe form when a word after the command was rewritten into
+// a pipe stage; a line the reader refuses is accounted as typed. The operations the command
 // declares reach its handler as a list (CommandContext.PipeOperations and
 // command.ValidatedArgs.PipeOperations). The residual chain runs over the
 // answer, through the same ApplyPipes the operator surfaces run, unless the
@@ -1473,18 +1516,26 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 		enrichedCtx, _ := opid.Ensure(ctx.Context())
 		ctx.RequestContext = enrichedCtx
 	}
+	// The line is read once (command.ReadDispatchLineWith): the words after
+	// the command this dispatcher runs (lineCommand) judged and a view word or
+	// default-selector value rewritten into its pipe stage, the command part
+	// and the chain scanned, and the chain partitioned for the command. The
+	// operations the command declares reach its handler as a list, never as
+	// arguments, and the residual chain runs over the answer.
+	line, err := command.ReadDispatchLineWith(input, d.lineCommand)
+	if err == nil {
+		// Accounting, authorization, audit and every refusal below name the
+		// line that runs, the rewritten pipe form included.
+		input = line.Text()
+	}
 	// RFC 8907 Section 8.3: "TACACS+ client devices MUST be configured to
 	// send an accounting start packet for every command entered, irrespective
 	// of how the commands were authorized." Resolution and authorization
-	// failures are entered commands too.
+	// failures are entered commands too, and so is a line the reader refused,
+	// which is accounted as typed.
 	if strings.TrimSpace(input) != "" {
 		defer d.BeginAccounting(ctx, input)()
 	}
-	// The line is scanned once, command part and pipe chain, and the chain
-	// partitioned for the command (command.ReadDispatchLine): the operations
-	// the command declares reach its handler as a list, never as arguments,
-	// and the residual chain runs over the answer.
-	line, err := command.ReadDispatchLine(input)
 	if err != nil {
 		refusal, operatorError := errors.AsType[*opererr.Error](err)
 		if operatorError {
@@ -1576,8 +1627,8 @@ func (r renderedAnswer) MarshalJSON() ([]byte, error) {
 }
 
 // dispatchLine resolves and runs line, a line Dispatch already accounted and
-// read. input is the line as typed: what authorization, audit and the
-// refusals name.
+// read. input is the line as read (DispatchLine.Text): what authorization,
+// audit and the refusals name.
 func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine, input string) (*plugin.Response, error) {
 	tokens := line.Words()
 	if len(tokens) == 0 {
@@ -1643,20 +1694,11 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 		// no definitions: that call passes the tokens through, and the handler
 		// is invoked only with the value a successful call returned.
 		//
-		// A word the command declares as a pipe operation is refused first,
-		// with the pipe form of the line as the fix: an operation is typed
-		// after a pipe and reaches the handler in its declared list, so no
-		// line carries one as an argument. The fix starts with the command
-		// as typed, so a selector value inside the path stays where the
-		// operator put it. The words typed before an operation decide whether
-		// it is one there, for a command with a model and one without: past a
-		// child boundary (`show bgp peer history`) they name another subject,
-		// and the handler answers that line itself.
-		var validated command.ValidatedArgs
-		argErr := command.RefusePipeOperationWords(matchedCmd.Name, tokens[:len(tokens)-len(args)], args)
-		if argErr == nil {
-			validated, argErr = command.ValidateArgs(args, matchedCmd.ArgDefs, selectors)
-		}
+		// No word here is a pipe operation typed as an argument: the reader
+		// already judged the words after the command (command.ReadDispatchLineWith),
+		// running a lone view word as its pipe stage and refusing an operation
+		// inside a longer line with the pipe form as its fix.
+		validated, argErr := command.ValidateArgs(args, matchedCmd.ArgDefs, selectors)
 		validated = validated.WithPipeOperations(declared)
 
 		// Adopt the trailing positional as the peer selector, under three fences
@@ -1764,11 +1806,8 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 			if matchedCmd.RequireExplicitAuthz {
 				d.recordCommandAuditOutcome(ctx, matchedCmd.AuditAction, input, audit.OutcomeDenied)
 			}
-			flagErr := flagRefusal(matchedCmd.Name, flag, input)
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  flagErr.Error(),
-			}, flagErr
+			refusal := flagRefusal(matchedCmd.Name, flag, line.Command())
+			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 
 		// Report the argument-validation verdict computed above. It is raised
@@ -1932,18 +1971,33 @@ func argFaultOutsideSelector(argErr error) bool {
 // than spelling the literal twice.
 const selectorLeaf = "selector"
 
-// flagRefusal is the answer to a flag that reached the daemon. A command with
-// a local-data handler under the same path also runs in the operator's own
-// process, where its flags are read, so the refusal names that `ze` command;
-// any other command has no flag at all, and the refusal says only that.
-func flagRefusal(path, flag, input string) error {
-	var tb textbuf.Buffer
-	tb.Str("unexpected flag ").Quoted(flag).Str(": flags are interpreted by the client, not the daemon")
+// flagRefusal is the answer to a flag that reached the daemon: an operator
+// error naming the flag, why the daemon does not read it, and the command that
+// fixes the line. A command with a local-data handler under the same path also
+// runs in the operator's own process, where its flags are read, so the fix is
+// that `ze` command as typed: commandPart is the line without its pipe chain,
+// because a shell takes the `|` of a pasted chain as its own pipe. Any other
+// command takes no flag at all, and the
+// daemon cannot tell which words after the flag were the flag's value, so it
+// cannot state the line without it truthfully; the fix is the command's help,
+// which lists the words and the pipe operations the command takes.
+func flagRefusal(path, flag, commandPart string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("unexpected flag ").Quoted(flag)
 	if handler, rest := command.LookupLocalData(strings.Fields(path)); handler != nil && len(rest) == 0 {
-		tb.Str("; run 'ze ").Str(input).Str("' on the host that holds what it reads")
+		return opererr.New(problem.String(),
+			flagClientWhy+"; the ze command reads its flags on the host that holds what it reads",
+			redact.Command("ze "+commandPart))
 	}
-	return errors.New(tb.String())
+	var why, fix textbuf.Buffer
+	why.Str(flagClientWhy).Str("; ").Str(path).Str(" takes no flag, and its help lists what it takes")
+	fix.Str(`show command help "`).Str(path).Byte('"')
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
+
+// flagClientWhy is why the daemon refuses every flag: a flag belongs to the
+// process that reads it, and the daemon reads none.
+const flagClientWhy = "flags are interpreted by the client, not the daemon"
 
 // checkOverrideAnswer holds a handler's answer to the shape of the generic its
 // last declared operation overrides (command.CheckOverrideAnswer), on the
@@ -2002,14 +2056,14 @@ func pluginPipe(declared []command.PipeOperation) []rpc.PipeOperation {
 // none. Flag-shaped means a leading dash followed by a letter ("-u", "-user",
 // "--user"), which no producer of a daemon command emits.
 //
-// The shape itself is grammar.FlagShaped, so the static gate that hunts a
+// The shape itself is command.FlagShaped, so the static gate that hunts a
 // client building a flag into a daemon command string (F2,
 // internal/le/cli/grammar) and this refusal read one definition. A gate judging
 // the shape differently from the daemon would pass a command the daemon
 // rejects.
 func firstFlagToken(args []string) string {
 	for _, a := range args {
-		if grammar.FlagShaped(a) {
+		if command.FlagShaped(a) {
 			return a
 		}
 	}
@@ -2542,7 +2596,7 @@ const noPipe = -1
 //
 // It splits the argument text after a matched plugin or subsystem command,
 // which holds no pipe chain: Dispatch read the line through
-// command.ReadDispatchLine, which took the chain off it. Accounting and
+// command.ReadDispatchLineWith, which took the chain off it. Accounting and
 // authorization read the typed tokens of that scan instead.
 func tokenize(input string) ([]string, error) {
 	tokens, _, err := scanCommand(input)

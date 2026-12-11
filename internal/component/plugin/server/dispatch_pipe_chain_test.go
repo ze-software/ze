@@ -257,21 +257,48 @@ func TestDispatchRefusesResidualChainItCannotApply(t *testing.T) {
 }
 
 // TestDispatchRefusesPipeOperationWordAsArgument proves the dispatcher refuses
-// a declared operation typed as an argument, naming the pipe form.
+// a declared operation typed as an argument inside a longer line, naming the
+// pipe form, and runs the same word typed alone as the declared operation.
 //
-// VALIDATES: AC-8 dispatcher half.
+// Method: "test rows" declares received. `test rows extra received` is
+// refused before the handler runs. Typed alone, `received` runs as its view
+// (spec-cli-command-rationalization-families AC-9): the handler is handed the
+// declared operation and no argument word, and the answer is the one
+// `test rows | received` gives.
+//
+// VALIDATES: AC-8 dispatcher half; AC-9 lone view word on Dispatch.
+// PREVENTS: an operation word read as an argument, or a lone view word refused.
 func TestDispatchRefusesPipeOperationWordAsArgument(t *testing.T) {
 	resetPipeOperationRegistries(t)
 	command.RegisterPipeFilters([]string{"test rows"},
 		command.PipeFilter{Name: "received", Description: "received rows", Argument: command.ArgNone},
 	)
 	d, calls := rowsTarget(t)
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows received")
+	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows extra received")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, err.Error(), "test rows | received", "the fix is the pipe form")
+	assert.Contains(t, err.Error(), "test rows extra | received", "the fix is the pipe form")
 	assert.Equal(t, int32(0), calls.Load())
+
+	lone := NewDispatcher()
+	var operations []command.PipeOperation
+	var tokens []string
+	require.NoError(t, lone.Register("test rows", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		operations = ctx.PipeOperations()
+		tokens = validated.Tokens()
+		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
+	}, "test rows"))
+	resp, err = lone.Dispatch(&CommandContext{Username: "alice"}, "test rows received")
+	require.NoError(t, err, "a lone view word runs as its view")
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	assert.Equal(t, []command.PipeOperation{{Name: "received"}}, operations,
+		"the handler is handed the declared operation")
+	assert.Empty(t, tokens, "the view word reaches no argument")
+	piped, err := lone.Dispatch(&CommandContext{Username: "alice"}, "test rows | received")
+	require.NoError(t, err)
+	assert.JSONEq(t, dataOf(t, piped), dataOf(t, resp), "the lone word answers as the pipe form does")
 }
 
 // TestDispatchRefusesOverrideAnswerOfWrongShape proves a builtin's override of
@@ -763,9 +790,11 @@ func TestPipeRefusalsMaskSecrets(t *testing.T) {
 // line, and raised under the doctor code for a refused plugin request.
 //
 // Method: "test rows" declares received; the real engine-op loop
-// (handleSingleProcessCommandsRPC) answers `test rows received`, read the way
-// a forked plugin reads it. Replaces the socket arm of the removed
-// TestDispatchCommandRefusesPipeChain.
+// (handleSingleProcessCommandsRPC) answers `test rows extra received`, read
+// the way a forked plugin reads it. The operation follows another word: typed
+// alone, `received` runs as its view (spec-cli-command-rationalization-families
+// AC-9), so only an operation inside a longer line is refused. Replaces the
+// socket arm of the removed TestDispatchCommandRefusesPipeChain.
 //
 // VALIDATES: AC-8 on the dispatch-command socket route.
 // PREVENTS: a plugin's argument-form line run, or refused with no doctor event.
@@ -797,11 +826,11 @@ func TestDispatchCommandSocketRefusesPipeOperationWord(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	status, data, err := dispatchAnswerOverSocket(ctx, pluginSide, &rpc.DispatchCommandInput{Command: "test rows received"})
+	status, data, err := dispatchAnswerOverSocket(ctx, pluginSide, &rpc.DispatchCommandInput{Command: "test rows extra received"})
 	require.Error(t, err, "the plugin must receive an error answer, got status=%q data=%s", status, data)
 	assert.Equal(t, int32(0), calls.Load(), "no handler runs for a refused line")
 	lines := strings.Split(err.Error(), "\n")
-	assert.Equal(t, "fix: test rows | received", lines[len(lines)-1], "the pipe form is alone on the last line")
+	assert.Equal(t, "fix: test rows extra | received", lines[len(lines)-1], "the pipe form is alone on the last line")
 
 	raised := false
 	for _, issue := range report.Errors(0) {
@@ -831,13 +860,20 @@ func TestDispatchCommandSocketRefusesPipeOperationWord(t *testing.T) {
 // TestDispatchCommandAnswerRefusesPipeOperationWord proves the DirectBridge
 // answer slot (the one an in-process plugin's DispatchCommandResult walks)
 // refuses a declared operation typed as an argument with the operator error,
-// before the handler runs, and carries no answer.
+// before the handler runs, and carries no answer; and that the same word typed
+// alone runs as the declared operation on that slot.
 //
 // Method: the typed slots are wired from engineOps as wireBridgeDispatch does.
+// `test rows extra received` is refused: the operation follows another word.
+// Typed alone, `received` runs as its view
+// (spec-cli-command-rationalization-families AC-9), so `test rows received`
+// reaches the handler with the declared operation and no argument word.
 // Replaces the removed TestDispatchCommandAnswerRefusesPipeChain.
 //
-// VALIDATES: AC-8 on the dispatch-command answer route.
-// PREVENTS: an in-process plugin reading an answer for an argument-form line.
+// VALIDATES: AC-8 on the dispatch-command answer route; AC-9 lone view word on
+// that route.
+// PREVENTS: an in-process plugin reading an answer for an argument-form line,
+// or refused for a lone view word.
 func TestDispatchCommandAnswerRefusesPipeOperationWord(t *testing.T) {
 	// Not parallel: it writes the process-wide pipe-filter registry.
 	resetPipeOperationRegistries(t)
@@ -851,7 +887,7 @@ func TestDispatchCommandAnswerRefusesPipeOperationWord(t *testing.T) {
 	defer s.cancel()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "pipe-word-answer"})
 	proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: cliTestRows}}})
-	answer, err := pipeChainBridge(s, proc).DispatchCommandAnswer(t.Context(), "test rows received")
+	answer, err := pipeChainBridge(s, proc).DispatchCommandAnswer(t.Context(), "test rows extra received")
 	if answer != nil {
 		// Walk the answer so the bridge releases its dispatch admission, as the
 		// DispatchCommandAnswer contract requires of every caller.
@@ -863,6 +899,41 @@ func TestDispatchCommandAnswerRefusesPipeOperationWord(t *testing.T) {
 	}
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "the refusal is an operator error, got %T: %v", err, err)
-	assert.Equal(t, "test rows | received", refusal.Fix(), "the fix is the pipe form")
+	assert.Equal(t, "test rows extra | received", refusal.Fix(), "the fix is the pipe form")
 	assert.Equal(t, int32(0), calls.Load(), "no handler runs for a refused line")
+
+	// The handler may run on the bridge's own goroutine, so it hands what it
+	// was given over a channel rather than through a shared variable.
+	type handed struct {
+		operations []command.PipeOperation
+		tokens     []string
+	}
+	handedLine := make(chan handed, 1)
+	lone := NewDispatcher()
+	require.NoError(t, lone.Register("test rows", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		select {
+		case handedLine <- handed{operations: ctx.PipeOperations(), tokens: validated.Tokens()}:
+		default:
+			t.Error("the handler ran more than once for one line")
+		}
+		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
+	}, "test rows"))
+	loneServer := &Server{subscriptions: newSubscriptionManager(), dispatcher: lone}
+	loneServer.ctx, loneServer.cancel = context.WithCancel(context.Background())
+	defer loneServer.cancel()
+	answer, err = pipeChainBridge(loneServer, proc).DispatchCommandAnswer(t.Context(), "test rows received")
+	require.NoError(t, err, "a lone view word runs as its view")
+	require.NotNil(t, answer)
+	// Walk the answer to its end, as the DispatchCommandAnswer contract requires.
+	for range answer.Records {
+	}
+	assert.Equal(t, rpc.VerdictDone, answer.Verdict(), "the view runs to completion")
+	select {
+	case got := <-handedLine:
+		assert.Equal(t, []command.PipeOperation{{Name: "received"}}, got.operations,
+			"the handler is handed the declared operation")
+		assert.Empty(t, got.tokens, "the view word reaches no argument")
+	default:
+		t.Fatal("the handler never ran for the lone view word")
+	}
 }

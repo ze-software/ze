@@ -100,6 +100,29 @@ func TestJudgeKeyValueRefusesUnknown(t *testing.T) {
 	}
 }
 
+// VALIDATES: an enumerated kind whose enumeration answers no value says only
+// that none is present now, a sentence true of a registry init() filled and of
+// state the host holds at run time alike (the interface types of the
+// interfaces present); a kind judged by form gives its form sentence.
+// PREVENTS: a why claiming a build registered nothing when the values are run
+// time state, such as an interface type on a host with no interface yet.
+func TestKindWhyEmptyEnumeration(t *testing.T) {
+	empty := testColorKind()
+	empty.Enumerate = func() []string { return nil }
+	if why := KindWhy(empty); why != "No colors are present now" {
+		t.Errorf("empty enumeration why %q", why)
+	}
+	if why := KindWhy(testColorKind()); why != "Registered colors are green, red" {
+		t.Errorf("enumeration why %q", why)
+	}
+	form := testColorKind()
+	form.Enumerate = nil
+	form.Form = "A color is a word such as red"
+	if why := KindWhy(form); why != form.Form {
+		t.Errorf("form why %q", why)
+	}
+}
+
 // VALIDATES: a value of the wrong form is refused with "invalid <noun> in |
 // <op> <key>", the form sentence as the why, and the value not echoed (AC-11).
 // PREVENTS: a malformed word copied back to the operator as if it named

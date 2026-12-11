@@ -6,8 +6,6 @@
 package rr
 
 import (
-	"strings"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -37,16 +35,12 @@ func init() {
 	)
 }
 
+// refuseShowRRArgs refuses a word left after `show rr`. A word naming one of
+// its views (`status`, `summary`) never arrives here: the dispatcher rewrites
+// `show rr status` into `show rr | status` first (command.CanonicalLine).
 func refuseShowRRArgs(args []string) *opererr.Error {
 	if len(args) == 0 {
 		return nil
-	}
-	if strings.EqualFold(args[0], "status") {
-		return opererr.New(
-			"show rr status was retired",
-			"Use | status on show rr instead of a positional status word.",
-			"ze show rr | status",
-		)
 	}
 	return opererr.New(
 		"show rr does not take positional arguments",

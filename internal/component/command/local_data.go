@@ -33,6 +33,8 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -351,6 +353,18 @@ func ServeLocal(input, sessionFormat string) (answer string, code int, served bo
 // ServeLocalWithOptions is ServeLocal with explicit human-rendering options
 // (terminal width, nesting depth, and table orientation).
 func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (answer string, code int, served bool) {
+	// The line is read as every route reads it (CanonicalLine): a view word or
+	// a default-selector value typed after the command is its pipe stage here
+	// too, so the handler and the residual chain see what the daemon would.
+	canonical, canonicalErr := CanonicalLine(input)
+	if canonicalErr != nil {
+		path, _ := ReadCommandPart(input)
+		if handler, _ := LookupLocalData(strings.Fields(path)); handler == nil {
+			return "", 0, false
+		}
+		return pipeError(canonicalErr.Error()), 1, true
+	}
+	input = canonical
 	words, _, scanErr := ScanExecution(input)
 	if scanErr != nil {
 		// A malformed invocation still belongs to its registered local prefix.
@@ -374,8 +388,9 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	//
 	// The same partition every route runs splits the chain: the operations the
 	// command declares reach its handler in the declared list, and the residual
-	// chain renders the answer here (partitionPipeChain).
-	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, true, opts)
+	// chain renders the answer here (partitionPipeChain). input is already the
+	// canonical line, so it is not judged again.
+	plan, problem := prepareCanonicalDocumentPipes(input, sessionFormat, true, opts)
 	if problem != "" {
 		return pipeError(problem), 1, true
 	}
@@ -542,26 +557,72 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	if err != nil {
 		return ValidatedArgs{}, fmt.Errorf("argument definitions of %q: %w", path, err)
 	}
-	// A declared pipe operation typed as an argument is refused before any
-	// argument is bound, whether or not the model leaves a definition open for
-	// the word: an open definition would take it as its value, and none would
-	// pass it to the handler unjudged.
-	// The fix starts at the path: a route here binds any selector out of band
-	// (preMatched), so no value sits inside it, and the `ze <verb>` prefix of
-	// invocation would put the pipe in the operator's shell.
-	if err := RefusePipeOperationWords(path, strings.Fields(path), args); err != nil {
+	// The words after the command are judged before any argument is bound, by
+	// the judgment every line reader runs (judgeTail): a lone view word becomes
+	// the operation the handler receives in its declared list, a pipe
+	// operation inside a longer line is refused with the pipe form as its fix,
+	// and a command that declares a default selector or retired spellings has
+	// its leftover words rewritten or refused. The fix starts at the path: a
+	// route here binds any selector out of band (preMatched), so no value sits
+	// inside it, and the `ze <verb>` prefix of invocation would put the pipe in
+	// the operator's shell. The words of the command's modifier groups are
+	// claimed as on the dispatcher's route, so a group's keyword and its value
+	// stay arguments for the handler that parses them.
+	groups, err := tailModifierClaims(path)
+	if err != nil {
 		return ValidatedArgs{}, err
 	}
-	validated, err := ValidateArgs(args, defs, preMatched)
+	judged, err := judgeTail(path, strings.Fields(path), args, defs, groups)
+	if err != nil {
+		return ValidatedArgs{}, err
+	}
+	operations, err := modelRouteOperations(path, judged.stages)
+	if err != nil {
+		return ValidatedArgs{}, err
+	}
+	validated, err := ValidateArgs(judged.kept, defs, preMatched)
 	faults, listed := errors.AsType[*ArgumentFaults](err)
 	if !listed {
+		if err == nil && len(operations) > 0 {
+			validated = validated.WithPipeOperations(operations)
+		}
 		return validated, err
 	}
 	head, written := modelLineHead(invocation, defs, preMatched)
 	if !written {
 		return validated, err
 	}
-	return validated, faults.RestatedForLine(nil, invocation, head, args, "", "")
+	return validated, faults.RestatedForLine(nil, invocation, head, judged.kept, "", "")
+}
+
+// modelRouteOperations answers the pipe stages judgeTail made of a tail as the
+// declared operations a handler receives. The model route holds no pipe chain
+// to run, so a stage that is not one of the command's own operations (a pipe
+// alias, `| first` on a command that does not run it) is refused with the
+// pipe form, which a route that reads the whole line runs.
+func modelRouteOperations(path string, stages [][]string) ([]PipeOperation, error) {
+	if len(stages) == 0 {
+		return nil, nil
+	}
+	declared, _ := lookupPipeFilters(path)
+	operations := make([]PipeOperation, 0, len(stages))
+	for _, stage := range stages {
+		filter, owned := declared.byName[stage[0]]
+		if !owned {
+			var problem, why, fix textbuf.Buffer
+			problem.Str(stage[0]).Str(" runs as a pipe of ").Str(path).Str(", not as an argument")
+			why.Str("this route hands ").Str(path).Str(" only the pipe operations it runs itself")
+			fix.Str(path)
+			writePipeStage(&fix, stage)
+			return nil, opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+		}
+		args := argumentWords(stage)
+		if msg := validateDeclaredArgument(filter, args); msg != "" {
+			return nil, errors.New(msg)
+		}
+		operations = append(operations, PipeOperation{Name: filter.Name, Args: args})
+	}
+	return operations, nil
 }
 
 // modelLineHead writes the command as typed on a model route, then each value

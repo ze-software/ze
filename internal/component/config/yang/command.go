@@ -20,31 +20,39 @@ import (
 const cmdModuleSuffix = "-cmd"
 
 // CommandMetadata holds a command tree and the dispatch and help maps derived
-// from it. Each build owns its tree. The argument definitions are read-only.
+// from it. Each build owns its tree. The argument definitions, the modifier
+// claims and the declared paths are what every dispatch route judges a line
+// against (SeedCommandModel), and are read-only.
 type CommandMetadata struct {
-	Tree         *command.Node
-	WireToPaths  map[string][]string
-	WireToPath   map[string]string
-	Descriptions map[string]string
-	Help         map[string]string
-	ArgDefs      map[string][]command.ArgDef
+	Tree           *command.Node
+	WireToPaths    map[string][]string
+	WireToPath     map[string]string
+	Descriptions   map[string]string
+	Help           map[string]string
+	ArgDefs        map[string][]command.ArgDef
+	ModifierClaims map[string]command.ModifierClaims
+	Declared       map[string]bool
 }
 
 // BuildCommandMetadata merges the command modules once for a caller that needs
 // both the tree and its indexes.
 func BuildCommandMetadata(schema *Resolved) CommandMetadata {
 	m := CommandMetadata{
-		Tree:         BuildCommandTree(schema),
-		WireToPaths:  make(map[string][]string),
-		Descriptions: make(map[string]string),
-		Help:         make(map[string]string),
-		ArgDefs:      make(map[string][]command.ArgDef),
+		Tree:           BuildCommandTree(schema),
+		WireToPaths:    make(map[string][]string),
+		Descriptions:   make(map[string]string),
+		Help:           make(map[string]string),
+		ArgDefs:        make(map[string][]command.ArgDef),
+		ModifierClaims: make(map[string]command.ModifierClaims),
+		Declared:       make(map[string]bool),
 	}
 	collectPaths(m.Tree, "", m.WireToPaths)
 	m.WireToPath = canonicalWirePaths(m.WireToPaths)
 	collectNodeText(m.Tree, "", m.Descriptions, nodeDescription)
 	collectNodeText(m.Tree, "", m.Help, nodeHelp)
 	collectArgDefs(m.Tree, "", m.ArgDefs)
+	collectModifierClaims(m.Tree, "", m.ModifierClaims)
+	collectDeclaredCommands(m.Tree, "", m.Declared)
 	return m
 }
 

@@ -39,8 +39,8 @@ func registerRRDeclarationsForTest(t *testing.T) {
 	}
 	decls := commandDecls()
 	cmds := make([]string, 0, len(decls))
-	for _, decl := range decls {
-		cmds = append(cmds, decl.Name)
+	for i := range decls {
+		cmds = append(cmds, decls[i].Name)
 	}
 	shapes, err := command.PluginShapesFromDecls(decls)
 	require.NoError(t, err)
@@ -120,15 +120,22 @@ func TestRRStage4PayloadContractsAndRetiredRefusals(t *testing.T) {
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowRRPeers, rawPeers)
 
-	_, _, err = rr.handleCommand(cmdShowRR, []string{"status"}, nil)
-	require.Error(t, err, "retired positional status must be refused")
+	// A view word (`show rr status`) runs as its pipe form: the dispatcher
+	// rewrites it before any handler runs (AC-9, Choice B), and
+	// plugin/rr-status-show proves that end to end. What reaches the handler
+	// is a word that names no view, and it is refused with the pipe-form fix
+	// (refuseShowRRArgs), on the plugin path and on the forwarding path.
+	_, _, err = rr.handleCommand(cmdShowRR, []string{"bogus"}, nil)
+	require.Error(t, err, "a positional word naming no view must be refused")
+	assert.Contains(t, err.Error(), "show rr does not take positional arguments")
 	assert.Contains(t, err.Error(), "show rr | status")
 
 	_, _, err = rr.handleCommand("show rr status", nil, nil)
-	require.Error(t, err, "retired show rr status command must be refused")
+	require.Error(t, err, "the plugin registers no command named show rr status and must refuse it")
 
-	resp, err := forwardShowRR(&pluginserver.CommandContext{}, commandtest.Args("status"))
+	resp, err := forwardShowRR(&pluginserver.CommandContext{}, commandtest.Args("bogus"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "show rr does not take positional arguments")
 	assert.Contains(t, resp.Error, "show rr | status")
 }

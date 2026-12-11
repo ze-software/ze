@@ -1419,6 +1419,11 @@ func TestDispatcherKeywordExtraction(t *testing.T) {
 
 // TestDispatcherPositionalMatching verifies positional arg validation.
 //
+// Method: a synthetic command, at a path no production package declares
+// anything on, takes one enum leaf. It must not borrow a real command's path:
+// a production default selector or retired spelling on that path would judge
+// the word before the leaf does.
+//
 // VALIDATES: AC-15 -- unmatched positional args validated against enum types.
 func TestDispatcherPositionalMatching(t *testing.T) {
 	d := NewDispatcher()
@@ -1427,7 +1432,7 @@ func TestDispatcherPositionalMatching(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show system goroutines", handler, "Goroutines", RegisterOptions{
+	if err := d.RegisterWithOptions("show fixture goroutines", handler, "Goroutines", RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewEnumArg("mode", []string{"blocked", "full", "summary"}, command.ArgOptions{})),
@@ -1437,12 +1442,12 @@ func TestDispatcherPositionalMatching(t *testing.T) {
 	}
 
 	// Valid positional.
-	resp, err := d.Dispatch(nil, "show system goroutines blocked")
+	resp, err := d.Dispatch(nil, "show fixture goroutines blocked")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
 	// Invalid positional.
-	resp, err = d.Dispatch(nil, "show system goroutines invalid")
+	resp, err = d.Dispatch(nil, "show fixture goroutines invalid")
 	require.Error(t, err)
 	assert.Contains(t, resp.Error, "invalid")
 }

@@ -5,10 +5,42 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// FlagShaped reports whether a token is a flag rather than a value.
+//
+// It is the one definition of a flag's shape: the predicate
+// (*Dispatcher).Dispatch refuses a daemon command by
+// (internal/component/plugin/server/command.go), the shape the flag-register
+// gate hunts (internal/component/command/grammar), and the words the tail
+// judgment leaves out of a command's grammar (tailArguments). A gate that
+// judged flag shape differently from the daemon would pass a command the
+// daemon rejects.
+//
+// Deliberately NOT flag-shaped: "-" alone, a conventional stdin token; "--",
+// the end-of-options marker; and "-5" and friends, so a value that merely looks
+// negative is a value.
+func FlagShaped(token string) bool {
+	rest, dashed := strings.CutPrefix(token, "-")
+	if !dashed {
+		return false
+	}
+	if after, dashdash := strings.CutPrefix(rest, "-"); dashdash {
+		rest = after
+	}
+	if rest == "" {
+		return false
+	}
+	letter := rest[0]
+	if letter >= 'a' && letter <= 'z' {
+		return true
+	}
+	return letter >= 'A' && letter <= 'Z'
+}
 
 // NormalizeInvocationFlags translates structured boolean flag values into
 // WriteInvocation's presence convention. It never changes nonflag data and
@@ -35,7 +67,7 @@ func NormalizeInvocationFlags(defs []InvocationArg, values map[string]string) (m
 			copied = true
 		}
 		if enabled {
-			result[def.Name] = "true"
+			result[def.Name] = booleanTrue
 		} else {
 			delete(result, def.Name)
 		}

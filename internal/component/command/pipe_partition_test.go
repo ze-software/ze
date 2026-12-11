@@ -467,11 +467,14 @@ func TestHasFormatPipeReadsThePartition(t *testing.T) {
 }
 
 // TestValidateArgsRefusesPipeOperationWord asks whether a word the command
-// declares as a pipe operation is refused as an argument, with the pipe form
-// of the line as its fix, before any argument is bound (AC-8, AC-34).
+// declares as a pipe operation, typed inside a longer line, is refused as an
+// argument, with the pipe form of the line as its fix, before any argument is
+// bound (AC-8, AC-34), and whether the same word typed alone runs as its view
+// (spec-cli-command-rationalization-families AC-9, Choice B).
 // Method: a command declares received, count and peer; the model route is
-// handed the argument form with a definition still open, with its definition
-// filled, and with none declared. A word that is no operation passes.
+// handed the argument form with a definition still open and with its
+// definition filled, then the lone word with none declared. A word that is no
+// operation passes.
 func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 	ResetPipeFiltersForTest()
 	t.Cleanup(ResetPipeFiltersForTest)
@@ -493,7 +496,7 @@ func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 	}{
 		{name: "a definition still open", defs: []ArgDef{open}, args: []string{"received", "count"}, fix: path + " | received | count"},
 		{name: "its definition filled", defs: []ArgDef{open}, args: []string{"selector", "x", "peer", "10.0.0.1", "count"}, fix: path + " selector x | peer 10.0.0.1 | count"},
-		{name: "no definition declared", defs: nil, args: []string{"count"}, fix: path + " | count"},
+		{name: "no definition declared", defs: nil, args: []string{"alpha", "count"}, fix: path + " alpha | count"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withArgDefSource(t, func(string) ([]ArgDef, error) { return tc.defs, nil })
@@ -506,6 +509,22 @@ func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a lone operation word runs its view", func(t *testing.T) {
+		withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
+		validated, err := ValidateModelArgs(path, []string{"count"}, nil)
+		if err != nil {
+			t.Fatalf("the lone view word was refused: %v", err)
+		}
+		if len(validated.Tokens()) != 0 {
+			t.Errorf("tokens = %q, want none: the view word is no argument", validated.Tokens())
+		}
+		want := []PipeOperation{{Name: "count"}}
+		if got := validated.PipeOperations(); !slices.EqualFunc(got, want, func(a, b PipeOperation) bool {
+			return a.Name == b.Name && slices.Equal(a.Args, b.Args)
+		}) {
+			t.Errorf("pipe operations = %+v, want %+v", got, want)
+		}
+	})
 	t.Run("a word that is no operation is judged as today", func(t *testing.T) {
 		withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
 		validated, err := ValidateModelArgs(path, []string{"alpha"}, nil)

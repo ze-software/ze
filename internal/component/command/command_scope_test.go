@@ -183,7 +183,8 @@ func TestCommandScopeRegistrationRefusals(t *testing.T) {
 // whichever is registered second: a pipe operation then the child, the child
 // then a pipe operation, a pipe alias then the child, the child then a pipe
 // alias, and a plugin's operation against a recorded child; a grandchild is
-// not compared (AC-9).
+// not compared, and a one-word root command, which has no parent, is recorded
+// even when another command carries a view of its name (AC-9).
 // PREVENTS: a view reachable only through the pipe.
 func TestViewNamedLikeChildRefused(t *testing.T) {
 	emptyCommandScopeForTest(t)
@@ -197,6 +198,14 @@ func TestViewNamedLikeChildRefused(t *testing.T) {
 	}
 	if err := RegisterCommandPath("show gadget other history"); err != nil {
 		t.Fatalf("a grandchild was compared with the view: %v", err)
+	}
+
+	RegisterPipeFilters([]string{"show"}, PipeFilter{Name: "gauge", Argument: ArgNone})
+	if err := RegisterCommandPath("gauge"); err != nil {
+		t.Fatalf("a root command has no parent, so no view can clash with it: %v", err)
+	}
+	if !commandPathRecorded("gauge") {
+		t.Fatal("the root command gauge was not recorded")
 	}
 
 	if err := RegisterCommandPath("show gizmo stats"); err != nil {

@@ -143,18 +143,31 @@ expect=stdout:contains="providers":[65002,65003]
 reject=stdout:contains=65004
 reject=stdout:contains=65005
 
-# AC-4: Retired RPKI subcommands refuse with exact Stage 3 fixes.
-cmd=foreground:seq=12:exec=ze cli -c "show bgp rpki status":exit=1
-expect=stderr:contains=show bgp rpki | status
-reject=stdout:contains="vrp-count-ipv4"
+# AC-4, retired subcommands: `status`, `summary` and `cache` are views of
+# `show bgp rpki`, so typed alone each runs as its pipe form and answers what
+# seq 6, 7 and 8 answer (spec-cli-command-rationalization-families AC-9).
+# Each also rejects a key the bare overview writes and that view does not, so a
+# dropped view word (the bare `show bgp rpki` answer) goes red: the overview
+# writes `roas` and `cache-servers`, statusCommand never writes `roas`,
+# summaryCommand never writes `cache-servers`, and cacheCommand writes only
+# `cache-servers` (no `roas`, no `running`).
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rpki status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="vrp-count-ipv4":2
+expect=stdout:contains="sessions-synced":1
+reject=stdout:contains="roas"
 
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rpki summary":exit=1
-expect=stderr:contains=show bgp rpki | summary
-reject=stdout:contains="validation-enabled"
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rpki summary | json compact":exit=0
+expect=stdout:contains="vrp-count":2
+expect=stdout:contains="validation-enabled":true
+expect=stdout:contains="sessions-synced":1
+reject=stdout:contains="cache-servers"
 
-cmd=foreground:seq=14:exec=ze cli -c "show bgp rpki cache":exit=1
-expect=stderr:contains=show bgp rpki | cache
-reject=stdout:contains="cache-servers":[
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rpki cache | json compact":exit=0
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="synced":true
+reject=stdout:contains="roas"
+reject=stdout:contains="running"
 
 cmd=foreground:seq=15:exec=ze cli -c "show bgp rpki roa":exit=1
 expect=stderr:contains=show bgp rpki | roas

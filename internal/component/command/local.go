@@ -333,6 +333,19 @@ func longestOfflineFallback(words []string) (handler OfflineDataHandler, matched
 // (ValidatedArgs.PipeOperations) and the residual chain renders its answer, so
 // no part of the chain the operator typed is dropped on the way.
 func ServeOfflineDataWithOptions(input, sessionFormat string, opts RenderOptions, unanswered func() DaemonUnanswered) (answer string, code int, served bool) {
+	// The line is read as every route reads it (CanonicalLine), and both the
+	// handler's words and the pipe plan come from that one canonical line: a
+	// view word typed after the command (`show host cpu`) is its pipe stage
+	// here as on the daemon (`show host | cpu`), never also a positional word.
+	canonical, canonicalErr := CanonicalLine(input)
+	if canonicalErr != nil {
+		cmdPart, _ := ReadCommandPart(input)
+		if handler, _ := longestOfflineFallback(strings.Fields(cmdPart)); handler == nil {
+			return "", 0, false
+		}
+		return pipeError(canonicalErr.Error()), 1, true
+	}
+	input = canonical
 	words, _, scanErr := ScanExecution(input)
 	if scanErr != nil {
 		// A malformed line still belongs to its registered fallback prefix: the
@@ -353,7 +366,7 @@ func ServeOfflineDataWithOptions(input, sessionFormat string, opts RenderOptions
 	path := textbuf.Join(words[:matchedLen], " ")
 	args := append([]string(nil), words[matchedLen:]...)
 
-	plan, problem := prepareDocumentPipesWithOptions(input, sessionFormat, true, opts)
+	plan, problem := prepareCanonicalDocumentPipes(input, sessionFormat, true, opts)
 	if problem != "" {
 		return pipeError(problem), 1, true
 	}

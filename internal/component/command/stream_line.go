@@ -4,7 +4,8 @@
 // Related: pipe_stream.go — runStreamEvents, which judges and formats each event
 //
 // stream_line.go is the command package's entry point for the stream route: a
-// monitor line read once, under the one grammar, into the command part its
+// monitor line read as the one-shot route reads it (readDispatchLine, the tail
+// judgment included), under the one grammar, into the command part its
 // handler is looked up by, the operations the command declares, and the part
 // of the residual chain the daemon applies to every event.
 
@@ -61,33 +62,38 @@ type StreamLine struct {
 	applied []pipeOp
 }
 
-// ReadStreamLine scans input once under the one grammar, partitions its pipe
-// chain for the command part (partitionPipeChain) and validates the part the
-// daemon applies for the stream surface. It refuses, with the column, an
-// unfinished quote anywhere on the line, and refuses a chain fault by name:
-// an unknown or late operation, a bad argument, and `| save` outside the
-// suffix a client presents, because the daemon never writes a caller's file.
+// ReadStreamLine reads input as the one-shot route does (readDispatchLine):
+// scanned once under the one grammar, the words after the command judged and
+// a view word or default-selector value rewritten into its pipe stage
+// (`monitor interface rate eth0` streams as `| limit name eth0`), each
+// declared `| limit` value judged by its key's kind, and the chain of that
+// canonical line partitioned for the command part. It then validates the
+// part the daemon applies for the stream surface. It refuses, before the
+// stream opens, a word or value the judgment refuses; with the column, an
+// unfinished quote anywhere on the line; and a chain fault by name: an
+// unknown or late operation, a bad argument, and `| save` outside the suffix
+// a client presents, because the daemon never writes a caller's file.
+//
+// The command is resolved as CanonicalLine resolves it (dispatchedCommand):
+// the stream route's handlers are registered at literal prefixes
+// (plugin/server matchStreamingCommand) with no selector typed inside them,
+// and the model declares each monitor command, so the process-wide resolver
+// names the same command the route then looks its handler up by.
 func ReadStreamLine(input string, rendering StreamRendering) (StreamLine, error) {
-	scanned, chain, err := scanExecution(input)
+	read, scanErr, err := readDispatchLine(input, dispatchedCommand)
+	if scanErr != nil {
+		return StreamLine{}, scanErr
+	}
 	if err != nil {
 		return StreamLine{}, err
 	}
-	commandPart := strings.TrimSpace(input)
-	var typed [][]string
-	var ops []pipeOp
-	if scanned.pipeAt >= 0 {
-		commandPart = strings.TrimSpace(input[:scanned.pipeAt])
-		typed = chain.operations
-		ops = chainPipeOps(typed)
-	}
-	commandPart, ops = expandPipeChain(commandPart, ops)
 	line := StreamLine{
-		words: scanned.tokens,
-		style: tableStyleForCommand(commandPart),
-		part:  partitionPipeChain(commandPart, ops),
+		words: read.words,
+		style: tableStyleForWords(read.words),
+		part:  read.part,
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
-	applied, err := streamAppliedOperations(line.part, typed, rendering)
+	applied, err := streamAppliedOperations(line.part, read.chain, rendering)
 	if err != nil {
 		return StreamLine{}, err
 	}

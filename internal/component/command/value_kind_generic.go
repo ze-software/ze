@@ -29,6 +29,14 @@ const (
 	ValueKindBoolean = "boolean"
 )
 
+// The two spellings YANG gives a boolean: the values the boolean kind accepts,
+// and the text this package writes for a boolean (a flag leaf typed, a `where`
+// comparison's answer).
+const (
+	booleanTrue  = "true"
+	booleanFalse = "false"
+)
+
 // nameLenMax bounds a value of the name kind.
 const nameLenMax = 255
 
@@ -114,7 +122,7 @@ func checkPrefixOrAddress(value string) (string, ValueVerdict) {
 // checkBoolean accepts true and false, the spellings YANG gives a boolean.
 func checkBoolean(value string) (string, ValueVerdict) {
 	switch value {
-	case "true", "false":
+	case booleanTrue, booleanFalse:
 		return value, ValueAccepted
 	}
 	return "", ValueUnknown

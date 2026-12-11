@@ -61,8 +61,10 @@ type ValueKind struct {
 	// nil.
 	Form string
 	// Enumerate answers every value the kind accepts, read from the registry
-	// its check reads, for a kind whose values are a finite set a registry
-	// holds. Nil for a kind judged by form. It MUST be safe for concurrent use.
+	// or the run-time state its check reads, for a kind whose values are a
+	// finite set one of them holds (registered address families, the types of
+	// the interfaces present). Nil for a kind judged by form. It MUST be safe
+	// for concurrent use.
 	Enumerate func() []string
 }
 
@@ -230,6 +232,11 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, 
 // KindWhy is the why a refusal by kind gives: the values the kind enumerates,
 // sorted, or the sentence the kind declares about its form. The leftover-word
 // refusal reads it too, to say what a type expected.
+//
+// An enumeration that answers no value says only that none is present now: an
+// enumeration reads either a registry init() filled or state the host holds
+// at run time (the interface types of the interfaces present), and the
+// sentence is true of both, so no kind has to declare which it reads.
 func KindWhy(kind ValueKind) string {
 	if kind.Enumerate == nil {
 		return kind.Form
@@ -238,7 +245,7 @@ func KindWhy(kind ValueKind) string {
 	slices.Sort(names)
 	var why textbuf.Buffer
 	if len(names) == 0 {
-		why.Str("No ").Str(kind.Plural).Str(" are registered in this build")
+		why.Str("No ").Str(kind.Plural).Str(" are present now")
 		return why.String()
 	}
 	why.Str("Registered ").Str(kind.Plural).Str(" are ").Str(textbuf.Join(names, ", "))

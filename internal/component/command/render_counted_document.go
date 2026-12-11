@@ -94,6 +94,22 @@ func prepareDocumentPipes(input, sessionFormat string, saveAllowed bool) (docume
 }
 
 func prepareDocumentPipesWithOptions(input, sessionFormat string, saveAllowed bool, opts RenderOptions) (documentPipePlan, string) {
+	// The surface reads the line the dispatcher runs (CanonicalLine), so a view
+	// word or default-selector value typed after the command shapes the answer
+	// here as its pipe stage does, and a refused word is answered before the
+	// chain is checked against the command's operations.
+	canonical, err := CanonicalLine(input)
+	if err != nil {
+		return documentPipePlan{}, err.Error()
+	}
+	return prepareCanonicalDocumentPipes(canonical, sessionFormat, saveAllowed, opts)
+}
+
+// prepareCanonicalDocumentPipes is prepareDocumentPipesWithOptions over a line
+// CanonicalLine already answered, for a route that judged the line itself and
+// reads its arguments from the same canonical line (ServeLocalWithOptions,
+// ServeOfflineDataWithOptions), so the line is judged once.
+func prepareCanonicalDocumentPipes(input, sessionFormat string, saveAllowed bool, opts RenderOptions) (documentPipePlan, string) {
 	var plan documentPipePlan
 	var err error
 	plan.command, plan.ops, err = parseExecutionPipeChain(input)

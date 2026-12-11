@@ -131,8 +131,9 @@ func runOfflineCapture(t *testing.T, input string) (code int, served bool, stdou
 // offline `show host` runs the full pipe chain lazily identically to the daemon:
 // bare `show host` skips heavy probes, each branch pipe (`| cpu`..`| platform`,
 // `| get`) runs only its detector, `| nics | where` composes with generic row
-// operators, `| recursive` collects all 9 sections, retired positional section
-// args exit 1 with pipe guidance, and `show host trend` is never shadowed.
+// operators, `| recursive` collects all 9 sections, a word naming no view
+// exits 1 with pipe guidance, a lone view word (`cpu`, `platform`) runs as its
+// pipe form (AC-9, Choice B), and `show host trend` is never shadowed.
 // PREVENTS: online/offline divergence on `show host` or silent positional args.
 func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 	t.Run("bare show host is lazy and emits offline note", func(t *testing.T) {
@@ -205,9 +206,7 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 			wantFix string
 		}{
 			{"show host all", "show host | recursive"},
-			{"show host cpu", "show host | cpu"},
 			{"show host nic", "show host | nics"},
-			{"show host platform", "show host | platform"},
 			{"show host bogus", "show host | cpu"},
 		} {
 			code, served, stdout, stderr := runOfflineCapture(t, tc.input)
@@ -218,6 +217,33 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 			assert.NotContains(t, stderr, "note: this ze process answered", "failed refusal must not emit success note")
 		}
 		assert.Empty(t, spy.snapshot(), "refused positional args must not run any detector")
+	})
+
+	// AC-9, Choice B: the offline route runs a lone view word as the daemon
+	// route does, as its pipe form.
+	t.Run("lone view word runs as its pipe form", func(t *testing.T) {
+		for _, view := range []string{"cpu", "platform"} {
+			spyWord := newSpyOfflineDetector()
+			restoreWord := setOfflineDetectorForTest(spyWord)
+			wordCode, wordServed, wordOut, wordErr := runOfflineCapture(t, "show host "+view)
+			restoreWord()
+
+			require.True(t, wordServed, "show host %s must be served by offline fallback", view)
+			assert.Equal(t, 0, wordCode, "show host %s must exit 0, stderr: %s", view, wordErr)
+			assert.Equal(t, map[string]int{view: 1}, spyWord.snapshot(),
+				"show host %s must call ONLY detector %q", view, view)
+
+			spyPipe := newSpyOfflineDetector()
+			restorePipe := setOfflineDetectorForTest(spyPipe)
+			pipeCode, pipeServed, pipeOut, pipeErr := runOfflineCapture(t, "show host | "+view)
+			restorePipe()
+
+			require.True(t, pipeServed, "show host | %s must be served by offline fallback", view)
+			assert.Equal(t, pipeCode, wordCode, "show host %s must exit as show host | %s does", view, view)
+			assert.NotEmpty(t, pipeOut, "show host | %s must print the section", view)
+			assert.Equal(t, pipeOut, wordOut, "show host %s must print what show host | %s prints", view, view)
+			assert.Equal(t, pipeErr, wordErr, "show host %s must note on stderr what show host | %s notes", view, view)
+		}
 	})
 
 	t.Run("show host trend is answered by its own fallback, not the show host tree", func(t *testing.T) {

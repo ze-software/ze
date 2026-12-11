@@ -583,7 +583,7 @@ silence:
 |-------|----------------------------|
 | `config.YANGSchema`, `config.YANGValidator` | Keyed on the `Resolved` `DefaultLoader` answers |
 | The `cli/client` YANG state (`loadYANGState`) and the headless harness's command tree (`headlessCommandTree`) | Keyed on the `Resolved`: `ze` builds the first one to route its own command line, before the daemon publishes |
-| The command argument definitions (`SeedCommandArgDefs`, `commandArgDefs`) | Built again by the publish, because any route that judges arguments may have built them first |
+| The command model: the argument definitions, the declared command paths and the modifier-group claims (`SeedCommandModel`, `commandArgDefs`, `commandDeclared`, `commandModifierClaims`) | Each one already built is built again by the publish, because any route that judges a line may have built it first. The daemon seeds all three together from one command tree (`SeedCommandModel` in `NewServer`), and `ResetPublishedModulesForTest` puts all three back as it found them |
 | The completer's value schema (`Completer.valueSchema`) | Built from the `Resolved` the completer took at `NewCompleter`, so a completer always judges with the set it completes from |
 | The plugin server's command maps (`pluginserver.NewServer`), the gNMI server's config schema and model list (`gnmi.NewServer`), the reserved interface names (`iface.ValidateIfaceName`) | Built once for the life of the process, after the publish. Each records itself with `yang.KeepsModuleSet` before it reads the set, and a publish that would change the set after one of them is refused, naming it |
 | The hub's command metadata (`commandMetaSource`) | Built once, from a plugin server, so it exists only after `NewServer` |
@@ -592,6 +592,7 @@ The process therefore publishes before it parses the full config and before it
 builds its plugin server. A publish that comes after a recorded value is a Ze
 defect in the order of the start, and the refusal says so.
 <!-- source: internal/component/config/yang/publish.go -- PublishExternalModules, swapModuleSet, PublishedExternalModules, PublishedModule, ModulePublication, KeepsModuleSet, refuseKeptModuleSet, republishRefusal, rebuildCommandArgDefs, ResetPublishedModulesForTest -->
+<!-- source: internal/component/config/yang/command_argdefs.go -- SeedCommandModel, heldCommandModel, installCommandModel, commandArgDefs, commandDeclared, commandModifierClaims -->
 <!-- source: internal/component/config/yang/default.go -- DefaultLoader, moduleSetLocked -->
 <!-- source: internal/component/config/yang_schema.go -- PublishExternalModules, JoinExternalModules, resolvedCache -->
 <!-- source: internal/component/config/yang/publish_test.go -- TestPublishMakesDefaultLoaderAnswerTheJoinedSet, TestPublishSameModulesTwiceChangesNothing, TestPublishOtherModulesIsRefusedNamingTheRestart, TestPublishRefusedModulePublishesNothing, TestPublishNoModuleResolvesNothing, TestPublishRefusesAfterAKeeperReadTheSet, TestPublishRebuildsCommandArgDefs -->

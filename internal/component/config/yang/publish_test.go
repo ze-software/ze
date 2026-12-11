@@ -274,10 +274,10 @@ func TestPublishRefusesAfterAKeeperReadTheSet(t *testing.T) {
 func TestPublishRebuildsCommandArgDefs(t *testing.T) {
 	const sentinel = "publish probe sentinel path"
 	seedSentinel := func() {
-		SeedCommandArgDefs(map[string][]command.ArgDef{sentinel: nil})
+		SeedCommandModel(CommandMetadata{ArgDefs: map[string][]command.ArgDef{sentinel: nil}})
 	}
 	holdsSentinel := func() bool {
-		_, held := heldCommandArgDefs()[sentinel]
+		_, held := heldCommandModel().argDefs[sentinel]
 		return held
 	}
 
@@ -302,18 +302,18 @@ func TestPublishRebuildsCommandArgDefs(t *testing.T) {
 		if holdsSentinel() {
 			t.Error("the argument definitions are still the ones of before the publish")
 		}
-		if heldCommandArgDefs() == nil {
+		if heldCommandModel().argDefs == nil {
 			t.Error("the publish dropped the argument definitions instead of building them again")
 		}
 	})
 
 	t.Run("none built stays none built", func(t *testing.T) {
 		t.Cleanup(ResetPublishedModulesForTest())
-		SeedCommandArgDefs(nil)
+		SeedCommandModel(CommandMetadata{})
 		if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
-		if heldCommandArgDefs() != nil {
+		if heldCommandModel().argDefs != nil {
 			t.Error("the publish built argument definitions no route had asked for")
 		}
 	})

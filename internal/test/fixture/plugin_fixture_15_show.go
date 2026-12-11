@@ -126,9 +126,42 @@ func plugin15RRStatus(ctx context.Context, p *sdk.Plugin) error {
 	if bareMap["running"] != true {
 		return fmt.Errorf("show rr expected {running:true}, data=%s", bare.text())
 	}
-	retired := plugin15Dispatch(ctx, p, "show rr status")
-	if plugin15Done(retired) {
-		return fmt.Errorf("retired show rr status unexpectedly succeeded: %s", retired.text())
+	// `status` typed alone is a view word of `show rr`: the line runs as its
+	// pipe form and answers what the pipe form answers
+	// (spec-cli-command-rationalization-families AC-9, Choice B). peers-up may
+	// move while the peer comes up, so the pair is read until both agree. A
+	// refusal is not a state that settles, so it fails on the first answer.
+	viewWord := plugin15Dispatch(ctx, p, "show rr status")
+	if !plugin15Done(viewWord) {
+		return fmt.Errorf("show rr status must run as show rr | status: status=%s data=%s", viewWord.status, viewWord.text())
+	}
+	var viewPipe plugin15Result
+	var viewWordMap, viewPipeMap map[string]any
+	Poll(ctx, 8, 250*time.Millisecond, func() bool {
+		viewWord = plugin15Dispatch(ctx, p, "show rr status")
+		viewPipe = plugin15Dispatch(ctx, p, "show rr | status")
+		if !plugin15Done(viewWord) {
+			return false
+		}
+		if !plugin15Done(viewPipe) {
+			return false
+		}
+		var wordErr, pipeErr error
+		viewWordMap, wordErr = plugin15Map(viewWord)
+		if wordErr != nil {
+			return false
+		}
+		viewPipeMap, pipeErr = plugin15Map(viewPipe)
+		if pipeErr != nil {
+			return false
+		}
+		return reflect.DeepEqual(viewWordMap, viewPipeMap)
+	})
+	if !plugin15Done(viewWord) {
+		return fmt.Errorf("show rr status must run as show rr | status: status=%s data=%s", viewWord.status, viewWord.text())
+	}
+	if !reflect.DeepEqual(viewWordMap, viewPipeMap) {
+		return fmt.Errorf("show rr status answered %s, want what show rr | status answers: %s", viewWord.text(), viewPipe.text())
 	}
 	fmt.Fprintln(os.Stderr, "PASS: show rr returned running=true")
 	peersResult := plugin15Dispatch(ctx, p, "show rr peers")
@@ -388,12 +421,57 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 	if _, ok := bareMap["peers-configured"]; !ok {
 		return fmt.Errorf("show bgp did not answer the replacement summary")
 	}
+	// `summary` typed alone is a view word of `show bgp`: the line runs as
+	// `show bgp | summary` and answers what the pipe form answers
+	// (spec-cli-command-rationalization-families AC-9, Choice B). It is no
+	// child command, so nothing answers it as one. The summary carries uptime
+	// and message counters that may tick between the two dispatches, so the
+	// pair is read until both agree. A refusal is not a state that settles, so
+	// it fails on the first answer.
+	viewWord := plugin15Dispatch(ctx, p, "show bgp summary")
+	if !plugin15Done(viewWord) {
+		return fmt.Errorf("show bgp summary status=%s data=%s, want the | summary view", viewWord.status, viewWord.text())
+	}
+	var pipeForm plugin15Result
+	var viewWordAnswer, pipeFormAnswer any
+	var parseErr error
+	Poll(ctx, 8, 250*time.Millisecond, func() bool {
+		viewWord = plugin15Dispatch(ctx, p, "show bgp summary")
+		pipeForm = plugin15Dispatch(ctx, p, "show bgp | summary")
+		if !plugin15Done(viewWord) {
+			return false
+		}
+		if !plugin15Done(pipeForm) {
+			return false
+		}
+		viewWordAnswer, pipeFormAnswer = nil, nil
+		parseErr = viewWord.value(&viewWordAnswer)
+		if parseErr != nil {
+			return false
+		}
+		parseErr = pipeForm.value(&pipeFormAnswer)
+		if parseErr != nil {
+			return false
+		}
+		return reflect.DeepEqual(viewWordAnswer, pipeFormAnswer)
+	})
+	if !plugin15Done(viewWord) {
+		return fmt.Errorf("show bgp summary status=%s data=%s, want the | summary view", viewWord.status, viewWord.text())
+	}
+	if !plugin15Done(pipeForm) {
+		return fmt.Errorf("show bgp | summary status=%s data=%s", pipeForm.status, pipeForm.text())
+	}
+	if parseErr != nil {
+		return fmt.Errorf("show bgp summary or show bgp | summary did not parse: %w", parseErr)
+	}
+	if !reflect.DeepEqual(viewWordAnswer, pipeFormAnswer) {
+		return fmt.Errorf("show bgp summary answered %s, want what show bgp | summary answers: %s", viewWord.text(), pipeForm.text())
+	}
 	var failures []string
 	for _, check := range []struct {
 		command string
 		wantFix string
 	}{
-		{"show bgp summary", "show bgp | summary"},
 		{"show bgp summary ipv4", "show bgp | limit family ipv4/unicast | summary"},
 	} {
 		r := plugin15Dispatch(ctx, p, check.command)
@@ -474,12 +552,12 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 				}
 				if len(entries) != 0 {
 					first, _ := entries[0].(map[string]any)
-					for _, field := range []string{fieldFamily, columnPrefix, "best-peer", "attributes"} {
+					for _, field := range []string{fieldFamily, columnPrefix, "best-peer", fieldAttributes} {
 						if _, ok := first[field]; !ok {
 							failures = append(failures, fmt.Sprintf("best: row is missing %q", field))
 						}
 					}
-					attributes, _ := first["attributes"].(map[string]any)
+					attributes, _ := first[fieldAttributes].(map[string]any)
 					if attributes["next-hop"] == addrPeerOne {
 						fmt.Fprintln(os.Stderr, "OK best: the row carries the attributes it was selected with")
 					} else {

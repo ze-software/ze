@@ -105,8 +105,9 @@ type Resolution struct {
 //
 // The fallback lookup is longest-prefix, matching cmd.LookupLocal: a
 // fallback at `show host` also covers `show host cpu`, a path no command
-// declares, so the retired word reaches the handler and is refused there with
-// its pipe form, `show host | cpu`. The pipe chain is no part of the path, so
+// declares. `cpu` names a view of `show host`, so RunCommand sends the line
+// rewritten into its pipe form, `show host | cpu` (cmd.CanonicalLine), and the
+// word runs as that view. The pipe chain is no part of the path, so
 // `show host | cpu` is the `show host` fallback answering, which is what lets
 // an operator read hardware inventory with no daemon running.
 func (r Resolution) dispatchable() bool {
@@ -292,6 +293,13 @@ func RunCommand(args []string, cmdName string) int {
 	// The CLI resolves the structural command path, then passes the extracted
 	// values as regular handler arguments.
 	runCmd := res.dispatchString()
+	// The daemon is sent the line it runs (cmd.CanonicalLine): a view word or
+	// a default-selector value typed after the command goes as its pipe stage.
+	// A line this process refuses goes as typed, so the daemon refuses it the
+	// same way and accounts it as an entered command.
+	if canonical, canonicalErr := cmd.CanonicalLine(runCmd); canonicalErr == nil {
+		runCmd = canonical
+	}
 
 	var cliArgs []string
 	if res.Format != "" {

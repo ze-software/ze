@@ -1,0 +1,554 @@
+package command
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+// Synthetic commands of the tail-judgment tests. The paths are recorded once
+// (RegisterCommandPath keeps a compiled-in path for the process) and named so
+// no other test of the package types them.
+const (
+	tailCommand      = "show tailtest"
+	tailChild        = "show tailtest history"
+	tailPlainCommand = "show tailplain"
+)
+
+// testPairKind is a synthetic kind judged by form: two words joined by a
+// slash, answered lowercased.
+func testPairKind() ValueKind {
+	return ValueKind{
+		Name: "test-pair", Noun: "pair", Plural: "pairs", Example: "a/b",
+		Form: "A pair is two words joined by a slash",
+		Check: func(value string) (string, ValueVerdict) {
+			if !strings.Contains(value, "/") {
+				return "", ValueMalformed
+			}
+			return strings.ToLower(value), ValueAccepted
+		},
+	}
+}
+
+// tailFixture empties every registry the judgment reads for one test,
+// records the synthetic command paths, and declares on `show tailtest` a view
+// `peers`, a pipe alias `tailview`, and a `| limit` with an untyped `name`, a
+// `color` of kind test-color and a `pair` of kind test-pair. `show tailplain`
+// declares the same view and nothing else.
+func tailFixture(t *testing.T) {
+	t.Helper()
+	t.Cleanup(EmptyPipeFiltersForTest())
+	t.Cleanup(EmptyAliasesForTest())
+	t.Cleanup(defaultSelectorRegistry.emptyForTest())
+	t.Cleanup(retiredSpellingRegistry.emptyForTest())
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
+	registerValueKindForTest(t, testColorKind())
+	registerValueKindForTest(t, testPairKind())
+	for _, path := range []string{tailCommand, tailChild, tailPlainCommand} {
+		if err := RegisterCommandPath(path); err != nil {
+			t.Fatalf("record %s: %v", path, err)
+		}
+	}
+	RegisterPipeFilters([]string{tailCommand},
+		PipeFilter{Name: "peers", Description: "peer rows", Argument: ArgNone},
+		PipeFilter{
+			Name: "limit", Description: "narrow", Argument: ArgText,
+			Keys:     []string{"name", "color", "pair"},
+			KeyKinds: map[string]string{"color": "test-color", "pair": "test-pair"},
+		},
+	)
+	RegisterAliases([]string{tailCommand}, Alias{Name: "tailview", Expansion: "select name"})
+	RegisterPipeFilters([]string{tailPlainCommand},
+		PipeFilter{Name: "peers", Description: "peer rows", Argument: ArgNone},
+	)
+}
+
+// operatorError fails the test unless err is an operator error, and answers it.
+func operatorError(t *testing.T, err error) *opererr.Error {
+	t.Helper()
+	if err == nil {
+		t.Fatal("the line was accepted; want an operator refusal")
+	}
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("refusal %v is not an operator error", err)
+	}
+	return refusal
+}
+
+// canonicalOf answers CanonicalLine(input), failing the test on a refusal.
+func canonicalOf(t *testing.T, input string) string {
+	t.Helper()
+	got, err := CanonicalLine(input)
+	if err != nil {
+		t.Fatalf("CanonicalLine(%q) refused: %v", input, err)
+	}
+	return got
+}
+
+// TestCanonicalLineChildWins asks whether a word naming a child command
+// dispatches the child, even on a command that declares a default selector.
+//
+// VALIDATES: AC-9 order, the child command first (`show l2tp tunnel history`).
+// PREVENTS: the default selector taking a child's name as its value.
+func TestCanonicalLineChildWins(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	if got := canonicalOf(t, "show tailtest history"); got != "show tailtest history" {
+		t.Errorf("child line = %q, want it unchanged", got)
+	}
+}
+
+// TestCanonicalLineKeywordClaimsTheWord asks whether a word a keyword of the
+// model claims, and the value after it, stay arguments on a command that
+// declares a default selector.
+//
+// VALIDATES: AC-9 order, a word a keyword claims before a view or the
+// default selector (`show policy test export update <hex>`).
+// PREVENTS: a modifier keyword or its value refused as a leftover word.
+func TestCanonicalLineKeywordClaimsTheWord(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	port, err := NewStringArg("port", nil, nil, ArgOptions{})
+	if err != nil {
+		t.Fatalf("build a definition: %v", err)
+	}
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{port}, nil })
+	if got := canonicalOf(t, "show tailtest port peers"); got != "show tailtest port peers" {
+		t.Errorf("keyword line = %q, want it unchanged: peers is the value of port", got)
+	}
+}
+
+// TestCanonicalLineViewWordRewritten asks whether a lone word naming a view of
+// the command, a pipe operation or a pipe alias, is rewritten into its pipe
+// stage byte for byte, ahead of any chain typed after it.
+//
+// VALIDATES: AC-9, a view word runs that view (`show bmp peers` as
+// `show bmp | peers`); departure 1 of the spec.
+// PREVENTS: the view word refused, or passed to the handler as an argument.
+func TestCanonicalLineViewWordRewritten(t *testing.T) {
+	tailFixture(t)
+	for _, tc := range []struct{ input, want string }{
+		{"show tailtest peers", "show tailtest | peers"},
+		{"show tailtest PEERS | json", "show tailtest | peers | json"},
+		{"show tailtest tailview", "show tailtest | tailview"},
+		{"show tailplain peers", "show tailplain | peers"},
+	} {
+		if got := canonicalOf(t, tc.input); got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+// TestCanonicalLinePositionalLeafTakesTheWord asks whether an open positional
+// leaf takes a word before a retired spelling or the default selector can.
+//
+// VALIDATES: AC-9 order, an open positional leaf before the retired patterns
+// and the default key.
+// PREVENTS: a declared leaf's value rewritten into `| limit`.
+func TestCanonicalLinePositionalLeafTakesTheWord(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	RegisterRetiredSpellings([]string{tailCommand},
+		RetiredSpelling{Pattern: "eth0", Why: "eth0 is retired", Replacement: "show tailtest | limit name eth0"})
+	leaf, err := NewStringArg("interface", nil, nil, ArgOptions{})
+	if err != nil {
+		t.Fatalf("build a definition: %v", err)
+	}
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{leaf}, nil })
+	if got := canonicalOf(t, "show tailtest eth0"); got != "show tailtest eth0" {
+		t.Errorf("leaf line = %q, want it unchanged: eth0 is the leaf's value", got)
+	}
+}
+
+// TestCanonicalLineLiteralRetiredSpelling asks whether a declared literal
+// retired spelling is refused with its why and fix, before the default key.
+//
+// VALIDATES: AC-9 and AC-11, a literal retired pattern before the default key
+// (`show bgp health` keeps its hint).
+// PREVENTS: a retired word taken as the default key's value.
+func TestCanonicalLineLiteralRetiredSpelling(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	RegisterRetiredSpellings([]string{tailCommand},
+		RetiredSpelling{Pattern: "health", Why: "health is a view now", Replacement: "show tailtest | peers"})
+	_, err := CanonicalLine("show tailtest health")
+	refusal := operatorError(t, err)
+	if refusal.Why() != "health is a view now" {
+		t.Errorf("why = %q, want the declared sentence", refusal.Why())
+	}
+	if refusal.Fix() != "show tailtest | peers" {
+		t.Errorf("fix = %q, want the declared replacement", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineTypedRetiredBeatsDefaultKey asks whether a typed retired
+// pattern whose kind accepts the word answers before the default key, which
+// would also accept it.
+//
+// VALIDATES: AC-9, at equal length a typed retired pattern beats the default
+// key (`show bgp ipv4/unicast` gets the `| limit family` fix, never
+// `| limit peer`).
+// PREVENTS: a declared spelling taken as the default key's value.
+func TestCanonicalLineTypedRetiredBeatsDefaultKey(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	RegisterRetiredSpellings([]string{tailCommand},
+		RetiredSpelling{Pattern: "<p>", Why: "a pair is a limit", Replacement: "show tailtest | limit pair <p>"})
+	_, err := CanonicalLine("show tailtest A/B")
+	refusal := operatorError(t, err)
+	if refusal.Fix() != "show tailtest | limit pair a/b" {
+		t.Errorf("fix = %q, want the typed pattern's fix with the canonical value", refusal.Fix())
+	}
+	if got := canonicalOf(t, "show tailtest edge1"); got != "show tailtest | limit name edge1" {
+		t.Errorf("a word the pattern's kind refuses = %q, want the default key's rewrite", got)
+	}
+}
+
+// TestCanonicalLineDefaultKeyJudgedByKind asks whether one word becomes the
+// default key's value when the key's kind accepts it, in its canonical
+// spelling, and is refused with the kind's why when the kind refuses it.
+//
+// VALIDATES: AC-9 default selector rewrite; AC-10, the why says what the type
+// expected.
+// PREVENTS: an unchecked word run as a `| limit` value, or a refusal that does
+// not say what the key takes.
+func TestCanonicalLineDefaultKeyJudgedByKind(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("color"))
+	if got := canonicalOf(t, "show tailtest RED | json"); got != "show tailtest | limit color red | json" {
+		t.Errorf("accepted word = %q, want the canonical value under | limit color", got)
+	}
+	_, err := CanonicalLine("show tailtest blue")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Why(), "Registered colors are green, red") {
+		t.Errorf("why = %q, want what the color kind expected", refusal.Why())
+	}
+	if refusal.Fix() != "show tailtest | limit color <color>" {
+		t.Errorf("fix = %q, want the pipe form with usage text", refusal.Fix())
+	}
+	if strings.Contains(refusal.Fix(), "blue") {
+		t.Errorf("fix %q copies the refused word", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineFirstSelector asks whether a `| first` default selector
+// takes a positive count and refuses any other word.
+//
+// VALIDATES: AC-9, `show log recent 50` as `| first 50`.
+func TestCanonicalLineFirstSelector(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectFirst())
+	if got := canonicalOf(t, "show tailtest 50"); got != "show tailtest | first 50" {
+		t.Errorf("count line = %q, want | first 50", got)
+	}
+	_, err := CanonicalLine("show tailtest fifty")
+	if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | first <n>" {
+		t.Errorf("fix = %q, want the | first usage", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineTwoWordsRefused asks whether two leftover words are refused
+// with the `| limit` fix rather than either filling the selector.
+//
+// VALIDATES: AC-9, two words never fill a selector.
+func TestCanonicalLineTwoWordsRefused(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	_, err := CanonicalLine("show tailtest edge1 edge2")
+	refusal := operatorError(t, err)
+	if refusal.Fix() != "show tailtest | limit name <name>" {
+		t.Errorf("fix = %q, want the | limit usage", refusal.Fix())
+	}
+	if !strings.Contains(refusal.Why(), "never two or more") {
+		t.Errorf("why = %q, want it to say one word fills the selector", refusal.Why())
+	}
+}
+
+// TestCanonicalLineOperationWordInLongerLineRefused asks whether a pipe
+// operation typed inside a longer line is refused with the line in pipe form
+// as its fix, on a command that declares no selector too.
+//
+// VALIDATES: AC-9 and AC-10, an operation word elsewhere in a longer line is
+// refused and its fix names the pipe form.
+func TestCanonicalLineOperationWordInLongerLineRefused(t *testing.T) {
+	tailFixture(t)
+	_, err := CanonicalLine("show tailtest limit name edge1")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Problem(), "limit is a pipe operation of show tailtest") {
+		t.Errorf("problem = %q, want it to name the operation", refusal.Problem())
+	}
+	if refusal.Fix() != "show tailtest | limit name edge1" {
+		t.Errorf("fix = %q, want the line in pipe form", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineRetiredSpellingBeatsOperationWord asks whether a declared
+// retired spelling that holds a pipe operation of its command answers with its
+// own why and fix, while a tail holding the same operation that no declared
+// spelling matches still gets the operation-word refusal.
+//
+// VALIDATES: AC-9 and AC-11, a declared retired spelling is matched before the
+// generic refusal of an operation word (`show bgp rib best status` keeps its
+// declared "| best | status" hint).
+// PREVENTS: the operation-word refusal making a declared retired spelling that
+// holds a view word unreachable.
+func TestCanonicalLineRetiredSpellingBeatsOperationWord(t *testing.T) {
+	tailFixture(t)
+	RegisterRetiredSpellings([]string{tailCommand},
+		RetiredSpelling{Pattern: "old peers", Why: "old peers moved to a view", Replacement: "show tailtest | peers"},
+		RetiredSpelling{Pattern: "limit old", Why: "limit old moved to the pipe", Replacement: "show tailtest | limit name <name>"},
+	)
+	for _, tc := range []struct{ input, why, fix string }{
+		{"show tailtest old peers", "old peers moved to a view", "show tailtest | peers"},
+		{"show tailtest LIMIT old", "limit old moved to the pipe", "show tailtest | limit name <name>"},
+	} {
+		_, err := CanonicalLine(tc.input)
+		refusal := operatorError(t, err)
+		if !strings.Contains(refusal.Problem(), "is a retired spelling") {
+			t.Errorf("problem of %q = %q, want the retired-spelling refusal", tc.input, refusal.Problem())
+		}
+		if refusal.Why() != tc.why {
+			t.Errorf("why of %q = %q, want the declared sentence %q", tc.input, refusal.Why(), tc.why)
+		}
+		if refusal.Fix() != tc.fix {
+			t.Errorf("fix of %q = %q, want the declared replacement %q", tc.input, refusal.Fix(), tc.fix)
+		}
+	}
+
+	_, err := CanonicalLine("show tailtest new peers")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Problem(), "peers is a pipe operation of show tailtest") {
+		t.Errorf("problem = %q, want the operation-word refusal for a tail no spelling matches", refusal.Problem())
+	}
+	if refusal.Fix() != "show tailtest new | peers" {
+		t.Errorf("fix = %q, want the line in pipe form", refusal.Fix())
+	}
+	_, err = CanonicalLine("show tailtest limit name edge1")
+	if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | limit name edge1" {
+		t.Errorf("fix = %q, want the operation-word refusal's pipe form: limit old does not match three words", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineKeywordOnlyLeafTakesNoBareWord asks whether a keyword-only
+// leaf (ze:keyword-only) is claimed by its keyword alone and never takes a
+// bare word as an open positional leaf, so the bare word reaches the retired
+// spellings and the default selector.
+//
+// VALIDATES: AC-9 order, an open positional leaf is one a spare word may fill
+// (`show l2tp session 7` as `show l2tp session | limit id 7` beside the
+// keyword-only `tunnel-id`, `listener` and `expected-id` qualifiers).
+// PREVENTS: a keyword-only qualifier swallowing the default selector's value,
+// a retired spelling (`show l2tp observer all`) or a stray pair of words.
+func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	RegisterRetiredSpellings([]string{tailCommand},
+		RetiredSpelling{Pattern: "all", Why: "all is the bare command now", Replacement: "show tailtest"})
+	qualifier := mustArgDef(NewStringArg("tunnel-id", nil, nil, ArgOptions{KeywordOnly: true}))
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{qualifier}, nil })
+
+	for _, tc := range []struct{ input, want string }{
+		{"show tailtest edge1", "show tailtest | limit name edge1"},
+		{"show tailtest tunnel-id 5 edge1", "show tailtest tunnel-id 5 | limit name edge1"},
+		{"show tailtest tunnel-id 5", "show tailtest tunnel-id 5"},
+	} {
+		if got := canonicalOf(t, tc.input); got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	_, err := CanonicalLine("show tailtest all")
+	if refusal := operatorError(t, err); refusal.Why() != "all is the bare command now" {
+		t.Errorf("why = %q, want the declared retired sentence", refusal.Why())
+	}
+
+	_, err = CanonicalLine("show tailtest id 7")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Problem(), "holds words") {
+		t.Errorf("problem = %q, want the leftover-word refusal", refusal.Problem())
+	}
+	if refusal.Fix() != "show tailtest | limit name <name>" {
+		t.Errorf("fix = %q, want the | limit usage", refusal.Fix())
+	}
+}
+
+// TestCanonicalLineUndeclaredCommandKeepsItsWords asks whether a command that
+// declares neither a default selector nor retired spellings keeps a word that
+// names no view as its argument, until every command declares its selector.
+//
+// VALIDATES: the transition rule of phase A2: only the view rewrite and the
+// operation-word refusal apply to such a command.
+func TestCanonicalLineUndeclaredCommandKeepsItsWords(t *testing.T) {
+	tailFixture(t)
+	for _, input := range []string{"show tailplain eth0", "show tailplain a b | json"} {
+		if got := canonicalOf(t, input); got != input {
+			t.Errorf("CanonicalLine(%q) = %q, want it unchanged", input, got)
+		}
+	}
+}
+
+// TestCanonicalLineLimitValueJudgedByKind asks whether a typed
+// `| limit <key> <value>` is refused by its key's kind with problem, why and
+// fix, and replaced by the canonical value when accepted; an untyped key keeps
+// its value.
+//
+// VALIDATES: AC-11, `| limit <key> <value>` judged by the key's kind before
+// the command runs.
+// PREVENTS: a value the kind refuses answered with no rows.
+func TestCanonicalLineLimitValueJudgedByKind(t *testing.T) {
+	tailFixture(t)
+	_, err := CanonicalLine("show tailtest | peers | limit pair foo")
+	refusal := operatorError(t, err)
+	if refusal.Problem() != "invalid pair in | limit pair" {
+		t.Errorf("problem = %q, want the kind's malformed wording", refusal.Problem())
+	}
+	if refusal.Why() != "A pair is two words joined by a slash" {
+		t.Errorf("why = %q, want the kind's form sentence", refusal.Why())
+	}
+	if refusal.Fix() != "show tailtest | peers | limit pair a/b" {
+		t.Errorf("fix = %q, want the operations typed before the key and the example", refusal.Fix())
+	}
+	if got := canonicalOf(t, "show tailtest | limit color GREEN | json"); got != "show tailtest | limit color green | json" {
+		t.Errorf("accepted value = %q, want its canonical spelling", got)
+	}
+	if got := canonicalOf(t, "show tailtest | limit name Edge1"); got != "show tailtest | limit name Edge1" {
+		t.Errorf("untyped value = %q, want the line unchanged", got)
+	}
+}
+
+// TestCanonicalLineKeepsInvocationFlags asks whether a client's invocation
+// flag typed after a command, with its value, is left out of the judgment and
+// kept on the line where it was typed, while the value word beside it is still
+// judged as the default selector's value.
+//
+// VALIDATES: the judgment sees only the command's words: `show data cat
+// --path <store> <key>` keeps `--path <store>` for the daemon's flag refusal
+// and the local `--path` route, and runs `<key>` as `| limit key <key>`.
+// PREVENTS: a flag and its value judged as leftover or selector words, which
+// refused the line before the flag refusal or the local route could read it.
+func TestCanonicalLineKeepsInvocationFlags(t *testing.T) {
+	tailFixture(t)
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	for _, tc := range []struct{ input, want string }{
+		{"show tailtest --path /tmp/store edge1", "show tailtest --path /tmp/store | limit name edge1"},
+		{"show tailtest edge1 --path=/tmp/store", "show tailtest --path=/tmp/store | limit name edge1"},
+		{"show tailtest --path /tmp/store", "show tailtest --path /tmp/store"},
+		{"show tailtest --path /tmp/store peers", "show tailtest --path /tmp/store | peers"},
+	} {
+		if got := canonicalOf(t, tc.input); got != tc.want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+	_, err := CanonicalLine("show tailtest --path /tmp/store edge1 edge2")
+	refusal := operatorError(t, err)
+	if strings.Contains(refusal.Problem(), "--path") {
+		t.Errorf("problem = %q names the flag; want only the words the command does not take", refusal.Problem())
+	}
+}
+
+// TestStreamLineReadsTheCanonicalLine asks whether the stream route reads the
+// line the one-shot route reads: one word after a streaming command with a
+// default selector reaches its handler as `| limit <key> <word>`, and a word
+// the key's kind refuses is refused before the stream opens.
+//
+// VALIDATES: AC-9 on the stream route (`monitor interface rate eth0` streams
+// as `monitor interface rate | limit name eth0`), one judgment for every route.
+// PREVENTS: the selector word dropped or passed as a token, so the stream
+// answers every subject instead of the one named.
+func TestStreamLineReadsTheCanonicalLine(t *testing.T) {
+	tailFixture(t)
+	const path = "monitor tailstream"
+	if err := RegisterCommandPath(path); err != nil {
+		t.Fatalf("record %s: %v", path, err)
+	}
+	RegisterPipeFilters([]string{path}, PipeFilter{
+		Name: "limit", Description: "narrow", Argument: ArgText,
+		Keys: []string{"name", "color"}, KeyKinds: map[string]string{"color": "test-color"},
+	})
+	RegisterDefaultSelector([]string{path}, SelectByKey("name"))
+
+	line, err := ReadStreamLine(path+" eth0", StreamRenderingEngine)
+	if err != nil {
+		t.Fatalf("ReadStreamLine refused the selector word: %v", err)
+	}
+	if words := line.Words(); !slices.Equal(words, []string{"monitor", "tailstream"}) {
+		t.Errorf("stream words = %q, want the command alone", words)
+	}
+	want := []PipeOperation{{Name: "limit", Args: []string{"name", "eth0"}}}
+	if got := line.DeclaredOperations(); !slices.EqualFunc(got, want, sameLocalPipeOperation) {
+		t.Errorf("declared operations = %+v, want %+v", got, want)
+	}
+
+	const colored = "monitor tailstreamcolor"
+	if err := RegisterCommandPath(colored); err != nil {
+		t.Fatalf("record %s: %v", colored, err)
+	}
+	RegisterPipeFilters([]string{colored}, PipeFilter{
+		Name: "limit", Description: "narrow", Argument: ArgText,
+		Keys: []string{"color"}, KeyKinds: map[string]string{"color": "test-color"},
+	})
+	RegisterDefaultSelector([]string{colored}, SelectByKey("color"))
+	if _, err := ReadStreamLine(colored+" blue", StreamRenderingEngine); err == nil {
+		t.Error("ReadStreamLine accepted a word the selector key's kind refuses; want it refused before the stream opens")
+	}
+}
+
+// TestOfflineRouteHandsTheCanonicalLine asks whether the offline route hands
+// its fallback the words of the same canonical line its pipe plan comes from:
+// a view word typed after the command reaches the handler as its declared
+// pipe operation alone, never also as a positional word.
+//
+// VALIDATES: AC-9 on the offline route, one judgment for every route
+// (`show host cpu` offline runs as `show host | cpu`, as on the daemon).
+// PREVENTS: the handler reading the raw word `peers` as an argument while the
+// plan runs it as `| peers`, so its own positional refusal answers instead.
+func TestOfflineRouteHandsTheCanonicalLine(t *testing.T) {
+	tailFixture(t)
+	const path = "show tailoffline"
+	if err := RegisterCommandPath(path); err != nil {
+		t.Fatalf("record %s: %v", path, err)
+	}
+	RegisterPipeFilters([]string{path}, PipeFilter{Name: "peers", Description: "peer rows", Argument: ArgNone})
+	var tokens []string
+	var operations []PipeOperation
+	handled := false
+	if err := RegisterOfflineDataFallback(path, func(args ValidatedArgs, _ DaemonUnanswered) LocalAnswer {
+		handled = true
+		tokens, operations = args.Tokens(), args.PipeOperations()
+		return LocalAnswer{Payload: map[string]any{"ok": true}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	var served bool
+	captureStderr(t, func() {
+		code, served = serveOfflineCause(path+" peers", noListenerCause())
+	})
+	if !served || code != 0 {
+		t.Fatalf("exit = %d served %v, want the fallback's answer", code, served)
+	}
+	if !handled {
+		t.Fatal("the fallback never ran")
+	}
+	if len(tokens) != 0 {
+		t.Errorf("handler tokens = %q, want none: peers is the view, not an argument", tokens)
+	}
+	want := []PipeOperation{{Name: "peers"}}
+	if !slices.EqualFunc(operations, want, sameLocalPipeOperation) {
+		t.Errorf("handler pipe operations = %+v, want %+v", operations, want)
+	}
+}
+
+// TestCanonicalLineUnknownCommandUnchanged asks whether a line naming no known
+// command is answered unchanged, for its route to refuse.
+func TestCanonicalLineUnknownCommandUnchanged(t *testing.T) {
+	tailFixture(t)
+	const input = "show nosuchtail peers"
+	if got := canonicalOf(t, input); got != input {
+		t.Errorf("CanonicalLine(%q) = %q, want it unchanged", input, got)
+	}
+}

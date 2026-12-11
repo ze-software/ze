@@ -116,31 +116,6 @@ var renderingOperatorList = func() string {
 	return tb.String()
 }()
 
-// FlagShaped reports whether a token is a flag rather than a value.
-//
-// It is the predicate (*Dispatcher).Dispatch refuses a daemon command by
-// (internal/component/plugin/server/command.go), and the two MUST stay one
-// function: a gate that judged flag shape differently from the daemon would
-// pass a command the daemon rejects.
-//
-// Deliberately NOT flag-shaped: "-" alone, a conventional stdin token; "--",
-// the end-of-options marker; and "-5" and friends, so a value that merely looks
-// negative is a value.
-func FlagShaped(token string) bool {
-	rest, dashed := strings.CutPrefix(token, "-")
-	if !dashed {
-		return false
-	}
-	if after, dashdash := strings.CutPrefix(rest, "-"); dashdash {
-		rest = after
-	}
-	if rest == "" {
-		return false
-	}
-	letter := rest[0]
-	return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z')
-}
-
 // FlagName answers the bare name of a flag token: "--json" and "json" both
 // answer "json". Go's flag package registers a bare name and an operator types
 // the dashed token, so every comparison between the two goes through here.
@@ -184,7 +159,10 @@ type FlagFinding struct {
 func CheckRootFlagForm(roots []string) []FlagFinding {
 	var out []FlagFinding
 	for _, name := range roots {
-		if !FlagShaped(name) || universalFlags[name] {
+		if !command.FlagShaped(name) {
+			continue
+		}
+		if universalFlags[name] {
 			continue
 		}
 		out = append(out, FlagFinding{
@@ -217,7 +195,7 @@ func DaemonCommandFlag(text string, daemonPaths map[string]bool) (path, flag str
 	fields := strings.Fields(text)
 	first := -1
 	for index, token := range fields {
-		if FlagShaped(token) {
+		if command.FlagShaped(token) {
 			first = index
 			break
 		}

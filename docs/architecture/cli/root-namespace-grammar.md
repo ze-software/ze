@@ -185,9 +185,11 @@ gate collects the populations they judge by parsing every Go source under
 | F3 | a rendering flag on any command of the `ze` surface: `--json`, `--ndjson`, `--table`, `--text`, `--yaml`, `--raw`, `--format` and `--no-header` | rendering is the pipe layer's job. Where the answer is served by `command.MustRegisterLocalData` the flag is a second spelling of `\| json` and only the operator composes; where it is not, the missing registration is the defect the finding names |
 | F4 | a flag the parser reads that `registry.RegisterCommandFlags` never declared, or a declared flag no parser reads | completion offers what the registry holds, and prose drifts from the parser in both directions |
 
-`FlagShaped` is the same predicate the daemon refuses by, called from
-`firstFlagToken`. A gate that judged flag shape differently from the daemon
-would pass a command string the daemon rejects.
+`command.FlagShaped` is the same predicate the daemon refuses by, called from
+`firstFlagToken`, and the one the tail judgment uses to leave a client's flag
+out of a command's words (`commands.md`, "Arguments"). A gate that judged flag
+shape differently from the daemon would pass a command string the daemon
+rejects.
 
 ## Decision: a declared name is a literal or a package constant
 

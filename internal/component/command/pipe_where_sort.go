@@ -1023,9 +1023,9 @@ func pipeValueString(v any) string {
 		return string(typed)
 	case bool:
 		if typed {
-			return "true"
+			return booleanTrue
 		}
-		return "false"
+		return booleanFalse
 	case nil:
 		return ""
 	default:

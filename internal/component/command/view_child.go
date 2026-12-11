@@ -98,11 +98,11 @@ func commandPathRecorded(path string) bool {
 // word above the child: a view a longer or shorter path registers is another
 // command's, and alias-against-alias shadowing stays allowed.
 func childNamedLikeView(path string) *opererr.Error {
-	cut := strings.LastIndexByte(path, ' ')
-	if cut < 0 {
+	parent, name, nested := strings.CutLast(path, " ")
+	// refuse-by-default: guards registerCommandPathFor -- a one-word path is a root command with no parent, so no view can be named like it and the path is recorded.
+	if !nested {
 		return nil
 	}
-	parent, name := path[:cut], path[cut+1:]
 	if set, held := pipeFilterRegistry.get(parent); held {
 		if _, clash := set.byName[name]; clash {
 			return ViewChildClash(parent, name, ViewPipeOperation)
