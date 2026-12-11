@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-07 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -38,7 +38,7 @@ by struct literal or ad-hoc string concatenation outside a single constructor:
 |-----|-------------------------------------|-----------------------|
 | Route reflector withdrawal key | `withdrawalKey` (`internal/component/bgp/plugins/rr/withdrawal.go`), `ownerRouteKey` (`rr.go`), `nativeInventory` and `putWithdrawalLocked` (`stored_membership.go`), plus four dead legacy walks (`walkUnicastNLRIs`, `walkNLRIsAllocating`, `walkVPNNLRIs`, `updateWithdrawalMapText`) and `textRouteKey` | Live wire, text, and stored replay paths already route through `nativeInventory` and `nlrisplit.GetPrefixKey`, but `withdrawalKey.route` and `ownerRouteKey.route` remain untyped `string` values constructed inside package `rr`, tests build raw literals with ad-hoc strings, and the dead `walkNLRIsAllocating` / `updateWithdrawalMapText` functions still carry the old `WireNLRI.String` and `textRouteKey` code |
 | Per-peer config key | `configjson.PeerConfigKey`, `PeerKey`, `GroupKey`, `LookupPeerConfig` (`internal/component/bgp/configjson/traverse.go`); `blackholecfg.Parse`; `filter_community` `newBlackholeAgreements` and `lookup`; `rpki` `parsePeerActions` and `appendPeerActions`; `role` `extractPeerRoleConfigs` and `configuredPeerKeys` (`role/config.go`) | `PeerConfigKey` exports `ID` and `Template`; `PeerKey`, `LookupPeerConfig`, and `role/config.go` key raw operator IP text so `2001:0DB8::1` misses `2001:db8::1` in `role` filters, `role` capability selectors (`CapabilityDecl.Peers`), and `rib` FlowSpec redirect config; `blackholecfg` and `rpki` each re-canonicalize on their own; `filter_community` re-parses `key.ID` and still has a dead `PeerConfigKey{ID: dest.Name}` lookup |
-| Forward body cache key | four `fwdBodyCacheKey` literals: two in `forward_rs.go` (`:805`, `:862`), two in `reactor_api_forward.go` (`:1397`, `:1450`), type in `forward_body.go` | Any site in package `reactor` can build a literal with omitted fields; `buildFwdBody` reads `maxMsgSize` and `peer.sendContext()` beside the key fields, and no test proves `destCtxID` and `extended` determine both |
+| Forward body cache key | four `fwdBodyCacheKey` literals: two in `forward_rs.go` (`:842`, `:901`), two in `reactor_api_forward.go` (`:1549`, `:1604`; lines verified 2026-12-07), type in `forward_body.go` | Any site in package `reactor` can build a literal with omitted fields; `buildFwdBody` reads `maxMsgSize` and `peer.sendContext()` beside the key fields, and no test proves `destCtxID` and `extended` determine both |
 
 **Goal.** Each of the three keys is a type with unexported fields in a package
 of its own, built only by its constructors, which take every identifying fact.
@@ -96,8 +96,8 @@ Verified against HEAD on 2026-11-26.
 - [ ] `internal/component/bgp/plugins/rr/rr.go` - `ownerRouteKey`, `handleStateDown`, `sendPeerDown`, `sendDepartureBatch`, `withdrawalGroup`, `nlriDelCmd`
 - [ ] `internal/core/bgp/nlri/nlrisplit/prefix_key.go` - `GetPrefixKey`, `RouteCIDR`, `KeysByCIDR`, `keyOpaque`, `keyEVPN`
 - [ ] `internal/component/bgp/reactor/forward_body.go` - `fwdBodyCacheKey`, `buildFwdBody`, `fwdSplitParsedUpdate`
-- [ ] `internal/component/bgp/reactor/forward_rs.go` - two `fwdBodyCacheKey` literals (`:805`, `:862`)
-- [ ] `internal/component/bgp/reactor/reactor_api_forward.go` - two `fwdBodyCacheKey` literals (`:1397`, `:1450`)
+- [ ] `internal/component/bgp/reactor/forward_rs.go` - two `fwdBodyCacheKey` literals (`:842`, `:901`)
+- [ ] `internal/component/bgp/reactor/reactor_api_forward.go` - two `fwdBodyCacheKey` literals (`:1549`, `:1604`)
 - [ ] `internal/component/bgp/reactor/forward_path_id.go` - `fwdRegenerateRawPathIDs`, `fwdPathIDMemo.framed`
 - [ ] `internal/component/bgp/reactor/peer_forward_facts.go` - `maxMsgSize` derived from `MaxMessageLength(msgtype.TypeUPDATE, extendedMsg)`
 - [ ] `internal/component/bgp/configjson/traverse.go` - `PeerConfigKey`, `PeerKey`, `GroupKey`, `KeyFor`, `LookupPeerConfig`, `PeerSelectors`
@@ -119,6 +119,8 @@ Verified against HEAD on 2026-11-26.
 | `filter_community` `newBlackholeAgreements`, `lookup` | Reads `key.Template` and re-parses `key.ID` via `netip.ParseAddr`; `lookup` probes `byTemplate` with a non-template literal `PeerConfigKey{ID: dest.Name}` which always misses |
 | `role/config.go` (`extractPeerRoleConfigs`, `configuredPeerKeys`, `extractRoleCapabilities`) | Stores raw `PeerRemoteIP` text in `configs`, `nameToIP`, `configuredPeerKeys`, and `CapabilityDecl.Peers`; runtime readers (`getFilterConfig`, `PeerSelectors`) pass canonical `netip.Addr.String()`, so non-canonical IPv6 spellings (such as `2001:0DB8::1`) silently miss role policy and omit Role capability 9 on OPEN |
 | `rib/rib_flowspec_redirect.go`, `rib/rib_blackhole.go`, `internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go` | Key and query maps via `configjson.KeyFor` and `configjson.LookupPeerConfig`; `rib_flowspec_redirect.go` stores raw `PeerKey` spellings while `flowSpecRedirectChecked` passes canonical `addr.String()`, so non-canonical IPv6 spellings miss there too |
+| Further `PeerConfigKey` field readers found 2026-12-07: `rib` `canonicalPeerConfigKey` (`rib_srv6_resolvability_config.go`), `rpki` `collectRPKIPeerConfigDiagnostics` (`doctor.go`), `filter_community` `peerAgreedBlackhole` (`doctor.go`) and `changedBlackholeAgreements` (`filter_community.go`) | `canonicalPeerConfigKey` re-parses `key.ID` and builds a literal from `addr.Unmap().String()`; `collectRPKIPeerConfigDiagnostics` re-parses `key.ID` without `Unmap`; `peerAgreedBlackhole` probes the `blackholecfg.Parse` map with a literal built from `addr.Unmap().String()` while `Parse` stores `addr.String()`, so a peer written `::ffff:192.0.2.1` misses its own agreement in the doctor check; `changedBlackholeAgreements` reads `.Template` and `.ID`. The `origin.Template` reads in `rs`, `filter_irr`, `rib` `parseSelectionDeferralConfig` and `role` `reportsRoleless` are `configjson.PeerOrigin`, not `PeerConfigKey`, and do not change |
+| `Reactor.addPeerLocked` (`internal/component/bgp/reactor/reactor_peers.go`) | Stores every peer's `settings.Address` as `Unmap()` of what config wrote, so every runtime reader holds the unmapped address; a config key kept in the mapped spelling is one no reader produces |
 
 **Behavior to preserve:**
 - Forwarded UPDATE bytes and the zero-copy same-context forward path (zero per-destination heap allocation from the forward key).
@@ -131,6 +133,7 @@ Verified against HEAD on 2026-11-26.
 - Move the route reflector route identity key into `internal/component/bgp/plugins/rr/routekey/` with unexported fields (`family`, `addPath`, `pathID`, registered key) and constructor `routekey.New(fam, addPath, pathID, raw, withdraw)` backed by `nlrisplit.GetPrefixKey`, change `withdrawalKey.route` and `ownerRouteKey.route` from `string` to `routekey.Key` (retaining numeric `owner` and `connection` on `withdrawalKey`), and delete the four superseded legacy walks (`walkUnicastNLRIs`, `walkNLRIsAllocating`, `walkVPNNLRIs`, `updateWithdrawalMapText`) and dead `textRouteKey`.
 - Move `fwdBodyCacheKey` into `internal/component/bgp/reactor/fwdkey/` with unexported fields and a value-returning constructor, replace all four literal sites, and prove (or extend) the key against `maxMsgSize` and `peer.sendContext()` in `buildFwdBody`.
 - Make `configjson.PeerConfigKey`'s fields unexported (`addr netip.Addr`, `group string`, `template bool`), canonicalize in `PeerKey` and `LookupPeerConfig` (adding `AddrKey(netip.Addr)` and read accessors `IsTemplate()`, `Addr()`, `Group()`, `String()`), delete the duplicate canonicalizations in `blackholecfg.Parse` and `rpki` `parsePeerActions`, remove `filter_community`'s string re-parse and dead `dest.Name` literal lookup, and canonicalize `role/config.go` (`configs`, `nameToIP`, `configuredPeerKeys`, and `CapabilityDecl.Peers`) through `configjson.PeerKey`.
+- The canonical address is the one `netip.ParseAddr` returns with `Unmap()` applied, the form `Reactor.addPeerLocked` gives every peer, so `2001:0DB8::1` keys as `2001:db8::1` and `::ffff:192.0.2.1` as `192.0.2.1`. `AddrKey` applies the same `Unmap()` to an address a reader holds. The remaining per-consumer canonicalizations go with it: `rib` `canonicalPeerConfigKey` and the re-parse in `rpki` `collectRPKIPeerConfigDiagnostics` are deleted, `filter_community` `peerAgreedBlackhole` looks up through `AddrKey`, and `changedBlackholeAgreements` reads the accessors.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -226,6 +229,31 @@ Verified against HEAD on 2026-11-26.
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into" | agrees | Not touched: no config printer changes |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is" | agrees | The duplicate remote-address refusal keeps its line and its hint placement; only the comparison becomes canonical (AC-8) |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares" | agrees | Peer list keys stay the names the operator wrote; only plugin-side lookups canonicalize the remote address, and the duplicate remote-address check compares canonical addresses so two peers whose addresses differ only in spelling are refused (AC-8) rather than collapsed under one `PeerConfigKey` |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops" | agrees | Not touched: no command path or pipe changes; `show bgp rpki status` and the `rr` show command keep their paths |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | Not touched: no pipe operation changes |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "When BGP graceful restart is enabled, reserve storage for its restart marker" | agrees | Not touched: the graceful-restart marker reservation under `internal/component/bgp/config/` is unchanged; only `checkDuplicateRemoteIPs` changes there |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a record holding scalar keys beside a nested list" | agrees | Not touched: `show bgp rpki status` emits the same JSON through the accessors, so its text and table rendering is unchanged |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "views are declared command-owned pipe operations" | agrees | Not touched: `role` still injects Capability 9 through `CapabilityDecl.Peers`; no peer view or pipe changes |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "MTU, MAC address, and interface/IP migration are declarative through configuration editing" | agrees | Not touched: no interface command or interface state changes |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode" | agrees | Not touched: `PeerConfigKey` is canonicalized inside each plugin's own config parse; offline validation and query mode are unchanged |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | Not touched: no graceful-restart config syntax changes; the `rr` retention paths keep their numeric owner and connection beside the typed route key |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-04 | "answers a route refresh the way ExaBGP does" | agrees | Not touched: which routes a refresh re-sends is unchanged; `fwdkey` only keys body reuse between destinations |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Not touched: no neighbor inspection output changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | Not touched: no bridge or endpoint config changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-05 | "The routes of a migrated ExaBGP script skip the RIB" | agrees | Not touched: no RIB or bus distribution switch changes; the forward body key changes how bodies are shared, not which routes are sent |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request" | agrees | Not touched: UPDATE delivery to the wrapper is unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support" | agrees | Not touched: no dampening is added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately" | agrees | Not touched: re-advertisement timing and coalescing are unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | Not touched: which families are re-sent is unchanged; a re-sent route reaches `buildFwdBody` with the same inputs, and AC-5 keeps equal keys meaning equal bodies |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | Not touched: link-scope publication is unchanged; `fwdkey.New` reads the destination's forward facts snapshot as the literals do today |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | The new scenario `bgp-rr-departure-equal-length-evpn-frr` is pure BGP and declares no kernel capability |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison" | agrees | Not touched: no api-flow comparison changes |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4" | agrees | Not touched: no VPN helper changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Not touched: no restore path changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "During a live configuration restore, stage the selected configuration with its filter inputs" | agrees | Not touched: no restore staging or evaluation hold changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Keep the BGP graceful-restart marker beside the database" | agrees | Not touched: the marker and its reservation are unchanged |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub" | agrees | Not touched: no managed listener or certificate changes; `rib`'s fleet samples are unchanged |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "An authorized operator can commit the first or a later version" | agrees | Not touched: no fleet web editing changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -286,6 +314,7 @@ Verified against HEAD on 2026-11-26.
 | A-2 | `maxMsgSize` is a function of `extendedMsg` alone on the forward path | `peer_forward_facts.go:474`, `int(message.MaxMessageLength(msgtype.TypeUPDATE, extendedMsg))` | `fwdkey.Key` must carry `maxMsgSize` | AC-5 test (`TestFwdBodyKeyDeterminesBuilderInputs`) | unvalidated |
 | A-3 | Every family the route reflector can receive has a registered splitter and key, or falls back to `keyOpaque` which preserves full NLRI bytes | `nlrisplit.GetPrefixKey` default `keyOpaque` (`prefix_key.go:57-64`) | an opaque family without a custom key stays keyed by its full NLRI bytes, never by byte length | `TestRouteKeyUsesRegisteredIdentity` | unvalidated |
 | A-4 | `update hex` withdraws every family `ParseUpdateWire` accepts in `MP_UNREACH_NLRI` (including EVPN and multicast ADD-PATH) | `update_wire.go` `ParseUpdateWire` uses `nlrisplit.GetWithdraw` | source-down withdrawal of an EVPN or multicast ADD-PATH route fails | `test/plugin/rr-withdraw-equal-length-evpn.ci`, `TestRRWithdrawalKeepsMulticastAddPathApart` | unvalidated |
+| A-6 | Every runtime reader of a per-peer config key holds the unmapped peer address | `Reactor.addPeerLocked` stores `settings.Address.Unmap()`; `filter_community` `lookup` and `rib` `canonicalPeerConfigKey` already unmap | a reader holding a mapped address misses a key `PeerKey` stored unmapped; `AddrKey` unmapping its argument closes that for typed readers, and `LookupPeerConfig` applies the same canonicalization to a string address | `TestPeerKeyCanonicalAcrossSpellings` (mapped and unmapped spellings), `TestDuplicateRemoteIPComparesCanonicalAddress` | unvalidated |
 | A-5 | `fwdkey.New(...)` returning a small struct by value is inlined and allocates nothing | Go escape analysis | hot-path allocation per destination on fan-out | `-gcflags=-m` on `internal/component/bgp/reactor` and forward benchmark allocs/op | unvalidated |
 
 ### Risks
@@ -320,9 +349,9 @@ Verified against HEAD on 2026-11-26.
 | AC-3 | Two ADD-PATH paths (distinct Path Identifiers, including zero) of one IPv4 or IPv6 multicast prefix through `bgp-rr`, one withdrawn, followed by source down; plus a non-ADD-PATH route beside an ADD-PATH Path Identifier `0` route for the same prefix | Both ADD-PATH paths occupy distinct `routekey.Key` entries keyed by `(family, addPath, pathID, registeredKey)`, and a non-ADD-PATH route (`addPath=false, pathID=0`) never collides with an ADD-PATH Path Identifier `0` route (`addPath=true, pathID=0`); withdrawing one leaves the other tracked; on source down the surviving path is withdrawn under its Path Identifier | None: RFC 7911 identity (ADD-PATH presence and Path Identifier, including zero) applies uniformly across every address family |
 | AC-4 | The same two routes delivered through the fork-mode text path (`reflectText` -> `textRecords`) | `textRecords` encodes each entry and constructs its key through `routekey.New` via `nativeInventory`, pairing each withdrawal with its announcement and withdrawing remaining entries on source down | None: `updateWithdrawalMapText` and `textRouteKey` are deleted so no second text-keying path survives |
 | AC-5 | Two destinations sharing a `ContextID` and `extendedMsg` flag in `buildFwdBody` | `TestFwdBodyKeyDeterminesBuilderInputs` proves that `fwdkey.Key` uniquely determines every input `buildFwdBody` reads (including `maxMsgSize` and the send context's ADD-PATH flags); if any builder input can differ across equal keys, `fwdkey.Key` carries that input so the resulting bodies stay distinct | Shared body reuse when all builder inputs agree, because sharing identical builds is the cache's purpose |
-| AC-6 | A peer address written in non-canonical form in config (`2001:0DB8::1`) while the live session reports canonical `2001:db8::1` | `configjson.PeerKey` produces the exact same `PeerConfigKey` as `AddrKey(netip.MustParseAddr("2001:db8::1"))`; `rpki`, `role` (including `CapabilityDecl.Peers` and `nameToIP`), `rib` (blackhole and FlowSpec redirect), `cmd/announce`, and `filter_community` all resolve the per-peer setting, and per-consumer canonicalizations in `blackholecfg` and `rpki` are gone | None: every peer-config consumer reads canonical addresses from `configjson` |
+| AC-6 | A peer address written in non-canonical form in config (`2001:0DB8::1`) while the live session reports canonical `2001:db8::1` | `configjson.PeerKey` produces the exact same `PeerConfigKey` as `AddrKey(netip.MustParseAddr("2001:db8::1"))`; `rpki`, `role` (including `CapabilityDecl.Peers` and `nameToIP`), `rib` (blackhole and FlowSpec redirect), `cmd/announce`, and `filter_community` all resolve the per-peer setting; a peer written `::ffff:192.0.2.1` keys as `192.0.2.1`, the address the reactor gives its session, and its blackhole agreement is found by the `filter_community` doctor check; per-consumer canonicalizations in `blackholecfg`, `rpki` and `rib` are gone | None: every peer-config consumer reads canonical addresses from `configjson` |
 | AC-7 | A configured peer and a dynamic peer group sharing the same name | `PeerKey` and `GroupKey` produce distinct `PeerConfigKey` values; a lookup for the peer resolves only the peer's entry and never returns the dynamic group template, while a dynamic group member resolves the group template | Dynamic group template lookup for members created from that dynamic group, which have no static peer entry |
-| AC-8 | Two configured peers whose remote addresses differ only in spelling (`2001:0DB8::1` and `2001:db8::1`) | The config is refused by `checkDuplicateRemoteIPs` (`internal/component/bgp/config/resolve.go`), which compares canonical `netip.Addr` values, naming both peers; today it compares the raw text and accepts the pair, which a canonical `PeerConfigKey` would then collapse into one key so one peer's per-peer settings answer for the other | Two peers with genuinely different addresses load as before; an unparseable address is refused by the leaf's YANG type before this check runs |
+| AC-8 | Two configured peers whose remote addresses differ only in spelling (`2001:0DB8::1` and `2001:db8::1`) | The config is refused by `checkDuplicateRemoteIPs` (`internal/component/bgp/config/resolve.go`), which compares canonical `netip.Addr` values (the same `Unmap()` form `PeerKey` keys, so `::ffff:192.0.2.1` beside `192.0.2.1` is refused too), naming both peers; today it compares the raw text and accepts the pair, which a canonical `PeerConfigKey` would then collapse into one key so one peer's per-peer settings answer for the other | Two peers with genuinely different addresses load as before; an unparseable address is refused by the leaf's YANG type before this check runs |
 
 ## End-to-End User Stories
 
@@ -374,24 +403,19 @@ prints them in a command the checker can read, and removes each on an
 `MP_UNREACH_NLRI` withdrawal; name each function. Until then the scenario's
 expectations are unverified.
 
-## Files to Modify
-- `internal/component/bgp/plugins/rr/withdrawal.go` - change `withdrawalKey.route` to `routekey.Key`; delete dead `walkUnicastNLRIs`, `walkNLRIsAllocating`, `walkVPNNLRIs`, and `updateWithdrawalMapText`
-- `internal/component/bgp/plugins/rr/stored_membership.go` - construct route keys via `routekey.New` in `nativeInventory`; update `putWithdrawalLocked`, `setWithdrawalEntryLocked`, `deleteWithdrawalLocked`, `removeWithdrawalLocked`, `nativeKeyFor`, `sourceMemberLocked`, `lookupNativeLocked`; delete dead `textRouteKey`
-- `internal/component/bgp/plugins/rr/rr.go` - change `ownerRouteKey.route` to `routekey.Key`
-- `internal/component/bgp/reactor/forward_body.go`, `forward_rs.go`, `reactor_api_forward.go` - replace `fwdBodyCacheKey` and all four literal sites with `fwdkey.Key` and `fwdkey.New`
-- `internal/component/bgp/configjson/traverse.go` - make `PeerConfigKey` fields unexported (`addr netip.Addr`, `group string`, `template bool`), add `AddrKey`, read accessors, and canonicalizing `PeerKey` and `LookupPeerConfig`
-- `internal/component/bgp/blackholecfg/blackholecfg.go` - replace per-consumer address parsing and `PeerConfigKey` literal with `configjson.PeerKey`
-- `internal/component/bgp/plugins/rpki/rpki_config.go`, `rpki_status.go` - delete per-consumer canonicalization in `parsePeerActions`; switch `.Template`/`.ID` reads to `PeerConfigKey` accessors
-- `internal/component/bgp/plugins/filter_community/blackhole.go` - use `PeerConfigKey` accessors (`IsTemplate()`, `Addr()`) and remove the dead `PeerConfigKey{ID: dest.Name}` lookup
-- `internal/component/bgp/plugins/role/config.go` - canonicalize peer address strings in `extractPeerRoleConfigs`, `nameToIP`, `configuredPeerKeys`, and `extractRoleCapabilities` via `configjson.PeerKey`
-- `internal/component/bgp/config/resolve.go` - `checkDuplicateRemoteIPs` compares canonical `netip.Addr` values (AC-8; it keys `seen` by the raw `config.BGPRemoteIP` text at HEAD, read 2026-12-07)
-- `docs/architecture/core-design.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/config/syntax.md`, `docs/architecture/wire/nlri.md`, `docs/architecture/update-building.md`, `docs/guide/route-reflection.md` - document the three typed keys and repoint the deleted `walk*` and `fwdBodyCacheKey` anchors to `routekey`, `nativeInventory`, and `fwdkey`
+## Subsystems changed
 
-## Files to Create
-- `internal/component/bgp/plugins/rr/routekey/routekey.go`, `routekey_test.go` - the route reflector's route identity key type (unexported fields) and `nlrisplit.GetPrefixKey`-backed constructor
-- `internal/component/bgp/reactor/fwdkey/fwdkey.go`, `fwdkey_test.go` - the forward body cache key type (unexported fields) and value constructor
-- `test/plugin/rr-withdraw-equal-length-evpn.ci`, `test/plugin/rpki-per-peer-address-spelling.ci`
-- `test/interop/scenarios/bgp-rr-departure-equal-length-evpn-frr/`
+- `internal/component/bgp/plugins/rr/` - `withdrawalKey.route` and `ownerRouteKey.route` become `routekey.Key`; `nativeInventory` builds every route key through `routekey.New`, and the withdrawal-map helpers take the typed key; the four dead legacy walks and `textRouteKey` are deleted.
+- `internal/component/bgp/plugins/rr/routekey/` (new) - the reflector's route identity key: unexported family, ADD-PATH presence, Path Identifier and registered-key fields, built only by a constructor backed by `nlrisplit.GetPrefixKey`.
+- `internal/component/bgp/reactor/` - the four forward body cache key sites call `fwdkey.New`, the package-private `fwdBodyCacheKey` type is deleted, and `buildFwdBody` reads only inputs the key determines (AC-5).
+- `internal/component/bgp/reactor/fwdkey/` (new) - the forward body cache key: a fixed-size comparable value with unexported fields and one inlined value constructor.
+- `internal/component/bgp/configjson/` - `PeerConfigKey` holds an unexported canonical `netip.Addr`, group name and template flag; `AddrKey` and the read accessors are added, and `PeerKey` and `LookupPeerConfig` canonicalize.
+- `internal/component/bgp/config/` - `checkDuplicateRemoteIPs` compares canonical addresses (AC-8).
+- `internal/component/bgp/blackholecfg/` - `Parse` keys a peer through `configjson.PeerKey`; its own address parse and key literal are deleted.
+- `internal/component/bgp/plugins/rpki/` - `parsePeerActions` and `collectRPKIPeerConfigDiagnostics` lose their own canonicalization; status rendering and the doctor check read the accessors with identical output.
+- `internal/component/bgp/plugins/filter_community/` - `newBlackholeAgreements` and `changedBlackholeAgreements` read the accessors, `lookup` loses its dead name probe, and `peerAgreedBlackhole` looks up through `AddrKey`.
+- `internal/component/bgp/plugins/role/` - the peer address keys of `configs`, `nameToIP`, `configuredPeerKeys` and `CapabilityDecl.Peers` come from `configjson.PeerKey`'s canonical accessor.
+- `internal/component/bgp/plugins/rib/` - `canonicalPeerConfigKey` is deleted; the SRv6 resolvability config keys peers through `configjson` alone.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -473,7 +497,7 @@ none
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- create `rr/routekey/` and `reactor/fwdkey/`, unexport `configjson.PeerConfigKey` fields with constructors and accessors, move every production and test literal site onto constructors, delete the four dead legacy walks in `rr/withdrawal.go` and dead `textRouteKey`, and write the failing wiring tests
    - Tests: `TestRRWithdrawalKeepsEqualLengthRoutesApart`, `TestRRWithdrawalKeepsMulticastAddPathApart`, `TestRRTextPathPairsWithdrawal`, `TestFwdBodyKeyDeterminesBuilderInputs`, `TestPeerKeyCanonicalAcrossSpellings`, `TestRoleCanonicalizesNonCanonicalIPv6PeerKeys`, `test/plugin/rr-withdraw-equal-length-evpn.ci`, `test/plugin/rpki-per-peer-address-spelling.ci`
-   - Files: `rr/routekey/`, `reactor/fwdkey/`, `configjson/traverse.go`, `rr/withdrawal.go`, `rr/stored_membership.go`, `rr/rr.go`, `reactor/forward_body.go`, `reactor/forward_rs.go`, `reactor/reactor_api_forward.go`, `blackholecfg/blackholecfg.go`, `rpki/rpki_config.go`, `rpki/rpki_status.go`, `filter_community/blackhole.go`, `role/config.go`
+   - Subsystems: every directory under `## Subsystems changed`
    - Verify: tree compiles with zero literals outside the three key packages (AC-1); new tests fail on the unfixed canonicalization / proof gaps before fixes land
 2. **Phase: Route reflector key and proof** -- finalize `rr/routekey.New` on `nlrisplit.GetPrefixKey`, migrate `receive_owner_test.go` off `updateWithdrawalMapText`, complete unit tests, `test/plugin/rr-withdraw-equal-length-evpn.ci`, FRR source research, and interop scenario `bgp-rr-departure-equal-length-evpn-frr` (AC-2, AC-3, AC-4)
 3. **Phase: Forward body cache key** -- finalize `reactor/fwdkey` and `TestFwdBodyKeyDeterminesBuilderInputs`; if any builder input differs across equal keys, extend `fwdkey.Key` (or read from `bgpctx.Registry.Get(destCtxID)`); verify inlining and zero allocations with `-gcflags=-m` (AC-5, A-5)
@@ -483,7 +507,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-7 has an implementation at file and symbol |
+| Completeness | Every AC-1..AC-8 has an implementation at file and symbol |
 | Correctness | The add and delete arms of `updateWithdrawalMapWire`, `textRecords`, and `storedInventory` all build keys through `routekey.New` via `nativeInventory`, differing only in `withdraw` |
 | Data flow | No family name or SAFI branch left in `rr/withdrawal.go` or `rr/routekey`; route identity comes solely from `nlrisplit.GetPrefixKey` |
 | Rule: performance | `fwdkey.New` is inlined and the fan-out allocates no more than before |
@@ -555,6 +579,7 @@ none
 | Route key package inside `bgp-rr` (`rr/routekey`) | One shared route identity type in `internal/core/bgp/nlri` used by rr and rs | rs is keyed right today and is outside the three cases Thomas named; the identity fact is already declared once in `nlrisplit.GetPrefixKey`, which both read |
 | Forward key package under `reactor` (`reactor/fwdkey`) | Keeping the struct in `reactor` with a constructor | In its own package a composite literal does not compile; inside `reactor` nothing stops a fifth literal site |
 | Peer config key stays in `configjson` | A new package | `configjson` is already a package of its own and every consumer imports it; unexporting its fields enforces constructor-only construction with minimal churn |
+| The canonical peer address is `Unmap()` of the parsed address | Spelling canonicalization alone (`addr.String()`, what `blackholecfg` and `rpki` do today) | The reactor gives every peer its unmapped address (`Reactor.addPeerLocked`), so a key kept mapped is one no reader produces; two consumers already unmap, and the `filter_community` doctor check misses a mapped peer's agreement today because `blackholecfg.Parse` does not. One form for every consumer is the point of the single constructor |
 | `recordCreatedPeerLocked` leaves this spec | Keep it as part of the peer config key | It is a NAME in the running tree, built at one site; the defect is a missing collision refusal, which a type does not give |
 
 ## Known Limitations
@@ -577,9 +602,9 @@ Add `// RFC 7911 Section 2: "<quoted text>"` above `rr/routekey`'s Path Identifi
 - [ ] FRR source read for the interop scenario (owed research above)
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1 to AC-7 each proven by a named test
+- [ ] AC-1 to AC-8 each proven by a named test
 - [ ] Wiring Test table complete
-- [ ] Scoped runs: `./le test unit pkg` for `rr`, `rr/routekey`, `reactor`, `reactor/fwdkey`, `configjson`, `blackholecfg`, `rpki`, `role`, `rib`, `filter_community`, `cmd/announce`; the two `.ci` tests through `./le test bgp plugin`; `INTEROP_SCENARIO=bgp-rr-departure-equal-length-evpn-frr ./le test integration interop`; `./le rfc check`
+- [ ] Scoped runs: `./le test unit pkg` for `rr`, `rr/routekey`, `reactor`, `reactor/fwdkey`, `configjson`, `bgp/config`, `blackholecfg`, `rpki`, `role`, `rib`, `filter_community`, `cmd/announce`; the two `.ci` tests through `./le test bgp plugin`; `INTEROP_SCENARIO=bgp-rr-departure-equal-length-evpn-frr ./le test integration interop`; `./le rfc check`
 - [ ] Interop scenario green, with the red phase recorded
 
 ### TDD
