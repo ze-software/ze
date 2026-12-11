@@ -16,6 +16,22 @@ The main session stated its reading back to him and he confirmed it: `policy { a
 
 Relayed by the main session as his ruling; no words of his were transcribed for it. A BGP prefix-list entry may name an address group (the main session's example was an entry naming `@customers` with `le 24`). Each prefix of the group becomes a route-matching entry that carries that entry's `ge` and `le` bounds. Prefix-lists stay the route-filter concept.
 
+## Third ruling, the same day: a deny, drop or reject rule naming an empty group
+
+Asked what a rule that refuses, drops or rejects traffic does when it names an empty address group, with the options to refuse the commit, or to accept the rule as matching nothing, he chose "Refuse the commit": such a rule is refused at commit, and the refusal carries the fix.
+
+## Fourth ruling, the same day: an explicit keyword for nobody
+
+His words, as voice-transcribed and relayed by the main session:
+
+> "we shoud have an special keyword for the list meaning "nobody" explicitely"
+
+The main session stated this reading back to him and he confirmed it: one keyword, `none`, may stand alone in any address list (`allow-from [ none ]` admits nobody; `policy address-group quarantine { address [ none ]; }` is a group deliberately holding nobody). An empty list or an empty group never means anything on its own: Ze refuses it at commit and says to write `none` if nobody is intended. A rule that blocks traffic and names a group holding `none` is refused too (the third ruling), because it would block nobody. An absent list still means no restriction.
+
+## Fifth ruling, the same day: `firewall domain-group` is replaced
+
+Asked whether to remove `firewall domain-group`, he chose "Yes, replace it": a list fed by DNS names becomes a member source of `policy address-group` (`policy { address-group cdn { domain-names [ example.net ]; } }`), and `firewall domain-group`, its commands and its plugin are removed, with every config, test and doc that uses it converted in the same work.
+
 ## What the main session read from them
 
 These points are readings, not his words.
@@ -30,3 +46,5 @@ These points are readings, not his words.
 
 - `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "`policy { address-group <name> }` is Ze's one named list": that page documents the shared value types every match leaf uses (section 9, "Value Typing") and how a leaf names something defined elsewhere.
 - `docs/architecture/core-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "A BGP prefix-list entry may name an address group": that page documents the policy filter chain the prefix-list filter runs in.
+- `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the rows of 2026-12-11 that begin "Refuse the commit: a deny, drop or reject rule" (third ruling) and "One keyword, `none`, may stand alone in any address list" (fourth ruling).
+- `docs/architecture/firewall/firewall-domain-group.md`, `## Design decisions`, the row of 2026-12-11 that begins "Replace `firewall domain-group` with an address group" (fifth ruling): that page documents the DNS-fed list it replaces.

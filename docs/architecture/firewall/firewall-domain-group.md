@@ -354,6 +354,12 @@ The enricher answers with the whole `sets` value rather than a side map, because
 through every set it does not own, so the other owners' sets render exactly as
 they did.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Replace `firewall domain-group` with an address group: a list fed by DNS names becomes a member source of `policy address-group` (`policy { address-group cdn { domain-names [ example.net ]; } }`), and `firewall domain-group`, its commands and its plugin are removed, with every config, test and doc that uses it converted in the same work. Asked whether to remove `firewall domain-group`, Thomas chose "Yes, replace it". | Keeping `firewall domain-group`, its commands or its plugin beside `policy address-group`; a DNS-fed named address list of any kind other than a member source of an address group; a config, test or doc left naming `domain-group` | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-11 |
+
 ## Facts
 
 | Fact | Source | Status | Date |
