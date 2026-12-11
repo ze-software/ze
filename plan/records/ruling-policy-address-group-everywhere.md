@@ -1,0 +1,32 @@
+# Ruling: `policy address-group` is the one named address list, referenced from every address match
+
+- **Date:** 2026-12-11
+- **Owner:** Thomas Mangin
+- **Context:** The design of `plan/post-release/features/spec-service-source-access-lists.md` proposed a named list of addresses, `policy { address-group <name> }`, referenced as `@name` from a service's `allow-from` and `deny-from`, and left open (its Choices C-2 and C-4) where the list lives and whether a firewall term may reference it too. The design judge also found that the rule for one address member (a bare host is its /32 or /128, host bits are refused with the fix) was stated twice, once by the firewall's address parser and once by the service check.
+
+## Decision
+
+Asked whether named lists live under `policy` as `address-group`, his words, as voice-transcribed and relayed by the main session:
+
+> "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code"
+
+The main session stated its reading back to him and he confirmed it: `policy { address-group <name> }` is Ze's single named address list, and every config place where an operator writes addresses or prefixes to match accepts `@name`, firewall terms included.
+
+## Second ruling, the same day: a BGP prefix-list entry may name a group
+
+Relayed by the main session as his ruling; no words of his were transcribed for it. A BGP prefix-list entry may name an address group (the main session's example was an entry naming `@customers` with `le 24`). Each prefix of the group becomes a route-matching entry that carries that entry's `ge` and `le` bounds. Prefix-lists stay the route-filter concept.
+
+## What the main session read from them
+
+These points are readings, not his words.
+
+1. One definition, many references: an address group is defined once under `policy` and every address match names it as `@name`. No feature adds a named address list of its own kind beside it.
+2. A match leaf gains groups by using one shared YANG type, never by code of its own; the group names reach the config engine through one `ze:reference` source.
+3. The rule for one member (a prefix, or a bare host that stands for its /32 or /128, host bits refused with the fix) is declared once and taken by every parser of an address member, the firewall's included.
+4. A prefix-list keeps route-match semantics. A group named by an entry contributes its prefixes; the entry contributes the length bounds.
+5. The work is split: a foundation spec (`plan/post-release/features/spec-policy-address-group.md`) owns the group, the `@name` syntax, the shared type, the reference source, delivery and the member rule; the service lists and every other consumer depend on it.
+
+## Where it is recorded
+
+- `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "`policy { address-group <name> }` is Ze's one named list": that page documents the shared value types every match leaf uses (section 9, "Value Typing") and how a leaf names something defined elsewhere.
+- `docs/architecture/core-design.md`, `## Design decisions`, the row of 2026-12-11 that begins "A BGP prefix-list entry may name an address group": that page documents the policy filter chain the prefix-list filter runs in.
