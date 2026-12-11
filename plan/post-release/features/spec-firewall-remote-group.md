@@ -7,9 +7,9 @@
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Scope | config |
-| Depends | - |
+| Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
-| Updated | 2026-09-02 |
+| Updated | 2026-12-11 |
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so
      an absent section reads as "inapplicable" rather than "skipped".
@@ -104,6 +104,26 @@ Still deliberately out of scope, unchanged:
 `plan/post-release/features/spec-firewall-dynamic-address-group.md` owns packet-triggered population
 through nftables `dynset`, and owns finishing the inert `flags-dynamic` and
 `flags-timeout` lowering in `applySet`.
+
+## Amendment (2026-12-11): the URL-fed list is a `policy address-group`
+
+Under the owner ruling of 2026-12-11
+(`plan/records/ruling-policy-address-group-everywhere.md`),
+`policy { address-group <name> }` is Ze's one named address list. A list
+downloaded from a URL is an address group whose members come from the URL (a
+second member source beside `address`), referenced as `@name` like any group,
+not a firewall set of its own kind. Its members change between commits, so this
+spec owns the seam that carries a refreshed member set to each consumer that
+names the group, in process and forked; a consumer that does not follow that
+seam refuses a URL-fed group at commit (AC-19). Depends gains
+`plan/post-release/features/spec-policy-address-group.md`, which owns the group,
+its `address` members, the member rule and the `@name` reference.
+
+For the URL source, this replaces the placement of the source on the firewall's
+`list set` in the scope change of 2026-09-02 above; the sections below still
+describe that placement and are redesigned at this spec's next DESIGN gate,
+which keeps the cache, the last-good answer on a failed fetch, the per-group and
+global refresh intervals and the show, update and clear commands.
 
 ## Required Reading
 
@@ -237,6 +257,18 @@ through nftables `dynset`, and owns finishing the inert `flags-dynamic` and
 | Firewall named-set schema and transparent YANG choice flattening | `internal/component/firewall/yang/ze-firewall-conf.yang` (`list set`), `internal/component/config/yang_schema.go` (`flattenChoiceCases`) | Defines named sets with literal `list element` members and flattens YANG `choice`/`case` nodes transparently at the data layer | Extends: wraps literal elements and external sources in a `choice` on `list set` so literal configs stay unchanged |
 | Domain-sourced firewall set plugin and command surface | `internal/component/firewall/plugins/domain/command.go` (`domainPlugin.handleCommand`, `showDomainGroup`, `updateDomainGroup`, `clearDomainGroup`) | Resolves domain-based firewall sets and exposes show, update, and clear operator commands | Extends: adds the URL source, shared disk cache, conditional refresh/retry, and dynamic name completion inside one sourced-set plugin |
 | Firewall table registry and family-split set builder | `internal/component/firewall/registry.go` (`RegisterTables`, `ApplyAll`), `internal/component/firewall/plugins/irr/sets.go` (`maxPrefixesPerFamily`, `buildSets`) | Registers per-owner nftables sets for merged apply and splits multi-family prefix lists into bounded per-family sets | Extends: programs URL-sourced sets through `RegisterTables`/`ApplyAll` and shares one exported element cap |
+
+## Design documents
+
+The pages are DERIVED:
+`./le spec design documents spec plan/post-release/features/spec-firewall-remote-group.md`
+(run 2026-12-11: two doors, no decision row owing a verdict). The rows below
+are the sections the amended design relies on.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | The seam that carries a URL-fed group's refreshed members reaches every consumer that names the group, in process and forked alike; a consumer that cannot follow it refuses the group at commit (AC-19) rather than holding the members of the last commit |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | added beyond the derivation | "is Ze's one named list of addresses and prefixes" | agrees | A URL-fed list is a `policy address-group` whose members come from a URL, referenced as `@name` like any group; this spec adds no named list of its own kind beside it |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -383,6 +415,7 @@ Three, differing in kind:
 | AC-16 | The IRR plugin runs after the element cap has moved to a shared bound | Its set contents and its existing tests are unchanged |
 | AC-17 | An operator explicitly clears a sourced set with cached members, then restarts with its source unavailable | The named set's cached members are removed from memory, disk and the programmed firewall; unrelated sets are unchanged. The cleared members do not return on restart. A reference without usable cached data fails verification until a successful update repopulates it. Persistence or firewall-apply errors are reported rather than answered as success |
 | AC-18 | An operator completes the name argument of show/update/clear after adding, renaming or removing a sourced set in committed config | The offered names track the plugin's current configured names through a registered dynamic completion provider. Removed names disappear, and no command-specific list is wired into core CLI code |
+| AC-19 | A consumer leaf that reads group members only from the commit names a URL-fed group | The commit and `ze config validate` are refused naming the group, the leaf, why (its members change without a commit and this consumer would not follow them) and the fix (name a group with `address` members, or remove the reference). Permitted: a URL-fed group named by a consumer that follows the refresh seam is accepted, and its members reach that consumer at each refresh |
 
 ## End-to-End User Stories
 
@@ -482,6 +515,50 @@ Three, differing in kind:
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
 | 16 | Any changed source file referenced by existing doc source anchors? | | Grep `docs/` for `source: <changed-file>` and update each stale claim |
 | 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
+
+## Design presentation
+
+### What changes
+
+An operator can fill a named address list from a URL: the list is downloaded,
+cached on disk, refreshed on its own interval (or the global default), and a
+failed download keeps serving the cached list and retries sooner than the full
+interval. Under the amendment of 2026-12-11 that list is a
+`policy address-group` whose members come from the URL, named as `@name` by any
+consumer, not a firewall set of its own kind. Its members change between
+commits, so a consumer that names it must follow the refresh; one that reads
+members only from the commit refuses the group at commit, saying why and how to
+fix it. The design of the sections above this one, written on 2026-09-02 for a
+source on the firewall's `list set`, is redesigned at this spec's next DESIGN
+gate on that basis.
+
+### Before and after
+
+1. Before: a blocklist published over HTTP reaches a firewall only by
+   regenerating config out of band. After: a `policy address-group` whose
+   members come from that URL is named as `@name` by a firewall term, and the
+   term's set follows each refresh.
+2. After: the same group named by a consumer that reads members only from the
+   commit is refused at commit and by `ze config validate`, naming the group,
+   the leaf, why (its members change without a commit) and the fix (name a group
+   with `address` members, or remove the reference).
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| A URL source on the firewall's `list set` (the 2026-09-02 placement) | The ruling of 2026-12-11 makes `policy address-group` the one named address list; a second kind of named list beside it is what that row forbids |
+| Every consumer re-reading the URL itself | Several downloads and caches for one list, and a consumer would hold code of its own for a group |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Whether one group may hold both `address` members and a URL source | (a) no: the two are alternatives, and a group naming both is refused at commit naming both (recommended: it keeps AC-11's rule that a set has one source, and a refreshed member set never mixes with hand-written members); (b) yes: the group's members are the union | open |
 
 ## Implementation Steps
 

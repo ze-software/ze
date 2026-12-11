@@ -48,7 +48,7 @@ Not owned here: every consumer. `plan/post-release/features/spec-service-source-
 
 ### Amendment to another spec
 
-`spec-firewall-remote-group.md` is to gain, in its Task, that the URL-fed list is a `policy address-group` whose members come from a URL, named as `@name` like any group, and an acceptance criterion that a consumer which reads group members only from the commit refuses a URL-fed group at commit, naming the group and the consumer. The exact text is in the session state handoff of `spec-service-source-access-lists` until it is landed there.
+`spec-firewall-remote-group.md` is amended (its section "Amendment (2026-12-11): the URL-fed list is a `policy address-group`" and AC-19): the URL-fed list is a `policy address-group` whose members come from a URL, named as `@name` like any group, and a consumer which reads group members only from the commit refuses a URL-fed group at commit, naming the group and the consumer.
 
 ## Required Reading
 

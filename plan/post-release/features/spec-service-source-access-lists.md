@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Adds a capability absent from the supported release: per-service source address allow and deny lists for every client-facing service. |
 | RFC gaps | - |
-| Depends | - |
+| Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-11 |
@@ -16,10 +16,12 @@
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 <!-- RESEARCH done 2026-12-10. DESIGN and WRITE (up to, not including, the
-     judge) done 2026-12-11 by a ze-work agent of session 90d63be0. Next step:
-     the main session runs the ze-design-judge agent, presents the design to
-     Thomas with the four choices under "Choices for Thomas", and hands him the
-     approve line. Status stays `design` until he approved. -->
+     judge) done 2026-12-11 by a ze-work agent of session 90d63be0, revised the
+     same day after the judge's REFUSE (F-1, F-2) and the split into spec (a)
+     `spec-policy-address-group.md`. Next step: the main session runs the
+     ze-design-judge agent, presents the design to Thomas with the two choices
+     under "Choices for Thomas", and hands him the approve line. Status stays
+     `design` until he approved. -->
 
 ## Task
 
@@ -73,6 +75,22 @@ same shared definition, the same named-list references); the firewall enforces
 them, through its existing producer and table mechanism and its own sets and
 terms; the WireGuard leaves are provided by the firewall side, so they exist
 only where the firewall does. Both rulings are rows of the same page.
+
+### Split at the revision (2026-12-11)
+
+Two further owner rulings of 2026-12-11
+(`plan/records/ruling-policy-address-group-everywhere.md`) made the named list
+Ze's one named address list, referenced from every address match, and let a BGP
+prefix-list entry name a group. The work was split three ways:
+
+| Part | Spec | What it owns |
+|------|------|--------------|
+| (a) | `plan/post-release/features/spec-policy-address-group.md` | `policy { address-group <name> }`, the one member rule (core leaf `internal/core/addressgroup`), the `@name` syntax, the shared member type of the core types module that carries the group reference, the `policy-address-group` reference source, deletion-in-use refusal, delivery |
+| (b) | this spec | the per-service `allow-from` and `deny-from` lists, the one source check, each service's enforcement, WireGuard's lists through the firewall. It is (a)'s first consumer: its two leaf-lists take (a)'s shared type, and it parses no member and resolves no group with code of its own |
+| (c) | consumer specs, to be written | every other address-matching leaf (firewall terms, BGP prefix-list entries, the rest of the census), per the rulings |
+
+What this spec's ACs say about `@name` (AC-5 to AC-9) is observed through a
+service's `allow-from`; the mechanism behind it is (a)'s.
 
 ### Amendment to another spec
 
@@ -134,7 +152,8 @@ at least one address. That spec gains a dependency on this one.
 - The ruling of 2026-12-11 settles enforcement: in process, by the service, on its own socket. The kernel-table design (an extension of copp through the firewall producer registry) is set aside.
 - One core leaf holds the check. A TCP service wraps its listener; a UDP or DNS service asks per datagram or query and keeps its own refusal (REFUSED, HTTP 403, silence, TFTP ERROR 2).
 - WireGuard, whose socket the kernel holds, carries the same lists through an augment a firewall plugin owns; that plugin lowers them into one reserved firewall table (second ruling of 2026-12-11). It is the only kernel enforcement in this spec.
-- A named list is `policy { address-group <name> }`, referenced as `@name`, delivered to a forked plugin by `ConfigReads` on `policy`, and validated and completed by a `ze:reference` source.
+- A named list is `policy { address-group <name> }` (spec (a)), referenced as `@name` through (a)'s shared member type, delivered to a forked plugin by `ConfigReads` on `policy`, and validated and completed by (a)'s `policy-address-group` reference source.
+- The WireGuard firewall plugin holds the boot (`HoldsBoot`, nested root `interface/wireguard`), so a data-plane mismatch refuses the start with the commit verdict rather than pruning the lists while the interface comes up.
 - Three copies of a per-service source list existed or were planned (resolver `allow-from`, AS112 `allow-from`, the TFTP-upload `allow-from`), plus the CoA exact-address filter. Each becomes a user of the one check; the `allow-from` spelling and position stay, so no configuration changes its text.
 
 ## Current Behavior (MANDATORY)
@@ -163,6 +182,10 @@ at least one address. That spec gains a dependency on this one.
 - [ ] `internal/plugins/imageserver/register.go` `serveTarget` - TCP on the IPv4 address of each `listen-interface` at `listen-port`
 - [ ] `internal/plugins/iface/netlink/wireguard_linux.go` `buildWireguardConfig`; `internal/plugins/iface/vpp/wireguard.go` - WireGuard `listen-port` is handed to the kernel (wgctrl) or VPP; Ze opens no socket
 - [ ] `internal/plugins/ntp/ntp.go` - client only
+- [ ] `internal/component/config/dataplane_verdict.go` `evaluateDataPlaneEntries`, `featureMatchVerdictEntry` - one verdict per mismatched data-plane feature; for the whole-root in-use kind (copp's) the entry removes the owner's whole `ConfigRoots`, for the predicate kind it carries the feature's `DisablePaths`
+- [ ] `internal/component/config/dataplane_start_exclude.go` `excludeDataPlaneMismatches`, `bootHolders`, `leavesOutBootHolder` - at start a mismatched feature is left off, except that an entry touching (by removed root, removed path, disabled path or disabled leaf) a root of any linked registration that declares `HoldsBoot` refuses the start with the commit verdict; `bootHolders` walks every linked registration, selected or not
+- [ ] `internal/component/plugin/registry/registry.go` `Registration.HoldsBoot`; `internal/component/firewall/register.go`, `internal/component/firewall/conntrack_helpers.go` - the firewall is the only declarer today, with roots `firewall` and the nested `system/conntrack`
+- [ ] `internal/component/config/loader.go` `LoadConfigForStart` - returns the boot holder's refusal as the start error. The secondary `firewall` selector emits the firewall's own entry only when a `firewall` or `system conntrack` block is present or `firewall backend` is written, so with `interface backend vpp`, neither block and the backend unwritten, a WireGuard list's feature entry is the only one, and without `HoldsBoot` on its plugin the lists would be disabled while the interface comes up
 - [ ] `internal/component/ssh/ssh.go` `bindListeners`, `internal/component/web/server.go` `listenAddr`, `internal/component/api/rest/server.go` `(*RESTServer).listen`, `internal/component/api/grpc/server.go` `(*GRPCServer).listen`, `internal/component/gnmi/server.go`, `cmd/ze/hub/service_mcp.go`, `internal/component/lg/server.go`, `internal/component/telemetry/exporter/server.go`, `internal/component/plugin/ipc/tls.go` `(*PluginAcceptor).acceptLoop`, `internal/component/bgp/plugins/bmp/receiver.go` `bindReceiverListeners`, `acceptLoop` - each binds with its own `net.ListenConfig` and accepts in its own loop
 
 **Service inventory (observed unless marked):**
@@ -208,8 +231,8 @@ at least one address. That spec gains a dependency on this one.
 - A service with no list admits every source, as today
 
 **Behavior to change:** (only what the user asked for)
-- Every in-scope service gains `allow-from` and `deny-from`, whose members are prefixes, host addresses or `@name` references to a `policy address-group`
-- A list member with host bits set (10.0.0.1/24) is refused with its fix, as a firewall address is; the resolver and AS112 silently cleared them before
+- Every in-scope service gains `allow-from` and `deny-from`, whose members are prefixes, host addresses or `@name` references to a `policy address-group` (the group, the member rule and the `@name` reference are spec (a)'s)
+- A list member with host bits set (10.0.0.1/24) is refused with its fix, by (a)'s member rule, as a firewall address is; the resolver and AS112 silently cleared them before
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -227,11 +250,14 @@ access list and exposure: no abandoned approach on this topic was found).
 | DNS harness prefix matcher | `internal/core/dnsserver/matcher.go` `BuildMatcher`, `Lookup`, `Scope` | Longest-prefix label matcher; GeoDNS reads the label and the RFC 7871 scope | Does not apply to access. It answers "which label", and GeoDNS keeps it for that. Its two uses as a yes-or-no access list (resolver, AS112) are replaced by the shared check, so no service keeps a matcher of its own for access |
 | RADIUS CoA source filter | `internal/component/l2tp/plugins/authradius/coa.go` `isAllowedSource` | Exact-IP filter against the configured RADIUS servers, required by RFC 5176 | Replaces the loop, keeps the rule. The configured servers become a policy of the shared check, composed with the operator's lists by intersection, so an operator list only narrows |
 | Planned TFTP-upload `allow-from` | `plan/post-release/features/spec-tftp-server-uploads.md` (D-6) | A third private copy, planned | Replaced before it is built: that spec's D-6 is amended to use the shared grouping and check on its `upload` container |
-| `ze:reference` registry | `internal/component/config/yang/reference_source.go` `RegisterReferenceSource`, `ReferenceAnswer.Check` | A leaf names an object defined elsewhere; one source drives completion and the commit refusal | Extends by one source, `policy-address-group`: it offers `@name` for each group, and its `Check` accepts a prefix or host member and refuses an unknown `@name` |
-| `policy` root and its named lists | `internal/component/policy/yang/ze-policy-conf.yang`; `ze-filter-prefix.yang` `prefix-list`; `ConfigReads: policy` in twelve registrations | The always-on root of named match data, already delivered to plugins that read it | Extends. `address-group` is a new list under `policy`. `prefix-list` does not apply: its entries carry route-length bounds (`ge`, `le`, exact match by default) and it exists only in a `ze_bgp` build |
-| Firewall named sets | `ze-firewall-conf.yang` `list set` inside `list table`; `validate.go` `validateMatch` | Per table and per family element sets; a reference never crosses a table | Does not apply. A set is a kernel object of one table and one family; a service list is not a firewall (ruling of 2026-12-11). The `@name` spelling is reused so the operator writes a reference the same way. Whether a firewall term may also reference an `address-group` is Choice C-4 |
-| Firewall global domain group | `ze-firewall-domain-group.yang` (`firewall { domain-group }`) | A list defined once under `firewall`, materialised as sets in each table that names it | Does not apply here; it is the precedent Choice C-4 would follow |
-| Firewall address-list parser | `internal/component/firewall/address_list.go` `ParseAddressList` | Parses a term's address leaf-list under the kernel-set limits | Does not apply (128 members, one family, no covered member are kernel-set limits). The member rules an operator sees are kept the same on purpose: a bare host is its /32 or /128, and host bits are refused with the fix |
+| `ze:reference` registry | `internal/component/config/yang/reference_source.go` `RegisterReferenceSource`, `ReferenceAnswer.Check` | A leaf names an object defined elsewhere; one source drives completion and the commit refusal | Uses spec (a)'s source `policy-address-group` and adds nothing here: the two leaf-lists take (a)'s shared member type, which carries the reference, so completion of `@name` and the refusal of an unknown name come with the type |
+| `policy` root and its named lists | `internal/component/policy/yang/ze-policy-conf.yang`; `ze-filter-prefix.yang` `prefix-list`; `ConfigReads: policy` in twelve registrations | The always-on root of named match data, already delivered to plugins that read it | Uses (a)'s `address-group` list and adds nothing to `policy`; each service plugin declares `ConfigReads` on `policy` so a forked one holds the groups it names. `prefix-list` does not apply: its entries carry route-length bounds (`ge`, `le`, exact match by default) and it exists only in a `ze_bgp` build |
+| Firewall named sets | `ze-firewall-conf.yang` `list set` inside `list table`; `validate.go` `validateMatch` | Per table and per family element sets; a reference never crosses a table | Does not apply. A set is a kernel object of one table and one family; a service list is not a firewall (ruling of 2026-12-11). A firewall term naming an `address-group` is ruled in (`ruling-policy-address-group-everywhere.md`) and belongs to a consumer spec of (a); what `@x` means when a set and a group share a name is (a)'s Choice C-1 |
+| Firewall global domain group | `ze-firewall-domain-group.yang` (`firewall { domain-group }`) | A list defined once under `firewall`, materialised as sets in each table that names it | Does not apply here; it is a precedent for the firewall consumer spec of (a), not for this one |
+| Firewall address-list parser | `internal/component/firewall/address_list.go` `ParseAddressList` | Parses a term's address leaf-list under the kernel-set limits | Does not apply here. Spec (a) moves its member rule (a bare host is its /32 or /128, host bits refused with the fix) into the core leaf `internal/core/addressgroup`; this spec's lists take the rule from there, and the parser keeps only its kernel-set limits (128 members, one family, no covered member) |
+| Data-plane verdict | `internal/component/config/dataplane_verdict.go` `evaluateDataPlaneEntries`, `featureMatchVerdictEntry`; `registry.DataPlaneFeature` (`FollowsSelector`, `InUseKind`) | One verdict refuses at commit, reload and validate a feature whose plane differs from its selector's; at start it yields the exclusion entries | Extends by one declared feature: the WireGuard firewall plugin's, following the `firewall` selector with the predicate in-use kind (in use when a WireGuard entry carries a list) and `DisablePaths` on its two leaves. copp's whole-root kind (`DataPlaneInUseConfigRoot`) would prune the whole `interface` root, so it is not used |
+| Start-time data-plane exclusion | `internal/component/config/dataplane_start_exclude.go` `excludeDataPlaneMismatches`, `bootHolders`, `leavesOutBootHolder` | At start, leaves a mismatched feature off; refuses the start with the commit verdict when an exclusion touches a root of a linked boot holder | Applies unchanged: the WireGuard plugin is a boot holder whose root `interface/wireguard` the exclusion's `DisablePaths` touch, so a mismatch refuses the start (AC-31) |
+| Boot-holder declaration | `registry.Registration.HoldsBoot` (`internal/component/plugin/registry/registry.go`); declared today by the firewall alone, with roots `firewall` and the nested `system/conntrack` | Marks a registration whose configuration must never be pruned at start | Extends by a second declarer, the WireGuard firewall plugin, whose nested root `interface/wireguard` follows the `system/conntrack` precedent |
 | Firewall producer registry and config-time builder | `internal/component/firewall/registry.go` `RegisterTables`, `ApplyAll`; `producer_verify.go` `RegisterConfigTableBuilder`; `reservation.go` `MustReserveTableNames`; `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | How a feature that is not the firewall installs, verifies and reserves tables, under the candidate's firewall backend and its verifier; process-local | Extends, for WireGuard only (second ruling). A new firewall plugin is one more producer: it reserves one table, registers a config-time builder so the table is verified at commit, reload, start and `ze config validate`, and applies through `RegisterTables` and `ApplyAll`. It builds its sets and terms from the firewall's own model; no other packet-filter path is added |
 | Firewall sub-plugins | `internal/component/firewall/plugins/domain`, `plugins/irr` | Features of the firewall that ship their own YANG augment and register with the firewall as a dependency | Extends: the WireGuard plugin is a third one, and its augment is what gives a WireGuard interface the lists, so removing the firewall removes them |
 | CoPP `trusted-source` | `internal/plugins/copp/translate.go` `translatePolicy` | A kernel input-chain ACL for TCP to protected ports, opt-in under `control-plane-protection` | Does not apply. The first ruling excludes it for services with a Ze socket, and the second names the firewall, not copp, for WireGuard. Its table shape (chain policy accept, a drop term naming only the protected port) is the one the WireGuard table follows |
@@ -250,7 +276,7 @@ The pages are DERIVED:
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "it is not a firewall, it is when there is a UDP/TCP connection to look at the source IP of the packet and use it against the list" | agrees | Every service whose socket Ze holds checks the source of the connection or datagram it receives, through one shared check; none of them is enforced by a kernel table, a firewall producer or copp, and none keeps a parser or matcher of its own |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "wireguard should allow this rule and merge it with the firewall if the firewall is compiled, if the firewall is not present, then it should not be provided" | agrees | A firewall plugin's module augments each WireGuard interface with the same grouping, so the leaves leave the schema with the firewall; the plugin lowers the lists into one reserved firewall table through the producer registry, with the firewall's sets and terms, verified by the candidate's firewall backend. A list no backend can enforce is refused at commit |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The client module MUST NOT define X's settings itself" | agrees | The leaves are defined once, by the grouping of the always-on core types module, and no service module defines them; no build lacks the check, so no leaf exists without its feature. The grouping is attached by `uses`, as `zt:listener` is, and not by `augment`: an augment would make one module import and enumerate every gated service module. The judge is asked to weigh this reading |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The client module MUST NOT define X's settings itself" | agrees | The consumer of `allow-from` is the service itself, so the leaf exists exactly where its consumer does: each service's own module uses the core grouping, so the leaf is present in a build exactly when its service is. No service module defines the leaves itself; the grouping of the always-on core types module defines them once. The grouping is attached by `uses`, as `zt:listener` is, and not by `augment`: an augment would make one module import and enumerate every gated service module. The WireGuard leaves, whose consumer is the firewall, are defined by the firewall plugin's module and attached by `augment` |
 | `docs/architecture/config/yang-config-design.md` | 11. Network Endpoints | `internal/component/config` | "An endpoint, a place to bind or a remote to connect to, is two structured fields" | agrees | The lists join that section's pattern: an inbound service uses the listener grouping and the source-access grouping; the section is extended in this work |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "we should use/store the hash of the yang we pre-compiled" | agrees | Different subject (the YANG cache); the new YANG goes through the same generation |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A fresh download generates the built-in YANG cache on its first build" | agrees | Different subject; no generated file is checked in |
@@ -262,8 +288,9 @@ The pages are DERIVED:
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "the one typing the same changes needs" | agrees | Different subject (adoption permission) |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Only the sessions of the same user and the same origin are offered for adoption" | agrees | Different subject |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The config editor's session verbs are verb first" | agrees | Different subject; this design adds no editor verb |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The socket check programs nothing in the kernel: it judges the connection that reached the service's own socket, on either data plane. The WireGuard table is a firewall producer table: it follows the `firewall backend` selector and declares its data-plane feature on the WireGuard list path as copp does, so a WireGuard list on an interface that runs on a plane the firewall backend does not program is refused by that same verdict (AC-28) |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "by one verdict that is the same at each" | agrees | The WireGuard table is judged by the config-time builder at commit, reload, start and `ze config validate` alike; list refusals of the socket check are the same at commit, reload and validate (AC-6, AC-9) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "is Ze's one named list of addresses and prefixes" | agrees | This spec adds no named list. `allow-from` and `deny-from` on every service, and on a WireGuard interface, take spec (a)'s shared member type, so `@name` names a `policy address-group` and is completed and checked by (a)'s reference source; neither the shared check nor the WireGuard plugin resolves `@name` with code of its own: both take the resolved prefixes from (a)'s core leaf |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The socket check programs nothing in the kernel: it judges the connection that reached the service's own socket, on either data plane. The WireGuard table is a firewall producer table: it follows the `firewall backend` selector and declares its data-plane feature on the two WireGuard leaves, with the predicate in-use kind and `DisablePaths` on those leaves (copp's whole-root kind would prune the whole `interface` root), so a WireGuard list on an interface that runs on a plane the firewall backend does not program is refused by that same verdict (AC-28) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "by one verdict that is the same at each" | agrees | The WireGuard table is judged by the config-time builder at commit, reload, start and `ze config validate` alike, and a data-plane mismatch of the lists refuses the start with the commit verdict because the plugin holds the boot (AC-28, AC-31); list refusals of the socket check are the same at commit, reload and validate (AC-6, AC-9) |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | Different subject (firewall on VPP) |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Every data-plane selector names the plane it programs" | agrees | Different subject; the lists add no selector |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | Different subject (BGP next hop) |
@@ -274,15 +301,16 @@ The pages are DERIVED:
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Every automatic filter-chain member Ze inserts" | agrees | Different subject (implied filters); the design inserts nothing implied |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Ze always starts. The configuration of one service never makes" | agrees | A service whose lists cannot be built is not started, the others run, and it is reported under a doctor code; it never serves without its lists, and a reload that cannot be served stays refused (R-8) |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "is superseded for the start: ze starts, that feature stays off" | agrees | Different subject (data-plane mismatch at start) |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "The essential services, which are the interfaces, the firewall, the FIB" | agrees | No in-scope service is an essential service; a list never holds the boot |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "ze keeps only the management plane running" | agrees | In that mode the hub's SSH server applies its lists as the config writes them; the design adds no exemption |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "is superseded for the start: ze starts, that feature stays off" | agrees | The socket services have no data-plane feature, so the row does not reach them. The WireGuard list is firewall configuration (second ruling of 2026-12-11), and the row of 2026-11-29 limits the 2026-11-26 rows to the additional services, so a mismatch of a WireGuard list refuses the start with the commit verdict rather than staying off (AC-31); commit, reload and `ze config validate` refuse it as this row requires (AC-28) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "The essential services, which are the interfaces, the firewall, the FIB" | agrees | No socket service is essential, so none of their lists holds the boot. The WireGuard lists are the firewall's configuration on an interface, and the row forbids "a start-time exclusion, that drops the firewall's configuration": the WireGuard firewall plugin declares `HoldsBoot` with its nested root `interface/wireguard`, so an exclusion that would disable its two leaves refuses the start (AC-31) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "ze keeps only the management plane running" | agrees | In that mode the hub's SSH server applies its lists as the config writes them; the design adds no exemption. `interface` runs in that mode, so the WireGuard firewall plugin will declare itself a management-plane plugin through the declaration the owner specs of that row add (A-23), and the box stays "filtered as the config writes" |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "reaches the peers without the reactor lock" | agrees | Different subject (BGP reactor) |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "An accepted configuration commit retries every BGP neighbour" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "This was chosen over comma text such as the port leaves use" | agrees | `allow-from`, `deny-from` and a group's `address` are leaf-lists, edited one member at a time |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Table-0 MPLS ingress pushes flow through" | agrees | Different subject (MPLS) |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "may name them with no definition" | agrees | Different subject (authorization profiles); like that row, the group names reach the config engine only through a `ze:reference` source |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "may name them with no definition" | agrees | Different subject (authorization profiles); like that row, the group names reach the config engine only through a `ze:reference` source, spec (a)'s |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "A BGP prefix-list entry may name an address group" | agrees | Different subject (BGP prefix-lists): this spec matches a source address against prefixes, never a route, and reads no `ge` or `le`; it neither replaces a prefix-list nor copies a group's prefixes into one |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "it keeps the line intact and places an inline" | agrees | Different subject (implied display) |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "Everything on the bus is a participant named by its configuration path" | agrees | Different subject (the bus) |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "replaces the destinations its messages have by registration" | agrees | Different subject (bus destinations) |
@@ -364,16 +392,17 @@ The pages are DERIVED:
 | `docs/architecture/traffic/cp-survival-2-copp-port179.md` | Consequences | added beyond the derivation | "Any future control-plane protection (OSPF, LDP, SSH) extends this plugin with" | agrees | This spec adds no control-plane protection and leaves copp unchanged; a source list is not one (rulings of 2026-12-11). A later kernel pre-filter for SSH would still extend copp |
 | `ai/doors/forwarding.md` | Boundaries | the door covering `internal/component/firewall/plugins/wireguard` | "A producer that" | agrees | The WireGuard producer runs in process, as every table producer does, and reaches the registry by a direct call only there; nothing in a forked plugin registers a table |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Rule 2b: a producer's table name is reserved | added beyond the derivation | "a producer that is compiled out reserves" | agrees | The plugin reserves its `ze_`-prefixed table name from its own `init()`, with the control that names what decides its rules and the command that shows them, so no operator table and no other producer merges into it; compiled out, it reserves nothing and installs nothing |
+| `docs/architecture/testing/runner-architecture.md` | Facts | added beyond the derivation | "On Linux every address of 127.0.0.0/8 is local on the loopback device, so a functional test can send from 127.0.0.2 as well as 127.0.0.1 with nothing configured beyond the default loopback address, and a service sees two distinct client sources." | agrees | The ACs and the functional tests use 127.0.0.1 and 127.0.0.2 as two clients on loopback. The fact is `unverified`, so it is listed under Choices for Thomas |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Config: the operator writes `allow-from` and `deny-from` in a service's container and `address-group` entries under `policy`, in the config file, the editor, or an API config session; the YANG schema and the `ze:reference` walk validate them
+- Config: the operator writes `allow-from` and `deny-from` in a service's container (and the `address-group` entries under `policy` that spec (a) defines), in the config file, the editor, or an API config session; the YANG schema and (a)'s reference walk over the shared member type validate them
 - Wire: a client connection (TCP) or datagram (UDP) reaches a socket a Ze service holds
 
 ### Transformation Path
-1. Parse and reference check: each member of a list is a prefix, a host address, or `@name`. The `policy-address-group` reference source refuses an unknown `@name` at commit and in `ze config validate`, and offers the defined names to completion. The same walk refuses the deletion of a group a list still names.
-2. Verify: the owner of the service builds its policy through the shared check from three inputs: the `allow-from` members, the `deny-from` members, and the `policy` section it was delivered. A build that fails (a malformed member, host bits set, a name that resolves to no group) is the owner's refusal, in its `InProcessConfigVerifier` and its live verify alike.
+1. Parse and reference check (spec (a)'s walk, unchanged by this spec): each member of a list is a prefix, a host address, or `@name`, by (a)'s shared member type. (a)'s `policy-address-group` reference source refuses an unknown `@name` and a member that breaks the member rule at commit and in `ze config validate`, offers the defined names to completion, and refuses the deletion of a group a list still names.
+2. Verify: the owner of the service builds its policy through the shared check from three inputs: the `allow-from` members, the `deny-from` members, and the `policy` section it was delivered. The shared check takes the per-family prefixes from (a)'s resolution in `internal/core/addressgroup`; a resolution that fails (a malformed member, host bits set, a name that resolves to no group) is the owner's refusal, in its `InProcessConfigVerifier` and its live verify alike.
 3. Delivery: a hub surface gets its members from the config tree the hub holds. A plugin gets its own root and, through `ConfigReads`, the `policy` root; a forked plugin holds exactly those sections and builds the same policy from them.
 4. Apply: the built policy is immutable and published by one atomic swap. No listener is rebound for a list change.
 5. Decision, per connection or datagram: the source address is read from the transport and an IPv4-mapped IPv6 source is unmapped. In order: a source in the service's always-admitted set is admitted; a source in `deny-from` is refused; with no `allow-from` written the source is admitted; otherwise it is admitted only when a member of `allow-from` holds it. A source that cannot be read as an IP address is refused when the service has a list.
@@ -381,18 +410,19 @@ The pages are DERIVED:
 
 WireGuard takes another path after step 1, because no Ze code reads its socket:
 
-7. The firewall plugin for WireGuard reads the `interface` and `policy` sections, and for each WireGuard interface that carries a list it resolves the members through the same shared build (the same member rules, the same groups), which answers the allowed and denied prefixes per family.
+7. The firewall plugin for WireGuard registers the nested root `interface/wireguard` in its `ConfigRoots` (beside the interface component that owns `interface`; the precedent is the firewall's own nested root `system/conntrack`), `firewall` as a dependency, `HoldsBoot`, and one data-plane feature that follows the `firewall` selector with the predicate in-use kind (in use when a WireGuard entry carries a list) and `DisablePaths` on its two leaves. It reads the `interface` and `policy` sections, and for each WireGuard interface that carries a list it resolves the members through spec (a)'s resolution (the same member rule, the same groups), which answers the allowed and denied prefixes per family.
 8. It lowers them into one reserved table of the firewall model: an input chain whose policy is accept, and for each such interface, in this order, a term that drops and counts UDP to its `listen-port` from the denied set, then, only when `allow-from` is written, a term that accepts UDP to that port from the allowed set and a term that drops and counts every other UDP datagram to that port. The terms name that port and nothing else, so no other traffic is touched, and they hold no connection-state match, so a denied source is dropped whether or not a flow is tracked for it.
-9. The table is verified by the config-time builder under the candidate's firewall backend and that backend's verifier, at commit, reload, start and `ze config validate`, and applied through the producer registry. With no list on any WireGuard interface the plugin registers no table.
+9. The table is verified by the config-time builder under the candidate's firewall backend and that backend's verifier, at commit, reload, start and `ze config validate`, and applied through the producer registry. A data-plane mismatch (the interfaces on one plane, the firewall backend on the other) is refused at commit, reload and `ze config validate` by the data-plane verdict. At start the same mismatch yields an exclusion whose `DisablePaths` touch the root of a linked boot holder (`bootHolders`, `leavesOutBootHolder`), so `LoadConfigForStart` refuses the start with the commit verdict: the lists are never disabled while the interface comes up unfiltered. This covers the one case the firewall's own boot holding does not: `interface backend vpp` with no `firewall` block, no `system conntrack` block and `firewall backend` left to its default, where only the WireGuard feature's entry is emitted. With no list on any WireGuard interface the plugin registers no table.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Engine ↔ forked plugin (DNS plugins, TFTP, image server, BMP, RADIUS) | config sections over the plugin protocol: the plugin's own root, and `policy` by `ConfigReads`; no RPC is added | Yes for the mechanism (`ConfigSectionRootsMap` comment); the reload path is A-10 |
-| Config component ↔ service owners | one YANG grouping (`uses`), one `ze:reference` source | Yes (`reference_source.go`, `validator_instance.go` `walkLeaf`) |
+| Config component ↔ service owners | one YANG grouping (`uses`) whose leaf-lists take spec (a)'s shared member type and its reference source | Yes for the mechanism (`reference_source.go`, `validator_instance.go` `walkLeaf`); the reference carried by the type is (a)'s A-1 |
 | Hub ↔ gated management surfaces | the hub hands each surface a policy value of the core leaf; no surface imports another | Yes for placement (`internal/core/authlimit` precedent) |
 | Editor ↔ shared check | the commit asks the check with the session's own source | A-12, A-13 |
-| Firewall plugin for WireGuard ↔ firewall component | `RegisterConfigTableBuilder`, `RegisterTables`, `ApplyAll`, `MustReserveTableNames`, in process | Yes for the mechanism (copp and policy routing use it); the plugin's own load path is A-19 |
+| Firewall plugin for WireGuard ↔ firewall component | `RegisterConfigTableBuilder`, `RegisterTables`, `ApplyAll`, `MustReserveTableNames`, in process | Yes for the mechanism (copp and policy routing use it); the plugin's own load path, through the nested root `interface/wireguard`, is A-19 |
+| Firewall plugin for WireGuard ↔ config load at start | `HoldsBoot`, read by `bootHolders` over every linked registration; the data-plane feature's `DisablePaths` | Yes (`dataplane_start_exclude.go`, read 2026-12-11) |
 | Ze ↔ kernel netfilter (or VPP) | the firewall backend's `Apply` of the reserved table | A-20, A-21 |
 
 ### Changed-Wire Census
@@ -411,8 +441,8 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 | Answer to a refused DNS source | reader | DNS clients outside the repository; `test/plugin/dns-resolver-acl-refused.ci` (asserts REFUSED) | the `.ci` header read | Preserve; the test stays as written |
 | RADIUS CoA from an untrusted source | writer | `internal/component/l2tp/plugins/authradius/coa.go` (discard, no reply) | read | Preserve (RFC 5176 Section 6.1) |
 | RADIUS CoA from an untrusted source | reader | the operator's Dynamic Authorization Client, outside the repository | RFC 5176 | Preserve |
-| Config nodes added by this design (`allow-from` and `deny-from` on each in-scope service, `policy address-group`) | writer | the operator's configuration; the new `.ci` files of the test plan | this design | New; no existing carrier writes them |
-| Config nodes added by this design (`allow-from` and `deny-from` on each in-scope service, `policy address-group`) | reader | each service owner, through the shared check; `internal/component/policy` (the reference source) | this design | New |
+| Config nodes added by this design (`allow-from` and `deny-from` on each in-scope service) | writer | the operator's configuration; the new `.ci` files of the test plan | this design | New; no existing carrier writes them. `policy address-group` is spec (a)'s node and its census |
+| Config nodes added by this design (`allow-from` and `deny-from` on each in-scope service) | reader | each service owner, through the shared check; spec (a)'s reference source, through the shared member type | this design | New |
 | Stage 2 delivery of the `policy` config section | writer | the plugin server's config delivery (`internal/component/plugin/registry/registry.go` `ConfigSectionRootsMap`, joined by `joinConfigReads` in `plugin/server/startup.go`) | the comment on `ConfigSectionRootsMap` read | Preserve: the section format and the delivery are unchanged |
 | Stage 2 delivery of the `policy` config section | reader | the plugins that newly declare `ConfigReads` on `policy`: `dnsresolver`, `as112`, `geodns`, `tftpserver`, `imageserver`, `bmp`, `authradius` | `registry.Registration.ConfigReads` | New readers of an existing section format; the plugin protocol is unchanged |
 | Config nodes `allow-from` and `deny-from` on a WireGuard interface (augmented by the firewall plugin) | writer | the operator's configuration; `test/firewall/wireguard-source-access.ci` | this design | New; no existing carrier writes them |
@@ -423,7 +453,8 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 ### Integration Points
 - `firewall.RegisterConfigTableBuilder`, `firewall.RegisterTables`, `firewall.ApplyAll`, `firewall.MustReserveTableNames` - the WireGuard table
 - `zt` grouping `source-access` (new) beside `grouping listener` - used by each in-scope service container
-- `yang.RegisterReferenceSource` - the `policy-address-group` source, registered by the policy component
+- Spec (a)'s shared member type (it carries the `policy-address-group` reference) and its resolution in `internal/core/addressgroup`
+- `registry.Registration.HoldsBoot` and `registry.DataPlaneFeature` - the WireGuard plugin's boot holding and its data-plane feature
 - `registry.Registration.ConfigReads` - `policy`, on each service plugin
 - `DiscoverListenerServices` - the population the schema check walks
 - The editing session's surface and remote address - the commit check of AC-19
@@ -448,10 +479,10 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 | A-3 | Under the VPP interface backend the socket check is unaffected: it judges whatever connection reaches a Ze socket | the check reads only the accepted connection | - | - | holds by construction |
 | A-4 | The plugin hub's own forked plugins connect from a loopback address | `ai/doors/plugin-infra.md` (TLS connect-back to `ZE_PLUGIN_HUB_HOST`); the dial path was not read | The always-admitted set of the plugin hub must name another address, or a list on the hub cuts Ze off from its own plugins | read the plugin dial path and the hub address handed to a forked plugin | unvalidated |
 | A-5 | A listener started from an environment variable still reads its service's lists from the config | `ai/doors/api-surfaces.md` trap on the `enabled` gate | An env-started listener serves without the lists the config writes | AC-20; read each hub surface's extraction | unvalidated |
-| A-6 | After tunnel setup, L2TP traffic of that peer uses the kernel's connected socket, not the listening socket | the comment above the control reader in `internal/component/l2tp/listener.go` (read) | An established tunnel would be judged again per datagram | - | confirmed by the comment; not proven by a test |
+| A-6 | After tunnel setup, L2TP traffic of that peer uses the kernel's connected socket, not the listening socket | the comment above the control reader in `internal/component/l2tp/listener.go` (read) | An established tunnel would be judged again per datagram | a functional test that establishes a tunnel from 127.0.0.1, then commits an `allow-from` that excludes it, and asserts the tunnel's hellos still flow (they reach the connected socket, not the listener) | confirmed by the comment; not proven by a test |
 | A-7 | A firewall table producer is never run forked | `ai/doors/forwarding.md` ("Every nft table producer runs in process"); how a registration is held in process was not read | A forked WireGuard plugin would register its table in its own process and program nothing, silently | read how `firewall-domain`, copp and policy routing are kept in process, and declare the same | unvalidated |
 | A-8 | The BMP plugin can run forked | `ai/doors/bgp-plugins.md` ("Every one can run in another process") | Nothing: the design is the same in both modes | - | not needed |
-| A-9 | The reference walk checks every member of a leaf-list, and a source's `Check` may accept a member that is not a name | `validator_instance.go` `walkLeaf` ("checks every value a leaf or leaf-list holds"); `ReferenceAnswer.Check` doc | The `@name` check moves into each owner's verifier through the shared build, and completion needs another route | read `walkLeaf` and the completion producer | partly read |
+| A-9 | The reference walk checks every member of a leaf-list, and a source's `Check` may accept a member that is not a name; and a reference carried by a typedef reaches the leaves of that type | `validator_instance.go` `walkLeaf` ("checks every value a leaf or leaf-list holds"); `ReferenceAnswer.Check` doc; the typedef half is spec (a)'s A-1 | (a)'s fallback applies: each of this spec's two leaf-lists carries the member type and the `ze:reference` beside it, and (a)'s schema check refuses one without the other | validated by spec (a) (its A-1 and `TestTypedefReferenceReachesLeaf`), which this spec depends on | owned by (a) |
 | A-10 | A commit that changes only `policy` reaches every running plugin that reads it | the comment on `ConfigSectionRootsMap` ("a change under a read root reaches every running reader") | A group edit would not reach a running service until its own root changes | read `joinConfigReads`; `source-access-reload.ci` | unvalidated |
 | A-11 | An empty leaf-list (`allow-from [ ]`) may or may not be expressible in Ze's syntax | `parser_list.go` `storeBracketLeafList` comment, not conclusive | If expressible it reads as "written, holding no address": nobody. If not, that state arises only from a group with no member | a parse test | unvalidated |
 | A-12 | The editor's `auditSurface` and `auditRemoteAddr` are set for SSH and web editing sessions and for REST and gRPC config sessions, and are available where the commit runs | `internal/component/cli/model.go` (fields seen by grep) | The commit check covers fewer surfaces; each uncovered one is named in Known Limitations | read the setters and each surface's session start | unvalidated |
@@ -461,10 +492,11 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 | A-16 | No configuration the repository carries writes an `allow-from` member with host bits set | not searched | Each such carrier is corrected in the same work | the census re-validation | unvalidated |
 | A-17 | The `policy` root exists in every build | `feature-gates.txt` holds no row for `internal/component/policy` (searched) | A build without `policy` has no named groups; the grouping must then not reference them | `./le arch tier check` | observed |
 | A-18 | Each hub surface can take a new policy at reload without rebinding | fleet-config row 2026-11-23 (the same shape for certificates) | That surface rebinds on a list change, which AC-17 forbids | read each surface's reload path | unvalidated |
-| A-19 | The firewall plugin for WireGuard declares `interface` among its `ConfigRoots`, beside the interface component, and `firewall` as a dependency. It is then selected, at boot, at commit and by `ze config validate`, for every configuration that holds an `interface` block, whether or not it holds a `firewall` block, and its in-process verifier runs there | A root has several owners today: `service` is a `ConfigRoots` entry of `dnsresolver`, `as112`, `imageserver` and `tftpserver`, and `firewall` of the firewall and `firewall-domain` (registrations read). `PluginsForConfigPaths` selects every registration whose `ConfigRoots` holds a present root (read) | If a second owner of `interface` is refused, or its verifier is not run, a WireGuard list could be accepted and never lowered: nothing else would refuse it, since an unloaded plugin's verifier does not run. The leaves must then be refused by a check that always runs, which needs a design decision of its own | read the config claim gate (`./le config claims`) and `VerifyPluginConfig` for a root with two owners where one is a component; `wireguard-source-access.ci` with no `firewall` block in its config | unvalidated; this is the load-bearing assumption of the WireGuard path |
+| A-19 | The firewall plugin for WireGuard declares the nested root `interface/wireguard` in its `ConfigRoots`, beside the interface component that owns `interface`, and `firewall` as a dependency. It is then selected, at boot, at commit and by `ze config validate`, for every configuration that holds a WireGuard interface, whether or not it holds a `firewall` block, and its in-process verifier runs there | A nested root under a root another component owns exists today: the firewall's `ConfigRoots` are `firewall` and `system/conntrack` (`internal/component/firewall/register.go`, `conntrack_helpers.go`). A root has several owners today: `service` is a `ConfigRoots` entry of `dnsresolver`, `as112`, `imageserver` and `tftpserver`, and `firewall` of the firewall and `firewall-domain` (registrations read). `PluginsForConfigPaths` selects every registration whose `ConfigRoots` holds a present root (read); that it treats a nested root as present when its path holds an entry was not read | If a second owner of `interface` is refused, or its verifier is not run, a WireGuard list could be accepted and never lowered: nothing else would refuse it, since an unloaded plugin's verifier does not run. The leaves must then be refused by a check that always runs, which needs a design decision of its own | read the config claim gate (`./le config claims`) and `VerifyPluginConfig` for a root with two owners where one is a component; `wireguard-source-access.ci` with no `firewall` block in its config | unvalidated; this is the load-bearing assumption of the WireGuard path |
 | A-20 | The firewall component and its kernel backend are in every build | `feature-gates.txt` gates only the VPP firewall backend and `flowspec-firewall` (searched); `ai/doors/system-plugins.md` ("`firewall/nft` ... always linked") | A build without them has no WireGuard leaves, which is what the second ruling asks; nothing else changes | `./le repo feature-tags check` | observed |
 | A-21 | The VPP firewall verifier either lowers the WireGuard table exactly or refuses it | `ai/doors/forwarding.md` ("a backend that cannot match the config exactly refuses it"); the verifier was not read for an input-hook table that names a UDP port | A list would be accepted under `firewall backend vpp` and approximated | read the VPP firewall verifier; a `.ci` under `./le test vpp` | unvalidated |
 | A-22 | The firewall model expresses the three terms (drop from a set, accept from a set, drop the rest, each for UDP to one port) and per-term counters | copp's table uses protocol, destination port, source-address sets, accept and counted drop (`translatePolicy`) | The lowering needs a firewall model change, which widens this work | read the model's match and action kinds | unvalidated |
+| A-23 | In management-plane-only mode (core-design row 2026-11-30) the WireGuard firewall plugin keeps running, because it will declare itself a management-plane plugin through the declaration that row names | No management-plane declaration exists in code today (a case-insensitive search of `internal/component/plugin/` and `internal/component/config/` found none, 2026-12-11); it is owned by `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` and `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, both of which name the management plane. `interface` runs in that mode, so without the declaration a WireGuard port the config lists is served unfiltered | A box in management-plane-only mode serves WireGuard with no list. Phase 7 then adds this plugin to the owner spec's census of management-plane plugins before it lands | the owner spec's census lists this plugin; phase 7 reads the declaration and uses it | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -486,7 +518,7 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 | R-15 | Every `policy` commit now reaches seven more plugins | verify time of a routing-policy commit | Each reader rebuilds only when its own inputs changed; the build is linear in the list size |
 | R-16 | The judge reads the 2026-10-12 YANG row as a departure (`uses` in place of `augment`) | the judge's verdict | The row is then a `departs` row presented to Thomas; the design does not change, because an augment would enumerate every gated service in one module |
 | R-17 | The list rule is stated twice: once in the shared check, once in the order of the WireGuard table's terms | the two disagree on a source in both lists, or on a written allow list holding no address | Both read the prefixes from the one shared build, and one table-driven test feeds the same cases to the check and to the lowered table (`TestWireguardTableAgreesWithTheCheck`) |
-| R-18 | A WireGuard list is accepted where nothing enforces it: the interface on VPP with the firewall on the kernel, a firewall backend that cannot lower the table, the plugin not loaded | a peer from a denied source completes a handshake | Refuse at commit in the first two cases: the data-plane verdict the plugin's declared feature feeds (AC-28), and the backend verifier run over the plugin's builder (A-21). The third case has no refusal of its own, because an unloaded plugin verifies nothing: it is closed by the plugin being selected for every configuration with an `interface` block (A-19), and the wiring test runs with no `firewall` block to prove it |
+| R-18 | A WireGuard list is accepted, or left off, where nothing enforces it: the interface on VPP with the firewall on the kernel, a firewall backend that cannot lower the table, a start-time exclusion that disables the lists while the interface comes up, the plugin not loaded, management-plane-only mode | a peer from a denied source completes a handshake | At commit, reload and `ze config validate`: the data-plane verdict the plugin's declared feature feeds (AC-28), and the backend verifier run over the plugin's builder (A-21). At start: the plugin holds the boot, so an exclusion that touches `interface/wireguard` refuses the start with the commit verdict, never pruned (AC-31). Not loaded: an unloaded plugin verifies nothing, so this is closed by the nested root `interface/wireguard` selecting the plugin for every configuration with a WireGuard interface (A-19), and the wiring test runs with no `firewall` block to prove it. Management-plane-only mode: A-23 |
 | R-19 | An operator's own firewall table accepts the WireGuard port, and the operator expects that to override the list | - | A drop in any base chain at a hook is final (the copp page, Consequences), so the list holds; the guide says the list and the operator's tables both apply |
 | R-20 | The WireGuard table drops a roaming peer whose source changed | a peer that stops connecting after it moved network | Documented: a list on WireGuard fixes where peers may come from, which roaming peers do not satisfy; WireGuard has no list unless the operator writes one |
 
@@ -509,6 +541,7 @@ WireGuard takes another path after step 1, because no Ze code reads its socket:
 | A commit that changes a group's members | → | the atomic policy swap | `test/reload/source-access-reload.ci` |
 | A commit typed in an SSH editing session | → | the commit check in the editor | `test/plugin/source-access-commit-lockout.ci` |
 | Config with `interface wireguard wg0 allow-from`, loaded by `ze start` | → | the firewall plugin for WireGuard, its builder and the firewall backend | `test/firewall/wireguard-source-access.ci` |
+| Config with a WireGuard list on a data-plane mismatch, loaded by `ze start` | → | the plugin's `HoldsBoot` and the start-time exclusion's boot-holder refusal | `test/plugin/wireguard-source-access-start-refused.ci` |
 
 ## Acceptance Criteria
 
@@ -545,9 +578,10 @@ them.
 | AC-25 | The resolver run as an external process with `allow-from [ @lan ]` | It admits and refuses exactly as it does in process | The same sources |
 | AC-26 | `interface wireguard wg0 { listen-port 51820; allow-from [ @noc 192.0.2.0/24 ]; deny-from [ 192.0.2.66 ] }` on the kernel firewall backend | `show firewall ruleset` shows the reserved table: an input chain with policy accept and, for UDP to port 51820, a counted drop from the denied set, an accept from the allowed set, then a counted drop of the rest; the sets hold the resolved prefixes per family. A WireGuard interface with no list has no term, and with no list on any interface the table is absent | Traffic to every other port and protocol: the terms name that one port |
 | AC-27 | The same configuration with a peer at 192.0.2.10, a second host at 192.0.2.66 and a third at 203.0.113.5, in the kernel (QEMU) | The peer at 192.0.2.10 completes a handshake and passes traffic. Handshake initiations from 192.0.2.66 and from 203.0.113.5 are dropped and each increases its term's counter, including when the denied host was exchanging packets before the list was committed | Peers from an allowed source that is in no deny member |
-| AC-28 | A WireGuard list while `interface backend` and `firewall backend` name different planes, or on a firewall backend whose verifier cannot lower the table | The commit, the reload and `ze config validate` are refused with the same message, naming the list, why no backend can enforce it there, and the fix (delete the list, or select the matching backend) | A WireGuard list on a backend that lowers it exactly |
+| AC-28 | A WireGuard list while `interface backend` and `firewall backend` name different planes, or on a firewall backend whose verifier cannot lower the table | The commit, the reload, `ze config validate` and the daemon start are refused with the same message, naming the list, why no backend can enforce it there, and the fix (delete the list, or select the matching backend); the start case included where the configuration holds no `firewall` block and writes no `firewall backend` | A WireGuard list on a backend that lowers it exactly |
 | AC-29 | A build or schema without the firewall plugin for WireGuard | `interface wireguard <name>` offers no `allow-from` and no `deny-from`: writing one is refused as an unknown leaf, and the schema with the plugin linked offers both | None: the leaves exist only where the firewall can enforce them |
 | AC-30 | A commit removes the last list from every WireGuard interface, or the daemon stops | The reserved table is removed from the kernel, and the `wireguard-source-access-table` doctor check reports nothing; while a list is configured and the table is missing from the kernel, that check names the missing part and its fix under `doctor-wireguard-access-missing` | The operator's own tables and every other producer's table |
+| AC-31 | With the WireGuard firewall plugin linked, `ze start` on a configuration whose start-time data-plane exclusion would disable any node under `interface wireguard` (`interface backend vpp`, no `firewall` block, a list on `wg0`) | The start is refused with the exact message the commit of the same configuration prints (AC-28), naming the list, why and the fix; the plugin's registration carries `HoldsBoot` and its nested root `interface/wireguard` | The same configuration without any WireGuard list: the plugin's feature is not in use, and a mismatch of another feature under another root still leaves that feature off while ze starts (core-design row 2026-11-26) |
 
 ## End-to-End User Stories
 
@@ -570,14 +604,12 @@ them.
 | `TestPolicyDenyWins` | AC-4, both orders of specificity | |
 | `TestPolicyWrittenEmptyAllowAdmitsNobody` | AC-8 | |
 | `TestPolicyUnmapsIPv4Mapped`, `TestPolicyFamiliesNeverCross` | AC-10 | |
-| `TestMemberHostBitsRefusedWithFix`, `TestMemberBareHost`, `TestMemberNotAnAddress` | AC-9 | |
-| `TestBuildUnknownGroupRefused`, `TestBuildMixedMembersAndGroups` | AC-5, AC-6 | |
+| `TestBuildMixedMembersAndGroups` | AC-5: a policy built from literal members and two groups resolved by spec (a)'s core leaf admits their union. The member rule and the unknown-group refusal are (a)'s tests (`TestMemberRule`, its reference-source tests); AC-6 and AC-9 are observed here through `allow-from` by the `test/parse/` files | |
 | `TestAlwaysAdmittedBeatsDeny` | AC-14, AC-16 | |
 | `TestComposeIsIntersection` | the resolver reload window and the CoA base set (AC-18) | |
 | `TestListenerClosesRefusedAndReturnsNext`, `TestListenerRefusesUnreadableSource`, `TestListenerSwapsPolicyWithoutRebind` | AC-11, AC-17 | |
 | `TestLookupAllocatesNothing` | R-11 | |
 | `TestRefusalCountedByReason` | AC-24 | |
-| `TestAddressGroupReferenceSource` (`internal/component/policy`) | AC-6, AC-7: names offered with `@`, a prefix accepted, an unknown name refused with the fix | |
 | `TestEveryListenerServiceCarriesSourceAccess` (`internal/component/config`) | AC-22 | |
 | `TestResolverRequiresAnAllowedAddress` (`internal/plugins/dnsresolver`) | AC-13, including a list of one empty group | |
 | `TestAS112OnBoxAlwaysAdmitted` (`internal/plugins/as112`) | AC-14 | |
@@ -586,6 +618,8 @@ them.
 | `TestWireguardTableTermsAndSets`, `TestWireguardNoListNoTable` (`internal/component/firewall/plugins/wireguard`) | AC-26 | |
 | `TestWireguardTableAgreesWithTheCheck` | R-17: one table of cases judged by the shared check and by the lowered terms | |
 | `TestWireguardLeavesComeWithThePlugin` | AC-29: the schema offers the leaves only with the plugin's module | |
+| `TestWireguardPluginHoldsBoot` (`internal/component/firewall/plugins/wireguard`) | AC-31: the registration declares `HoldsBoot`, the nested root `interface/wireguard`, and a predicate data-plane feature whose `DisablePaths` are the two leaves | |
+| `TestStartRefusesWireguardListExclusion` (`internal/component/config`) | AC-31: with the plugin's registration present, the start-time exclusion of a WireGuard list returns the commit verdict's error; with no list, a mismatch under another root is left off and the start goes on | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -613,7 +647,8 @@ them.
 | Interop: `dns-resolver-dhcp-lan` | `test/interop/scenarios/dns-resolver-dhcp-lan` (existing scenario, its `ze.conf` converted to `allow-from [ @lan ]`) | A real DHCP client's resolver queries are admitted through a named group; the scenario goes red with the group emptied | |
 
 | `wireguard-source-access` | `test/firewall/wireguard-source-access.ci` | AC-26, AC-30: the table an operator sees for a WireGuard list, and its removal | |
-| `wireguard-source-access-backend-mismatch` | `test/parse/wireguard-source-access-backend-mismatch.ci` | AC-28 | |
+| `wireguard-source-access-backend-mismatch` | `test/parse/wireguard-source-access-backend-mismatch.ci` | AC-28, through `ze config validate` | |
+| `wireguard-source-access-start-refused` | `test/plugin/wireguard-source-access-start-refused.ci` | AC-28 and AC-31 at start: `ze start` with `interface backend vpp`, no `firewall` block and a list on `wg0` is refused with the commit's message | |
 | Kernel proof: `TestWireguardSourceAccessDropsInKernel` | the firewall plugin's Linux integration test, run by `./le test integration firewall` and inside `./le test qemu all` | AC-27: a real WireGuard device, three sources, counters read back | |
 
 The socket check owes no kernel proof: it programs nothing in the kernel. The
@@ -621,9 +656,8 @@ WireGuard table owes the kernel proof above, and a VPP `.ci` once A-21 is
 settled.
 
 ## Subsystems changed
-- `internal/core/sourceaccess` - new core leaf: the one source check (member parsing, group resolution, the policy and its lookup, composition of policies, the `net.Listener` wrapper, the decision counts)
-- `internal/component/policy` - the `address-group` list under the `policy` root, its `ze:reference` source, and its verifier
-- `internal/component/config` - the `source-access` grouping and its member type beside `grouping listener`; the schema check over the listener registry; the management surfaces' config extraction carries the list members to the hub
+- `internal/core/sourceaccess` - new core leaf: the one source check (the policy built from the members spec (a)'s core leaf `internal/core/addressgroup` resolves, its lookup, composition of policies, the `net.Listener` wrapper, the decision counts); it parses no member and resolves no group itself
+- `internal/component/config` - the `source-access` grouping beside `grouping listener`, whose two leaf-lists take spec (a)'s shared member type; the schema check over the listener registry; the management surfaces' config extraction carries the list members to the hub
 - `internal/core/dnsserver` - the matcher's documentation (it stops being an access list; GeoDNS keeps it for labels) and the DoH refusal comment
 - `internal/plugins/dnsresolver` - `allow-from` moves to the shared grouping and gains `deny-from`; the private parser and the matcher used as an access list go
 - `internal/plugins/as112` - the same replacement; the on-box sources become its declared always-admitted set
@@ -648,8 +682,8 @@ settled.
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | The `source-access` grouping in `ze-types.yang`; `list address-group` in the policy module; one `uses` in each in-scope service's `-conf` module; the firewall plugin's own module, which augments the WireGuard interface list with the same grouping |
-| YANG validation constraints | Yes | The member type (prefix, host address, or `@name` pattern); `ze:reference "policy-address-group"` on both leaf-lists |
+| YANG schema (new RPCs/config) | Yes | The `source-access` grouping in `ze-types.yang`; one `uses` in each in-scope service's `-conf` module; the firewall plugin's own module, which augments the WireGuard interface list with the same grouping. `list address-group` is spec (a)'s |
+| YANG validation constraints | Yes | Both leaf-lists take spec (a)'s shared member type, which carries the member pattern and the `policy-address-group` reference; no constraint or reference is declared on the leaves themselves |
 | YANG custom validators | No | The reference source and the shared build carry the rules; no `ze:validate` is added |
 | CLI commands/flags | No | No command is added |
 | CLI grammar (keyword before value) | N-A | No command is added |
@@ -675,7 +709,7 @@ settled.
 | 8 | Plugin SDK/protocol changed? | No | - |
 | 9 | RFC behavior implemented, changed, or newly proven? | No | The REFUSED and CoA discard behaviours are preserved, not changed |
 | 10 | Test infrastructure changed? | No | - |
-| 11 | Affects daemon comparison? | Yes | `website/compare/nos.md` (per-service access lists) and `docs/guide/migrating-from-vyos.md` (service `allow-from` rows; the `address-group` and `network-group` rows keep their firewall mapping unless Choice C-4 changes it) |
+| 11 | Affects daemon comparison? | Yes | `website/compare/nos.md` (per-service access lists) and `docs/guide/migrating-from-vyos.md` (service `allow-from` rows; the `address-group` and `network-group` rows keep their firewall mapping until the firewall consumer spec of (a) changes them) |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/dns/lan-resolver.md`, `docs/architecture/dns/as112.md`, `docs/architecture/dns/server-harness.md` (the matcher is no longer an access list); `ai/digests/dns-services.md` |
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | Yes | `docs/guide/monitoring.md` |
@@ -689,7 +723,9 @@ settled.
 
 Every client-facing service whose socket Ze holds gets two leaf-lists in its own
 configuration: `allow-from` and `deny-from`. A member is a prefix, a host
-address, or `@name`, the name of an address group defined once under `policy`.
+address, or `@name`, the name of an address group defined once under `policy`
+(the group and its rules come from `spec-policy-address-group.md`, on which
+this spec depends).
 When a TCP connection or a UDP datagram arrives, the service looks at its source
 address and asks one shared check. A source in `deny-from` is refused. With no
 `allow-from` every other source is admitted; with one, only its members are.
@@ -715,7 +751,7 @@ untouched.
 4. A prefix with host bits. Before: the resolver accepted `allow-from 192.168.1.5/24` and silently used 192.168.1.0/24. After: it is refused with the fix `delete ... allow-from 192.168.1.5/24`, then `set ... allow-from 192.168.1.0/24`, as a firewall address is.
 5. Lock-out. After: an operator logged in over SSH from 198.51.100.7 who commits `allow-from [ 192.0.2.1 ]` on SSH is refused: "this commit would refuse your own address 198.51.100.7 on ssh, so this session could not reconnect. Fix: add 198.51.100.7 to environment ssh allow-from, or use a confirmed commit to try the change with an automatic rollback".
 6. Editing a group. After: adding a prefix to `policy address-group noc` and committing changes who SSH, the web and the resolver admit at once; no listener restarts and established sessions stay up.
-7. WireGuard. Before: limiting who may reach a WireGuard port means writing a firewall table, a chain, a term and, for a named list, a set in that table. After: `interface { wireguard wg0 { listen-port 51820; allow-from [ @noc ]; deny-from [ 198.51.100.66 ]; } }` is enough. `show firewall ruleset` then shows one table Ze owns with three terms for UDP port 51820: drop from the denied set, accept from the allowed set, drop the rest. A handshake from 198.51.100.7 succeeds; one from 198.51.100.66 or from 203.0.113.5 is dropped and counted. With `interface backend vpp` and `firewall backend kernel`, the commit is refused, because no backend could enforce the list there.
+7. WireGuard. Before: limiting who may reach a WireGuard port means writing a firewall table, a chain, a term and, for a named list, a set in that table. After: `interface { wireguard wg0 { listen-port 51820; allow-from [ @noc ]; deny-from [ 198.51.100.66 ]; } }` is enough. `show firewall ruleset` then shows one table Ze owns with three terms for UDP port 51820: drop from the denied set, accept from the allowed set, drop the rest. A handshake from 198.51.100.7 succeeds; one from 198.51.100.66 or from 203.0.113.5 is dropped and counted. With `interface backend vpp` and `firewall backend kernel`, the commit is refused, because no backend could enforce the list there, and `ze start` on a file that holds that configuration is refused with the same message rather than starting with the WireGuard port unfiltered.
 
 ### Alternatives set aside
 
@@ -741,19 +777,23 @@ none
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | When a source is in both lists | (a) deny always wins, whatever the prefix lengths (recommended: one rule an operator can state in a sentence, the order of members never matters, and no list entry can silently reopen a denied range); (b) the most specific prefix wins, which also allows "deny this range except this host" at the cost of a rule that depends on lengths | open |
-| C-2 | Where a named list lives and what it is called | (a) `policy { address-group <name> { address [ ... ]; } }` (recommended: `policy` is the always-on root that already holds named match data and already reaches plugins by `ConfigReads`; the name follows `domain-group`); (b) a root of its own; (c) `firewall { address-group }`, beside `domain-group`, which ties a service list to the firewall root | open |
 | C-3 | A commit that would refuse the committing session's own address | (a) refuse it unless it is a confirmed commit (recommended); (b) accept it with a warning; (c) nothing beyond the existing confirmed commit | open |
-| C-4 | Whether a firewall term may reference the same address groups (`source-address @name` falling back to a `policy address-group` when the table declares no such set, materialised per table and family as `domain-group` is) | (a) yes, as a spec of its own after this one (recommended: it is what makes the group the one named list of the box and gives the VyOS `address-group` and `network-group` a direct equivalent; it changes the firewall's own term lowering, which this spec does not otherwise touch); (b) yes, as a phase of this spec; (c) no | open |
+| C-5 | Unverified fact the tests rest on: `docs/architecture/testing/runner-architecture.md`, Facts, "On Linux every address of 127.0.0.0/8 is local on the loopback device, so a functional test can send from 127.0.0.2 as well as 127.0.0.1 with nothing configured beyond the default loopback address, and a service sees two distinct client sources." | Settled by running `test/plugin/dns-resolver-acl-refused.ci` (it already queries from 127.0.0.2); no choice is asked, only the run | open |
+
+The former C-2 (where a named list lives) and C-4 (whether a firewall term may
+name a group) were settled by Thomas's rulings of 2026-12-11
+(`plan/records/ruling-policy-address-group-everywhere.md`) and moved to spec
+(a) and its consumer specs.
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** - the core leaf with its unit tests; the `source-access` grouping; `policy address-group` and its reference source; the DNS resolver converted end to end (its `allow-from` now the grouping, `deny-from`, a group reference, `ConfigReads` on `policy`). Proof: `dns-resolver-acl-refused.ci` unchanged and green, `dns-resolver-deny-from.ci`, `source-access-unknown-group.ci`, `source-access-resolver-external.ci`. The resolver's private parser and its matcher-as-access-list are deleted in this phase.
+1. **Phase: Wiring (MANDATORY FIRST)** - starts once spec (a) has landed (the group, the member rule, the shared member type and its reference source); the core leaf `internal/core/sourceaccess` with its unit tests, taking its prefixes from (a)'s `internal/core/addressgroup`; the `source-access` grouping, whose leaf-lists take (a)'s shared type; the DNS resolver converted end to end (its `allow-from` now the grouping, `deny-from`, a group reference, `ConfigReads` on `policy`). Proof: `dns-resolver-acl-refused.ci` unchanged and green, `dns-resolver-deny-from.ci`, `source-access-unknown-group.ci`, `source-access-resolver-external.ci`. The resolver's private parser and its matcher-as-access-list are deleted in this phase.
 2. **Phase: AS112 and GeoDNS** - AS112 converted (always-admitted set, private path deleted); GeoDNS gains the lists.
 3. **Phase: Management surfaces** - SSH, web, REST, gRPC, gNMI, MCP, looking glass, Prometheus exporter: the grouping in each module, the wrapper at each Accept, the hub handing each its policy at start and on reload, the lists read whether or not `enabled` is set.
 4. **Phase: Plugin hub, BMP, image server** - the remaining TCP services; the hub's always-admitted set (A-4 validated first).
 5. **Phase: UDP services** - L2TP, TFTP, the RADIUS dynamic-authorisation listener (its address loop replaced by a composed policy).
 6. **Phase: Commit check** - the editor refuses a commit that would refuse its own session (after Choice C-3; A-12 and A-13 validated first).
-7. **Phase: WireGuard through the firewall** - the firewall plugin for WireGuard: its augment, its config-time builder and reserved table, its data-plane feature, its verifier, its doctor check. A-2, A-7, A-19, A-21 and A-22 are validated first. Proof: `wireguard-source-access.ci`, the backend-mismatch `.ci`, the kernel test of AC-27, and the test that the lowered table agrees with the shared check.
+7. **Phase: WireGuard through the firewall** - the firewall plugin for WireGuard: its augment, its registration (nested root `interface/wireguard`, `firewall` dependency, `HoldsBoot`, the predicate data-plane feature with `DisablePaths` on its two leaves, and the management-plane declaration of A-23), its config-time builder and reserved table, its verifier, its doctor check. A-2, A-7, A-19, A-21, A-22 and A-23 are validated first. Proof: `wireguard-source-access.ci`, the backend-mismatch `.ci`, `wireguard-source-access-start-refused.ci`, the kernel test of AC-27, and the test that the lowered table agrees with the shared check.
 8. **Phase: Schema check, census, pages** - `TestEveryListenerServiceCarriesSourceAccess`; the census re-validation for host bits; the interop scenario converted; each page of the Documentation checklist not already edited by its phase.
 
 Each phase edits the pages its change makes wrong before the next phase starts.
@@ -774,11 +814,11 @@ that relies on it.
 |-------------|---------------------|
 | The shared check | its unit tests, named in the test plan |
 | The seventeen services with a Ze socket carrying the lists | one functional test per service, named in the test plan |
-| `policy address-group` and `@name` | the three `test/parse/` files and `source-access-address-group.ci` |
+| `@name` in a service list (spec (a)'s group, observed through `allow-from`) | the three `test/parse/` files and `source-access-address-group.ci` |
 | The private copies deleted | AC-23, by reading the three owners |
 | The commit check | `source-access-commit-lockout.ci` |
 | The schema check | `TestEveryListenerServiceCarriesSourceAccess` |
-| WireGuard's lists through the firewall | `wireguard-source-access.ci`, the backend-mismatch `.ci`, the kernel test of AC-27, `TestWireguardTableAgreesWithTheCheck` |
+| WireGuard's lists through the firewall | `wireguard-source-access.ci`, the backend-mismatch `.ci`, `wireguard-source-access-start-refused.ci`, the kernel test of AC-27, `TestWireguardTableAgreesWithTheCheck`, `TestWireguardPluginHoldsBoot` |
 | The pages | `./le doc check all` on the edited pages |
 
 ### Security Review Checklist
@@ -789,7 +829,7 @@ that relies on it.
 | Order of checks | The source check runs before TLS, before authentication and before any rate limiter keyed on the source |
 | Always-admitted sets | Only AS112 and the plugin hub declare one, and each names why |
 | Forged sources | The guide says a UDP source can be forged and a list is not authentication |
-| WireGuard table | The terms name one UDP port each and nothing wider; the chain policy stays accept; a denied source is dropped with a tracked flow; a list no backend enforces is refused, never accepted |
+| WireGuard table | The terms name one UDP port each and nothing wider; the chain policy stays accept; a denied source is dropped with a tracked flow; a list no backend enforces is refused at commit, reload, validate and start, never left off at start |
 
 ### Failure Routing
 
@@ -828,7 +868,8 @@ that relies on it.
 | Host bits refused with the fix | Silently masked, as the resolver did | One rule for an address list across Ze, the firewall's |
 | A refused TCP connection is closed at Accept, before TLS | An HTTP 403 or a protocol error per service | One behaviour for every TCP service, no handshake cost for a refused source, nothing learned by it |
 | Each DNS, TFTP, L2TP and RADIUS service keeps its protocol's refusal | One silent drop everywhere | REFUSED and the CoA discard are RFC behaviour; TFTP ERROR 2 is what the upload spec already chose |
-| Named groups under `policy` (Choice C-2) | A new root; under `firewall`; a firewall set; `prefix-list` | Always-on, already the home of named match data, already delivered by `ConfigReads` |
+| Named groups are spec (a)'s `policy address-group`, used through its shared member type | A group defined here; a firewall set; `prefix-list` | Owner rulings of 2026-12-11: one named address list for all of Ze |
+| The WireGuard firewall plugin holds the boot, with the nested root `interface/wireguard` and a predicate data-plane feature | Pruning the lists at start as the 2026-11-26 rule does for additional services; copp's whole-root feature kind | The lists are firewall configuration on an essential service (row 2026-11-29); pruning them at start leaves the port unfiltered; a whole-root kind would prune the whole `interface` root |
 | Established connections survive a list change | Closing them | The list judges an arrival; it lets a confirmed commit be confirmed from the session that made it |
 | No universal loopback exemption | Loopback always admitted | Testability on loopback and no unwritten rule; AS112 and the plugin hub declare what they need |
 | Fail closed on a build failure | Serve without lists | "Ze always starts" allows a service to stay down, never to run on an approximation of its configuration |
@@ -838,8 +879,8 @@ that relies on it.
 - A UDP source can be forged. A list narrows who is answered; it authenticates nobody.
 - A list change does not close established TCP connections or established L2TP tunnels.
 - A refused WireGuard datagram is dropped in the firewall and counted there; WireGuard itself answers nothing, and the count is read with `show firewall ruleset`, not from the socket check's counters.
-- A WireGuard list is refused where no firewall backend can enforce it (the interface on one plane and the firewall on another, or a backend that cannot lower the table).
-- An operator's firewall term cannot reference a `policy address-group` until Choice C-4 is taken; until then a range used by a service list and by an operator's term is written in both places. The WireGuard table is not such a term: Ze builds its sets from the groups.
+- A WireGuard list is refused where no firewall backend can enforce it (the interface on one plane and the firewall on another, or a backend that cannot lower the table), at commit, reload, validate and start: at start this means ze does not start, as for the firewall's own configuration.
+- An operator's firewall term cannot reference a `policy address-group` until the firewall consumer spec of (a) lands; until then a range used by a service list and by an operator's term is written in both places. The WireGuard table is not such a term: Ze builds its sets from the groups.
 - TFTP, the image server and the RADIUS dynamic-authorisation listener are outside the listener registry, so the schema check does not cover a future service of their kind (R-10).
 
 ## Checklist
