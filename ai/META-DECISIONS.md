@@ -404,6 +404,10 @@ rule: it goes in the spec or commit it applies to.
   it. A move or rename repoints the live files that cite the path (specs,
   docs, rules, code comments, and the learned indexes), and a stale path in a
   record is repaired only in a record being edited for another reason.
+- Website pages (blog posts, weekly change posts and their Discord copies)
+  are not history records: they are read by people who run the software they
+  download today. When a command they show changes spelling, the page is
+  updated to the current spelling so a reader can run it.
 - A hook checks what a command, path or file is, never how a message is worded.
 - A rename (a file, a directory, a path, an identifier) is done with code: a
   script, `sed`, `git grep` piped to a rewrite, or a codemod over every file
