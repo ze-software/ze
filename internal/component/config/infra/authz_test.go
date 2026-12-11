@@ -470,8 +470,10 @@ system {
 }
 
 // TestValidateAuthzConfig_UndefinedProfileReference verifies that referencing
-// a non-existent profile in user config produces an error, from the leafref on
-// user profile through config.ValidateCustomSections, naming the choices.
+// a non-existent profile in user config produces an error, from the
+// authz-profile ze:reference source on user profile through
+// config.ValidateCustomSections, naming the choices: the configured profile
+// and the built-in admin and read-only.
 //
 // VALIDATES: AC-8 — config referencing non-existent profile returns error.
 // PREVENTS: User silently assigned non-existent profile → falls to admin default.
@@ -518,11 +520,12 @@ system {
 	tree, err := config.ParseTreeWithYANG(input, nil)
 	require.NoError(t, err)
 
-	// The leafref on user profile refuses the name, under the user's path.
+	// The authz-profile reference source on user profile refuses the name,
+	// under the user's path, naming the configured and built-in profiles.
 	msg := referenceRefusals(t, tree)
-	assert.Contains(t, msg, `no name "nonexistent" exists`)
+	assert.Contains(t, msg, `no profile "nonexistent" is configured`)
 	assert.Contains(t, msg, "user[operator]/profile")
-	assert.Contains(t, msg, `name one of "restricted"`)
+	assert.Contains(t, msg, `name one of "admin read-only restricted"`)
 }
 
 // TestValidateAuthzConfig_ValidReferences verifies no error for valid profile references.
@@ -631,7 +634,8 @@ system {
 // TestValidateAuthzConfigRejectsUndefinedTacacsProfile verifies that a
 // tacacs-profile priv-lvl mapping naming a profile that does not exist is
 // rejected at config load, on the same footing as a user[*].profile reference:
-// the leafref on tacacs-profile profile, through config.ValidateCustomSections.
+// the authz-profile ze:reference source on tacacs-profile profile, through
+// config.ValidateCustomSections.
 //
 // VALIDATES: AC-8 extended -- tacacs-profile references are checked too.
 // PREVENTS: a typo loading quietly and then silently not applying to the session
@@ -656,11 +660,13 @@ system {
 	tree, err := config.ParseTreeWithYANG(input, nil)
 	require.NoError(t, err)
 
-	// The leafref on tacacs-profile profile refuses the name.
+	// The authz-profile reference source on tacacs-profile profile refuses the
+	// name. The configured read-only shares its name with a built-in, so the
+	// choices hold it once, beside the built-in admin.
 	msg := referenceRefusals(t, tree)
-	assert.Contains(t, msg, `no name "raed-only" exists`)
+	assert.Contains(t, msg, `no profile "raed-only" is configured`)
 	assert.Contains(t, msg, "tacacs-profile[1]/profile")
-	assert.Contains(t, msg, `name one of "read-only"`)
+	assert.Contains(t, msg, `name one of "admin read-only"`)
 }
 
 // TestValidateAuthzConfigAcceptsDefinedTacacsProfile guards the check above from
