@@ -33,9 +33,9 @@ that every CLI interaction has an equivalent MCP call.
 ```
 ze help command              # full command catalog, filterable
 ze help command bgp          # filter to BGP-related commands
-ze help command --json       # machine-readable JSON (for tooling, wiki generation)
+ze help command '|' json       # machine-readable JSON (for tooling, wiki generation)
 ze help ai                   # AI-oriented summary with recipes and context
-ze help ai --json            # machine-readable JSON reference
+ze help ai '|' json          # machine-readable JSON reference
 ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
 ```
 
@@ -72,7 +72,7 @@ same on every surface: `help command json` filters on the word `json`, and
 
 ```
 ze cli -c "show config validation <file> | json"
-ze show diagnostic [--json] <diagnostic-code>
+ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
 ```
 
@@ -149,10 +149,12 @@ Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
 with the `recursive` pipe operation, as in `show skill | limit name ze | recursive`.
 One word after the command is the skill's name (`show skill ze` runs as
 `show skill | limit name ze`). The retired word `full` and the retired flag
-`--full` are refused with the `| recursive` line as their fix. On the shell,
-`--json` prints the skill as indented JSON, as it does for `show skills`; every
-route also answers JSON with `| json`.
-<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillFlag, render, leafFull -->
+`--full` are refused with the `| recursive` line as their fix. Every route
+answers JSON with `| json`, which prints `show skills` as a bare array of
+skill rows. The retired flag `--json` is refused by name on both commands,
+with the `| json` line as its fix.
+<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillFlag, refuseSkillTokens, leafFull -->
+<!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
 
 ### Setting an agent up
 
@@ -296,7 +298,7 @@ the shared dispatcher:
 | Tool | Description |
 |------|-------------|
 | `ze_execute` | Dispatch a daemon command string, subject to the caller's permissions and the command's supported surface |
-| `ze_reference` | Reference assembled from this binary's registries and schemas; the same data as `ze help ai --json` |
+| `ze_reference` | Reference assembled from this binary's registries and schemas; the reference `ze help ai '\|' json` prints |
 | Generated tools | Command groups named from their registered paths, with an `action` enum where the group has named actions |
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, groupCommands, buildToolDef -->
 

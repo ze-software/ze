@@ -18,7 +18,13 @@ cmd=foreground:seq=4:exec=ze cli -c "show skill | limit name ze | recursive":exi
 expect=exit:code=0
 expect=stdout:contains=ze
 
-cmd=foreground:seq=5:exec=ze show skills --json:exit=0
+cmd=foreground:seq=5:exec=ze show skills | json:exit=0
 expect=exit:code=0
 expect=stdout:contains="name"
 expect=stdout:contains="description"
+
+# The retired rendering flag is refused by name with the pipe as its fix.
+cmd=foreground:seq=6:exec=ze show skills --json:exit=1
+expect=exit:code=1
+expect=stderr:contains=unexpected flag "--json"
+expect=stderr:contains=fix: show skills | json

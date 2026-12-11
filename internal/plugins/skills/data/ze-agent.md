@@ -30,5 +30,5 @@ ze config fix --plan <file>
 
 - Prefer structured JSON output over parsing text.
 - Do not invent config syntax. Load `ze-config` when unsure.
-- Do not invent CLI fields. Run the command with `--json` and read the data.
+- Do not invent CLI fields. Run the command with `| json` typed after it and read the data.
 - Treat `requires-human-review` as a planning hint, not an automatic patch.

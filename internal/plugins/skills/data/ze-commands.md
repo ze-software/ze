@@ -14,9 +14,9 @@ ze config validate|dump|fmt|diff|edit|set|migrate <args>
 ze bgp decode|encode <args>
 ze yang tree|completion|doc [module]
 ze schema list|methods|events
-ze show diagnostic [--json] <code>
+ze show diagnostic <code> [| json]
 ze show skills, ze cli -c "show skill | limit name <name>"
-ze help ai [--json]
+ze help ai ['|' json]
 ```
 
 ## Online Commands (Daemon)
@@ -29,12 +29,12 @@ show version
 delete bgp peer <selector>
 ```
 
-Use `ze help ai --json` for the full generated command reference.
+Use `ze help ai '|' json` for the full generated command reference.
 
 ## MCP Tools
 
 MCP tools are auto-generated from the YANG command registry.
-Use `ze help ai --json` to see the same data in machine-readable form.
+Use `ze help ai '|' json` to see the same data in machine-readable form.
 
 Over MCP, call the `ze_reference` tool (visible in `tools/list` on connect) to <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 get that same reference as JSON without leaving the protocol. `ze_execute` runs

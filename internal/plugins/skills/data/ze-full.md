@@ -13,10 +13,10 @@ SSH-accessible CLI, HTMX web UI, and agent-facing tooling.
 ```sh
 ze cli -c "show system triage | json"
 ze cli -c "show config validation <file> | json"
-ze show diagnostic [--json] <diagnostic-code>
+ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
-ze help ai --json
-ze show skills [--json]
+ze help ai '|' json
+ze cli -c "show skills | json"
 ze cli -c "show skill | limit name <name> [| recursive]"
 ```
 

@@ -55,7 +55,7 @@ func local(t *testing.T, handler command.LocalDataHandler, path string, args ...
 	require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 	require.NotNil(t, result.Payload)
 	var code int
-	out := captureOutput(t, func() { code = render(path, result.Payload) })
+	out := captureOutput(t, func() { code = command.RenderLocalAnswer(path, result.Payload) })
 	assert.Equal(t, 0, code)
 	return out
 }
@@ -76,12 +76,29 @@ func TestSkillsListAll(t *testing.T) {
 	assert.Contains(t, out, "ze-agent")
 }
 
+// TestSkillsListJSON: VALIDATES `show skills | json` answers every bundled
+// skill as a bare JSON array of rows, and the retired rendering flag `--json`
+// is refused by name with that pipe as its fix (ai/rules/cli.md: no rendering
+// flag exists).
+// PREVENTS: the flag answering again, or being dropped as if not typed.
+// Method: the local route running `| json`, then the handler with `--json`.
 func TestSkillsListJSON(t *testing.T) {
-	out := local(t, showSkills, "show skills", "--json")
+	out, code, served := command.ServeLocal(cmdShowSkills+" | json", "")
+	require.True(t, served)
+	require.Equal(t, 0, code, "output: %s", out)
+	// `| json` unwraps the payload's single-key `skills` envelope, so the
+	// route prints the bare array of skill rows (command.applyJSON).
 	var entries []diagnostic.SkillEntry
-	require.NoError(t, json.Unmarshal([]byte(out), &entries))
-	assert.Len(t, entries, len(inventory))
+	require.NoError(t, json.Unmarshal([]byte(out), &entries), "output: %s", out)
+	require.Len(t, entries, len(inventory))
 	assert.Equal(t, "ze", entries[0].Name)
+
+	refused := runQuiet(t, showSkills, "--json")
+	assert.Equal(t, 1, refused.Code)
+	assert.Nil(t, refused.Payload)
+	assert.Contains(t, refused.Diagnostic, `unexpected flag "--json"`)
+	assert.True(t, strings.HasSuffix(strings.TrimSuffix(refused.Diagnostic, "\n"), "fix: "+cmdShowSkills+" | json"),
+		"show skills --json refusal = %q, want the | json fix as its last line", refused.Diagnostic)
 }
 
 // runQuietSkillOps runs showSkill with the given pipe operations and optional
@@ -117,7 +134,7 @@ func localSkillOps(t *testing.T, ops []command.PipeOperation, args ...string) st
 	require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 	require.NotNil(t, result.Payload)
 	var code int
-	out := captureOutput(t, func() { code = render(cmdShowSkill, result.Payload) })
+	out := captureOutput(t, func() { code = command.RenderLocalAnswer(cmdShowSkill, result.Payload) })
 	assert.Equal(t, 0, code)
 	return out
 }
@@ -193,27 +210,16 @@ func TestSkillsGetInnerSkill(t *testing.T) {
 	assert.Contains(t, out, "Diagnostic Shape")
 }
 
-// TestSkillsGetJSON: VALIDATES `--json` stays a local rendering flag of `show
-// skill`: the local route prints the indented document, and the data carries
-// no trace of it. `| json` answers the skill as JSON whose document is the
-// bundled skill, name, description and content. The retired `--full` is
-// refused with the `| recursive` fix and any other flag with the command's
-// one spelling. PREVENTS: a flag dropped as if it were not typed, or the
-// rendering flag leaking into the data. Method: the handler with each flag
-// (the tail judgment leaves flags to it), then the local route running
-// `| json`.
+// TestSkillsGetJSON: VALIDATES `| json` answers the skill as JSON whose
+// document is the bundled skill, name, description and content, under the
+// one `skill` envelope key. The retired rendering flag `--json` is refused by
+// name with the `| json` fix (ai/rules/cli.md: no rendering flag exists), the
+// retired `--full` with the `| recursive` fix, and any other flag by name with
+// the command's help. PREVENTS: a flag dropped as if it were not typed, or a
+// rendering flag answering again. Method: the handler with each flag (the
+// tail judgment leaves flags to it), then the local route running `| json`.
 func TestSkillsGetJSON(t *testing.T) {
-	indented := localSkill(t, "ze", flagJSON)
-	var result struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Content     string `json:"content"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(indented), &result))
-	assert.Equal(t, "ze", result.Name)
-	assert.NotEmpty(t, result.Content)
-
-	encoded, err := json.Marshal(runQuietSkill(t, "ze", flagJSON).Payload)
+	encoded, err := json.Marshal(runQuietSkill(t, "ze").Payload)
 	require.NoError(t, err)
 	var envelope map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &envelope))
@@ -221,8 +227,9 @@ func TestSkillsGetJSON(t *testing.T) {
 	assert.Contains(t, envelope, keySkill)
 
 	for flag, fix := range map[string]string{
+		"--json":  cmdShowSkill + " | json",
 		flagFull:  showSkillRecFix,
-		"--bogus": showSkillFix,
+		"--bogus": `show command help "` + cmdShowSkill + `"`,
 	} {
 		refused := runQuietSkill(t, "ze", flag)
 		assert.Equal(t, 1, refused.Code, "show skill %s", flag)
@@ -334,11 +341,12 @@ func TestSkillsNoArgs(t *testing.T) {
 
 	// The old positional form is the default selector's value now: the
 	// dispatcher rewrites it before the handler runs (TestShowSkillWordJudgedByDispatcher),
-	// and a token that still reaches the handler is refused, never ignored.
+	// and a word that still reaches the handler is refused as the word nobody
+	// judged it is (refuseSkillTokens), never ignored and never called an option.
 	oldForm := runQuiet(t, showSkill, "ze")
 	assert.Equal(t, 1, oldForm.Code)
 	assert.Nil(t, oldForm.Payload)
-	assert.Contains(t, oldForm.Diagnostic, "unknown option")
+	assert.Contains(t, oldForm.Diagnostic, `show skill: unexpected word "ze"`)
 	assert.Contains(t, oldForm.Diagnostic, showSkillFix)
 	rewritten, err := command.CanonicalLine("show skill ze")
 	require.NoError(t, err)

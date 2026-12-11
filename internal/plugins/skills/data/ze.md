@@ -12,9 +12,9 @@ Ze is a network OS with its own BGP implementation, YANG-modeled config, and age
 ```sh
 ze cli -c "show system triage | json"
 ze cli -c "show config validation <file> | json"
-ze show diagnostic [--json] <diagnostic-code>
+ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
-ze help ai --json
+ze help ai '|' json
 ze show skills
 ze cli -c "show skill | limit name <name> [| recursive]"
 ```
@@ -22,7 +22,7 @@ ze cli -c "show skill | limit name <name> [| recursive]"
 Start live runtime bug triage with `show system triage` (over CLI, MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`), then load `ze cli -c 'show skill | limit name ze-diagnostics'` for the full runtime debugging playbook (crashes, hangs, reload history, plugin introspection, dataplane drift, firewall/BGP trace, bad packets, and live support bundles).
 
 Driving ze over MCP instead of the CLI? Call the `ze_reference` tool (it appears
-in `tools/list` on connect) for the same `ze help ai --json` reference. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
+in `tools/list` on connect) for the same `ze help ai '|' json` reference. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 
 ## Version-Matched Skills
 

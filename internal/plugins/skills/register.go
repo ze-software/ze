@@ -40,13 +40,13 @@ func init() {
 		Description: "Each skill is a Markdown document bundled with the binary, so it always matches " +
 			"the running version. show skill fetches one of them by name.",
 		Mode: modeOffline,
-	}, render)
+	}, command.RenderLocalAnswer)
 	command.MustRegisterLocalData("show skill", showSkill, registry.Meta{
 		ShortHelp: "Fetch one bundled agent skill narrowed with | limit name <name>.",
 		Description: "The skill is printed in its short form, or expanded with examples and patterns under " +
 			"| recursive. Select the skill with | limit name <name>; show skills lists the names.",
 		Mode: modeOffline,
-	}, render)
+	}, command.RenderLocalAnswer)
 	command.RegisterShape([]string{cmdShowSkills}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowSkills}, command.ColumnOrder{"name", "description"})
 	command.RegisterAddressFields([]string{cmdShowSkills})
@@ -75,7 +75,8 @@ func init() {
 	// `| recursive` answers. It is matched before the default selector, so it
 	// is never read as a skill's name. The flags `--full` and `--json` are no
 	// words of the command's grammar: the handler refuses the retired `--full`
-	// and reads `--json` as its local rendering flag.
+	// with the `| recursive` fix and `--json`, a retired rendering flag, with
+	// the `| json` fix.
 	const fullWhy = "expanded skill content is requested through the recursive pipe operator, not a word"
 	command.RegisterRetiredSpellings([]string{cmdShowSkill},
 		command.RetiredSpelling{Pattern: leafFull, Why: fullWhy, Replacement: showSkillRecFix},

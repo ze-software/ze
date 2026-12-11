@@ -11,7 +11,7 @@ Use this when Ze config fails to parse or validate, or when debugging a misbehav
 
 ```sh
 ze cli -c "show config validation <file> | json"
-ze show diagnostic [--json] <diagnostic-code>
+ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
 ```
 
@@ -40,7 +40,7 @@ Fields from `show config validation | json`:
 
 ## Agent Triage
 
-1. Run the failing command with `--json`.
+1. Run the failing command with `| json` typed after it.
 2. Use the span to inspect the relevant config.
 3. Run `ze show diagnostic <code>` before broad changes.
 4. Fix the earliest root cause first.

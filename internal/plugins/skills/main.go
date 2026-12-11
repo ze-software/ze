@@ -25,9 +25,6 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// flagJSON is the CLI flag that selects structured output on the local route.
-const flagJSON = "--json"
-
 // The spellings show skill reads: `| limit name <name>` selects the skill and
 // `| recursive` expands its full document where one is bundled. `full` and
 // `--full` are retired spellings of `| recursive`, `full` declared to the
@@ -35,6 +32,7 @@ const flagJSON = "--json"
 // the command's grammar, refused here.
 const (
 	cmdShowSkills   = "show skills"
+	zeShowSkills    = "ze " + cmdShowSkills
 	cmdShowSkill    = "show skill"
 	pipeOpLimit     = "limit"
 	pipeOpRecursive = "recursive"
@@ -76,31 +74,32 @@ type skillDocument struct {
 	Content     string `json:"content"`
 }
 
-// listAnswer is the answer of `show skills`. asJSON records the local `--json`
-// rendering flag; it is not data, so JSON never carries it.
+// listAnswer is the answer of `show skills`.
 type listAnswer struct {
 	Skills []diagnostic.SkillEntry `json:"skills"`
-	asJSON bool
 }
 
-// skillAnswer is the answer of `show skill | limit name <name>`. asJSON as in
-// listAnswer.
+// skillAnswer is the answer of `show skill | limit name <name>`.
 type skillAnswer struct {
-	Skill  skillDocument `json:"skill"`
-	asJSON bool
+	Skill skillDocument `json:"skill"`
 }
 
-// showSkills answers `show skills`: every bundled skill.
+// showSkills answers `show skills`: every bundled skill. The tokens that reach
+// here are the client's invocation flags alone: a help word answers the usage
+// page, and every other flag is refused by name (refuseSkillTokens).
 func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
 		return command.LocalRefusal(0, usage())
 	}
+	if refusal := refuseSkillTokens(cmdShowSkills, args); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+	}
 	entries := make([]diagnostic.SkillEntry, len(inventory))
 	for i, s := range inventory {
 		entries[i] = diagnostic.SkillEntry{Name: s.Name, Description: s.Description}
 	}
-	return command.LocalAnswer{Payload: listAnswer{Skills: entries, asJSON: hasFlag(args, flagJSON)}}
+	return command.LocalAnswer{Payload: listAnswer{Skills: entries}}
 }
 
 // showSkill answers `show skill | limit name <name> [| recursive]`: one bundled
@@ -109,20 +108,19 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 // after the command is judged by the dispatcher before this runs (the default
 // `name` selector, the retired `full`), so the tokens that reach here are the
 // client's invocation flags alone, which the tail judgment leaves out of the
-// command's grammar: a help word answers the usage page, `--json` is the
-// local rendering flag (read by hasFlag below), and every other flag is
-// refused (refuseSkillFlag), never ignored.
+// command's grammar: a help word answers the usage page, the retired `--full`
+// is refused with the `| recursive` fix (refuseSkillFlag), and every other
+// flag is refused by name (refuseSkillTokens), never ignored.
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
 		return command.LocalRefusal(0, usage())
 	}
-	for _, tok := range args {
-		if tok == flagJSON {
-			// A rendering flag, read by hasFlag below: never refused.
-			continue
-		}
-		return refuseSkillFlag(tok)
+	if hasFlag(args, flagFull) {
+		return refuseSkillFlag(flagFull)
+	}
+	if refusal := refuseSkillTokens(cmdShowSkill, args); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
 	}
 	ops := validated.PipeOperations()
 	full := false
@@ -189,63 +187,41 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		)))
 	}
 	return command.LocalAnswer{Payload: skillAnswer{
-		Skill:  skillDocument{Name: found.Name, Description: found.Description, Content: string(content)},
-		asJSON: hasFlag(args, flagJSON),
+		Skill: skillDocument{Name: found.Name, Description: found.Description, Content: string(content)},
 	}}
 }
 
-// refuseSkillFlag refuses an invocation flag typed on `show skill` other than
-// the help words and the `--json` rendering flag. The retired `--full` names
-// the pipe form that answers what it asked for; any other flag names the
-// command's one spelling. A flag is refused rather than ignored, so the
-// answer is never one the operator did not ask for.
+// refuseSkillFlag refuses the retired `--full` flag of `show skill`, naming the
+// pipe form that answers what it asked for. A flag is refused rather than
+// ignored, so the answer is never one the operator did not ask for.
 func refuseSkillFlag(flag string) command.LocalAnswer {
 	var what textbuf.Buffer
-	if flag == flagFull {
-		what.Str(cmdShowSkill).Str(": retired option ").Quoted(flag)
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			what.String(),
-			"expanded skill content is requested through the recursive pipe operator, not a flag",
-			showSkillRecFix,
-		)))
-	}
-	what.Str(cmdShowSkill).Str(": unknown option ").Quoted(flag)
+	what.Str(cmdShowSkill).Str(": retired option ").Quoted(flag)
 	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
 		what.String(),
-		"show skill takes only the --json rendering flag: the skill is selected with the limit pipe operation",
-		showSkillFix,
+		"expanded skill content is requested through the recursive pipe operator, not a flag",
+		showSkillRecFix,
 	)))
 }
 
-// render prints an answer on the local route. `--json` prints the indented
-// JSON the commands always printed; every other answer goes through the
-// configured default format, whose text form is the registered drawing.
-func render(path string, payload any) int {
-	switch answer := payload.(type) {
-	case listAnswer:
-		if answer.asJSON {
-			return printIndented(answer.Skills)
-		}
-	case skillAnswer:
-		if answer.asJSON {
-			return printIndented(answer.Skill)
-		}
+// refuseSkillTokens refuses the tokens the judgment left on path: neither
+// skills command declares a flag (registry.RegisterCommandFlags), so every flag
+// is refused by name, the retired rendering flag `--json` with the pipe that
+// renders JSON (`show skills | json`). The judgment keeps a word as a token
+// only on a line holding an undeclared flag, which is refused first; a word
+// left with no flag would be one nobody judged, so it is refused too.
+func refuseSkillTokens(path string, tokens []string) error {
+	if refusal := command.RefuseUndeclaredFlags(path, tokens); refusal != nil {
+		return refusal
 	}
-	return command.RenderLocalAnswer(path, payload)
-}
-
-// printIndented prints v as two-space indented JSON on stdout.
-func printIndented(v any) int {
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		var tb textbuf.Buffer
-		os.Stderr.WriteString(tb.Str("error: ").Err(err).Byte('\n').String()) //nolint:errcheck // CLI diagnostic
-		return 1
+	if len(tokens) == 0 {
+		return nil
 	}
-	os.Stdout.Write(out.Bytes()) //nolint:errcheck // CLI output
-	return 0
+	var what textbuf.Buffer
+	what.Str(path).Str(": unexpected word ").Quoted(tokens[0])
+	return opererr.New(what.String(),
+		"the word was never judged as a skill name or a view",
+		showSkillFix)
 }
 
 // drawSkills draws the skill list one `name — description` line per skill.
@@ -292,10 +268,11 @@ func skillNames() string {
 // prints it, is a terminal.
 func usage() string {
 	p := helpfmt.Page{
-		Command:   "ze show skills",
+		Command:   zeShowSkills,
 		ShortHelp: "List and retrieve version-matched Ze skills for agents, and set an agent up to use them",
 		Usage: []string{
-			"ze show skills [--json]",
+			zeShowSkills,
+			"ze cli -c 'show skills | json'",
 			"ze cli -c 'show skill | limit name <name> [| recursive]'",
 			"ze create agent skill [agent <name>]",
 			"ze show agent skill [agent <name>]",
@@ -311,15 +288,12 @@ func usage() string {
 				{Name: "delete agent skill", Desc: "Remove what Ze installed from each agent harness found, or from the one named"},
 				{Name: "show agent context", Desc: "Print the Ze version, the daemon, and the config directory for a session"},
 			}},
-			{Title: "Options", Entries: []helpfmt.HelpEntry{
-				{Name: flagJSON, Desc: "Output as structured JSON"},
-			}},
 		},
 		Examples: []string{
-			"ze show skills",
+			zeShowSkills,
 			"ze cli -c 'show skill | limit name ze'",
 			"ze cli -c 'show skill | limit name ze | recursive'",
-			"ze show skills --json",
+			"ze cli -c 'show skills | json'",
 			"ze create agent skill",
 			"ze delete agent skill",
 		},
