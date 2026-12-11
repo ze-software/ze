@@ -539,7 +539,7 @@ command path in the model starts with one (`ai/rules/cli.md`, R1). Its
 registration names the path that answers it on the daemon instead,
 `registry.Meta.DaemonPath`, and four readers follow that one field. The local
 route validates its arguments against the leaves of the daemon path
-(`command.ModelPath`). `loadLocalData` serves the handler under the daemon
+(`modelPath`). `loadLocalData` serves the handler under the daemon
 path, or leaves it to the builtin that holds it, and refuses to start when no
 node declares the path. `command.AnswerSurface` offers the root on shell
 completion only, and the daemon path on every daemon surface (the attached
@@ -566,8 +566,8 @@ pipes and mode.
 The catalog's `mode` retains a live command's `daemon` or `read-only`
 classification and appends `offline` when an exact-path local handler also
 serves it. Each command path has one row, even when both routes serve it.
-<!-- source: internal/component/command/local.go -- ModelPath -->
-<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, CommandListResponse -->
+<!-- source: internal/component/command/local.go -- modelPath -->
+<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, commandListResponse -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands -->
 
 A call passes authorization and accounting first, then the dispatcher's
@@ -1102,7 +1102,7 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-anomaly:show-observe` (no args) | `handleShowAnomalyObserve` in `internal/plugins/anomaly/observe/show.go` | Behavioral anomaly incident LIFECYCLE, newest first: `{"enabled": bool, "active-count": N, "incidents": [{id, interface, entity, cohort, fired-features: [{name, z}], score, severity, start-time, end-time, active}]}`. `end-time` is omitted while `active` is true. It is set when the incident clears, or when the stale timeout finalizes it. A finished incident's duration is readable here and nowhere else. `enabled` is false when the plugin is not running. |
 | `ze-anomaly:show-shape` (no args) | `handleShowAnomalyShape` in `internal/plugins/anomaly/shape/show.go` | Shadow-first responder status: `{"enabled": bool, "mode": "shadow"\|"armed", "action": "limit"\|"drop", "kill-switch": bool, "armed-count": N, "armed": [source, ...]}`. `enabled` is false before configuration. In shadow mode (default) nothing is installed; armed sources carry a live per-source firewall action with a timed auto-revert. |
 | `ze-trafficusage:show-traffic-usage` (args: `[name <interface>]`) | `handleShowTrafficUsage` in `internal/plugins/trafficusage/show.go` | No arg: JSON array of per-interface objects. `name <interface>`: single interface object. Per-interface fields: `ingress-ports`, `egress-ports`, `map-entries`, and (only when `track-ip` is enabled) `ingress-ips`, `egress-ips`. Bad args: error `usage: show traffic usage [name <interface>]`. When unconfigured: `{"status": "not-configured"}`. |
-| `ze-pki:show-certificates` | `handleShowPKICertificates` in `internal/component/pki/show.go` | `{"certificates": [CertSummary, ...], "count": N}` |
+| `ze-pki:show-certificates` | `handleShowPKICertificates` in `internal/component/pki/show.go` | `{"certificates": [certSummary, ...], "count": N}` |
 | `ze-pki:show-certificate` (args: `<name>`) | `handleShowPKICertificate` in `internal/component/pki/show.go` | Full detail map for the named certificate. |
 | `ze-pki:show-certificate-pem` (args: `<name>`) | `handleShowPKICertificatePEM` in `internal/component/pki/show.go` | Certificate and intermediates only (`{"pem": "..."}`). No private key and no explicit RBAC guard. |
 | `ze-pki:show-certificate-bundle-pem` (args: `<name> confirm`) | `handleShowPKICertificateBundlePEM` in `internal/component/pki/show.go` | `{"pem": "cert+key"}` for device certificates. Requires an explicit RBAC `edit` grant (`RequireExplicitAuthz`), mandatory `confirm`, and records redacted `pki-private-key-export` audit entries. |
@@ -4101,6 +4101,22 @@ modes and canonical examples belong to one command and never inherit.
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
 
+Three more registries hold what the dispatcher reads to judge the words typed
+after a command, each by exact path, never inherited:
+
+| Registry | Declares | Read by |
+|----------|----------|---------|
+| `RegisterDefaultSelector` | what one word after the command stands for: `SelectByKey(<key>)`, the value of one of its `\| limit` keys, or `SelectFirst()`, the count of `\| first <n>`. A second, different selector for one command panics | `DefaultSelectorForCommand` |
+| `RegisterRetiredSpellings` | the spellings the command no longer accepts: a pattern (literal words, typed placeholders `<name>`, any-words `*`), a why sentence and the replacement line. The grammar is `rpc.ParseRetiredSpelling`'s, which Stage 1 shares; two patterns of one shape panic | `MatchRetiredSpelling` (whole tail only, literal over typed over any-word from the left, a tie of equal specificity falling to the next less specific match), `RetiredRefusal` |
+| `RegisterValueKind` | a value kind: its check (accepted with a canonical value, unknown, malformed), noun, plural, example, form sentence and optional enumeration. `PipeFilter.KeyKinds` (and a plugin's `key-values`) names a key's kind. This package registers `name`, `unsigned-id`, `ip-address`, `ip-address-no-zone`, `prefix-or-address` and `boolean`; every other kind is registered by its owner | `JudgeKeyValue` for `\| <op> <key> <value>`, and the placeholder check of `MatchRetiredSpelling`. A refusal reads `unknown <noun> <value>` or `invalid <noun> in \| <op> <key>`, its why the sorted enumeration (`KindWhy`) or the form sentence, its fix the command, the pipe typed before, the key and the example. A key naming a kind no package registered refuses its value, naming the kind; a key naming no kind is not judged until every owner types its keys |
+
+A plugin declares the first two through `commands[].default-selector` and
+`commands[].retired-spellings`, and the third through `pipes[].key-values`
+(`process-protocol.md`, "Default Selector and Retired Spelling Declaration").
+<!-- source: internal/component/command/command_scope.go -- RegisterDefaultSelector, DefaultSelectorForCommand, RegisterRetiredSpellings, MatchRetiredSpelling, RetiredRefusal -->
+<!-- source: internal/component/command/value_kind.go -- RegisterValueKind, LookupValueKind, JudgeKeyValue, KindWhy -->
+<!-- source: internal/component/command/value_kind_generic.go -- checkName, checkUnsignedID, checkIPAddress, checkIPAddressNoZone, checkPrefixOrAddress, checkBoolean -->
+
 One implementation resolves all five prefix-inheriting registries:
 `commandRegistry[T]` in `column_order.go`. The sixth (`failureRegistry`, on
 `declarationRegistry[[]CommandFailure]`) and seventh (`exampleRegistry`, on
@@ -4666,6 +4682,7 @@ declares an alias named `brief`, every child path under it overlaps the parent.
 | Alias against alias | the two sit on the SAME normalized command path | `lookupAlias` reads the set on the longest registered prefix and never falls back to a shorter one. A longer path SHADOWS a shorter one, so a child command can declare its own alias under the same name |
 | Alias against pipe filter | their command paths OVERLAP | `partitionPipeChain` resolves a command's own filter for the whole subtree the filter covers, so an overlapping filter makes the alias unreachable |
 | Alias against a built-in operator name | always | `ParsePipe` reads the built-in name first, so the alias is never reached |
+| View (alias or pipe operation) against a child command | the view sits on the child's parent path, one word above it, and carries the child's last word | The dispatcher judges a word typed after a command as a child command first, so the view would answer only through the pipe. Refused whichever is registered second, in the registry for a compiled-in owner (`RegisterPipeFilters`, `RegisterAliases`, `RegisterCommandPath`, which the dispatcher calls for each command it registers) and at Stage 1 for a plugin; a grandchild is not compared, so alias shadowing is untouched |
 
 `aliasOnPath` is the exact-path reading and `filterShadowing` is the overlapping
 one. A declaration is also refused when one name appears twice on one path in

@@ -911,6 +911,13 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 	if holder, held := d.commands[key]; held {
 		return heldCommandError(name, holder.Owner)
 	}
+	// A command whose parent registers a view named like its last word would
+	// leave that view reachable only through the pipe, because the word typed
+	// after the parent runs the child first. Every init() has declared its
+	// views by now, so this side of the pair is the one registered second.
+	if err := command.RegisterCommandPath(name); err != nil {
+		return err
+	}
 	cmd := &Command{
 		Name:                      name,
 		Handler:                   handler,

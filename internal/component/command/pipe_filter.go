@@ -6,6 +6,7 @@
 package command
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -36,6 +37,12 @@ type PipeFilter struct {
 	// the byte cap, PipeOperationsForCommand publishes the keys, and
 	// completePipeArg offers them when completing the first argument.
 	Keys []string
+	// KeyKinds names the value kind of each key, by key: the check
+	// JudgeKeyValue runs on `| <op> <key> <val>` before the command runs, the
+	// words its refusal uses, and the values completion offers. Every key it
+	// names MUST be one of Keys. A key it does not name is not judged; the
+	// registry walk refuses such a key once every owner has typed its keys.
+	KeyKinds map[string]string
 }
 
 type pipeFilterSet struct {
@@ -88,13 +95,31 @@ func RegisterPipeFilters(commands []string, filters ...PipeFilter) {
 		filter := filters[i]
 		filter.Name = name
 		filter.Keys = normalizePipeFilterKeys(filter.Keys)
+		filter.KeyKinds = normalizePipeFilterKeyKinds(filter.KeyKinds)
 		if refusal := declaredFilterRefusal(commands, filter); refusal != "" {
 			panic("BUG: " + refusal)
 		}
 		set.filters = append(set.filters, filter)
 		set.byName[name] = filter
 	}
+	if refusal := viewChildRefusal(commands, set.filters); refusal != nil {
+		panic("BUG: " + refusal.Error())
+	}
 	pipeFilterRegistry.declare(commands, set)
+}
+
+// normalizePipeFilterKeyKinds answers a fresh copy of kinds with each key
+// lowercased, or nil when kinds is empty. The kind names are kept as written,
+// so a malformed one is refused rather than silently altered.
+func normalizePipeFilterKeyKinds(kinds map[string]string) map[string]string {
+	if len(kinds) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(kinds))
+	for key, kind := range kinds {
+		out[strings.ToLower(key)] = kind
+	}
+	return out
 }
 
 // pipeFilterKeyLenMax bounds a declared keyed-pipe token to the same 64-byte
@@ -123,9 +148,12 @@ func clonePipeFilterKeys(keys []string) []string {
 	return slices.Clone(keys)
 }
 
-// clonePipeFilter returns filter with an owned copy of Keys.
+// clonePipeFilter returns filter with an owned copy of Keys and KeyKinds.
 func clonePipeFilter(filter PipeFilter) PipeFilter {
 	filter.Keys = clonePipeFilterKeys(filter.Keys)
+	if len(filter.KeyKinds) > 0 {
+		filter.KeyKinds = maps.Clone(filter.KeyKinds)
+	}
 	return filter
 }
 
@@ -169,6 +197,10 @@ func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
 			Str(" states an argument kind outside none, optional, text, count, fields and path").String()
 	}
+	if len(filter.KeyKinds) > 0 && len(filter.Keys) == 0 {
+		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+			Str(" names value kinds but declares no keys").String()
+	}
 	generic, isGeneric := lookupPipeOperatorByName(filter.Name)
 	if isGeneric {
 		if !generic.Overridable() {
@@ -208,6 +240,17 @@ func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 				Str(" declares duplicate key ").Quoted(key).String()
 		}
 		seen[key] = true
+	}
+	for key, kind := range filter.KeyKinds {
+		if !seen[key] {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" names the value kind of key ").Quoted(key).Str(", which its keys do not declare").String()
+		}
+		if !validPipeFilterKey(kind) {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" gives key ").Str(key).Str(" the value kind ").Quoted(kind).
+				Str(", which is not a lowercase token").String()
+		}
 	}
 	return ""
 }

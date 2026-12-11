@@ -670,7 +670,7 @@ func galleryStates() *GalleryStatesView {
 			{
 				Kind: HeroFailed, Sentence: "The peers of edge-lon-04 could not be read: the device did not answer within 5 seconds",
 				Detail: "The same data at the command line:",
-				Line:   "ze show bgp summary", LineName: "the command", Action: retry,
+				Line:   "ze show bgp | summary", LineName: "the command", Action: retry,
 			},
 		},
 		Stale: StaleBannerView{
@@ -760,7 +760,7 @@ func galleryConsole() *GalleryConsoleView {
 		},
 		Entries: []TerminalEntryView{
 			{Command: "show version", Output: "ze 1.4.2\nuptime 41 days"},
-			{Command: "show bgp summary", Output: refusal, Refused: true},
+			{Command: "show bgp | summary", Output: refusal, Refused: true},
 		},
 		Diff: DiffView{
 			LeftTitle: "Hub configuration (a3f9)", RightTitle: "Device configuration (c71e)",

@@ -1121,6 +1121,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	if err := registerPluginFailures(reg.Name, input.Commands); err != nil {
 		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
 		s.registry.Unregister(reg.Name)
@@ -1131,6 +1132,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	if err := registerPluginExamples(reg.Name, input.Commands); err != nil {
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
 		s.registry.Unregister(reg.Name)
@@ -1143,6 +1145,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
 		s.registry.Unregister(reg.Name)
@@ -1155,6 +1158,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
 		s.registry.Unregister(reg.Name)
@@ -1169,6 +1173,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginExamples(reg.Name)
 		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
 		s.registry.Unregister(reg.Name)
@@ -1188,6 +1193,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginAliases(pluginName)
 		command.UnregisterPluginPipeFilters(pluginName)
 		command.UnregisterPluginShapes(pluginName)
+		command.UnregisterPluginCommandDeclarations(pluginName)
 		command.UnregisterPluginFailures(pluginName)
 		command.UnregisterPluginExamples(pluginName)
 		return nil
@@ -2075,6 +2081,15 @@ func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 		if _, owned := declared[commandPathKey(p.Command)]; !owned {
 			return fmt.Errorf("pipe alias %q sits on %q, a command this plugin does not declare", p.Name, p.Command)
 		}
+		// A view named like a child command this message declares one word
+		// below would answer only through the pipe: the child wins the word.
+		if _, child := declared[commandPathKey(p.Command+" "+p.Name)]; child {
+			view := command.ViewPipeOperation
+			if p.Argument == "" {
+				view = command.ViewPipeAlias
+			}
+			return command.ViewChildClash(commandPathKey(p.Command), strings.ToLower(p.Name), view)
+		}
 	}
 	return nil
 }
@@ -2216,6 +2231,7 @@ func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.Comm
 				Description: p.Description,
 				Argument:    argument,
 				Keys:        slices.Clone(p.Keys),
+				KeyKinds:    pipeKeyKinds(p.KeyValues),
 			},
 		})
 	}
@@ -2499,10 +2515,53 @@ func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 	if err != nil {
 		return err
 	}
-	if len(declared) == 0 {
+	if len(declared) > 0 {
+		if err := command.RegisterPluginShapes(owner, declared); err != nil {
+			return err
+		}
+	}
+	// The per-command declarations (the command paths, the default selector,
+	// the retired spellings) ride with the shapes: every path that takes the
+	// shapes back calls UnregisterPluginCommandDeclarations beside it.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(commands)); err != nil {
+		command.UnregisterPluginShapes(owner)
+		return err
+	}
+	return nil
+}
+
+// pipeKeyKinds converts the key-values of a Stage 1 pipe entry into the
+// PipeFilter.KeyKinds the partition and JudgeKeyValue read, or nil when the
+// entry types no key. ValidateCommandDeclarations has judged it already.
+func pipeKeyKinds(values []rpc.KeyValueDecl) map[string]string {
+	if len(values) == 0 {
 		return nil
 	}
-	return command.RegisterPluginShapes(owner, declared)
+	kinds := make(map[string]string, len(values))
+	for _, kv := range values {
+		kinds[strings.ToLower(kv.Key)] = kv.Kind
+	}
+	return kinds
+}
+
+// validateCommandDeclarations judges the per-command members of a Stage 1
+// message (rpc.ValidateCommandDeclarations), then asks what only the engine
+// can answer: whether each value kind a key names is registered in this build.
+// A kind no package registered would refuse every value of its key at
+// dispatch, so the plugin is refused before it starts.
+func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
+	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
+		return err
+	}
+	for i := range pipes {
+		for _, kv := range pipes[i].KeyValues {
+			if _, registered := command.LookupValueKind(kv.Kind); !registered {
+				return fmt.Errorf("pipe %q on %q key-values gives key %s the value kind %q, which no package in this build registers (registered: %s)",
+					pipes[i].Name, pipes[i].Command, kv.Key, kv.Kind, strings.Join(command.ValueKindNames(), ", "))
+			}
+		}
+	}
+	return nil
 }
 
 // registerPluginFailures writes the declared command failures into

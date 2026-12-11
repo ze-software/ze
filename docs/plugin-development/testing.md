@@ -109,8 +109,8 @@ here is a declaration the daemon refuses, with the daemon's own reason. These
 rows carry stage `1`: `protocol-version`, `replay-fence`, `dissemination`,
 `filter-declarations`, `filter-insertions`, `filter-insertion-paths`, `drain`,
 `resolver-caches`, `doctor-checks`, `drift-subsystems`, `enrichers`,
-`pipe-aliases`, `answer-shapes`, `help-texts`, `command-failures`,
-`command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives` and
+`pipe-aliases`, `answer-shapes`, `command-declarations`, `help-texts`, `command-failures`,
+`command-examples`, `command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives` and
 `command-nodes-served`. The row
 `command-names` carries stage `5`. The daemon applies that rule at Stage 5,
 where a bad name refuses the command and keeps the plugin.
@@ -195,8 +195,10 @@ drift-subsystems             1          pass
 enrichers                    1          pass
 pipe-aliases                 1          pass
 answer-shapes                1          pass
+command-declarations         1          pass
 help-texts                   1          pass
 command-failures             1          pass
+command-examples             1          pass
 command-timeouts             1          pass
 participant-nodes            1          pass
 bus-sends                    1          pass

@@ -154,6 +154,16 @@ func stage1Cases() map[string]stage1Case {
 				return "invalid answer shape: " + stage1Subject + ": " + mustFail(t, validateShapeDecls(in.Commands))
 			},
 		},
+		"command-declarations": {
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        []rpc.CommandDecl{{Name: "show query answer", DefaultSelector: "peer"}},
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return "invalid command declaration: " + stage1Subject + ": " +
+					mustFail(t, validateCommandDeclarations(in.Commands, in.Pipes))
+			},
+		},
 		"help-texts": {
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
@@ -391,7 +401,7 @@ func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
 // PREVENTS: the table changing what a plugin reads when the daemon refuses it.
 func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 	cases := stage1Cases()
-	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
+	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
 
 	s, _ := newLifecycleStartupServer(t)
 	newSink := func() *engineStartupSink {

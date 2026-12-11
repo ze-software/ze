@@ -1665,6 +1665,7 @@ resolves it, because the daemon runs the chain.
 | `pipes[].expansion` | string | An alias: the operator chain the name stands for, as an operator would type it |
 | `pipes[].argument` | string | An operation: `none`, `optional`, `text`, `count`, `fields` or `path`, the words the name takes |
 | `pipes[].keys` | string[] | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
+| `pipes[].key-values` | {key, kind}[] | The value kind of each key: the check the dispatcher runs on `\| <name> <key> <value>` before the command runs (`command.JudgeKeyValue`). Permitted only where `keys` is; when present it types every key. The `command-declarations` check refuses an undeclared key, a key named twice, a malformed kind, a key left without a kind, and a kind no package in the build registers |
 
 An entry states exactly one of `expansion` and `argument`.
 `validatePipeDecls` refuses both or neither by name, before any conversion,
@@ -1696,6 +1697,48 @@ carries the name, a pipe filter on an OVERLAPPING command path that carries it,
 and an alias on the EXACT same command path that carries it. The two populations
 differ because the two resolution rules differ: a filter wins its whole subtree,
 and a longer alias path deliberately shadows a shorter one.
+
+A fourth case refuses any view, an alias or an operation: one named like a
+child command of the command it sits on, one word below it. The dispatcher runs
+the child for the word typed after the command, so the view would answer only
+through the pipe. `validatePipeDecls` refuses the clash within one message, and
+the registry write refuses it against a child or a view another registration
+already holds (`command.RegisterPluginPipeFilters`,
+`command.RegisterPluginAliases`, `command.RegisterPluginCommandDeclarations`),
+whichever of the two arrives second. The whole registration fails, and the
+refusal (`command.ViewChildClash`) names the command, the word and the fix.
+<!-- source: internal/component/command/view_child.go -- ViewChildClash, RegisterCommandPath, childNamedLikeView, viewNamedLikeChild -->
+<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls -->
+
+**Default Selector and Retired Spelling Declaration (Stage 1):**
+
+Each entry of the `commands` list carries two optional members the dispatcher
+reads to judge the words typed after the command.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `commands[].default-selector` | string | What one word typed after the command stands for: a key of the command's `\| limit` operation, or `first` for the count of `\| first <n>` |
+| `commands[].retired-spellings` | {pattern, why, replacement}[] | Spellings the command no longer accepts, at most 64. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. `why` and `replacement` are one line each, at most 256 bytes |
+
+The `command-declarations` check (`validateCommandDeclarations`, which calls
+`rpc.ValidateCommandDeclarations`) refuses a selector naming neither a key of
+the command's `\| limit` operation nor `first`, a selector on a command whose
+`\| limit` operation declares no keys, a malformed pattern or replacement, a
+first word `*`, two patterns of one shape, a placeholder the replacement does
+not place in a `\| limit` value, a placeholder bound to a key the command's
+`\| limit` operation does not declare, and a placeholder bound to a key with no
+kind in `key-values`. A keyed `\| limit` operation that sends no `key-values`
+at all, and a command with `\| limit` keys that sends no `default-selector`,
+are still accepted while the in-tree plugins type their keys.
+
+`registerPluginShapes` writes the accepted members with the shapes, through
+`command.RegisterPluginCommandDeclarations`, which also records the plugin's
+command paths for the view check above. Every path that takes the shapes back
+calls `command.UnregisterPluginCommandDeclarations` beside it.
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, ParseRetiredSpelling, RetiredSpellingDecl, KeyValueDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
+<!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 
 A declared alias resolves over the SSH exec channel and in the daemon-hosted
 interactive session, because the daemon expands the chain. It does not resolve

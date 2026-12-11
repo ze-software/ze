@@ -298,7 +298,7 @@ type peerMetadata struct {
 }
 
 // peerGRState holds per-peer Graceful Restart metadata in the RIB plugin.
-// Stored when "request bgp rib mark-stale" is received so that "show bgp rib status"
+// Stored when "request bgp rib mark-stale" is received so that "show bgp rib | status"
 // can display absolute times (when routes went stale, when they expire).
 // RFC 4724 Section 4.2: Receiving Speaker route retention.
 type peerGRState struct {

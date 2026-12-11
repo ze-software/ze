@@ -64,7 +64,7 @@ type UIResourceInfo struct {
 
 // CommandInfo describes a registered command for MCP tool generation.
 type CommandInfo struct {
-	Name string // Dispatch path, e.g. "show bgp rib status", "show config dump"
+	Name string // Dispatch path, e.g. "show bgp rib rpf", "show config dump"
 	// ShortHelp is the one-line summary of the command, from its YANG
 	// ze:help extension. It is what the action enum offers, one line for
 	// each action a model can pick.
@@ -163,7 +163,7 @@ func newAction(cmd CommandInfo, prefix string) action {
 }
 
 // groupCommands groups commands by their natural prefix.
-// Commands like "show bgp rib status", "show bgp rib best" group under "show bgp".
+// Commands like "show bgp rib", "show bgp rib rpf" group under "show bgp".
 // Commands like "show config dump", "show config diff" group under "show config".
 //
 // Grouping rule: find the longest shared prefix among at least 2 commands,

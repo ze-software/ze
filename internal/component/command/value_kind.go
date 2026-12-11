@@ -1,0 +1,267 @@
+// Design: docs/architecture/api/commands.md — per-command declarations: value kinds of `| limit` keys
+// Related: value_kind_generic.go — the kinds this package registers itself
+// Related: pipe_filter.go — PipeFilter.KeyKinds, where a compiled-in key names its kind
+// Related: command_scope.go — the retired-spelling matcher, which judges a placeholder by its key's kind
+
+package command
+
+import (
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// ValueVerdict is what a value kind's check answers about one value.
+type ValueVerdict uint8
+
+const (
+	// ValueVerdictUnspecified is the zero value. A check MUST NOT answer it;
+	// JudgeKeyValue refuses a value a check answered it for.
+	ValueVerdictUnspecified ValueVerdict = iota
+	// ValueAccepted means the value is one the kind accepts; the check also
+	// answers its canonical spelling.
+	ValueAccepted
+	// ValueUnknown means the value has the kind's form but names nothing the
+	// kind's registry holds (`ipv4` for an address family). The refusal echoes it.
+	ValueUnknown
+	// ValueMalformed means the value does not have the kind's form. The refusal
+	// does not echo it.
+	ValueMalformed
+)
+
+// ValueCheck judges one value typed for a key of this kind. It answers the
+// canonical spelling with ValueAccepted, and "" with any other verdict. It MUST
+// be bounded and safe for concurrent use, and MUST NOT call the declaration
+// registries.
+type ValueCheck func(value string) (canonical string, verdict ValueVerdict)
+
+// ValueKind is the type of a keyed pipe operation's key: the check the
+// dispatcher runs on `| <operation> <key> <value>` before the command runs, and
+// the words its refusal uses. The package that owns what the kind accepts
+// registers it from init() with RegisterValueKind.
+type ValueKind struct {
+	// Name is how a key names the kind: a lowercase token
+	// [a-z][a-z0-9-]*, such as `ip-prefix`.
+	Name string
+	// Check judges a value.
+	Check ValueCheck
+	// Noun names one value in a refusal (`IP prefix`, `BGP family`).
+	Noun string
+	// Plural names the values the kind enumerates (`address families`).
+	Plural string
+	// Example is a value the check accepts, the one every refusal's fix
+	// carries in place of the refused value.
+	Example string
+	// Form is the sentence a refusal's why gives for a kind with no
+	// enumeration, stating the form a value takes. Required when Enumerate is
+	// nil.
+	Form string
+	// Enumerate answers every value the kind accepts, read from the registry
+	// its check reads, for a kind whose values are a finite set a registry
+	// holds. Nil for a kind judged by form. It MUST be safe for concurrent use.
+	Enumerate func() []string
+}
+
+// valueKinds holds every registered kind by name. Safe for concurrent use.
+var valueKinds = struct {
+	mu     sync.RWMutex
+	byName map[string]ValueKind
+}{byName: make(map[string]ValueKind)}
+
+// RegisterValueKind registers a value kind from init(). A name registered
+// twice, a malformed name, a nil check, a missing noun, plural or example, and a
+// kind with neither an enumeration nor a form sentence are Ze defects, and each
+// panics with BUG: every refusal the kind words needs those parts, and
+// opererr.New panics on an empty one at dispatch, where an operator typed the
+// value.
+func RegisterValueKind(kind ValueKind) {
+	if refusal := valueKindRefusal(kind); refusal != "" {
+		panic("BUG: command.RegisterValueKind: " + refusal)
+	}
+	valueKinds.mu.Lock()
+	defer valueKinds.mu.Unlock()
+	if _, twice := valueKinds.byName[kind.Name]; twice {
+		panic("BUG: command.RegisterValueKind: value kind " + kind.Name + " is registered twice")
+	}
+	valueKinds.byName[kind.Name] = kind
+}
+
+// valueKindRefusal answers why a kind cannot be registered, or "".
+func valueKindRefusal(kind ValueKind) string {
+	if !validPipeFilterKey(kind.Name) {
+		return "value kind name " + kind.Name + " is not a lowercase token"
+	}
+	if kind.Check == nil {
+		return "value kind " + kind.Name + " has no check"
+	}
+	if strings.TrimSpace(kind.Noun) == "" {
+		return "value kind " + kind.Name + " has no noun"
+	}
+	if strings.TrimSpace(kind.Plural) == "" {
+		return "value kind " + kind.Name + " has no plural"
+	}
+	if strings.TrimSpace(kind.Example) == "" {
+		return "value kind " + kind.Name + " has no example"
+	}
+	if kind.Enumerate == nil && strings.TrimSpace(kind.Form) == "" {
+		return "value kind " + kind.Name + " has neither an enumeration nor a form sentence"
+	}
+	return ""
+}
+
+// LookupValueKind answers the kind registered under name.
+func LookupValueKind(name string) (ValueKind, bool) {
+	valueKinds.mu.RLock()
+	defer valueKinds.mu.RUnlock()
+	kind, found := valueKinds.byName[name]
+	return kind, found
+}
+
+// ValueKindNames answers the name of every registered kind, sorted.
+func ValueKindNames() []string {
+	valueKinds.mu.RLock()
+	defer valueKinds.mu.RUnlock()
+	names := make([]string, 0, len(valueKinds.byName))
+	for name := range valueKinds.byName {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// KeyValueVerdict is what JudgeKeyValue answers about one typed key value.
+type KeyValueVerdict uint8
+
+const (
+	// KeyValueUnspecified is the zero value; JudgeKeyValue never answers it.
+	KeyValueUnspecified KeyValueVerdict = iota
+	// KeyValueUndeclared means the command declares no such keyed operation
+	// or no such key. The partition refuses those; this judge does not.
+	KeyValueUndeclared
+	// KeyValueUntyped means the key names no value kind, so its value is not
+	// judged. Legal until every compiled-in key is typed; the registry walk
+	// test then refuses an untyped key.
+	KeyValueUntyped
+	// KeyValueAccepted means the key's kind accepted the value; the canonical
+	// spelling is answered with it.
+	KeyValueAccepted
+	// KeyValueRefused means the value is refused; the operator error says why.
+	KeyValueRefused
+)
+
+// JudgeKeyValue judges the value typed in `| <operation> <key> <value>` after
+// command, by the value kind the command's operation declares for key.
+// fixHead is what a fix repeats before the refused operation: the dispatched
+// command path and the pipe operations typed before this one
+// (`show bgp rpki | roas`).
+//
+// A key that names a kind no package registered is refused, naming the kind,
+// never accepted unjudged. A refused value answers KeyValueRefused and the
+// operator error, worded from the kind's declared data alone: `unknown <noun>
+// <value>` for a value of the right form the kind does not hold, `invalid
+// <noun> in | <operation> <key>` for a value of the wrong form, which is not
+// echoed; the why is the kind's sorted enumeration, or its form sentence; the
+// fix is fixHead, then the operation, the key and the kind's example.
+//
+// Safe for concurrent use.
+func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
+	set, found := lookupPipeFilters(command)
+	if !found {
+		return "", KeyValueUndeclared, nil
+	}
+	filter, declared := set.byName[strings.ToLower(operation)]
+	if !declared {
+		return "", KeyValueUndeclared, nil
+	}
+	key = strings.ToLower(key)
+	if !slices.Contains(filter.Keys, key) {
+		return "", KeyValueUndeclared, nil
+	}
+	kindName, typed := filter.KeyKinds[key]
+	if !typed {
+		return value, KeyValueUntyped, nil
+	}
+	kind, registered := LookupValueKind(kindName)
+	if !registered {
+		return "", KeyValueRefused, missingKindRefusal(command, fixHead, filter.Name, key, kindName)
+	}
+	canonical, verdict := kind.Check(value)
+	if verdict == ValueAccepted {
+		return canonical, KeyValueAccepted, nil
+	}
+	return "", KeyValueRefused, kindRefusal(kind, verdict, fixHead, filter.Name, key, value)
+}
+
+// missingKindRefusal refuses a value whose key names a kind no package in this
+// build registered: the value cannot be judged, and accepting it unjudged
+// could answer no rows for a value the kind would refuse.
+func missingKindRefusal(command, fixHead, operation, key, kindName string) *opererr.Error {
+	var problem, why textbuf.Buffer
+	problem.Str("the value of | ").Str(operation).Str(" ").Str(key).Str(" cannot be judged")
+	why.Str(command).Str(" types its key ").Str(key).Str(" with the value kind ").Str(kindName).
+		Str(", which no package in this build registers")
+	return opererr.New(problem.String(), why.String(), redact.Command(fixHead))
+}
+
+// kindRefusal words the refusal of a value its kind's check did not accept.
+func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, value string) *opererr.Error {
+	var problem textbuf.Buffer
+	switch verdict {
+	case ValueUnknown:
+		problem.Str("unknown ").Str(kind.Noun).Str(" ").Str(echoValue(value))
+	case ValueMalformed:
+		problem.Str("invalid ").Str(kind.Noun).Str(" in | ").Str(operation).Str(" ").Str(key)
+	case ValueVerdictUnspecified, ValueAccepted:
+		// A check answers ValueAccepted with a canonical value, which the
+		// caller already took, and never answers Unspecified; reaching here is
+		// a defect of the kind's check, refused rather than accepted.
+		problem.Str("the value kind ").Str(kind.Name).Str(" gave no verdict on the value of | ").
+			Str(operation).Str(" ").Str(key)
+	}
+	var fix textbuf.Buffer
+	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(kind.Example)
+	return opererr.New(problem.String(), KindWhy(kind), redact.Command(fix.String()))
+}
+
+// KindWhy is the why a refusal by kind gives: the values the kind enumerates,
+// sorted, or the sentence the kind declares about its form. The leftover-word
+// refusal reads it too, to say what a type expected.
+func KindWhy(kind ValueKind) string {
+	if kind.Enumerate == nil {
+		return kind.Form
+	}
+	names := slices.Clone(kind.Enumerate())
+	slices.Sort(names)
+	var why textbuf.Buffer
+	if len(names) == 0 {
+		why.Str("No ").Str(kind.Plural).Str(" are registered in this build")
+		return why.String()
+	}
+	why.Str("Registered ").Str(kind.Plural).Str(" are ").Str(textbuf.Join(names, ", "))
+	return why.String()
+}
+
+// judgeByKind runs the check of the kind key names on command's keyed operation
+// over value, answering the canonical value and true only when that kind is
+// registered and accepts it. The retired-spelling matcher reads it: a
+// placeholder whose key names no kind, or a kind no package registered,
+// matches no word, so no word is copied into a fix unchecked.
+func judgeByKind(keyKinds map[string]string, key, value string) (canonical, kindName string, accepted bool) {
+	kindName = keyKinds[key]
+	if kindName == "" {
+		return "", "", false
+	}
+	kind, registered := LookupValueKind(kindName)
+	if !registered {
+		return "", kindName, false
+	}
+	canonical, verdict := kind.Check(value)
+	if verdict != ValueAccepted {
+		return "", kindName, false
+	}
+	return canonical, kindName, true
+}

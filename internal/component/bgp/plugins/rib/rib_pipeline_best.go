@@ -311,7 +311,7 @@ const bestPathEnvelopeKey = "best-path"
 
 // bestPipeline builds and executes a pipeline from best-path source, with the
 // filter and terminal stages the engine declared for the line
-// (parseBestPipelineOperations). Called by handleCommand for "show bgp rib best".
+// (parseBestPipelineOperations). Called by handleCommand for "show bgp rib | best".
 //
 // With no terminal stage the answer is the WALK: the rows are handed over one at
 // a time, so a table of a million best paths reaches the operator without the

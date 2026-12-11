@@ -32,7 +32,7 @@ func IsLoopbackAddr(addr string) bool {
 // `GET /api/v1/commands` serializes it as is, so every field carries a
 // kebab-case json tag. ReadOnly has no omitempty: false is an answer.
 type CommandMeta struct {
-	Name string `json:"name"` // Dispatch path, e.g. "show bgp rib status"
+	Name string `json:"name"` // Dispatch path, e.g. "show bgp rib rpf"
 	// ShortHelp is the one-line summary, from the YANG ze:help extension
 	// or from the plugin's registration. It is the OpenAPI operation `summary`.
 	ShortHelp string `json:"short-help,omitempty"`

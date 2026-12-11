@@ -43,7 +43,9 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 	macArg := commandtest.Must(command.NewStringArg("address", nil, []*regexp.Regexp{macPattern}, command.ArgOptions{Mandatory: true}))
 
 	require.NoError(t, d.Register("show bgp", noop, "show bgp summary"))
-	require.NoError(t, d.Register("show bgp summary", noop, "show bgp summary"))
+	// A literal child of show bgp. Not "summary": that word is a view of show
+	// bgp (its pipe operation), so a child named like it is refused.
+	require.NoError(t, d.Register("show bgp decode", noop, "show bgp decode"))
 	require.NoError(t, d.RegisterWithOptions("show bgp peer detail", noop, "show peer detail", RegisterOptions{
 		ArgDefs: []command.ArgDef{peerKeywordArg},
 	}))
@@ -69,7 +71,7 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 		{"unknown", "command"},
 		{"show", "bgp"},
 		{"SHOW", "BGP", "ipv4"},
-		{"show", "bgp", "summary"},
+		{"show", "bgp", "decode"},
 		{"show", "bgp", "rpki", "status"},
 		{"show", "bgp", "peer", "192.0.2.1", "detail"},
 		{"send", "bgp", "192.0.2.1", "update", "text", "nlri", "del", "prefix", "10.0.0.0/24"},

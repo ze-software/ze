@@ -609,6 +609,10 @@ type PipeDecl struct {
 	// argument kind). Bounded to 16 entries, each a unique 1..64-byte lowercase
 	// ASCII token matching `[a-z][a-z0-9-]*` (matching ze-plugin-engine.yang).
 	Keys []string `json:"keys,omitempty"`
+	// KeyValues names the value kind of each key: the check the dispatcher runs
+	// on `| <name> <key> <value>` before the command runs. Permitted only where
+	// Keys is, and when present it types every key of Keys.
+	KeyValues []KeyValueDecl `json:"key-values,omitempty"`
 }
 
 // EnricherDecl declares a show enricher the plugin provides.
@@ -824,6 +828,20 @@ type CommandDecl struct {
 	// default of 30 seconds. The engine refuses a negative bound and one above
 	// CommandTimeoutCeilingSeconds at Stage 1, never clamping it.
 	Timeout int `json:"timeout,omitempty"`
+
+	// DefaultSelector names what one word typed after the command stands for:
+	// one key of the command's `| limit` operation (`show l2tp session 7` runs
+	// as `| limit id 7`), or "first" for the count of `| first <n>`. Absent
+	// declares none, which is right only for a command whose `| limit`
+	// operation declares no keys. ValidateCommandDeclarations refuses a value
+	// naming neither.
+	DefaultSelector string `json:"default-selector,omitempty"`
+
+	// RetiredSpellings lists the spellings the command no longer accepts, each
+	// with the sentence its refusal gives and the line that replaces it. The
+	// dispatcher matches the words left over after the command against them and
+	// words its refusal from the matching entry; no plugin code runs to word it.
+	RetiredSpellings []RetiredSpellingDecl `json:"retired-spellings,omitempty"`
 }
 
 // CommandTimeoutCeilingSeconds is the largest bound a plugin command may

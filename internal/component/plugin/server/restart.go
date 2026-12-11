@@ -441,6 +441,7 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	// its plugin publishes operators for an answer nobody produces, and it
 	// refuses that plugin its own declaration when it starts again.
 	command.UnregisterPluginShapes(proc.Name())
+	command.UnregisterPluginCommandDeclarations(proc.Name())
 	// The declared command failures leave on the same four paths, restoring
 	// each path to what it held before the plugin declared so a replacement
 	// starts cleanly without conflict.

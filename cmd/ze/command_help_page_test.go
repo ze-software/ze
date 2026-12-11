@@ -162,7 +162,7 @@ func TestCommandHelpPageRendersDeclaredFailures(t *testing.T) {
 		[]string{"clear demo rib out-excluding-owner"},
 		command.CommandFailure{
 			Message: "an ordinary destination has no deciding refresh worker",
-			Fix:     "ze show bgp rib status",
+			Fix:     "ze show bgp rib | status",
 		},
 		command.CommandFailure{
 			Message: "selected output dispatcher failed fatally",
@@ -187,7 +187,7 @@ func TestCommandHelpPageRendersDeclaredFailures(t *testing.T) {
 	for _, want := range []string{
 		"\nFailures:\n",
 		"  an ordinary destination has no deciding refresh worker\n",
-		"    fix: ze show bgp rib status\n",
+		"    fix: ze show bgp rib | status\n",
 		"  selected output dispatcher failed fatally\n",
 		"    The dispatcher stopped deciding output for every destination.\n",
 		"    fix: ze request plugin restart bgp-rib\n",

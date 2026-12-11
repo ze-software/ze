@@ -330,9 +330,11 @@ Each `CommandDecl` has these fields:
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
 | `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
+| `retired-spellings` | `[]RetiredSpellingDecl` | Spellings the command no longer accepts, at most 64, each `{pattern, why, replacement}`. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. The daemon matches the words typed after the command against the patterns and refuses the line with the entry's `why` and its filled `replacement` as the fix, so your handler words no refusal. The rules are in `docs/architecture/api/process-protocol.md`, "Default Selector and Retired Spelling Declaration (Stage 1)" |
 
-The last five (`shape`, `columns`, `address-fields`, `failures` and
-`timeout`) are optional and additive. A plugin that sends none keeps the behavior it had before
+The last seven (`shape`, `columns`, `address-fields`, `failures`,
+`timeout`, `default-selector` and `retired-spellings`) are optional and additive. A plugin that sends none keeps the behavior it had before
 they existed. A plugin that sends one the engine refuses fails Stage 1 and does
 not start.
 
@@ -367,6 +369,7 @@ Each `PipeDecl` has these fields:
 | `expansion` | `string` | An alias: the operator chain the name stands for, as an operator would type it |
 | `argument` | `string` | An operation: what the words after the name may be, one of `none`, `optional`, `text`, `count` (a positive whole number), `fields` (field names) or `path` |
 | `keys` | `[]string` | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
+| `key-values` | `[]KeyValueDecl` | The value kind of each key, `{key, kind}` (`{"key":"prefix","kind":"ip-prefix"}`): the check the daemon runs on `\| <name> <key> <value>` before your command runs. Permitted only where `keys` is; when present it types every key. An undeclared key, a key named twice and a kind no package in the build registers fail Stage 1 (the `command-declarations` check) |
 
 An entry states exactly one of `expansion` and `argument`; both, or neither,
 is refused by name. With `argument` the entry is a pipe OPERATION the
@@ -380,8 +383,10 @@ answer. A name a generic operator holds is refused, except `count`, `first`,
 `last` and `match`, which a command may override with the generic's own
 argument kind and answer shape. A name an alias of an overlapping path or a
 global alias holds, a command path that already holds another owner's
-operations, and one name twice in one message are refused too, and nothing of
-the list is recorded.
+operations, one name twice in one message, and an operation or alias named
+like a child command of its command (a word typed after the command runs the
+child first, so the view would answer only through the pipe) are refused too,
+and nothing of the list is recorded.
 
 A pipe alias SELECTS and re-sequences the answer the command already returned.
 It renames no key, sums no numbers and counts no rows, so the command MUST emit

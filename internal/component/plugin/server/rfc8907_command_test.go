@@ -817,26 +817,29 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 }
 
 // TestForwardToPluginBuiltinConflict verifies that registering a builtin
-// with "show bgp rib status" conflicts with a plugin command "show bgp rib status".
+// with "show bgp rib rpf" conflicts with a plugin command "show bgp rib rpf".
+// The path is a real child of show bgp rib: "status" is a view of show bgp rib
+// (its pipe operation), so a builtin child named "status" is refused when it
+// registers, before the plugin conflict this test is about could be reached.
 //
-// VALIDATES: Builtin proxy "show bgp rib status" blocks plugin registration of same name.
+// VALIDATES: Builtin proxy "show bgp rib rpf" blocks plugin registration of same name.
 // PREVENTS: Duplicate command name confusion in dispatch.
 func TestForwardToPluginBuiltinConflict(t *testing.T) {
 	d := NewDispatcher()
 
-	// Register builtin "show bgp rib status" (the proxy handler)
-	if err := d.Register("show bgp rib status", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	// Register builtin "show bgp rib rpf" (the proxy handler)
+	if err := d.Register("show bgp rib rpf", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "RIB summary"); err != nil {
+	}, "RIB reverse-path check"); err != nil {
 		t.Fatal(err)
 	}
 
 	// Plugin tries to register same name -- should be rejected
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	results := d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+		{Name: "show bgp rib rpf", ShortHelp: "RIB reverse-path check"},
 	})
-	assert.False(t, results[0].OK, "plugin 'rib status' should conflict with builtin 'rib status'")
+	assert.False(t, results[0].OK, "plugin 'rib rpf' should conflict with builtin 'rib rpf'")
 	assert.Contains(t, results[0].Error, "conflicts with builtin")
 }
 

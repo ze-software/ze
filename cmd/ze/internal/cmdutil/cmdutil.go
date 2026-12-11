@@ -120,8 +120,8 @@ func (r Resolution) dispatchable() bool {
 // resolveCommand matches argv -- verb first, exactly as a shell hands it to
 // `ze` -- against that verb's command tree.
 //
-// argv carries the verb (`show bgp rib status`) while cli.BuildVerbCommandTree
-// is RELATIVE to it (`bgp rib status`). This function is where the two are
+// argv carries the verb (`show bgp rib rpf`) while cli.BuildVerbCommandTree
+// is RELATIVE to it (`bgp rib rpf`). This function is where the two are
 // aligned, and where every absolute form is rebuilt with cli.AbsoluteVerbPath.
 // Walking the relative tree with absolute words made 56 of the 63 `ze show`
 // commands answer `unknown command`, and every other verb with them.

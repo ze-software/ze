@@ -120,6 +120,7 @@ func pluginPipeFilterSets(declared []PluginPipeFilter) (map[string]pipeFilterSet
 		filter := declaration.Filter
 		filter.Name = strings.ToLower(strings.TrimSpace(filter.Name))
 		filter.Keys = normalizePipeFilterKeys(filter.Keys)
+		filter.KeyKinds = normalizePipeFilterKeyKinds(filter.KeyKinds)
 		if path == "" {
 			var tb textbuf.Buffer
 			return nil, nil, errors.New(tb.Str("pipe operation ").Str(filter.Name).Str(" names no command path").String())
@@ -151,6 +152,9 @@ func pluginPipeFilterSets(declared []PluginPipeFilter) (map[string]pipeFilterSet
 // pluginPipeFilterCollision answers why one path's declared set collides with
 // what the registries already hold, or nil when it does not.
 func pluginPipeFilterCollision(path string, set pipeFilterSet) error {
+	if refusal := viewChildRefusal([]string{path}, set.filters); refusal != nil {
+		return refusal
+	}
 	if name, aliasPath, shadowed := aliasShadowing([]string{path}, set.filters); shadowed {
 		var tb textbuf.Buffer
 		tb.Quoted(path).Str(": pipe operation ").Str(name).Str(" is the name of ")

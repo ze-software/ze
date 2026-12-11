@@ -93,6 +93,9 @@ func RegisterAliases(commands []string, aliases ...Alias) {
 	set := aliasSet{byName: make(map[string]aliasEntry, len(aliases))}
 	for _, alias := range aliases {
 		entry := checkedAlias(commands, alias)
+		if refusal := viewNamedLikeChild(commands, []string{entry.alias.Name}, ViewPipeAlias); refusal != nil {
+			panic("BUG: " + refusal.Error())
+		}
 		set.byName[entry.alias.Name] = entry
 	}
 
@@ -219,6 +222,9 @@ func RegisterPluginAliases(owner string, commands []string, declared []PluginAli
 		}
 		if aliasOnPath(command, entry.alias.Name) {
 			return fmt.Errorf("%s: pipe alias %s is already registered on that command path", command, entry.alias.Name)
+		}
+		if refusal := viewNamedLikeChild([]string{command}, []string{entry.alias.Name}, ViewPipeAlias); refusal != nil {
+			return refusal
 		}
 		set.byName[entry.alias.Name] = entry
 	}

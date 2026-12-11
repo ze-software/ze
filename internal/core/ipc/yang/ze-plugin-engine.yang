@@ -640,6 +640,59 @@ module ze-plugin-engine {
                          Stage 1 and never clamps it.";
                     ze:help "The command's own answer bound, in seconds";
                 }
+                leaf default-selector {
+                    type string {
+                        length "1..64";
+                        pattern '[a-z][a-z0-9-]*';
+                    }
+                    description
+                        "What one word typed after the command stands for: one key of the
+                         command's | limit operation, whose value the word becomes, or first,
+                         the count of | first <n>. The engine refuses a value naming neither,
+                         and a selector on a command whose | limit operation declares no keys.";
+                    ze:help "Key of | limit, or first, that one word after the command fills.";
+                }
+                list retired-spellings {
+                    ordered-by user;
+                    max-elements 64;
+                    description
+                        "Spellings the command no longer accepts. The dispatcher matches the
+                         words left over after the command against each pattern, the whole
+                         tail word for word, the most specific pattern winning, and refuses
+                         the line with the entry's why and its filled replacement as the fix.
+                         A pattern word is a literal, a typed placeholder <name> placed in the
+                         value of a | limit key of the replacement, or * for any one word.";
+                    ze:help "Retired spellings and the line that replaces each.";
+                    leaf pattern {
+                        type string {
+                            length "1..256";
+                        }
+                        mandatory true;
+                        description
+                            "The words typed after the command. The first word is never *, and
+                             two patterns of one shape are refused.";
+                        ze:help "Words typed after the command, such as family <afi> <safi>.";
+                    }
+                    leaf why {
+                        type string {
+                            length "1..256";
+                        }
+                        mandatory true;
+                        description
+                            "The sentence the refusal gives. One line, no control character.";
+                        ze:help "Why the spelling is retired.";
+                    }
+                    leaf replacement {
+                        type string {
+                            length "1..256";
+                        }
+                        mandatory true;
+                        description
+                            "The line the refusal names as its fix. Angle text naming no
+                             placeholder of the pattern is usage text, printed as written.";
+                        ze:help "The line that replaces the spelling.";
+                    }
+                }
             }
             leaf-list wants-config {
                 type string;
@@ -977,6 +1030,34 @@ module ze-plugin-engine {
                          when argument is text; refused on aliases and all other argument kinds.
                          Each key must be a unique lowercase ASCII token of 1..64 bytes.";
                     ze:help "Declared key tokens for a keyed text pipe operation (max 16).";
+                }
+                list key-values {
+                    key "key";
+                    max-elements 16;
+                    description
+                        "The value kind of each key: the check the dispatcher runs on
+                         | <name> <key> <value> before the command runs, the words its refusal
+                         uses and the values completion offers. Permitted only where keys is;
+                         when present it types every key, and a kind no package in the build
+                         registers is refused.";
+                    ze:help "Value kind of each declared key.";
+                    leaf key {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description "One of the entry's declared keys.";
+                        ze:help "Declared key.";
+                    }
+                    leaf kind {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        mandatory true;
+                        description "The name of a registered value kind, such as ip-prefix.";
+                        ze:help "Value kind name.";
+                    }
                 }
             }
             list participant-nodes {
