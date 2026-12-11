@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,15 @@ func colimaArgv(verb string, options ...string) []string {
 	return append([]string{"colima", verb, "--profile", labhost.ZeProfile}, options...)
 }
 
+// colimaDNS are the resolvers the ze profile's VM and its containers use,
+// passed to Colima as one `--dns` each. Without them Colima leaves the VM on
+// its gateway's DNS forwarder, 192.168.5.2, which answers A queries but lets
+// AAAA queries time out. Alpine's musl resolver asks for both and fails the
+// lookup, so `apk add` in the interop image build (test/interop/Dockerfile.ze)
+// reported "DNS: transient error". Lima hands the list to the guest in its
+// cidata (`resolv_conf`), which ze-docker-host writes to /etc/resolv.conf.
+var colimaDNS = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+
 // colimaStartArgv is the argv that boots the image as the ze profile.
 // `--activate=false` keeps Colima from switching the Docker context itself:
 // start switches it with useContext on every path, the no-op one included,
@@ -58,6 +68,9 @@ func colimaStartArgv(image, arch string) []string {
 		"--cpus", "4",
 		"--memory", "8",
 		"--activate=false",
+	}
+	for _, resolver := range colimaDNS {
+		options = append(options, "--dns", resolver.String())
 	}
 	if arch == archARM64 {
 		options = append(options, "--vz-rosetta")

@@ -83,7 +83,14 @@ second into the boot, after the kernel printed its own banner. Then it:
 6. writes `passwd`, `group` (a `docker` group, gid 1000, holding the Lima
    user), `shadow` (every account locked), `sudoers` and
    `sudoers.d/90-lima-users`, and the user's `authorized_keys`;
-7. sets the host name, mounts each `mounts` entry of `user-data` at its own
+7. sets the host name; when `user-data` sets `manage_resolv_conf`
+   (cloud-init's resolv.conf module, which Lima fills with the instance's
+   `dns` resolvers, else the gateway's forwarder), replaces the
+   `/etc/resolv.conf` link gokrazy ships, to the file its `dhcp` writes from
+   the lease, with a file of `resolv_conf`'s nameservers, each one refused
+   unless it is an IP address (`dhcp` writes only its own file, so a renewed
+   lease leaves this one alone; without `manage_resolv_conf` the link stays);
+   mounts each `mounts` entry of `user-data` at its own
    path (the host's home over virtiofs, so a bind mount of a host path such
    as `./le setup docker kernel check` makes resolves in the guest, and
    Rosetta's share), and creates `/run/user/<uid>/systemd/private`, the file
@@ -125,7 +132,10 @@ same data root. The program learns it already ran from a marker on the `/run`
 tmpfs, which a reboot clears; a marker it cannot read is refused the same way.
 
 <!-- source: internal/appliance/dockerhost/restart.go -- refuseRestart -->
-<!-- source: internal/appliance/dockerhost/boot.go -- Boot, mountShareRoots, mountBinfmtMisc, mountShares, sealShareRoots, shareRequest -->
+<!-- source: internal/appliance/dockerhost/boot.go -- Boot, mountShareRoots, mountBinfmtMisc, mountShares, sealShareRoots, shareRequest, writeResolvConf -->
+<!-- source: internal/appliance/dockerhost/cidata.go -- parseNameservers -->
+<!-- test: internal/appliance/dockerhost/boot_test.go -- TestDockerHostBootWritesManagedNameservers -->
+<!-- test: internal/appliance/dockerhost/cidata_test.go -- TestCidataReadsManagedNameservers, TestCidataRefusesBadNameservers -->
 <!-- source: internal/appliance/dockerhost/etc.go -- mountWritableEtc -->
 <!-- source: internal/appliance/dockerhost/applets.go -- appletLinks -->
 <!-- source: internal/appliance/dockerhost/cidata.go -- ParseCidata -->
@@ -381,6 +391,8 @@ is proven only by a guest run of `bgpls-vpn-exabgp-single` on this image.
 | ExaBGP at this commit declares `requires-python = ">=3.12"`, `dependencies = []` and the script `exabgp = 'exabgp.application.main:main'`, and its package is the directory `src/exabgp/`, which holds `application/main.py`. | https://github.com/Exa-Networks/exabgp 2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6 pyproject.toml | verified: read `pyproject.toml` and the member list of the commit's source archive | 2026-12-08 |
 | ExaBGP's latest stable release is 5.0.15, and GitHub compares this commit with the tag `5.0.15` as `diverged`: the commit is on `main` and in no stable release. | https://github.com/Exa-Networks/exabgp 2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6 compare/2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6...5.0.15 | verified: PyPI's `exabgp` record names 5.0.15 as the latest version, and GitHub's compare API answered `diverged`, 1778 ahead and 3048 behind | 2026-12-08 |
 | The guest's `passwd` holds root, sshd and the Lima user, and no `nobody` account. | internal/appliance/dockerhost/accounts.go writeAccounts | verified: read the function | 2026-12-08 |
+| In the `ze` profile started without `--dns`, the guest's `/etc/resolv.conf` is gokrazy's link to `/tmp/resolv.conf`, holding `nameserver 192.168.5.2` from the DHCP lease; that forwarder answers A queries and times out on AAAA (`nslookup -type=aaaa dl-cdn.alpinelinux.org 192.168.5.2`), and `apk update` in `alpine:3.24.3` fails with "DNS: transient error" unless the container runs with `--dns 1.1.1.1`. | test/interop/Dockerfile.ze | verified: on the `ze` Colima profile of the owner's Mac (Colima 0.10.3, Lima 2.3.0), `colima ssh --profile ze` read the file; the nslookup and apk runs were observed by the main session, and the image's `apk add` step failed the same way | 2026-12-11 |
+| Lima 2.3.0 sets the guest's DNS addresses to its `dns` setting when that is not empty, else to the gateway for a vz or usernet instance, and its user-data template (`pkg/cidata/cidata.TEMPLATE.d/user-data`) writes them as `manage_resolv_conf: true` and `resolv_conf: nameservers:` whenever there are any. | https://github.com/lima-vm/lima v2.3.0 pkg/cidata/cidata.go templateArgs | verified: read both files; the guest boot with `--dns` is proven only by a start of the rebuilt image | 2026-12-11 |
 
 ## The `ze` Colima profile: `start`, `stop`, `check`
 
@@ -388,8 +400,16 @@ On macOS, `./le setup docker host start` builds the host arch's image when
 needed and boots it as the Colima profile `ze`:
 `colima start --profile ze --vm-type vz --arch <aarch64|x86_64> --runtime docker
 --disk-image <image> --force-disk-image --root-disk <image size>
---mount-type virtiofs --cpus 4 --memory 8 --activate=false`, plus
-`--vz-rosetta` on arm64. `--root-disk` is the image's own size: Colima resizes
+--mount-type virtiofs --cpus 4 --memory 8 --activate=false --dns 1.1.1.1
+--dns 8.8.8.8`, plus `--vz-rosetta` on arm64. The two public resolvers
+replace Colima's default, the gateway's DNS forwarder at 192.168.5.2, which
+answers A queries and lets AAAA queries time out: Alpine's musl resolver asks
+for both and fails the lookup, so `apk add` in an Alpine-based image build
+(the interop lab's `test/interop/Dockerfile.ze`) failed with "DNS: transient
+error". Lima passes the resolvers to the guest as user-data's `resolv_conf`,
+and the boot writes them to `/etc/resolv.conf` ("What the program does at
+boot", step 7), which dockerd copies into every container and build step.
+`--root-disk` is the image's own size: Colima resizes
 the instance disk to that setting, 20 GiB when unnamed, and refuses to shrink,
 so an image larger than 20 GiB would never start. Every `start` that
 succeeds, the one that finds the profile already running its image included,
@@ -409,7 +429,11 @@ with are recorded in `~/.cache/ze/docker-host/colima-ze.started`. With the
 same key and the profile running, `start` does nothing; with a new key it runs
 `colima stop --profile ze`, `colima delete --profile ze --force`, then the
 start above, because Colima keeps an existing disk and would ignore a new
-image. Every colima argv is built by `colimaArgv`, which always passes
+image. No other record of the start flags is kept: a change to them reaches a
+profile that already exists only because the image key digests
+`internal/le/setup/docker/host`, where the flags are written, so the next
+`start` builds a new image and recreates the profile with the new flags.
+Every colima argv is built by `colimaArgv`, which always passes
 `--profile ze`: setup never names Colima's `default` profile.
 
 `stop` stops the profile when it runs. `check` reports colima, limactl, docker

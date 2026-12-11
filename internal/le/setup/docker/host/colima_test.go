@@ -69,8 +69,8 @@ func (r *recordingColima) verbs() []string {
 
 // VALIDATES: wiring row 2 and spec AC-7: the first start starts the profile
 // and records K1; with K2 and the profile running, start runs stop, delete
-// --force, then start with the new image and records K2; a third start with
-// K2 running starts nothing.
+// --force, then start with the new image and the public DNS resolvers and
+// records K2; a third start with K2 running starts nothing.
 // PREVENTS: Colima keeping the old disk and silently ignoring a rebuilt image (R-5).
 func TestDockerHostStartRecreatesProfileOnNewImage(t *testing.T) {
 	recordPath := filepath.Join(t.TempDir(), colimaRecordFileName)
@@ -113,7 +113,10 @@ func TestDockerHostStartRecreatesProfileOnNewImage(t *testing.T) {
 	// Colima resizes the instance disk to its root-disk setting, 20 GiB when
 	// unnamed, and refuses to shrink: an image larger than that never starts.
 	rootDisk := "--root-disk " + strconv.Itoa(imageSizeGiBDefault)
-	for _, want := range []string{"--disk-image /cache/k2/docker-host.img", "--force-disk-image", "--vm-type vz", "--arch aarch64", "--runtime docker", "--vz-rosetta", "--activate=false", rootDisk} {
+	// The VM's resolvers are public ones: Colima's gateway forwarder lets
+	// AAAA queries time out, and apk in an Alpine build then fails.
+	resolvers := "--dns 1.1.1.1 --dns 8.8.8.8"
+	for _, want := range []string{"--disk-image /cache/k2/docker-host.img", "--force-disk-image", "--vm-type vz", "--arch aarch64", "--runtime docker", "--vz-rosetta", "--activate=false", rootDisk, resolvers} {
 		if !strings.Contains(start, want) {
 			t.Errorf("start argv %q lacks %q", start, want)
 		}

@@ -249,3 +249,62 @@ func TestConsoleBannerNamesTheBootedKernel(t *testing.T) {
 		t.Errorf("consoleBanner = %q, want %q", got, want)
 	}
 }
+
+// TestDockerHostBootWritesManagedNameservers verifies Boot replaces the
+// /etc/resolv.conf link gokrazy ships with a file of the cidata's
+// nameservers when the user-data manages resolv.conf.
+//
+// VALIDATES: the resolvers `colima start --dns` gives Lima become the guest's
+// /etc/resolv.conf, a regular file gokrazy's dhcp does not rewrite. Method: a
+// temp root whose /etc holds gokrazy's link, booted over the cidata fixture
+// with Lima's resolv_conf block appended. TestDockerHostBootSequenceOverATempRoot
+// covers the fixture without the block, where the link stays.
+// PREVENTS: the guest keeping the DHCP lease's forwarder, 192.168.5.2, which
+// lets AAAA queries time out and fails `apk add` in Alpine image builds.
+func TestDockerHostBootWritesManagedNameservers(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"perm", "etc", filepath.Join("mnt", "lima-cidata")} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "perm", "home"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/proc/net/pnp", filepath.Join(root, "etc", "resolv.conf")); err != nil {
+		t.Fatal(err)
+	}
+	fixture := cidataWithUserData(t, managedResolvConf)
+	for _, name := range []string{"lima.env", "param.env", "meta-data", "user-data"} {
+		data, err := os.ReadFile(filepath.Join(fixture, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "mnt", "lima-cidata", name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := Boot(&recordingSystem{root: root}, root); err != nil {
+		t.Fatalf("Boot: %v", err)
+	}
+
+	resolv := filepath.Join(root, "etc", "resolv.conf")
+	info, err := os.Lstat(resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("etc/resolv.conf is %v after Boot, want a regular file", info.Mode())
+	}
+	data, err := os.ReadFile(resolv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "nameserver 1.1.1.1\nnameserver 8.8.8.8\n"; string(data) != want {
+		t.Errorf("etc/resolv.conf = %q, want %q", data, want)
+	}
+	if _, err := os.Lstat(resolv + ".ze-docker-host"); err == nil {
+		t.Errorf("the staging file is left beside etc/resolv.conf")
+	}
+}

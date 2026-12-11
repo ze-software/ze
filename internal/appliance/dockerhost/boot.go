@@ -93,7 +93,8 @@ func consoleBanner(root string) (string, error) {
 // once the shares are mounted), binfmt_misc
 // mounted for Rosetta, the cidata volume mounted and parsed, the machine id persisted,
 // /home and /usr/local made writable, the accounts and keys written, the
-// host name set and systemd's per-user marker created. It answers the parsed
+// host name set, the cidata's nameservers written to /etc/resolv.conf and
+// systemd's per-user marker created. It answers the parsed
 // cidata, whose BootScript runs Lima's boot.sh.
 //
 // Boot MUST run before the supervisor starts sshd: sshd reads the accounts
@@ -142,6 +143,9 @@ func Boot(sys System, root string) (*Cidata, error) {
 	}
 	if err := os.WriteFile(guest(root, "/etc/hostname"), []byte(c.Hostname+"\n"), 0o644); err != nil { //nolint:gosec // /etc/hostname is world-readable
 		return nil, fmt.Errorf("write /etc/hostname: %w", err)
+	}
+	if err := writeResolvConf(root, c); err != nil {
+		return nil, err
 	}
 	if err := mountShares(sys, root, c); err != nil {
 		return nil, err
@@ -336,6 +340,38 @@ func persistMachineID(root string) error {
 	// 0644, not 0444: a restarted program rewrites it within the same boot.
 	if err := os.WriteFile(guest(root, "/etc/machine-id"), id, 0o644); err != nil { //nolint:gosec // world-readable by design
 		return fmt.Errorf("write /etc/machine-id: %w", err)
+	}
+	return nil
+}
+
+// resolvConfName is the resolver file every program in the guest reads.
+// dockerd copies it into each container it starts, build steps included.
+const resolvConfName = "/etc/resolv.conf"
+
+// writeResolvConf does cloud-init's resolv_conf: when the cidata names
+// nameservers, it replaces the /etc/resolv.conf link gokrazy ships (to
+// /tmp/resolv.conf, which gokrazy's dhcp writes from the lease) with a file
+// listing them, so `colima start --dns` reaches the guest. gokrazy's dhcp
+// writes only /tmp/resolv.conf, so a renewed lease leaves this file alone.
+// The file is staged beside the link and renamed over it. /etc is a tmpfs,
+// so nothing is synced: the next boot writes it again.
+func writeResolvConf(root string, c *Cidata) error {
+	// refuse-by-default: guards Boot -- a cidata that manages no resolv.conf
+	// keeps the lease's resolver, as cloud-init leaves resolv.conf alone then.
+	if len(c.Nameservers) == 0 {
+		return nil
+	}
+	var lines strings.Builder
+	for _, server := range c.Nameservers {
+		lines.WriteString("nameserver " + server.String() + "\n")
+	}
+	target := guest(root, resolvConfName)
+	staged := target + ".ze-docker-host"
+	if err := os.WriteFile(staged, []byte(lines.String()), 0o644); err != nil { //nolint:gosec // resolv.conf is world-readable
+		return fmt.Errorf("write %s: %w", staged, err)
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return fmt.Errorf("replace %s with the cidata's nameservers: %w", resolvConfName, err)
 	}
 	return nil
 }

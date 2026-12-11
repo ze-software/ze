@@ -3,7 +3,7 @@
 
 // Package dockerhost is the guest side of Ze's docker-host image: the program
 // gokrazy starts as /user/ze-docker-host does cloud-init's part of the Lima
-// guest contract (users, keys, hostname, mounts), supervises the guest's
+// guest contract (users, keys, hostname, mounts, resolv.conf), supervises the guest's
 // services, answers `systemctl` for Lima's and Colima's scripts, and then runs
 // Lima's own boot.sh under busybox (docs/architecture/appliance/docker-host.md).
 package dockerhost
@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -62,6 +63,9 @@ type Cidata struct {
 	VsockPort      uint32
 	AuthorizedKeys []string
 	Mounts         []Mount
+	// Nameservers are the resolvers of user-data's resolv_conf, empty when
+	// the user-data does not ask for resolv.conf to be managed.
+	Nameservers []netip.Addr
 }
 
 // ParseCidata reads lima.env, meta-data and user-data from dir and validates
@@ -75,7 +79,7 @@ func ParseCidata(dir string) (*Cidata, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, mounts, err := readUserData(filepath.Join(dir, "user-data"))
+	user, err := readUserData(filepath.Join(dir, "user-data"))
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +91,9 @@ func ParseCidata(dir string) (*Cidata, error) {
 		Comment:        limaEnv["LIMA_CIDATA_COMMENT"],
 		Home:           limaEnv["LIMA_CIDATA_HOME"],
 		Shell:          limaEnv["LIMA_CIDATA_SHELL"],
-		AuthorizedKeys: keys,
-		Mounts:         mounts,
+		AuthorizedKeys: user.keys,
+		Mounts:         user.mounts,
+		Nameservers:    user.nameservers,
 	}
 	if c.UID, err = parseUID(limaEnv["LIMA_CIDATA_UID"]); err != nil {
 		return nil, err
@@ -258,28 +263,74 @@ type userData struct {
 		Name string   `yaml:"name"`
 		Keys []string `yaml:"ssh-authorized-keys"`
 	} `yaml:"users"`
+	// ManageResolvConf and ResolvConf are cloud-init's resolv.conf module.
+	// Lima writes both whenever it has DNS addresses for the guest: the
+	// resolvers of its `dns` setting (Colima's `--dns`), else the gateway's
+	// forwarder (Lima cidata.TEMPLATE.d/user-data).
+	ManageResolvConf bool `yaml:"manage_resolv_conf"`
+	ResolvConf       struct {
+		Nameservers []string `yaml:"nameservers"`
+	} `yaml:"resolv_conf"`
 }
 
-// readUserData answers the first user's authorized keys and the mounts. Lima
-// writes exactly one user, the one lima.env names.
-func readUserData(name string) ([]string, []Mount, error) {
+// userFields is what the boot takes from user-data.
+type userFields struct {
+	keys        []string
+	mounts      []Mount
+	nameservers []netip.Addr
+}
+
+// readUserData answers the first user's authorized keys, the mounts and the
+// nameservers. Lima writes exactly one user, the one lima.env names.
+func readUserData(name string) (userFields, error) {
 	data, err := readBounded(name)
 	if err != nil {
-		return nil, nil, err
+		return userFields{}, err
 	}
 	var doc userData
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, nil, fmt.Errorf("parse %s: %w", name, err)
+		return userFields{}, fmt.Errorf("parse %s: %w", name, err)
 	}
 	if len(doc.Users) != 1 {
-		return nil, nil, fmt.Errorf("cidata user-data names %d users, and Lima writes exactly one", len(doc.Users))
+		return userFields{}, fmt.Errorf("cidata user-data names %d users, and Lima writes exactly one", len(doc.Users))
 	}
 	mounts := make([]Mount, 0, len(doc.Mounts))
 	for _, entry := range doc.Mounts {
 		if len(entry) < 4 {
-			return nil, nil, fmt.Errorf("cidata mount %q has fewer than the 4 fields tag, point, type, options", entry)
+			return userFields{}, fmt.Errorf("cidata mount %q has fewer than the 4 fields tag, point, type, options", entry)
 		}
 		mounts = append(mounts, Mount{Tag: entry[0], Point: entry[1], FSType: entry[2], Options: entry[3]})
 	}
-	return doc.Users[0].Keys, mounts, nil
+	nameservers, err := parseNameservers(doc)
+	if err != nil {
+		return userFields{}, err
+	}
+	return userFields{keys: doc.Users[0].Keys, mounts: mounts, nameservers: nameservers}, nil
+}
+
+// parseNameservers answers resolv_conf's nameservers when manage_resolv_conf
+// is set, and none otherwise: cloud-init applies resolv_conf only then. Each
+// must be an IP address, since it becomes a `nameserver` line of
+// /etc/resolv.conf, and a managed resolv.conf with none would leave the guest
+// with no resolver at all.
+func parseNameservers(doc userData) ([]netip.Addr, error) {
+	// refuse-by-default: guards writeResolvConf -- no nameservers keeps the
+	// lease's resolver, because cloud-init applies resolv_conf only when
+	// manage_resolv_conf is set.
+	if !doc.ManageResolvConf {
+		return nil, nil
+	}
+	listed := doc.ResolvConf.Nameservers
+	if len(listed) == 0 {
+		return nil, errors.New("cidata user-data sets manage_resolv_conf but resolv_conf names no nameservers, which would leave the guest without DNS")
+	}
+	nameservers := make([]netip.Addr, 0, len(listed))
+	for _, text := range listed {
+		address, err := netip.ParseAddr(text)
+		if err != nil {
+			return nil, fmt.Errorf("cidata resolv_conf nameserver %q is not an IP address: %w", text, err)
+		}
+		nameservers = append(nameservers, address)
+	}
+	return nameservers, nil
 }

@@ -1,6 +1,7 @@
 package dockerhost
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,6 +122,89 @@ func copyCidata(t *testing.T) string {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	return dir
+}
+
+// managedResolvConf is the resolv_conf block Lima's user-data template writes
+// when the instance names DNS resolvers (`colima start --dns`).
+const managedResolvConf = `manage_resolv_conf: true
+resolv_conf:
+  nameservers:
+  - 1.1.1.1
+  - 8.8.8.8
+`
+
+// TestCidataReadsManagedNameservers verifies the reader takes resolv_conf's
+// nameservers when manage_resolv_conf is set, and none when it is not.
+//
+// VALIDATES: the resolvers `colima start --dns` hands Lima reach the boot as
+// addresses, in order; a user-data without manage_resolv_conf yields none.
+// Method: the fixture with Lima's resolv_conf block appended, and with the
+// same block under manage_resolv_conf: false.
+// PREVENTS: the guest staying on Colima's gateway forwarder, which times out
+// AAAA queries, while the profile was started with public resolvers.
+func TestCidataReadsManagedNameservers(t *testing.T) {
+	want := []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+	c, err := ParseCidata(cidataWithUserData(t, managedResolvConf))
+	if err != nil {
+		t.Fatalf("ParseCidata: %v", err)
+	}
+	if !slices.Equal(c.Nameservers, want) {
+		t.Errorf("nameservers = %v, want %v", c.Nameservers, want)
+	}
+
+	unmanaged := strings.Replace(managedResolvConf, "manage_resolv_conf: true", "manage_resolv_conf: false", 1)
+	c, err = ParseCidata(cidataWithUserData(t, unmanaged))
+	if err != nil {
+		t.Fatalf("ParseCidata unmanaged: %v", err)
+	}
+	if len(c.Nameservers) != 0 {
+		t.Errorf("unmanaged resolv_conf answered nameservers %v, want none", c.Nameservers)
+	}
+}
+
+// TestCidataRefusesBadNameservers verifies a managed resolv_conf is refused
+// when a nameserver is not an IP address or when it names none.
+//
+// VALIDATES: each nameserver parses as an address (IPv6 included) before it
+// becomes a resolv.conf line; manage_resolv_conf with an empty list refuses.
+// PREVENTS: a host name or an injected line in /etc/resolv.conf, and a guest
+// booted with no resolver at all.
+func TestCidataRefusesBadNameservers(t *testing.T) {
+	for _, tc := range []struct {
+		name, block string
+		ok          bool
+	}{
+		{"ipv6", strings.Replace(managedResolvConf, "8.8.8.8", "2606:4700:4700::1111", 1), true},
+		{"host name", strings.Replace(managedResolvConf, "8.8.8.8", "dns.google", 1), false},
+		{"two words", strings.Replace(managedResolvConf, "8.8.8.8", `"8.8.8.8 search evil"`, 1), false},
+		{"none named", "manage_resolv_conf: true\nresolv_conf:\n  nameservers: []\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseCidata(cidataWithUserData(t, tc.block))
+			if tc.ok && err != nil {
+				t.Errorf("refused a valid resolv_conf: %v", err)
+			}
+			if !tc.ok && err == nil {
+				t.Errorf("accepted resolv_conf %q", tc.block)
+			}
+		})
+	}
+}
+
+// cidataWithUserData copies the cidata fixture and appends extra to its
+// user-data, answering the copy's directory.
+func cidataWithUserData(t *testing.T, extra string) string {
+	t.Helper()
+	dir := copyCidata(t)
+	path := filepath.Join(dir, "user-data")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data, extra...), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
