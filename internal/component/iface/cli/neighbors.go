@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,24 +26,22 @@ const fixNeighborsIPv4 = "ze interface neighbors ipv4"
 // Returns exit code.
 func cmdNeighbors(args []string) int {
 	fs := flag.NewFlagSet(cmdPathNeighbors, flag.ContinueOnError)
-	jsonOutput := fs.Bool("json", false, "Output in JSON format")
 	fs.Usage = func() {
 		p := helpfmt.Page{
 			Command:   cmdPathNeighbors,
 			ShortHelp: "List the kernel neighbor table (IPv4 ARP + IPv6 ND)",
-			Usage:     []string{"ze interface neighbors [" + textbuf.Join(ifacepkg.NeighborFamilyTokens(), "|") + "] [--json]"},
-			Sections: []helpfmt.HelpSection{
-				{Title: helpSectionOptions, Entries: []helpfmt.HelpEntry{
-					{Name: flagJSONLong, Desc: helpDescJSON},
-				}},
-			},
+			Usage:     []string{"ze interface neighbors [" + textbuf.Join(ifacepkg.NeighborFamilyTokens(), "|") + "]"},
 			Examples: []string{
 				cmdPathNeighbors,
 				"ze interface neighbors ipv4",
-				"ze interface neighbors ipv6 --json",
+				`ze cli -c "show neighbor | json"`,
 			},
 		}
 		p.WriteErr()
+	}
+
+	if refuseUndefinedFlag(fs, "show neighbor", args) {
+		return 1
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -86,16 +83,6 @@ func cmdNeighbors(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
-	}
-
-	if *jsonOutput {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(neighbors); err != nil {
-			fmt.Fprintf(os.Stderr, "error: encoding JSON: %v\n", err)
-			return 1
-		}
-		return 0
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)

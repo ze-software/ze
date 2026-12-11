@@ -47,24 +47,10 @@ func TestHandleShowInterface(t *testing.T) {
 	assert.True(t, hasInterfaces, "response should carry the interfaces key")
 }
 
-// TestHandleShowInterfaceRejectsStrayToken pins the bare handler's contract: it
-// owns the no-argument form only (narrowed through `| limit` and shaped through
-// view pipes). A leftover token is a typo or retired form and must be refused
-// with pipe guidance rather than silently listing every interface.
-func TestHandleShowInterfaceRejectsStrayToken(t *testing.T) {
-	for _, arg := range []string{"lo", "brief", "errors", "counters", "type", "rate", "name"} {
-		resp, err := handleShowInterface(nil, commandtest.Args(arg))
-		require.NoError(t, err)
-		require.NotNil(t, resp)
-		assert.Equal(t, plugin.StatusError, resp.Status, "stray token %q must not be served", arg)
-		assert.Contains(t, resp.Error, "| limit name")
-	}
-}
-
 // TestHandleShowInterfaceBrief verifies `show interface | summary` returns the
 // compact shape, not the full InterfaceInfo list.
 //
-// VALIDATES: show interface | summary reaches formatShowInterfaceSummary.
+// VALIDATES: show interface | summary reaches the summary projection of iface.ShowInterfaceQuery.
 // PREVENTS: summary falling back to the full-detail listing.
 func TestHandleShowInterfaceBrief(t *testing.T) {
 	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
@@ -92,41 +78,14 @@ func TestHandleShowInterfaceBrief(t *testing.T) {
 }
 
 // TestHandleShowInterfaceTypeNeedsAType checks the fail-closed half: with no
-// type value after `| limit type` (or retired positional `show interface type`),
-// the command is refused rather than answering with the unfiltered list.
+// type value after `| limit type`, the command is refused rather than
+// answering with the unfiltered list. A word typed after the command never
+// reaches the handler: the dispatcher judges it (tail_judgment_test.go).
 func TestHandleShowInterfaceTypeNeedsAType(t *testing.T) {
 	line, err := command.ReadDispatchLine("show interface | limit type")
 	require.NoError(t, err)
 	require.Error(t, line.ResidualRefusal())
 	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
-
-	resp, err := handleShowInterface(nil, commandtest.Args("type"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "| limit type")
-}
-
-// TestHandleShowInterfaceTypeRejectsUnknown checks that an unmatched `| limit type`
-// is refused and that the refusal derives the valid list from the running set
-// (ai/rules/evidence.md, derive never hardcode).
-func TestHandleShowInterfaceTypeRejectsUnknown(t *testing.T) {
-	all, err := handleShowInterface(nil, commandtest.Args())
-	require.NoError(t, err)
-	skipWithoutBackend(t, all)
-
-	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyType, "zz-not-an-interface-type"}},
-	})
-	resp, err := handleShowInterface(nil, args)
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "unknown interface type")
-	assert.True(t,
-		strings.Contains(resp.Error, "valid types:") ||
-			strings.Contains(resp.Error, "no interfaces have a classified type"),
-		"refusal must say what is valid, got %q", resp.Error)
 }
 
 type classKStubBackend struct {
@@ -145,7 +104,9 @@ func (b *classKStubBackend) GetInterface(name string) (*iface.InterfaceInfo, err
 			return &info, nil
 		}
 	}
-	return nil, errors.New("interface not found: " + name)
+	// An absent device MUST answer an error wrapping ErrInterfaceNotFound
+	// (iface.Backend, GetInterface), which the handler reads as absence.
+	return nil, errors.Join(iface.ErrInterfaceNotFound, errors.New("interface not found: "+name))
 }
 
 func (b *classKStubBackend) Close() error { return nil }
@@ -177,7 +138,7 @@ func installClassKStubBackend(t *testing.T, ifs []iface.InterfaceInfo) {
 	})
 }
 
-// TestClassKDisplayCommandsLimitByKey proves `show interface` and `show interface rate`
+// TestIfaceClassKDisplayCommandsLimitByKey proves `show interface` and `show interface rate`
 // register keyed `| limit` filters (and view/expansion pipes on `show interface` only),
 // isolate sibling subcommands from longest-prefix inheritance via child boundaries,
 // answer all items bare in a named envelope, narrow server-side by `name` and `type`,
@@ -185,7 +146,7 @@ func installClassKStubBackend(t *testing.T, ifs []iface.InterfaceInfo) {
 //
 // VALIDATES: Class K nodes #19, #20, #21 (`show interface`, `show interface rate`).
 // PREVENTS: `extensive` or `type` leaking onto `show interface rate` or sibling commands.
-func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+func TestIfaceClassKDisplayCommandsLimitByKey(t *testing.T) {
 	// 1. Pipe-filter declarations and inheritance isolation.
 	showFilters := command.PipeFiltersForCommand(cmdShowInterface)
 	require.Len(t, showFilters, 7)
@@ -303,10 +264,12 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Len(t, counterOneRows, 1)
 	assert.Equal(t, "eth0", counterOneRows[0][fieldName])
 
-	retiredCountersResp, err := handleShowInterface(nil, commandtest.Args("counters"))
+	// The retired `counters` subcommand names a view, so the dispatcher runs
+	// it as that view (AC-9); no handler sees the word.
+	recordIfacePaths(t)
+	canonical, err := command.CanonicalLine("show interface counters")
 	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, retiredCountersResp.Status)
-	assert.Contains(t, retiredCountersResp.Error, "| counters")
+	assert.Equal(t, "show interface | counters", canonical)
 }
 
 // TestHandleShowInterfaceErrorsShape checks `show interface | errors` returns
@@ -340,8 +303,7 @@ func TestHandleShowInterfaceErrorsShape(t *testing.T) {
 // VALIDATES: `show interface rate | limit name <name>` reaches iface.GetRate
 // with the name the operator typed, and an unknown name is refused with a
 // message naming it rather than crashing or answering with the whole list;
-// retired positional `show interface rate <name>` is refused pointing to
-// `| limit name`.
+// `show interface rate <name>` runs as that same pipe form (AC-9).
 // PREVENTS: the named form losing its argument. The bare form answers
 // "rate tracker not running" (or the full list once a tracker is up), so an
 // argument dropped anywhere between the wire method and handleShowInterfaceRate
@@ -369,9 +331,10 @@ func TestHandleShowInterfaceRateNamedFormUsesTheName(t *testing.T) {
 	assert.Equal(t, "interface not found: "+name, resp.Error)
 	assert.Nil(t, resp.Data, "a refused lookup must carry no rate payload")
 
-	strayResp, err := handleShowInterfaceRateCmd(nil, commandtest.Args(name))
-	require.NoError(t, err)
-	require.NotNil(t, strayResp)
-	require.Equal(t, plugin.StatusError, strayResp.Status)
-	assert.Contains(t, strayResp.Error, "| limit name")
+	// A word typed after the command never reaches the handler: the
+	// dispatcher rewrites it into the `| limit name` pipe the handler reads
+	// above (AC-9, the command's default selector).
+	recordIfacePaths(t)
+	assert.Equal(t, cmdShowInterfaceRate+" | limit name "+name,
+		canonicalLine(t, cmdShowInterfaceRate+" "+name))
 }

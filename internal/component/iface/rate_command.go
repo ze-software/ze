@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -107,6 +108,33 @@ func executeCommand(command string, args []string) (string, any, error) {
 	}
 }
 
+// rateNamesListedMax bounds how many interface names an unknown-interface
+// refusal lists, so a host with thousands of interfaces gives a readable one.
+const rateNamesListedMax = 32
+
+// unknownRateInterface refuses a rate asked for an interface the tracker
+// holds no rate for, listing the ones it holds: the `name` key's owner refuses
+// a name it does not hold, so an unknown interface never answers no rows.
+// The tracker lives in this process only, so only this process can list them.
+func unknownRateInterface(name string, rates map[string]InterfaceRate) error {
+	names := make([]string, 0, len(rates))
+	for held := range rates {
+		names = append(names, held)
+	}
+	slices.Sort(names)
+	problem := "interface not found: " + name
+	if len(names) == 0 {
+		return opererr.New(problem, "the rate tracker holds no interface yet; it samples every interface once a second",
+			"show interface rate")
+	}
+	var why textbuf.Buffer
+	why.Str("the interfaces with a rate are ").Join(names[:min(len(names), rateNamesListedMax)], ", ")
+	if len(names) > rateNamesListedMax {
+		why.Str(" and ").Int(int64(len(names) - rateNamesListedMax)).Str(" more")
+	}
+	return opererr.New(problem, why.String(), "show interface rate | limit name "+names[0])
+}
+
 // rateAnswer is the answer of RateCommand over tracker: one interface when
 // args names one, otherwise every interface sorted by name.
 func rateAnswer(tracker *rateTracker, args []string) (any, error) {
@@ -117,7 +145,7 @@ func rateAnswer(tracker *rateTracker, args []string) (any, error) {
 		name := args[0]
 		rate, ok := tracker.get(name)
 		if !ok {
-			return nil, errors.New("interface not found: " + name)
+			return nil, unknownRateInterface(name, tracker.snapshot())
 		}
 		return rate, nil
 	}

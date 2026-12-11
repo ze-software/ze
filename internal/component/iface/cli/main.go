@@ -5,9 +5,11 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	ifacepkg "github.com/ze-software/ze/internal/component/iface"
@@ -48,12 +50,39 @@ const (
 	flagHelpLong  = "--help"
 )
 
-// Help page vocabulary shared by every subcommand that takes --json.
-const (
-	helpSectionOptions = "Options"
-	flagJSONLong       = "--json"
-	helpDescJSON       = "Output in JSON format"
-)
+// Help page vocabulary shared by the subcommands that take options.
+const helpSectionOptions = "Options"
+
+// refuseUndefinedFlag refuses, by name, the first flag of args that fs does
+// not define, before fs.Parse can answer it with the flag package's bare
+// "flag provided but not defined". The refusal is the one the command registry
+// gives for the CLI command that answers the same question as data
+// (showPath: `show interface`, `show neighbor`, `show route`), so the retired
+// rendering flag `--json` is fixed with the pipe that renders it
+// (`show interface | json`) and any other with that command's help. A help
+// request is the one option every command answers (ai/rules/cli.md), so it is
+// left to fs. It answers true when it refused.
+func refuseUndefinedFlag(fs *flag.FlagSet, showPath string, args []string) bool {
+	for _, word := range args {
+		if !command.FlagShaped(word) {
+			continue
+		}
+		if slices.Contains([]string{flagHelpShort, flagHelpLong}, word) {
+			continue
+		}
+		name, _, _ := strings.Cut(strings.TrimLeft(word, "-"), "=")
+		if fs.Lookup(name) != nil {
+			continue
+		}
+		refusal := command.RefuseUndeclaredFlags(showPath, []string{word})
+		if refusal == nil {
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "error: "+refusal.Error())
+		return true
+	}
+	return false
+}
 
 // Full command paths. Each is spelled in this page's Examples and again in the
 // subcommand's own flag set and help page.
@@ -115,21 +144,11 @@ func Run(args []string) int {
 		return 1
 	}
 
-	if err := ifacepkg.LoadBackend(backendKernel); err != nil {
-		msg := opererr.New("load kernel interface backend: "+err.Error(),
-			"The kernel interface backend could not be loaded on this host.",
-			"ze doctor")
-		os.Stderr.WriteString("error: " + msg.Error() + "\n") //nolint:errcheck // CLI stderr output
+	release, loaded := openKernelBackend()
+	if !loaded {
 		return 1
 	}
-	defer func() {
-		if err := ifacepkg.CloseBackend(); err != nil {
-			msg := opererr.New("close kernel interface backend: "+err.Error(),
-				"The kernel interface backend handles may not have been released cleanly.",
-				"ze doctor")
-			os.Stderr.WriteString("warning: " + msg.Error() + "\n") //nolint:errcheck // CLI stderr output
-		}
-	}()
+	defer release()
 
 	switch subcmd {
 	case subcmdShow:
@@ -161,6 +180,45 @@ func Run(args []string) int {
 	}
 	// Unreachable: known-subcommand gate above.
 	return 1
+}
+
+// openKernelBackend loads the kernel interface backend every command of this
+// process reads, Run's subcommands and `ze show interface` alike. loaded is
+// false when it could not be loaded: the refusal is then already on stderr.
+// When loaded, the caller MUST call release once its command is answered.
+func openKernelBackend() (release func(), loaded bool) {
+	closeBackend, refusal := loadKernelBackend()
+	if refusal != nil {
+		os.Stderr.WriteString("error: " + refusal.Error() + "\n") //nolint:errcheck // CLI stderr output
+		return nil, false
+	}
+	return func() {
+		var warning *opererr.Error = closeBackend() //nolint:staticcheck // the declared type lets the message checker see the operator error
+		if warning != nil {
+			os.Stderr.WriteString(warning.Error() + "\n") //nolint:errcheck // CLI stderr output
+		}
+	}, true
+}
+
+// loadKernelBackend loads the kernel interface backend and answers the
+// function that closes it, or the operator error naming why it could not be
+// loaded. The caller MUST call closeBackend once its command is answered; it
+// answers the operator warning naming a close that failed, nil otherwise.
+// It writes nothing, so a data handler can carry both in its answer.
+func loadKernelBackend() (closeBackend func() *opererr.Error, refusal *opererr.Error) {
+	if err := ifacepkg.LoadBackend(backendKernel); err != nil {
+		return nil, opererr.New("load kernel interface backend: "+err.Error(),
+			"The kernel interface backend could not be loaded on this host.",
+			"ze doctor")
+	}
+	return func() *opererr.Error {
+		if err := ifacepkg.CloseBackend(); err != nil {
+			return opererr.New("warning: close kernel interface backend: "+err.Error(),
+				"The kernel interface backend handles may not have been released cleanly.",
+				"ze doctor")
+		}
+		return nil
+	}, nil
 }
 
 func usage() {

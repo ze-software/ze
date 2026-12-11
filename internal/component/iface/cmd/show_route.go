@@ -7,7 +7,6 @@
 package cmd
 
 import (
-	"net/netip"
 	"strconv"
 	"strings"
 
@@ -25,7 +24,10 @@ const (
 	pipeOpFirst    = "first"
 	limitKeyPrefix = "prefix"
 
-	fixShowRoute = "show route | limit prefix <cidr> | first <n>"
+	// showRouteLimitRetiredWhy and fixShowRouteFirst answer the retired
+	// `show route limit <n>`: the row cap is the `| first` pipe operation.
+	showRouteLimitRetiredWhy = "the row cap of show route moved to the first pipe operation"
+	fixShowRouteFirst        = cmdShowRoute + " | " + pipeOpFirst + " <n>"
 )
 
 // defaultRouteLimit caps the number of entries returned by `show route`
@@ -52,12 +54,24 @@ func init() {
 			Description: "Filter kernel routes by CIDR prefix or default",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPrefix},
+			KeyKinds:    map[string]string{limitKeyPrefix: valueKindRoutePrefix},
 		},
 		command.PipeFilter{
 			Name:        pipeOpFirst,
 			Description: "Cap the number of kernel routes read",
 			Argument:    command.ArgCount,
 		},
+	)
+	// One word after the command is the prefix it narrows to
+	// (`show route 10.0.0.0/8` runs as `show route | limit prefix 10.0.0.0/8`);
+	// the dispatcher rewrites it and refuses any other word.
+	command.RegisterDefaultSelector([]string{cmdShowRoute}, command.SelectByKey(limitKeyPrefix))
+	// The retired positional row cap `limit <n>` (`show route limit 5`), which
+	// the handler once refused, is declared so the dispatcher answers it with
+	// the pipe that replaced it. The count is never copied into the fix: it
+	// binds no `| limit` key, and `| first` judges it.
+	command.RegisterRetiredSpellings([]string{cmdShowRoute},
+		command.RetiredSpelling{Pattern: pipeOpLimit + " *", Why: showRouteLimitRetiredWhy, Replacement: fixShowRouteFirst},
 	)
 
 	pluginserver.RegisterRPCs(
@@ -70,27 +84,13 @@ func init() {
 
 // handleShowRoute returns the kernel routing table wrapped in `{"routes": [...]}`.
 // Narrow to one CIDR prefix (or `"default"`) via `| limit prefix <cidr>` and
-// cap rows via `| first <n>`. Stray positional arguments (including retired
-// `prefix`, `limit`, and `--limit`) are refused with pipe guidance.
+// cap rows via `| first <n>`. It reads pipes only: before this runs, the
+// dispatcher rewrites one word typed after the command into `| limit prefix`,
+// answers the retired `limit <n>` with `| first <n>`, refuses any other word,
+// and judges the prefix by its route-prefix kind; a flag such as the retired
+// `--limit` never reaches it either, because the daemon dispatcher refuses
+// every flag (flagRefusal in internal/component/plugin/server).
 func handleShowRoute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) > 0 {
-		if strings.HasPrefix(args[0], "--") {
-			var tb textbuf.Buffer
-			tb.Str("show route: unknown flag ").Quoted(args[0])
-			return plugin.OperatorErrorResponse(opererr.New(
-				tb.String(),
-				"filters and row caps are pipe operations, not flags",
-				"show route | first <n>",
-			)), nil
-		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show route: unexpected positional argument",
-			"narrow routes with | limit prefix <cidr> (or default) and cap rows with | first <n>",
-			fixShowRoute,
-		)), nil
-	}
-
 	ops := validated.PipeOperations()
 	filter, filterErr := parseRoutePrefixFilter(ops)
 	if filterErr != nil {
@@ -136,20 +136,9 @@ func parseRoutePrefixFilter(ops []command.PipeOperation) (string, *opererr.Error
 	if len(prefixes) == 0 {
 		return "", nil
 	}
-	prefix := prefixes[0]
-	if prefix == "default" {
-		return prefix, nil
-	}
-	if _, err := netip.ParsePrefix(prefix); err != nil {
-		var tb textbuf.Buffer
-		tb.Str("show route: invalid prefix ").Quoted(prefix).Str(": ").Err(err)
-		return "", opererr.New(
-			tb.String(),
-			"prefix must be a CIDR such as 10.0.0.0/8 or the keyword default",
-			"show route | limit prefix <cidr>",
-		)
-	}
-	return prefix, nil
+	// The route-prefix kind accepted the value (an IP prefix or default) and
+	// answered its canonical spelling, which the backends compare as text.
+	return prefixes[0], nil
 }
 
 func parseRouteFirstLimit(ops []command.PipeOperation, defaultLimit int) (int, *opererr.Error) {

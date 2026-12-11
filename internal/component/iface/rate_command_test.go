@@ -3,6 +3,7 @@ package iface
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -46,8 +47,24 @@ func TestRateCommandAnswersFromThePluginTracker(t *testing.T) {
 		t.Fatalf("one answered %+v", one)
 	}
 
-	if _, _, err := executeCommand(RateCommand, []string{"eth9"}); err == nil || err.Error() != "interface not found: eth9" {
-		t.Fatalf("unknown interface: %v", err)
+	// An unknown interface is refused naming it and listing the interfaces
+	// the tracker holds, with a pasteable fix naming one of them, so an
+	// unknown name never answers no rows.
+	_, _, err = executeCommand(RateCommand, []string{"eth9"})
+	if err == nil {
+		t.Fatal("unknown interface eth9 was answered")
+	}
+	if !strings.HasPrefix(err.Error(), "interface not found: eth9\n") {
+		t.Fatalf("unknown interface: the refusal does not name eth9 first: %q", err)
+	}
+	if !strings.Contains(err.Error(), "the interfaces with a rate are ") {
+		t.Errorf("unknown interface: the refusal does not list the held interfaces: %q", err)
+	}
+	if !strings.Contains(err.Error(), "eth1") {
+		t.Errorf("unknown interface: the refusal does not name the held eth1: %q", err)
+	}
+	if !strings.Contains(err.Error(), "fix: show interface rate | limit name ") {
+		t.Errorf("unknown interface: the refusal names no pasteable fix: %q", err)
 	}
 	if _, _, err := executeCommand("show interface brief", nil); err == nil {
 		t.Fatal("a command the plugin does not serve was answered")

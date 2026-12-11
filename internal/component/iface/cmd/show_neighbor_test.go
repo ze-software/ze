@@ -9,9 +9,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
-	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestShowNeighbor_RegisteredWireMethods verifies the object-rooted
@@ -33,41 +33,14 @@ func TestShowNeighbor_RegisteredWireMethods(t *testing.T) {
 	}
 }
 
-// TestHandleShowNeighbor_UnknownFamilyRejects verifies an invalid family
-// passed via `| limit family` rejects with the valid set in the message.
-func TestHandleShowNeighbor_UnknownFamilyRejects(t *testing.T) {
-	resp, err := handleShowNeighbor(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv5"}},
-	}))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "ipv5")
-	assert.Contains(t, resp.Error, "ipv4")
-	assert.Contains(t, resp.Error, "ipv6")
-	assert.Contains(t, resp.Error, "valid families: ipv4, ipv6, any, all")
-}
+// An unknown family in `| limit family` and a word typed after the command
+// are judged by the dispatcher before the handler runs, by the neighbor-family
+// kind and the default selector (tail_judgment_test.go); the kind is
+// case-sensitive, as the handler was.
 
-// removed TestHandleShowNeighbor_FamilyCaseInsensitive -- the CLI is
-// case-sensitive by design.
-
-// TestHandleShowNeighbor_TooManyArgsRejects verifies positional arguments and
-// repeated `| limit family` filters are refused rather than silently ignored.
+// TestHandleShowNeighbor_TooManyArgsRejects verifies repeated `| limit family`
+// filters are refused rather than silently ignored.
 func TestHandleShowNeighbor_TooManyArgsRejects(t *testing.T) {
-	resp, err := handleShowNeighbor(nil, commandtest.Args("ipv4", "extra"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "| limit family")
-	// The hint names every word iface.ParseNeighborFamily accepts, `all`
-	// included, and a pasteable fix.
-	assert.Contains(t, resp.Error, "| limit family <ipv4|ipv6|any|all>")
-	assert.True(t, strings.HasSuffix(resp.Error, "\nfix: show neighbor | limit family ipv4"), resp.Error)
-	for _, word := range []string{"ipv4", "ipv6", "any", "all"} {
-		_, accepted := iface.ParseNeighborFamily(word)
-		assert.True(t, accepted, "the hint lists %q and the parser refuses it", word)
-	}
-
 	multiResp, err := handleShowNeighbor(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv4"}},
 		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv6"}},
@@ -76,6 +49,26 @@ func TestHandleShowNeighbor_TooManyArgsRejects(t *testing.T) {
 	require.NotNil(t, multiResp)
 	assert.Equal(t, plugin.StatusError, multiResp.Status)
 	assert.Contains(t, multiResp.Error, "multiple limit family")
+}
+
+// TestHandleShowNeighbor_UnreadableFamilyIsOperatorError verifies a family
+// the dispatcher's kind check passed but iface.ParseNeighborFamily refuses
+// (a Ze defect) still reaches the operator with a why and a working fix.
+//
+// VALIDATES: the error is an *opererr.Error naming the value, and its fix is
+// the unfiltered `show neighbor`, which never reaches the family parser.
+// PREVENTS: a plain error that names an internal function and no fix.
+func TestHandleShowNeighbor_UnreadableFamilyIsOperatorError(t *testing.T) {
+	resp, err := handleShowNeighbor(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv9"}},
+	}))
+	require.Nil(t, resp)
+	require.Error(t, err)
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal, "the refusal is an operator error")
+	require.Contains(t, refusal.Problem(), `"ipv9"`)
+	require.Contains(t, refusal.Why(), "Ze defect")
+	require.Equal(t, cmdShowNeighbor, refusal.Fix())
 }
 
 // TestHandleShowNeighbor_DispatchShape verifies the handler dispatches to the

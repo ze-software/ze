@@ -27,19 +27,23 @@ import (
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
-const fixMonitorInterfaceRate = "monitor interface rate | limit name <name>"
-
 // monitorRateNames reads the interface `monitor interface rate` narrows to,
-// for the one-shot answer and the stream alike. It refuses a word typed after
-// the command (the model declares no leaf, so an interface is named only
-// through `| limit name <name>`) and a second `| limit name` filter (the
-// plugin answers one interface, so a second name would be dropped unseen).
+// for the one-shot answer and the stream alike. It refuses a second
+// `| limit name` filter (the plugin answers one interface, so a second name
+// would be dropped unseen) and a word typed after the command. On the
+// dispatcher's route that word was already rewritten into `| limit name`
+// (the command's default selector), so none reaches here; the stream route
+// (pluginserver.GetStreamingHandlerRendered) reads the line without that
+// judgment, and there a word would otherwise be dropped unseen and every
+// interface streamed. The word refusal is a stopgap for that gap alone: it
+// goes, with no replacement here, once the stream route runs the
+// dispatcher's judgment (command.CanonicalLine) on the line.
 func monitorRateNames(args command.ValidatedArgs) ([]string, *opererr.Error) {
 	if len(args.Tokens()) > 0 {
 		return nil, opererr.New(
 			"monitor interface rate: unexpected positional argument",
 			"narrow interface rates through | limit name <name>",
-			fixMonitorInterfaceRate,
+			command.LimitFix(cmdMonitorInterfaceRate, fieldName),
 		)
 	}
 	names := command.PipeKeyValues(args.PipeOperations(), pipeOpLimit, fieldName)
@@ -47,7 +51,7 @@ func monitorRateNames(args command.ValidatedArgs) ([]string, *opererr.Error) {
 		return nil, opererr.New(
 			"monitor interface rate: multiple limit name filters are not supported",
 			"monitor interface rate narrows to one interface name at a time",
-			fixMonitorInterfaceRate,
+			command.LimitFix(cmdMonitorInterfaceRate, fieldName),
 		)
 	}
 	return names, nil

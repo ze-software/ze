@@ -9,7 +9,7 @@ branch, expanding depth, narrowing, filtering, sorting and choosing columns) is
 taught in the CLI guide, [Reading command output](../guide/cli.md#reading-command-output).
 
 Which operators a given command owes is a property of that command, not of the
-language: `ze help command --json` publishes the list per command, and an
+language: `ze help command '|' json` publishes the list per command, and an
 operator the command's answer cannot support is refused by name rather than
 answered wrongly. A command whose answer is text or bytes, such as `show data
 cat` returning the bytes of one stored file, declares the `blob` shape: it
@@ -132,7 +132,7 @@ operators pass it through, while line-oriented fallbacks keep their existing
 behavior.
 <!-- source: internal/component/command/pipe.go -- decodePipeJSON, applyJSON, applyNDJSON -->
 <!-- source: internal/component/command/format.go -- formatNumber, writeScalar -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- formatShowInterfaceEnvelope -->
+<!-- source: internal/component/iface/show_interface.go -- showInterfaceEnvelope -->
 <!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD -->
 
 Ze's own tooling uses the same operator. Completion, the runtime command tree
@@ -255,7 +255,7 @@ command that declares nothing renders every column alphabetically, as before.
 ([Choose the columns](../guide/cli.md#choose-the-columns-select-hide-and-fill)).
 
 `show bgp` declares the order an operator reads a peer in, and
-`ze help command "show bgp" --json` prints it whole under `column-orders`. The
+`ze help command "show bgp" '|' json` prints it whole under `column-orders`. The
 columns come in the order you read a peer in:
 
 - which peer the row is about
@@ -276,13 +276,14 @@ Commands under `show bgp` declare an order, and so do subjects such as
 channels write them: Go compiled into the daemon, and a plugin's startup
 message. Each declaration is an operator judgment about what leads, so a
 command takes one as somebody makes that judgment.
-`ze help command "<path>" --json` answers what one command declares, and it
+`ze help command "<path>" '|' json` answers what one command declares, and it
 reads the two channels together.
 
 <!-- source: internal/component/command/column_order.go -- RegisterColumns, ColumnsForCommand -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, bestColumnOrder -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- init, selectShowInterfaceView -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- init -->
+<!-- source: internal/component/iface/show_interface.go -- NewShowInterfaceQuery -->
 <!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD -->
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec -->
 <!-- source: internal/component/command/answer_shape.go -- RegisterPluginShapes -->

@@ -443,7 +443,9 @@ connect that reads no credential (`sshclient.ProbeDaemon`), logs in with
 the credentials `ze init` stored (`sshclient.LoadCredentialsNoPrompt`, which
 never prompts), and sends `show doctor | raw`. When the daemon answers, its
 answer, runtime and plugin rows included, is drawn by the local renderer with
-the local exit code, and `--json` stays a local drawing flag. A daemon
+the local exit code, and a typed `| json` renders it instead, with the same exit
+code: 1 when the box is not ready (`exitNotReady`). `--json` is retired and
+refused by name with the fix `doctor | json`. A daemon
 "answers" only when that ask returns a doctor result of this schema: a
 process that exists but refuses the login has not answered. The first three
 steps are one function, `sshclient.ReachDaemon`, which answers the step it
@@ -538,7 +540,7 @@ A doctor diagnostic carries `fix`: the command or config statement the
 operator runs to clear the problem, alone and with no label, as an operator
 error holds its fix (`internal/core/opererr`). The text report draws it on a
 line of its own under the finding, behind a `fix: ` label; JSON carries it
-under the `fix` key, omitted when the finding names none, on `ze doctor --json`
+under the `fix` key, omitted when the finding names none, on `ze doctor '|' json`
 and on `show doctor` through every surface. A plugin's doctor-check answer
 carries the same `fix` key, and both plugin bridges keep it through one
 mapping (`doctor.PluginDiagnostic`).
@@ -796,9 +798,9 @@ needs, refusing any selector that matches no enrolled capability so a typo
 cannot silently skip a check. Full-host checks probe every enrolment; each
 Docker interop suite and scenario probes only the capabilities it requires
 (`docs/architecture/testing/interop.md`, "The Docker host kernel check"). The operator
-reaches it as `ze doctor [--json] kernel-capabilities [subsystem <selector> ...]`,
+reaches it as `ze doctor kernel-capabilities [subsystem <selector> ...] [| json]`,
 which takes no config
-file, prints the rows (as `{"ready":...,"capabilities":[...]}` under `--json`)
+file, prints the rows (as `{"ready":...,"capabilities":[...]}` under `| json`)
 and exits 0 only when at least one capability is probed and every row is
 `present`. An `unknown` or `denied` row is not a pass, and neither is an empty enrolment:
 the owners enroll on Linux only, so off Linux the mode answers not ready.
@@ -1239,8 +1241,8 @@ daemon form (`registry.Meta.DaemonPath`), and every daemon surface offers
 which runs the same producer and adds the doctor checks of every plugin the
 daemon runs, so an operator or an AI on SSH, MCP, REST, gRPC or the web reads
 the readiness of the daemon's host. `show doctor` declares the `config` and
-`kernel-capabilities` leaves, and `ze doctor` is judged by the same leaves; `--json` stays a local
-rendering flag, and on the daemon route the caller's `| json` renders. On the
+`kernel-capabilities` leaves, and `ze doctor` is judged by the same leaves; every route renders through the
+caller's pipe (`ze doctor '|' json` locally), and no rendering flag exists. On the
 daemon route `config <file>` must lie in a config directory of the daemon's
 host, and `-` (stdin) is refused. The text report and its exit code (1 when
 not ready) belong to the local drawing; the daemon answers a not-ready result
@@ -2526,7 +2528,7 @@ uses `doctor-bgp-capture-directory`.
 <!-- source: internal/component/bgp/reactor/doctor_live.go -- Reactor.liveReactorFindings, Peer.livePeerFindings, familyDisableFix -->
 <!-- source: internal/component/bgp/reactor/listen_refusal.go -- listenerDoctorFailure -->
 <!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- Reactor.addressWatchWorker, addressWatchFix, addressWatchRemedy -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- loadMatchedInterfaces -->
+<!-- source: internal/component/iface/show_interface.go -- ShowInterfaceQuery.matched -->
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.holdDownAfterPrefixTeardown -->
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- Session.reportPrefixExceeded, Session.prefixTeardownCause -->
@@ -2655,7 +2657,7 @@ rather than `<prefix>/lib/ze/` and package-managed installs refuse self-update.
 | Test type | What it proves | Location |
 |-----------|----------------|----------|
 | Unit test | The check fires only when its config block is present, and emits the registered code | The owning package beside the registration, or `internal/component/doctor` when there is no narrower owner |
-| Functional test | `ze doctor --json config <file>` exposes the behavior through the user entry point | `internal/component/doctor`, or the existing functional suite for that entry point |
+| Functional test | `ze doctor config <file> '\|' json` exposes the behavior through the user entry point | `internal/component/doctor`, or the existing functional suite for that entry point |
 
 
 A failed BGP event write raises `doctor-bgp-plugin-events-undelivered` in

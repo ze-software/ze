@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,16 +25,14 @@ const defaultRouteLimit = 1000
 // Returns exit code.
 func cmdRoutes(args []string) int {
 	fs := flag.NewFlagSet(cmdPathRoutes, flag.ContinueOnError)
-	jsonOutput := fs.Bool("json", false, "Output in JSON format")
 	limit := fs.Int("limit", defaultRouteLimit, "Maximum number of routes to return (must be > 0)")
 	fs.Usage = func() {
 		p := helpfmt.Page{
 			Command:   cmdPathRoutes,
 			ShortHelp: "List kernel routing table entries",
-			Usage:     []string{"ze interface routes [<cidr>] [--limit N] [--json]"},
+			Usage:     []string{"ze interface routes [<cidr>] [--limit N]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: helpSectionOptions, Entries: []helpfmt.HelpEntry{
-					{Name: flagJSONLong, Desc: helpDescJSON},
 					{Name: "--limit N", Desc: fmt.Sprintf("Maximum number of routes (default %d, must be > 0)", defaultRouteLimit)},
 				}},
 			},
@@ -43,10 +40,14 @@ func cmdRoutes(args []string) int {
 				cmdPathRoutes,
 				"ze interface routes 10.0.0.0/8",
 				"ze interface routes --limit 50000",
-				"ze interface routes --json",
+				`ze cli -c "show route | json"`,
 			},
 		}
 		p.WriteErr()
+	}
+
+	if refuseUndefinedFlag(fs, "show route", args) {
+		return 1
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -99,21 +100,6 @@ func cmdRoutes(args []string) int {
 	if len(routes) > *limit {
 		routes = routes[:*limit]
 		truncated = true
-	}
-
-	if *jsonOutput {
-		out := map[string]any{"routes": routes}
-		if truncated {
-			out["truncated"] = true
-			out["limit"] = *limit
-		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
-			fmt.Fprintf(os.Stderr, "error: encoding JSON: %v\n", err)
-			return 1
-		}
-		return 0
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)

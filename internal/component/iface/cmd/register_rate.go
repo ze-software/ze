@@ -23,8 +23,14 @@ func init() {
 			Description: "Stream traffic rates for one interface",
 			Argument:    command.ArgText,
 			Keys:        []string{fieldName},
+			KeyKinds:    map[string]string{fieldName: command.ValueKindName},
 		},
 	)
+	// One word after the command is the interface it streams
+	// (`monitor interface rate eth0` runs as `| limit name eth0`) where the
+	// dispatcher judges the line; monitorRateNames still refuses a word on
+	// the stream route, which does not.
+	command.RegisterDefaultSelector([]string{cmdMonitorInterfaceRate}, command.SelectByKey(fieldName))
 
 	// The rates live in the iface plugin's tracker, so the stream and its
 	// one-shot sample forward to the command that plugin serves.

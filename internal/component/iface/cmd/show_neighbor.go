@@ -27,13 +27,10 @@ const (
 	fixShowNeighborIPv6 = "show neighbor | limit family ipv6"
 )
 
-// neighborFamilyWords lists every family word iface.ParseNeighborFamily
-// accepts, read from its table so a hint never names fewer or more words.
-var (
-	neighborFamilyWords   = iface.NeighborFamilyTokens()
-	neighborFamilyHint    = "narrow neighbors by address family with | limit family <" + strings.Join(neighborFamilyWords, "|") + ">"
-	neighborFamilyChoices = strings.Join(neighborFamilyWords, ", ")
-)
+// neighborFamilyChoices lists every family word iface.ParseNeighborFamily
+// accepts, read from its table so the description never names fewer or more
+// words.
+var neighborFamilyChoices = strings.Join(iface.NeighborFamilyTokens(), ", ")
 
 func init() {
 	neighborCols := command.ColumnOrder{fieldAddress, fieldMACAddress, fieldDevice, limitKeyFamily, fieldState}
@@ -47,8 +44,13 @@ func init() {
 			Description: "Narrow neighbors by address family (" + neighborFamilyChoices + ")",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyFamily},
+			KeyKinds:    map[string]string{limitKeyFamily: valueKindNeighborFamily},
 		},
 	)
+	// One word after the command is the family it narrows to
+	// (`show neighbor ipv6` runs as `show neighbor | limit family ipv6`); the
+	// dispatcher rewrites it and refuses any other word.
+	command.RegisterDefaultSelector([]string{cmdShowNeighbor}, command.SelectByKey(limitKeyFamily))
 
 	command.RegisterShape([]string{cmdShowArp}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowArp}, neighborCols)
@@ -68,17 +70,10 @@ func init() {
 
 // handleShowNeighbor returns the kernel neighbor table (IPv4 ARP + IPv6 ND)
 // via the iface component's active backend. Narrow by address family via
-// `| limit family <ipv4|ipv6|any|all>`. Stray positional arguments are refused
-// with pipe guidance.
+// `| limit family <ipv4|ipv6|any|all>`. It reads pipes only: the dispatcher
+// rewrites a word typed after the command into `| limit family`, refuses any
+// other, and judges the family by its neighbor-family kind before this runs.
 func handleShowNeighbor(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show neighbor: unexpected positional argument",
-			neighborFamilyHint,
-			fixShowNeighbor,
-		)), nil
-	}
-
 	families := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
 	if len(families) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -91,14 +86,20 @@ func handleShowNeighbor(_ *pluginserver.CommandContext, validated command.Valida
 	family := iface.NeighborFamilyAny
 	if len(families) == 1 {
 		f, ok := iface.ParseNeighborFamily(families[0])
+		// The neighbor-family kind reads the same table, so a value it
+		// accepted that this refuses is a Ze defect, never an operator's.
+		// The operator still reads it, so its fix is the unfiltered table,
+		// which never reaches the family parser that refused the value.
 		if !ok {
 			var tb textbuf.Buffer
-			tb.Str("show neighbor: unknown family ").Quoted(families[0])
-			return plugin.OperatorErrorResponse(opererr.New(
+			tb.Str("show neighbor: the family ").Quoted(families[0]).
+				Str(" passed the family check, but the neighbor table cannot read it")
+			return nil, opererr.New(
 				tb.String(),
-				"valid families: "+neighborFamilyChoices,
-				fixShowNeighbor,
-			)), nil
+				"this is a Ze defect: the family check and the neighbor table must accept the same names. "+
+					"show neighbor with no family filter shows every family",
+				cmdShowNeighbor,
+			)
 		}
 		family = f
 	}

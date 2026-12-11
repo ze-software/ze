@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,24 +18,22 @@ import (
 // Returns exit code.
 func cmdShow(args []string) int {
 	fs := flag.NewFlagSet(cmdPathShow, flag.ContinueOnError)
-	jsonOutput := fs.Bool("json", false, "Output in JSON format")
 	fs.Usage = func() {
 		p := helpfmt.Page{
 			Command:   cmdPathShow,
 			ShortHelp: "List all interfaces or show details for a specific interface",
-			Usage:     []string{"ze interface show [options] [name]"},
-			Sections: []helpfmt.HelpSection{
-				{Title: helpSectionOptions, Entries: []helpfmt.HelpEntry{
-					{Name: flagJSONLong, Desc: helpDescJSON},
-				}},
-			},
+			Usage:     []string{"ze interface show [name]"},
 			Examples: []string{
 				cmdPathShow,
 				"ze interface show eth0",
-				"ze interface show --json",
+				"ze show interface '|' json",
 			},
 		}
 		p.WriteErr()
+	}
+
+	if refuseUndefinedFlag(fs, ifacepkg.ShowInterfaceCommand, args) {
+		return 1
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -50,9 +47,9 @@ func cmdShow(args []string) int {
 
 	switch len(remaining) {
 	case 0:
-		return showAll(*jsonOutput)
+		return showAll()
 	case 1:
-		return showOne(remaining[0], *jsonOutput)
+		return showOne(remaining[0])
 	default:
 		fmt.Fprintf(os.Stderr, "error: too many arguments\n")
 		fs.Usage()
@@ -61,15 +58,11 @@ func cmdShow(args []string) int {
 }
 
 // showAll lists all interfaces.
-func showAll(jsonOut bool) int {
+func showAll() int {
 	ifaces, err := ifacepkg.ListInterfaces()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
-	}
-
-	if jsonOut {
-		return encodeJSON(ifaces)
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -98,15 +91,11 @@ func showAll(jsonOut bool) int {
 }
 
 // showOne shows details for a specific interface.
-func showOne(name string, jsonOut bool) int {
+func showOne(name string) int {
 	info, err := ifacepkg.GetInterface(name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
-	}
-
-	if jsonOut {
-		return encodeJSON(info)
 	}
 
 	fmt.Fprint(os.Stdout, formatInterfaceDetail(info)) //nolint:errcheck // CLI output
@@ -195,16 +184,6 @@ func formatAddrs(addrs []ifacepkg.AddrInfo) string {
 		parts[i] = fmt.Sprintf("%s/%d", a.Address, a.PrefixLength)
 	}
 	return textbuf.Join(parts, ", ")
-}
-
-func encodeJSON(v any) int {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		fmt.Fprintf(os.Stderr, "error: encoding JSON: %v\n", err)
-		return 1
-	}
-	return 0
 }
 
 func printRow(w *tabwriter.Writer, cols ...string) {

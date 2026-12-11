@@ -10,33 +10,30 @@
 package cmd
 
 import (
-	"slices"
-	"strconv"
-	"strings"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
-	cmdShowInterface                = "show interface"
+	cmdShowInterface                = iface.ShowInterfaceCommand
 	cmdShowInterfaceRate            = "show interface rate"
 	cmdShowInterfaceScan            = "show interface scan"
 	cmdShowInterfacePPPoEClient     = "show interface pppoe-client"
 	cmdShowInterfaceDelegatedPrefix = "show interface delegated-prefix"
 
-	pipeOpLimit     = "limit"
-	pipeOpStatus    = "status"
-	pipeOpSummary   = "summary"
-	pipeOpErrors    = "errors"
-	pipeOpCounters  = "counters"
-	pipeOpExtensive = "extensive"
-	pipeOpRecursive = "recursive"
-	limitKeyType    = "type"
+	// The `show interface` pipe operations and `| limit` keys are declared in
+	// package iface, whose ShowInterfaceQuery applies them on both routes.
+	pipeOpLimit     = iface.ShowInterfaceOpLimit
+	pipeOpStatus    = iface.ShowInterfaceOpStatus
+	pipeOpSummary   = iface.ShowInterfaceOpSummary
+	pipeOpErrors    = iface.ShowInterfaceOpErrors
+	pipeOpCounters  = iface.ShowInterfaceOpCounters
+	pipeOpExtensive = iface.ShowInterfaceOpExtensive
+	pipeOpRecursive = iface.ShowInterfaceOpRecursive
+	limitKeyType    = iface.ShowInterfaceKeyType
 
 	fieldState      = "state"
 	fieldType       = "type"
@@ -58,7 +55,6 @@ const (
 	fieldDevice         = "device"
 	fieldProtocol       = "protocol"
 
-	fixShowInterface     = "show interface | limit name <name>"
 	fixShowInterfaceRate = "show interface rate | limit name <name>"
 	fixShowDoctor        = "ze show doctor"
 	whyIfaceBackendErr   = "the interface backend returned an error"
@@ -84,6 +80,10 @@ func init() {
 			Description: "Narrow interfaces by name or type",
 			Argument:    command.ArgText,
 			Keys:        []string{fieldName, limitKeyType},
+			KeyKinds: map[string]string{
+				fieldName:    command.ValueKindName,
+				limitKeyType: valueKindInterfaceType,
+			},
 		},
 		command.PipeFilter{
 			Name:        pipeOpSummary,
@@ -134,8 +134,21 @@ func init() {
 			Description: "Narrow interface rates by interface name",
 			Argument:    command.ArgText,
 			Keys:        []string{fieldName},
+			KeyKinds:    map[string]string{fieldName: command.ValueKindName},
 		},
 	)
+	// One word after either command is the interface it narrows to
+	// (`show interface eth0` runs as `show interface | limit name eth0`); the
+	// dispatcher rewrites it, so no handler here reads a positional word.
+	// `errors` and `counters` are views and run as `| errors` and `| counters`;
+	// `brief` names none, so it is declared retired with the view that replaced
+	// it, and never taken as an interface name.
+	command.RegisterDefaultSelector([]string{cmdShowInterface, cmdShowInterfaceRate}, command.SelectByKey(fieldName))
+	command.RegisterRetiredSpellings([]string{cmdShowInterface}, command.RetiredSpelling{
+		Pattern:     "brief",
+		Why:         "brief was retired; the compact one-line view of each interface is the | summary pipe",
+		Replacement: "show interface | summary",
+	})
 
 	command.RegisterShape([]string{cmdShowInterfacePPPoEClient}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowInterfacePPPoEClient},
@@ -164,336 +177,31 @@ func init() {
 	)
 }
 
-// handleShowInterface serves `show interface`, narrowing server-side when
-// `| limit name <name>` or `| limit type <type>` is present, projecting views
-// for `| summary`, `| status`, `| errors`, and `| counters`, and expanding
-// full detail including stats on `| extensive` or `| recursive`. Stray
-// positional tokens are refused with pipe guidance.
+// handleShowInterface serves `show interface` from the producer the local
+// route `ze show interface` answers from too (iface.ShowInterfaceQuery):
+// narrowed by `| limit name <name>` or `| limit type <type>`, projected by
+// `| summary`, `| status`, `| errors` or `| counters`, and expanded with stats
+// on `| extensive` or `| recursive`. It reads pipes only: the dispatcher
+// rewrites a word typed after the command into its view or its `| limit name`,
+// refuses any other, and judges each `| limit` value by its key's kind before
+// this runs.
 func handleShowInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	tokens := validated.Tokens()
-	if len(tokens) > 0 {
-		return refuseShowInterfacePositional(tokens[0]), nil
+	query, refusal := iface.NewShowInterfaceQuery(validated.PipeOperations())
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	ops := validated.PipeOperations()
-	names := command.PipeKeyValues(ops, pipeOpLimit, fieldName)
-	types := command.PipeKeyValues(ops, pipeOpLimit, limitKeyType)
-
-	if len(names) > 1 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show interface: multiple limit name filters are not supported",
-			"show interface narrows to one interface name at a time",
-			fixShowInterface,
-		)), nil
+	answer, refusal := query.Answer()
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if len(types) > 1 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show interface: multiple limit type filters are not supported",
-			"show interface narrows to one interface type at a time",
-			"show interface | limit type <type>",
-		)), nil
-	}
-
-	view, viewErr := selectShowInterfaceView(ops)
-	if viewErr != nil {
-		return plugin.OperatorErrorResponse(viewErr), nil //nolint:nilerr // operational error in Response
-	}
-
-	matched, errResp := loadMatchedInterfaces(names, types)
-	if errResp != nil {
-		return errResp, nil
-	}
-
-	switch view {
-	case showIfaceViewSummary:
-		return formatShowInterfaceSummary(matched), nil
-	case showIfaceViewStatus:
-		return formatShowInterfaceStatus(matched), nil
-	case showIfaceViewErrors:
-		return formatShowInterfaceErrors(matched), nil
-	case showIfaceViewCounters:
-		return formatShowInterfaceCounters(matched), nil
-	case showIfaceViewDefault:
-		expanded := command.HasPipeOperation(ops, pipeOpExtensive) || command.HasPipeOperation(ops, pipeOpRecursive)
-		return formatShowInterfaceEnvelope(matched, expanded), nil
-	default:
-		panic("BUG: iface/cmd: unknown show interface view")
-	}
-}
-
-type showInterfaceView uint8
-
-const (
-	showIfaceViewDefault showInterfaceView = iota
-	showIfaceViewSummary
-	showIfaceViewStatus
-	showIfaceViewErrors
-	showIfaceViewCounters
-)
-
-func selectShowInterfaceView(ops []command.PipeOperation) (showInterfaceView, *opererr.Error) {
-	view := showIfaceViewDefault
-	count := 0
-	if command.HasPipeOperation(ops, pipeOpSummary) {
-		view = showIfaceViewSummary
-		count++
-	}
-	if command.HasPipeOperation(ops, pipeOpStatus) {
-		view = showIfaceViewStatus
-		count++
-	}
-	if command.HasPipeOperation(ops, pipeOpErrors) {
-		view = showIfaceViewErrors
-		count++
-	}
-	if command.HasPipeOperation(ops, pipeOpCounters) {
-		view = showIfaceViewCounters
-		count++
-	}
-	if count > 1 {
-		return showIfaceViewDefault, opererr.New(
-			"show interface: combine at most one view pipe",
-			"only one of | summary, | status, | errors, or | counters can shape the answer at a time",
-			"show interface | summary",
-		)
-	}
-	return view, nil
-}
-
-func refuseShowInterfacePositional(tok string) *plugin.Response {
-	switch strings.ToLower(tok) {
-	case "brief":
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show interface: unexpected positional argument "brief"`,
-			"brief was retired; use | summary (or | errors, | counters, | limit name <name>, | limit type <type>)",
-			"show interface | summary",
-		))
-	case pipeOpErrors:
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show interface: unexpected positional argument "errors"`,
-			"errors was retired as a subcommand; use | errors (or | summary, | counters, | limit name <name>, | limit type <type>)",
-			"show interface | errors",
-		))
-	case pipeOpCounters:
-		return plugin.OperatorErrorResponse(opererr.New(
-			`show interface: unexpected positional argument "counters"`,
-			"counters was retired as a subcommand; use | counters (or | summary, | errors, | limit name <name>, | limit type <type>)",
-			"show interface | counters",
-		))
-	default:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show interface: unexpected positional argument",
-			"narrow interfaces with | limit name <name> or | limit type <type>, or select a view with | summary, | errors, or | counters",
-			fixShowInterface,
-		))
-	}
-}
-
-func loadMatchedInterfaces(names, types []string) ([]iface.InterfaceInfo, *plugin.Response) {
-	if len(names) == 1 {
-		info, err := iface.GetInterface(names[0])
-		if err != nil {
-			return nil, plugin.OperatorErrorResponse(opererr.Wrap(
-				err,
-				"show interface: could not read interface "+names[0],
-				whyIfaceBackendErr,
-				cmdShowInterface,
-			))
-		}
-		if len(types) == 1 && !strings.EqualFold(info.Type, types[0]) {
-			var tb textbuf.Buffer
-			tb.Str("interface ").Quoted(names[0]).Str(" has type ").Quoted(info.Type).Str(", not ").Quoted(types[0])
-			return nil, plugin.OperatorErrorResponse(opererr.New(
-				tb.String(),
-				"the requested name and type limits do not match the same interface",
-				"show interface | limit name "+names[0],
-			))
-		}
-		return []iface.InterfaceInfo{*info}, nil
-	}
-
-	ifaces, err := iface.ListInterfaces()
-	if err != nil {
-		return nil, plugin.OperatorErrorResponse(opererr.Wrap(
-			err,
-			"show interface: could not list interfaces",
-			whyIfaceBackendErr,
-			fixShowDoctor,
-		))
-	}
-	if len(types) == 0 {
-		if ifaces == nil {
-			return []iface.InterfaceInfo{}, nil
-		}
-		return ifaces, nil
-	}
-	return filterInterfacesByType(ifaces, types[0])
-}
-
-func filterInterfacesByType(ifaces []iface.InterfaceInfo, wanted string) ([]iface.InterfaceInfo, *plugin.Response) {
-	wantedLower := strings.ToLower(wanted)
-	seen := make(map[string]struct{})
-	filtered := make([]iface.InterfaceInfo, 0, len(ifaces))
-	for i := range ifaces {
-		t := strings.ToLower(ifaces[i].Type)
-		seen[t] = struct{}{}
-		if t == wantedLower {
-			filtered = append(filtered, ifaces[i])
-		}
-	}
-	if len(filtered) > 0 {
-		return filtered, nil
-	}
-	valid := make([]string, 0, len(seen))
-	for t := range seen {
-		if t != "" {
-			valid = append(valid, t)
-		}
-	}
-	slices.Sort(valid)
-	msg := "unknown interface type " + strconv.Quote(wanted)
-	why := "no interfaces have a classified type"
-	if len(valid) > 0 {
-		why = "valid types: " + textbuf.Join(valid, ", ")
-	}
-	return nil, plugin.OperatorErrorResponse(opererr.New(msg, why, cmdShowInterface))
-}
-
-func formatShowInterfaceEnvelope(ifaces []iface.InterfaceInfo, expanded bool) *plugin.Response {
-	out := make([]iface.InterfaceInfo, len(ifaces))
-	copy(out, ifaces)
-	if !expanded {
-		for i := range out {
-			out[i].Stats = nil
-			out[i].CounterGeneration = 0
-			out[i].IngressQoSMap = nil
-			out[i].EgressQoSMap = nil
-		}
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldInterfaces: out,
-		},
-	}
-}
-
-func formatShowInterfaceSummary(ifaces []iface.InterfaceInfo) *plugin.Response {
-	rows := make([]map[string]any, 0, len(ifaces))
-	for i := range ifaces {
-		row := map[string]any{
-			fieldName:  ifaces[i].Name,
-			fieldState: ifaces[i].State,
-			fieldMTU:   ifaces[i].MTU,
-		}
-		if len(ifaces[i].Addresses) > 0 {
-			row[fieldAddress] = ifaces[i].Addresses[0].Address + textbuf.StrInt("/", int64(ifaces[i].Addresses[0].PrefixLength))
-		}
-		rows = append(rows, row)
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldInterfaces: rows,
-			fieldCount:      len(rows),
-		},
-	}
-}
-
-func formatShowInterfaceStatus(ifaces []iface.InterfaceInfo) *plugin.Response {
-	rows := make([]map[string]any, 0, len(ifaces))
-	up := 0
-	down := 0
-	for i := range ifaces {
-		if strings.EqualFold(ifaces[i].State, iface.LinkStateUp) {
-			up++
-		} else {
-			down++
-		}
-		row := map[string]any{
-			fieldName:  ifaces[i].Name,
-			fieldState: ifaces[i].State,
-			fieldType:  ifaces[i].Type,
-			fieldMTU:   ifaces[i].MTU,
-		}
-		if ifaces[i].Alias != "" {
-			row[fieldAlias] = ifaces[i].Alias
-		}
-		rows = append(rows, row)
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldInterfaces: rows,
-			"total":         len(rows),
-			"up":            up,
-			"down":          down,
-		},
-	}
-}
-
-func formatShowInterfaceErrors(ifaces []iface.InterfaceInfo) *plugin.Response {
-	rows := make([]map[string]any, 0, len(ifaces))
-	for i := range ifaces {
-		s := ifaces[i].Stats
-		if s == nil {
-			continue
-		}
-		if s.RxErrors == 0 && s.RxDropped == 0 && s.TxErrors == 0 && s.TxDropped == 0 {
-			continue
-		}
-		rows = append(rows, map[string]any{
-			fieldName:    ifaces[i].Name,
-			"rx-errors":  s.RxErrors,
-			"rx-dropped": s.RxDropped,
-			"tx-errors":  s.TxErrors,
-			"tx-dropped": s.TxDropped,
-		})
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldInterfaces: rows,
-		},
-	}
-}
-
-func formatShowInterfaceCounters(ifaces []iface.InterfaceInfo) *plugin.Response {
-	rows := make([]map[string]any, 0, len(ifaces))
-	for i := range ifaces {
-		rows = append(rows, interfaceCountersRow(&ifaces[i]))
-	}
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldInterfaces: rows,
-		},
-	}
-}
-
-func interfaceCountersRow(info *iface.InterfaceInfo) map[string]any {
-	if info.Stats == nil {
-		return map[string]any{
-			fieldName: info.Name,
-			"stats":   "no counters available",
-		}
-	}
-	return map[string]any{
-		fieldName: info.Name,
-		"stats":   info.Stats,
-	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: answer}, nil
 }
 
 // handleShowInterfaceRateCmd serves `show interface rate`, narrowed through
-// `| limit name <name>`. Stray positional tokens are refused with the pipe
-// form as the fix.
+// `| limit name <name>`, which the dispatcher writes for a word typed after the
+// command too. An unknown name is refused by the iface plugin, which holds the
+// rate tracker and lists the interfaces it has a rate for.
 func handleShowInterfaceRateCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show interface rate: unexpected positional argument",
-			"narrow interface rates through | limit name <name>",
-			fixShowInterfaceRate,
-		)), nil
-	}
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, fieldName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

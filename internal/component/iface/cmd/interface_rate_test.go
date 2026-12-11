@@ -177,7 +177,7 @@ func TestMonitorInterfaceRateRefusesPositionalName(t *testing.T) {
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("monitor interface rate eth1 answered status %q (%v), want a refusal", resp.Status, resp.Data)
 	}
-	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name <name>") {
+	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name name1") {
 		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
 	}
 	if forwarded {
@@ -223,7 +223,7 @@ func TestMonitorInterfaceRateRefusesSecondName(t *testing.T) {
 	if !strings.Contains(resp.Error, "multiple limit name filters") {
 		t.Errorf("the refusal does not say why: %q", resp.Error)
 	}
-	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name <name>") {
+	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name name1") {
 		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
 	}
 	if forwarded {

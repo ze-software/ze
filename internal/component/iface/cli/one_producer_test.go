@@ -2,9 +2,7 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
-	"os"
+	"fmt"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -34,20 +32,26 @@ func (b *showBackend) GetInterface(name string) (*ifacepkg.InterfaceInfo, error)
 			return &info, nil
 		}
 	}
-	return nil, errors.New("interface not found: " + name)
+	// The Backend contract: an absent device answers an error wrapping
+	// ErrInterfaceNotFound, which the show interface producer refuses by name.
+	return nil, fmt.Errorf("%w: %s", ifacepkg.ErrInterfaceNotFound, name)
 }
 
 func (b *showBackend) Close() error { return nil }
 
-// TestShowInterfaceOneProducer proves AC-14 for show interface: the no-daemon
-// route (cmdShow, which `ze show interface` reaches through Run) and the
-// daemon RPC (ze-iface:show-interface, bare and with `| limit name <n> | extensive`)
-// answer from one producer, iface.ListInterfaces and iface.GetInterface.
+// TestShowInterfaceOneProducer proves AC-14 for show interface: the local
+// route (`ze show interface`, whose `| json` replaced the retired
+// `ze interface show --json`) and the daemon RPC (ze-iface:show-interface,
+// bare and with `| limit name <n> | extensive`) answer from one producer,
+// iface.ListInterfaces and iface.GetInterface.
 //
 // Method: load a backend holding interfaces no host has, then compare the
-// local --json output with the daemon payload, for the list and for one
-// interface. A route that read anything but the loaded backend would answer
-// the host's interfaces, or none, and differ.
+// local route's payload with the daemon payload, for the list and for one
+// interface. The local side enters below the handler's kernel-backend load
+// (judgeShowInterface, then answerShowInterface), as the daemon handler
+// enters below the daemon's backend load, so both read the loaded backend: a
+// route that read anything else would answer the host's interfaces, or none,
+// and differ.
 func TestShowInterfaceOneProducer(t *testing.T) {
 	backend := &showBackend{ifs: []ifacepkg.InterfaceInfo{
 		{Name: "one-producer-a", Index: 901, Type: "dummy", State: "up", MTU: 1500, MAC: "02:00:00:00:09:01"},
@@ -75,8 +79,9 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 		}
 	})
 
+	noArgDefs(t)
 	daemonList := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, "ze-iface:show-interface", nil), false)
-	localList := captureShow(t, "--json")
+	localList := captureShow(t, false)
 	if daemonList != localList {
 		t.Errorf("show interface differs:\ndaemon %s\nlocal  %s", daemonList, localList)
 	}
@@ -85,7 +90,7 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 		{Name: "limit", Args: []string{"name", "one-producer-a"}},
 		{Name: "extensive"},
 	}), true)
-	localOne := captureShow(t, "--json", "one-producer-a")
+	localOne := captureShow(t, true, "one-producer-a", "|", "extensive")
 	if daemonOne != localOne {
 		t.Errorf("show interface one-producer-a differs:\ndaemon %s\nlocal  %s", daemonOne, localOne)
 	}
@@ -94,7 +99,7 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 // unwrapInterfacesEnvelope verifies the daemon payload carries the named
 // `{"interfaces": [...]}` envelope and returns the compact JSON of the list
 // (or its single element when single is true) for comparison against the
-// offline `ze interface show --json` output.
+// local route's payload (captureShow).
 func unwrapInterfacesEnvelope(t *testing.T, raw string, single bool) string {
 	t.Helper()
 	var env map[string][]json.RawMessage
@@ -135,33 +140,24 @@ func callShowInterfaceRPC(t *testing.T, wire string, pipes []command.PipeOperati
 	return ""
 }
 
-// captureShow runs cmdShow with args and answers its stdout re-encoded as
-// compact JSON.
-func captureShow(t *testing.T, args ...string) string {
+// captureShow answers the payload the local `show interface` handler gives for
+// the words typed after the command (`ze show interface <args>`), judged as
+// the local route judges them, unwrapped as unwrapInterfacesEnvelope does the
+// daemon's. It is the JSON the retired `ze interface show --json` printed,
+// now rendered by `| json` on that route. It runs showInterfaceLocal's steps
+// below its kernel-backend load (judgeShowInterface, answerShowInterface), so
+// the answer comes from the backend the test loaded.
+func captureShow(t *testing.T, single bool, args ...string) string {
 	t.Helper()
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	query, refusal := judgeShowInterface(judgedShowInterface(t, args...))
+	if refusal != nil {
+		t.Fatalf("show interface %q refused: %v", args, refusal)
 	}
-	saved := os.Stdout
-	os.Stdout = writer
-	code := cmdShow(args)
-	os.Stdout = saved
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
+	answer := answerShowInterface(query)
+	if answer.Code != 0 {
+		t.Fatalf("show interface %q exit %d: %s", args, answer.Code, answer.Diagnostic)
 	}
-	out, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != 0 {
-		t.Fatalf("cmdShow %q exit %d: %s", args, code, out)
-	}
-	var decoded any
-	if err := json.Unmarshal(out, &decoded); err != nil {
-		t.Fatalf("cmdShow %q: %v: %s", args, err, out)
-	}
-	return compactJSON(t, decoded)
+	return unwrapInterfacesEnvelope(t, compactJSON(t, answer.Payload), single)
 }
 
 func compactJSON(t *testing.T, v any) string {

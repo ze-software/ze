@@ -55,40 +55,15 @@ func TestHandleShowRoute_DispatchShape(t *testing.T) {
 	assert.True(t, hasRoutes, "response should carry the routes key")
 }
 
-// TestHandleShowRoute_InvalidPrefixRejects verifies CIDR validation for
-// `| limit prefix <cidr>` at the handler level, and that "default" is accepted
-// as a synonym.
-func TestHandleShowRoute_InvalidPrefixRejects(t *testing.T) {
-	bad := []string{
-		"10.0.0.0",    // no mask
-		"10.0.0.0/33", // invalid IPv4 mask
-		"::/129",      // invalid IPv6 mask
-		"not-a-cidr",
-	}
-	for _, arg := range bad {
-		resp, err := handleShowRoute(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpLimit, Args: []string{limitKeyPrefix, arg}},
-		}))
-		require.NoError(t, err)
-		require.NotNil(t, resp)
-		assert.Equal(t, plugin.StatusError, resp.Status, "arg=%q should reject", arg)
-		assert.Contains(t, resp.Error, "invalid prefix", "arg=%q", arg)
-	}
-
-	// "default" is the documented synonym -- MUST NOT reject at parse time.
-	resp, err := handleShowRoute(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyPrefix, "default"}},
-	}))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	if resp.Status == plugin.StatusError {
-		assert.NotContains(t, resp.Error, "invalid prefix", "default should not be rejected as bad CIDR")
-	}
-}
+// The prefix of `| limit prefix` is judged by its route-prefix kind before the
+// handler runs, and a word typed after the command (the retired `limit <n>`
+// included) by the dispatcher's CanonicalLine: tail_judgment_test.go proves
+// both. A flag such as the retired `--limit` passes CanonicalLine unchanged
+// and is refused by the daemon dispatcher before the handler runs:
+// TestShowRouteDashLimitRefusedByTheDispatcher proves it.
 
 // TestHandleShowRoute_LimitParsing verifies `| first <n>` rejects missing,
-// non-positive, or non-numeric values, and retired positional `limit` is
-// refused with pipe guidance.
+// non-positive, or non-numeric values.
 func TestHandleShowRoute_LimitParsing(t *testing.T) {
 	badPipe := [][]string{
 		{},      // missing value
@@ -104,23 +79,4 @@ func TestHandleShowRoute_LimitParsing(t *testing.T) {
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status, "first args=%v should reject", args)
 	}
-
-	// Retired positional limit must be refused with pipe guidance.
-	retired, err := handleShowRoute(nil, commandtest.Args("limit", "5"))
-	require.NoError(t, err)
-	require.NotNil(t, retired)
-	assert.Equal(t, plugin.StatusError, retired.Status)
-	assert.Contains(t, retired.Error, "| first")
-}
-
-// TestHandleShowRoute_RejectsDashLimitFlag verifies the retired `--limit` flag
-// form is rejected (filters and row caps are pipe operations, not flags); the
-// operator is pointed at `| first <n>`.
-func TestHandleShowRoute_RejectsDashLimitFlag(t *testing.T) {
-	resp, err := handleShowRoute(nil, commandtest.Args("--limit", "50"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "unknown flag")
-	assert.Contains(t, resp.Error, "| first")
 }

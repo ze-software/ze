@@ -1,0 +1,402 @@
+// Design: docs/architecture/api/commands.md -- one producer behind both routes of `show interface`
+// Related: backend.go -- ListInterfaces and GetInterface, which the answer reads
+//
+// `show interface` has two routes: the daemon's RPC (cmd/show_interface.go,
+// handleShowInterface) and the plain local command `ze show interface`
+// (cli/register.go). Both judge the line's pipe operations into one
+// ShowInterfaceQuery and answer it here, so the one-word shorthand, its pipe
+// form and either route give one answer (AC-9 of
+// spec-cli-command-rationalization-families). A route that projected a view
+// itself would be a second producer, free to drift from this one.
+
+package iface
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// ShowInterfaceCommand is the path of `show interface` on both routes.
+const ShowInterfaceCommand = "show interface"
+
+// The pipe operations and `| limit` keys of `show interface`, declared once:
+// the registration in cmd/show_interface.go declares them to the dispatcher,
+// and NewShowInterfaceQuery reads them.
+const (
+	ShowInterfaceOpLimit     = "limit"
+	ShowInterfaceOpSummary   = "summary"
+	ShowInterfaceOpStatus    = "status"
+	ShowInterfaceOpErrors    = "errors"
+	ShowInterfaceOpCounters  = "counters"
+	ShowInterfaceOpExtensive = "extensive"
+	ShowInterfaceOpRecursive = "recursive"
+	ShowInterfaceKeyName     = "name"
+	ShowInterfaceKeyType     = "type"
+)
+
+// Keys of the answer's rows and envelope.
+const (
+	showIfaceFieldInterfaces = "interfaces"
+	showIfaceFieldName       = "name"
+	showIfaceFieldState      = "state"
+	showIfaceFieldType       = "type"
+	showIfaceFieldMTU        = "mtu"
+	showIfaceFieldAlias      = "alias"
+	showIfaceFieldAddress    = "address"
+	showIfaceFieldCount      = "count"
+	showIfaceFieldStats      = "stats"
+)
+
+// Fixes and reasons the refusals of `show interface` share.
+const (
+	showIfaceFixLimitName = "show interface | limit name <name>"
+	showIfaceFixDoctor    = "ze show doctor"
+	showIfaceWhyBackend   = "the interface backend returned an error"
+)
+
+// interfaceNamesListedMax bounds how many names an unknown-interface refusal
+// lists, so a host with thousands of interfaces gives a readable refusal.
+const interfaceNamesListedMax = 32
+
+// showInterfaceView is the projection a `show interface` line asks for.
+type showInterfaceView uint8
+
+const (
+	showIfaceViewDefault showInterfaceView = iota
+	showIfaceViewSummary
+	showIfaceViewStatus
+	showIfaceViewErrors
+	showIfaceViewCounters
+)
+
+// ShowInterfaceQuery is what one `show interface` line asks: the interface
+// and the type it narrows to, the view it projects, and whether the default
+// view is expanded. NewShowInterfaceQuery is its only constructor, so a held
+// query names at most one interface, one type and one view.
+type ShowInterfaceQuery struct {
+	names    []string // `| limit name` values: none or one
+	types    []string // `| limit type` values: none or one
+	views    []showInterfaceView
+	expanded bool // `| extensive` or `| recursive`: keep stats and QoS maps
+}
+
+// NewShowInterfaceQuery judges the pipe operations of one `show interface`
+// line. Every operation is applied or refused: one the query does not know,
+// a `| limit` that is not a known key and a value, a second name or type, and
+// two different views are refused with problem, why and fix, never dropped.
+// The dispatcher has already judged each `| limit` value by its key's kind.
+func NewShowInterfaceQuery(ops []command.PipeOperation) (ShowInterfaceQuery, *opererr.Error) {
+	var query ShowInterfaceQuery
+	for _, op := range ops {
+		switch strings.ToLower(op.Name) {
+		case ShowInterfaceOpLimit:
+			if refusal := query.addLimit(op.Args); refusal != nil {
+				return ShowInterfaceQuery{}, refusal
+			}
+		case ShowInterfaceOpSummary:
+			query.addView(showIfaceViewSummary)
+		case ShowInterfaceOpStatus:
+			query.addView(showIfaceViewStatus)
+		case ShowInterfaceOpErrors:
+			query.addView(showIfaceViewErrors)
+		case ShowInterfaceOpCounters:
+			query.addView(showIfaceViewCounters)
+		case ShowInterfaceOpExtensive, ShowInterfaceOpRecursive:
+			query.expanded = true
+		default:
+			var problem, why textbuf.Buffer
+			problem.Str("show interface: | ").Str(op.Name).Str(" is not an operation of show interface")
+			why.Str("show interface answers only the pipe operations it declares, and | ").Str(op.Name).Str(" is not one of them")
+			return ShowInterfaceQuery{}, opererr.New(problem.String(), why.String(), ShowInterfaceCommand)
+		}
+	}
+	if len(query.names) > 1 {
+		return ShowInterfaceQuery{}, opererr.New(
+			"show interface: multiple limit name filters are not supported",
+			"show interface narrows to one interface name at a time",
+			showIfaceFixLimitName,
+		)
+	}
+	if len(query.types) > 1 {
+		return ShowInterfaceQuery{}, opererr.New(
+			"show interface: multiple limit type filters are not supported",
+			"show interface narrows to one interface type at a time",
+			"show interface | limit type <type>",
+		)
+	}
+	if len(query.views) > 1 {
+		return ShowInterfaceQuery{}, opererr.New(
+			"show interface: combine at most one view pipe",
+			"only one of | summary, | status, | errors, or | counters can shape the answer at a time",
+			"show interface | summary",
+		)
+	}
+	return query, nil
+}
+
+// addLimit records one `| limit <key> <value>` operation.
+func (q *ShowInterfaceQuery) addLimit(args []string) *opererr.Error {
+	if len(args) == 2 {
+		switch strings.ToLower(args[0]) {
+		case ShowInterfaceKeyName:
+			q.names = append(q.names, args[1])
+			return nil
+		case ShowInterfaceKeyType:
+			q.types = append(q.types, args[1])
+			return nil
+		}
+	}
+	var problem textbuf.Buffer
+	problem.Str("show interface: | limit ").Join(args, " ").Str(" is not a key of show interface and its value")
+	return opererr.New(problem.String(),
+		"show interface narrows by | limit name <name> or | limit type <type>",
+		showIfaceFixLimitName)
+}
+
+// addView records one view operation; the same view typed twice is one view.
+func (q *ShowInterfaceQuery) addView(view showInterfaceView) {
+	if !slices.Contains(q.views, view) {
+		q.views = append(q.views, view)
+	}
+}
+
+// Name answers the interface the query narrows to, and whether it names one.
+func (q ShowInterfaceQuery) Name() (name string, named bool) {
+	if len(q.names) == 0 {
+		return "", false
+	}
+	return q.names[0], true
+}
+
+// view answers the one view the query projects: the default when it names none.
+func (q ShowInterfaceQuery) view() showInterfaceView {
+	if len(q.views) == 0 {
+		return showIfaceViewDefault
+	}
+	return q.views[0]
+}
+
+// Answer reads the active backend and answers the query as the payload both
+// routes return: the matched interfaces, projected into the query's view.
+// A refusal is the operator's answer (an unknown interface, a name and type
+// that do not match, a backend error), never an empty answer in its place.
+func (q ShowInterfaceQuery) Answer() (plugin.Map, *opererr.Error) {
+	matched, refusal := q.matched()
+	if refusal != nil {
+		return nil, refusal
+	}
+	switch q.view() {
+	case showIfaceViewSummary:
+		return showInterfaceSummary(matched), nil
+	case showIfaceViewStatus:
+		return showInterfaceStatus(matched), nil
+	case showIfaceViewErrors:
+		return showInterfaceErrors(matched), nil
+	case showIfaceViewCounters:
+		return showInterfaceCounters(matched), nil
+	case showIfaceViewDefault:
+		return showInterfaceEnvelope(matched, q.expanded), nil
+	default:
+		panic("BUG: iface: unknown show interface view")
+	}
+}
+
+// matched answers the interfaces the query narrows to.
+func (q ShowInterfaceQuery) matched() ([]InterfaceInfo, *opererr.Error) {
+	if name, named := q.Name(); named {
+		return q.matchedByName(name)
+	}
+	ifaces, err := ListInterfaces()
+	if err != nil {
+		return nil, opererr.Wrap(err, "show interface: could not list interfaces", showIfaceWhyBackend, showIfaceFixDoctor)
+	}
+	if len(q.types) == 0 {
+		if ifaces == nil {
+			return []InterfaceInfo{}, nil
+		}
+		return ifaces, nil
+	}
+	return filterInterfacesByType(ifaces, q.types[0]), nil
+}
+
+// matchedByName answers the one interface called name, refused when the
+// backend does not hold it or when its type is not the one the query asks for.
+func (q ShowInterfaceQuery) matchedByName(name string) ([]InterfaceInfo, *opererr.Error) {
+	info, err := GetInterface(name)
+	if errors.Is(err, ErrInterfaceNotFound) {
+		return nil, unknownInterfaceRefusal(name)
+	}
+	if err != nil {
+		return nil, opererr.Wrap(err, "show interface: could not read interface "+name, showIfaceWhyBackend, ShowInterfaceCommand)
+	}
+	if len(q.types) == 1 && !strings.EqualFold(info.Type, q.types[0]) {
+		var tb textbuf.Buffer
+		tb.Str("interface ").Quoted(name).Str(" has type ").Quoted(info.Type).Str(", not ").Quoted(q.types[0])
+		return nil, opererr.New(
+			tb.String(),
+			"the requested name and type limits do not match the same interface",
+			"show interface | limit name "+name,
+		)
+	}
+	return []InterfaceInfo{*info}, nil
+}
+
+// filterInterfacesByType keeps the interfaces whose link type is wanted,
+// without regard to case. The interface-type kind already refused a type no
+// interface had when the dispatcher judged the line, so an empty answer here
+// means the last interface of that type went away in between.
+func filterInterfacesByType(ifaces []InterfaceInfo, wanted string) []InterfaceInfo {
+	filtered := make([]InterfaceInfo, 0, len(ifaces))
+	for i := range ifaces {
+		if strings.EqualFold(ifaces[i].Type, wanted) {
+			filtered = append(filtered, ifaces[i])
+		}
+	}
+	return filtered
+}
+
+// unknownInterfaceRefusal refuses `| limit name <name>` for an interface the
+// backend does not hold, listing the ones it holds: a name kind's owner
+// refuses a name it does not hold, so an unknown interface never answers no
+// rows (AC-13 of spec-cli-command-rationalization-families).
+func unknownInterfaceRefusal(name string) *opererr.Error {
+	ifaces, err := ListInterfaces()
+	if err != nil {
+		return opererr.Wrap(err, "show interface: could not list interfaces", showIfaceWhyBackend, showIfaceFixDoctor)
+	}
+	names := make([]string, 0, len(ifaces))
+	for i := range ifaces {
+		names = append(names, ifaces[i].Name)
+	}
+	slices.Sort(names)
+	var problem textbuf.Buffer
+	problem.Str("show interface: unknown interface ").Quoted(name)
+	if len(names) == 0 {
+		return opererr.New(problem.String(), "the interface backend lists no interface on this host", ShowInterfaceCommand)
+	}
+	var why textbuf.Buffer
+	why.Str("the interfaces on this host are ").Join(names[:min(len(names), interfaceNamesListedMax)], ", ")
+	if len(names) > interfaceNamesListedMax {
+		why.Str(" and ").Int(int64(len(names) - interfaceNamesListedMax)).Str(" more")
+	}
+	return opererr.New(problem.String(), why.String(), "show interface | limit name "+names[0])
+}
+
+// showInterfaceEnvelope is the default view: every field of each interface,
+// with the counters and QoS maps kept only when expanded.
+func showInterfaceEnvelope(ifaces []InterfaceInfo, expanded bool) plugin.Map {
+	out := make([]InterfaceInfo, len(ifaces))
+	copy(out, ifaces)
+	if !expanded {
+		for i := range out {
+			out[i].Stats = nil
+			out[i].CounterGeneration = 0
+			out[i].IngressQoSMap = nil
+			out[i].EgressQoSMap = nil
+		}
+	}
+	return plugin.Map{showIfaceFieldInterfaces: out}
+}
+
+// showInterfaceSummary is `| summary`: one compact row per interface.
+func showInterfaceSummary(ifaces []InterfaceInfo) plugin.Map {
+	rows := make([]map[string]any, 0, len(ifaces))
+	for i := range ifaces {
+		row := map[string]any{
+			showIfaceFieldName:  ifaces[i].Name,
+			showIfaceFieldState: ifaces[i].State,
+			showIfaceFieldMTU:   ifaces[i].MTU,
+		}
+		if len(ifaces[i].Addresses) > 0 {
+			row[showIfaceFieldAddress] = ifaces[i].Addresses[0].Address + textbuf.StrInt("/", int64(ifaces[i].Addresses[0].PrefixLength))
+		}
+		rows = append(rows, row)
+	}
+	return plugin.Map{
+		showIfaceFieldInterfaces: rows,
+		showIfaceFieldCount:      len(rows),
+	}
+}
+
+// showInterfaceStatus is `| status`: the operational state of each interface
+// and the up and down totals.
+func showInterfaceStatus(ifaces []InterfaceInfo) plugin.Map {
+	rows := make([]map[string]any, 0, len(ifaces))
+	up := 0
+	down := 0
+	for i := range ifaces {
+		if strings.EqualFold(ifaces[i].State, LinkStateUp) {
+			up++
+		} else {
+			down++
+		}
+		row := map[string]any{
+			showIfaceFieldName:  ifaces[i].Name,
+			showIfaceFieldState: ifaces[i].State,
+			showIfaceFieldType:  ifaces[i].Type,
+			showIfaceFieldMTU:   ifaces[i].MTU,
+		}
+		if ifaces[i].Alias != "" {
+			row[showIfaceFieldAlias] = ifaces[i].Alias
+		}
+		rows = append(rows, row)
+	}
+	return plugin.Map{
+		showIfaceFieldInterfaces: rows,
+		"total":                  len(rows),
+		"up":                     up,
+		"down":                   down,
+	}
+}
+
+// showInterfaceErrors is `| errors`: the interfaces with a non-zero error or
+// drop counter.
+func showInterfaceErrors(ifaces []InterfaceInfo) plugin.Map {
+	rows := make([]map[string]any, 0, len(ifaces))
+	for i := range ifaces {
+		s := ifaces[i].Stats
+		if s == nil {
+			continue
+		}
+		if s.RxErrors == 0 && s.RxDropped == 0 && s.TxErrors == 0 && s.TxDropped == 0 {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			showIfaceFieldName: ifaces[i].Name,
+			"rx-errors":        s.RxErrors,
+			"rx-dropped":       s.RxDropped,
+			"tx-errors":        s.TxErrors,
+			"tx-dropped":       s.TxDropped,
+		})
+	}
+	return plugin.Map{showIfaceFieldInterfaces: rows}
+}
+
+// showInterfaceCounters is `| counters`: the Rx and Tx counters of each
+// interface.
+func showInterfaceCounters(ifaces []InterfaceInfo) plugin.Map {
+	rows := make([]map[string]any, 0, len(ifaces))
+	for i := range ifaces {
+		rows = append(rows, interfaceCountersRow(&ifaces[i]))
+	}
+	return plugin.Map{showIfaceFieldInterfaces: rows}
+}
+
+func interfaceCountersRow(info *InterfaceInfo) map[string]any {
+	if info.Stats == nil {
+		return map[string]any{
+			showIfaceFieldName:  info.Name,
+			showIfaceFieldStats: "no counters available",
+		}
+	}
+	return map[string]any{
+		showIfaceFieldName:  info.Name,
+		showIfaceFieldStats: info.Stats,
+	}
+}

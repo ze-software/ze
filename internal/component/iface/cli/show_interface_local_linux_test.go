@@ -1,0 +1,120 @@
+//go:build linux
+
+package cli
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	ifacepkg "github.com/ze-software/ze/internal/component/iface"
+)
+
+// These run `ze show interface` against the host's kernel through the real
+// local handler, which loads the kernel backend and closes it when it has
+// answered (loadKernelBackend). They are serial, and each puts the backend
+// the package's init loaded back, because the parallel tests read it.
+
+// restoreKernelBackend reloads the backend active now when the test ends.
+func restoreKernelBackend(t *testing.T) {
+	t.Helper()
+	previous := ifacepkg.ActiveBackendName()
+	t.Cleanup(func() {
+		if previous == "" {
+			return
+		}
+		if err := ifacepkg.LoadBackend(previous); err != nil {
+			t.Errorf("restore backend %q: %v", previous, err)
+		}
+	})
+}
+
+// decodeInterfaceRows answers the rows of a `{"interfaces": [...]}` answer.
+func decodeInterfaceRows(t *testing.T, raw string) []map[string]any {
+	t.Helper()
+	var envelope struct {
+		Interfaces []map[string]any `json:"interfaces"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &envelope), "answer %s", raw)
+	return envelope.Interfaces
+}
+
+// TestShowInterfaceLocalLoopbackShorthand asks whether `ze show interface lo
+// | json` answers the loopback alone, as `show interface | limit name lo`
+// does, and not every interface of the host.
+//
+// VALIDATES: AC-9 on the local route through the real handler and kernel.
+// PREVENTS: the regression where the word became `| limit name lo`, the
+// handler read only Tokens(), and listed every interface.
+func TestShowInterfaceLocalLoopbackShorthand(t *testing.T) {
+	noArgDefs(t)
+	restoreKernelBackend(t)
+	code, stdout, stderr := invokeShowInterface(t, "lo", "|", "json")
+	require.Equal(t, 0, code, "stderr: %s", stderr)
+	rows := decodeRenderedRows(t, stdout)
+	require.Len(t, rows, 1, "answer %s", stdout)
+	assert.Equal(t, "lo", rows[0]["name"])
+}
+
+// TestShowInterfaceLocalErrorsViewWord asks whether `ze show interface errors
+// | json` answers the errors view, the projection the daemon's producer makes
+// for `show interface | errors`, and not the interface list.
+//
+// Method: every row must carry exactly the errors view's fields, and the
+// interfaces listed must be the ones the daemon handler lists for `| errors`
+// read right after. Counter values are not compared: a host's drop counters
+// move between the two reads, while a row's presence needs a counter to go
+// from zero to non-zero in between.
+//
+// VALIDATES: AC-9 (a view word runs its view) on the local route.
+// PREVENTS: `ze show interface errors` answering every interface.
+func TestShowInterfaceLocalErrorsViewWord(t *testing.T) {
+	noArgDefs(t)
+	restoreKernelBackend(t)
+	code, stdout, stderr := invokeShowInterface(t, "errors", "|", "json")
+	require.Equal(t, 0, code, "stderr: %s", stderr)
+	localRows := decodeRenderedRows(t, stdout)
+	errorsFields := []string{"name", "rx-dropped", "rx-errors", "tx-dropped", "tx-errors"}
+	localNames := make([]string, 0, len(localRows))
+	for _, row := range localRows {
+		fields := make([]string, 0, len(row))
+		for field := range row {
+			fields = append(fields, field)
+		}
+		slices.Sort(fields)
+		assert.Equal(t, errorsFields, fields, "row %v is not an errors view row", row)
+		name, isString := row["name"].(string)
+		require.True(t, isString, "row %v has no name", row)
+		localNames = append(localNames, name)
+	}
+
+	// The handler closed the backend it loaded; the daemon handler reads the
+	// one the package's init loaded.
+	require.NoError(t, ifacepkg.LoadBackend(backendKernel))
+	daemonRows := decodeInterfaceRows(t, callShowInterfaceRPC(t, "ze-iface:show-interface",
+		[]command.PipeOperation{{Name: ifacepkg.ShowInterfaceOpErrors}}))
+	daemonNames := make([]string, 0, len(daemonRows))
+	for _, row := range daemonRows {
+		name, isString := row["name"].(string)
+		require.True(t, isString, "daemon row %v has no name", row)
+		daemonNames = append(daemonNames, name)
+	}
+	slices.Sort(localNames)
+	slices.Sort(daemonNames)
+	assert.Equal(t, daemonNames, localNames)
+}
+
+// decodeRenderedRows answers the rows `| json` prints for a `{"interfaces":
+// [...]}` answer. The JSON format unwraps a single-key wrapper holding a list
+// on every route (applyJSON, unwrapSingleKeyArray), so the rows arrive as a
+// bare array, as `ze cli -c "show interface | json"` prints them.
+func decodeRenderedRows(t *testing.T, raw string) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &rows), "answer %s", raw)
+	return rows
+}

@@ -1,7 +1,8 @@
 // Design: docs/architecture/api/commands.md — interface command ownership
 //
-// Register the `interface` root command and its `show interface` offline
-// shortcut with the importable command registry. This is the owner package:
+// Register the `interface` root command and the `show interface` local route
+// (show_interface_local.go, which answers from the producer the daemon's
+// `show interface` answers from) with the importable command registry. This is the owner package:
 // the interface command lives with internal/component/iface, not under cmd/ze.
 // cmd/ze/main.go dispatches `ze interface ...` through the registry handler
 // registered here, so no central static switch case is needed.
@@ -11,8 +12,8 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
-
 	"github.com/ze-software/ze/internal/component/command/registry"
+	ifacepkg "github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -40,8 +41,5 @@ func init() {
 		Section:   registry.SectionConfiguration,
 		Subs:      subcommands(),
 	})
-	command.MustRegisterLocal("show interface", func(validated command.ValidatedArgs) int {
-		args := validated.Tokens()
-		return Run(append([]string{subcmdShow}, args...))
-	})
+	command.MustRegisterLocalAnswer(ifacepkg.ShowInterfaceCommand, showInterfaceLocal, command.RenderLocalAnswer)
 }
