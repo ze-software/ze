@@ -13,5 +13,11 @@
 # replaces the lifecycle context.
 
 option=needs-linux
+# The QEMU guest boots Ze's appliance image, where `ze install` refuses by
+# design ("native installation is not available on an appliance",
+# nativeRuntime.install, internal/plugins/local/native.go), so this proof holds
+# only on a Linux host that is not an appliance. Every guest suite child
+# carries ZE_QEMU=1 (allTestsRun.environment, internal/le/test/qemu).
+option=skip-env:var=ZE_QEMU:value=1
 cmd=foreground:seq=1:exec=le test fixture ui/native-install-lifecycle $PORT:timeout=120s
 expect=exit:code=0

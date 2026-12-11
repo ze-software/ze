@@ -29,8 +29,13 @@
 # Observed red at that step: tmp/session/2026-11-07-104251/scratch/rwinv/out-gb14/
 # b14-dhcpv4-default-select.log ("never forwarded to 192.0.2.53").
 #
-# The fixture deletes zerd4dns0 when it returns; the daemon removes the veth
-# pair it created when it stops.
+# The fixture deletes zerd4dns0 when it returns. Nothing deletes the veth pair:
+# the daemon's stop removes only the devices an owning plugin created and
+# marked with the `ze:owned:` alias (deleteOwnedDevicesOnStop,
+# internal/component/iface/owned_bridge_link.go), and zerd40/zerd41 come from
+# this test's config, so the pair outlives the daemon in the namespace the test
+# ran in. Run in the QEMU guest's root namespace, it stays there for every
+# later test.
 #
 # Requires Linux and CAP_NET_ADMIN (veth, dummy, addresses), CAP_NET_RAW (the
 # DHCP client's raw socket) and CAP_NET_BIND_SERVICE (ports 53 and 67).
