@@ -7,8 +7,6 @@ package cmd
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -29,21 +27,25 @@ const (
 	cmdShowPPPoEInterfaces = "show pppoe interfaces"
 	cmdShowPPPoESession    = "show pppoe session"
 
-	fixShowPPPoEStatistics = "show pppoe | statistics"
-	fixShowPPPoESession    = "show pppoe session | limit id <id>"
+	fixShowPPPoESession = "show pppoe session | limit id <id>"
+
+	// valueKindSessionID types `| limit id` of `show pppoe session`.
+	valueKindSessionID = "pppoe-session-id"
 )
 
 // The retired plural path, folded into bare `show pppoe session`. No node
-// declares it: handleSummary meets the word after `show pppoe` and refuses it
-// with the singular subject.
-const (
-	cmdShowPPPoESessions = "show pppoe sessions"
-	retiredWordSessions  = "sessions"
-)
+// declares it: `show pppoe` declares the word as a retired spelling, and the
+// dispatcher refuses it with the singular subject before any handler runs.
+const retiredWordSessions = "sessions"
 
-var (
-	errPppoeMissingSessionIDArgument  = errors.New("pppoe: missing session-id argument")
-	errPppoeInvalidSessionID0Reserved = errors.New("pppoe: invalid session-id 0 (reserved by RFC 2516)")
+// The response payload keys that the column orders below name too.
+const (
+	keyInterface   = "interface"
+	keyInterfaces  = "interfaces"
+	keyMaxSessions = "max-sessions"
+	// keySessions holds the text of retiredWordSessions and names something
+	// else: the session count of an interface row, not a word an operator types.
+	keySessions = "sessions"
 )
 
 // serviceAbsence explains a PPPoE command that found pppoe.LookupService nil.
@@ -72,7 +74,28 @@ func init() {
 	)
 }
 
+// registerPPPoEDisplayMetadata declares what the dispatcher judges before a
+// handler runs: the session ID kind, the default selector of
+// `show pppoe session` (`show pppoe session 7` runs as `| limit id 7`), and the
+// retired `show pppoe sessions`. `show pppoe statistics` is the `| statistics`
+// view of `show pppoe`, which the dispatcher runs as that view.
 func registerPPPoEDisplayMetadata() {
+	command.RegisterValueKind(command.ValueKind{
+		Name:    valueKindSessionID,
+		Check:   checkSessionID,
+		Noun:    "PPPoE session ID",
+		Plural:  "PPPoE session IDs",
+		Example: "1",
+		Form: "A PPPoE session ID is a decimal number from 1 to 65535: RFC 2516 uses 0 " +
+			"before a session ID is assigned, so 0 names no session",
+	})
+	command.RegisterRetiredSpellings([]string{cmdShowPPPoE}, command.RetiredSpelling{
+		Pattern:     retiredWordSessions,
+		Why:         "show pppoe session lists every session bare and answers one with | limit id <id>",
+		Replacement: cmdShowPPPoESession,
+	})
+	command.RegisterDefaultSelector([]string{cmdShowPPPoESession}, command.SelectByKey(limitKeyID))
+
 	command.RegisterChildBoundary(cmdShowPPPoE, nil)
 	command.RegisterPipeFilters(
 		[]string{cmdShowPPPoE},
@@ -89,6 +112,7 @@ func registerPPPoEDisplayMetadata() {
 			Description: "Narrow the PPPoE session list to one session by local session ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyID},
+			KeyKinds:    map[string]string{limitKeyID: valueKindSessionID},
 		},
 	)
 
@@ -98,13 +122,13 @@ func registerPPPoEDisplayMetadata() {
 	command.RegisterShape([]string{cmdShowPPPoEInterfaces, cmdShowPPPoESession}, command.ShapeTab)
 
 	command.RegisterColumns([]string{cmdShowPPPoE}, command.ColumnOrder{
-		"session-count", "interface-count", "captured-at", "sessions-active", "interfaces",
+		"session-count", "interface-count", "captured-at", "sessions-active", keyInterfaces,
 	})
 	command.RegisterColumns([]string{cmdShowPPPoEInterfaces}, command.ColumnOrder{
-		"name", "ifindex", "sessions", "max-sessions", "service-names",
+		"name", "ifindex", keySessions, keyMaxSessions, "service-names",
 	})
 	command.RegisterColumns([]string{cmdShowPPPoESession}, command.ColumnOrder{
-		"sid", "state", "mac", "interface", "service-name",
+		"sid", "state", "mac", keyInterface, "service-name",
 		"ppp-interface", "unit", "interface-index", "created-at",
 	})
 }
@@ -114,40 +138,19 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
 	}
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		if tokens[0] == pipeOpStatistics {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"show pppoe statistics was retired",
-				"PPPoE protocol counters are now a pipe view on show pppoe",
-				fixShowPPPoEStatistics,
-			)), nil
-		}
-		if tokens[0] == retiredWordSessions {
-			return plugin.OperatorErrorResponse(opererr.New(
-				cmdShowPPPoESessions+" was retired",
-				"show pppoe session lists every session bare and answers one with | limit id <id>",
-				cmdShowPPPoESession,
-			)), nil
-		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show pppoe",
-			"show pppoe takes no positional arguments; pipe to | statistics for counters",
-			fixShowPPPoEStatistics,
-		)), nil
-	}
 	snap := svc.Snapshot()
 	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
 		ifaces := make([]map[string]any, 0, len(snap.Interfaces))
 		for i := range snap.Interfaces {
 			ifaces = append(ifaces, map[string]any{
-				"interface":    snap.Interfaces[i].Name,
-				"sessions":     snap.Interfaces[i].SessionCount,
-				"max-sessions": snap.Interfaces[i].MaxSessions,
+				keyInterface:   snap.Interfaces[i].Name,
+				keySessions:    snap.Interfaces[i].SessionCount,
+				keyMaxSessions: snap.Interfaces[i].MaxSessions,
 			})
 		}
 		return jsonResponse("pppoe statistics", map[string]any{
 			"sessions-active": snap.SessionCount,
-			"interfaces":      ifaces,
+			keyInterfaces:     ifaces,
 		})
 	}
 	payload := map[string]any{
@@ -166,22 +169,17 @@ func listSessions(svc *pppoe.Subsystem) (*plugin.Response, error) {
 	for i := range snap.Sessions {
 		out = append(out, sessionJSON(&snap.Sessions[i]))
 	}
-	return jsonResponse("pppoe sessions", map[string]any{"sessions": out})
+	return jsonResponse("pppoe sessions", map[string]any{keySessions: out})
 }
 
 // handleSession answers `show pppoe session`: the session list bare, or one
-// session narrowed through `| limit id <id>`.
+// session narrowed through `| limit id <id>`. The dispatcher judged the ID by
+// the pppoe-session-id kind before the handler runs, so the handler only
+// converts it.
 func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
-	}
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show pppoe session",
-			"narrow by session ID with | limit id <id>",
-			fixShowPPPoESession,
-		)), nil
 	}
 	ids := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyID)
 	if len(ids) == 0 {
@@ -194,14 +192,19 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 			fixShowPPPoESession,
 		)), nil
 	}
-	sid, err := parseIDArg(ids[0])
-	if err != nil {
-		return plugin.OperatorErrorResponse(opererr.Wrap(
-			err,
-			"pppoe: invalid session ID",
-			"supply a decimal session ID between 1 and 65535",
-			fixShowPPPoESession,
-		)), nil
+	sid, valid := parseSessionID(ids[0])
+	if !valid {
+		// An internal fault, never the operator's: every route
+		// judges the value by the pppoe-session-id kind before this runs.
+		// The operator still reads it, so its fix is the bare session list,
+		// which never reaches the ID parser that refused the value.
+		var problem, why textbuf.Buffer
+		problem.Str("pppoe: session ID ").Quoted(ids[0]).
+			Str(" passed the session ID check, but show pppoe session cannot read it")
+		why.Str("this is a Ze defect: the ").Str(valueKindSessionID).
+			Str(" check and the session lookup must accept the same IDs. ").
+			Str("show pppoe session with no ID lists every session")
+		return nil, opererr.New(problem.String(), why.String(), cmdShowPPPoESession)
 	}
 	ss, ok := svc.LookupSession(sid)
 	if !ok {
@@ -226,13 +229,13 @@ func handleInterfaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs)
 		entry := map[string]any{
 			"name":          snap.Interfaces[i].Name,
 			"ifindex":       snap.Interfaces[i].IfIndex,
-			"sessions":      snap.Interfaces[i].SessionCount,
-			"max-sessions":  snap.Interfaces[i].MaxSessions,
+			keySessions:     snap.Interfaces[i].SessionCount,
+			keyMaxSessions:  snap.Interfaces[i].MaxSessions,
 			"service-names": snap.Interfaces[i].ServiceNames,
 		}
 		out = append(out, entry)
 	}
-	return jsonResponse("pppoe interfaces", map[string]any{"interfaces": out})
+	return jsonResponse("pppoe interfaces", map[string]any{keyInterfaces: out})
 }
 
 func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {
@@ -250,7 +253,7 @@ func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {
 	return map[string]any{
 		"sid":             s.SID,
 		"mac":             s.MAC.String(),
-		"interface":       s.IfName,
+		keyInterface:      s.IfName,
 		"service-name":    s.ServiceName,
 		"state":           state,
 		"unit":            s.UnitNum,
@@ -260,18 +263,34 @@ func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {
 	}
 }
 
-func parseIDArg(raw string) (uint16, error) {
-	if raw == "" {
-		return 0, errPppoeMissingSessionIDArgument
+// checkSessionID is the pppoe-session-id kind's check: a decimal number from 1
+// to 65535, answered without leading zeros. Bounded and safe for concurrent
+// use.
+func checkSessionID(value string) (string, command.ValueVerdict) {
+	sid, valid := parseSessionID(value)
+	if !valid {
+		return "", command.ValueMalformed
 	}
-	n, err := strconv.ParseUint(raw, 10, 16)
+	var tb textbuf.Buffer
+	return tb.Uint16(sid).String(), command.ValueAccepted
+}
+
+// parseSessionID is the one parse of a PPPoE session ID, shared by the kind's
+// check and the handler's conversion of the value the check accepted. It
+// accepts what strconv.ParseUint accepts in base 10 and 16 bits, which refuses
+// a sign, a space and an empty value.
+func parseSessionID(value string) (uint16, bool) {
+	n, err := strconv.ParseUint(value, 10, 16)
 	if err != nil {
-		return 0, fmt.Errorf("pppoe: invalid session-id %q: %w", raw, err)
+		return 0, false
 	}
+	// RFC 2516 Section 5.1: "The CODE field is set to 0x09 and the SESSION_ID
+	// MUST be set to 0x0000." 0 is the value before the PADS assigns a session
+	// ID, so it names no established session.
 	if n == 0 {
-		return 0, errPppoeInvalidSessionID0Reserved
+		return 0, false
 	}
-	return uint16(n), nil
+	return uint16(n), true
 }
 
 func jsonResponse(_ string, payload any) (*plugin.Response, error) {

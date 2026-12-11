@@ -18,22 +18,25 @@ import (
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// TestClassKDisplayCommandsLimitByKey proves `show pppoe session` narrows by
-// `| limit id <id>`, declares only `id` on its pipe filter without leaking onto
-// sibling commands, and refuses invalid or retired path-selector calls. The
-// bare listing is TestPPPoEBareSessionListsTable.
+// TestPPPoEClassKDisplayCommandsLimitByKey proves `show pppoe session` narrows by
+// `| limit id <id>`, declares only `id` on its pipe filter, typed by the
+// pppoe-session-id kind, without leaking onto sibling commands. The bare
+// listing is TestPPPoEBareSessionListsTable; the dispatcher's judgment of the
+// words and values typed is pppoe_dispatch_test.go.
 //
 // VALIDATES: Class K node #11 (`show pppoe session | limit id <id>`).
-// PREVENTS: pipe filter leakage onto sibling PPPoE commands, missing `limit`
-// key registration, or silent acceptance of retired `show pppoe session id <id>`.
-func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
+// PREVENTS: pipe filter leakage onto sibling PPPoE commands, or a missing or
+// untyped `limit` key registration.
+func TestPPPoEClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowPPPoESession)
 	require.Len(t, filters, 1)
 	require.Equal(t, pipeOpLimit, filters[0].Name)
 	require.Equal(t, command.ArgText, filters[0].Argument)
 	require.Equal(t, []string{limitKeyID}, filters[0].Keys)
+	require.Equal(t, map[string]string{limitKeyID: valueKindSessionID}, filters[0].KeyKinds)
 
 	rootFilters := command.PipeFiltersForCommand(cmdShowPPPoE)
 	require.Len(t, rootFilters, 1)
@@ -63,13 +66,9 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	pppoe.PublishService(sub)
 	t.Cleanup(func() { pppoe.PublishService(nil) })
 
-	t.Run("retired positional path selector is refused", func(t *testing.T) {
-		resp, err := handleSession(nil, commandtest.Args("id", "42"))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, resp.Status)
-		require.Contains(t, resp.Error, "fix: "+fixShowPPPoESession)
-	})
-
+	// The retired `show pppoe session id 42`, a reserved zero and a malformed
+	// ID are judged by the dispatcher before handleSession runs:
+	// pppoe_dispatch_test.go.
 	t.Run("limit id reaches lookup and reports unknown sid", func(t *testing.T) {
 		validated := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpLimit, Args: []string{limitKeyID, "42"}},
@@ -80,18 +79,6 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		require.Contains(t, resp.Error, "no session with sid=42")
 		require.True(t, strings.HasSuffix(resp.Error, "\nfix: "+cmdShowPPPoESession),
 			"the unknown-sid fix names the bare session listing: %q", resp.Error)
-	})
-
-	t.Run("reserved zero and malformed IDs refuse with operator error", func(t *testing.T) {
-		for _, bad := range []string{"0", "abc", "70000"} {
-			validated := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-				{Name: pipeOpLimit, Args: []string{limitKeyID, bad}},
-			})
-			resp, err := handleSession(nil, validated)
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusError, resp.Status)
-			require.Contains(t, resp.Error, "fix: "+fixShowPPPoESession)
-		}
 	})
 
 	t.Run("multiple limit id values are refused", func(t *testing.T) {
@@ -106,11 +93,8 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	})
 
 	t.Run("show pppoe statistics pipe and named list envelopes", func(t *testing.T) {
-		retired, err := handleSummary(nil, commandtest.Args("statistics"))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, retired.Status)
-		require.Contains(t, retired.Error, "fix: "+fixShowPPPoEStatistics)
-
+		// `show pppoe statistics` runs the view as `show pppoe | statistics`
+		// (TestPPPoEDispatcherRewritesShorthand), so the handler sees the pipe.
 		statsArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatistics}})
 		statsResp, err := handleSummary(nil, statsArgs)
 		require.NoError(t, err)
@@ -141,4 +125,28 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 			require.True(t, isArray, "%s envelope value must be a JSON array", tc.key)
 		}
 	})
+}
+
+// TestHandleSessionUnreadableIDIsOperatorError verifies an ID the dispatcher's
+// pppoe-session-id check passed but parseSessionID refuses (a Ze defect)
+// still reaches the operator with a why and a working fix.
+//
+// VALIDATES: the error is an *opererr.Error naming the value and the kind, and
+// its fix is the bare `show pppoe session`, which never reaches the ID parser.
+// PREVENTS: a plain fmt.Errorf that names the internal check and no fix.
+func TestHandleSessionUnreadableIDIsOperatorError(t *testing.T) {
+	sub := pppoe.NewSubsystem(pppoe.Parameters{})
+	pppoe.PublishService(sub)
+	t.Cleanup(func() { pppoe.PublishService(nil) })
+
+	resp, err := handleSession(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyID, "abc"}},
+	}))
+	require.Nil(t, resp)
+	require.Error(t, err)
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal, "the refusal is an operator error")
+	require.Contains(t, refusal.Problem(), `"abc"`)
+	require.Contains(t, refusal.Why(), valueKindSessionID)
+	require.Equal(t, cmdShowPPPoESession, refusal.Fix())
 }

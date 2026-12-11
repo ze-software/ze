@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -46,7 +45,7 @@ func TestPPPoEBareSessionListsTable(t *testing.T) {
 // VALIDATES: ze-pppoe-api publishes one session RPC whose session-id input is
 // optional, the call handleSession answers bare and narrowed alike, and no
 // sessions RPC.
-// PREVENTS: API help and catalogues marking the ID REQUIRED for a call that
+// PREVENTS: API help and catalogs marking the ID REQUIRED for a call that
 // lists without it, or the retired plural RPC staying published.
 func TestPPPoESessionRPCTakesOptionalID(t *testing.T) {
 	schema, err := configyang.DefaultLoader()
@@ -63,15 +62,6 @@ func TestPPPoESessionRPCTakesOptionalID(t *testing.T) {
 	require.False(t, session.Input[0].Mandatory, "bare show pppoe session lists every session")
 }
 
-// VALIDATES: the retired `show pppoe sessions` reaches `show pppoe` as a stray
-// word and is refused naming the singular subject.
-// PREVENTS: the retired plural path answering, or failing with no fix.
-func TestPPPoERetiredSessionsPathIsRefused(t *testing.T) {
-	publishIdleSubsystem(t)
-	resp, err := handleSummary(nil, commandtest.Args(retiredWordSessions))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "show pppoe sessions was retired")
-	require.True(t, strings.HasSuffix(resp.Error, "\nfix: "+cmdShowPPPoESession),
-		"the fix names the singular subject alone: %q", resp.Error)
-}
+// The retired `show pppoe sessions` is judged by the dispatcher, before
+// handleSummary runs: TestPPPoERetiredSessionsPathIsRefused in
+// pppoe_dispatch_test.go.
