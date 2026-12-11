@@ -673,7 +673,7 @@ func pointerPath(backing Storage, configPath string, pointer pointerName) (strin
 		return "", fmt.Errorf("unknown config pointer %q", pointer)
 	}
 	name := filepath.Base(configPath)
-	if err := validKey(name); err != nil {
+	if err := ValidKey(name); err != nil {
 		return "", err
 	}
 	if strings.Contains(name, "..") {
@@ -698,7 +698,7 @@ func versionPath(backing Storage, configPath, stamp string) (string, error) {
 		return "", err
 	}
 	name := filepath.Base(configPath)
-	if err := validKey(name); err != nil {
+	if err := ValidKey(name); err != nil {
 		return "", err
 	}
 	if strings.Contains(name, "..") {

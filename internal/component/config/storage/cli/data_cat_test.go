@@ -68,7 +68,8 @@ func captureCatStdio(t *testing.T, fn func() int) (code int, stdout, stderr stri
 // VALIDATES: the payload is a command.Blob equal to the stored bytes; the
 // handler writes nothing; the printing route writes the bytes unchanged with
 // no newline added; a missing key and a missing argument come back as the old
-// error line and usage line with their old exit codes.
+// error line and usage line with their old exit codes; a `--path` with no
+// store after it is refused as an unexpected argument.
 // PREVENTS: the bytes landing on the daemon's stdout when it serves the
 // command, and a binary file gaining or losing a byte on the local route.
 func TestShowDataCatAnswersTheStoredBytes(t *testing.T) {
@@ -108,10 +109,15 @@ func TestShowDataCatAnswersTheStoredBytes(t *testing.T) {
 	if usage.Payload != nil || usage.Code != 1 || !strings.Contains(usage.Diagnostic, showDataCatFix) {
 		t.Errorf("cat with no key = %+v; want refusal naming %q and code 1", usage, showDataCatFix)
 	}
-	oldForm := dataCat(commandtest.Args("--path", path, "meta/blob"))
-	if oldForm.Payload != nil || oldForm.Code != 1 || !strings.Contains(oldForm.Diagnostic, "unexpected argument") ||
-		!strings.Contains(oldForm.Diagnostic, showDataCatFix) {
-		t.Errorf("old positional form = %+v; want refusal naming %q and code 1", oldForm, showDataCatFix)
+	// A bare trailing `--path` with no store after it is the one leftover the
+	// dispatcher still leaves to the handler (a typed key is rewritten into
+	// `| limit key <key>` before dataCat runs): it is refused, never dropped.
+	danglingPath := dataCat(commandtest.Args("--path"))
+	if danglingPath.Payload != nil || danglingPath.Code != 1 ||
+		!strings.Contains(danglingPath.Diagnostic, "unexpected argument") ||
+		!strings.Contains(danglingPath.Diagnostic, `"--path"`) ||
+		!strings.Contains(danglingPath.Diagnostic, showDataCatFix) {
+		t.Errorf("--path with no store = %+v; want refusal naming \"--path\" and %q, code 1", danglingPath, showDataCatFix)
 	}
 	missing := dataCat(dataCatPipeArgs("meta/absent", "--path", path))
 	if missing.Payload != nil || missing.Code != 2 || len(missing.Diagnostic) < len("error: ") ||

@@ -3,11 +3,14 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -22,6 +25,11 @@ const (
 	pipeOpLimit      = "limit"
 	limitKeyID       = "id"
 	showConfigCatFix = "show config cat | limit id <id>"
+
+	// cmdShowConfigList lists the keys `show config cat` reads.
+	cmdShowConfigList = "show config list"
+	// heldKeysShownMax bounds the stored keys an unknown-key refusal names.
+	heldKeysShownMax = 10
 )
 
 // cmdListWithStorage lists stored configurations and explicit loose files.
@@ -139,17 +147,10 @@ func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 
 // dataCatWithStore validates the `| limit id <id>` pipe selection for
 // `show config cat` and reads the selected snapshot from store (or the default
-// store when store is nil).
+// store when store is nil). A word typed after the command reached the
+// dispatcher first, which rewrites one word into `| limit id <word>` and
+// refuses more, so the handler reads only pipes.
 func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) command.LocalAnswer {
-	if spare := validated.Tokens(); len(spare) > 0 {
-		var what textbuf.Buffer
-		what.Str(cmdShowConfigCat).Str(": unexpected argument ").Quoted(textbuf.Join(spare, " "))
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
-			what.String(),
-			"select a stored configuration snapshot through the limit pipe filter, not a positional argument",
-			showConfigCatFix,
-		)))
-	}
 	ops := validated.PipeOperations()
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
@@ -202,8 +203,40 @@ func catAnswer(store storage.Storage, args []string) command.LocalAnswer {
 	}
 
 	data, err := store.ReadFile(args[0])
+	if errors.Is(err, fs.ErrNotExist) {
+		return command.LocalRefusal(exitError, command.LocalErrorLine(unknownSnapshotRefusal(store, args[0])))
+	}
 	if err != nil {
 		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
 	}
 	return command.LocalAnswer{Payload: command.Blob(data), Code: exitOK}
+}
+
+// unknownSnapshotRefusal refuses a key the store does not hold, naming the
+// keys `show config list` prints for the store (sorted, at most
+// heldKeysShownMax), so an unknown key never reads as an empty snapshot. A
+// store that cannot list its keys says so in the why rather than naming none.
+func unknownSnapshotRefusal(store storage.Storage, key string) *opererr.Error {
+	var what textbuf.Buffer
+	what.Str(cmdShowConfigCat).Str(": no stored configuration ").Quoted(key)
+	var why textbuf.Buffer
+	rows, err := configListRows(store, false)
+	switch {
+	case err != nil:
+		why.Str("the store does not hold it, and listing the keys it holds failed: ").Err(err)
+	case len(rows) == 0:
+		why.Str("the store holds no configuration")
+	default:
+		keys := make([]string, 0, len(rows))
+		for _, row := range rows {
+			keys = append(keys, row.Path)
+		}
+		slices.Sort(keys)
+		shown := keys[:min(len(keys), heldKeysShownMax)]
+		why.Str("the store holds ").Str(textbuf.Join(shown, ", "))
+		if hidden := len(keys) - len(shown); hidden > 0 {
+			why.Str(", and ").Int(int64(hidden)).Str(" more")
+		}
+	}
+	return opererr.New(what.String(), why.String(), cmdShowConfigList)
 }

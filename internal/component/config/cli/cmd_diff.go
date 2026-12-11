@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -291,39 +292,37 @@ func parseAndResolve(schema *config.Schema, data []byte) (*infra.DiffSide, error
 	return side, nil
 }
 
+// outputDiffText prints the comparison `ze config diff` answers, drawn as the
+// text rendering of `show config diff` draws it (drawConfigDiff).
 func outputDiffText(diff *config.ConfigDiff) int {
-	if infra.DiffChangeCount(diff) == 0 {
-		fmt.Println("No differences")
-		return exitOK
-	}
-
-	if len(diff.Added) > 0 {
-		keys := sortedKeys(diff.Added)
-		for _, k := range keys {
-			fmt.Printf("+ %s: %v\n", k, diff.Added[k])
-		}
-	}
-
-	if len(diff.Removed) > 0 {
-		keys := sortedKeys(diff.Removed)
-		for _, k := range keys {
-			fmt.Printf("- %s: %v\n", k, diff.Removed[k])
-		}
-	}
-
-	if len(diff.Changed) > 0 {
-		keys := make([]string, 0, len(diff.Changed))
-		for k := range diff.Changed {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			pair := diff.Changed[k]
-			fmt.Printf("~ %s: %v -> %v\n", k, pair.Old, pair.New)
-		}
-	}
-
+	fmt.Print(drawConfigDiff(diff))
 	return exitOK
+}
+
+// drawConfigDiff draws a comparison as the lines an operator reads: one
+// `+ path: value` per added leaf, then one `- path: value` per removed leaf,
+// then one `~ path: old -> new` per changed leaf, each set in path order, or
+// "No differences" when nothing differs. It is the one declaration of that
+// format: `ze config diff` prints it (outputDiffText), and the text rendering
+// of the `show config diff` and `show config supplied diff` answers draws it
+// (renderConfigDiffText). It masks nothing itself: infra.DiffConfigs already
+// put the secret placeholder in every value the schema marks.
+func drawConfigDiff(diff *config.ConfigDiff) string {
+	var tb textbuf.Buffer
+	if infra.DiffChangeCount(diff) == 0 {
+		return tb.Str("No differences\n").String()
+	}
+	for _, k := range sortedKeys(diff.Added) {
+		tb.Str("+ ").Str(k).Str(": ").Str(fmt.Sprint(diff.Added[k])).Byte('\n')
+	}
+	for _, k := range sortedKeys(diff.Removed) {
+		tb.Str("- ").Str(k).Str(": ").Str(fmt.Sprint(diff.Removed[k])).Byte('\n')
+	}
+	for _, k := range slices.Sorted(maps.Keys(diff.Changed)) {
+		pair := diff.Changed[k]
+		tb.Str("~ ").Str(k).Str(": ").Str(fmt.Sprint(pair.Old)).Str(" -> ").Str(fmt.Sprint(pair.New)).Byte('\n')
+	}
+	return tb.String()
 }
 
 func sortedKeys(m map[string]any) []string {

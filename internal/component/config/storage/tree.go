@@ -135,7 +135,7 @@ func (t *treeEncoding) barrier(file *os.File) error {
 // excludes it. The one directory both spaces share is meta, which this walk
 // passed through to an existing child, so it is not empty (treeEncoding.layout).
 func (t *treeEncoding) parent(key string, create bool) (*os.File, string, error) {
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return nil, "", err
 	}
 	parts := strings.Split(key, "/")

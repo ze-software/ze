@@ -122,7 +122,9 @@ func init() {
 	// Flag inventory for shell completion (registration over hardcoding).
 	// Mirrors the flag.FlagSet declarations in cmd_import.go.
 	registry.RegisterCommandFlags("config import", []registry.FlagSpec{
-		{Name: "--name", Description: "destination config name (one input only)", ValueHint: registry.FlagValueNone},
+		// cmd_import.go reads `--name <config>` (fs.String), so the flag takes
+		// the word after it.
+		{Name: "--name", Description: "destination config name (one input only)", ValueHint: registry.FlagValueText},
 		{Name: "--dir", Description: "destination store folder", ValueHint: registry.FlagValueFile},
 		{Name: "--yes", Description: "replace existing destination configs without asking", ValueHint: registry.FlagValueNone},
 	})
@@ -203,18 +205,31 @@ func init() {
 	command.RegisterShape([]string{
 		cmdShowConfigCat, "show config fmt", "show config graph",
 	}, command.ShapeBlob)
+	command.RegisterValueKind(configStoreKeyKind)
 	command.RegisterPipeFilters([]string{cmdShowConfigCat}, command.PipeFilter{
 		Name:        pipeOpLimit,
 		Description: "Select one stored configuration snapshot by id",
 		Argument:    command.ArgText,
 		Keys:        []string{limitKeyID},
+		// The id is a store key (`show config list` prints them), judged by the
+		// store's own name rule (config-store-key), so a stored key holding a
+		// space stays reachable; the handler refuses a well-formed key the
+		// store does not hold, naming the held ones.
+		KeyKinds: map[string]string{limitKeyID: valueKindConfigStoreKey},
 	})
+	// One word after `show config cat` is the snapshot id: `show config cat
+	// ze.conf` runs as `show config cat | limit id ze.conf`.
+	command.RegisterDefaultSelector([]string{cmdShowConfigCat}, command.SelectByKey(limitKeyID))
 	command.RegisterPipeFilters([]string{"show config source", "show config dump"}, command.PipeFilter{
 		Name:        pipeOpImplied,
 		Description: impliedFilterDesc,
 		Argument:    command.ArgNone,
 	})
 	command.MustRegisterEnvelopeTextRenderer([]string{impliedKeyConfig, impliedKeyImplied}, renderImpliedEnvelopeText)
+	// `show config diff` and `show config supplied diff` answer one comparison
+	// document; its text is the `ze config diff` lines, each change with its
+	// values, never the generic table's depth summary of a changed pair.
+	command.MustRegisterEnvelopeTextRenderer([]string{diffKeyAdded, diffKeyRemoved, diffKeyChanged}, renderConfigDiffText)
 }
 
 const (

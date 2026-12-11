@@ -89,4 +89,12 @@ func init() {
 			"It is meant for build infrastructure rather than for a router in production.",
 		Mode: "offline",
 	})
+	// runUpdateServe reads `--listen <host:port>` and `--archive <file>` from
+	// the words after the command, so the local route declares both, each
+	// taking the word after it, and refuses any other flag by name
+	// (command.RefuseUndeclaredFlags).
+	registry.RegisterCommandFlags("update serve", []registry.FlagSpec{
+		{Name: "--listen", Description: "TCP address to listen on (host:port)", ValueHint: registry.FlagValueText},
+		{Name: "--archive", Description: "signed release .tar.gz archive to serve", ValueHint: registry.FlagValueFile},
+	})
 }

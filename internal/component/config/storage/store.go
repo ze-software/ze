@@ -119,7 +119,17 @@ func (s *store) access() keyAccess {
 	return s.blob
 }
 
-func validKey(key string) error {
+// ValidKey refuses a raw store key no store can read or write, judged by its
+// form alone: a key fs.ValidPath refuses (empty, not valid UTF-8, an empty, .
+// or .. part, so a leading or trailing / too) and the root key ".". ReadKey,
+// WriteKey and RemoveKey run it before any encoding is reached, and no
+// encoding adds a rule of form: a key may hold a space or a
+// control character, and has no length bound. A key it accepts can still be
+// one the store does not hold, or one the tree's file system refuses (a part
+// longer than its name limit), a refusal of the store's own state. A
+// dispatcher that judges a typed key before the command runs reads this, so it
+// accepts exactly the keys a read accepts by form. Safe for concurrent use.
+func ValidKey(key string) error {
 	if key == "." {
 		return fmt.Errorf("invalid storage key %q", key)
 	}
@@ -129,11 +139,25 @@ func validKey(key string) error {
 	return nil
 }
 
-// CheckName refuses a config name whose directory is not this store's folder,
-// so a path from elsewhere never silently resolves to a same-named stored config.
-func (s *store) CheckName(name string) error {
+// ValidConfigName refuses a name no store can read, judged by its form alone:
+// the checks ReadFile runs on a name before it reaches the store's own state
+// (checkNameForm, then the key the name resolves to). A name it accepts can
+// still be refused by a store, for a directory that is not the store's folder
+// (CheckName) or a key the store does not hold. A dispatcher that judges a
+// typed config name before the command runs reads this, so it accepts exactly
+// the names a read accepts. Safe for concurrent use.
+func ValidConfigName(name string) error {
+	if err := checkNameForm(name); err != nil {
+		return err
+	}
+	return ValidKey(resolveKey(name))
+}
+
+// checkNameForm refuses a name by its form: a namespaced key that is not a
+// valid key, and a config name whose base is "." or holds "..".
+func checkNameForm(name string) error {
 	if isNamespaced(name) {
-		return validKey(name)
+		return ValidKey(name)
 	}
 	base := filepath.Base(name)
 	if base == "." {
@@ -141,6 +165,18 @@ func (s *store) CheckName(name string) error {
 	}
 	if strings.Contains(base, "..") {
 		return fmt.Errorf("invalid config name %q", name)
+	}
+	return nil
+}
+
+// CheckName refuses a config name whose directory is not this store's folder,
+// so a path from elsewhere never silently resolves to a same-named stored config.
+func (s *store) CheckName(name string) error {
+	if err := checkNameForm(name); err != nil {
+		return err
+	}
+	if isNamespaced(name) {
+		return nil
 	}
 	if s.tree == nil {
 		return nil
@@ -202,7 +238,7 @@ func (s *store) ReadFile(name string) ([]byte, error) {
 	return s.ReadKey(resolveKey(name))
 }
 func (s *store) ReadKey(key string) ([]byte, error) {
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return nil, err
 	}
 	s.mu.RLock()
@@ -339,7 +375,7 @@ func validPrefix(prefix string) error {
 	if prefix == "" {
 		return nil
 	}
-	return validKey(strings.TrimSuffix(prefix, "/"))
+	return ValidKey(strings.TrimSuffix(prefix, "/"))
 }
 
 // keysWithPrefix filters every blob key to the ones that string-start with
@@ -612,7 +648,7 @@ func (g *guard) ReadFile(name string) ([]byte, error) {
 		return nil, fs.ErrClosed
 	}
 	key := resolveKey(name)
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return nil, err
 	}
 	if err := g.reach(key); err != nil {
@@ -626,7 +662,7 @@ func (g *guard) List(prefix string) ([]string, error) {
 		return nil, fs.ErrClosed
 	}
 	key := resolveDirKey(prefix)
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return nil, err
 	}
 	if err := g.reachPrefix(key + "/"); err != nil {
@@ -653,7 +689,7 @@ func (g *guard) ReadKey(key string) ([]byte, error) {
 	if g.released {
 		return nil, fs.ErrClosed
 	}
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return nil, err
 	}
 	if err := g.reach(key); err != nil {
@@ -704,7 +740,7 @@ func (g *guard) write(key string, data []byte, stamp time.Time) error {
 	if g.released {
 		return fs.ErrClosed
 	}
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return err
 	}
 	if err := g.reach(key); err != nil {
@@ -727,7 +763,7 @@ func (g *guard) remove(key string) error {
 	if g.released {
 		return fs.ErrClosed
 	}
-	if err := validKey(key); err != nil {
+	if err := ValidKey(key); err != nil {
 		return err
 	}
 	if err := g.reach(key); err != nil {

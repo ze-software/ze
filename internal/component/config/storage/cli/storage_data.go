@@ -175,7 +175,10 @@ func catAnswer(storePath string, args []string) command.LocalAnswer {
 
 // dataCat answers `show data cat | limit key <key>`. The store path may be
 // given as --path anywhere among the words, as `ze data --path <store> cat
-// <key>` takes it.
+// <key>` takes it. The one word typed after the command is the key, rewritten
+// into `| limit key` by the dispatcher (the default selector in register.go),
+// so a word left beside --path here is one the dispatcher did not judge (a
+// --path with no value), refused rather than dropped.
 //
 // On the daemon route the answer is bounded (command.BlobRemoteOctetsMax): a
 // value larger than one response carries is refused with its size and the
@@ -187,7 +190,7 @@ func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 		what.Str(cmdShowDataCat).Str(": unexpected argument ").Quoted(textbuf.Join(remaining, " "))
 		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
 			what.String(),
-			"select a storage key through the limit pipe filter, not a positional argument",
+			"show data cat takes one storage key, typed after the command or as | limit key <key>, and --path <store>",
 			showDataCatFix,
 		)))
 	}

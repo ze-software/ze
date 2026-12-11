@@ -52,12 +52,31 @@ func init() {
 	// read-only profile, which allows every `show`, refuses it before the
 	// store is opened.
 	command.MustRegisterLocalData("show data cat", dataCat, registry.Meta{NotReadOnly: true}, command.RenderLocalAnswer)
+	command.RegisterValueKind(storeKeyKind)
 	command.RegisterPipeFilters([]string{cmdShowDataCat}, command.PipeFilter{
 		Name:        pipeOpLimit,
 		Description: "Select one storage key to print",
 		Argument:    command.ArgText,
 		Keys:        []string{keywordKey},
+		// A storage key (meta/instance/name) is judged by the store's own key
+		// rule (store-key), so a stored key holding a space or longer than 255
+		// bytes stays reachable; ReadKey refuses a well-formed key the store
+		// does not hold, naming it.
+		KeyKinds: map[string]string{keywordKey: valueKindStoreKey},
 	})
+	// `show data cat meta/instance/name` runs as
+	// `show data cat | limit key meta/instance/name`.
+	command.RegisterDefaultSelector([]string{cmdShowDataCat}, command.SelectByKey(keywordKey))
+	// The local handlers of these paths read the store as `--path <store>`
+	// (extractPathFlag), so the flag takes the word after it: completion
+	// offers a file for it, and the tail judgment keeps `<store>` with it
+	// rather than judging it as a key.
+	storePathFlag := []registry.FlagSpec{
+		{Name: "--path", Description: "the ZeFS store to read", ValueHint: registry.FlagValueFile},
+	}
+	registry.RegisterCommandFlags("show data list", storePathFlag)
+	registry.RegisterCommandFlags("show data cat", storePathFlag)
+	registry.RegisterCommandFlags("show data check", storePathFlag)
 
 	// `show data check` answers the integrity verdict `ze data check` prints,
 	// from the same rows, and exits 1 when any row is an error. It reads the
@@ -75,7 +94,8 @@ func init() {
 	registry.RegisterCommandFlags("data encode", []registry.FlagSpec{
 		{Name: "--crc", Description: "show the CRC32c checksum", ValueHint: registry.FlagValueNone},
 		{Name: "--header", Description: "show the frame header", ValueHint: registry.FlagValueNone},
-		{Name: "--cap", Description: "frame capacity in bytes", ValueHint: registry.FlagValueNone},
+		// cmdEncode reads `--cap <bytes>`, so the flag takes the word after it.
+		{Name: "--cap", Description: "frame capacity in bytes", ValueHint: registry.FlagValueText},
 	})
 
 	command.RegisterShape([]string{"show data list", "show data registered"}, command.ShapeTab)

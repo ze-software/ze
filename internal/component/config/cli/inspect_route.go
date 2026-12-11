@@ -623,8 +623,9 @@ func diffQuestion(store storage.Storage, inputs diffInputs, typed string) suppli
 	return question
 }
 
-// daemonDiff reads the document a daemon answered for a comparison (diffAnswer)
-// into the diff both local spellings draw.
+// daemonDiff reads a comparison document (diffAnswer) into the diff
+// drawConfigDiff draws: the one a daemon answered for both local spellings,
+// and the one the pipe layer hands the text drawing (renderConfigDiffText).
 func daemonDiff(body []byte) (*config.ConfigDiff, error) {
 	var document struct {
 		Added   map[string]any             `json:"added"`

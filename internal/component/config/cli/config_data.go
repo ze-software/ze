@@ -25,6 +25,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -321,14 +322,38 @@ func dataDiff(validated command.ValidatedArgs) command.LocalAnswer {
 	return diffAnswer(diff)
 }
 
+// The three keys of the comparison document (diffAnswer). Together they are
+// the exact key set its text drawing is registered under (renderConfigDiffText).
+const (
+	diffKeyAdded   = "added"
+	diffKeyRemoved = "removed"
+	diffKeyChanged = "changed"
+)
+
 // diffAnswer projects the shared comparison into the document both routes
 // answer, keeping its three keyed sets independent of the input transport.
 func diffAnswer(diff *config.ConfigDiff) command.LocalAnswer {
 	return command.LocalAnswer{Payload: map[string]any{
-		"added":   diff.Added,
-		"removed": diff.Removed,
-		"changed": diff.Changed,
+		diffKeyAdded:   diff.Added,
+		diffKeyRemoved: diff.Removed,
+		diffKeyChanged: diff.Changed,
 	}, Code: exitOK}
+}
+
+// renderConfigDiffText is the registered text drawing of the comparison
+// document (diffAnswer), so the bare `show config diff` and
+// `show config supplied diff` print each change with its values, as
+// `ze config diff` does (drawConfigDiff). The generic text table would stop
+// at its depth limit and print a changed pair as its field count. It reads
+// the document as a daemon's answer is read (daemonDiff), which refuses any
+// other shape rather than drawing nothing. `| json`, `| yaml` and `| table`
+// keep the document. The values arrive masked, as diffAnswer was given them.
+func renderConfigDiffText(answer json.RawMessage) (string, error) {
+	diff, err := daemonDiff(answer)
+	if err != nil {
+		return "", err
+	}
+	return drawConfigDiff(diff), nil
 }
 
 // diffCallerPaths answers the words of `show config diff` with every file

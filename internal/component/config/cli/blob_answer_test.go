@@ -259,16 +259,26 @@ func TestShowConfigCatLimitPipe(t *testing.T) {
 		t.Errorf("bare show config cat = %+v; want refusal naming %q", bare, showConfigCatFix)
 	}
 
-	oldArgs, err := command.ValidateArgs([]string{"blob.conf"}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
+	// The positional form is the default selector's value (AC-9): the
+	// dispatcher rewrites it into the pipe before dataCatWithStore runs, and
+	// refuses two words with the pipe fix.
+	if got, err := command.CanonicalLine("show config cat blob.conf"); err != nil || got != "show config cat | limit id blob.conf" {
+		t.Errorf("CanonicalLine(show config cat blob.conf) = %q, %v; want the | limit id form", got, err)
 	}
-	oldForm := answerSilently(t, "dataCatWithStore old form", func() command.LocalAnswer {
-		return dataCatWithStore(store, oldArgs)
+	if _, err := command.CanonicalLine("show config cat blob.conf other.conf"); err == nil || !strings.Contains(err.Error(), showConfigCatFix) {
+		t.Errorf("CanonicalLine(two words) error = %v; want refusal naming %q", err, showConfigCatFix)
+	}
+
+	// The name-kind owner rule: a key the store does not hold is refused naming
+	// the keys it holds, never answered empty.
+	unknown := empty.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyID, "missing.conf"}}})
+	unknownAns := answerSilently(t, "dataCatWithStore unknown", func() command.LocalAnswer {
+		return dataCatWithStore(store, unknown)
 	})
-	if oldForm.Payload != nil || oldForm.Code != exitError || !strings.Contains(oldForm.Diagnostic, "unexpected argument") ||
-		!strings.Contains(oldForm.Diagnostic, showConfigCatFix) {
-		t.Errorf("old positional show config cat = %+v; want refusal naming %q", oldForm, showConfigCatFix)
+	if unknownAns.Payload != nil || unknownAns.Code != exitError ||
+		!strings.Contains(unknownAns.Diagnostic, `no stored configuration "missing.conf"`) ||
+		!strings.Contains(unknownAns.Diagnostic, "blob.conf") || !strings.Contains(unknownAns.Diagnostic, cmdShowConfigList) {
+		t.Errorf("unknown key = %+v; want refusal naming the held key blob.conf and %q", unknownAns, cmdShowConfigList)
 	}
 
 	conflict := empty.WithPipeOperations([]command.PipeOperation{

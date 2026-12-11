@@ -6,8 +6,8 @@
 //
 // They printed a table and returned an exit code. YANG declares a wire method
 // for each and no daemon handler implements one, so `ze cli -c "show schema
-// list | json"` answered `unknown command` while `ze help command --json`
-// published `global-pipes: true` for it.
+// list | json"` answered `unknown command` while the published catalog (`ze
+// help command`) said `global-pipes: true` for it.
 //
 // The payloads are the ones the deleted rendering option produced, lifted out
 // of the printers rather than invented, so the answer has one definition. The

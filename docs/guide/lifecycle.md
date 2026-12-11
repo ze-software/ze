@@ -61,6 +61,16 @@ ze cli -c "show config cat | limit id <snapshot-key>"
 ze cli -c "request config archive"
 ```
 
+The pipe form is the canonical spelling. `show config cat <snapshot-key>` is a
+short form of it and runs the same read. A key the store does not hold is
+refused, and the refusal names the keys that `show config list` prints. A key
+holding a space is typed in double quotes (`show config cat "my config.conf"`).
+A key no store could read, such as `.` or `meta/../x`, is refused before the
+read, and the refusal says what form a key takes.
+<!-- source: internal/component/config/cli/register.go -- show config cat RegisterDefaultSelector -->
+<!-- source: internal/component/config/cli/value_kind_store_key.go -- checkConfigStoreKey -->
+<!-- source: internal/component/config/cli/cmd_list.go -- unknownSnapshotRefusal -->
+
 See [Configuration archive](config-archive.md) for the current archive and rollback workflow. Review the selected revision before moving the active pointer. A syntactically valid historical revision can still be unsuitable after a schema or topology change.
 
 ## Logging and reports

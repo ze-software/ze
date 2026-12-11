@@ -12,7 +12,7 @@
 // shape, rather than two somebody has to keep in step.
 //
 // `show yang doc` renders documentation PROSE for a reader, and the same facts
-// already reach a machine as structured data through `ze help command --json`.
+// already reach a machine as structured data through `ze help command '|' json`.
 // Inventing a second record for them would be a second surface to keep true,
 // so it answers the prose itself, as a command.Blob.
 

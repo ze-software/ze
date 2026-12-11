@@ -53,17 +53,17 @@ func init() {
 	// tree and completion answer with DATA, so their answers reach the pipe
 	// layer. Both printed text and returned an exit code, while YANG declared a
 	// wire method for each that no daemon handler implements.
-	command.MustRegisterLocalData(cmdShowYangTree, dataTree, registry.Meta{
+	command.MustRegisterLocalData("show yang tree", dataTree, registry.Meta{
 		ShortHelp: "The unified config and command tree. Narrow it with --commands or --config.",
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
-	command.MustRegisterLocalData(cmdShowYangCompletion, dataCompletion, registry.Meta{
+	command.MustRegisterLocalData("show yang completion", dataCompletion, registry.Meta{
 		ShortHelp: "Prefix collisions in the config and command trees.",
 		Mode:      modeOffline,
 	}, command.RenderLocalAnswer)
 
 	// `show yang doc` renders documentation PROSE for a reader, and the same
-	// facts already reach a machine through `ze help command --json`.
+	// facts already reach a machine through `ze help command '|' json`.
 	// Inventing a second record for them would be a second surface to keep
 	// true, so it answers the prose as a command.Blob, printed unchanged.
 	command.MustRegisterLocalData("show yang doc", dataDoc, registry.Meta{}, command.RenderLocalAnswer)
