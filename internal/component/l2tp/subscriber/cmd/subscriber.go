@@ -5,6 +5,7 @@ package cmd
 import (
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,9 +32,13 @@ const (
 	// session maps share.
 	fieldAccessType = "access-type"
 	fieldState      = "state"
+
+	// heldIDsShownMax bounds the subscriber IDs an unknown-ID refusal names.
+	heldIDsShownMax = 10
 )
 
 func init() {
+	registerSubscriberSelector()
 	command.RegisterShape([]string{cmdShowSubscriber}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowSubscriber}, command.ColumnOrder{
 		"id", "username", fieldAccessType, fieldState, "interface", "ipv4", "duration",
@@ -49,6 +54,10 @@ func init() {
 			Description: "Narrow subscriber sessions by subscriber ID",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyID},
+			// A subscriber ID is text the access protocol issues
+			// (`l2tp-<32 hex>` for L2TP), so it is judged as a name and the
+			// handler refuses an ID the registry does not hold.
+			KeyKinds: map[string]string{limitKeyID: command.ValueKindName},
 		},
 		command.PipeFilter{
 			Name:        pipeOpExtensive,
@@ -61,14 +70,23 @@ func init() {
 	)
 }
 
+// registerSubscriberSelector declares what the dispatcher judges before
+// handleSummary runs: one word after `show subscriber` is the value of
+// `| limit id` (`show subscriber l2tp-...` runs as `| limit id l2tp-...`), and
+// the retired `show subscriber id <id> detail` is refused naming its pipe form.
+func registerSubscriberSelector() {
+	command.RegisterDefaultSelector([]string{cmdShowSubscriber}, command.SelectByKey(limitKeyID))
+	command.RegisterRetiredSpellings([]string{cmdShowSubscriber}, command.RetiredSpelling{
+		Pattern:     "id <id> detail",
+		Why:         "show subscriber narrows to one session with | limit id <id> and shows full detail with | extensive",
+		Replacement: fixShowSubscriber,
+	})
+}
+
+// handleSummary lists every subscriber session, or the one `| limit id`
+// selects; `| extensive` answers full detail. Every word typed after the
+// command reached the dispatcher first, so the handler reads only pipes.
 func handleSummary(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"unexpected positional arguments for show subscriber",
-			"narrow by session ID with | limit id <id> and request full detail with | extensive",
-			fixShowSubscriber,
-		)), nil
-	}
 	svc := subscriber.LookupService()
 	if svc == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -109,17 +127,41 @@ func handleSummary(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	return jsonResponse("subscriber summary", payload)
 }
 
+// subscriberByID answers the session id names, or refuses an ID the registry
+// does not hold, naming the IDs it holds, so an unknown ID never answers no
+// rows.
 func subscriberByID(svc *subscriber.Service, id string, extensive bool) (*plugin.Response, error) {
 	sess, ok := svc.Registry.Get(id)
 	if !ok {
 		var tb textbuf.Buffer
 		return plugin.OperatorErrorResponse(opererr.New(
 			tb.Str("subscriber: session ").Quoted(id).Str(" not found").String(),
-			"no active subscriber session matches this ID",
+			heldIDsWhy(svc.Registry.All()),
 			cmdShowSubscriber,
 		)), nil
 	}
 	return jsonResponse("subscriber detail", renderSubscriber(&sess, extensive))
+}
+
+// heldIDsWhy words the why of an unknown-ID refusal: the IDs of sessions,
+// sorted, at most heldIDsShownMax of them, and how many more there are. The
+// walk is bounded by the sessions the registry holds.
+func heldIDsWhy(sessions []subscriber.Session) string {
+	ids := make([]string, 0, len(sessions))
+	for i := range sessions {
+		ids = append(ids, sessions[i].ID)
+	}
+	if len(ids) == 0 {
+		return "no subscriber session is active now"
+	}
+	slices.Sort(ids)
+	shown := ids[:min(len(ids), heldIDsShownMax)]
+	var why textbuf.Buffer
+	why.Str("the active subscriber sessions are ").Str(textbuf.Join(shown, ", "))
+	if hidden := len(ids) - len(shown); hidden > 0 {
+		why.Str(", and ").Int(int64(hidden)).Str(" more")
+	}
+	return why.String()
 }
 
 func renderSubscriber(s *subscriber.Session, extensive bool) map[string]any {

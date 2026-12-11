@@ -387,8 +387,13 @@ receive buffer and kernel receive MRU retain the full 1500-octet capacity.
   handlers.
 - Change-of-authorization can match a session by accounting session id across
   access types.
-- `show subscriber summary` is the single view over every session type. The
+- Bare `show subscriber` is the single view over every session type. The
   access-type commands remain for transport-level detail.
+- One word after `show subscriber` is the value of `| limit id`:
+  `show subscriber l2tp-<hex>` runs as `show subscriber | limit id l2tp-<hex>`.
+  An ID the registry does not hold is refused, and the refusal names the IDs it
+  holds. The retired `show subscriber id <id> detail` is refused with its pipe
+  form as the fix.
 - `show subscriber | limit id <id> | extensive` prints the registry's per-family fields:
   `ipv4`, `dns-primary` and `dns-secondary` for IPCP, `ipv6-interface-id`
   (16 uppercase hex digits) for IPv6CP. Each family's fields leave the entry
@@ -408,7 +413,7 @@ receive buffer and kernel receive MRU retain the full 1500-octet capacity.
   lifetime, so the reinstall re-adds them; RADIUS accounting stops reporting a
   released IPv4 address as Framed-IP-Address.
 
-<!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- subscriber CLI handlers -->
+<!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- subscriber CLI handlers, registerSubscriberSelector, heldIDsWhy -->
 <!-- source: internal/component/l2tp/subscriber/metrics.go -- session telemetry -->
 <!-- source: internal/component/l2tp/subscriber/service.go -- service locator -->
 

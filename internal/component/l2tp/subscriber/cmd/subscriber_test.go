@@ -183,8 +183,9 @@ func TestSessionFullPrintsIPv6InterfaceID(t *testing.T) {
 
 // TestClassKDisplayCommandsLimitByKey proves `show subscriber` registers
 // `| limit id <id>` and `| extensive`, keeps bare output lightweight, returns
-// full detail under `| extensive` (all or narrowed), and refuses retired
-// `show subscriber id <id> detail`.
+// full detail under `| extensive` (all or narrowed), and refuses an unknown ID
+// naming the held ones (the retired `show subscriber id <id> detail` is
+// refused by the dispatcher: subscriber_dispatch_test.go).
 //
 // VALIDATES: Class K node #24 (`show subscriber | limit id <id> | extensive`).
 // PREVENTS: bare `show subscriber` over-fetching detail fields, `| extensive`
@@ -310,17 +311,18 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 		}
 	})
 
-	t.Run("unknown id and retired path are refused with operator errors", func(t *testing.T) {
+	// The retired `show subscriber id <id> detail` is judged by the dispatcher
+	// before the handler runs: TestSubscriberDispatcherRefusesRetiredDetailPath.
+	t.Run("unknown id and two ids are refused with operator errors", func(t *testing.T) {
 		missing, err := handleSummary(nil, subscriberPipeArgs(
 			command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyID, "nonexistent"}},
 		))
 		if err != nil || missing.Status != plugin.StatusError || !strings.Contains(missing.Error, "not found") {
 			t.Fatalf("unknown id response = %+v, err=%v", missing, err)
 		}
-
-		retired, err := handleSummary(nil, commandtest.Args("id", "sub-a", "detail"))
-		if err != nil || retired.Status != plugin.StatusError || !strings.Contains(retired.Error, "fix: "+fixShowSubscriber) {
-			t.Fatalf("retired path response = %+v, err=%v", retired, err)
+		// The name-kind owner rule: the refusal names the IDs the registry holds.
+		if !strings.Contains(missing.Error, "sub-a") || !strings.Contains(missing.Error, "sub-b") {
+			t.Fatalf("unknown id refusal names no held ID: %s", missing.Error)
 		}
 
 		multi, err := handleSummary(nil, subscriberPipeArgs(
