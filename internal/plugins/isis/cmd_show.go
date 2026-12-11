@@ -75,9 +75,11 @@ func forwardShowDatabase(ctx *pluginserver.CommandContext, validated command.Val
 	return forwardToISIS(ctx, cmdShowDatabase, args)
 }
 
-func forwardShowRoute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowRoute, args)
+// forwardShowRoute reads no positional word: `show isis route` declares a
+// default selector, so the dispatcher has rewritten the one word typed after
+// it into `| limit family <family>`, or refused it, before this runs.
+func forwardShowRoute(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowRoute, nil)
 }
 
 func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -105,22 +107,16 @@ func forwardClearCounters(ctx *pluginserver.CommandContext, validated command.Va
 	return forwardToISIS(ctx, cmdClearCounters, args)
 }
 
-// refuseISISExtraArgs refuses stray positional arguments (including retired
-// `database detail` and `route ipv6` subcommands) with the exact pipe form as
-// the fix.
+// refuseISISExtraArgs refuses stray positional arguments (including the
+// retired `database detail` subcommand) with the exact pipe form as the fix.
+// `show isis route` never reaches it: its default selector makes the
+// dispatcher judge every word typed after it.
 func refuseISISExtraArgs(cmd string, args []string) *opererr.Error {
 	if cmd == cmdShowDatabase && strings.EqualFold(args[0], "detail") {
 		return opererr.New(
 			`unexpected argument "detail"; show isis database detail is retired`,
 			"TLV detail expansion moved onto show isis database via | depth 2 or | recursive",
 			"ze "+cmdShowDatabase+" | depth 2",
-		)
-	}
-	if cmd == cmdShowRoute && strings.EqualFold(args[0], familyIPv6) {
-		return opererr.New(
-			`unexpected argument "ipv6"; show isis route ipv6 is retired`,
-			"IPv6 route narrowing moved onto show isis route via | limit family ipv6",
-			"ze "+cmdShowRoute+" | limit family ipv6",
 		)
 	}
 	return opererr.New(

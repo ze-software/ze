@@ -175,7 +175,14 @@ func forwardToOSPFArgs(ctx *pluginserver.CommandContext, cmd string, args []stri
 
 // ospfViewForwarder builds a handler that proxies one fixed OSPF show/clear/request
 // command to the OSPF engine. Narrowing and expansion arrive through ctx.PipeOperations().
+// A command that declares a default selector reads no positional word: the
+// dispatcher has rewritten or refused every word typed after it.
 func ospfViewForwarder(pluginCommand string) pluginserver.Handler {
+	if ospfDefaultSelectorCommands[pluginCommand] {
+		return func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			return forwardToOSPF(ctx, pluginCommand, nil)
+		}
+	}
 	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		return forwardToOSPF(ctx, pluginCommand, validated.Tokens())
 	}

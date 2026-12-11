@@ -64,13 +64,16 @@ func TestISISProxyNilDispatcher(t *testing.T) {
 	assert.Contains(t, resp.Error, "dispatcher unavailable")
 }
 
-// TestISISShowProxyArgsRejected: every surviving proxy rejects extra args before touching
-// the dispatcher (the proxied plugin commands take none), and retired `detail` / `ipv6`
-// tokens return actionable pipe replacements.
+// TestISISShowProxyArgsRejected: every surviving proxy of a command that declares no
+// default selector rejects extra args before touching the dispatcher (the proxied
+// plugin commands take none), and the retired `detail` token returns an actionable
+// pipe replacement. `show isis route` declares `family` its default selector, so its
+// proxy reads no positional word: the dispatcher judged it first
+// (TestISISRouteFamilyJudgedByDispatcher).
 func TestISISShowProxyArgsRejected(t *testing.T) {
 	handlers := []func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
 		forwardShowISIS, forwardShowNeighbor, forwardShowDatabase,
-		forwardShowRoute, forwardShowInterface, forwardShowHostname,
+		forwardShowInterface, forwardShowHostname,
 		forwardShowSPFLog, forwardClearAdjacency, forwardClearCounters,
 	}
 	for _, h := range handlers {
@@ -88,10 +91,12 @@ func TestISISShowProxyArgsRejected(t *testing.T) {
 	assert.Contains(t, dbResp.Error, "retired")
 	assert.Contains(t, dbResp.Error, "| depth 2")
 
+	// The route proxy neither reads nor refuses the word: it goes straight to the
+	// dispatcher, absent in this context.
 	rtResp, err := forwardShowRoute(&pluginserver.CommandContext{}, commandtest.Args("ipv6"))
 	require.NoError(t, err)
 	require.NotNil(t, rtResp)
 	assert.Equal(t, plugin.StatusError, rtResp.Status)
-	assert.Contains(t, rtResp.Error, "retired")
-	assert.Contains(t, rtResp.Error, "| limit family ipv6")
+	assert.Contains(t, rtResp.Error, "dispatcher unavailable")
+	assert.NotContains(t, rtResp.Error, "unexpected argument")
 }

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
@@ -37,13 +37,15 @@ func TestShowOSPFv3RouteWired(t *testing.T) {
 // and spec-ospfv3-views-every-address-family -- the contract between the daemon proxy,
 // `| limit address-family`, and executeOSPFCommand.
 // VALIDATES: (1) absent `| limit address-family` selects every running AF, (2) a valid
-// `| limit address-family <af>` narrows to that AF, (3) retired positional path tokens
-// (`address-family ipv4-unicast`, bare `ipv4-unicast`, `detail`) are refused at both the
-// proxy and engine instead of dropped or forwarded, and (4) unknown
-// `| limit address-family bogus` is refused naming all 4 valid AFs while an unconfigured
-// AF is refused naming the running AFs and `show ospf ipv6 instance`.
-// METHOD: drive parseOSPFV3SimpleLimit, selectV6InstancesForFilter, forwardToOSPF, and
-// executeOSPFCommand against twoAFIdleSet (ipv6-unicast at 0, ipv4-unicast at 64).
+// `| limit address-family <af>` narrows to that AF, (3) the dispatcher runs a bare
+// `ipv4-unicast` as its pipe form and refuses the retired path tokens
+// (`address-family ipv4-unicast`, `detail`) from the declared retired spellings, with the
+// pipe form as the fix, and (4) unknown `| limit address-family bogus` is refused naming
+// all 4 valid AFs while an unconfigured AF is refused naming the running AFs and
+// `show ospf ipv6 instance`.
+// METHOD: drive parseOSPFV3SimpleLimit, selectV6InstancesForFilter, command.CanonicalLine
+// over the registered declarations, and executeOSPFCommand against twoAFIdleSet
+// (ipv6-unicast at 0, ipv4-unicast at 64).
 func TestAddressFamilyArgsForwardOneShape(t *testing.T) {
 	v4 := newEngine(transport.New(&fakeBackend{}))
 	inst := newInstanceManager(v4, func(uint8) *engine {
@@ -89,68 +91,50 @@ func TestAddressFamilyArgsForwardOneShape(t *testing.T) {
 		}
 	})
 
-	t.Run("retired positional path tokens refused", func(t *testing.T) {
-		cases := []struct {
-			name      string
-			tokens    []string
-			wantParts []string
-			wantFix   string
+	// `show ospf ipv6 neighbor` declares `address-family` its default selector,
+	// so the dispatcher judges every word typed after it (AC-9, AC-11): a lone
+	// address family runs as its pipe form, and the retired path spellings are
+	// refused from the command's declared retired spellings, never read by the
+	// proxy or the engine.
+	t.Run("retired positional path tokens judged by the dispatcher", func(t *testing.T) {
+		registerOSPFPipesForStage4Test(t)
+		refused := []struct {
+			name    string
+			line    string
+			wantFix string
 		}{
-			{
-				name:      "address-family keyword",
-				tokens:    []string{keywordAddressFamily, afNameIPv4Unicast},
-				wantParts: []string{keywordAddressFamily, "| limit address-family"},
-				wantFix:   cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast,
-			},
-			{
-				name:      "bare af token",
-				tokens:    []string{afNameIPv4Unicast},
-				wantParts: []string{afNameIPv4Unicast},
-				wantFix:   cmdShowIPv6Neighbor,
-			},
-			{
-				name:      "retired detail token",
-				tokens:    []string{"detail"},
-				wantParts: []string{"detail", "retired"},
-				wantFix:   cmdShowIPv6Neighbor + " | recursive",
-			},
-			{
-				name:      "keyword plus stray detail",
-				tokens:    []string{keywordAddressFamily, afNameIPv4Unicast, "detail"},
-				wantParts: []string{keywordAddressFamily},
-				wantFix:   cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast,
-			},
+			{"address-family keyword", cmdShowIPv6Neighbor + " address-family ipv4-unicast", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast},
+			{"retired detail token", cmdShowIPv6Neighbor + " detail", cmdShowIPv6Neighbor + " | recursive"},
+			{"keyword plus detail", cmdShowIPv6Neighbor + " address-family ipv4-unicast detail", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast + " | recursive"},
+			{"unknown af word", cmdShowIPv6Neighbor + " bogus", cmdShowIPv6Neighbor + " | limit address-family <address-family>"},
 		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				resp, err := forwardToOSPF(&pluginserver.CommandContext{}, cmdShowIPv6Neighbor, tc.tokens)
-				if err != nil {
-					t.Fatalf("proxy forwardToOSPF(%q) returned Go error: %v", tc.tokens, err)
-				}
-				if resp == nil || resp.Status != plugin.StatusError {
-					t.Fatalf("proxy forwardToOSPF(%q) = %+v, want StatusError", tc.tokens, resp)
-				}
-				for _, part := range tc.wantParts {
-					if !strings.Contains(resp.Error, part) {
-						t.Errorf("proxy refusal %q does not contain %q", resp.Error, part)
-					}
-				}
-				if !strings.Contains(resp.Error, tc.wantFix) {
-					t.Errorf("proxy refusal %q does not name fix %q", resp.Error, tc.wantFix)
-				}
-
-				status, _, execErr := executeOSPFCommand(v4, inst, set, cmdShowIPv6Neighbor, tc.tokens, nil)
-				if status != ospfStatusError {
-					t.Fatalf("engine status for %q = %q, want %q", tc.tokens, status, ospfStatusError)
-				}
-				var refusal *opererr.Error
-				if !errors.As(execErr, &refusal) {
-					t.Fatalf("engine error for %q = %v (%T), want *opererr.Error", tc.tokens, execErr, execErr)
-				}
-				if refusal.Fix() != tc.wantFix {
-					t.Errorf("engine refusal fix = %q, want %q", refusal.Fix(), tc.wantFix)
-				}
-			})
+		for _, tc := range refused {
+			_, err := command.CanonicalLine(tc.line)
+			var refusal *opererr.Error
+			if !errors.As(err, &refusal) {
+				t.Errorf("%s: CanonicalLine(%q) = %v, want an operator refusal", tc.name, tc.line, err)
+				continue
+			}
+			if refusal.Fix() != tc.wantFix {
+				t.Errorf("%s: CanonicalLine(%q) fix = %q, want %q", tc.name, tc.line, refusal.Fix(), tc.wantFix)
+			}
+		}
+		got, err := command.CanonicalLine(cmdShowIPv6Neighbor + " " + afNameIPv4Unicast)
+		if err != nil {
+			t.Fatalf("bare af token refused: %v", err)
+		}
+		if want := cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast; got != want {
+			t.Errorf("bare af token = %q, want %q", got, want)
+		}
+		_, err = command.CanonicalLine(cmdShowIPv6Neighbor + " | limit address-family bogus")
+		var refusal *opererr.Error
+		if !errors.As(err, &refusal) {
+			t.Fatalf("| limit address-family bogus = %v, want an operator refusal", err)
+		}
+		for _, validAF := range []string{afNameIPv6Unicast, afNameIPv6Multicast, afNameIPv4Unicast, afNameIPv4Multicast} {
+			if !strings.Contains(refusal.Why(), validAF) {
+				t.Errorf("| limit address-family bogus why %q does not name %q", refusal.Why(), validAF)
+			}
 		}
 	})
 

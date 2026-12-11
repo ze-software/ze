@@ -52,7 +52,6 @@ const (
 	tokenStateUp = "up"
 
 	retiredShowDatabaseDetail = "show isis database detail"
-	retiredShowRouteIPv6      = "show isis route ipv6"
 )
 
 // isisOverview is the bare `show isis` speaker overview document.
@@ -125,6 +124,9 @@ type isisRouteRow struct {
 // executeCommand dispatches the surviving `show isis*` and `clear isis*`
 // commands with their declared pipe operations and refuses retired paths or
 // unexpected positional arguments with actionable operator errors.
+// `show isis route` reads no positional word: it declares a default selector,
+// so the dispatcher rewrites or refuses every word typed after it before the
+// command runs (commandDecls).
 func (e *engine) executeCommand(cmd string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch cmd {
 	case cmdShowISIS:
@@ -143,9 +145,6 @@ func (e *engine) executeCommand(cmd string, args []string, pipes []sdk.PipeOpera
 		}
 		return e.showDatabase(pipes)
 	case cmdShowRoute:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showRoute(pipes)
 	case cmdShowInterface:
 		if len(args) > 0 {
@@ -179,12 +178,6 @@ func (e *engine) executeCommand(cmd string, args []string, pipes []sdk.PipeOpera
 			`"show isis database detail" is retired`,
 			"TLV detail expansion moved onto show isis database via | depth 2 or | recursive",
 			"ze "+cmdShowDatabase+" | depth 2",
-		)
-	case retiredShowRouteIPv6:
-		return rpc.StatusError, "", opererr.New(
-			`"show isis route ipv6" is retired`,
-			"IPv6 route narrowing moved onto show isis route via | limit family ipv6",
-			"ze "+cmdShowRoute+" | limit family ipv6",
 		)
 	default:
 		return rpc.StatusError, "", opererr.New(
@@ -494,7 +487,8 @@ func countLSPRows(rows []any) (l1Count, l2Count, ownCount, overloadCount, purged
 
 // showRoute renders `show isis route` wrapped in `{"routes": [...]}`.
 // Bare invocation includes both IPv4 and IPv6 routes tagged with `family`;
-// `| limit family ipv4` and `| limit family ipv6` narrow server-side.
+// `| limit family ipv4` and `| limit family ipv6` narrow server-side, as does
+// the one word the dispatcher rewrites into that pipe (`show isis route ipv6`).
 func (e *engine) showRoute(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
 	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowRoute, cmdOps)
@@ -572,6 +566,12 @@ func routeRowWithFamily(r spf.RouteSnapshotEntry, family string) isisRouteRow {
 	}
 }
 
+// parseISISRouteFamilyFilter converts the `| limit family` values into the
+// families the answer keeps. The dispatcher has judged each value by the
+// isis-route-family kind before the command runs (route_family_kind.go), so
+// this only converts: a value the kind's table does not hold reached the
+// handler unjudged, a Ze defect refused as such, never a second operator
+// judgment of the value.
 func parseISISRouteFamilyFilter(pipes []sdk.PipeOperation) (allowV4, allowV6 bool, err error) {
 	allowV4 = true
 	allowV6 = true
@@ -593,21 +593,28 @@ func parseISISRouteFamilyFilter(pipes []sdk.PipeOperation) (allowV4, allowV6 boo
 				"ze "+cmdShowRoute+" | limit family ipv6",
 			)
 		}
-		val := strings.ToLower(strings.TrimSpace(op.Args[1]))
-		switch val {
-		case familyIPv4, routeFamilyIPv4Unicast, routeFamilyIPv4Hyphen:
+		family, judged := routeFamilySpellings[strings.ToLower(strings.TrimSpace(op.Args[1]))]
+		if !judged {
+			return false, false, unjudgedRouteFamily(op.Args[1])
+		}
+		if family == familyIPv4 {
 			allowV6 = false
-		case familyIPv6, routeFamilyIPv6Unicast, routeFamilyIPv6Hyphen:
+		}
+		if family == familyIPv6 {
 			allowV4 = false
-		default:
-			return false, false, opererr.New(
-				"unknown address family in show isis route | limit family: "+op.Args[1],
-				"IS-IS routes support ipv4 (ipv4/unicast) and ipv6 (ipv6/unicast)",
-				"ze "+cmdShowRoute+" | limit family ipv6",
-			)
 		}
 	}
 	return allowV4, allowV6, nil
+}
+
+// unjudgedRouteFamily refuses a `| limit family` value that reached the
+// handler without the dispatcher's judgment by the isis-route-family kind.
+func unjudgedRouteFamily(value string) *opererr.Error {
+	return opererr.New(
+		"internal error: show isis route | limit family "+strconv.Quote(value)+" was not judged before the command ran",
+		"the dispatcher judges this value by the "+valueKindRouteFamily+" kind first; reaching the handler unjudged is a Ze defect",
+		"ze "+cmdShowRoute+" | limit family ipv6",
+	)
 }
 
 // showInterface renders `show isis interface` wrapped in `{"interfaces": [...]}`.

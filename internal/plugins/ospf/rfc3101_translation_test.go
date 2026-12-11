@@ -24,6 +24,12 @@ func TestRFC3101TranslatedType5FollowsSourceFields(t *testing.T) {
 	// Goal: every field of the Type-5 comes from the Type-7, not from a stale copy or a
 	// default. Method: translate, change every field of the Type-7, translate again.
 	eng, nssa := nssaTransEngine(t, "10.0.6.9")
+	t.Cleanup(eng.shutdown)
+	// setConfig armed the SPF back-off timer, and its run reads eng.lsdb from the timer's
+	// goroutine (srAttachPrimaryLabels). Stop joins a run in flight and arms no other, so
+	// nothing reads the field or the clock below while this test writes them. No assertion
+	// here depends on a route computation: the translator election reads reachEvery's view.
+	eng.spf.Stop()
 	// The LSDB clock is the test's, so the re-origination can pass MinLSInterval (RFC 2328
 	// section 12.4) instead of being deferred.
 	now := transTime

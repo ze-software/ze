@@ -36,11 +36,9 @@ const (
 
 	ospfV3TypeExtended = "extended"
 
-	ospfDescLimitAF    = "Narrow output to one running OSPFv3 address family"
-	ospfDescDepth      = "Expand nested OSPF details up to depth N"
-	ospfDescRecursive  = "Expand full OSPF details recursively"
-	ospfV3ScopeList    = "link, area, as"
-	ospfV3TypeListText = "router, network, inter-area-prefix, inter-area-router, as-external, nssa, link, intra-area-prefix, grace, extended"
+	ospfDescLimitAF   = "Narrow output to one running OSPFv3 address family"
+	ospfDescDepth     = "Expand nested OSPF details up to depth N"
+	ospfDescRecursive = "Expand full OSPF details recursively"
 )
 
 // ospfStatusView is the `show ospf | status` health document.
@@ -208,39 +206,74 @@ func pipeDecls() []rpc.PipeDecl {
 		{Command: cmdShowSPF, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowSPF, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf database (3).
-		{Command: cmdShowDatabase, Name: ospfPipeLimit, Description: "Narrow OSPFv2 LSAs by LSA type", Argument: ospfPipeArgText, Keys: []string{ospfLimitKeyType}},
+		{Command: cmdShowDatabase, Name: ospfPipeLimit, Description: "Narrow OSPFv2 LSAs by LSA type", Argument: ospfPipeArgText, Keys: []string{ospfLimitKeyType}, KeyValues: []rpc.KeyValueDecl{{Key: ospfLimitKeyType, Kind: valueKindLSAType}}},
 		{Command: cmdShowDatabase, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowDatabase, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf database router-information (1).
-		{Command: cmdShowDatabaseRI, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowDatabaseRI),
 		// show ospf ipv6 (2).
 		{Command: cmdShowIPv6, Name: ospfPipeStatus, Description: "Show OSPFv3 running address families and neighbor totals", Argument: ospfPipeArgNone},
 		{Command: cmdShowIPv6, Name: ospfPipeSummary, Description: "Show compact OSPFv3 instance and neighbor counts", Argument: ospfPipeArgNone},
 		// show ospf ipv6 interface (3).
-		{Command: cmdShowIPv6Interface, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6Interface),
 		{Command: cmdShowIPv6Interface, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6Interface, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 neighbor (3).
-		{Command: cmdShowIPv6Neighbor, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6Neighbor),
 		{Command: cmdShowIPv6Neighbor, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6Neighbor, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 spf (3).
-		{Command: cmdShowIPv6SPF, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6SPF),
 		{Command: cmdShowIPv6SPF, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6SPF, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 database (3).
-		{Command: cmdShowIPv6Database, Name: ospfPipeLimit, Description: "Narrow OSPFv3 LSAs by address-family, type, or scope", Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily, ospfLimitKeyType, ospfLimitKeyScope}},
+		{
+			Command: cmdShowIPv6Database, Name: ospfPipeLimit, Description: "Narrow OSPFv3 LSAs by address-family, type, or scope", Argument: ospfPipeArgText,
+			Keys: []string{keywordAddressFamily, ospfLimitKeyType, ospfLimitKeyScope},
+			KeyValues: []rpc.KeyValueDecl{
+				{Key: keywordAddressFamily, Kind: valueKindAddressFamily},
+				{Key: ospfLimitKeyType, Kind: valueKindV3LSAType},
+				{Key: ospfLimitKeyScope, Kind: valueKindLSAScope},
+			},
+		},
 		{Command: cmdShowIPv6Database, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6Database, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 database router-information (1).
-		{Command: cmdShowIPv6DatabaseRI, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6DatabaseRI),
 		// show ospf ipv6 graceful-restart (1).
-		{Command: cmdShowIPv6GracefulRestart, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6GracefulRestart),
 		// show ospf ipv6 segment-routing (1).
-		{Command: cmdShowIPv6SegmentRouting, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6SegmentRouting),
 		// show ospf ipv6 route (1).
-		{Command: cmdShowIPv6Route, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText, Keys: []string{keywordAddressFamily}},
+		addressFamilyLimitDecl(cmdShowIPv6Route),
 	}
+}
+
+// addressFamilyLimitDecl is the single-key `| limit address-family <af>`
+// operation of cmd, its key typed by the ospf-address-family kind.
+func addressFamilyLimitDecl(cmd string) rpc.PipeDecl {
+	return rpc.PipeDecl{
+		Command: cmd, Name: ospfPipeLimit, Description: ospfDescLimitAF, Argument: ospfPipeArgText,
+		Keys:      []string{keywordAddressFamily},
+		KeyValues: []rpc.KeyValueDecl{{Key: keywordAddressFamily, Kind: valueKindAddressFamily}},
+	}
+}
+
+// ospfDefaultSelectorCommands names the commands that declare a default
+// selector (commandDecls): the dispatcher judges every word typed after them,
+// so neither the proxy nor the engine reads their positional words.
+var ospfDefaultSelectorCommands = defaultSelectorCommands(commandDecls())
+
+// defaultSelectorCommands answers the name of each command of decls that
+// declares a default selector.
+func defaultSelectorCommands(decls []sdk.CommandDecl) map[string]bool {
+	out := make(map[string]bool, len(decls))
+	for i := range decls {
+		if decls[i].DefaultSelector != "" {
+			out[decls[i].Name] = true
+		}
+	}
+	return out
 }
 
 // executeOSPFCommand executes one OSPF plugin command with its parsed Stage 3/4 pipes.
@@ -250,8 +283,12 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 			"The OSPF plugin has not completed startup configuration yet.",
 			"ze show status")
 	}
+	// A command that declares a default selector reads no positional word: the
+	// dispatcher has rewritten or refused every word typed after it.
 	if strings.HasPrefix(cmd, "show ") && len(cmdArgs) > 0 {
-		return ospfStatusError, "", refuseRetiredOSPFArgs(cmd, cmdArgs)
+		if !ospfDefaultSelectorCommands[cmd] {
+			return ospfStatusError, "", refuseRetiredOSPFArgs(cmd, cmdArgs)
+		}
 	}
 	switch cmd {
 	case cmdShowProcess:
@@ -438,11 +475,7 @@ func executeShowOSPFDatabase(e *engine, pipes []sdk.PipeOperation) (string, any,
 	} else {
 		lsType, ok := ospfDatabaseTypeMap[typeToken]
 		if !ok {
-			return ospfStatusError, "", opererr.New(
-				"unknown LSA type "+strconv.Quote(typeToken)+" in | limit type",
-				"valid OSPFv2 LSA types are: "+ospfDatabaseTypeList,
-				"show ospf database | limit type router",
-			)
+			return ospfStatusError, "", unjudgedLimitValue(cmdShowDatabase, ospfLimitKeyType, typeToken, valueKindLSAType)
 		}
 		snap = e.databaseFilteredSnapshot(lsType)
 	}
@@ -556,15 +589,9 @@ func parseOSPFV2DatabaseLimit(pipes []sdk.PipeOperation) (string, error) {
 				"show ospf database | limit type router",
 			)
 		}
-		val := strings.ToLower(op.Args[1])
-		if _, ok := ospfDatabaseTypeMap[val]; !ok {
-			return "", opererr.New(
-				"unknown LSA type "+strconv.Quote(op.Args[1])+" in | limit type",
-				"valid OSPFv2 LSA types are: "+ospfDatabaseTypeList,
-				"show ospf database | limit type router",
-			)
-		}
-		lsaType = val
+		// The ospf-lsa-type kind judged the value before the command ran
+		// (limit_kinds.go); executeShowOSPFDatabase only converts it.
+		lsaType = strings.ToLower(op.Args[1])
 	}
 	return lsaType, nil
 }
@@ -614,22 +641,17 @@ func parseOSPFV3DatabaseLimits(cmd string, pipes []sdk.PipeOperation) (ospfLimit
 		case keywordAddressFamily:
 			filter.addressFamily = val
 		case ospfLimitKeyType:
+			// The ospfv3-lsa-type and ospf-lsa-scope kinds judged these
+			// values before the command ran (limit_kinds.go); a miss here
+			// reached the handler unjudged.
 			mapped, ok := ospfV3DatabaseTypeMap[val]
 			if !ok {
-				return ospfLimitFilter{}, opererr.New(
-					"unknown OSPFv3 LSA type "+strconv.Quote(op.Args[1])+" in | limit type",
-					"valid OSPFv3 LSA types are: "+ospfV3TypeListText,
-					cmd+" | limit type router",
-				)
+				return ospfLimitFilter{}, unjudgedLimitValue(cmd, ospfLimitKeyType, op.Args[1], valueKindV3LSAType)
 			}
 			filter.lsaType = mapped
 		case ospfLimitKeyScope:
 			if _, err := v3ScopeSelector(val); err != nil {
-				return ospfLimitFilter{}, opererr.New(
-					"unknown OSPFv3 flooding scope "+strconv.Quote(op.Args[1])+" in | limit scope",
-					"valid OSPFv3 flooding scopes are: "+ospfV3ScopeList,
-					cmd+" | limit scope area",
-				)
+				return ospfLimitFilter{}, unjudgedLimitValue(cmd, ospfLimitKeyScope, op.Args[1], valueKindLSAScope)
 			}
 			filter.scope = val
 		default:
@@ -688,72 +710,17 @@ func countFullNeighbors(rows []any) int {
 }
 
 // refuseRetiredOSPFArgs builds an actionable operator error when a caller supplies
-// positional tokens (retired subcommands or removed address-family path leaves) to a
-// surviving OSPF show command.
+// positional tokens (a retired detail subcommand) to a surviving OSPF show command
+// that declares no default selector. A command that declares one never reaches it:
+// the dispatcher judges its words and refuses its retired spellings from the
+// declaration (commandDecls, limit_kinds.go).
 func refuseRetiredOSPFArgs(cmd string, args []string) *opererr.Error {
-	first := strings.ToLower(args[0])
-	if first == keywordAddressFamily {
-		fix := cmd + " | limit address-family ipv6-unicast"
-		if len(args) > 1 && args[1] != "" {
-			fix = cmd + " | limit address-family " + args[1]
-		}
-		return opererr.New(
-			cmd+" no longer accepts the address-family path keyword",
-			"OSPFv3 address-family narrowing moved onto the | limit address-family <af> pipe",
-			fix,
-		)
-	}
-	if first == "detail" {
+	if strings.EqualFold(args[0], "detail") {
 		return opererr.New(
 			strconv.Quote(cmd+" detail")+" is retired",
-			"detail expansion moved onto | depth 2 and | recursive",
+			whyRetiredDetail,
 			cmd+" | recursive",
 		)
-	}
-	switch cmd {
-	case cmdShowDatabase:
-		if _, isType := ospfDatabaseTypeMap[first]; isType {
-			fix := cmdShowDatabase + " | limit type " + first
-			if len(args) > 1 && strings.EqualFold(args[1], "detail") {
-				fix += " | recursive"
-			}
-			return opererr.New(
-				strconv.Quote(cmd+" "+strings.Join(args, " "))+" is retired",
-				"OSPFv2 LSA-type views moved onto | limit type <type> (compose with | recursive for opaque detail)",
-				fix,
-			)
-		}
-	case cmdShowIPv6Database:
-		switch first {
-		case ospfLimitKeyScope:
-			val := scopeAreaName
-			if len(args) > 1 && args[1] != "" {
-				val = strings.ToLower(args[1])
-			}
-			return opererr.New(
-				strconv.Quote(cmd+" scope "+val)+" is retired",
-				"OSPFv3 flooding-scope views moved onto | limit scope <link|area|as>",
-				cmdShowIPv6Database+" | limit scope "+val,
-			)
-		case ospfV3TypeExtended:
-			return opererr.New(
-				strconv.Quote(cmd+" extended")+" is retired",
-				"OSPFv3 extended LSAs moved onto | limit type extended",
-				cmdShowIPv6Database+" | limit type extended",
-			)
-		case dbTypeRouter:
-			return opererr.New(
-				strconv.Quote(cmd+" "+strings.Join(args, " "))+" is retired",
-				"OSPFv3 Router-LSA views moved onto | limit type router",
-				cmdShowIPv6Database+" | limit type router | recursive",
-			)
-		case "segment-routing":
-			return opererr.New(
-				strconv.Quote(cmd+" segment-routing")+" is retired",
-				"use the canonical show ospf ipv6 segment-routing command instead of the duplicate database view",
-				cmdShowIPv6SegmentRouting,
-			)
-		}
 	}
 	var problem textbuf.Buffer
 	problem.Str(cmd).Str(" does not accept positional arguments ").Quoted(strings.Join(args, " "))

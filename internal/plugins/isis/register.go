@@ -220,6 +220,10 @@ func registerISIS() {
 	// never leak downward.
 	command.RegisterChildBoundary(cmdShowISIS, nil)
 
+	// The type of `show isis route | limit family`, judged by the dispatcher
+	// before the command runs (route_family_kind.go).
+	registerRouteFamilyKind()
+
 	reg := registry.Registration{
 		Name:        componentName,
 		Description: "Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP",
@@ -702,8 +706,11 @@ func commandDecls() []sdk.CommandDecl {
 			Name:      cmdShowRoute,
 			ShortHelp: "Show IS-IS-computed routes",
 			Description: "Lists IPv4 and IPv6 routes installed by IS-IS SPF wrapped in a routes array. " +
-				"Narrow by address family with | limit family ipv4 or | limit family ipv6.",
+				"Narrow by address family with | limit family ipv4 or | limit family ipv6; " +
+				"one word after the command is that family (show isis route ipv6).",
 			Shape: shapeTab,
+			// One word typed after the command is the value of `| limit family`.
+			DefaultSelector: limitKeyFamily,
 			Columns: []string{
 				"prefix", limitKeyFamily, colLevel, "metric", "next-hops",
 			},
@@ -833,6 +840,7 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow IS-IS routes by address family (ipv4 or ipv6)",
 			Argument:    pipeArgText,
 			Keys:        []string{limitKeyFamily},
+			KeyValues:   []rpc.KeyValueDecl{{Key: limitKeyFamily, Kind: valueKindRouteFamily}},
 		},
 		{
 			Command:     cmdShowInterface,

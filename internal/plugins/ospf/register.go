@@ -143,6 +143,9 @@ func ospfSends() []rpc.MessageSendDecl {
 }
 
 func registerOSPF() {
+	// The types of the `show ospf*` `| limit` keys, judged by the dispatcher
+	// before a command runs (limit_kinds.go).
+	registerLimitKinds()
 	// The filter attachment points this plugin's config holds, with the route
 	// fields their routes carry and a filter there may set (the route field
 	// vocabulary, internal/component/policy/fields.go).
@@ -900,6 +903,12 @@ const (
 // without starting an engine, and the runner sends it in the Stage 1
 // registration message, which a running daemon reads.
 //
+// A command whose `| limit` operation declares keys names one of them as its
+// DefaultSelector, so the dispatcher takes the one word typed after it as that
+// key's value, and declares the retired spellings that key replaced
+// (limit_kinds.go); neither its proxy nor the engine reads a positional word of
+// such a command.
+//
 // Every Name is a string literal or a package constant, because `./le cli dispatch check`
 // reads these literals from the source (pluginCommandDecls, internal/le/cli/dispatch) and
 // refuses a name it cannot read there.
@@ -937,13 +946,17 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
 		},
 		{
-			Name:  cmdShowDatabase,
-			Shape: rpc.AnswerTypeDocument,
+			Name:             cmdShowDatabase,
+			Shape:            rpc.AnswerTypeDocument,
+			DefaultSelector:  ospfLimitKeyType,
+			RetiredSpellings: databaseRetiredSpellings(),
 		},
 		{
-			Name:    cmdShowDatabaseRI,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: riV2ViewColumns(),
+			Name:             cmdShowDatabaseRI,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          riV2ViewColumns(),
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowDatabaseRI, false),
 		},
 		{
 			Name:  cmdShowTEDatabase,
@@ -994,46 +1007,63 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: []string{keywordAddressFamily, fieldInstanceID, colRouterID, "areas", "neighbors"},
 		},
 		{
-			Name:    cmdShowIPv6Interface,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, labelInterface, "ipsec", "installed"},
+			Name:             cmdShowIPv6Interface,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, labelInterface, "ipsec", "installed"},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6Interface, true),
 		},
 		{
-			Name:    cmdShowIPv6GracefulRestart,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, "restarter-enabled", "helper-enabled", "restarting", "restart-interval", "helpers"},
+			Name:             cmdShowIPv6GracefulRestart,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, "restarter-enabled", "helper-enabled", "restarting", "restart-interval", "helpers"},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6GracefulRestart, false),
 		},
 		{
-			Name:    cmdShowIPv6SegmentRouting,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, labelFamily, "enabled", "srgb", "srlb", "prefix-sids", "adj-sids"},
+			Name:             cmdShowIPv6SegmentRouting,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, labelFamily, "enabled", "srgb", "srlb", "prefix-sids", "adj-sids"},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6SegmentRouting, false),
 		},
 		{
 			Name:    cmdShowIPv6Database,
 			Shape:   rpc.AnswerTypeTable,
 			Columns: []string{keywordAddressFamily, fieldInstanceID, "lsas"},
+			// One word after the command is an OSPFv3 LSA type (`| limit type`).
+			DefaultSelector:  ospfLimitKeyType,
+			RetiredSpellings: v3DatabaseRetiredSpellings(),
 		},
 		{
-			Name:    cmdShowIPv6DatabaseRI,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: riViewColumns(),
+			Name:             cmdShowIPv6DatabaseRI,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          riViewColumns(),
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6DatabaseRI, false),
 		},
 		{
-			Name:          cmdShowIPv6Neighbor,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{keywordAddressFamily, fieldInstanceID, colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR},
-			AddressFields: []string{colAddress},
+			Name:             cmdShowIPv6Neighbor,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR},
+			AddressFields:    []string{colAddress},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6Neighbor, true),
 		},
 		{
-			Name:    cmdShowIPv6SPF,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
+			Name:             cmdShowIPv6SPF,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6SPF, true),
 		},
 		{
-			Name:          cmdShowIPv6Route,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{keywordAddressFamily, fieldInstanceID, colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields: []string{colPrefix},
+			Name:             cmdShowIPv6Route,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{keywordAddressFamily, fieldInstanceID, colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
+			AddressFields:    []string{colPrefix},
+			DefaultSelector:  keywordAddressFamily,
+			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6Route, false),
 		},
 
 		// Operational clear / request / debug commands.

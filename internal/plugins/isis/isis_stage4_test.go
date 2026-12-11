@@ -37,6 +37,13 @@ func registerISISPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q on %q %q", decl.Argument, decl.Command, decl.Name)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -44,10 +51,14 @@ func registerISISPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
 	decls := commandDecls()
+	if err := rpc.ValidateCommandDeclarations(decls, pipeDecls()); err != nil {
+		t.Fatalf("ValidateCommandDeclarations: %v", err)
+	}
 	cmds := make([]string, 0, len(decls))
 	for i := range decls {
 		cmds = append(cmds, decls[i].Name)
@@ -56,6 +67,12 @@ func registerISISPipesForTest(t *testing.T) {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	// The default selector and retired spellings, as Stage 1 records them, so
+	// command.CanonicalLine judges the words typed after a command.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
+	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(owner) })
 }
 
 func newStage4PopulatedEngine(t *testing.T) *engine {
@@ -216,7 +233,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		require.NotEmpty(t, decl.Columns, "command %q must declare human-first Columns", path)
 		require.Equal(t, want.addressFields, decl.AddressFields, "command %q AddressFields", path)
 	}
-	for _, retired := range []string{retiredShowDatabaseDetail, retiredShowRouteIPv6} {
+	for _, retired := range []string{retiredShowDatabaseDetail, "show isis route ipv6"} {
 		_, exists := showFound[retired]
 		require.False(t, exists, "retired command %q must be removed from commandDecls()", retired)
 	}
@@ -348,10 +365,14 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.Equal(t, float64(2), overview["interfaces-total"])
 	require.Equal(t, float64(1), overview["interfaces-active"])
 	require.Equal(t, float64(1), overview["adjacencies-up"])
-	require.GreaterOrEqual(t, overview["lsps-l1"].(float64), float64(2))
+	lspsL1, isNumber := overview["lsps-l1"].(float64)
+	require.True(t, isNumber, "lsps-l1 = %#v, want a number", overview["lsps-l1"])
+	require.GreaterOrEqual(t, lspsL1, float64(2))
 	require.Equal(t, float64(1), overview["routes-ipv4"])
 	require.Equal(t, float64(1), overview["routes-ipv6"])
-	require.GreaterOrEqual(t, overview["spf-runs"].(float64), float64(1))
+	spfRuns, isNumber := overview["spf-runs"].(float64)
+	require.True(t, isNumber, "spf-runs = %#v, want a number", overview["spf-runs"])
+	require.GreaterOrEqual(t, spfRuns, float64(1))
 
 	statusObj := decodeJSONObject(t, execISISRaw(t, eng, cmdShowISIS, []sdk.PipeOperation{{Name: pipeOpStatus}}))
 	require.Equal(t, true, statusObj["configured"])
@@ -436,7 +457,8 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 		rows, isArr := obj["routes"].([]any)
 		require.True(t, isArr)
 		require.Len(t, rows, 1, "limit family %s must return 1 IPv4 route", famArg)
-		row0 := rows[0].(map[string]any)
+		row0, isObject := rows[0].(map[string]any)
+		require.True(t, isObject, "route row = %#v, want an object", rows[0])
 		require.Equal(t, familyIPv4, row0["family"])
 		require.Equal(t, "198.51.100.0/24", row0["prefix"])
 	}
@@ -450,17 +472,22 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 		rows, isArr := obj["routes"].([]any)
 		require.True(t, isArr)
 		require.Len(t, rows, 1, "limit family %s must return 1 IPv6 route", famArg)
-		row0 := rows[0].(map[string]any)
+		row0, isObject := rows[0].(map[string]any)
+		require.True(t, isObject, "route row = %#v, want an object", rows[0])
 		require.Equal(t, familyIPv6, row0["family"])
 		require.Equal(t, "2001:db8:2::/48", row0["prefix"])
 	}
 
-	// Refusal on invalid family or unknown limit key.
+	// A family the dispatcher did not judge (it refuses `ipv99` by the
+	// isis-route-family kind, TestISISRouteFamilyJudgedByDispatcher) is refused
+	// by the engine as an internal error, never answered; an unknown limit key
+	// is refused too.
 	st, _, err = eng.executeCommand(cmdShowRoute, nil, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv99"}},
 	})
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
+	require.Contains(t, err.Error(), "internal error")
 	require.Contains(t, err.Error(), "show isis route | limit family ipv6")
 
 	st, _, err = eng.executeCommand(cmdShowRoute, nil, []sdk.PipeOperation{
@@ -501,18 +528,20 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "show isis database | depth 2")
 
-	resp, err = forwardShowRoute(&pluginserver.CommandContext{}, commandtest.Args("ipv6"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "show isis route | limit family ipv6")
-
 	st, _, err = eng.executeCommand(retiredShowDatabaseDetail, nil, nil)
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
 	require.Contains(t, err.Error(), "show isis database | depth 2")
 
-	st, _, err = eng.executeCommand(retiredShowRouteIPv6, nil, nil)
+	// `show isis route ipv6` is no longer refused: `show isis route` declares
+	// `family` its default selector, so the dispatcher runs it as its pipe form
+	// before the command runs (AC-9), and the engine knows no such command.
+	line, err := command.CanonicalLine("show isis route ipv6")
+	require.NoError(t, err)
+	require.Equal(t, "show isis route | limit family ipv6", line)
+
+	st, _, err = eng.executeCommand("show isis route ipv6", nil, nil)
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
-	require.Contains(t, err.Error(), "show isis route | limit family ipv6")
+	require.Contains(t, err.Error(), "unknown command")
 }

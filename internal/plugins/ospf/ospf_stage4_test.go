@@ -5,6 +5,7 @@ package ospf
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -95,6 +97,13 @@ func registerOSPFPipesForStage4Test(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q on %q (%q)", decl.Argument, decl.Name, decl.Command)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[kv.Key] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -102,10 +111,14 @@ func registerOSPFPipesForStage4Test(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
 	decls := commandDecls()
+	if err := rpc.ValidateCommandDeclarations(decls, pipeDecls()); err != nil {
+		t.Fatalf("ValidateCommandDeclarations: %v", err)
+	}
 	cmds := make([]string, 0, len(decls))
 	for i := range decls {
 		cmds = append(cmds, decls[i].Name)
@@ -114,6 +127,12 @@ func registerOSPFPipesForStage4Test(t *testing.T) {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	// The default selectors and retired spellings, as Stage 1 records them, so
+	// command.CanonicalLine judges the words typed after a command.
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
+	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(owner) })
 	declared, err := command.PluginShapesFromDecls(decls)
 	if err != nil {
 		t.Fatalf("PluginShapesFromDecls: %v", err)
@@ -475,7 +494,10 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 	}
 	recIface := decodeStage4Object(t, "show ospf interface | recursive",
 		execOSPFStage4JSON(t, v4, inst, v6, cmdShowInterface, []sdk.PipeOperation{{Name: ospfPipeRecursive}}))
-	recRows := recIface["interfaces"].([]any)
+	recRows, ok := recIface["interfaces"].([]any)
+	if !ok || len(recRows) == 0 {
+		t.Fatalf("recursive interfaces = %#v, want a row", recIface["interfaces"])
+	}
 	if row, ok := recRows[0].(map[string]any); !ok {
 		t.Fatalf("recursive interface row is not an object")
 	} else if _, hasDetail := row["opaque-capable-neighbors"]; !hasDetail {
@@ -529,8 +551,14 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 		if !ok || len(dbs) != 1 {
 			t.Fatalf("scope %q databases = %#v, want 1 AF record", sc, obj["databases"])
 		}
-		dbMap := dbs[0].(map[string]any)
-		lsas := dbMap["lsas"].([]any)
+		dbMap, isObject := dbs[0].(map[string]any)
+		if !isObject {
+			t.Fatalf("scope %q database = %#v, want an object", sc, dbs[0])
+		}
+		lsas, isList := dbMap["lsas"].([]any)
+		if !isList {
+			t.Fatalf("scope %q lsas = %#v, want a list", sc, dbMap["lsas"])
+		}
 		if len(lsas) == 0 {
 			t.Errorf("scope %q returned 0 LSAs; expected seeded LSA in that scope", sc)
 		}
@@ -540,7 +568,14 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 			{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv6Unicast}},
 			{Name: ospfPipeLimit, Args: []string{ospfLimitKeyType, ospfV3TypeExtended}},
 		}))
-	extDB := extObj["databases"].([]any)[0].(map[string]any)
+	extDBs, ok := extObj["databases"].([]any)
+	if !ok || len(extDBs) == 0 {
+		t.Fatalf("| limit type extended databases = %#v, want an AF record", extObj["databases"])
+	}
+	extDB, ok := extDBs[0].(map[string]any)
+	if !ok {
+		t.Fatalf("| limit type extended database = %#v, want an object", extDBs[0])
+	}
 	if lsas, ok := extDB["lsas"].([]any); !ok || len(lsas) != 1 {
 		t.Errorf("| limit type extended lsas = %#v, want 1 E-Router LSA", extDB["lsas"])
 	}
@@ -560,10 +595,58 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 
 // TestOSPFStage4RetiredSubcommandRefusals verifies that passing retired subcommand
 // tokens or the removed address-family path keyword returns actionable pipe fixes.
+// A command that declares a default selector has its words judged by the
+// dispatcher (command.CanonicalLine) from its declared retired spellings, and a
+// single LSA-type word is that selector's value, run as its pipe form (AC-9,
+// AC-11); a command that declares none still refuses in its handler.
 //
 // VALIDATES: AC-1, AC-6 clean refusal of retired paths.
 // PREVENTS: silent fallback or opaque errors when an operator types a retired OSPF path.
 func TestOSPFStage4RetiredSubcommandRefusals(t *testing.T) {
+	registerOSPFPipesForStage4Test(t)
+	refused := []struct {
+		line    string
+		wantFix string
+	}{
+		{"show ospf database opaque-area detail", "show ospf database | limit type opaque-area | recursive"},
+		{"show ospf database detail", "show ospf database | recursive"},
+		{"show ospf ipv6 database scope area", "show ospf ipv6 database | limit scope area"},
+		{"show ospf ipv6 database scope", "show ospf ipv6 database | limit scope area"},
+		{"show ospf ipv6 database segment-routing", "show ospf ipv6 segment-routing"},
+		{"show ospf ipv6 database router detail", "show ospf ipv6 database | limit type router | recursive"},
+		{"show ospf ipv6 neighbor address-family ipv6-unicast", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
+		{"show ospf ipv6 neighbor address-family", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
+		{"show ospf ipv6 neighbor detail", "show ospf ipv6 neighbor | recursive"},
+		{"show ospf ipv6 neighbor address-family ipv4-unicast detail", "show ospf ipv6 neighbor | limit address-family ipv4-unicast | recursive"},
+		{"show ospf ipv6 route address-family ipv4-unicast", "show ospf ipv6 route | limit address-family ipv4-unicast"},
+	}
+	for _, tc := range refused {
+		_, err := command.CanonicalLine(tc.line)
+		var refusal *opererr.Error
+		if !errors.As(err, &refusal) {
+			t.Errorf("CanonicalLine(%q) = %v, want an operator refusal", tc.line, err)
+			continue
+		}
+		if refusal.Fix() != tc.wantFix {
+			t.Errorf("CanonicalLine(%q) fix = %q, want %q", tc.line, refusal.Fix(), tc.wantFix)
+		}
+	}
+	rewritten := map[string]string{
+		"show ospf database router":            "show ospf database | limit type router",
+		"show ospf ipv6 database extended":     "show ospf ipv6 database | limit type extended",
+		"show ospf ipv6 neighbor ipv6-unicast": "show ospf ipv6 neighbor | limit address-family ipv6-unicast",
+	}
+	for line, want := range rewritten {
+		got, err := command.CanonicalLine(line)
+		if err != nil {
+			t.Errorf("CanonicalLine(%q) refused: %v", line, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("CanonicalLine(%q) = %q, want %q", line, got, want)
+		}
+	}
+
 	v4, inst, v6 := newStage4TestEngines(t)
 	cases := []struct {
 		cmd     string
@@ -573,13 +656,6 @@ func TestOSPFStage4RetiredSubcommandRefusals(t *testing.T) {
 		{cmdShowNeighbor, []string{"detail"}, "show ospf neighbor | recursive"},
 		{cmdShowInterface, []string{"detail"}, "show ospf interface | recursive"},
 		{cmdShowSPF, []string{"detail"}, "show ospf spf | recursive"},
-		{cmdShowDatabase, []string{"router"}, "show ospf database | limit type router"},
-		{cmdShowDatabase, []string{"opaque-area", "detail"}, "show ospf database | limit type opaque-area | recursive"},
-		{cmdShowIPv6Database, []string{"scope", "area"}, "show ospf ipv6 database | limit scope area"},
-		{cmdShowIPv6Database, []string{"extended"}, "show ospf ipv6 database | limit type extended"},
-		{cmdShowIPv6Database, []string{"segment-routing"}, "show ospf ipv6 segment-routing"},
-		{cmdShowIPv6Database, []string{"router", "detail"}, "show ospf ipv6 database | limit type router | recursive"},
-		{cmdShowIPv6Neighbor, []string{"address-family", "ipv6-unicast"}, "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
 	}
 	for _, tc := range cases {
 		st, _, err := executeOSPFCommand(v4, inst, v6, tc.cmd, tc.args, nil)
