@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestIPsecStage4GatesAndChildBoundary proves Gate 1/3 compliance across all
@@ -73,8 +75,9 @@ func TestIPsecStage4GatesAndChildBoundary(t *testing.T) {
 
 // TestIPsecStage4PayloadContractsAndRefusals proves bare `show vpn ipsec`,
 // `show vpn ipsec dataplane sa/policy/drift` pass CheckCommandPayloadContract,
-// `show vpn ipsec | json` unwraps to a JSON array for existing consumers, and
-// retired subcommands (`sa`, `status`, `peer`) refuse with pipe guidance.
+// `show vpn ipsec | json` unwraps to a JSON array for existing consumers, the
+// dispatcher refuses the retired subcommands `sa` and `peer` naming their pipe
+// form, and the view word `status` runs as `| status`.
 //
 // VALIDATES: spec-cli-command-rationalization-families AC-4 and AC-6 for IKE/IPsec.
 // PREVENTS: payload contract drift or silent acceptance of retired subcommand paths.
@@ -161,18 +164,26 @@ func TestIPsecStage4PayloadContractsAndRefusals(t *testing.T) {
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowVPNIPsecDataplaneDrift, dpDriftRaw)
 
-	// Retired positional paths refuse with pipe guidance.
+	// The dispatcher judges every word after the command before the handler
+	// runs (AC-9, AC-11), so the retired subcommands are refused there as
+	// retired spellings naming their pipe form, and `status`, a view of the
+	// command, runs as `| status` rather than being refused.
 	for _, tc := range []struct {
-		arg     string
+		word    string
 		wantFix string
 	}{
 		{"sa", cmdShowVPNIPsec},
-		{"status", fixShowVPNIPsecStatus},
-		{"peer", fixShowVPNIPsecLimit},
+		{limitKeyPeer, fixShowVPNIPsecLimit},
 	} {
-		r, err := handleShowVPNIPsec(nil, commandtest.Args(tc.arg))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, r.Status)
-		require.Contains(t, r.Error, tc.wantFix)
+		line := cmdShowVPNIPsec + " " + tc.word
+		_, err := command.CanonicalLine(line)
+		require.Error(t, err, "%q", line)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "refusal of %q is not an operator error: %v", line, err)
+		require.Contains(t, refusal.Problem(), "is a retired spelling", line)
+		require.Equal(t, tc.wantFix, refusal.Fix(), line)
 	}
+	statusLine, err := command.CanonicalLine(cmdShowVPNIPsec + " " + pipeOpStatus)
+	require.NoError(t, err)
+	require.Equal(t, fixShowVPNIPsecStatus, statusLine)
 }

@@ -287,7 +287,13 @@ RFC 4303 Section 2.1 reserves SPI value zero for local use and forbids sending
 it on the wire, so zero is never a real SA. Accepting it as "every SPI" would
 make a typo look like a successful full dump.
 
-<!-- source: internal/component/ike/cmd/show_dataplane.go -- dataplaneSPISelector -->
+The dispatcher refuses it before the handler runs. `| limit spi` is judged by
+the `ipsec-spi` value kind, and one word after `show vpn ipsec dataplane sa`
+is the value of that key. The kind's check and the handler share one parse,
+`parseIPsecSPI`, so `0`, a value
+more than 4294967295 and a non-decimal word are refused with the RFC 4303 reason.
+
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- parseIPsecSPI, checkIPsecSPI -->
 
 ## Trap: an empty kernel makes a read-only test vacuous
 

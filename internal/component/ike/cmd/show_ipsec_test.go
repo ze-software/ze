@@ -3,8 +3,10 @@
 package cmd
 
 import (
+	"errors"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestShowIPsecSA_RegisteredWireMethods(t *testing.T) {
@@ -221,11 +224,48 @@ func TestShowIPsecPeer_MissingArg(t *testing.T) {
 	require.Error(t, line.ResidualRefusal())
 	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
 
-	resp, err := handleShowVPNIPsec(nil, commandtest.Args("peer", "mgmt-peer"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "| limit peer")
+	// The retired `show vpn ipsec peer <name>` is a retired spelling the
+	// dispatcher refuses before the handler runs, its fix the pipe form with
+	// the peer filled in (AC-9, AC-11); moved from a handler call carrying the
+	// words as tokens.
+	_, err = command.CanonicalLine("show vpn ipsec peer mgmt-peer")
+	require.Error(t, err)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	assert.Contains(t, refusal.Problem(), "is a retired spelling")
+	assert.Equal(t, "show vpn ipsec | limit peer mgmt-peer", refusal.Fix())
+}
+
+// VALIDATES: AC-9 and AC-11 on `show vpn ipsec`: one word is the value of
+// `| limit peer`, `status` and `summary` run their views, the retired `sa` and
+// bare `peer` are refused naming their pipe form, and the name kind refuses
+// an empty peer and one over 255 bytes, which showVPNIPsecPeerDetail refused
+// before the change.
+// PREVENTS: a retired subcommand answering, a view word read as a peer, or a
+// peer name the handler refused before reaching it now.
+func TestShowVPNIPsecDispatcherJudgesWords(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"show vpn ipsec site-b", "show vpn ipsec | limit peer site-b"},
+		{"show vpn ipsec status", "show vpn ipsec | status"},
+		{"show vpn ipsec summary", "show vpn ipsec | summary"},
+	} {
+		got, err := command.CanonicalLine(tc.input)
+		require.NoError(t, err, "CanonicalLine(%q)", tc.input)
+		assert.Equal(t, tc.want, got, "CanonicalLine(%q)", tc.input)
+	}
+	for line, fix := range map[string]string{
+		"show vpn ipsec sa":   cmdShowVPNIPsec,
+		"show vpn ipsec peer": fixShowVPNIPsecLimit,
+		"show vpn ipsec | limit peer " + strings.Repeat("p", 256): "show vpn ipsec | limit peer name1",
+		// An empty peer is refused by the name kind, as the value of its key.
+		`show vpn ipsec | limit peer ""`: "show vpn ipsec | limit peer name1",
+	} {
+		_, err := command.CanonicalLine(line)
+		require.Error(t, err, "%q", line)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "refusal of %q is not an operator error: %v", line, err)
+		assert.Equal(t, fix, refusal.Fix(), "fix of %q", line)
+	}
 }
 
 func TestShowIPsecPeer_NoEngine(t *testing.T) {
@@ -240,22 +280,20 @@ func TestShowIPsecPeer_NoEngine(t *testing.T) {
 	assert.Contains(t, resp.Error, "ipsec engine not running")
 }
 
-func TestShowIPsecPeer_InvalidName(t *testing.T) {
-	table := engine.NewSATable()
-	engine.SetActiveTableForTest(table)
-	defer engine.SetActiveTableForTest(nil)
+// The empty and the over-long peer name (TestShowIPsecPeer_InvalidName before
+// the change) are refused by the name kind before the handler runs:
+// TestShowVPNIPsecDispatcherJudgesWords.
 
-	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyPeer, ""}},
-	})
-	resp, err := handleShowVPNIPsec(nil, args)
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-}
-
+// VALIDATES: the name-kind owner rule, a peer with no active IKE SA is refused
+// naming the peers that hold one, each once.
+// PREVENTS: an unknown peer answering no rows, or a refusal naming no peer.
 func TestShowIPsecPeer_NotFound(t *testing.T) {
 	table := engine.NewSATable()
+	for i, name := range []string{"west", "east", "east"} {
+		sa := &engine.SA{PeerName: name, State: engine.StateEstablished}
+		sa.InitiatorSPI[0] = byte(i + 1)
+		require.True(t, table.Insert(sa))
+	}
 	engine.SetActiveTableForTest(table)
 	defer engine.SetActiveTableForTest(nil)
 
@@ -267,6 +305,7 @@ func TestShowIPsecPeer_NotFound(t *testing.T) {
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	msg := resp.Error
 	assert.Contains(t, msg, "peer not found")
+	assert.Contains(t, msg, "the peers with one are east, west")
 }
 
 // VALIDATES: `show vpn ipsec` registers `| limit peer <name>`, `| status`, and

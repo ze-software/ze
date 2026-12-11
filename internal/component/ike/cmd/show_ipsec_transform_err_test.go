@@ -1,4 +1,4 @@
-// VALIDATES: show vpn ipsec sa reports an unresolved ESP transform as an error
+// VALIDATES: show vpn ipsec reports an unresolved ESP transform as an error
 // PREVENTS: an empty esp-integrity reading as a negotiated value
 package cmd
 

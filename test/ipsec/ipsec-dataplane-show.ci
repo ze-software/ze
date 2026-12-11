@@ -113,8 +113,9 @@ command=show vpn ipsec dataplane drift
 expect=command-error:contains=cannot enumerate the SAD
 
 # RFC 4303 Section 2.1 reserves SPI 0, so `| limit spi 0` refuses it rather than
-# treating a typo as a full dump. The handler enforces RFC 4303 Section 2.1 and
-# names both the RFC and the valid range (1..4294967295).
+# treating a typo as a full dump. The dispatcher's ipsec-spi value kind refuses
+# the value before the handler runs, and its why names both the RFC and the
+# valid range (1..4294967295).
 command=show vpn ipsec dataplane sa | limit spi 0
 expect=command-error:contains=RFC 4303
 # One expectation per command: the same refusal again, for its bounds.

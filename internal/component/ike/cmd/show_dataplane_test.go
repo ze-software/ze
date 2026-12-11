@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestShowDataplaneRegistered is the wiring test: the three dataplane wire
@@ -298,38 +299,106 @@ func TestShowDataplaneSASelectsOneSPI(t *testing.T) {
 	rows := rowsOf(t, resp, "sas")
 	require.Len(t, rows, 1)
 	require.Equal(t, uint32(200), rows[0]["spi"])
+}
 
-	posResp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args("spi", "200"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, posResp.Status)
-	require.Contains(t, posResp.Error, "| limit spi")
+// VALIDATES: AC-9 and AC-11 on `show vpn ipsec dataplane sa`: one word after
+// the command is the value of its default selector `| limit spi`, written in
+// the canonical spelling the ipsec-spi kind answers, and the old `spi <spi>`
+// two-word spelling is refused naming the pipe form. Moved from the handler
+// half of TestShowDataplaneSASelectsOneSPI, which refused the words as tokens.
+// PREVENTS: a typed SPI reaching the handler as an open word, or `0200`
+// selecting differently from `200`.
+func TestShowDataplaneSADispatcherRewritesSPIShorthand(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"show vpn ipsec dataplane sa 200", "show vpn ipsec dataplane sa | limit spi 200"},
+		{"show vpn ipsec dataplane sa 0200", "show vpn ipsec dataplane sa | limit spi 200"},
+		{"show vpn ipsec dataplane sa | limit spi 0200", "show vpn ipsec dataplane sa | limit spi 200"},
+		{"show vpn ipsec dataplane sa 4294967295", "show vpn ipsec dataplane sa | limit spi 4294967295"},
+	} {
+		got, err := command.CanonicalLine(tc.input)
+		require.NoError(t, err, "CanonicalLine(%q)", tc.input)
+		require.Equal(t, tc.want, got, "CanonicalLine(%q)", tc.input)
+	}
+
+	_, err := command.CanonicalLine("show vpn ipsec dataplane sa spi 200")
+	require.Error(t, err)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	require.Equal(t, fixDataplaneSAKindExample, refusal.Fix())
+}
+
+// fixDataplaneSAKindExample is the fix the dispatcher writes for a refused
+// `show vpn ipsec dataplane sa` line: the pipe form carrying the ipsec-spi
+// kind's example SPI (KindExample), so the fix runs when pasted.
+const fixDataplaneSAKindExample = "show vpn ipsec dataplane sa | limit spi 256"
+
+// requireSPIKindRefusal asserts that the dispatcher refuses line with the
+// ipsec-spi kind's form as the why (RFC 4303 Section 2.1 and the valid range)
+// and fix as the pasteable correction.
+func requireSPIKindRefusal(t *testing.T, line, fix string) {
+	t.Helper()
+	_, err := command.CanonicalLine(line)
+	require.Error(t, err, "%q must be refused", line)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal of %q is not an operator error: %v", line, err)
+	require.Contains(t, refusal.Why(), "RFC 4303", "why of %q", line)
+	require.Contains(t, refusal.Why(), "1..4294967295", "why of %q", line)
+	require.Equal(t, fix, refusal.Fix(), "fix of %q", line)
 }
 
 // TestShowDataplaneSARejectsSPIZero pins RFC 4303 Section 2.1: SPI 0 is reserved
 // and never names an installed SA. Treating it as "every SPI" would make a typo
-// look like a successful full dump.
+// look like a successful full dump. The ipsec-spi kind refuses it in the
+// dispatcher, typed as a pipe value or as the one-word shorthand, so the
+// handler never runs and no row is answered (AC-11; the handler refused it
+// before the change).
 func TestShowDataplaneSARejectsSPIZero(t *testing.T) {
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi 0", fixDataplaneSAKindExample)
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 0", fixDataplaneSAKindExample)
+}
+
+// TestShowDataplaneSARejectsSPIAboveRange pins the rest of the ipsec-spi form:
+// a value over 32 bits, a sign, and a word that is not a decimal number are
+// refused by the dispatcher with the form and a pasteable fix.
+func TestShowDataplaneSARejectsSPIAboveRange(t *testing.T) {
+	for _, raw := range []string{"4294967296", "-1", "+1", "not-a-number"} {
+		requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi "+raw, fixDataplaneSAKindExample)
+	}
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 4294967296", fixDataplaneSAKindExample)
+}
+
+// VALIDATES: the ipsec-spi kind's check accepts exactly what the handler's
+// strconv.ParseUint(value, 10, 32) with a non-zero test accepted before the
+// change, answering the value without leading zeros.
+// PREVENTS: the kind and the handler's conversion disagreeing on a value.
+func TestIPsecSPIKindCheck(t *testing.T) {
+	for value, want := range map[string]string{
+		"1": "1", "200": "200", "0200": "200", "4294967295": "4294967295",
+	} {
+		got, verdict := checkIPsecSPI(value)
+		require.Equal(t, command.ValueAccepted, verdict, "%q", value)
+		require.Equal(t, want, got, "%q", value)
+	}
+	for _, value := range []string{"", "0", "00", "4294967296", "-1", "+1", " 1", "1 ", "0x10", "abc"} {
+		got, verdict := checkIPsecSPI(value)
+		require.Equal(t, command.ValueMalformed, verdict, "%q", value)
+		require.Empty(t, got, "%q", value)
+	}
+}
+
+// VALIDATES: a `| limit spi` value that reached the handler without the
+// ipsec-spi check is an internal fault, never a second operator refusal
+// (no-layering, AC-11), and it answers no rows.
+// PREVENTS: the handler judging the value the kind already judges.
+func TestShowDataplaneSAUnjudgedSPIIsInternalFault(t *testing.T) {
 	useDataplane(t, &fakeDataplane{sas: []dataplane.SAInfo{{SPI: 100}}})
 
 	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeySPI, "0"}},
 	}))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "RFC 4303")
-	require.Nil(t, resp.Data, "a refusal must carry no rows")
-}
-
-func TestShowDataplaneSARejectsSPIAboveRange(t *testing.T) {
-	useDataplane(t, &fakeDataplane{})
-
-	for _, raw := range []string{"4294967296", "-1", "not-a-number"} {
-		resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-			{Name: pipeOpLimit, Args: []string{limitKeySPI, raw}},
-		}))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, resp.Status, "spi %q must be refused", raw)
-	}
+	require.Error(t, err)
+	require.Nil(t, resp, "an internal fault must carry no rows")
+	require.Contains(t, err.Error(), valueKindSPI)
 }
 
 func TestShowDataplaneSAAcceptsMaxSPI(t *testing.T) {

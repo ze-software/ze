@@ -3097,10 +3097,10 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 
 | Command | What it reads |
 |---|---|
-| `show vpn ipsec dataplane sa [spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. SPI 0 is refused under RFC 4303 Section 2.1 |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
 | `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has), and `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
-<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
 
 RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this command tree.
 
@@ -3205,13 +3205,24 @@ and carries no traffic.
 |---|---|
 | `show vpn ipsec \| status` | Tunnel and peer status summary |
 | `show vpn ipsec` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer |
-| `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
+| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
 | `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms |
 | `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events |
 | `show pki certificates` | List loaded certificates with expiry information |
+
+The pipe form is the canonical spelling. One word after `show vpn ipsec` is a
+short form of it: `show vpn ipsec site-b` runs as
+`show vpn ipsec | limit peer site-b`, and `show vpn ipsec status` runs as
+`show vpn ipsec | status`. For a peer named `status`, `summary`, `sa` or
+`peer`, type `| limit peer <name>`. A peer with no active SA is refused, and
+the refusal names the peers that hold one. The retired spellings
+`show vpn ipsec sa`, `show vpn ipsec peer <name>` and
+`show vpn ipsec peer name <name>` are refused, and each
+refusal gives the command to type.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- registerShowVPNIPsecSelector, showVPNIPsecPeerDetail, activePeersWhy -->
 
 When scripting these commands with `| json`, decode the rendered answer rather
 than the handler's internal wrapper. The JSON formatter unwraps a single-key

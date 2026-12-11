@@ -1,4 +1,4 @@
-// Design: docs/architecture/ike/ipsec-10-cli-diag.md -- show vpn ipsec sa
+// Design: docs/architecture/ike/ipsec-10-cli-diag.md -- show vpn ipsec
 // VALIDATES: the SA row carries virtual-ip, the leased inner addresses (AC-33).
 // PREVENTS: a lease the operator cannot see, and null where the SA holds no lease.
 

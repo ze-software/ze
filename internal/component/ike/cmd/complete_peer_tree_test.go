@@ -5,6 +5,7 @@ package cmd_test
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 
 	// The owning packages register the peer commands and the YANG that
 	// declares them, and the ipc schema declares `system command complete`,
@@ -30,12 +32,12 @@ import (
 // tree as the CLI does, fill the SA table and the peer map with different
 // names, and complete each line.
 //
-// VALIDATES: `show vpn ipsec peer name <Tab>` offers the peers with an IKE SA,
-// and `clear vpn ipsec sa peer <Tab>` the configured peers. Clear offers them
-// beside its leaf keyword; show does not offer `name` again after its own path
-// word `name`, because the dispatcher already binds the next word to the leaf.
-// PREVENTS: Tab offering only the keyword `name`, which completed the show
-// line to `show vpn ipsec peer name name` and answered "peer not found: name".
+// VALIDATES: `show vpn ipsec | limit <Tab>` offers its `peer` key and
+// `show vpn ipsec dataplane sa | limit <Tab>` its `spi` key, and
+// `clear vpn ipsec sa peer <Tab>` offers the configured peers, beside its leaf
+// keyword `name` and after it.
+// PREVENTS: Tab after `clear vpn ipsec sa peer` offering only the keyword
+// `name` and no live peer, or a `| limit` key list losing its key.
 func TestPeerNameTabReachesLiveState(t *testing.T) {
 	table := engine.NewSATable()
 	for i, name := range []string{"west", "east", "west"} {
@@ -83,11 +85,12 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 }
 
 // TestShowIPsecPeerBothSpellings proves `show vpn ipsec` answers all SAs bare
-// and narrows to one peer with `| limit peer <name>`, while refusing retired
-// subcommand spellings (`show vpn ipsec peer name east`).
+// and narrows to one peer with `| limit peer <name>`, while the dispatcher
+// refuses the retired subcommand spelling `show vpn ipsec peer name east`.
 //
 // VALIDATES: `show vpn ipsec` (bare) and `show vpn ipsec | limit peer east`
-// both answer for east, and retired positional words are refused.
+// both answer for east, and `peer name east` is refused as a retired spelling
+// whose fix is `show vpn ipsec | limit peer east`.
 // PREVENTS: retired positional selectors continuing to dispatch or bypassing `| limit`.
 func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	table := engine.NewSATable()
@@ -125,9 +128,14 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	}
 	require.Equal(t, "east", data["peer-name"])
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east")
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "| limit peer")
+	// The dispatcher judges the words before any handler runs (AC-9, AC-11):
+	// `peer name <name>`, the spelling of the YANG `peer` container's `name`
+	// leaf before the commands moved onto pipes, is a declared retired
+	// spelling whose fix is the pipe form with the typed peer filled in.
+	_, err = d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east")
+	require.Error(t, err)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	require.Contains(t, refusal.Problem(), "is a retired spelling")
+	require.Equal(t, "show vpn ipsec | limit peer east", refusal.Fix())
 }

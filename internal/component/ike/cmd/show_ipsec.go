@@ -13,8 +13,8 @@ package cmd
 import (
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -37,10 +38,20 @@ const (
 
 	fixShowVPNIPsecLimit  = "show vpn ipsec | limit peer <name>"
 	fixShowVPNIPsecStatus = "show vpn ipsec | status"
+	// whyShowVPNIPsecLimitPeer is the reason of every retired spelling that
+	// selected one peer by words after the path.
+	whyShowVPNIPsecLimitPeer = "show vpn ipsec narrows its Security Associations to one peer through | limit peer"
+	// fixShowVPNIPsecLimitPeer is the replacement of a retired spelling that
+	// typed the peer: `<peer>` is its placeholder, filled with the typed name.
+	fixShowVPNIPsecLimitPeer = "show vpn ipsec | limit peer <peer>"
 
 	jsonKeyPeerName = "peer-name"
 	jsonKeySAs      = "sas"
-	jsonKeyIKESAs   = "ike-sas"
+	// The Child SA keys the row and its column order share.
+	fieldVirtualIP   = "virtual-ip"
+	fieldOriginalTSi = "original-tsi"
+	fieldOriginalTSr = "original-tsr"
+	jsonKeyIKESAs    = "ike-sas"
 )
 
 func init() {
@@ -51,16 +62,16 @@ func init() {
 	command.RegisterShape([]string{cmdShowVPNIPsec}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowVPNIPsec}, command.ColumnOrder{
 		jsonKeyPeerName, "state", "is-initiator",
-		fieldInitiatorSPI, "responder-spi",
-		fieldEncryption, "integrity", "dh-group",
+		fieldInitiatorSPI, fieldResponderSPI,
+		fieldEncryption, fieldIntegrity, "dh-group",
 		"uptime-seconds", "rekey-count",
 		"nat-detected", "behind-nat", "peer-behind-nat",
-		"original-tsi", "original-tsr",
-		"peer-window-size", "virtual-ip",
+		fieldOriginalTSi, fieldOriginalTSr,
+		"peer-window-size", fieldVirtualIP,
 		"created-at", "established-at",
 	})
 	command.RegisterAddressFields([]string{cmdShowVPNIPsec},
-		"virtual-ip", "original-tsi", "original-tsr",
+		fieldVirtualIP, fieldOriginalTSi, fieldOriginalTSr,
 	)
 	command.RegisterPipeFilters([]string{cmdShowVPNIPsec},
 		command.PipeFilter{
@@ -68,6 +79,10 @@ func init() {
 			Description: "Narrow IPsec display to one peer by name",
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPeer},
+			// A peer is named in the config, so it is judged as a name and
+			// the handler refuses a peer with no active SA, naming those that
+			// have one.
+			KeyKinds: map[string]string{limitKeyPeer: command.ValueKindName},
 		},
 		command.PipeFilter{
 			Name:        pipeOpStatus,
@@ -81,6 +96,8 @@ func init() {
 		},
 	)
 
+	registerShowVPNIPsecSelector()
+
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: wireShowVPNIPsec,
@@ -89,11 +106,44 @@ func init() {
 	)
 }
 
-func handleShowVPNIPsec(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		return refuseShowIPsecExtraArgs(tokens), nil
-	}
+// registerShowVPNIPsecSelector declares what the dispatcher judges before
+// handleShowVPNIPsec runs: one word is the value of `| limit peer`
+// (`show vpn ipsec site-b` runs as `| limit peer site-b`), `status` and
+// `summary` run their views, and the retired subcommands `sa`, `peer`,
+// `peer <name>` and `peer name <name>` are refused naming their pipe form.
+// `peer name <name>` was the spelling the YANG `peer` container's `name` leaf
+// took until the commands moved onto pipes, so it keeps its own declaration
+// and its fix names the peer typed.
+func registerShowVPNIPsecSelector() {
+	command.RegisterDefaultSelector([]string{cmdShowVPNIPsec}, command.SelectByKey(limitKeyPeer))
+	command.RegisterRetiredSpellings([]string{cmdShowVPNIPsec},
+		command.RetiredSpelling{
+			Pattern:     "sa",
+			Why:         "bare show vpn ipsec lists the IKE and Child Security Associations of every peer",
+			Replacement: cmdShowVPNIPsec,
+		},
+		command.RetiredSpelling{
+			Pattern:     limitKeyPeer,
+			Why:         whyShowVPNIPsecLimitPeer,
+			Replacement: fixShowVPNIPsecLimit,
+		},
+		command.RetiredSpelling{
+			Pattern:     "peer <peer>",
+			Why:         whyShowVPNIPsecLimitPeer,
+			Replacement: fixShowVPNIPsecLimitPeer,
+		},
+		command.RetiredSpelling{
+			Pattern:     "peer name <peer>",
+			Why:         whyShowVPNIPsecLimitPeer,
+			Replacement: fixShowVPNIPsecLimitPeer,
+		},
+	)
+}
 
+// handleShowVPNIPsec answers every SA, one peer's SAs under `| limit peer`, or
+// the `| status` and `| summary` views. Every word typed after the command
+// reached the dispatcher first, so the handler reads only pipes.
+func handleShowVPNIPsec(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
@@ -219,6 +269,9 @@ func showVPNIPsecSummary() *plugin.Response {
 	}
 }
 
+// showVPNIPsecPeerDetail answers the SAs of peerName, a value the name kind
+// accepted, or refuses a peer with no active IKE SA, naming the peers that
+// have one, so an unknown peer never answers no rows.
 func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 	table := engine.ActiveTable()
 	if table == nil {
@@ -226,20 +279,6 @@ func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 			"ipsec engine not running",
 			"the IKE engine has not published an active SA table",
 			fixShowVPNIPsecStatus,
-		))
-	}
-	if peerName == "" {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec: empty peer name",
-			"provide a non-empty IPsec peer name",
-			fixShowVPNIPsecLimit,
-		))
-	}
-	if len(peerName) > 255 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"peer name must be 1-255 characters",
-			"configured IPsec peer names are at most 255 bytes",
-			fixShowVPNIPsecLimit,
 		))
 	}
 
@@ -256,7 +295,7 @@ func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 	if len(matched) == 0 {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"peer not found: "+peerName,
-			"no active IKE SA exists for that peer",
+			activePeersWhy(allSAs),
 			cmdShowVPNIPsec,
 		))
 	}
@@ -270,35 +309,29 @@ func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 	}
 }
 
-// refuseShowIPsecExtraArgs rejects stray positional tokens on `show vpn ipsec`
-// with actionable pipe guidance for retired subcommands (`sa`, `status`, `peer`).
-func refuseShowIPsecExtraArgs(tokens []string) *plugin.Response {
-	switch strings.ToLower(tokens[0]) {
-	case "sa":
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec sa is retired",
-			"list IKE and Child Security Associations directly with show vpn ipsec",
-			cmdShowVPNIPsec,
-		))
-	case pipeOpStatus:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec status is retired",
-			"inspect IKE engine health through | status",
-			fixShowVPNIPsecStatus,
-		))
-	case limitKeyPeer:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec peer is retired",
-			"narrow IPsec SAs to one peer through | limit peer",
-			fixShowVPNIPsecLimit,
-		))
-	default:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show vpn ipsec: unexpected positional argument",
-			"show vpn ipsec accepts no positional arguments; select a peer or view with pipes",
-			fixShowVPNIPsecLimit,
-		))
+// activePeersShownMax bounds the peer names an unknown-peer refusal names.
+const activePeersShownMax = 10
+
+// activePeersWhy words the why of an unknown-peer refusal: the names of the
+// peers holding an active IKE SA in sas, deduplicated and sorted, at most
+// activePeersShownMax, and how many more. The walk is bounded by the SA table.
+func activePeersWhy(sas []*engine.SA) string {
+	names := make([]string, 0, len(sas))
+	for _, sa := range sas {
+		names = append(names, sa.PeerName)
 	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if len(names) == 0 {
+		return "no peer has an active IKE SA now"
+	}
+	shown := names[:min(len(names), activePeersShownMax)]
+	var why textbuf.Buffer
+	why.Str("no active IKE SA exists for that peer; the peers with one are ").Str(textbuf.Join(shown, ", "))
+	if hidden := len(names) - len(shown); hidden > 0 {
+		why.Str(", and ").Int(int64(hidden)).Str(" more")
+	}
+	return why.String()
 }
 
 // sadCounters is the kernel SAD, indexed by full identity, for one observation.
@@ -324,7 +357,7 @@ func (c sadCounters) lookup(id dataplane.SAIdentity) (bytes, packets uint64, ok 
 
 // readSADCounters dumps the kernel SAD for the counter columns.
 //
-// A failure is NOT an error for the caller. `show vpn ipsec sa` reports engine
+// A failure is NOT an error for the caller. `show vpn ipsec` reports engine
 // belief and has done so since before this surface existed; losing the kernel
 // columns must not lose the command. The failure is recorded as "not known" and
 // every counter renders as null rather than as zero.
@@ -351,10 +384,10 @@ func saToMap(sa *engine.SA, now time.Time, peerInfos map[string]engine.PeerInfo,
 		jsonKeyPeerName:   sa.PeerName,
 		"state":           sa.State.String(),
 		fieldInitiatorSPI: engine.SPIHex(sa.InitiatorSPI),
-		"responder-spi":   engine.SPIHex(sa.ResponderSPI),
+		fieldResponderSPI: engine.SPIHex(sa.ResponderSPI),
 		"is-initiator":    sa.IsInitiator,
 		fieldEncryption:   sa.Proposal.Encryption.ID.String(),
-		"integrity":       sa.Proposal.Integrity.ID.String(),
+		fieldIntegrity:    sa.Proposal.Integrity.ID.String(),
 		"dh-group":        sa.Proposal.DHGroup.ID.String(),
 		"created-at":      sa.CreatedAt.UTC().Format(time.RFC3339),
 		"established-at":  sa.EstablishedAt.UTC().Format(time.RFC3339),
@@ -373,16 +406,16 @@ func saToMap(sa *engine.SA, now time.Time, peerInfos map[string]engine.PeerInfo,
 		// ts-remote below report only the programmed pair. These two report what the peer
 		// really sent, which is the fact an operator needs to tell a substitution that ran
 		// from a peer that proposed the wrong thing.
-		"original-tsi": selectorAddressText(sa.OriginalTSiAddr),
-		"original-tsr": selectorAddressText(sa.OriginalTSrAddr),
-		"rekey-count":  uint64(0),
+		fieldOriginalTSi: selectorAddressText(sa.OriginalTSiAddr),
+		fieldOriginalTSr: selectorAddressText(sa.OriginalTSrAddr),
+		"rekey-count":    uint64(0),
 		// RFC 7296 Section 2.3: the number of outstanding requests the peer promised to
 		// keep in its SET_WINDOW_SIZE notify. Zero means the peer sent none, which the
 		// same section reads as a window of one.
 		"peer-window-size": sa.PeerWindowSize,
 		// The inner addresses this IKE SA leased to its peer from a remote-access pool
 		// (RFC 7296 Section 2.19), empty when the peer is bound to no pool.
-		"virtual-ip": virtualIPText(sa.VirtualIPs()),
+		fieldVirtualIP: virtualIPText(sa.VirtualIPs()),
 	}
 
 	if info, ok := peerInfos[sa.PeerName]; ok {

@@ -21,7 +21,7 @@ func init() {
 	command.RegisterShape([]string{cmdMonitorVPNIPsec}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdMonitorVPNIPsec}, command.ColumnOrder{
 		"timestamp", "type", "peer-name",
-		fieldInitiatorSPI, "responder-spi", "remote-address", "auth-method",
+		fieldInitiatorSPI, fieldResponderSPI, "remote-address", "auth-method",
 		"inbound-spi", "outbound-spi", "if-id",
 	})
 	command.RegisterAddressFields([]string{cmdMonitorVPNIPsec}, "remote-address")

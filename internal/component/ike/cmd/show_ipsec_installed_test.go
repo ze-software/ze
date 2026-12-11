@@ -1,5 +1,5 @@
 // VALIDATES: AC-15 of spec-path-mtu-diagnostic at the payload: the child-sa object of
-// show vpn ipsec sa carries the negotiated transform and the three installed facts
+// show vpn ipsec carries the negotiated transform and the three installed facts
 // that size an ESP packet
 // PREVENTS: an operator reading the first configured proposal as the running one
 package cmd
