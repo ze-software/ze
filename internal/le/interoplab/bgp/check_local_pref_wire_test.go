@@ -2,14 +2,12 @@
 package bgp
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -252,23 +250,23 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 	return "", fmt.Errorf("unexpected peer %s query %q", peer, command)
 }
 
-// localPrefRecordingDirectory holds the reviewed recording of one lab run of
-// bgp-local-pref-strip-gobgp, copied from the session scratch
-// (interoplab.RecordingDirectory) after a run in which Ze packed the third
-// subject and the fence into one UPDATE.
+// localPrefRecordingDirectory holds the reviewed recording of one passing lab
+// run of bgp-local-pref-strip-gobgp, copied from the session scratch
+// (interoplab.RecordingDirectory). The run of 2026-12-09 relays through
+// bgp-rib with next-hop self and sends the three subjects and the fence in
+// four UPDATEs.
 const localPrefRecordingDirectory = "testdata/bgp-local-pref-strip-gobgp"
-
-const localPrefPreMigrationRecording = "bgp-local-pref-strip-gobgp-UIYSVYU5KP45REAV3CAV7EZJQQ.jsonl"
 
 // TestLocalPrefStripReplaysTheLabRecording replays the committed recording of
 // a passing lab run through the scenario's registered checker
 // (interoplab.ReplayScenario), so the checker is judged on the bytes a real
 // GoBGP run produced, with no Docker.
 // VALIDATES: AC-8. The checker passes on the recorded run exactly as the lab
-// did; on the pre-fix observer of 7081cfdfa7, which refused a fence packed
-// after the third subject in one UPDATE, the same replay fails. The
-// hand-built frames of TestLocalPrefStripChecksDestinationWire stay: they
-// cover polarities no lab run produced.
+// did. The fence packed after the third subject in one UPDATE, which the
+// pre-fix observer of 7081cfdfa7 refused, is held by the "observed batched
+// frames" case of TestLocalPrefStripChecksDestinationWire, the bytes of the
+// 2026-11-09 run that packed them; its hand-built frames also cover the
+// polarities no lab run produced.
 // PREVENTS: an observer change judged only by a lab rerun, as the 7081cfdfa7
 // fix was.
 func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
@@ -285,11 +283,7 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 			"copy the recording it names from <session scratch>/%s/bgp/ into %s, review it like any fixture, and commit it",
 			localPrefRecordingDirectory, len(recordings), interoplab.RecordingDirectory, localPrefRecordingDirectory)
 	}
-	recording := recordings[0]
-	if filepath.Base(recording) == localPrefPreMigrationRecording {
-		recording = projectLocalPrefPeerList(t, recording)
-	}
-	result, err := interoplab.ReplayScenario(t.Context(), checkout, recording)
+	result, err := interoplab.ReplayScenario(t.Context(), checkout, recordings[0])
 	if err != nil {
 		t.Fatalf("replay of %s: %v", recordings[0], err)
 	}
@@ -299,102 +293,4 @@ func TestLocalPrefStripReplaysTheLabRecording(t *testing.T) {
 	if result.Replay != result.Lab {
 		t.Errorf("the checker replayed verdict %#v on the recording of a lab run whose verdict was %#v", result.Replay, result.Lab)
 	}
-}
-
-// projectLocalPrefPeerList moves the recorded lifecycle value to peer-state,
-// converts the peers map into a peers[] row array with address, and maps the
-// retired `show bgp peer list` argv onto `show bgp` in the two Ze peer-list
-// answers from the pre-migration run. That run did not report the FSM state,
-// so the projection supplies none. The checked-in lab recording, all other
-// answers, and the recorded verdict are unchanged.
-func projectLocalPrefPeerList(t *testing.T, recording string) string {
-	t.Helper()
-	contents, err := os.ReadFile(recording)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var projected bytes.Buffer
-	queries := 0
-	for line := range bytes.SplitAfterSeq(contents, []byte("\n")) {
-		if len(bytes.TrimSpace(line)) == 0 {
-			projected.Write(line)
-			continue
-		}
-		var call struct {
-			Method string   `json:"method"`
-			Peer   string   `json:"peer"`
-			Argv   []string `json:"argv"`
-		}
-		if err := json.Unmarshal(line, &call); err != nil {
-			t.Fatal(err)
-		}
-		if call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, zeCommand("show bgp peer list")) {
-			projected.Write(projectLocalPrefPeerListAnswer(t, line))
-			projected.WriteByte('\n')
-			queries++
-		} else {
-			projected.Write(line)
-		}
-	}
-	if queries != 2 {
-		t.Fatalf("projected %d Ze peer-list answers, want both recorded answers", queries)
-	}
-	path := filepath.Join(t.TempDir(), filepath.Base(recording))
-	staging := path + ".tmp"
-	if err := os.WriteFile(staging, projected.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(staging, path); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func projectLocalPrefPeerListAnswer(t *testing.T, line []byte) []byte {
-	t.Helper()
-	var record map[string]json.RawMessage
-	if err := json.Unmarshal(line, &record); err != nil {
-		t.Fatal(err)
-	}
-	var stdout string
-	if err := json.Unmarshal(record["stdout"], &stdout); err != nil {
-		t.Fatal(err)
-	}
-	var answer struct {
-		Peers map[string]map[string]json.RawMessage `json:"peers"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &answer); err != nil {
-		t.Fatal(err)
-	}
-	rows := make([]map[string]json.RawMessage, 0, len(answer.Peers))
-	for address, row := range answer.Peers {
-		if len(row[fieldState]) == 0 || len(row[fieldPeerState]) != 0 {
-			t.Fatalf("peer %s does not carry only the pre-migration lifecycle key", address)
-		}
-		encodedAddr, err := json.Marshal(address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		row["address"] = encodedAddr
-		row[fieldPeerState] = row[fieldState]
-		delete(row, fieldState)
-		rows = append(rows, row)
-	}
-	encoded, err := json.Marshal(map[string]any{"peers": rows})
-	if err != nil {
-		t.Fatal(err)
-	}
-	record["argv"], err = json.Marshal(zeCommand("show bgp"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	record["stdout"], err = json.Marshal(string(encoded))
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err = json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded
 }

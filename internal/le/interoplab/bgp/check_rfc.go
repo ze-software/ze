@@ -103,17 +103,20 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 		// ORIGIN, AS_PATH [65004], NEXT_HOP 172.30.0.9 and LOCAL_PREF 200. The
 		// first two travel the initial burst and the third follows the End-of-RIB,
 		// so at least one of them reaches both destinations after the End-of-RIB,
-		// on the live forward rail this scenario exists to measure.
+		// through bgp-rib's live export to sessions already Established, the path
+		// this scenario exists to measure.
 		relayedFirst  = "10.54.0.0/24"
 		relayedSecond = "10.54.1.0/24"
 		relayedThird  = "10.54.2.0/24"
 		// The injected AS_PATH, read back at GoBGP as proof that the route it holds
-		// is the relayed one rather than something ze rebuilt.
+		// is the injected one ze relayed, not a route from some other source.
 		sourceAS = "65004"
-		// The injector, and the NEXT_HOP its UPDATEs carry. Every peer sits on one
-		// subnet, so a third-party next hop is what RFC 4271 Section 5.1.3 case 2
-		// permits and what ze relays unchanged.
-		injectorAddress = baseIPv4Prefix + "9"
+		// The NEXT_HOP GoBGP must hold: Ze's own address. The injector's UPDATEs
+		// carry 172.30.0.9, but bgp-rib exports with next-hop auto, which
+		// intentUsesSelf (reactor/peer_forward_facts.go) resolves to self toward
+		// an eBGP peer that is not a route-server client, as RFC 4271 Section
+		// 5.1.3 permits.
+		relayedNextHop = zeLabAddress
 	)
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
@@ -121,9 +124,10 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 
 	// Assertion 1. The injected NEXT_HOP is raw hex in inject.msg (AC1E0009), and
 	// renderScenario rewrites text rather than hex, so those octets name the
-	// injector on the base network alone. On any other selected network the relayed
-	// routes carry a next hop belonging to nobody, both destinations refuse them,
-	// and every assertion below would read a renumbered lab as an egress defect.
+	// injector on the base network alone. On any other selected network the
+	// injected routes carry a next hop belonging to nobody, which Ze's connected {}
+	// cannot resolve for selection, and every assertion below would read a
+	// renumbered lab as an egress defect.
 	// Say which it is. The zero Network is not the base network either, so this one
 	// guard also covers it, and every address below is a constant BECAUSE it holds.
 	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
@@ -147,9 +151,10 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 
 	// Assertion 16, numbered after the fifteen it precedes so their numbers
 	// stay those earlier failure reports cite. Release the injector only now.
-	// Ze's forward rail skips a destination it does not hold Established, so a
+	// bgp-rib's selected-route export refuses a destination Ze does not hold
+	// Established (selectedDestination, reactor/reactor_api_selected.go), so a
 	// burst sent before both sessions are up reaches GoBGP, if at all, through
-	// the route server's peer-up replay rather than the rail under test.
+	// bgp-rib's peer-up replay rather than the live export under test.
 	if err := releaseLocalPrefInjector(ctx, check.Lab, localPrefReleaseTimeout); err != nil {
 		return fail(16, err)
 	}
@@ -184,7 +189,7 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 		if err != nil {
 			return fail(index+10, err)
 		}
-		if err := requireGoBGPSourceBlock(route, prefix, sourceAS, injectorAddress); err != nil {
+		if err := requireGoBGPSourceBlock(route, prefix, sourceAS, relayedNextHop); err != nil {
 			return fail(index+10, err)
 		}
 	}
@@ -216,8 +221,9 @@ const localPrefReleaseTimeout = 60 * time.Second
 // once Ze holds both destination peers Established: FRR at .3 and the
 // GoBGP-facing relay at .10. The daemons' own Established, which the caller
 // has already read, is not enough: Peer.runOnce publishes the forwarding facts
-// the forward rail reads before it publishes PeerStateEstablished, so Ze's
-// peer state is the barrier the rail obeys (waitZePeerState). Nothing is
+// the egress pipeline reads before it publishes PeerStateEstablished, and
+// bgp-rib's selected-route export refuses a destination short of it, so Ze's
+// peer state is the barrier the export obeys (waitZePeerState). Nothing is
 // written when either wait fails, and the injector's own bound then fails it.
 func releaseLocalPrefInjector(ctx context.Context, lab interoplab.CheckerLab, timeout time.Duration) error {
 	for _, destination := range []string{baseIPv4Prefix + "3", baseIPv4Prefix + "10"} {

@@ -25,7 +25,7 @@
     "rid": "RFC4271-5.1.5-2",
     "polarity": "positive",
     "unit": "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip",
-    "unit-sha": "64b98f8da7a3943b",
+    "unit-sha": "05d07cae61ee5fed",
     "claim-sha": "abcffcd9b7bc2b17",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
