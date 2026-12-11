@@ -296,39 +296,52 @@ func TestPolicyFinalWriterRejectsOldPrefilteredAnnouncement(t *testing.T) {
 // recovery writer: final rejection is a candidate rejection, not a failed guard
 // that leaves the old source's advertisement in place.
 func TestPolicyFinalRecoveryWithdrawsAfterDeniedSurvivor(t *testing.T) {
-	for _, refs := range [][]routepolicy.Ref{nil, {{Name: "test:off", Inactive: true}}} {
-		r, source, destination, conn, ctxID := newSyncOrderRail(t)
-		r.clock = clock.RealClock{}
-		source.recvCtxID = ctxID
-		originalSource := captureRecoveryFixtureOrigin(t, source, source.currentSession(), ctxID)
-		destination.testInitialSync().sendingInitialRoutes.Store(0)
-		destination.session.setSendCtxID(ctxID)
-		destination.session.onMessageReceived = r.capturedMessageReceiver
-		destination.settings.ExportPolicy = setExportNextHopUnchanged(destination.settings.ExportPolicy)
-		destination.refreshForwardFacts()
-		failed := recoveryAdvertiseFailed(t, r, destination, syncOrderAnnounceBody)
-		before := len(conn.written())
-		recoveryOwnerStart(t, r, destination)
-		destination.settings.ExportPolicy = mustPolicy(t, refs, routepolicy.FinalReject)
-		destination.refreshForwardFacts()
-		r.orderedEgressSteps = buildOrderedEgressSteps()
-		stored := storedIPv4Route(source.Settings().Address.String())
-		stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-		original := mustHex(t, stored.AttrHex)
-		owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
-			return recoverySurvivorAnswer(request, syncOrderPrefixWire, ribevents.RecoveryRoute{Source: originalSource.address, SourceOwner: originalSource.owner, SourceReceipt: originalSource.receipt, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(),
-				NLRI: syncOrderPrefixWire, Attributes: original, NextHop: []byte{1, 1, 1, 1}, MessageID: 81}), nil
+	cases := []struct {
+		name string
+		refs []routepolicy.Ref
+	}{
+		{name: "final-reject", refs: nil},
+		{name: "inactive-ref-then-final-reject", refs: []routepolicy.Ref{{Name: "test:off", Inactive: true}}},
+	}
+	// Each pass runs as a subtest so the plugin server recoveryOwnerStart
+	// starts is stopped by that subtest's cleanup before the next pass starts
+	// its own: two live bgp-rs instances collide in the process-global pipe
+	// filter registry.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, source, destination, conn, ctxID := newSyncOrderRail(t)
+			r.clock = clock.RealClock{}
+			source.recvCtxID = ctxID
+			originalSource := captureRecoveryFixtureOrigin(t, source, source.currentSession(), ctxID)
+			destination.testInitialSync().sendingInitialRoutes.Store(0)
+			destination.session.setSendCtxID(ctxID)
+			destination.session.onMessageReceived = r.capturedMessageReceiver
+			destination.settings.ExportPolicy = setExportNextHopUnchanged(destination.settings.ExportPolicy)
+			destination.refreshForwardFacts()
+			failed := recoveryAdvertiseFailed(t, r, destination, syncOrderAnnounceBody)
+			before := len(conn.written())
+			recoveryOwnerStart(t, r, destination)
+			destination.settings.ExportPolicy = mustPolicy(t, tc.refs, routepolicy.FinalReject)
+			destination.refreshForwardFacts()
+			r.orderedEgressSteps = buildOrderedEgressSteps()
+			stored := storedIPv4Route(source.Settings().Address.String())
+			stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
+			original := mustHex(t, stored.AttrHex)
+			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
+				return recoverySurvivorAnswer(request, syncOrderPrefixWire, ribevents.RecoveryRoute{Source: originalSource.address, SourceOwner: originalSource.owner, SourceReceipt: originalSource.receipt, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(),
+					NLRI: syncOrderPrefixWire, Attributes: original, NextHop: []byte{1, 1, 1, 1}, MessageID: 81}), nil
+			})
+			t.Cleanup(owner.Close)
+			if err := recoveryDepart(t, r, destination, failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24"); err != nil {
+				t.Fatal(err)
+			}
+			written := recoveryWrittenUpdates(t, conn.written()[before:])
+			if len(written) != 1 || len(written[0].NLRI) != 0 || !bytes.Equal(written[0].WithdrawnRoutes, syncOrderPrefixWire) {
+				t.Fatalf("final reject failed to retire old advertisement: %+v", written)
+			}
+			owner.Close()
+			r.fwdPool.Stop()
 		})
-		t.Cleanup(owner.Close)
-		if err := recoveryDepart(t, r, destination, failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24"); err != nil {
-			t.Fatal(err)
-		}
-		written := recoveryWrittenUpdates(t, conn.written()[before:])
-		if len(written) != 1 || len(written[0].NLRI) != 0 || !bytes.Equal(written[0].WithdrawnRoutes, syncOrderPrefixWire) {
-			t.Fatalf("final reject failed to retire old advertisement: %+v", written)
-		}
-		owner.Close()
-		r.fwdPool.Stop()
 	}
 }
 
