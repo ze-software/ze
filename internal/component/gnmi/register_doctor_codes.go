@@ -7,7 +7,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	// CodeDoctorGNMITLSMaterial is the doctor diagnostic code "doctor-gnmi-tls-material".
 	CodeDoctorGNMITLSMaterial = "doctor-gnmi-tls-material"
-	exampleDoctorJSON         = "ze doctor --json"
+	exampleDoctorJSON         = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

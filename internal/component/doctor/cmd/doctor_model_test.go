@@ -18,12 +18,9 @@ import (
 func TestDoctorLeavesKeepTheLocalGrammar(t *testing.T) {
 	spellings := [][]string{
 		{},
-		{"--json"},
 		{"config", "/etc/ze/ze.conf"},
-		{"--json", "config", "/etc/ze/ze.conf"},
 		{"config", "-"},
 		{"kernel-capabilities"},
-		{"--json", "kernel-capabilities"},
 	}
 	for _, path := range []string{"doctor", "show doctor"} {
 		for _, words := range spellings {

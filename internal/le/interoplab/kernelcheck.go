@@ -4,7 +4,7 @@
 // A Docker lab runs Ze on the Docker daemon's kernel, so a kernel feature Ze
 // needs and the daemon's kernel lacks fails scenarios for a host fact. The
 // required set is not listed here: the staged ze answers it, by running
-// `ze doctor --json kernel-capabilities` on the daemon's kernel, which probes
+// `ze doctor kernel-capabilities | json` on the daemon's kernel, which probes
 // every capability Ze enrolls (internal/component/kernelcap). A capability a
 // package enrolls later is required with no change to this file.
 
@@ -224,10 +224,16 @@ func appArmorProfileLoaded(profiles, name string) bool {
 	return false
 }
 
-// kernelProbeArguments is what the staged ze is asked, after its own path.
-var kernelProbeArguments = []string{"doctor", "--json", "kernel-capabilities"}
+// kernelProbeArguments is what the staged ze is asked, after its own path and
+// before any `subsystem <selector>` words; kernelProbeChain follows them all,
+// because the pipe chain ends the command line.
+var kernelProbeArguments = []string{"doctor", "kernel-capabilities"}
 
-// kernelRow is one row of `ze doctor --json kernel-capabilities`, read at this
+// kernelProbeChain renders the probe's answer as JSON (`ze doctor
+// kernel-capabilities '|' json`); the retired `--json` flag is refused.
+var kernelProbeChain = []string{"|", "json"}
+
+// kernelRow is one row of `ze doctor kernel-capabilities | json`, read at this
 // boundary as JSON. The producer is kernelcap.Row (internal/component/kernelcap).
 type kernelRow struct {
 	Subsystem string `json:"subsystem"`
@@ -329,14 +335,14 @@ func normalizeKernelSelectors(raw []string) []string {
 
 func kernelProbeArgsFor(required KernelCapabilities) []string {
 	if required.mode != kernelCheckSelected {
-		return append([]string(nil), kernelProbeArguments...)
+		return append(append([]string(nil), kernelProbeArguments...), kernelProbeChain...)
 	}
-	args := make([]string, 0, len(kernelProbeArguments)+2*len(required.subsystems))
+	args := make([]string, 0, len(kernelProbeArguments)+2*len(required.subsystems)+len(kernelProbeChain))
 	args = append(args, kernelProbeArguments...)
 	for _, selector := range required.subsystems {
 		args = append(args, "subsystem", selector)
 	}
-	return args
+	return append(args, kernelProbeChain...)
 }
 
 func kernelProbeNeedsTUN(required KernelCapabilities) bool {

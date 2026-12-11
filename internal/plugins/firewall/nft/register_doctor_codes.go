@@ -15,7 +15,7 @@ const (
 	codeFirewallFlowtableUnavailable = "doctor-firewall-flowtable-unavailable"
 	// codeFirewallFlowtableUnknown names an indeterminate flowtable capability probe.
 	codeFirewallFlowtableUnknown = "doctor-firewall-flowtable-unknown"
-	exampleDoctorJSON            = "ze doctor --json"
+	exampleDoctorJSON            = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

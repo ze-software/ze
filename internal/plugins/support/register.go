@@ -23,10 +23,22 @@ func init() {
 		// The timestamp, each module's duration and the stored size (which
 		// only the daemon reports) differ on every run.
 		Artifact: &registry.Artifact{
-			LocalArgs:   "--json --output",
+			LocalArgs:   "--output",
 			LocalField:  "archive-path",
 			DaemonField: "archive-key",
 			Volatile:    []string{"timestamp", "duration-ms", "archive-octets"},
 		},
 	}, impl.Render)
+	// The flags the local route reads, so a flag it does not read is refused by
+	// name (command.RefuseUndeclaredFlags). The output format is the pipe's
+	// (`| json` prints the manifest), so no format flag is among them.
+	registry.RegisterCommandFlags("request support archive", []registry.FlagSpec{
+		{Name: "--module", Description: "Collect only the named modules (comma-separated)", ValueHint: registry.FlagValueText},
+		{Name: "--exclude", Description: "Leave out the named modules (comma-separated)", ValueHint: registry.FlagValueText},
+		{Name: "--since", Description: "Time scope of the logs collected (2h, 30m, or a date)", ValueHint: registry.FlagValueText},
+		{Name: "--reason", Description: "Reason recorded in the manifest", ValueHint: registry.FlagValueText},
+		{Name: "--output", Description: "Directory the archive is written to", ValueHint: registry.FlagValueFile},
+		{Name: "--sensitive", Description: "Include passwords and secrets (redacted by default)"},
+		{Name: "--list-modules", Description: "List the modules and exit"},
+	})
 }

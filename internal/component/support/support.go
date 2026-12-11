@@ -90,7 +90,6 @@ const (
 // archiveRequest is what one call asks for, from its leaves and, on the local
 // route, its flags.
 type archiveRequest struct {
-	jsonOutput  bool
 	sensitive   bool
 	listModules bool
 	help        bool
@@ -113,8 +112,8 @@ func Run(validated command.ValidatedArgs) int {
 //
 // On the local route it collects into a file under --output (default the
 // working directory) and answers its manifest (ArchiveAnswer), which Render
-// prints as the archive's path, or under --json as the manifest, exactly as
-// the command always printed. On the daemon route the
+// prints as the archive's path, the line the command always printed; a typed
+// chain (`ze request support archive '|' json`) renders the manifest instead. On the daemon route the
 // caller's host is not the daemon's, so no directory of the caller's can be
 // named: the daemon keeps the archive in its store under a registered key
 // (zefs.KeySupportArchive), answers the manifest naming that key, and the
@@ -191,39 +190,32 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 	if err != nil {
 		return command.LocalRefusal(1, "error: "+err.Error()+"\n")
 	}
-	return command.LocalAnswer{Payload: ArchiveAnswer{SupportManifest: *manifest, pathOnly: !req.jsonOutput}}
+	return command.LocalAnswer{Payload: ArchiveAnswer{SupportManifest: *manifest}}
 }
 
 // ArchiveAnswer is the local route's answer: the manifest of the archive it
 // wrote, the same document the daemon route answers. A pipe (`| json`, `ze
 // cli -c`) reads the manifest's fields, because the embedded struct marshals
-// flat and pathOnly is not exported. pathOnly records that --json was absent,
-// so Render prints the archive's path, the line the command always printed.
+// flat. With no chain typed, Render prints the archive's path, the line the
+// command always printed.
 type ArchiveAnswer struct {
 	SupportManifest
-	pathOnly bool
 }
 
-// Render is the `ze request support archive` drawing of an answer: the
-// archive's path on one line, or under --json the manifest indented by two
-// spaces, each ended by a newline, as the command always printed. Any other
+// Render is the `ze request support archive` drawing of an answer when no pipe
+// chain was typed: the archive's path on one line, as the command always
+// printed. A typed chain (`| json`) renders the manifest instead. Any other
 // payload (the module list, the daemon's manifest) renders through
-// command.RenderLocalAnswer. It answers the exit code.
+// command.RenderLocalAnswer. It answers the exit code: 1 when the path did not
+// reach stdout whole, which command.WriteAnswer reports on stderr.
 func Render(path string, payload any) int {
 	answer, isArchive := payload.(ArchiveAnswer)
 	if !isArchive {
 		return command.RenderLocalAnswer(path, payload)
 	}
-	if answer.pathOnly {
-		os.Stdout.WriteString(answer.ArchivePath + "\n") //nolint:errcheck // CLI output, as command.WriteAnswer
-		return 0
-	}
-	encoded, err := json.MarshalIndent(answer.SupportManifest, "", "  ")
-	if err != nil {
-		os.Stderr.WriteString("error: " + err.Error() + "\n") //nolint:errcheck // CLI output
+	if err := command.WriteAnswer(answer.ArchivePath); err != nil {
 		return 1
 	}
-	os.Stdout.Write(append(encoded, '\n')) //nolint:errcheck // CLI output, as command.WriteAnswer
 	return 0
 }
 
@@ -282,9 +274,6 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 	args := validated.PositionalTokens()
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--json":
-			req.jsonOutput = true
-			continue
 		case "--sensitive":
 			req.sensitive = true
 			continue
@@ -319,8 +308,13 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 }
 
 // positionalArgument takes a token no flag or leaf claimed: the config file,
-// once. A second one, or an unknown flag, is refused with the usage.
+// once. A second one is refused with the usage, and a flag the path does not
+// declare by name (command.RefuseUndeclaredFlags): the retired `--json` with
+// the fix `request support archive | json`.
 func positionalArgument(req *archiveRequest, token string) (command.LocalAnswer, bool) {
+	if refusal := command.RefuseUndeclaredFlags(archivePath, []string{token}); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal)), true
+	}
 	if strings.HasPrefix(token, "-") {
 		return command.LocalRefusal(1, "error: unknown flag: "+token+"\n"+usageText()), true
 	}
@@ -850,7 +844,7 @@ func usageText() string {
 		"  --reason R       Reason string included in manifest\n" +
 		"  --sensitive      Include passwords and secrets (default: redacted)\n" +
 		"  --output DIR     Output directory (default: current directory)\n" +
-		"  --json           Output manifest JSON to stdout\n" +
+		"  | json           Print the manifest as JSON, typed last (quote the pipe in a shell: '|' json)\n" +
 		"  --list-modules   List available modules and exit\n").
 		Str("\nModules: ").Str(ModuleList()).Byte('\n').String()
 }

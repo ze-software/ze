@@ -10,7 +10,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 // still decides the login.
 const (
 	doctorCodeAdminEAPMismatch = "doctor-radius-admin-eap-mismatch"
-	exampleDoctorJSON          = "ze doctor --json"
+	exampleDoctorJSON          = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

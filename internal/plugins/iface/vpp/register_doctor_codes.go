@@ -9,7 +9,7 @@ const (
 	codeDoctorVPPLCPPlugin   = "doctor-vpp-lcp-plugin"
 	codeDoctorVPPWireguard   = "doctor-vpp-wireguard" //nolint:gosec // G101: a doctor code name; the credential pattern matched "PW" in VPPWireguard
 	codeDoctorVPPMonitorEmit = "doctor-vpp-monitor-emit"
-	exampleDoctorJSON        = "ze doctor --json"
+	exampleDoctorJSON        = "ze doctor '|' json"
 
 	// fixShowLCPNetns is the command that prints the long explanation of
 	// codeDoctorVPPLCPNetns: every lcp-netns finding names it as its fix.

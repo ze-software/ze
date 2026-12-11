@@ -161,7 +161,7 @@ func bgpPolicyDiagnosticsReports(ctx context.Context, text string, absent bool) 
 	if err := bgpPolicyDiagnosticsValidate(output, absent); err != nil {
 		return err
 	}
-	output, code, err = bgpPolicyDiagnosticsCommand(ctx, text, "doctor", "--json", "config", "-")
+	output, code, err = bgpPolicyDiagnosticsCommand(ctx, text, "doctor", "config", "-", "|", "json")
 	if err != nil {
 		return err
 	}

@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorLDPPortUnavailable,
 		Title:       "LDP port 646 cannot be bound",
 		Description: "LDP is configured but the daemon cannot bind UDP/TCP port 646 (RFC 5036). The port is privileged (<1024) and may need CAP_NET_BIND_SERVICE or root, or it is already in use by another process.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-ldp-port-unavailable"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-ldp-port-unavailable"},
 	},
 }
 

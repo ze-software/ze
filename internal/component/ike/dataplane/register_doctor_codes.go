@@ -24,7 +24,7 @@ const (
 	CodeDoctorIPsecESPFormFirewall = "doctor-ipsec-esp-form-firewall"
 	// CodeDoctorIPsecXFRMRollbackFailed is the doctor diagnostic code "doctor-ipsec-xfrm-rollback-failed".
 	CodeDoctorIPsecXFRMRollbackFailed = "doctor-ipsec-xfrm-rollback-failed"
-	exampleDoctorJSON                 = "ze doctor --json"
+	exampleDoctorJSON                 = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

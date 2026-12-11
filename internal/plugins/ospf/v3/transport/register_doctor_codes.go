@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorOSPFv3RawSocket,
 		Title:       "OSPFv3 raw IPv6 socket unavailable",
 		Description: "OSPFv3 is configured but a raw IPv6 socket for protocol 89 (RFC 5340) cannot be opened. This requires CAP_NET_RAW or root; without it OSPFv3 cannot send or receive Hello, DD, LS Request, LS Update, or LS Ack packets. The raw transport is Linux-only, so on any other host the check warns with a message naming that host's OS.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-ospfv3-raw-socket"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-ospfv3-raw-socket"},
 	},
 }
 

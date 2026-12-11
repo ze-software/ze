@@ -7,13 +7,13 @@ Ze provides two complementary systems for monitoring operational health:
 ## Offline: `ze doctor`
 
 Run `ze doctor` before starting the daemon to verify the environment is ready.
-Add `--json` for machine-readable output with stable diagnostic codes.
+Add `'|' json` after the command (`ze doctor '|' json`) for machine-readable output with stable diagnostic codes.
 
 ```
 ze doctor
-ze doctor --json
-ze doctor --json config /path/to/config.conf
-ze doctor --json kernel-capabilities
+ze doctor '|' json
+ze doctor config /path/to/config.conf '|' json
+ze doctor kernel-capabilities '|' json
 ```
 
 With no argument, `ze doctor` checks the active config in the store. `config
@@ -142,7 +142,7 @@ ze request support archive --module config,routes,log-ring,watchdog
 ze request support archive --exclude crashes
 ze request support archive --since 1h
 ze request support archive --sensitive --reason "ticket-1234"
-ze request support archive --json
+ze request support archive '|' json
 ```
 
 Secrets stay out by default unless `--sensitive` is passed. Local runs write `ze-support-<hostname>-<timestamp>.tar.gz` to disk and report `archive-path`. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return `archive-key`. Operators read the stored archive with `show data cat | limit key <key>`.

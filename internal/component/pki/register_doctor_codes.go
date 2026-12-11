@@ -11,7 +11,7 @@ const (
 	codeDoctorPKICARootLegacy   = "doctor-pki-ca-root-legacy"
 	codeDoctorPKICARootRecovery = "doctor-pki-ca-root-recovery"
 	codeDoctorPKICert           = "doctor-pki-cert"
-	exampleDoctorJSON           = "ze doctor --json"
+	exampleDoctorJSON           = "ze doctor '|' json"
 	showLocalCARootCommand      = "show pki local-ca pem"
 	showPKICertificatesCommand  = "ze show pki certificates"
 )

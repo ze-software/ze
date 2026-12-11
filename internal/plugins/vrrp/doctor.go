@@ -49,13 +49,13 @@ var vrrpDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeVRRPConfigInvalid,
 		Title:       "VRRP configuration is not usable",
 		Description: "A VRRP group fails a cross-leaf rule that per-leaf YANG constraints cannot express: an advertise interval the configured version cannot encode on the wire, accept-mode combined with version 2, an IPv6 group whose first virtual-address is not link-local, one virtual address claimed by two groups on the same unit, or track configured on the group that owns its virtual address, whose priority is fixed at 255. The affected group does not run; correct the reported group.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-vrrp-config-invalid"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-vrrp-config-invalid"},
 	},
 	{
 		Code:        codeVRRPChecksumMismatch,
 		Title:       "VRRPv3 IPv4 peer uses the opposite checksum mode",
 		Description: "A VRRPv3 IPv4 group discarded advertisements from a peer because their checksum failed under the configured checksum mode, but the same packets verified under the opposite mode (RFC 9568 message-only vs RFC 5798 pseudo-header, used by keepalived and VyOS). While the two sides disagree, each discards the other's advertisements and both routers claim Active (split-brain). Configure both peers with the same checksum mode (rfc9568 or rfc5798-compatible).",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-vrrp-checksum-mismatch"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-vrrp-checksum-mismatch"},
 	},
 }
 

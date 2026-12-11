@@ -7,7 +7,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	// CodeDoctorArchiveScheduledFailed is the doctor diagnostic code "doctor-archive-scheduled-failed".
 	CodeDoctorArchiveScheduledFailed = "doctor-archive-scheduled-failed"
-	exampleDoctorJSON                = "ze doctor --json"
+	exampleDoctorJSON                = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

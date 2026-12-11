@@ -12,7 +12,7 @@ const (
 	codeDoctorTFTPTransferDialFailed       = "doctor-tftp-transfer-dial-failed"
 	codeDoctorTFTPFileReadFailed           = "doctor-tftp-file-read-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "

@@ -9,7 +9,7 @@ const (
 	// remains open with queued routes past the age threshold.
 	codeDoctorBGPCommitOpen = "doctor-bgp-commit-open"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )
 

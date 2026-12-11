@@ -38,7 +38,7 @@ func TestRenderDoctorPrintsFixOnItsOwnLine(t *testing.T) {
 	assert.Equal(t, "WARN  [doctor-fixture-slow] fixture is slow", lines[2])
 	assert.Equal(t, 1, strings.Count(text, "fix: "), "a finding with no fix drew a fix line: %q", text)
 
-	out := captureStdout(t, func() { renderDoctor(doctorPath, readinessAnswer{DoctorResult: result, asJSON: true}) })
+	out := payloadJSON(t, readinessAnswer{DoctorResult: result})
 	var decoded struct {
 		Diagnostics []map[string]any `json:"diagnostics"`
 	}

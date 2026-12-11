@@ -11,7 +11,7 @@ const (
 	codeDoctorDDoSDetectBaselineLoadFailed = "doctor-ddos-detect-baseline-load-failed"
 	codeDoctorDDoSDetectDirectionFallback  = "doctor-ddos-detect-direction-fallback"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

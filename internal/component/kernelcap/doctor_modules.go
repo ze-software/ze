@@ -28,7 +28,7 @@ const (
 	kernelModulesCheckOrder = 730
 	kernelModulesComponent  = "kernelcap"
 
-	fixDoctorJSON        = "ze doctor --json"
+	fixDoctorJSON        = "ze doctor '|' json"
 	fixDoctorModulesLoad = "sudo ze kernel module load"
 
 	labelUnavailable = "unavailable"

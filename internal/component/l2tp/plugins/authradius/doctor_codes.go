@@ -10,7 +10,7 @@ const (
 	codeDoctorRADIUSFramedRouteSkipped = "doctor-radius-framed-route-skipped"
 	codeDoctorRADIUSInvalid            = "doctor-radius-invalid"
 	codeDoctorRADIUSUnsignedResponse   = "doctor-radius-unsigned-response"
-	exampleDoctorJSON                  = "ze doctor --json"
+	exampleDoctorJSON                  = "ze doctor '|' json"
 	// exampleShowDoctor is the command that lists every doctor finding.
 	exampleShowDoctor = "ze show doctor"
 	// findingDetailError is the report detail key that holds a finding's cause.

@@ -683,7 +683,7 @@ func dockerMain() {
         // per container as the single "docker run -d" it replaced was.
         return
     case "run", "create":
-        if strings.Contains(joined, "doctor --json kernel-capabilities") {
+        if strings.Contains(joined, "doctor kernel-capabilities") {
             // The Docker kernel check's probe: a kernel with every feature.
             fmt.Println("{\"ready\":true,\"capabilities\":[{\"subsystem\":\"netlink\",\"kernel\":\"CONFIG_NET\",\"state\":\"present\"}]}")
             return

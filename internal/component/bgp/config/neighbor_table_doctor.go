@@ -31,7 +31,7 @@ var neighborTableDiagnosticCodes = []diagnostic.CodeMeta{
 			"address of a next hop that is that router's global address, and only the neighbor table names it. " +
 			"Without the table every such next hop is sent as the global address alone, 16 octets, and the " +
 			"daemon warns once per peer. The message names the fix for the cause it found.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic doctor-bgp-neighbor-table"},
+		Examples: []string{"ze doctor '|' json", "ze show diagnostic doctor-bgp-neighbor-table"},
 	},
 }
 

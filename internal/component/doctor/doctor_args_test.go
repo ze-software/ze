@@ -43,8 +43,8 @@ func TestDoctorArgsRefused(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"bare path", []string{"--json", cfgPath}, "ze doctor config <file>"},
-		{"config without a file", []string{"--json", "config"}, "config needs a file: ze doctor config <file>"},
+		{"bare path", []string{cfgPath}, "ze doctor config <file>"},
+		{"config without a file", []string{"config"}, "config needs a file: ze doctor config <file>"},
 		{"config followed by an option", []string{"config", "-x"}, "not the option -x"},
 		{"config twice", []string{"config", cfgPath, "config", cfgPath}, "config is named once"},
 		{"kernel-capabilities with a config", []string{"kernel-capabilities", "config", cfgPath}, "kernel-capabilities takes no config file"},

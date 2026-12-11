@@ -77,31 +77,41 @@ func TestExplainKnownDiagnostic(t *testing.T) {
 	}
 
 	var code int
-	out := captureOutput(t, func() { code = render("show diagnostic", result.Payload) })
+	out := captureOutput(t, func() { code = command.RenderLocalAnswer(cmdShowDiagnostic, result.Payload) })
 	assert.Equal(t, 0, code)
 	assert.Equal(t, want.String(), out)
 }
 
-// TestExplainKnownDiagnosticJSON checks `--json` stays a local rendering flag:
-// the local route prints the indented explanation, and the data carries no
-// trace of the flag.
+// TestExplainKnownDiagnosticJSON checks the document `ze show diagnostic
+// <code> '|' json` renders: the explanation under its one envelope key, the
+// fields the retired `--json` flag printed bare.
 func TestExplainKnownDiagnosticJSON(t *testing.T) {
-	result := runQuiet(t, "--json", "config-parse")
+	result := runQuiet(t, "config-parse")
 	require.Equal(t, 0, result.Code)
-
-	out := captureOutput(t, func() { assert.Equal(t, 0, render("show diagnostic", result.Payload)) })
-	var printed diagnostic.ExplainResult
-	require.NoError(t, json.Unmarshal([]byte(out), &printed))
-	assert.Equal(t, "config-parse", printed.Code)
-	assert.Equal(t, "Config syntax error", printed.Title)
-	assert.NotEmpty(t, printed.Description)
 
 	encoded, err := json.Marshal(result.Payload)
 	require.NoError(t, err)
 	var envelope map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &envelope))
 	assert.Len(t, envelope, 1)
-	assert.Contains(t, envelope, keyDiagnostic)
+	require.Contains(t, envelope, keyDiagnostic)
+
+	var printed diagnostic.ExplainResult
+	require.NoError(t, json.Unmarshal(envelope[keyDiagnostic], &printed))
+	assert.Equal(t, "config-parse", printed.Code)
+	assert.Equal(t, "Config syntax error", printed.Title)
+	assert.NotEmpty(t, printed.Description)
+}
+
+// TestExplainRefusesTheRetiredJSONFlag checks `--json` is refused by name,
+// with the pipe that renders the explanation as JSON as its fix, rather than
+// read as a second code.
+func TestExplainRefusesTheRetiredJSONFlag(t *testing.T) {
+	refused := runQuiet(t, "--json", "config-parse")
+	assert.Equal(t, 1, refused.Code)
+	assert.Nil(t, refused.Payload)
+	assert.Contains(t, refused.Diagnostic, `unexpected flag "--json"`)
+	assert.Contains(t, refused.Diagnostic, "show diagnostic | json")
 }
 
 // TestExplainUnknownDiagnostic checks an unknown code is refused with exit
@@ -129,7 +139,7 @@ func TestExplainNoArgs(t *testing.T) {
 	none := runQuiet(t)
 	assert.Equal(t, 1, none.Code)
 	assert.Nil(t, none.Payload)
-	assert.Contains(t, none.Diagnostic, "ze show diagnostic [--json] <diagnostic-code>")
+	assert.Contains(t, none.Diagnostic, "ze show diagnostic <diagnostic-code> [| json]")
 }
 
 // TestExplainHelp checks --help answers the usage page with exit code 0.
@@ -137,5 +147,5 @@ func TestExplainHelp(t *testing.T) {
 	help := runQuiet(t, "--help")
 	assert.Equal(t, 0, help.Code)
 	assert.Nil(t, help.Payload)
-	assert.Contains(t, help.Diagnostic, "ze show diagnostic [--json] <diagnostic-code>")
+	assert.Contains(t, help.Diagnostic, "ze show diagnostic <diagnostic-code> [| json]")
 }

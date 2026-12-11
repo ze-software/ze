@@ -20,7 +20,7 @@ const (
 	codeDoctorIfaceSysctlEmit        = "doctor-iface-sysctl-emit"
 	codeDoctorIfaceRollbackEmit      = "doctor-iface-rollback-emit"
 	codeDoctorIfaceStaleRouteCleanup = "doctor-iface-stale-route-cleanup"
-	exampleDoctorJSON                = "ze doctor --json"
+	exampleDoctorJSON                = "ze doctor '|' json"
 	exampleShowDoctor                = "ze show doctor"
 	exampleShowWarnings              = "ze show warnings"
 	exampleShowErrors                = "ze show errors"

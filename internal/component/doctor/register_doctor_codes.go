@@ -33,7 +33,7 @@ const (
 	codeDoctorConfigRootUnclaimed                  = "doctor-config-root-unclaimed"
 	codeDoctorConfigClaimsUnavailable              = "doctor-config-claims-unavailable"
 	codeDoctorStorageNotGrown                      = "doctor-storage-not-grown"
-	exampleDoctorJSON                              = "ze doctor --json"
+	exampleDoctorJSON                              = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

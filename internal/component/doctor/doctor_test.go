@@ -70,10 +70,8 @@ func TestDoctorHelp(t *testing.T) {
 }
 
 func TestDoctorMissingConfig(t *testing.T) {
-	out := captureStdout(t, func() {
-		code := Run(commandtest.Args("--json", "config", "/nonexistent/ze.conf"))
-		assert.Equal(t, 1, code)
-	})
+	out, code := runDoctorJSON(t, "config", "/nonexistent/ze.conf")
+	assert.Equal(t, 1, code)
 
 	var result diagnostic.DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result))
@@ -92,10 +90,8 @@ func TestDoctorMissingConfig(t *testing.T) {
 
 func TestDoctorValidConfigJSON(t *testing.T) {
 	cfgPath := writeTestConfig(t, minimalConfig)
-	out := captureStdout(t, func() {
-		code := Run(commandtest.Args("--json", "config", cfgPath))
-		assert.Equal(t, 0, code)
-	})
+	out, code := runDoctorJSON(t, "config", cfgPath)
+	assert.Equal(t, 0, code)
 
 	var result diagnostic.DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result))
@@ -119,10 +115,8 @@ func TestDoctorValidConfigText(t *testing.T) {
 
 func TestDoctorInvalidConfig(t *testing.T) {
 	cfgPath := writeTestConfig(t, "this is not valid config {{{")
-	out := captureStdout(t, func() {
-		code := Run(commandtest.Args("--json", "config", cfgPath))
-		assert.Equal(t, 1, code)
-	})
+	out, code := runDoctorJSON(t, "config", cfgPath)
+	assert.Equal(t, 1, code)
 
 	var result diagnostic.DoctorResult
 	require.NoError(t, json.Unmarshal([]byte(out), &result))
@@ -1462,7 +1456,7 @@ func TestDoctorAnswerReportsAllAccountsExcluded(t *testing.T) {
 	lockedPath := writeTestConfig(t, lockedCfg)
 	ans := command.AnswerLocal(func(v command.ValidatedArgs) command.LocalAnswer {
 		return Answer(v, nil)
-	}, commandtest.Args("--json", "config", lockedPath))
+	}, commandtest.Args("config", lockedPath))
 	readiness, ok := ans.Payload.(readinessAnswer)
 	require.True(t, ok, "expected readinessAnswer from doctor.Answer, got %T (diagnostic: %s)", ans.Payload, ans.Diagnostic)
 
@@ -1496,7 +1490,7 @@ func TestDoctorAnswerReportsAllAccountsExcluded(t *testing.T) {
 	openPath := writeTestConfig(t, openCfg)
 	openAns := command.AnswerLocal(func(v command.ValidatedArgs) command.LocalAnswer {
 		return Answer(v, nil)
-	}, commandtest.Args("--json", "config", openPath))
+	}, commandtest.Args("config", openPath))
 	openReadiness, ok := openAns.Payload.(readinessAnswer)
 	require.True(t, ok, "expected readinessAnswer from doctor.Answer, got %T (diagnostic: %s)", openAns.Payload, openAns.Diagnostic)
 	assertNoDiagCode(t, openReadiness.Diagnostics, "doctor-aaa-all-accounts-excluded")

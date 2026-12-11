@@ -12,7 +12,7 @@ func RegisterBuiltinCodes() {
 
 // exampleDoctorJSON is the one command that shows every doctor finding as JSON.
 // Most codes list it as their example, so it is written once.
-const exampleDoctorJSON = "ze doctor --json"
+const exampleDoctorJSON = "ze doctor '|' json"
 
 // exampleConfigValidate is the command every config-time code tells the
 // operator to run, so the three that name it name one string.

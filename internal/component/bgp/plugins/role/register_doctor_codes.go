@@ -15,7 +15,7 @@ const (
 	// an invalid role value, invalid export token, or no usable remote IP.
 	codeDoctorBGPRoleConfigUnapplied = "doctor-bgp-role-config-unapplied"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )
 

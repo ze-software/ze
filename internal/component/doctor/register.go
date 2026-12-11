@@ -13,7 +13,7 @@ func init() {
 		ShortHelp: "Check if this box is ready to run Ze",
 		Mode:      "offline",
 		Section:   registry.SectionSystem,
-		Subs:      "config <file>, kernel-capabilities, --json",
+		Subs:      "config <file>, kernel-capabilities",
 	})
 	// One producer (Answer) serves `ze doctor` here and the daemon's show
 	// doctor (internal/component/doctor/cmd), the RPC that adds the plugin

@@ -5,7 +5,7 @@ package bgpconfig
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
-	exampleDoctorJSON = "ze doctor --json"
+	exampleDoctorJSON = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

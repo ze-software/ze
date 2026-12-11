@@ -25,7 +25,7 @@ const (
 	// an RPKI / decorated event emit fails.
 	codeDoctorRPKIVerdictUndelivered = "doctor-rpki-verdict-undelivered"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

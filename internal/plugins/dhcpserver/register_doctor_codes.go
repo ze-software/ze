@@ -7,7 +7,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	codeDoctorDHCPReplyWriteFailed = "doctor-dhcp-reply-write-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

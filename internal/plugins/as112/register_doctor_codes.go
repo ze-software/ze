@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorAS112PortUnavailable,
 		Title:       "AS112 port 53 cannot be bound",
 		Description: "AS112 is enabled but the daemon cannot bind its fixed UDP/TCP port 53 (RFC 7534 Section 3.5). The port needs CAP_NET_BIND_SERVICE or root, or it is already in use by another service (e.g. GeoDNS on the same address).",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-as112-port-unavailable"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-as112-port-unavailable"},
 	},
 }
 

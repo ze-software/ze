@@ -12,7 +12,7 @@ const (
 	codeDoctorIfaceMirrorUnavailable   = "doctor-iface-mirror-unavailable"
 	codeDoctorIfaceMirrorUnknown       = "doctor-iface-mirror-unknown"
 	codeDoctorIfaceNetlinkMonitorEmit  = "doctor-iface-netlink-monitor-emit"
-	exampleDoctorJSON                  = "ze doctor --json"
+	exampleDoctorJSON                  = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

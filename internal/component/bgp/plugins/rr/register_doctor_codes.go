@@ -15,7 +15,7 @@ const (
 	// cannot be relayed to a target peer.
 	codeDoctorBGPValidationRelayFailed = "doctor-bgp-validation-relay-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

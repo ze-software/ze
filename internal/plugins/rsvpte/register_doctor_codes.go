@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorRSVPTERawsockUnavailable,
 		Title:       "RSVP-TE raw IP socket unavailable",
 		Description: "RSVP-TE is configured but a raw IP socket for protocol 46 (RFC 2205) cannot be opened. This requires CAP_NET_RAW or root; without it RSVP-TE cannot send or receive PATH/RESV messages.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-rsvpte-rawsock-unavailable"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-rsvpte-rawsock-unavailable"},
 	},
 }
 

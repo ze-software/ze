@@ -65,7 +65,9 @@ const matchStringValue = "x"
 // `ze` and the daemon input's words once quoting is removed (show plugin
 // conformance run starts the program the command line names, which the
 // daemon refuses to do for a remote caller): that is the same by-design
-// deferral, and it is logged too.
+// deferral, and it is logged too. The readiness check (doctor) answers on both
+// routes, and its local exit code is the verdict its answer states, which the
+// daemon route carries as data (matchDoctorVerdict).
 func TestLocalCommandDaemonMatchesLocal(t *testing.T) {
 	// The commands run for real, and some write state (delete debug profile
 	// name opens debug.zefs in the working directory); a directory of the
@@ -273,6 +275,10 @@ func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, input, daemonInput st
 		matchGeneratedKeypairs(t, localAnswer, remoteAnswer)
 		return
 	}
+	if input == matchDoctorInput {
+		matchDoctorVerdict(t, localAnswer, localCode, localWritten, remoteAnswer, remoteRefusal, dispatchErr)
+		return
+	}
 
 	if (localCode == 0) != (dispatchErr == nil) {
 		t.Errorf("%q: local exit %d (stderr %q), daemon error %v: one route answered and the other refused", input, localCode, localWritten, dispatchErr)
@@ -291,6 +297,45 @@ func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, input, daemonInput st
 			return
 		}
 		t.Errorf("%q: refusals differ\nlocal:  %q\ndaemon: %q", input, localWritten, remoteRefusal)
+	}
+}
+
+// matchDoctorInput is the readiness check, whose local exit code carries its
+// verdict: `ze doctor` exits 1 when the box is not ready, printed or piped
+// (doctor's exitNotReady), while the daemon route answers the same verdict as
+// data, because a remote caller reads `ready` and has no exit code to read.
+const matchDoctorInput = "doctor"
+
+// matchDoctorVerdict compares the two routes of the readiness check: both
+// answer, neither refuses, the answers are identical under `| json`, and the
+// local exit code is the verdict the answer states (0 when `ready` is true, 1
+// when it is false).
+func matchDoctorVerdict(t *testing.T, localAnswer string, localCode int, localWritten, remoteAnswer, remoteRefusal string, dispatchErr error) {
+	t.Helper()
+	if dispatchErr != nil {
+		t.Fatalf("%q: the daemon route refused (%v, %q): it answers the verdict as data", matchDoctorInput, dispatchErr, remoteRefusal)
+	}
+	if localWritten != "" {
+		t.Fatalf("%q: the local route wrote %q outside its answer", matchDoctorInput, localWritten)
+	}
+	if strings.TrimRight(localAnswer, "\n") != strings.TrimRight(remoteAnswer, "\n") {
+		t.Fatalf("%q: answers differ under | json, first at byte %d\nlocal:  %s\ndaemon: %s", matchDoctorInput, matchFirstDifference(localAnswer, remoteAnswer), matchAround(localAnswer, remoteAnswer), matchAround(remoteAnswer, localAnswer))
+	}
+	var verdict struct {
+		Ready *bool `json:"ready"`
+	}
+	if err := json.Unmarshal([]byte(localAnswer), &verdict); err != nil {
+		t.Fatalf("%q: the answer is not the readiness document: %v\n%s", matchDoctorInput, err, localAnswer)
+	}
+	if verdict.Ready == nil {
+		t.Fatalf("%q: the answer carries no ready verdict:\n%s", matchDoctorInput, localAnswer)
+	}
+	want := 0
+	if !*verdict.Ready {
+		want = 1
+	}
+	if localCode != want {
+		t.Errorf("%q: local exit %d for ready=%t, want %d", matchDoctorInput, localCode, *verdict.Ready, want)
 	}
 }
 

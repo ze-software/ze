@@ -211,7 +211,7 @@ func TestLGDoctorReportsAuthModeAndPlaintextExposure(t *testing.T) {
 	t.Run("unset auth-mode is reported at parsed-config phase", func(t *testing.T) {
 		p := writeConfined(t, "environment {\n\tlooking-glass {\n\t\tenabled true;\n\t\tserver main { ip 127.0.0.1; port 18441; }\n\t}\n}\n")
 		t.Cleanup(doctor.SetDaemonStore(nil))
-		res := runDaemonDoctor(t, "--json", "config", p)
+		res := runDaemonDoctor(t, "config", p)
 		var count int
 		for _, d := range res.Diagnostics {
 			if d.Code == diagnostic.CodeConfigLGInvalid {
@@ -237,7 +237,7 @@ func TestLGDoctorReportsAuthModeAndPlaintextExposure(t *testing.T) {
 		// Storeless daemon: both non-loopback entries fail with config-lg-invalid;
 		// loopback inherited falls back with doctor-lg-plain-http warning.
 		t.Cleanup(doctor.SetDaemonStore(nil))
-		res := runDaemonDoctor(t, "--json", "config", p)
+		res := runDaemonDoctor(t, "config", p)
 
 		var invalidAddrs, plainAddrs []string
 		for _, d := range res.Diagnostics {
@@ -278,7 +278,7 @@ func TestLGDoctorReportsAuthModeAndPlaintextExposure(t *testing.T) {
 		}
 		t.Cleanup(doctor.SetDaemonStore(memStore))
 
-		res := runDaemonDoctor(t, "--json")
+		res := runDaemonDoctor(t)
 		for _, d := range res.Diagnostics {
 			if d.Code == diagnostic.CodeConfigLGInvalid || d.Code == codeDoctorLGTLSUnservable {
 				t.Fatalf("memory-backed daemon must allow inherited HTTPS for 0.0.0.0:18445, got %+v", d)

@@ -7,7 +7,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	codeDoctorVPPProcess = "doctor-vpp-process"
 	codeDoctorVPPStats   = "doctor-vpp-stats"
-	exampleDoctorJSON    = "ze doctor --json"
+	exampleDoctorJSON    = "ze doctor '|' json"
 
 	// doctorVPPDPDKCode names a missing VFIO module or PCI device, or original NIC
 	// state that cannot be captured. doctorDiagnosticCodes below registers it, so

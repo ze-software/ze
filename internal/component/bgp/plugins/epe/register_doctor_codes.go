@@ -9,7 +9,7 @@ const (
 	// topology snapshot to subscribers.
 	codeDoctorBGPEPEReplayFailed = "doctor-bgp-epe-replay-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

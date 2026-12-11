@@ -129,7 +129,7 @@ func TestDoctorCheckBGPPeerConfigDoesNotMutateTree(t *testing.T) {
 // instead of answering ready.
 // PREVENTS: the defect test/plugin/mpls-doctor.ci ran into on CI. A config
 // naming a family that does not exist was rejected by `ze config validate`
-// while `ze doctor --json` reported "ready": true and exited 0.
+// while `ze doctor '|' json` reported "ready": true and exited 0.
 func TestDoctorCheckBGPPeerConfigReportsRejection(t *testing.T) {
 	tree := parsedTree(t, peerConfigWithFamily("ipv4/mpls-unicast"))
 

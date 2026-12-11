@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -77,17 +76,17 @@ func TestRunChecksCallsNoDoctorOwnedCheckTwice(t *testing.T) {
 	}
 }
 
-// doctorCodesFor runs `ze doctor --json` over one config and answers the codes
+// doctorCodesFor runs `ze doctor config <file> | json` over one config and answers the codes
 // it printed, whatever the exit status: the checks under test here are advisory
 // beside checks that are not, and the exit status belongs to those.
 func doctorCodesFor(t *testing.T, cfg string) []string {
 	t.Helper()
 	cfgPath := writeTestConfig(t, cfg)
-	out := captureStdout(t, func() { Run(commandtest.Args("--json", "config", cfgPath)) })
+	out, _ := runDoctorJSON(t, "config", cfgPath)
 
 	var result diagnostic.DoctorResult
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
-		t.Fatalf("ze doctor --json printed something json cannot read: %v\n%s", err, out)
+		t.Fatalf("ze doctor | json rendered something json cannot read: %v\n%s", err, out)
 	}
 	codes := make([]string, 0, len(result.Diagnostics))
 	for i := range result.Diagnostics {
@@ -99,7 +98,7 @@ func doctorCodesFor(t *testing.T, cfg string) []string {
 // TestDoctorPlatformCheckFunctional drives the platform judgement through the
 // real entry point, on a platform detection forced to answer "unknown".
 //
-// VALIDATES: `ze doctor --json` prints doctor-platform-unknown, so the
+// VALIDATES: `ze doctor config <file> | json` renders doctor-platform-unknown, so the
 // registered platform check is what the runner reaches, after the resolver
 // gave it a platform to judge.
 // PREVENTS: the split from the resolver leaving the judgement declared, unit
@@ -119,7 +118,7 @@ func TestDoctorPlatformCheckFunctional(t *testing.T) {
 // TestDoctorListenersCheckFunctional drives the listener probe through the
 // real entry point, with the probe forced to fail for the schema listener code.
 //
-// VALIDATES: `ze doctor --json` prints doctor-listen-unavailable for the SSH
+// VALIDATES: `ze doctor config <file> | json` renders doctor-listen-unavailable for the SSH
 // default endpoint, so the registered listeners check is what the runner
 // reaches.
 // PREVENTS: a listener check declared in the table and never run.
@@ -138,7 +137,7 @@ func TestDoctorListenersCheckFunctional(t *testing.T) {
 // TestDoctorSemanticsCheckFunctional drives the config semantics check that
 // internal/component/config registers through the real entry point.
 //
-// VALIDATES: `ze doctor --json` prints config-mcp-invalid for an MCP block
+// VALIDATES: `ze doctor config <file> | json` renders config-mcp-invalid for an MCP block
 // that fails its own consistency check, so the check another component owns
 // is what the runner reaches, under the code that component emits.
 // PREVENTS: the semantic bridge going silent once its hand-written call left

@@ -47,7 +47,7 @@ const (
 	codeDoctorBGPLLGREgressUnloaded = "doctor-bgp-llgr-egress-unloaded"
 
 	grDoctorFix           = "ze config validate"
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

@@ -9,7 +9,7 @@ const (
 	// to evaluate a filter name for which it holds no configured instance.
 	codeDoctorBGPFilterFamilyNoInstance = "doctor-bgp-filter-family-no-instance"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

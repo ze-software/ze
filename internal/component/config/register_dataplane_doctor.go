@@ -11,7 +11,7 @@ func init() {
 		Title: "Data-plane compatibility mismatch",
 		Description: "The configuration combines features, FIB writers, or backend selectors that do not match the selected data plane, uses a feature node whose ze:backend declaration excludes the active backend, or sets a selector leaf to a backend name this build does not register. " +
 			"The config doors (start, reload, commit, and `ze config validate`) refuse the same configuration with the same problem, reason, and fix command.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic " + CodeDoctorDataPlaneMismatch},
+		Examples: []string{"ze doctor '|' json", "ze show diagnostic " + CodeDoctorDataPlaneMismatch},
 	}); err != nil {
 		panic("BUG: config: doctor code registration failed: " + err.Error())
 	}

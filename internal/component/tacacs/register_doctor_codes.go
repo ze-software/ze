@@ -10,13 +10,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeTACACSUnreachable,
 		Title:       "TACACS+ servers unreachable",
 		Description: "No configured TACACS+ authentication server accepted a TCP connection within the probe timeout.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-tacacs-unreachable"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-tacacs-unreachable"},
 	},
 	{
 		Code:        codeTACACSWeakSecret,
 		Title:       "TACACS+ shared secret is short",
 		Description: "A configured TACACS+ shared secret is shorter than the 16 characters recommended by RFC 8907 Section 10.5.1. Use a unique secret of at least 16 characters, preferably 32 or more, and rotate it on both ends.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-tacacs-weak-secret"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-tacacs-weak-secret"},
 	},
 }
 

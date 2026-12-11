@@ -15,7 +15,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeTelemetryProcfs,
 		Title:       "Telemetry procfs unavailable",
 		Description: "Telemetry OS collectors are configured but required procfs files are not readable.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-telemetry-procfs"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-telemetry-procfs"},
 	},
 }
 

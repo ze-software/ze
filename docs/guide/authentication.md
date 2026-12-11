@@ -124,7 +124,7 @@ a central server.
 `ze doctor` says so before you find out the hard way:
 
 ```
-ze doctor --json config router.conf
+ze doctor config router.conf '|' json
 ze show diagnostic doctor-aaa-no-local-fallback
 ```
 
@@ -503,7 +503,7 @@ addresses, whereas `secret` and `user` modes require TLS on every non-loopback
 endpoint. Its deployment guidance is in [Looking Glass](looking-glass.md) and
 [Public looking glass](looking-glass-howto.md).
 
-`ze doctor --json` and `ze config validate` report the same exposure offline,
+`ze doctor '|' json` and `ze config validate` report the same exposure offline,
 so you find it before you deploy. They apply the same rule as the boot guard
 and print the same problem, reason and fix. A non-loopback gNMI listener in
 `auth-mode none` or without TLS gives `config-gnmi-invalid`, a looking-glass
@@ -580,7 +580,7 @@ starts the server and names the listen address. In every other case the daemon
 keeps authentication on and logs a WARN that names the leaf. Set
 `ze.web.insecure=1` to remove web authentication from the environment.
 
-Run `ze config validate` or `ze doctor --json` over the config first. Both
+Run `ze config validate` or `ze doctor '|' json` over the config first. Both
 report the same exposure offline. Neither reads the daemon's environment, so
 check `ze.gnmi.listen`, `ze.mcp.listen`, and `ze.web.insecure` by hand.
 

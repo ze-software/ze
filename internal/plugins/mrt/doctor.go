@@ -12,7 +12,7 @@ func registerMRTDoctorChecks() {
 		Code:        codeMRTGeoDump,
 		Title:       "MRT GEO_PEER_TABLE dump failed",
 		Description: "An RFC 6397 TABLE_DUMP_V2 GEO_PEER_TABLE record could not be built, encoded, or written during an MRT RIB dump.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-mrt-geo-dump"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-mrt-geo-dump"},
 	}); err != nil {
 		panic("BUG: mrt: doctor code registration refused: " + err.Error())
 	}

@@ -89,7 +89,7 @@ const (
 const dependencyConfigTree = "config-tree"
 
 // exampleDoctorJSON is the command every OSPF diagnostic code offers first.
-const exampleDoctorJSON = "ze doctor --json"
+const exampleDoctorJSON = "ze doctor '|' json"
 
 func init() {
 	// Confine parent subject metadata and pipe declarations so parent pipes never

@@ -12,7 +12,7 @@ const (
 	codeDoctorPluginAutoloadUnresolved = "doctor-plugin-autoload-unresolved"
 	codeDoctorPluginNoDataPlaneWriter  = "doctor-plugin-no-dataplane-writer"
 	codeDoctorBusDormantReception      = "doctor-bus-dormant-reception"
-	exampleDoctorJSON                  = "ze doctor --json"
+	exampleDoctorJSON                  = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// The codes the verdicts read in a `ze doctor --json` report, and the texts of
+// The codes the verdicts read in a `ze doctor '|' json` report, and the texts of
 // the managed-diverged row (internal/component/managed, doctor.go).
 const (
 	fleetDoctorDivergedCode = "doctor-managed-diverged"
@@ -51,7 +51,7 @@ const (
 // same difference on a device that is not managed (spec-fleet-6 AC-8)?
 //
 // Method: `ze init --managed` and an imported config, as the fleet-status
-// driver seeds them. `ze doctor --json` runs as the operator's own process in
+// driver seeds them. `ze doctor '|' json` runs as the operator's own process in
 // four states: managed with no baseline (silent: a device with no baseline is
 // clean), managed with a baseline no configuration hashes to and the daemon
 // stopped, the same with the daemon running and answering, and the same store
@@ -131,22 +131,22 @@ func managedFleetDivergedDoctorDriver(ctx context.Context, args []string) error 
 	return nil
 }
 
-// fleetDoctorReport runs `ze doctor --json` once with env and answers the
+// fleetDoctorReport runs `ze doctor '|' json` once with env and answers the
 // diagnostics of its report. The exit code is not judged: a report that
 // carries an error exits non-zero, and the rows are what the callers read.
 func fleetDoctorReport(ctx context.Context, env []string) ([]doctorConfigClaimsDiagnostic, error) {
-	_, stdout, stderr, err := runCaptured(ctx, env, "", "ze", "doctor", "--json")
+	_, stdout, stderr, err := runCaptured(ctx, env, "", "ze", "doctor", "|", "json")
 	if err != nil {
-		return nil, fmt.Errorf("run ze doctor --json: %w", err)
+		return nil, fmt.Errorf("run ze doctor '|' json: %w", err)
 	}
 	var report struct {
 		Diagnostics []doctorConfigClaimsDiagnostic `json:"diagnostics"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
-		return nil, fmt.Errorf("ze doctor --json did not answer a report: %w:\n%s%s", err, stdout, stderr)
+		return nil, fmt.Errorf("ze doctor '|' json did not answer a report: %w:\n%s%s", err, stdout, stderr)
 	}
 	if report.Diagnostics == nil {
-		return nil, fmt.Errorf("the ze doctor --json report has no diagnostics list:\n%s", stdout)
+		return nil, fmt.Errorf("the ze doctor '|' json report has no diagnostics list:\n%s", stdout)
 	}
 	return report.Diagnostics, nil
 }
@@ -189,7 +189,7 @@ func fleetDoctorCount(report []doctorConfigClaimsDiagnostic, code string) (int, 
 	return len(matched), nil
 }
 
-// fleetDoctorRequireDiverged runs `ze doctor --json` with env and judges its
+// fleetDoctorRequireDiverged runs `ze doctor '|' json` with env and judges its
 // report with fleetDoctorJudgeDiverged.
 func fleetDoctorRequireDiverged(ctx context.Context, env []string, state, client, baseline, active string) error {
 	report, err := fleetDoctorReport(ctx, env)
@@ -251,7 +251,7 @@ func fleetDoctorJudgeDiverged(report []doctorConfigClaimsDiagnostic, state, clie
 	return nil
 }
 
-// fleetDoctorRequireSilent runs `ze doctor --json` with env and requires a
+// fleetDoctorRequireSilent runs `ze doctor '|' json` with env and requires a
 // report with no doctor-managed-diverged row. When control names a code, the
 // report MUST carry a row of it: without one, a doctor that read no
 // configuration of this device would pass. A caller that proved the row

@@ -10,7 +10,6 @@
 package doctor
 
 import (
-	"encoding/json"
 	"io"
 	"os"
 
@@ -44,10 +43,11 @@ func newKernelCapabilitiesAnswer(rows []kernelcap.Row) kernelCapabilitiesAnswer 
 	return answer
 }
 
-// outputKernelCapabilities draws the answer on stdout and returns the exit
-// code: 0 only when the kernel holds every feature.
-func outputKernelCapabilities(answer kernelCapabilitiesAnswer, jsonOutput bool) int {
-	ready, err := writeKernelCapabilities(os.Stdout, answer.Capabilities, jsonOutput)
+// outputKernelCapabilities draws the answer as text on stdout and returns the
+// exit code: 0 only when the kernel holds every feature. `ze doctor
+// kernel-capabilities '|' json` renders the answer through the pipe instead.
+func outputKernelCapabilities(answer kernelCapabilitiesAnswer) int {
+	ready, err := writeKernelCapabilities(os.Stdout, answer.Capabilities)
 	if err != nil {
 		var msg textbuf.Buffer
 		msg.Str("error: write kernel capabilities: ").Err(err).Byte('\n')
@@ -74,17 +74,10 @@ func kernelReady(rows []kernelcap.Row) bool {
 	return ready
 }
 
-// writeKernelCapabilities writes rows to w and reports whether the kernel is
-// ready (kernelReady).
-func writeKernelCapabilities(w io.Writer, rows []kernelcap.Row, jsonOutput bool) (bool, error) {
+// writeKernelCapabilities writes rows to w as text and reports whether the
+// kernel is ready (kernelReady).
+func writeKernelCapabilities(w io.Writer, rows []kernelcap.Row) (bool, error) {
 	ready := kernelReady(rows)
-
-	if jsonOutput {
-		answer := newKernelCapabilitiesAnswer(rows)
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return ready, enc.Encode(answer)
-	}
 
 	var text textbuf.Buffer
 	if len(rows) == 0 {

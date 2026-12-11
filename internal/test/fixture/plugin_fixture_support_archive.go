@@ -2,7 +2,7 @@
 // Related: internal/component/support/support.go -- collect and writeArchive,
 // the producer whose archive members these drivers read back
 //
-// The support-archive fixtures: `ze request support archive --json` prints the manifest and
+// The support-archive fixtures: `ze request support archive '|' json` prints the manifest and
 // nothing else, so a test that asserts on a module's collected data reads that
 // data out of the archive the same run wrote.
 
@@ -28,7 +28,7 @@ func init() {
 // supportCrashesArchive writes the crashes.json member of the support archive
 // in the working directory to stdout.
 //
-// The manifest that `--json` prints carries one {collected, duration-ms} row
+// The manifest that `| json` prints carries one {collected, duration-ms} row
 // per module and no collected value at all (SupportManifest,
 // internal/component/support/support.go), so the crash reports and the
 // readiness block are in the archive and only there. Putting the member's own

@@ -9,7 +9,7 @@ const (
 	// refused, a snapshot request fails, or a peer advertisement fails.
 	codeDoctorBGPLSExportStale = "doctor-bgp-ls-export-stale"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )
 

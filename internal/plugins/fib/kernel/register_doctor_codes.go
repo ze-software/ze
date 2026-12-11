@@ -17,7 +17,7 @@ const (
 	codeDoctorSRv6ForwardFragUnknown       = "doctor-srv6-forward-frag-unknown"
 	codeDoctorSRv6ForwardTTLNotDecremented = "doctor-srv6-forward-ttl-not-decremented"
 	codeDoctorSRv6ForwardTTLUnknown        = "doctor-srv6-forward-ttl-unknown"
-	exampleDoctorJSON                      = "ze doctor --json"
+	exampleDoctorJSON                      = "ze doctor '|' json"
 )
 
 // codeKernelNexthop names a kernel without nexthop objects.

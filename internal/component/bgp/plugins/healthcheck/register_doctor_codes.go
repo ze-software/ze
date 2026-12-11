@@ -21,7 +21,7 @@ const (
 	// was not added to or removed from its interface.
 	codeDoctorBGPHealthcheckIPUnapplied = "doctor-bgp-healthcheck-ip-unapplied"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

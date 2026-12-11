@@ -37,7 +37,7 @@ func TestRenderDoctorInfoIsNotAProblem(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "INFO  [doctor-fixture-fact] fixture fact\n"), "output: %q", text)
 	assert.Contains(t, text, "ready (0 errors, 0 warnings)")
 
-	out := captureStdout(t, func() { renderDoctor(doctorPath, readinessAnswer{DoctorResult: result, asJSON: true}) })
+	out := payloadJSON(t, readinessAnswer{DoctorResult: result})
 	var decoded struct {
 		Ready       bool             `json:"ready"`
 		Diagnostics []map[string]any `json:"diagnostics"`

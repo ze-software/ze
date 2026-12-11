@@ -12,7 +12,7 @@ const (
 	// carries a duplicate key or an unrecognized address family.
 	codeDoctorBGPWatchdogRouteDropped = "doctor-bgp-watchdog-route-dropped"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

@@ -253,7 +253,7 @@ func TestInstallerSpellsTheStorageDoctorCode(t *testing.T) {
 // appliance and a persistent storage read forced to answer storage smaller
 // than its disk.
 //
-// VALIDATES: `ze doctor --json` prints doctor-storage-not-grown on an
+// VALIDATES: `ze doctor config <file> | json` renders doctor-storage-not-grown on an
 // appliance, so the registered check is what the runner reaches, and prints
 // none on a plain Linux host given the same storage answer.
 // PREVENTS: a check declared in the table, unit tested, and never run.

@@ -22,7 +22,7 @@ const (
 	// fixShowAdjRIBIn is the operator command to inspect stored Adj-RIB-In state.
 	fixShowAdjRIBIn = "ze show bgp rib | adj-rib-in"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

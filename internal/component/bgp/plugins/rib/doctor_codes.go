@@ -49,7 +49,7 @@ const (
 	codeDoctorBGPRecoveryDestinationUntracked = "doctor-bgp-recovery-destination-untracked"
 
 	exampleShowDoctor     = "ze show doctor"
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

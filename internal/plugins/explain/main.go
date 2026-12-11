@@ -26,14 +26,15 @@ import (
 // registered under.
 const keyDiagnostic = "diagnostic"
 
-// answer is the explanation of one diagnostic code.
-//
-// asJSON records the local `--json` rendering flag. It is not part of the
-// data, so JSON never carries it: the daemon route has no rendering flag, and
-// its caller's `| json` renders the same fields.
+// cmdShowDiagnostic is the command path the handler is registered under and
+// its refusals name.
+const cmdShowDiagnostic = "show diagnostic"
+
+// answer is the explanation of one diagnostic code. Every route renders it
+// through the pipe layer: `ze show diagnostic <code> '|' json` prints it as
+// JSON, under its envelope key, and the text drawing is drawText.
 type answer struct {
 	Diagnostic diagnostic.ExplainResult `json:"diagnostic"`
-	asJSON     bool
 }
 
 // Run answers the show diagnostic command.
@@ -43,18 +44,22 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 		return command.LocalRefusal(1, usage())
 	}
 
-	jsonOutput := false
 	var codes []string
 
 	for _, arg := range args {
 		switch arg {
-		case "--json":
-			jsonOutput = true
 		case "help", "-h", "--help":
 			return command.LocalRefusal(0, usage())
 		default:
 			codes = append(codes, arg)
 		}
+	}
+
+	// The command declares no flag, so a flag-shaped word is refused by name
+	// rather than read as a code: the retired `--json` with the fix
+	// `show diagnostic | json`.
+	if refusal := command.RefuseUndeclaredFlags(cmdShowDiagnostic, codes); refusal != nil {
+		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
 	}
 
 	if len(codes) == 0 {
@@ -88,28 +93,7 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 			Examples:     meta.Examples,
 			RelatedCodes: meta.RelatedCodes,
 		},
-		asJSON: jsonOutput,
 	}}
-}
-
-// render prints Run's answer on the local route. `--json` prints the
-// explanation as indented JSON, as it always did; every other answer goes
-// through the configured default format, whose text form is drawText.
-func render(path string, payload any) int {
-	explained, ok := payload.(answer)
-	if !ok || !explained.asJSON {
-		return command.RenderLocalAnswer(path, payload)
-	}
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(explained.Diagnostic); err != nil {
-		var tb textbuf.Buffer
-		os.Stderr.WriteString(tb.Str("error: ").Err(err).Byte('\n').String()) //nolint:errcheck // CLI diagnostic
-		return 1
-	}
-	os.Stdout.Write(out.Bytes()) //nolint:errcheck // CLI output
-	return 0
 }
 
 // drawText draws an explanation as the text the command printed: the code and
@@ -141,15 +125,15 @@ func usage() string {
 	p := helpfmt.Page{
 		Command:   "ze show diagnostic",
 		ShortHelp: "Explain a diagnostic code emitted by ze config validate",
-		Usage:     []string{"ze show diagnostic [--json] <diagnostic-code>"},
+		Usage:     []string{"ze show diagnostic <diagnostic-code> [| json]"},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Options", Entries: []helpfmt.HelpEntry{
-				{Name: "--json", Desc: "Output structured JSON explanation"},
+				{Name: "| json", Desc: "Print the explanation as JSON, typed after the code (quote the pipe in a shell: '|' json)"},
 			}},
 		},
 		Examples: []string{
 			"ze show diagnostic config-parse",
-			"ze show diagnostic --json config-yang-type",
+			"ze show diagnostic config-yang-type '|' json",
 		},
 	}
 	var help bytes.Buffer

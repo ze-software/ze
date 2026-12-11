@@ -43,7 +43,7 @@ const (
 	codeDoctorIPsecEventEmitFailed          = "doctor-ipsec-event-emit-failed"
 	codeDoctorIPsecVolumeCounterReadFailed  = "doctor-ipsec-volume-counter-read-failed"
 	codeDoctorIPsecChildHardLifetimeExpired = "doctor-ipsec-child-hard-lifetime-expired"
-	exampleDoctorJSON                       = "ze doctor --json"
+	exampleDoctorJSON                       = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -142,7 +142,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"CAP_SYS_ADMIN can detach the guard. It is also raised, carrying the apply's refusal, when " +
 			"an apply asked for deny and the guard could not attach (no cgroup2 mounted, no CAP_BPF): " +
 			"follow the fix that refusal names. Otherwise restart ze; if this persists, run " +
-			"ze doctor --json and read the attach error.",
+			"ze doctor '|' json and read the attach error.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-override-guard"},
 	},
 	{

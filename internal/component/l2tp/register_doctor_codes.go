@@ -9,7 +9,7 @@ const (
 	codeDoctorL2TPUnknown        = "doctor-l2tp-unknown"
 	codeDoctorL2TPPPPUnavailable = "doctor-l2tp-ppp-unavailable"
 	codeDoctorL2TPPPPUnknown     = "doctor-l2tp-ppp-unknown"
-	exampleDoctorJSON            = "ze doctor --json"
+	exampleDoctorJSON            = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

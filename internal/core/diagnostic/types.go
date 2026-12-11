@@ -98,7 +98,8 @@ type ValidateResult struct {
 	Config        any          `json:"config,omitempty"`
 }
 
-// ExplainResult is the JSON envelope for ze show diagnostic --json.
+// ExplainResult is the answer of `ze show diagnostic`, the document its
+// `| json` renders.
 type ExplainResult struct {
 	Code         string   `json:"code"`
 	Title        string   `json:"title"`
@@ -161,7 +162,7 @@ func DecodeValidateResult(body []byte) (ValidateResult, error) {
 	return result, nil
 }
 
-// DoctorResult is the JSON envelope for ze doctor --json.
+// DoctorResult is the JSON envelope for ze doctor '|' json.
 type DoctorResult struct {
 	plugin.DataMarker
 	SchemaVersion int          `json:"schema-version"`

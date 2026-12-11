@@ -33,7 +33,7 @@ func TestDockerKernelUnknownIsProbeFailure(t *testing.T) {
 				t.Fatal("an unknown capability was accepted")
 			}
 			requireCommandOnItsOwnLine(t, err, "./le setup docker kernel check ze '"+named+"'")
-			for _, want := range []string{"could not be checked", release, "xfrm-interface", "CONFIG_XFRM_INTERFACE", "unknown", "netlink probe: operation not permitted", "/ze doctor --json kernel-capabilities"} {
+			for _, want := range []string{"could not be checked", release, "xfrm-interface", "CONFIG_XFRM_INTERFACE", "unknown", "netlink probe: operation not permitted", "/ze doctor kernel-capabilities | json"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("probe failure %q does not name %q", err, want)
 				}

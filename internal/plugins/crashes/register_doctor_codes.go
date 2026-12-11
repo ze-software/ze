@@ -8,7 +8,7 @@ const (
 	codeDoctorCrashCapturePstore       = "doctor-crash-capture-pstore"
 	codeDoctorCrashCaptureUnarmed      = "doctor-crash-capture-unarmed"
 	codeDoctorCrashDirectoryUnwritable = "doctor-crash-directory-unwritable"
-	exampleDoctorJSON                  = "ze doctor --json"
+	exampleDoctorJSON                  = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

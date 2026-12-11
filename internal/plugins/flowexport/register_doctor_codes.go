@@ -12,7 +12,7 @@ const (
 	codeDoctorFlowexportSamplingTeardownFailed      = "doctor-flowexport-sampling-teardown-failed"
 	codeDoctorFlowexportBootClockUnread             = "doctor-flowexport-boot-clock-unread"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "

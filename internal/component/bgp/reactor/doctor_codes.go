@@ -370,7 +370,7 @@ func registerDoctorCodes() {
 
 // doctorJSONExample is the example command that prints every doctor finding
 // as JSON.
-const doctorJSONExample = "ze doctor --json"
+const doctorJSONExample = "ze doctor '|' json"
 
 // showPluginListCommand is the command an operator runs to see which plugins
 // are running.

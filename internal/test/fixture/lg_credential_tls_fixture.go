@@ -330,7 +330,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 	}
 
 	// 3. Doctor must report an address-specific config-lg-invalid finding.
-	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", "--json", "config", unsafePath)
+	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", "config", unsafePath, "|", "json")
 	if docErr == nil {
 		return fmt.Errorf("`ze doctor` unexpectedly succeeded on unsafe LG plaintext:\n%s", docOut)
 	}

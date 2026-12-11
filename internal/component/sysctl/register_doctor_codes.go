@@ -15,7 +15,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        doctorSysctlProcfsCode,
 		Title:       "Sysctl key not writable or undetermined",
 		Description: "Sysctl settings are configured, and this process cannot write one or more configured /proc/sys key files (net.* keys need CAP_NET_ADMIN or root; other keys need root; /proc/sys may be read-only) or cannot determine whether they are writable.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-sysctl-procfs"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-sysctl-procfs"},
 	},
 	{
 		Code:        codeDoctorSysctlEventEmit,

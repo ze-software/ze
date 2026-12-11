@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorGeoDNSPortUnavailable,
 		Title:       "GeoDNS privileged listen-port cannot be bound",
 		Description: "GeoDNS is configured to listen on a privileged port (<1024, e.g. 53) but the daemon cannot bind it for UDP/TCP. The port needs CAP_NET_BIND_SERVICE or root, or it is already in use. The default port 5300 is unprivileged and not affected.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-geodns-port-unavailable"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-geodns-port-unavailable"},
 	},
 }
 

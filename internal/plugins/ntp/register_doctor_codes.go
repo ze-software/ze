@@ -10,7 +10,7 @@ const (
 	codeDoctorNTPTimePersistFailed     = "doctor-ntp-time-persist-failed"
 	codeDoctorNTPDHCPEventMalformed    = "doctor-ntp-dhcp-event-malformed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "

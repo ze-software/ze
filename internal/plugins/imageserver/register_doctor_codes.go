@@ -8,7 +8,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	codeDoctorImageServerZefsCleanupFailed = "doctor-imageserver-zefs-cleanup-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

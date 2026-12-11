@@ -84,7 +84,7 @@ const (
 	CodeDoctorPluginCapabilitiesNotRestored = "doctor-plugin-capabilities-not-restored"
 	exampleShowDoctor                       = "ze show doctor"
 	exampleShowErrors                       = "ze show errors"
-	exampleDoctorJSON                       = "ze doctor --json"
+	exampleDoctorJSON                       = "ze doctor '|' json"
 	exampleShowFleetSampleStorage           = "ze show fleet sample storage"
 )
 

@@ -60,7 +60,7 @@ const (
 	fixSetBGPRouterID    = "set bgp router-id <ipv4-address>"
 	fixSetBGPLocalASN    = "set bgp session asn local <asn>"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

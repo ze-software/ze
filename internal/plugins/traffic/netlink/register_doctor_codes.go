@@ -11,7 +11,7 @@ const (
 	codeDoctorTrafficQdiscUnknown              = "doctor-traffic-qdisc-unknown"
 	codeDoctorTrafficFilterUnavailable         = "doctor-traffic-filter-unavailable"
 	codeDoctorTrafficFilterUnknown             = "doctor-traffic-filter-unknown"
-	exampleDoctorJSON                          = "ze doctor --json"
+	exampleDoctorJSON                          = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

@@ -21,7 +21,7 @@ const (
 	// be updated, risking stale routes on route-server or reflector clients.
 	codeDoctorBGPWithdrawalUntracked = "doctor-bgp-withdrawal-untracked" //nolint:gosec // doctor diagnostic code identifier, not a credential
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

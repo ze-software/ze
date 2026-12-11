@@ -54,7 +54,7 @@ var (
 )
 
 // exampleDoctorJSON is the doctor run every LDP code's description shows first.
-const exampleDoctorJSON = "ze doctor --json"
+const exampleDoctorJSON = "ze doctor '|' json"
 
 // ldpDiagnosticCodes is the explanation metadata of the codes LDP owns. It is
 // registered here rather than in diagnostic.builtinCodes, so removing the LDP

@@ -84,7 +84,7 @@ func TestDoctorRuntimePhaseNotRunLocally(t *testing.T) {
 		asked++
 		return diagnostic.DoctorResult{}, &daemonUnanswered{why: "no daemon listens at 127.0.0.1:1 (connection refused)", fix: fixStartDaemon}
 	}
-	result := localAnswer(t, noDaemon, "--json")
+	result := localAnswer(t, noDaemon)
 
 	if asked != 1 {
 		t.Fatalf("the local route asked the daemon %d times, want once", asked)
@@ -282,7 +282,7 @@ func TestAskDaemonOverSSHTimeoutFallsBackLocally(t *testing.T) {
 	start := time.Now()
 	result := localAnswer(t, func(line string) (diagnostic.DoctorResult, error) {
 		return askDaemonOverSSHWithTimeout(line, bound)
-	}, "--json")
+	})
 	elapsed := time.Since(start)
 
 	if elapsed >= 2*time.Second {

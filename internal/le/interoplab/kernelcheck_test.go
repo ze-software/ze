@@ -85,7 +85,7 @@ func TestDockerKernelAllPresentProceeds(t *testing.T) {
 		}
 	}
 	joined := strings.Join(probe, " ")
-	for _, want := range []string{"--cap-add NET_ADMIN", "--cap-add SYS_ADMIN", kernelCheckZe + ":/ze:ro", "doctor --json kernel-capabilities"} {
+	for _, want := range []string{"--cap-add NET_ADMIN", "--cap-add SYS_ADMIN", kernelCheckZe + ":/ze:ro", "doctor kernel-capabilities | json"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("probe argv lacks %q: %s", want, joined)
 		}
@@ -259,7 +259,7 @@ func TestSuiteProbesTheKernelBeforeTheFirstBuild(t *testing.T) {
 	if strings.Contains(report.SetupError, "kernel") {
 		t.Fatalf("a kernel with every feature was refused: %s", report.SetupError)
 	}
-	assertOrder(t, joined, "doctor --json kernel-capabilities", "docker build")
+	assertOrder(t, joined, "doctor kernel-capabilities | json", "docker build")
 }
 
 // VALIDATES: D-4. A suite that names no staged ze refuses before any image
@@ -820,7 +820,7 @@ func TestDockerKernelProbePassesTUNDevice(t *testing.T) {
 
 // VALIDATES: DockerKernelFor probes only the capabilities a suite/scenario
 // requires: KernelCapabilitiesNone runs no probe container, scoped selectors
-// pass `subsystem <name>` to `ze doctor --json kernel-capabilities` and omit
+// pass `subsystem <name>` to `ze doctor kernel-capabilities | json` and omit
 // /dev/net/tun unless an srv6 capability is requested, and missing required
 // capabilities still fail fast.
 // PREVENTS: a pure-BGP or non-SRv6 suite being blocked by unrelated kernel
@@ -845,7 +845,7 @@ func TestDockerKernelForScopesToSuiteAndScenarioCapabilities(t *testing.T) {
 			t.Fatalf("DockerKernelFor(mpls) failed: %v", err)
 		}
 		probeCmd := strings.Join(runner.commands[len(runner.commands)-1].Arguments, " ")
-		if !strings.Contains(probeCmd, "doctor --json kernel-capabilities subsystem mpls") {
+		if !strings.Contains(probeCmd, "doctor kernel-capabilities subsystem mpls | json") {
 			t.Errorf("probe command %q did not narrow to subsystem mpls", probeCmd)
 		}
 		if strings.Contains(probeCmd, "/dev/net/tun") {

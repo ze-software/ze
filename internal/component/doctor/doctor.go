@@ -16,10 +16,8 @@
 package doctor
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -328,23 +326,6 @@ func loadDoctorConfig(store storage.Storage, configPath string) ([]byte, string,
 	return data, configName, nil
 }
 
-// outputJSON draws the readiness result as indented JSON on stdout, and
-// answers exit 1 when the box is not ready.
-func outputJSON(result diagnostic.DoctorResult) int {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(result); err != nil {
-		var msg textbuf.Buffer
-		msg.Str("error: ").Err(err).Byte('\n')
-		os.Stderr.WriteString(msg.String()) //nolint:errcheck // the exit code carries the failure; a stderr write error has no other channel
-		return 1
-	}
-	if !result.Ready {
-		return 1
-	}
-	return 0
-}
-
 // doctorFixIndent aligns a fix line under the message after the six-column
 // severity tag ("ERROR ", "WARN  ", "INFO  ").
 const doctorFixIndent = "      "
@@ -433,21 +414,21 @@ func doctorHelpPage() helpfmt.Page {
 		Command:   fixAskActiveConfig,
 		ShortHelp: "Check system readiness for running Ze",
 		Usage: []string{
-			"ze doctor [--json] [config <file>]",
-			"ze doctor [--json] kernel-capabilities",
+			"ze doctor [config <file>] [| json]",
+			"ze doctor kernel-capabilities [| json]",
 		},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Options", Entries: []helpfmt.HelpEntry{
-				{Name: "--json", Desc: "Output structured JSON diagnostics"},
+				{Name: "| json", Desc: "Print the answer as JSON, typed after the command (quote the pipe in a shell: '|' json)"},
 				{Name: "config <file>", Desc: "Check this config file instead of the active config in the store; - reads stdin"},
 				{Name: "kernel-capabilities", Desc: "Probe every kernel feature Ze enrolls, whatever the configuration uses; exit 0 only when all are present"},
 			}},
 		},
 		Examples: []string{
 			fixAskActiveConfig,
-			"ze doctor --json",
-			"ze doctor --json config /etc/ze/ze.conf",
-			"ze doctor --json kernel-capabilities",
+			"ze doctor '|' json",
+			"ze doctor config /etc/ze/ze.conf '|' json",
+			"ze doctor kernel-capabilities '|' json",
 		},
 	}
 }

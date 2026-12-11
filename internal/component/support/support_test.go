@@ -259,7 +259,7 @@ func TestJSONOutput_ManifestToStdout(t *testing.T) {
 	}
 	os.Stdout = f
 
-	code := Run(commandtest.Args("--module", "version", "--json", "--output", dir))
+	code := printArchiveJSON(commandtest.Args("--module", "version", "--output", dir))
 
 	os.Stdout = old
 	if err := f.Close(); err != nil {
@@ -476,7 +476,7 @@ func TestExcludeFilter_Run(t *testing.T) {
 	}
 	os.Stdout = f
 
-	code := Run(commandtest.Args("--exclude", "doctor,host,config,crashes,disk,interfaces,routes,neighbors,env,sysctl,runtime,dmesg,sockets,modules,conntrack,fds,dns,firewall", "--json", "--output", dir))
+	code := printArchiveJSON(commandtest.Args("--exclude", "doctor,host,config,crashes,disk,interfaces,routes,neighbors,env,sysctl,runtime,dmesg,sockets,modules,conntrack,fds,dns,firewall", "--output", dir))
 
 	os.Stdout = old
 	if err := f.Close(); err != nil {

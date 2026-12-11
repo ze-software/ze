@@ -46,7 +46,7 @@ func attachCheckDecl() rpc.DoctorCheckDecl {
 }
 
 // exampleDoctorJSON is the doctor run every traffic-usage code's explanation shows first.
-const exampleDoctorJSON = "ze doctor --json"
+const exampleDoctorJSON = "ze doctor '|' json"
 
 // trafficUsageDiagnosticCodes is the explanation metadata of the codes this
 // plugin owns. register.go registers it from this plugin's init rather than

@@ -14,7 +14,7 @@ import (
 // under "fix", omitted when empty, and separate from fix-safety and repair.
 //
 // VALIDATES: Diagnostic.Fix marshals as "fix", omitempty.
-// PREVENTS: the fix command missing from ze doctor --json and show doctor, or
+// PREVENTS: the fix command missing from ze doctor '|' json and show doctor, or
 // riding a key an API client reads as a repair grade.
 func TestDiagnosticFixKey(t *testing.T) {
 	d := Diagnostic{

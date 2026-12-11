@@ -8,7 +8,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const (
 	codeDoctorVRRPStateEventEmitFailed = "doctor-vrrp-state-event-emit-failed"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

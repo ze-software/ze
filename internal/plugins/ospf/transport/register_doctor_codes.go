@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorOSPFRawSocket,
 		Title:       "OSPF raw IP socket unavailable",
 		Description: "OSPF is configured but a raw IP socket for protocol 89 (RFC 2328) cannot be opened. This requires CAP_NET_RAW or root; without it OSPF cannot send or receive Hello, DD, LS Request, LS Update, or LS Ack packets. The raw transport is Linux-only, so on any other host the check warns with a message naming that host's OS.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-ospf-raw-socket"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-ospf-raw-socket"},
 	},
 }
 

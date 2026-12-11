@@ -98,18 +98,19 @@ func askDaemonOverride(exec func(line string) (string, error), line string) (dia
 
 // answerLocalWith is the local route over one ask: the daemon's answer, drawn
 // here, when the daemon answers; otherwise the local checks and the
-// doctor-runtime-not-checked row.
+// doctor-runtime-not-checked row. A not-ready answer exits 1 here, whichever
+// way the route prints it (exitNotReady).
 func answerLocalWith(validated command.ValidatedArgs, ask daemonAsk) command.LocalAnswer {
-	return answerDoctor(validated, func(request doctorRequest, configPath string) command.LocalAnswer {
+	return exitNotReady(answerDoctor(validated, func(_ doctorRequest, configPath string) command.LocalAnswer {
 		result, err := askDaemonDoctor(validated.Tokens(), configPath, ask)
 		if err == nil {
-			return command.LocalAnswer{Payload: readinessAnswer{DoctorResult: result, asJSON: request.asJSON}}
+			return command.LocalAnswer{Payload: readinessAnswer{DoctorResult: result}}
 		}
 		// The local route runs no runtime check, so the tree has no reader here.
 		diags, _ := runChecks(configPath)
 		diags = append(diags, runtimeNotChecked(err))
-		return readinessPayload(diags, request.asJSON)
-	})
+		return readinessPayload(diags)
+	}))
 }
 
 // askDaemonDoctor asks the daemon for the readiness answer of the request.

@@ -30,7 +30,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"tell the cause, and the fix names both the capability and the kernel. Each restart is " +
 			"worded for this process: a systemd command only when ze runs under ze.service, otherwise " +
 			"the steps for a ze started another way.",
-		Examples: []string{"ze doctor --json", "ze show diagnostic doctor-ipsec-ike-socket-bypass"},
+		Examples: []string{"ze doctor '|' json", "ze show diagnostic doctor-ipsec-ike-socket-bypass"},
 	},
 	{
 		Code:  CodeDoctorIPsecNATKeepaliveFailed,
@@ -39,7 +39,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"While keepalives fail to leave the socket, intermediate NAT mappings can expire and stop " +
 			"inbound IKE and ESP traffic until the peer renegotiates. Inspect the tunnel and local " +
 			"uplink with `ze show vpn ipsec` and verify the NAT-T socket and route to the peer.",
-		Examples: []string{"ze doctor --json", "ze show vpn ipsec", "ze show diagnostic doctor-ipsec-nat-keepalive-failed"},
+		Examples: []string{"ze doctor '|' json", "ze show vpn ipsec", "ze show diagnostic doctor-ipsec-nat-keepalive-failed"},
 	},
 }
 

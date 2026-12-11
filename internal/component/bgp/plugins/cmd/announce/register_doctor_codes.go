@@ -9,7 +9,7 @@ const (
 	// and the BGP engine refuses its automatic withdrawal.
 	codeDoctorBGPTimedWithdrawRefused = "doctor-bgp-timed-withdraw-refused"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )

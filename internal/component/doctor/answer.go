@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -38,23 +39,20 @@ type RuntimeChecks func(judged *config.Tree) []diagnostic.Diagnostic
 
 // readinessAnswer is the answer of the readiness checks. It marshals as the
 // DoctorResult every surface already reads (`schema-version`, `ready`,
-// `diagnostics`). asJSON is the local `--json` rendering flag: it is never
-// marshaled, because on the daemon route the caller's pipe renders.
+// `diagnostics`), which `ze doctor '|' json` prints; renderDoctor draws it as
+// the text report when no pipe chain was typed.
 type readinessAnswer struct {
 	diagnostic.DoctorResult
-	asJSON bool
 }
 
 // kernelAnswer is the answer of the kernel-capabilities mode, marshaled as
-// kernelCapabilitiesAnswer. asJSON is the local `--json` rendering flag.
+// kernelCapabilitiesAnswer.
 type kernelAnswer struct {
 	kernelCapabilitiesAnswer
-	asJSON bool
 }
 
 // doctorRequest is what the caller asked: the words after doctor, read once.
 type doctorRequest struct {
-	asJSON     bool
 	kernel     bool
 	help       bool
 	configPath string
@@ -86,15 +84,15 @@ type readinessFunc func(request doctorRequest, configPath string) command.LocalA
 // the local route's ask (local_route.go). Both share answerDoctor and
 // runChecks. It writes nothing: refusals and the help page ride in the
 // Diagnostic, and a not-ready result is a payload with code 0, so the daemon
-// route answers it as data, as `show doctor` always did. The local drawing
-// (renderDoctor) exits 1 for it.
+// route answers it as data, as `show doctor` always did. The local route
+// answers it with code 1 (exitNotReady).
 func Answer(validated command.ValidatedArgs, runtime RuntimeChecks) command.LocalAnswer {
-	return answerDoctor(validated, func(request doctorRequest, configPath string) command.LocalAnswer {
+	return answerDoctor(validated, func(_ doctorRequest, configPath string) command.LocalAnswer {
 		diags, judged := runChecksWithDaemon(configPath, true)
 		if runtime != nil {
 			diags = append(diags, runtime(judged)...)
 		}
-		return readinessPayload(diags, request.asJSON)
+		return readinessPayload(diags)
 	})
 }
 
@@ -106,6 +104,12 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 	tokens := validated.Tokens()
 	request, err := readDoctorRequest(tokens)
 	if err != nil {
+		// An undeclared flag is refused by name with the line that does what
+		// it asked (`doctor | json` for the retired `--json`), not with the
+		// usage page: the page would not name the pipe.
+		if flagRefusal, isFlag := errors.AsType[*opererr.Error](err); isFlag {
+			return command.LocalRefusal(1, command.LocalErrorLine(flagRefusal))
+		}
 		return doctorRefusal(route, err.Error())
 	}
 	if request.help {
@@ -128,7 +132,7 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 		} else {
 			rows = kernelcap.ProbeAll()
 		}
-		return command.LocalAnswer{Payload: kernelAnswer{kernelCapabilitiesAnswer: newKernelCapabilitiesAnswer(rows), asJSON: request.asJSON}}
+		return command.LocalAnswer{Payload: kernelAnswer{kernelCapabilitiesAnswer: newKernelCapabilitiesAnswer(rows)}}
 	}
 	if len(request.subsystems) > 0 {
 		return doctorRefusal(route, subsystemKeyword+" requires "+kernelCapabilitiesKeyword)
@@ -151,8 +155,31 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 
 // readinessPayload is the readiness answer over diags, ready when none is an
 // error.
-func readinessPayload(diags []diagnostic.Diagnostic, asJSON bool) command.LocalAnswer {
-	return command.LocalAnswer{Payload: readinessAnswer{DoctorResult: diagnostic.NewDoctorResult(readyOf(diags), diags), asJSON: asJSON}}
+func readinessPayload(diags []diagnostic.Diagnostic) command.LocalAnswer {
+	return command.LocalAnswer{Payload: readinessAnswer{DoctorResult: diagnostic.NewDoctorResult(readyOf(diags), diags)}}
+}
+
+// exitNotReady answers a not-ready answer with exit code 1, the code `ze
+// doctor` exits on when the box is not ready, so the local route exits alike
+// whether renderDoctor draws the answer or a typed pipe chain renders it
+// (`ze doctor '|' json`). Only the local route asks it: the daemon route
+// answers a not-ready result as data with code 0 (Answer).
+func exitNotReady(answer command.LocalAnswer) command.LocalAnswer {
+	if answer.Code != 0 {
+		return answer
+	}
+	// The help page and a refusal carry no readiness, so they keep their code.
+	switch payload := answer.Payload.(type) {
+	case readinessAnswer:
+		if !payload.Ready {
+			answer.Code = 1
+		}
+	case kernelAnswer:
+		if !payload.Ready {
+			answer.Code = 1
+		}
+	}
+	return answer
 }
 
 // readyOf answers whether no diagnostic is an error.
@@ -167,15 +194,15 @@ func readyOf(diags []diagnostic.Diagnostic) bool {
 
 // readDoctorRequest reads the words after doctor. The config file is the value
 // of the config keyword (ai/rules/cli.md: keyword before value), so no
-// free-form token sits in a positional slot. `--json` is the local rendering
-// flag; the daemon dispatcher refuses a flag before the handler runs.
+// free-form token sits in a positional slot. doctor declares no flag, so a
+// flag-shaped word is refused by name (command.RefuseUndeclaredFlags): the
+// retired `--json` with the fix `doctor | json`. The daemon dispatcher refuses
+// a flag before the handler runs.
 func readDoctorRequest(args []string) (doctorRequest, error) {
 	var request doctorRequest
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
 		switch arg {
-		case "--json":
-			request.asJSON = true
 		case kernelCapabilitiesKeyword:
 			request.kernel = true
 		case subsystemKeyword:
@@ -204,6 +231,9 @@ func readDoctorRequest(args []string) (doctorRequest, error) {
 			request.help = true
 			return request, nil
 		default:
+			if refusal := command.RefuseUndeclaredFlags(doctorPath, []string{arg}); refusal != nil {
+				return request, refusal
+			}
 			return request, errors.New("unexpected argument: " + arg + "; a config file is named with ze doctor config <file>")
 		}
 	}
@@ -237,18 +267,17 @@ func helpColored(route command.Route) bool {
 	return slogutil.UseColor(os.Stderr)
 }
 
-// renderDoctor is the local drawing of the doctor answer: the text report, or
-// indented JSON under `--json`, and exit 1 when the box is not ready. Any
+// renderDoctor is the local drawing of the doctor answer when no pipe chain
+// was typed: the text report, and exit 1 when the box is not ready. A typed
+// chain (`ze doctor '|' json`) renders the payload instead (command
+// plainLocalData), and exitNotReady gives that route the same exit code. Any
 // other payload draws through the registered renderers.
 func renderDoctor(path string, payload any) int {
 	switch answer := payload.(type) {
 	case readinessAnswer:
-		if answer.asJSON {
-			return outputJSON(answer.DoctorResult)
-		}
 		return outputText(answer.DoctorResult)
 	case kernelAnswer:
-		return outputKernelCapabilities(answer.kernelCapabilitiesAnswer, answer.asJSON)
+		return outputKernelCapabilities(answer.kernelCapabilitiesAnswer)
 	}
 	return command.RenderLocalAnswer(path, payload)
 }

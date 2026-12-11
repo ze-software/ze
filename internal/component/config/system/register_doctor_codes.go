@@ -11,7 +11,7 @@ const (
 	CodeDoctorDNSSourceInterfaceSilent = "doctor-dns-source-interface-silent"
 	// CodeDoctorDNSSourceSelfUnserved is the doctor diagnostic code "doctor-dns-source-self-unserved".
 	CodeDoctorDNSSourceSelfUnserved = "doctor-dns-source-self-unserved"
-	exampleDoctorJSON               = "ze doctor --json"
+	exampleDoctorJSON               = "ze doctor '|' json"
 	exampleShowDoctor               = "ze show doctor"
 	exampleShowSystemDNS            = "ze show system dns"
 )

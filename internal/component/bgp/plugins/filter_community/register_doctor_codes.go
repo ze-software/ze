@@ -9,7 +9,7 @@ const (
 	// destination peer that has not opted into RFC 7999 BLACKHOLE propagation.
 	codeDoctorBGPBlackholeWithheld = "doctor-bgp-blackhole-withheld"
 
-	exampleDoctorJSON     = "ze doctor --json"
+	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowDiagPrefix = "ze show diagnostic "
 )
 

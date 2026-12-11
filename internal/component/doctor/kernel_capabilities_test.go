@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
-// VALIDATES: AC-1's answer shape. `ze doctor kernel-capabilities --json` writes
+// VALIDATES: AC-1's answer shape. `ze doctor kernel-capabilities '|' json` renders
 // one row per enrolled capability under "capabilities", with the kebab-case
 // keys a Docker-host check reads, and "ready" is true only when every row is
 // present.
@@ -35,11 +35,12 @@ func TestKernelCapabilitiesAnswer(t *testing.T) {
 		{"nothing enrolled", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var out bytes.Buffer
-			ready, err := writeKernelCapabilities(&out, tc.rows, true)
+			built := newKernelCapabilitiesAnswer(tc.rows)
+			encoded, err := json.Marshal(kernelAnswer{kernelCapabilitiesAnswer: built})
 			if err != nil {
-				t.Fatalf("write: %v", err)
+				t.Fatalf("encode: %v", err)
 			}
+			ready := built.Ready
 			if ready != tc.ready {
 				t.Errorf("ready = %v, want %v", ready, tc.ready)
 			}
@@ -47,8 +48,8 @@ func TestKernelCapabilitiesAnswer(t *testing.T) {
 				Ready        bool             `json:"ready"`
 				Capabilities []map[string]any `json:"capabilities"`
 			}
-			if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
-				t.Fatalf("answer is not JSON: %v\n%s", err, out.String())
+			if err := json.Unmarshal(encoded, &answer); err != nil {
+				t.Fatalf("answer is not JSON: %v\n%s", err, encoded)
 			}
 			if answer.Ready != tc.ready {
 				t.Errorf("JSON ready = %v, want %v", answer.Ready, tc.ready)
@@ -78,7 +79,7 @@ func TestKernelCapabilitiesText(t *testing.T) {
 		{Subsystem: "alpha", Kernel: "CONFIG_ALPHA", State: "present"},
 		{Subsystem: "bravo", Kernel: "CONFIG_BRAVO", State: "absent", Reason: "no such family"},
 	}
-	ready, err := writeKernelCapabilities(&out, rows, false)
+	ready, err := writeKernelCapabilities(&out, rows)
 	if err != nil || ready {
 		t.Fatalf("ready=%v err=%v, want not ready", ready, err)
 	}
@@ -89,7 +90,7 @@ func TestKernelCapabilitiesText(t *testing.T) {
 	}
 
 	out.Reset()
-	if ready, _ := writeKernelCapabilities(&out, nil, false); ready {
+	if ready, _ := writeKernelCapabilities(&out, nil); ready {
 		t.Error("an empty enrolment reported ready")
 	}
 	if !strings.Contains(out.String(), "no kernel capability is enrolled") {
@@ -98,12 +99,12 @@ func TestKernelCapabilitiesText(t *testing.T) {
 }
 
 func TestReadDoctorRequestSubsystemSelectors(t *testing.T) {
-	req, err := readDoctorRequest([]string{"--json", "kernel-capabilities", "subsystem", "mpls", "subsystem", "ipsec-esp-*"})
+	req, err := readDoctorRequest([]string{"kernel-capabilities", "subsystem", "mpls", "subsystem", "ipsec-esp-*"})
 	if err != nil {
 		t.Fatalf("readDoctorRequest failed: %v", err)
 	}
-	if !req.asJSON || !req.kernel {
-		t.Fatalf("expected json+kernel, got %+v", req)
+	if !req.kernel {
+		t.Fatalf("expected kernel, got %+v", req)
 	}
 	if len(req.subsystems) != 2 || req.subsystems[0] != "mpls" || req.subsystems[1] != "ipsec-esp-*" {
 		t.Fatalf("subsystems = %v, want [mpls ipsec-esp-*]", req.subsystems)

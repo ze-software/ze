@@ -58,7 +58,7 @@ const (
 	codeIRRNotProgrammed = "doctor-firewall-irr-not-programmed"
 	// cmdDoctorJSON is the first example every code here carries: the command
 	// that reports the finding in the first place.
-	cmdDoctorJSON = "ze doctor --json"
+	cmdDoctorJSON = "ze doctor '|' json"
 	// cmdUpdateIRRAll is the fix every stored-copy finding carries: the irr plugin
 	// fetches every set again, and the firewall reads and applies what it stores.
 	cmdUpdateIRRAll = "update irr all"

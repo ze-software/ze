@@ -25,7 +25,7 @@ import (
 
 // exampleDoctorJSON is the doctor invocation every check of this plugin cites
 // as its first example.
-const exampleDoctorJSON = "ze doctor --json"
+const exampleDoctorJSON = "ze doctor '|' json"
 
 const (
 	// codeDomainGroupStaleData fires when a group is enforcing addresses no DNS

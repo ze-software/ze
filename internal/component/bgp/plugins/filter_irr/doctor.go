@@ -145,7 +145,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A peer's `session irr as-set` value fails IRR AS-SET name validation, so the IRR filter cannot fetch " +
 			"or enforce prefix lists for that peer. Remedy: set a valid IRR AS-SET name (for example `AS-EXAMPLE` or " +
 			"`AS64500:AS-CUSTOMERS`) on the peer and validate the configuration.",
-		Examples: []string{"ze doctor --json", exampleShowDiagPref + codeIRRASSetInvalid},
+		Examples: []string{"ze doctor '|' json", exampleShowDiagPref + codeIRRASSetInvalid},
 	},
 	{
 		Code:  codeIRRNoRefresh,
@@ -154,7 +154,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 			"grant permitting `bgp:refresh` from `/bus/endpoint/bgp-filter-irr`, so prefixes newly authorized by an IRR update " +
 			"cannot be re-admitted automatically. Remedy: enable Route Refresh on the peer and grant `bgp:refresh` from " +
 			"`/bus/endpoint/bgp-filter-irr` in the peer's or group's `bus` block.",
-		Examples: []string{"ze doctor --json", exampleShowDiagPref + codeIRRNoRefresh},
+		Examples: []string{"ze doctor '|' json", exampleShowDiagPref + codeIRRNoRefresh},
 	},
 	{
 		Code:  codeIRRListMissing,

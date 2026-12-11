@@ -12,7 +12,7 @@ const (
 	codeDoctorServiceStop       = "doctor-service-stop"
 	codeDoctorServiceUnit       = "doctor-service-unit"
 	codeDoctorServiceUser       = "doctor-service-user"
-	exampleDoctorJSON           = "ze doctor --json"
+	exampleDoctorJSON           = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.

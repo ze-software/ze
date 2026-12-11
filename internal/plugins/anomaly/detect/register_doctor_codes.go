@@ -14,7 +14,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorAnomalyDetectNoFeatureSource,
 		Title:       "Anomaly detector has no feature source",
 		Description: "anomaly-detect is enabled, but neither traffic-usage nor flow-export is configured. The trafficfeature layer is fed by the observation feed from these sources; with neither configured it produces no per-source features, so the behavioral detector observes nothing and emits no incidents. Enable traffic-usage and/or flow-export.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-anomaly-detect-no-feature-source"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-anomaly-detect-no-feature-source"},
 	},
 }
 

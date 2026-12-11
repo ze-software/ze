@@ -10,7 +10,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        doctorCoppCode,
 		Title:       "CoPP input chain not active",
 		Description: "Control-plane policing (CoPP) for BGP is configured but the nftables input chain protecting TCP/179 may not be installed. Verify the firewall backend is running and the copp plugin started successfully.",
-		Examples:    []string{"ze doctor --json", "ze show diagnostic doctor-copp-missing"},
+		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-copp-missing"},
 	},
 }
 
