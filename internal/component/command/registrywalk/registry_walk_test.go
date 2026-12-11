@@ -1,0 +1,530 @@
+// Design: docs/architecture/api/commands.md — the dispatcher judges the words after a command
+// Related: census_kinds_test.go — the `| limit` key census, which reads the walk this file builds
+//
+// Package registrywalk walks every command the composition root registers and
+// judges the per-command declarations of AC-9 and AC-10 of
+// plan/post-release/features/spec-cli-command-rationalization-families.md:
+// every `| limit` key is typed by a registered value kind, every command with
+// `| limit` keys declares exactly one default selector (and one without
+// declares none), and a word left over after a command's grammar is refused.
+//
+// It lives in its own package rather than in internal/component/command's
+// external test package because that package's test binary is shared with
+// its internal tests, twelve files of which call ResetPipeFiltersForTest and
+// wipe every registration init() made; Go runs the external tests after them,
+// so a walk there would read an empty registry. This package links only the
+// composition root.
+//
+// Plugin-declared commands reach the command registries only at Stage 1, which
+// no test here runs, so each walk reads two channels: the registries for a
+// compiled-in owner, and the plugin registrations (Registration.Commands,
+// Registration.Pipes) for a plugin. A path held only in the pipe-filter or
+// default-selector registry, with no model node, no local route and no plugin
+// declaration, is not walked: the registry exposes no enumeration.
+
+package registrywalk
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/yang"
+	_ "github.com/ze-software/ze/internal/component/plugin/all" // registers every compiled-in command, pipe filter, selector and value kind
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+// limitOperation is the keyed pipe operation whose keys the census types.
+const limitOperation = "limit"
+
+// commandTreeDepthMax bounds the walk of the compiled-in command tree, which
+// is a handful of words deep; a deeper tree is a defect of the model.
+const commandTreeDepthMax = 32
+
+// strayWordsExtra is how many words beyond the command's leaves the stray-word
+// probe types: one would be the value of a default selector, so two are
+// always left over after every open leaf took one.
+const strayWordsExtra = 2
+
+// declarationChannel is where a command's declaration reaches the dispatcher
+// from.
+type declarationChannel uint8
+
+const (
+	channelUnspecified declarationChannel = iota
+	// channelRegistry is a compiled-in owner's registration in
+	// internal/component/command (RegisterPipeFilters, RegisterDefaultSelector).
+	channelRegistry
+	// channelPlugin is a plugin's Stage 1 declaration (rpc.CommandDecl,
+	// rpc.PipeDecl), read from its registration.
+	channelPlugin
+	// channelLocal is a command answered by a local route only.
+	channelLocal
+)
+
+// String names the channel in a census line.
+func (c declarationChannel) String() string {
+	switch c {
+	case channelRegistry:
+		return "registry"
+	case channelPlugin:
+		return "plugin"
+	case channelLocal:
+		return "local"
+	case channelUnspecified:
+		return "unspecified"
+	}
+	return "unspecified"
+}
+
+// walkedCommand is one registered command: its path, normalized, and the
+// leaves the model declares for it.
+type walkedCommand struct {
+	path    string
+	defs    []command.ArgDef
+	channel declarationChannel
+}
+
+// keyedLimit is one `| limit` key one command declares, with the value kind it
+// names ("" when it names none) and where the declaration came from.
+type keyedLimit struct {
+	command string
+	key     string
+	kind    string
+	channel declarationChannel
+	// inheritedFrom is a shorter path whose own `| limit` operation is the
+	// same one, when the registry answered this path through it; "" when the
+	// path declares the operation itself or no ancestor matches.
+	inheritedFrom string
+}
+
+// registryWalk is everything the walks read, built once per test.
+type registryWalk struct {
+	commands map[string]walkedCommand
+	plugins  []*pluginregistry.Registration
+}
+
+// normalizePath lowers a command path and joins its words by one space.
+func normalizePath(path string) string {
+	return strings.Join(strings.Fields(strings.ToLower(path)), " ")
+}
+
+// readRegistryWalk walks the compiled-in command model, the local routes and
+// the plugin registrations. It fails the test when the model holds no command,
+// because a walk over nothing would pass every rule.
+func readRegistryWalk(t *testing.T) registryWalk {
+	t.Helper()
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		t.Fatalf("yang.DefaultLoader: %v", err)
+	}
+	root := yang.BuildCommandTree(schema)
+	if root == nil {
+		t.Fatal("yang.BuildCommandTree answered no tree")
+	}
+	walk := registryWalk{
+		commands: make(map[string]walkedCommand),
+		plugins:  pluginregistry.AllWithoutYANG(),
+	}
+	collectModelCommands(t, root, "", 0, walk.commands)
+	for _, entry := range command.ListLocal() {
+		path := normalizePath(entry.Path)
+		if path == "" {
+			continue
+		}
+		if _, held := walk.commands[path]; held {
+			continue
+		}
+		walk.commands[path] = walkedCommand{path: path, channel: channelLocal}
+	}
+	for _, registration := range walk.plugins {
+		for i := range registration.Commands {
+			path := normalizePath(registration.Commands[i].Name)
+			if path == "" {
+				continue
+			}
+			held, found := walk.commands[path]
+			if !found {
+				walk.commands[path] = walkedCommand{path: path, channel: channelPlugin}
+				continue
+			}
+			held.channel = channelPlugin
+			walk.commands[path] = held
+		}
+	}
+	if len(walk.commands) == 0 {
+		t.Fatal("the walk found no registered command: the composition root is not linked")
+	}
+	return walk
+}
+
+// collectModelCommands records every node of the model that is a command of
+// its own (a ze:command, not a modifier group), with its leaves.
+func collectModelCommands(t *testing.T, node *command.Node, prefix string, depth int, into map[string]walkedCommand) {
+	t.Helper()
+	if depth > commandTreeDepthMax {
+		t.Fatalf("command tree deeper than %d words at %q", commandTreeDepthMax, prefix)
+	}
+	for name, child := range node.Children {
+		path := normalizePath(prefix + " " + name)
+		if child.WireMethod != "" && child.Modifier == command.ModifierNone {
+			into[path] = walkedCommand{path: path, defs: child.ArgDefs, channel: channelRegistry}
+		}
+		collectModelCommands(t, child, path, depth+1, into)
+	}
+}
+
+// paths answers every walked path and every path a plugin declares a pipe
+// operation on, sorted.
+func (w registryWalk) paths() []string {
+	held := make(map[string]bool, len(w.commands))
+	for path := range w.commands {
+		held[path] = true
+	}
+	for _, registration := range w.plugins {
+		for i := range registration.Pipes {
+			if path := normalizePath(registration.Pipes[i].Command); path != "" {
+				held[path] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(held))
+}
+
+// registryLimit answers the keyed `| limit` operation the registry resolves for
+// path, inherited or not.
+func registryLimit(path string) (command.PipeFilter, bool) {
+	for _, filter := range command.PipeFiltersForCommand(path) {
+		if filter.Name != limitOperation {
+			continue
+		}
+		if len(filter.Keys) == 0 {
+			continue
+		}
+		return filter, true
+	}
+	return command.PipeFilter{}, false
+}
+
+// sameLimit reports whether two keyed `| limit` operations declare the same
+// keys with the same kinds.
+func sameLimit(a, b command.PipeFilter) bool {
+	if !slices.Equal(a.Keys, b.Keys) {
+		return false
+	}
+	return maps.Equal(a.KeyKinds, b.KeyKinds)
+}
+
+// limitAncestor answers the longest proper word prefix of path whose registry
+// `| limit` operation equals filter, or "". It is a reading aid for a census
+// line: two paths a registration names together look inherited here too.
+func limitAncestor(path string, filter command.PipeFilter) string {
+	words := strings.Fields(path)
+	for n := len(words) - 1; n > 0; n-- {
+		prefix := strings.Join(words[:n], " ")
+		ancestor, found := registryLimit(prefix)
+		if !found {
+			continue
+		}
+		if sameLimit(ancestor, filter) {
+			return prefix
+		}
+	}
+	return ""
+}
+
+// limitsAt answers every `| limit` key path holds, from both channels.
+func (w registryWalk) limitsAt(path string) []keyedLimit {
+	var limits []keyedLimit
+	if filter, found := registryLimit(path); found {
+		inherited := limitAncestor(path, filter)
+		for _, key := range filter.Keys {
+			limits = append(limits, keyedLimit{
+				command: path, key: key, kind: filter.KeyKinds[key],
+				channel: channelRegistry, inheritedFrom: inherited,
+			})
+		}
+	}
+	for _, registration := range w.plugins {
+		for i := range registration.Pipes {
+			pipe := &registration.Pipes[i]
+			if normalizePath(pipe.Command) != path {
+				continue
+			}
+			if !strings.EqualFold(pipe.Name, limitOperation) {
+				continue
+			}
+			kinds := make(map[string]string, len(pipe.KeyValues))
+			for _, value := range pipe.KeyValues {
+				kinds[strings.ToLower(value.Key)] = value.Kind
+			}
+			for _, key := range pipe.Keys {
+				key = strings.ToLower(key)
+				limits = append(limits, keyedLimit{command: path, key: key, kind: kinds[key], channel: channelPlugin})
+			}
+		}
+	}
+	return limits
+}
+
+// allLimits answers every `| limit` key of every walked path. It fails the
+// test when there is none, because a walk over nothing would pass every rule.
+func (w registryWalk) allLimits(t *testing.T) []keyedLimit {
+	t.Helper()
+	var limits []keyedLimit
+	for _, path := range w.paths() {
+		limits = append(limits, w.limitsAt(path)...)
+	}
+	if len(limits) == 0 {
+		t.Fatal("the walk found no keyed | limit operation: the composition root is not linked")
+	}
+	return limits
+}
+
+// declaredSelector is one default selector a command declares on one channel.
+type declaredSelector struct {
+	channel declarationChannel
+	key     string // "" for `| first`
+	first   bool
+}
+
+// String names the selector as the pipe it rewrites to.
+func (s declaredSelector) String() string {
+	if s.first {
+		return s.channel.String() + " | first"
+	}
+	return s.channel.String() + " | limit " + s.key
+}
+
+// selectorsAt answers every default selector path declares, on both channels.
+func (w registryWalk) selectorsAt(path string) []declaredSelector {
+	var selectors []declaredSelector
+	if selector, found := command.DefaultSelectorForCommand(path); found {
+		key, keyed := selector.Key()
+		selectors = append(selectors, declaredSelector{channel: channelRegistry, key: key, first: !keyed && selector.IsFirst()})
+	}
+	for _, registration := range w.plugins {
+		for i := range registration.Commands {
+			decl := &registration.Commands[i]
+			if normalizePath(decl.Name) != path {
+				continue
+			}
+			value := strings.ToLower(strings.TrimSpace(decl.DefaultSelector))
+			if value == "" {
+				continue
+			}
+			if value == rpc.DefaultSelectorFirst {
+				selectors = append(selectors, declaredSelector{channel: channelPlugin, first: true})
+				continue
+			}
+			selectors = append(selectors, declaredSelector{channel: channelPlugin, key: value})
+		}
+	}
+	return selectors
+}
+
+// censusLine is one line of a walk's failure list: the rule, the command, the
+// channel and what is wrong, so the list sorts by rule then command.
+func censusLine(rule, path string, channel declarationChannel, detail string) string {
+	return rule + " | " + path + " | " + channel.String() + " | " + detail
+}
+
+// reportCensus fails the test with the sorted census list, one line per
+// offending command, or passes when the list is empty.
+func reportCensus(t *testing.T, rule string, lines []string) {
+	t.Helper()
+	if len(lines) == 0 {
+		return
+	}
+	slices.Sort(lines)
+	lines = slices.Compact(lines)
+	t.Errorf("%s: %d offending declarations (rule | command | channel | detail):\n%s",
+		rule, len(lines), strings.Join(lines, "\n"))
+}
+
+// inheritedNote is the census-line suffix naming the path a `| limit`
+// operation was resolved through, or "".
+func inheritedNote(limit keyedLimit) string {
+	if limit.inheritedFrom == "" {
+		return ""
+	}
+	return " (the | limit operation is resolved from " + limit.inheritedFrom + ")"
+}
+
+// TestRegistryWalkKeyKinds walks every registered command and refuses a
+// `| limit` key that names no value kind or a kind no package registered.
+//
+// VALIDATES: AC-9 and AC-11, every keyed `| limit` key of every command, on the
+// registry channel (command.PipeFilter.KeyKinds) and the plugin channel
+// (rpc.PipeDecl.KeyValues), names a value kind command.LookupValueKind holds.
+// PREVENTS: a key whose value no check judges, which the dispatcher then
+// passes to the handler unjudged (command.KeyValueUntyped).
+func TestRegistryWalkKeyKinds(t *testing.T) {
+	walk := readRegistryWalk(t)
+	limits := walk.allLimits(t)
+	t.Logf("walked %d commands, %d keyed | limit keys", len(walk.commands), len(limits))
+	var lines []string
+	for _, limit := range limits {
+		if limit.kind == "" {
+			lines = append(lines, censusLine("key-kind", limit.command, limit.channel,
+				"key "+limit.key+" names no value kind"+inheritedNote(limit)))
+			continue
+		}
+		if _, registered := command.LookupValueKind(limit.kind); !registered {
+			lines = append(lines, censusLine("key-kind", limit.command, limit.channel,
+				"key "+limit.key+" names value kind "+limit.kind+", which no package registered"+inheritedNote(limit)))
+		}
+	}
+	reportCensus(t, "TestRegistryWalkKeyKinds", lines)
+}
+
+// TestRegistryWalkDefaultSelector walks every registered command and refuses a
+// command with `| limit` keys that declares no default selector or more than
+// one, a selector naming a key the command's `| limit` operation does not
+// declare, and a selector on a command with no `| limit` key.
+//
+// A child that answers `| limit` through an ancestor's registration has
+// `| limit` keys too, and a selector is never inherited
+// (command.DefaultSelectorForCommand reads the exact path), so it owes its own;
+// its census line names the ancestor.
+//
+// VALIDATES: AC-9, exactly one default selector, one of the command's `| limit`
+// keys or `| first`, on every command whose `| limit` operation declares keys,
+// and none on a command without; RegisterDefaultSelector leaves the key check to
+// this walk.
+// PREVENTS: a command whose one-word shorthand has no meaning, or whose
+// shorthand names a key its `| limit` refuses.
+func TestRegistryWalkDefaultSelector(t *testing.T) {
+	walk := readRegistryWalk(t)
+	var lines []string
+	keyed := 0
+	for _, path := range walk.paths() {
+		limits := walk.limitsAt(path)
+		selectors := walk.selectorsAt(path)
+		channel := channelRegistry
+		if held, found := walk.commands[path]; found {
+			channel = held.channel
+		}
+		if len(limits) == 0 {
+			for _, selector := range selectors {
+				lines = append(lines, censusLine("default-selector", path, selector.channel,
+					"declares default selector "+selector.String()+" but has no | limit key"))
+			}
+			continue
+		}
+		keyed++
+		keys := make([]string, 0, len(limits))
+		for _, limit := range limits {
+			keys = append(keys, limit.key)
+		}
+		slices.Sort(keys)
+		keys = slices.Compact(keys)
+		note := inheritedNote(limits[0])
+		if len(selectors) == 0 {
+			lines = append(lines, censusLine("default-selector", path, limits[0].channel,
+				"has | limit keys "+strings.Join(keys, ",")+" and declares no default selector"+note))
+			continue
+		}
+		if len(selectors) > 1 {
+			names := make([]string, 0, len(selectors))
+			for _, selector := range selectors {
+				names = append(names, selector.String())
+			}
+			lines = append(lines, censusLine("default-selector", path, channel,
+				"declares "+strconv.Itoa(len(selectors))+" default selectors: "+strings.Join(names, "; ")))
+		}
+		for _, selector := range selectors {
+			if selector.first {
+				continue
+			}
+			if slices.Contains(keys, selector.key) {
+				continue
+			}
+			lines = append(lines, censusLine("default-selector", path, selector.channel,
+				"default selector "+selector.String()+" names no key of its | limit operation ("+strings.Join(keys, ",")+")"))
+		}
+	}
+	if keyed == 0 {
+		t.Fatal("the walk found no command with | limit keys: the composition root is not linked")
+	}
+	t.Logf("walked %d paths, %d with | limit keys", len(walk.paths()), keyed)
+	reportCensus(t, "TestRegistryWalkDefaultSelector", lines)
+}
+
+// strayLine answers path followed by enough filler words to fill every leaf
+// the model declares and leave strayWordsExtra over. A filler is no flag, no
+// leaf keyword, no view and no child name, and CanonicalLine binds a word to
+// an open positional leaf without judging its value, so over-filling a
+// keyword-only leaf or a flag only leaves more words over.
+func strayLine(path string, defs []command.ArgDef) string {
+	words := make([]string, 0, len(defs)+strayWordsExtra+1)
+	words = append(words, path)
+	for i := range len(defs) + strayWordsExtra {
+		words = append(words, "zzstray"+strconv.Itoa(i))
+	}
+	return strings.Join(words, " ")
+}
+
+// takesFreeText reports whether a command declares a rest-of-line leaf, whose
+// free text accepts any word (AC-10's declared free text).
+func takesFreeText(defs []command.ArgDef) bool {
+	for i := range defs {
+		if defs[i].Rest() {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRegistryWalkStrayWord types, after every registered command, a word for
+// each leaf it declares and two words more, and requires command.CanonicalLine
+// to refuse the line with an operator error.
+//
+// A command that declares a rest-of-line leaf takes free text whole and is not
+// probed. On a command with a default selector, one leftover word is its
+// shorthand, so two are typed; two words are refused with the `| limit` fix
+// (AC-9). A plugin command's default selector and retired spellings reach the
+// registries at Stage 1, which this test does not run, so its line is judged
+// as on a command that declares neither; its census line says `plugin`.
+//
+// VALIDATES: AC-10, every word left over after a command's declared grammar and
+// after the view-word or default-selector rewrite is refused, with a problem,
+// a why and a fix (*opererr.Error).
+// PREVENTS: a command that passes undeclared words through to its handler,
+// which reads or drops them unjudged (tail_judgment.go judgeTailWords, the
+// branch that keeps the tail of a command that declares neither a default
+// selector nor retired spellings).
+func TestRegistryWalkStrayWord(t *testing.T) {
+	walk := readRegistryWalk(t)
+	var lines []string
+	probed := 0
+	for _, path := range slices.Sorted(maps.Keys(walk.commands)) {
+		held := walk.commands[path]
+		if takesFreeText(held.defs) {
+			continue
+		}
+		probed++
+		line := strayLine(path, held.defs)
+		answered, err := command.CanonicalLine(line)
+		if err == nil {
+			lines = append(lines, censusLine("stray-word", path, held.channel,
+				"kept the words after its grammar: "+strconv.Quote(line)+" answered "+strconv.Quote(answered)))
+			continue
+		}
+		if _, operator := errors.AsType[*opererr.Error](err); !operator {
+			lines = append(lines, censusLine("stray-word", path, held.channel,
+				"refused "+strconv.Quote(line)+" without an operator error: "+err.Error()))
+		}
+	}
+	if probed == 0 {
+		t.Fatal("the walk probed no command: the composition root is not linked")
+	}
+	t.Logf("probed %d commands with stray words", probed)
+	reportCensus(t, "TestRegistryWalkStrayWord", lines)
+}

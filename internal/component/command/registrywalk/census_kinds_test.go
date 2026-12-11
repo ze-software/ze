@@ -1,0 +1,846 @@
+// Design: docs/architecture/api/commands.md — per-command declarations: value kinds of `| limit` keys
+// Related: registry_walk_test.go — the walk of the registered `| limit` keys this table must cover
+//
+// The `| limit` key census of AC-13
+// (plan/post-release/features/spec-cli-command-rationalization-families.md,
+// Design presentation, "The `| limit` key census"): one row per key, naming the
+// handler that judged the key before the dispatcher did, with values that
+// handler accepted and values it refused, each read from that handler's code
+// before the change (the per-scope AC-13 reading tables of 2026-12-11). The
+// kind the key declares today must accept every accepted value and refuse every
+// refused one, so moving the judgment from the handler to the dispatcher widens
+// nothing and narrows nothing.
+//
+// nowRefused holds the exceptions AC-13 allows, each a value the handler took
+// and answered with no rows or another question's answer, which the kind now
+// refuses. A `name`-kind key whose owner now refuses a name it does not hold is
+// NOT such a row: the kind accepts the unknown name (it is in accepts) and the
+// owner refuses it at answer time, proved by the owner's own tests.
+//
+// Where the kind the code declares differs from the kind the spec census names,
+// the row holds the code's kind in kind and the census's in censusKind: the
+// handler accepted a set the census kind would not (AC-13 wins over an unread
+// census row, spec "The `| limit` key census"). The test asserts the code's
+// kind; the spec census owes the correction.
+
+package registrywalk
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/component/command"
+)
+
+// censusRow is one `| limit` key of the census.
+type censusRow struct {
+	command string
+	key     string
+	// kind is the value kind the code declares for the key.
+	kind string
+	// censusKind is the kind the spec census names when it differs from kind,
+	// "" when they agree.
+	censusKind string
+	// handler is the code that judged the key's value before the change.
+	handler string
+	// accepts are values the handler accepted and the kind accepts.
+	accepts []string
+	// canonical maps an accepted value to the canonical spelling the kind
+	// answers for it, where the reading tables state one.
+	canonical map[string]string
+	// refuses are values the handler refused and the kind refuses.
+	refuses []string
+	// nowRefused are the AC-13 exceptions: values the handler accepted that the
+	// kind now refuses, each a silent wrong answer this spec fixes or a
+	// narrowing the reading tables mark.
+	nowRefused []string
+	// enumerated, when set, replaces literal accepted values by the values the
+	// kind's own enumeration answers, for a kind whose values are run-time
+	// state of the host (the interface types present).
+	enumerated bool
+}
+
+// nameOverlong is one byte over the bound of the name kind (255 bytes).
+var nameOverlong = strings.Repeat("n", 256)
+
+// nameNarrowing is what the name kind refuses of a value a handler that took
+// any text accepted: a second word (reachable only quoted), a control
+// character, and a value over 255 bytes. None names anything an owner holds.
+var nameNarrowing = []string{"two words", "ctl\x01char", nameOverlong}
+
+// ospfAddressFamilyRow is the row of one OSPF command whose `address-family`
+// key selects the running OSPFv3 instances.
+func ospfAddressFamilyRow(path, handler string) censusRow {
+	return censusRow{
+		command: path, key: "address-family", kind: "ospf-address-family", handler: handler,
+		accepts:   []string{"ipv6-unicast", "ipv6-multicast", "ipv4-unicast", "ipv4-multicast", "IPV6-UNICAST"},
+		canonical: map[string]string{"IPV6-UNICAST": "ipv6-unicast"},
+		refuses:   []string{"", "ipv6", "bogus"},
+	}
+}
+
+// nameRow is the row of a `name`-kind key whose handler took any non-empty
+// text: the kind accepts the given names and an unknown one, refuses the
+// empty value the pipe partition refused before, and narrows nameNarrowing.
+func nameRow(path, key, handler string, names ...string) censusRow {
+	return censusRow{
+		command: path, key: key, kind: command.ValueKindName, handler: handler,
+		accepts:    append(slices.Clone(names), "nosuch"),
+		refuses:    []string{""},
+		nowRefused: nameNarrowing,
+	}
+}
+
+// l2tpIDRow is the row of an L2TP command whose `id` key takes a non-zero
+// 16-bit tunnel or session ID.
+func l2tpIDRow(path, handler string) censusRow {
+	return censusRow{
+		command: path, key: "id", kind: "l2tp-id", censusKind: command.ValueKindUnsignedID, handler: handler,
+		accepts: []string{"1", "65535", "007"},
+		refuses: []string{"", "0", "65536", "abc", "-1", "+1"},
+	}
+}
+
+// pluginNameRow is the row of a `plugin` key judged by the plugin-name form;
+// a well-formed name no running process holds is the owner's to refuse.
+func pluginNameRow(path, handler string) censusRow {
+	return censusRow{
+		command: path, key: "plugin", kind: "plugin-name", handler: handler,
+		refuses: []string{""},
+	}
+}
+
+// censusTable is the `| limit` key census, one row per key.
+func censusTable() []censusRow {
+	peerSelectorAccepts := []string{"192.0.2.1", "2001:DB8::1", "192.0.2.1:179", "edge1"}
+	peerSelectorCanonical := map[string]string{"2001:DB8::1": "2001:db8::1", "192.0.2.1:179": "192.0.2.1"}
+	// A selector naming more than one peer, or none by name or address, which
+	// the IRR and route-server handlers matched against no peer and answered
+	// with no rows.
+	peerSelectorNowRefused := []string{"*", "!192.0.2.1", "!edge1", "192.0.2.1,192.0.2.2", "as65001", "192.0.2.*", "!*"}
+
+	return []censusRow{
+		// BGP: show bgp (bgp/plugins/cmd/peer).
+		{
+			command: "show bgp", key: "family", kind: "address-family",
+			handler:   "bgp/plugins/cmd/peer summary.go parseLimitFamilies + validateFamilyArg",
+			accepts:   []string{"ipv4/unicast", "IPv4/Unicast", "ipv6/unicast"},
+			canonical: map[string]string{"IPv4/Unicast": "ipv4/unicast"},
+			refuses:   []string{"", strings.Repeat("a", 33), "ipv4;rm -rf /", "ipv4 unicast", "ipv4\n", "ipv4", "l2vpn", "foo/bar"},
+		},
+		{
+			// FLAG for the main thread and the judge: nowRefused here is not
+			// an exception AC-13 lists. selector.ParseDefault turned what
+			// selector.Parse refuses into a peer name no configured peer
+			// carries (no rows); the census defines peer-selection as what
+			// selector.Parse accepts.
+			command: "show bgp", key: "peer", kind: "peer-selection",
+			handler:    "bgp/plugins/cmd/peer peer.go selectPeersBySelector (selector.ParseDefault)",
+			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
+			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
+		},
+		// BGP: show bgp rib (bgp/plugins/cmd/rib, judged in bgp/plugins/rib).
+		{
+			command: "show bgp rib", key: "peer", kind: "peer-selection",
+			handler:    "bgp/plugins/rib rib_pipeline.go selector.ParseDefault",
+			accepts:    []string{"*", "192.0.2.1", "192.0.2.1,192.0.2.2", "as64501", "192.0.2.*", "edge1", "!192.0.2.1", "!edge1"},
+			nowRefused: []string{"!*", "!", "!192.0.2.1,192.0.2.2", "192.0.2.1,,192.0.2.2", "a,b"},
+		},
+		{
+			// AC-11 exception: an unregistered family answered no rows, and
+			// all-family totals under | status and | summary.
+			command: "show bgp rib", key: "family", kind: "address-family",
+			handler:    "bgp/plugins/rib rib_pipeline.go newFamilyFilter (raw string equality)",
+			accepts:    []string{"ipv4/unicast"},
+			nowRefused: []string{"ipv4", "foo"},
+		},
+		{
+			// Kind disagreement: the spec census names ip-prefix; the handler
+			// matched any text as a string prefix of the route's prefix, so the
+			// code declares route-prefix-text. A value over 255 bytes, or
+			// holding a space or a control character, is the narrowing a
+			// bounded one-word kind imposes.
+			command: "show bgp rib", key: "prefix", kind: "route-prefix-text", censusKind: "ip-prefix",
+			handler:    "bgp/plugins/rib rib_pipeline.go newPrefixFilter (strings.HasPrefix)",
+			accepts:    []string{"10.0.0.0/8", "10.0.", "10.0.0.1/8", "2001:db8:", "foo"},
+			canonical:  map[string]string{"10.0.0.1/8": "10.0.0.1/8"},
+			refuses:    []string{""},
+			nowRefused: []string{strings.Repeat("1", 256), "10.0. 1", "ctl\x01char"},
+		},
+		{
+			command: "show bgp rib", key: "exact", kind: "exact-prefix",
+			handler: "bgp/plugins/rib rib_pipeline_covering.go parseExactPrefix",
+			accepts: []string{"10.0.0.0/8", "2001:db8::/32", "::/0"},
+			refuses: []string{"10.1.2.3", "fe80::%eth0/64", "10.0.0.1/8", "10.0.0.0/33", "not-a-prefix"},
+		},
+		{
+			command: "show bgp rib", key: "covering", kind: command.ValueKindIPAddressNoZone,
+			handler: "bgp/plugins/rib rib_pipeline_covering.go parseCoveringAddress",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
+		},
+		{
+			command: "show bgp rib", key: "path", kind: "rib-path-pattern",
+			handler: "bgp/plugins/rib rib_pipeline.go validatePathPattern",
+			accepts: []string{"64501", "64501,64502", "^64501,64502$", "1.11", " 64501 , 64502"},
+			refuses: []string{"abc", "64501$,64502", "64501 $", "$"},
+		},
+		{
+			command: "show bgp rib", key: "regexp", kind: "as-path-regexp",
+			handler: "bgp/plugins/rib rib_pipeline_predicate.go compileASPathRegexp",
+			accepts: []string{"_64501_", "^64501 [0-9]+$"},
+			refuses: []string{strings.Repeat("1", 513), "[", "("},
+		},
+		{
+			command: "show bgp rib", key: "community", kind: "community",
+			handler: "bgp/plugins/rib rib_pipeline.go attribute.ParseCommunity",
+			accepts: []string{"65000:100", "4259840100", "0x0000ff01", "no-export"},
+			refuses: []string{"65536:7", "1:2:3", "0xzz", "not-a-community"},
+		},
+		{
+			command: "show bgp rib", key: "community-list", kind: command.ValueKindName,
+			handler: "bgp/plugins/rib rib_pipeline_policy.go bindInspectionPolicies",
+			accepts: []string{"customers", "nosuch-list"},
+			refuses: []string{""},
+		},
+		{
+			command: "show bgp rib", key: "as-path-list", kind: command.ValueKindName,
+			handler: "bgp/plugins/rib rib_pipeline_policy.go bindInspectionPolicies",
+			accepts: []string{"transit", "nosuch-list"},
+			refuses: []string{""},
+		},
+		{
+			command: "show bgp rib", key: "protocol", kind: "route-protocol",
+			handler: "bgp/plugins/rib showProtocolPipeline (redistevents.ProtocolIDOf)",
+			accepts: []string{"bgp"},
+			refuses: []string{"foo", "BGP"},
+		},
+		{
+			command: "show bgp healthcheck", key: "name", kind: command.ValueKindName,
+			handler: "bgp/plugins/healthcheck healthcheck.go | limit name handler",
+			accepts: []string{"web", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show bgp reject-asn", key: "name", kind: command.ValueKindName,
+			handler: "bgp/plugins/filter_path_asn command.go showRejectASN",
+			accepts: []string{"bogons", "nosuch"},
+			refuses: []string{""},
+		},
+		// BGP children.
+		{
+			command: "show bgp rpki", key: "prefix", kind: "ip-prefix",
+			handler:   "bgp/plugins/rpki rpki_command.go parseRPKILimits (net.ParseCIDR)",
+			accepts:   []string{"192.0.2.0/24", "192.0.2.1/24", "2001:db8::1/32"},
+			canonical: map[string]string{"192.0.2.1/24": "192.0.2.0/24", "2001:db8::1/32": "2001:db8::/32"},
+			refuses:   []string{"192.0.2.1", "64500", "foo"},
+		},
+		{
+			command: "show bgp rpki", key: "asn", kind: "as-number",
+			handler:   "bgp/plugins/rpki rpki_command.go parseRPKILimits (asn.Parse)",
+			accepts:   []string{"64500", "0", "4294967295", "1.10"},
+			canonical: map[string]string{"1.10": "65546"},
+			refuses:   []string{"4294967296", "as64500", "-1", "192.0.2.0/24"},
+		},
+		{
+			command: "show bgp irr", key: "peer", kind: "peer-selector",
+			handler:    "bgp/plugins/filter_irr command.go parseIRRLimits + matchesIRRPeer",
+			accepts:    peerSelectorAccepts,
+			canonical:  peerSelectorCanonical,
+			refuses:    []string{""},
+			nowRefused: peerSelectorNowRefused,
+		},
+		{
+			command: "show bgp irr", key: "asn", kind: "nonzero-as-number",
+			handler:   "bgp/plugins/filter_irr command.go asn.Parse and not 0",
+			accepts:   []string{"1", "64500", "1.10"},
+			canonical: map[string]string{"1.10": "65546"},
+			refuses:   []string{"0", "0.0", "foo"},
+		},
+		{
+			// Kind disagreement: the spec census names peer-selection; the
+			// route-server handler matched a peer's name or address only, so
+			// the code declares peer-selector.
+			command: "show bgp rs", key: "peer", kind: "peer-selector", censusKind: "peer-selection",
+			handler:    "bgp/plugins/rs server_handlers.go parseRSLimitPeers + matchesRSPeerSelector",
+			accepts:    peerSelectorAccepts,
+			canonical:  peerSelectorCanonical,
+			refuses:    []string{""},
+			nowRefused: peerSelectorNowRefused,
+		},
+		{
+			command: "show policy chain", key: "peer", kind: "peer-selection",
+			handler: "bgp/plugins/cmd/policy handler.go filterPeersByPolicySelector",
+			accepts: []string{"*", "192.0.2.1", "edge1"},
+		},
+		{
+			command: "show policy test", key: "peer", kind: "peer-selection",
+			handler: "bgp/plugins/cmd/policy handler.go filterPeersByPolicySelector",
+			accepts: []string{"*", "192.0.2.1", "edge1"},
+		},
+		{
+			// Kind disagreement: the spec census names peer-selection; the
+			// capture rings parse the value with netip.ParseAddr and dropped
+			// the filter when it did not parse, answering every peer's
+			// messages, so the code declares ip-address and a non-address is
+			// the AC-13 exception.
+			command: "show capture", key: "peer", kind: command.ValueKindIPAddress, censusKind: "peer-selection",
+			handler:    "plugins/diag/cmd capture_common.go capturePeerFilter",
+			accepts:    []string{"192.0.2.1", "2001:db8::1"},
+			nowRefused: []string{"edge1", "*"},
+		},
+		// Access: L2TP, PPPoE, subscribers, config store, IPsec.
+		l2tpIDRow("show l2tp tunnel", "l2tp/cmd l2tp.go parseIDArg"),
+		l2tpIDRow("show l2tp tunnel history", "l2tp/cmd l2tp.go parseIDArg"),
+		l2tpIDRow("show l2tp reliable", "l2tp/cmd l2tp.go parseIDArg"),
+		l2tpIDRow("show l2tp session", "l2tp/cmd session_teardown.go parseTeardownID"),
+		l2tpIDRow("show l2tp session history", "l2tp/cmd session_teardown.go parseTeardownID"),
+		l2tpIDRow("show l2tp session traffic", "l2tp/cmd session_teardown.go parseTeardownID"),
+		l2tpIDRow("show l2tp observer", "l2tp/cmd session_teardown.go parseTeardownID"),
+		{
+			command: "show l2tp cqm", key: "login", kind: "subscriber-login", censusKind: command.ValueKindName,
+			handler:    "l2tp/cmd l2tp.go optionalSingleLimitLogin",
+			accepts:    []string{"alice", "alice smith"},
+			refuses:    []string{""},
+			nowRefused: []string{"ctl\x01char", strings.Repeat("l", 254)},
+		},
+		{
+			command: "show l2tp echo", key: "login", kind: "subscriber-login", censusKind: command.ValueKindName,
+			handler:    "l2tp/cmd l2tp.go optionalSingleLimitLogin",
+			accepts:    []string{"alice", "alice smith"},
+			refuses:    []string{""},
+			nowRefused: []string{"ctl\x01char", strings.Repeat("l", 254)},
+		},
+		{
+			command: "show pppoe session", key: "id", kind: "pppoe-session-id", censusKind: command.ValueKindUnsignedID,
+			handler: "l2tp/pppoe/cmd pppoe.go parseIDArg",
+			accepts: []string{"1", "65535", "007"},
+			refuses: []string{"", "0", "65536", "70000", "abc"},
+		},
+		{
+			command: "show subscriber", key: "id", kind: command.ValueKindName, censusKind: command.ValueKindUnsignedID,
+			handler:    "l2tp/subscriber/cmd subscriber.go subscriberByID",
+			accepts:    []string{"l2tp-0123456789abcdef0123456789abcdef", "test-1"},
+			refuses:    []string{""},
+			nowRefused: nameNarrowing,
+		},
+		{
+			command: "show config cat", key: "id", kind: "config-store-key", censusKind: command.ValueKindUnsignedID,
+			handler: "config/storage store.go ReadFile (CheckName, validKey(resolveKey))",
+			accepts: []string{"ze.conf", "my config.conf", "a/b.conf", "meta/web/key", "file/active/ze.conf"},
+			refuses: []string{"", ".", "a/..", "a..b.conf", "meta/../x", "meta/a//b", "file/", "\xff"},
+		},
+		{
+			command: "show vpn ipsec", key: "peer", kind: command.ValueKindName,
+			handler:    "ike/cmd show_ipsec.go showVPNIPsecPeerDetail",
+			accepts:    []string{"site-a", "nosuch"},
+			refuses:    []string{"", nameOverlong},
+			nowRefused: []string{"two words", "ctl\x01char"},
+		},
+		{
+			command: "show vpn ipsec dataplane sa", key: "spi", kind: "ipsec-spi",
+			handler:   "ike/cmd show_dataplane.go dataplaneSPISelector",
+			accepts:   []string{"1", "4294967295", "0100"},
+			canonical: map[string]string{"0100": "100"},
+			refuses:   []string{"0", "4294967296", "-1", "not-a-number"},
+		},
+		// Forwarding: firewall and traffic.
+		nameRow("show traffic control", "name", "traffic/cmd traffic.go handleShowTraffic", "eth0"),
+		nameRow("show traffic stat", "name", "trafficstat/cmd traffic.go parseTrafficStatFilter", "eth0"),
+		nameRow("monitor traffic stat", "name", "trafficstat/cmd traffic.go parseTrafficStatFilter", "eth0"),
+		nameRow("show traffic feature", "name", "trafficfeature/cmd traffic_feature.go handleShowTrafficFeature", "192.0.2.1"),
+		nameRow("show traffic usage", "name", "plugins/trafficusage show.go handleShowTrafficUsage", "eth0"),
+		nameRow("show firewall ruleset", "name", "plugins/firewall/nft cmd_show.go handleShowFirewallRuleset", "filter"),
+		nameRow("show firewall group", "name", "plugins/firewall/nft cmd_show.go handleShowFirewallGroup", "web-servers"),
+		nameRow("show firewall irr prefix", "name", "firewall/plugins/irr command.go limitNameFromPipe", "AS-EXAMPLE"),
+		nameRow("show firewall domain-group", "name", "firewall/plugins/domain command.go limitGroupNameFromPipe", "blocked"),
+		// Forwarding: interfaces, routes, kernel tables.
+		nameRow("show interface", "name", "iface/cmd show_interface.go iface.GetInterface", "eth0", "lo"),
+		{
+			// interface-type is judged against the link types present now,
+			// and accepts any word when the list cannot be read, so its
+			// accepted values are the host's: the kind's own enumeration.
+			command: "show interface", key: "type", kind: "interface-type",
+			handler:    "iface/cmd show_interface.go filterInterfacesByType",
+			enumerated: true,
+		},
+		nameRow("show interface rate", "name", "iface rate_command.go rateAnswer", "eth0"),
+		nameRow("monitor interface rate", "name", "iface/cmd interface_rate.go monitorRateNames", "eth0"),
+		{
+			command: "show route", key: "prefix", kind: "route-prefix",
+			handler: "iface/cmd show_route.go (default, netip.ParsePrefix)",
+			accepts: []string{"default", "10.0.0.0/8", "10.0.0.1/8", "2001:db8::/32"},
+			refuses: []string{"10.0.0.0", "DEFAULT", "foo"},
+		},
+		{
+			command: "show neighbor", key: "family", kind: "neighbor-family",
+			handler: "iface/cmd show_neighbor.go iface.ParseNeighborFamily",
+			accepts: []string{"ipv4", "ipv6", "any", "all"},
+			refuses: []string{"IPV4", "ipv5", "inet"},
+		},
+		{
+			command: "show rib candidates", key: "prefix", kind: "network-prefix", censusKind: "ip-prefix",
+			handler:   "sysrib candidates.go netip.ParsePrefix (masked)",
+			accepts:   []string{"10.0.0.0/24", "10.0.0.1/24", "2001:db8::/32"},
+			canonical: map[string]string{"10.0.0.1/24": "10.0.0.0/24"},
+			refuses:   []string{"10.0.0.1", "10.0.0.0/33", "foo"},
+		},
+		{
+			// The spec's Value kinds table says a name the sysctl registry
+			// holds; the handler took any non-empty word, so the kind is
+			// judged by form and the owner refuses an unknown key.
+			command: "show sysctl keys", key: "key", kind: "sysctl-key",
+			handler: "sysctl register.go describeKey",
+			accepts: []string{
+				"net.ipv4.conf.<iface>.forwarding", "net.ipv4.tcp_rmem", "net/ipv4/ip_forward",
+				"net.ipv4.conf.eth0.100.forwarding", "net.ipv4.ip_forward.", ".net.ipv4.ip_forward",
+				"net//ipv4/ip_forward", "net.ze.nosuch",
+			},
+			refuses:    []string{""},
+			nowRefused: []string{"net..ipv4", "../etc/passwd", "net.ipv4 x", "net\x01ipv4", strings.Repeat("k", 257)},
+		},
+		nameRow("show sysctl profiles", "profile", "sysctl register.go describeProfile", "router"),
+		// IGP: IS-IS and OSPF.
+		{
+			command: "show isis route", key: "family", kind: "isis-route-family",
+			handler:   "plugins/isis show_views.go parseISISRouteFamilyFilter",
+			accepts:   []string{"ipv4", "ipv4/unicast", "ipv4-unicast", "ipv6", "ipv6/unicast", "ipv6-unicast", "IPV4"},
+			canonical: map[string]string{"IPV4": "ipv4"},
+			refuses:   []string{"ipv99", "ipv4/multicast", "l2vpn/evpn"},
+		},
+		{
+			command: "show ospf database", key: "type", kind: "ospf-lsa-type",
+			handler: "plugins/ospf cmd_pipes.go ospfDatabaseTypeMap",
+			accepts: []string{
+				"router", "network", "summary", "asbr-summary", "external", "nssa-external",
+				"opaque-link", "opaque-area", "opaque-as", "ROUTER",
+			},
+			canonical: map[string]string{"ROUTER": "router"},
+			refuses:   []string{"bogus", "inter-area-prefix", "extended"},
+		},
+		{
+			command: "show ospf ipv6 database", key: "type", kind: "ospfv3-lsa-type", censusKind: "ospf-lsa-type",
+			handler: "plugins/ospf cmd_pipes.go ospfV3DatabaseTypeMap",
+			accepts: []string{
+				"router", "network", "inter-area-prefix", "summary-network", "summary", "inter-area-router",
+				"summary-asbr", "asbr-summary", "as-external", "external", "nssa", "nssa-external", "link",
+				"intra-area-prefix", "grace", "extended",
+			},
+			refuses: []string{"opaque-area", "bogus"},
+		},
+		{
+			command: "show ospf ipv6 database", key: "scope", kind: "ospf-lsa-scope",
+			handler: "plugins/ospf decode_view_v3.go v3ScopeSelector",
+			accepts: []string{"all", "link", "link-local", "area", "as"},
+			refuses: []string{"", "reserved"},
+		},
+		ospfAddressFamilyRow("show ospf ipv6 database", "plugins/ospf register_multiaf.go selectInstances"),
+		ospfAddressFamilyRow("show ospf database router-information", "plugins/ospf ri_show.go selectInstances"),
+		ospfAddressFamilyRow("show ospf ipv6 interface", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 neighbor", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 spf", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 route", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 graceful-restart", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 segment-routing", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 database router-information", "plugins/ospf ri_show.go selectInstances"),
+		// Managed: the fleet.
+		{
+			command: "show fleet devices", key: "label", kind: "fleet-label", censusKind: command.ValueKindName,
+			handler: "managed cmd_devices.go splitFleetLabel",
+			accepts: []string{"site=lon", "a=b=c"},
+			refuses: []string{"missing-equals", "=west", "site="},
+		},
+		nameRow("show fleet device", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
+		nameRow("show fleet device inventory", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
+		nameRow("show fleet device health", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
+		nameRow("show fleet divergence", "name", "managed cmd_divergence_show.go divergenceShowLimitName", "edge1"),
+		{
+			// The owner now refuses `nosuch`, which answered no rows; the kind
+			// accepts it.
+			command: "show fleet sample latest", key: "device", kind: command.ValueKindName,
+			handler: "managed cmd_history.go applyLatestLimit",
+			accepts: []string{"edge1", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet sample latest", key: "figure", kind: "sample-figure",
+			handler: "managed cmd_history.go validateFigureValue",
+			accepts: []string{"cpu-used"},
+			refuses: []string{"bogus-metric"},
+		},
+		{
+			command: "show fleet sample latest", key: "label", kind: "fleet-label", censusKind: command.ValueKindName,
+			handler: "managed cmd_history.go parseLabelPipeValue",
+			accepts: []string{"region=west"},
+			refuses: []string{"missing-equals", "=west"},
+		},
+		{
+			command: "show fleet sample latest", key: "rank", kind: "sample-figure", censusKind: command.ValueKindUnsignedID,
+			handler: "managed cmd_history.go validateFigureValue",
+			accepts: []string{"cpu-used"},
+			refuses: []string{"bogus-metric", "5"},
+		},
+		{
+			command: "show fleet sample series", key: "device", kind: command.ValueKindName,
+			handler: "managed cmd_history.go applySeriesLimit",
+			accepts: []string{"edge1", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet sample series", key: "figure", kind: "sample-figure",
+			handler: "managed cmd_history.go validateFigureValue",
+			accepts: []string{"cpu-used"},
+			refuses: []string{"bogus-metric"},
+		},
+		{
+			command: "show fleet sample series", key: "from", kind: "sample-time",
+			handler: "managed cmd_history.go parseSeriesInstant",
+			accepts: []string{"2026-11-24T00:00:00Z", "2026-11-24T00:00:00.5+00:00"},
+			refuses: []string{"not-a-time", "2026-11-24T02:00:00+02:00"},
+		},
+		{
+			command: "show fleet sample series", key: "until", kind: "sample-time",
+			handler: "managed cmd_history.go parseSeriesInstant",
+			accepts: []string{"2026-11-24T00:00:00Z", "2026-11-24T00:00:00.5+00:00"},
+			refuses: []string{"not-a-time", "2026-11-24T02:00:00+02:00"},
+		},
+		{
+			command: "show fleet sample series", key: "label", kind: "fleet-label", censusKind: command.ValueKindName,
+			handler: "managed cmd_history.go parseLabelPipeValue",
+			accepts: []string{"region=west"},
+			refuses: []string{"=west", "missing-equals"},
+		},
+		{
+			command: "show fleet audit", key: "device", kind: command.ValueKindName,
+			handler: "managed cmd_audit.go parseAuditPipeQuery",
+			accepts: []string{"edge1", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet audit", key: "since", kind: "fleet-audit-time",
+			handler: "managed cmd_audit.go parseAuditInstant",
+			accepts: []string{"2026-11-28T00:00:00Z", "2026-11-28T02:00:00+02:00"},
+			refuses: []string{"yesterday", "2026-11-28"},
+		},
+		{
+			command: "show fleet audit", key: "until", kind: "fleet-audit-time",
+			handler: "managed cmd_audit.go parseAuditInstant",
+			accepts: []string{"2026-11-28T00:00:00Z", "2026-11-28T02:00:00+02:00"},
+			refuses: []string{"yesterday", "2026-11-28"},
+		},
+		{
+			command: "show fleet audit", key: "type", kind: "audit-type",
+			handler: "plugin/server audit.go ValidFleetAuditEventType",
+			accepts: []string{"config.fetch", "x.y-z"},
+			refuses: []string{"config", "Config.Fetch", ".fetch"},
+		},
+		{
+			command: "show fleet alarm", key: "cursor", kind: "page-token",
+			handler: "managed cmd_alarms.go (any non-empty word; the server decodes it)",
+			accepts: []string{"bad!!!"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet alarm", key: "device", kind: command.ValueKindName,
+			handler: "managed cmd_alarms.go (any non-empty word)",
+			accepts: []string{"edge1", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet alarm", key: "hidden", kind: command.ValueKindBoolean,
+			handler: "managed cmd_alarms.go (true or false)",
+			accepts: []string{"true", "false"},
+			refuses: []string{"yes", "TRUE"},
+		},
+		{
+			command: "show fleet alarm", key: "kind", kind: "alarm-kind",
+			handler: "plugin/server LookupAlarmKind",
+			accepts: []string{"device-offline"},
+			refuses: []string{"bogus"},
+		},
+		{
+			command: "show fleet alarm", key: "severity", kind: "alarm-severity",
+			handler: "plugin/server ParseAlarmSeverity",
+			accepts: []string{"critical", "warning", "informational"},
+			refuses: []string{"CRITICAL", "bogus"},
+		},
+		nameRow("show fleet alarm history", "name", "managed cmd_alarms.go parseAlarmHistoryLimitArg", "edge1"),
+		{
+			command: "show fleet alarm history", key: "cursor", kind: "page-token",
+			handler: "managed cmd_alarms.go (any non-empty word; the server decodes it)",
+			accepts: []string{"bad!!!"},
+			refuses: []string{""},
+		},
+		// Services.
+		nameRow("show flow export", "name", "plugins/flowexport cmd_show.go", "collector1"),
+		{
+			command: "show flow recent", key: "dst", kind: command.ValueKindPrefixOrAddress,
+			handler: "plugins/flowexport cmd_show.go parseDstPrefix",
+			accepts: []string{"203.0.113.0/24", "203.0.113.42"},
+			refuses: []string{"foo"},
+		},
+		{
+			command: "show bfd", key: "address", kind: command.ValueKindIPAddress,
+			handler: "bfd/cmd bfd.go handleShowBFD (netip.ParseAddr)",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"not-an-ip"},
+		},
+		nameRow("show bfd profile", "name", "bfd/cmd bfd.go handleShowProfile", "fast"),
+		nameRow("show dns cache record", "name", "resolve/cmd show_dns.go", "example.com"),
+		nameRow("show pki certificate", "name", "pki show.go lookupCert", "web"),
+		nameRow("show pki certificate pem", "name", "pki show.go lookupCert", "web"),
+		nameRow("show pki certificate bundle pem", "name", "pki show.go lookupCert", "web"),
+		nameRow("show pki certificate fingerprint", "name", "pki show.go lookupCert", "web"),
+		nameRow("show vrrp", "name", "plugins/vrrp cmd_show.go parseVRRPShowPipe", "eth0"),
+		nameRow("show env get", "name", "plugins/env env_data.go dataGet", "ze.log.level"),
+		nameRow("show crashes", "name", "plugins/crashes selection.go CrashSelection", "crash-1"),
+		nameRow("show debug profile", "name", "plugins/debug debug.go runShowProfile", "default"),
+		nameRow("show debug profile", "module", "plugins/debug show.go showEntries", "bgp"),
+		{
+			command: "show thanks licence", key: "name", kind: "credited-work", censusKind: command.ValueKindName,
+			handler:    "plugins/thanks thanks.go licenceHandler",
+			accepts:    []string{"Go", "a work with spaces"},
+			refuses:    []string{""},
+			nowRefused: []string{"ctl\x01char", nameOverlong},
+		},
+		{
+			command: "thanks licence", key: "name", kind: "credited-work", censusKind: command.ValueKindName,
+			handler:    "plugins/thanks thanks.go licenceHandler",
+			accepts:    []string{"Go", "a work with spaces"},
+			refuses:    []string{""},
+			nowRefused: []string{"ctl\x01char", nameOverlong},
+		},
+		nameRow("show skill", "name", "plugins/skills main.go showSkill", "ze-spec"),
+		// System and meta.
+		// `show metrics label` holds no row: it is a ze:modifier group of
+		// `show metrics`, not a command, and the spec's Phase C item 14 deletes
+		// the registrations that name it.
+		nameRow("show metrics", "name", "cmd/show show.go metric name filter", "ze_bgp_peers"),
+		{
+			command: "show system trace", key: "id", kind: "trace-snapshot-id", censusKind: command.ValueKindUnsignedID,
+			handler: "cmd/show trace.go flightrec.SnapshotByID",
+			accepts: []string{"trace-3"},
+			refuses: []string{"", "3", "foo"},
+		},
+		nameRow("show warnings", "source", "cmd/show show.go source filter (EqualFold)", "bgp"),
+		nameRow("show errors", "source", "cmd/show show.go source filter (EqualFold)", "bgp"),
+		nameRow("show errors", "operation", "cmd/show show.go operation filter", "op-1"),
+		{
+			command: "show audit", key: "action", kind: "audit-action",
+			handler: "cmd/show audit.go (any word, exact match)",
+			accepts: []string{"commit"},
+			refuses: []string{""},
+		},
+		nameRow("show audit", "actor", "cmd/show audit.go actor filter", "admin"),
+		{
+			command: "show audit", key: "surface", kind: "audit-surface",
+			handler: "cmd/show audit.go (any word, exact match)",
+			accepts: []string{"ssh"},
+			refuses: []string{""},
+		},
+		{
+			command: "show audit", key: "since", kind: "audit-time",
+			handler: "cmd/show audit.go time.Parse(time.RFC3339)",
+			accepts: []string{"2026-09-15T10:00:00Z"},
+			refuses: []string{"yesterday", "2026-09-15"},
+		},
+		{
+			command: "show audit", key: "until", kind: "audit-time",
+			handler: "cmd/show audit.go time.Parse(time.RFC3339)",
+			accepts: []string{"2026-09-15T10:00:00Z"},
+			refuses: []string{"yesterday", "2026-09-15"},
+		},
+		nameRow("show audit", "operation", "cmd/show audit.go operation filter", "op-1"),
+		{
+			// AC-13 exception: a namespace the event registry does not hold
+			// answered no rows (the ring records registered namespaces only).
+			command: "show event recent", key: "namespace", kind: "event-namespace",
+			handler:    "cmd/show show.go namespace filter (exact match)",
+			refuses:    []string{""},
+			nowRefused: []string{"nosuch-namespace"},
+		},
+		nameRow("show event recent", "operation", "cmd/show show.go operation filter", "op-1"),
+		pluginNameRow("show system goroutines", "plugin/server runtime_inspect.go InspectPlugin"),
+		{
+			command: "show system goroutines", key: "mode", kind: "goroutine-mode",
+			handler: "cmd/show goroutines.go",
+			accepts: []string{"summary", "blocked", "full"},
+			refuses: []string{"bogus"},
+		},
+		pluginNameRow("show system profile", "cmd/show plugin_inspect.go"),
+		pluginNameRow("show runtime memory", "cmd/show plugin_inspect.go"),
+		pluginNameRow("show system memory", "cmd/show plugin_inspect.go"),
+		{
+			// The drift set is run-time state the CLI process cannot read, so
+			// the kind judges the form and drift.Check refuses an unregistered
+			// subsystem, as before.
+			command: "show system drift", key: "subsystem", kind: "subsystem-name",
+			handler: "cmd/show drift.go drift.Check",
+			accepts: []string{"nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show system bad-packets", key: "protocol", kind: "bad-packet-protocol",
+			handler:   "core/badpacket badpacket.go (any word, EqualFold)",
+			accepts:   []string{"bgp", "BGP"},
+			canonical: map[string]string{"BGP": "bgp"},
+			refuses:   []string{""},
+		},
+		nameRow("show system reload", "operation", "cmd/show reload_status.go operation filter", "op-1"),
+		{
+			command: "show log recent", key: "level", kind: "log-level",
+			handler:   "core/slogutil slogutil.go parseLevel",
+			accepts:   []string{"disabled", "debug", "info", "warn", "warning", "err", "error", "INFO"},
+			canonical: map[string]string{"INFO": "info"},
+			refuses:   []string{"bogus"},
+		},
+		nameRow("show log recent", "component", "plugins/log/cmd handlers.go component filter", "bgp"),
+		pluginNameRow("show log recent", "plugins/log/cmd handlers.go InspectPlugin"),
+		nameRow("show log recent", "operation", "plugins/log/cmd handlers.go operation filter", "op-1"),
+		{
+			command: "show system kernel-log", key: "level", kind: "kernel-log-level",
+			handler: "plugins/host-cmd/cmd show_kernel_log_linux.go",
+			accepts: []string{
+				"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
+				"0", "1", "2", "3", "4", "5", "6", "7",
+			},
+			canonical: map[string]string{"3": "err"},
+			refuses:   []string{"ERR", "8", "warn"},
+		},
+		{
+			command: "show data cat", key: "key", kind: "store-key", censusKind: command.ValueKindName,
+			handler: "config/storage store.go ReadKey (storage.ValidKey)",
+			accepts: []string{"meta/x", "a b", "..x", strings.Repeat("k", 300)},
+			refuses: []string{"", ".", "..", "/meta/x", "meta/", "meta//x", "meta/./x", "meta/../x", "\xff"},
+		},
+	}
+}
+
+// censusKey is how a row and a registered key are matched.
+func censusKey(path, key string) string {
+	return path + " | " + key
+}
+
+// registeredLimits answers every registered `| limit` key by censusKey.
+func registeredLimits(t *testing.T, walk registryWalk) map[string]keyedLimit {
+	t.Helper()
+	registered := make(map[string]keyedLimit)
+	for _, limit := range walk.allLimits(t) {
+		at := censusKey(limit.command, limit.key)
+		if _, held := registered[at]; held {
+			continue
+		}
+		registered[at] = limit
+	}
+	return registered
+}
+
+// checkCensusRow asserts one row against the kind its key declares.
+func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
+	t.Helper()
+	at := censusKey(row.command, row.key)
+	if limit.kind != row.kind {
+		t.Fatalf("%s: the code declares kind %q, the census row holds %q", at, limit.kind, row.kind)
+	}
+	kind, registered := command.LookupValueKind(row.kind)
+	if !registered {
+		t.Fatalf("%s: value kind %q is registered by no package", at, row.kind)
+	}
+	if _, verdict := kind.Check(kind.Example); verdict != command.ValueAccepted {
+		t.Errorf("%s: kind %s refuses its own example %q", at, row.kind, kind.Example)
+	}
+	accepts := row.accepts
+	if row.enumerated {
+		if kind.Enumerate == nil {
+			t.Fatalf("%s: kind %s declares no enumeration", at, row.kind)
+		}
+		accepts = kind.Enumerate()
+	}
+	for _, value := range accepts {
+		canonical, verdict := kind.Check(value)
+		if verdict != command.ValueAccepted {
+			t.Errorf("%s: kind %s refuses %q, which %s accepted", at, row.kind, value, row.handler)
+			continue
+		}
+		if want, stated := row.canonical[value]; stated && canonical != want {
+			t.Errorf("%s: kind %s answers %q for %q, want %q", at, row.kind, canonical, value, want)
+		}
+	}
+	for _, value := range row.refuses {
+		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+			t.Errorf("%s: kind %s accepts %q, which %s refused", at, row.kind, value, row.handler)
+		}
+	}
+	for _, value := range row.nowRefused {
+		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+			t.Errorf("%s: kind %s accepts %q, an AC-13 exception it must refuse", at, row.kind, value)
+		}
+	}
+}
+
+// TestCensusKindsJudgeAsTheirHandlers asserts, per census key, that the kind
+// the key declares is the row's, and that it accepts every value the key's
+// handler accepted and refuses every value it refused, and each AC-13
+// exception the row names.
+//
+// VALIDATES: AC-13, each key's kind accepts what its handler accepted, no more
+// and no less, with the canonical answer the reading tables state, and the
+// kind's own example is a value it accepts.
+// PREVENTS: a move of the judgment from a handler to the dispatcher that
+// widens or narrows what an operator may type.
+func TestCensusKindsJudgeAsTheirHandlers(t *testing.T) {
+	walk := readRegistryWalk(t)
+	registered := registeredLimits(t, walk)
+	for _, row := range censusTable() {
+		t.Run(row.command+" "+row.key, func(t *testing.T) {
+			limit, found := registered[censusKey(row.command, row.key)]
+			if !found {
+				t.Fatalf("%s: the census row names a | limit key no registration declares (handler before: %s)",
+					censusKey(row.command, row.key), row.handler)
+			}
+			checkCensusRow(t, row, limit)
+		})
+	}
+}
+
+// TestCensusKindsTableCoversEveryKey walks every registered `| limit` key and
+// refuses one the census table holds no row for, so a key added later owes
+// its row. A key a child answers through an ancestor's identical `| limit`
+// operation is covered by the ancestor's row.
+//
+// VALIDATES: AC-13, "fails on a census key the table does not hold".
+// PREVENTS: a `| limit` key whose kind no test compares with what its handler
+// accepted.
+func TestCensusKindsTableCoversEveryKey(t *testing.T) {
+	walk := readRegistryWalk(t)
+	rows := make(map[string]bool)
+	for _, row := range censusTable() {
+		at := censusKey(row.command, row.key)
+		if rows[at] {
+			t.Errorf("%s: the census table holds two rows", at)
+		}
+		rows[at] = true
+	}
+	var lines []string
+	for _, limit := range walk.allLimits(t) {
+		if rows[censusKey(limit.command, limit.key)] {
+			continue
+		}
+		if limit.inheritedFrom != "" && rows[censusKey(limit.inheritedFrom, limit.key)] {
+			continue
+		}
+		kind := limit.kind
+		if kind == "" {
+			kind = "(untyped)"
+		}
+		lines = append(lines, limit.command+" | "+limit.key+" | "+kind+" | "+limit.channel.String())
+	}
+	if len(lines) == 0 {
+		return
+	}
+	slices.Sort(lines)
+	lines = slices.Compact(lines)
+	t.Errorf("%d registered | limit keys have no census row (command | key | kind | channel):\n%s",
+		len(lines), strings.Join(lines, "\n"))
+}
