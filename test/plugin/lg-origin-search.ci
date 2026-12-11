@@ -17,11 +17,12 @@
 #           looking glass cannot ask, because nothing anchors the end of a
 #           pattern.
 #
-# WHY A FUNCTIONAL TEST: the page's check (parseASPathPattern) cannot call the
-# engine's validatePathPattern, because the looking glass imports no RIB
-# package. Only the real plugin proves that the form the page writes for an
-# end anchor is the one matchASPath reads, and that the anchor leaves out the
-# crossing route.
+# WHY A FUNCTIONAL TEST: the page's check (parseASPathPattern) does not call
+# the engine's grammar (aspathmatch.ParsePattern, internal/core/bgp/aspathmatch,
+# which the dispatcher's rib-path-pattern kind judges `| limit path` by). Only
+# the real dispatcher and plugin prove that the form the page writes for an
+# end anchor is the one aspathmatch.Pattern.Matches reads, and that the anchor
+# leaves out the crossing route.
 #
 # WHY A PLUGIN-DRIVEN HTTP CHECK (not an http= directive): the assertion is
 # the set of rows each search lists, absences included. The native fixture

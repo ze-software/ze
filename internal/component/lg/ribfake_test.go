@@ -116,8 +116,8 @@ const (
 	// fakeRIBPrefix keeps a row whose prefix text starts with the value
 	// (prefixFilter in rib_pipeline.go).
 	fakeRIBPrefix = "prefix"
-	// fakeRIBPath is validated as validatePathPattern does and keeps the rows
-	// matchASPath keeps.
+	// fakeRIBPath is validated as aspathmatch.ParsePattern does and keeps the
+	// rows aspathmatch.Pattern.Matches keeps (internal/core/bgp/aspathmatch).
 	fakeRIBPath = "path"
 )
 
@@ -459,8 +459,8 @@ func fakeExactExample(value string) string {
 
 // fakePathPatternBody answers the AS numbers part of a path value, without
 // its anchors, and whether a $ closed it. The engine reads the end anchor
-// once, directly after the last AS number (parsePathPattern,
-// internal/component/bgp/plugins/rib/rib_pipeline.go), so a $ anywhere else,
+// once, directly after the last AS number (aspathmatch.ParsePattern,
+// internal/core/bgp/aspathmatch), so a $ anywhere else,
 // or one that follows no digit, is the refusal.
 func fakePathPatternBody(pattern string) (body string, endAnchored bool, refusal string) {
 	body, endAnchored = strings.CutSuffix(strings.TrimPrefix(pattern, "^"), "$")
@@ -479,7 +479,7 @@ func fakePathPatternBody(pattern string) (body string, endAnchored bool, refusal
 	return body, true, ""
 }
 
-// fakePathPatternRefusal checks a path value as validatePathPattern does:
+// fakePathPatternRefusal checks a path value as aspathmatch.ParsePattern does:
 // one optional leading ^, then AS numbers joined by commas, each read by
 // asn.Parse, empty pieces skipped, then one optional $ directly after the
 // last AS number.
@@ -500,8 +500,9 @@ func fakePathPatternRefusal(pattern string) string {
 	return ""
 }
 
-// fakeMatchASPath keeps a row as matchASPath does: the pattern's AS numbers
-// as a contiguous run anywhere in the path, at its start after a leading ^,
+// fakeMatchASPath keeps a row as aspathmatch.Pattern.Matches does: the
+// pattern's AS numbers as a contiguous run anywhere in the path, at its start
+// after a leading ^,
 // at its end before a closing $, or as the whole path between both. A pattern
 // holding no AS number keeps every row; one holding an AS number asn.Parse
 // refuses, or a misplaced $, keeps none.

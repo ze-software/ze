@@ -155,12 +155,15 @@ func protocolDispatcher(t *testing.T) (*pluginserver.Dispatcher, *bool, *[]comma
 
 // TestProtocolRibRefusesScopeOperation verifies that retired bare filters
 // (`aspath`, `detail`, bare `peer`, bare `family`) on `show bgp rib` refuse
-// before the handler runs, and retired `show bgp rib` subpaths (`protocol`,
-// `status`, `best`, `best status`) return actionable Stage 3 opererr refusals.
+// before the handler runs, that the retired subpaths `protocol <protocol>` and
+// `best status` are refused through the real dispatch with their pipe
+// replacement, and that a lone `status` or `best` runs as its view.
 //
-// VALIDATES: Stage 3 AC-5 dispatch refusal of retired filters and retired paths.
+// VALIDATES: Stage 3 AC-5 dispatch refusal of retired filters and retired
+// paths, and the view-word rewrite (AC-9), through Dispatcher.Dispatch.
 // PREVENTS: retired bare filters or retired subcommands reaching the RIB
-// handler or failing without naming their Stage 3 pipe replacement.
+// handler or failing without naming their Stage 3 pipe replacement, and a
+// view word reaching the handler as a word.
 func TestProtocolRibRefusesScopeOperation(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -184,19 +187,18 @@ func TestProtocolRibRefusesScopeOperation(t *testing.T) {
 		})
 	}
 
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(cmdRibShow, forwardRibRoutes, "under test", pluginserver.RegisterOptions{}))
+	// A retired path is refused by the dispatcher's line reader, from the
+	// spellings registerTailJudgment declares, before the handler runs.
 	for _, tc := range []struct {
 		name    string
 		input   string
 		wantFix string
 	}{
-		{"protocol_bmp", cmdRibShow + " protocol bmp", "show bgp rib | limit protocol bmp"},
-		{"status", cmdRibShow + " status", "show bgp rib | status"},
-		{"best", cmdRibShow + " best", "show bgp rib | best"},
+		{"protocol", cmdRibShow + " protocol " + tailTestProtocol, "show bgp rib | limit protocol " + tailTestProtocol},
 		{"best_status", cmdRibShow + " best status", "show bgp rib | best | status"},
 	} {
 		t.Run("retired_"+tc.name, func(t *testing.T) {
+			d, called, _ := protocolDispatcher(t)
 			resp, err := d.Dispatch(&pluginserver.CommandContext{}, tc.input)
 			require.Error(t, err, "retired path %q was accepted", tc.input)
 			require.NotNil(t, resp)
@@ -204,23 +206,43 @@ func TestProtocolRibRefusesScopeOperation(t *testing.T) {
 			var oe *opererr.Error
 			require.True(t, errors.As(err, &oe), "retired path refusal must be an opererr")
 			assert.NotEmpty(t, oe.Problem())
-			assert.Contains(t, oe.Fix(), tc.wantFix)
+			assert.Equal(t, tc.wantFix, oe.Fix())
+			assert.False(t, *called, "the handler ran on a retired path")
+		})
+	}
+
+	// A lone view word is no longer retired: the line reader runs it as its
+	// view, so the handler receives the view as a declared operation and
+	// never a word (AC-9, the view-word row of commands.md).
+	for _, view := range []string{pipeOpStatus, pipeOpBest} {
+		t.Run("view_"+view, func(t *testing.T) {
+			d, called, declared := protocolDispatcher(t)
+			_, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibShow+" "+view)
+			require.NoError(t, err)
+			require.True(t, *called, "the view word did not reach the handler as its view")
+			want := []command.PipeOperation{{Name: view}}
+			assert.True(t, slices.EqualFunc(*declared, want, samePipeOperation),
+				"the handler received %v, want %v", *declared, want)
 		})
 	}
 }
 
 // TestProtocolRibHandsItsOperationsToTheHandler is the positive case beside the
-// refusal: `show bgp rib | limit protocol bmp | limit peer 192.0.2.1 | count`
-// delivers its declared PipeOperations to the handler in the exact order typed.
+// refusal: `show bgp rib | limit protocol <protocol> | limit peer 192.0.2.1 |
+// count` delivers its declared PipeOperations to the handler in the exact
+// order typed. The protocol is the one this test binary registers
+// (tailTestProtocol): the route-protocol kind judges the value, and `bmp` is
+// registered by bgp-rib, which this package does not link.
 func TestProtocolRibHandsItsOperationsToTheHandler(t *testing.T) {
 	d, called, declared := protocolDispatcher(t)
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibShow+" | limit protocol bmp | limit peer 192.0.2.1 | count")
+	resp, err := d.Dispatch(&pluginserver.CommandContext{},
+		cmdRibShow+" | limit protocol "+tailTestProtocol+" | limit peer 192.0.2.1 | count")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.True(t, *called, "the handler did not run")
 	want := []command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{"protocol", "bmp"}},
+		{Name: pipeOpLimit, Args: []string{"protocol", tailTestProtocol}},
 		{Name: pipeOpLimit, Args: []string{fieldPeer, "192.0.2.1"}},
 		{Name: pipeOpCount},
 	}

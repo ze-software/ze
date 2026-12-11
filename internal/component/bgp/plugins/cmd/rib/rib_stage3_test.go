@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,33 +105,6 @@ func TestShowBGPRIBUnifiedLimitAndBestWiring(t *testing.T) {
 		{"show", "bgp", "rib", "help"},
 	} {
 		assert.Nil(t, command.FindNode(root, retiredPath), "retired path %v must not exist in ze-rib-cmd.yang", retiredPath)
-	}
-
-	// Retired subpaths passed to forwardRibRoutes return actionable opererr with Stage 3 fix.
-	retiredCases := []struct {
-		tokens  []string
-		wantFix string
-	}{
-		{[]string{"status"}, "show bgp rib | status"},
-		{[]string{"best"}, "show bgp rib | best"},
-		{[]string{"best", "status"}, "show bgp rib | best | status"},
-		{[]string{"protocol", "bmp"}, "show bgp rib | limit protocol bmp"},
-		{[]string{"commands"}, `show command help "show bgp rib"`},
-		{[]string{"events"}, `show command help "show bgp rib"`},
-		{[]string{"help"}, `show command help "show bgp rib"`},
-	}
-	for _, tc := range retiredCases {
-		t.Run(strings.Join(tc.tokens, "_"), func(t *testing.T) {
-			validated, err := command.ValidateArgs(tc.tokens, nil, nil)
-			require.NoError(t, err)
-			resp, fwdErr := forwardRibRoutes(&pluginserver.CommandContext{}, validated)
-			require.Error(t, fwdErr)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
-			var oe *opererr.Error
-			require.True(t, errors.As(fwdErr, &oe), "retired subpath refusal must be an opererr")
-			assert.Contains(t, oe.Fix(), tc.wantFix)
-		})
 	}
 }
 

@@ -4,13 +4,11 @@
 package rib
 
 import (
-	"fmt"
 	"net/netip"
 	"regexp"
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 type routePredicateFilter struct {
@@ -65,44 +63,6 @@ func hasNonClassfulMask(item RouteItem) bool {
 	default:
 		return true
 	}
-}
-
-// compileASPathRegexp compiles bounded RE2 syntax, adding the usual BGP
-// separator shorthand for an unescaped underscore outside a character class.
-func compileASPathRegexp(pattern string) (*regexp.Regexp, error) {
-	const maxPatternBytes = 512
-	if len(pattern) > maxPatternBytes {
-		return nil, fmt.Errorf("AS-path regular expression exceeds %d bytes", maxPatternBytes)
-	}
-	var expression textbuf.Buffer
-	escaped, inClass := false, false
-	for i := range len(pattern) {
-		char := pattern[i]
-		if escaped {
-			expression.Byte(char)
-			escaped = false
-			continue
-		}
-		switch char {
-		case '\\':
-			escaped = true
-		case '[':
-			inClass = true
-		case ']':
-			inClass = false
-		case '_':
-			if !inClass {
-				expression.Str("(?:^|$| )")
-				continue
-			}
-		}
-		expression.Byte(char)
-	}
-	compiled, err := regexp.Compile(expression.String())
-	if err != nil {
-		return nil, fmt.Errorf("invalid AS-path regular expression %q: %w", pattern, err)
-	}
-	return compiled, nil
 }
 
 func asPathRegexpMatch(pattern *regexp.Regexp) func(RouteItem) bool {

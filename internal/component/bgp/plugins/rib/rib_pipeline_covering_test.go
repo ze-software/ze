@@ -118,26 +118,26 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 		args  []string
 		wants []string
 	}{
-		// A value with a mask is pointed at exact, never at the prefix text
-		// filter, which also lists longer prefixes sharing the same text.
+		// A value the dispatcher's ip-address-no-zone check refuses is an internal
+		// fault here: the RIB converts, it does not judge (no-layering).
 		{"ipv4 mask", []string{"received", "limit", "covering", "10.0.0.0/8"},
-			[]string{`"10.0.0.0/8"`, "no mask", "such as 10.0.0.0", "use exact 10.0.0.0/8"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"10.0.0.0/8"`}},
 		{"ipv4 host mask", []string{"received", "limit", "covering", "10.1.2.3/32"},
-			[]string{`"10.1.2.3/32"`, "such as 10.1.2.3", "use exact 10.1.2.3/32"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"10.1.2.3/32"`}},
 		{"ipv4 mask with host bits", []string{"received", "limit", "covering", "10.1.2.3/8"},
-			[]string{`"10.1.2.3/8"`, "such as 10.1.2.3", "use exact 10.0.0.0/8"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"10.1.2.3/8"`}},
 		{"ipv6 mask", []string{"received", "limit", "covering", "2001:db8::/32"},
-			[]string{`"2001:db8::/32"`, "such as 2001:db8::", "use exact 2001:db8::/32"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"2001:db8::/32"`}},
 		{"not an address", []string{"received", "limit", "covering", "not-an-address"},
-			[]string{`"not-an-address"`, "is not an IP address", "such as 192.0.2.1"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"not-an-address"`}},
 		{"ipv6 typo", []string{"received", "limit", "covering", "2001:db8:::1"},
-			[]string{`"2001:db8:::1"`, "such as 2001:db8::1"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"2001:db8:::1"`}},
 		{"octet past 255", []string{"received", "limit", "covering", "10.1.2.256"},
-			[]string{`"10.1.2.256"`, "is not an IP address"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"10.1.2.256"`}},
 		{"zone", []string{"received", "limit", "covering", "fe80::1%eth0"},
-			[]string{`"fe80::1%eth0"`, "no zone", "such as fe80::1"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"fe80::1%eth0"`}},
 		{"dash-leading token", []string{"received", "limit", "covering", "-1"},
-			[]string{`"-1"`, "is not an IP address"}},
+			[]string{"internal fault: the RIB was handed | limit covering ", `"-1"`}},
 		{"no value", []string{"received", "limit", "covering"},
 			[]string{"limit requires <key> <value>", "covering"}},
 		{"twice", []string{"received", "limit", "covering", "10.1.2.3", "limit", "covering", "10.1.2.4"},

@@ -163,9 +163,9 @@ type pipelineRefusal struct {
 // refusePipeline carries a nonempty diagnostic produced by the pipeline
 // parser to the command verdict, together with a valid command to start from,
 // written in the pipe form the engine hands the operations in. A selection
-// word typed as an argument never reaches here: the engine's argument
-// validator refuses it with the pipe form as its fix
-// (command.RefusePipeOperationWords).
+// word typed as an argument never reaches here: the engine's line reader runs
+// it alone as its view and refuses it inside a longer line with the pipe form
+// as its fix (command.CanonicalLine).
 func refusePipeline(reason, recovery string) pipelineRefusal {
 	return pipelineRefusal{reason: opererr.New(reason,
 		"The route list was not read because the pipe operations are invalid.", recovery)}

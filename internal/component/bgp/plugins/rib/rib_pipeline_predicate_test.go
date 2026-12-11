@@ -27,12 +27,12 @@ func TestASPathRegexpSeparatesWholeASNumbers(t *testing.T) {
 
 func TestRIBRegexRejectsInvalidSyntax(t *testing.T) {
 	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", "regexp", "["))
-	require.Contains(t, problem, "invalid AS-path regular expression")
+	require.Contains(t, problem, `internal fault: the RIB was handed | limit regexp "["`, "the as-path-regexp kind judges the syntax; the RIB only converts")
 }
 
 func TestRIBCommunityRejectsInvalidInput(t *testing.T) {
 	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", "community", "65536:7"))
-	require.Contains(t, problem, "invalid community ASN")
+	require.Contains(t, problem, `internal fault: the RIB was handed | limit community "65536:7"`, "the community kind judges the value; the RIB only converts")
 }
 
 func TestCIDROnlyFiltersNaturalMasksAndOtherFamilies(t *testing.T) {

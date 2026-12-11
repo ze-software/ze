@@ -408,7 +408,8 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 			{fieldPath, "show bgp rib | received | limit path 64501", false},
 			{pipeCount, "show bgp rib | count", false},
 			{"family+community", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100", false},
-			{"unknown-keyword", "show bgp rib bogus", true},
+			{"prefix-text-shorthand", "show bgp rib bogus", false},
+			{"two-words", "show bgp rib bogus extra", true},
 		}
 		for _, check := range checks {
 			result := command13(ctx, plugin, check.command)
@@ -419,12 +420,12 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 				if result.err == nil {
 					return fmt.Errorf("%s: no refusal reason", check.label)
 				}
-				// cmd/rib names the invalid token the path carried and gives
-				// an actionable pipe form as the fix.
-				if !strings.Contains(result.err.Error(), `"show bgp rib bogus"`) {
+				// The dispatcher echoes the words the line carried and gives
+				// the pipe form of the default selector as the fix.
+				if !strings.Contains(result.err.Error(), `"show bgp rib bogus extra"`) {
 					return fmt.Errorf("%s: refusal lost the invalid argument: %w", check.label, result.err)
 				}
-				if !strings.Contains(result.err.Error(), "fix: show bgp rib | status") {
+				if !strings.Contains(result.err.Error(), "fix: show bgp rib | limit prefix <prefix>") {
 					return fmt.Errorf("%s: refusal names no corrected command: %w", check.label, result.err)
 				}
 				continue
@@ -745,6 +746,11 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 			{"community-filter", "show bgp rib | received | limit community 65000:100 | count", 0},
 			{"family-filter", "show bgp rib | received | limit family ipv4/unicast | count", 1},
 			{"prefix-filter", "show bgp rib | sent | limit prefix 192.168.1.0/24 | count", 1},
+			// `| limit prefix` is a text filter: leading text matches too.
+			{"prefix-text-filter", "show bgp rib | sent | limit prefix 192.168. | count", 1},
+			// One word after show bgp rib is the `| limit prefix` text (its
+			// default selector): `bogus` begins no prefix, so it counts none.
+			{"shorthand-bogus", "show bgp rib bogus | count", 0},
 			{"combined-filter", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100 | count", 0},
 		} {
 			result := command13(ctx, plugin, check.command)
@@ -760,19 +766,29 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 				a.failures = append(a.failures, fmt.Errorf("%s missing best-path", check.label))
 			}
 		}
-		// A word left on the path of a route read is refused, never read as a
-		// selection: `bogus` names nothing, and `in` and `out` are the scope words
-		// the pipe form replaced. cmd/rib answers an error verdict echoing the
-		// typed invalid token and naming an actionable pipe form as the fix.
-		for _, check := range []struct{ label, command, word string }{
-			{"unknown-keyword", "show bgp rib bogus", "bogus"},
-			{"old-show-in", "show bgp rib in", "in"},
-			{"old-show-out", "show bgp rib out", "out"},
+		// The scope words `in` and `out` the pipe form replaced are retired
+		// spellings of show bgp rib: the dispatcher refuses each before the
+		// default selector could take it as prefix text (which would count
+		// none), with or without a pipe after it, and its fix names the view
+		// that replaced it.
+		for _, check := range []struct{ label, command, word, fix string }{
+			{"old-show-in", "show bgp rib in", "in", "show bgp rib | received"},
+			{"old-show-in-count", "show bgp rib in | count", "in", "show bgp rib | received"},
+			{"old-show-out", "show bgp rib out", "out", "show bgp rib | advertised"},
+			{"old-show-out-count", "show bgp rib out | count", "out", "show bgp rib | advertised"},
 		} {
 			a.refused(check.label, command13(ctx, plugin, check.command),
-				`"show bgp rib `+check.word+`" names no subcommand`,
-				"\nfix: show bgp rib | status")
+				`"show bgp rib `+check.word+`" is a retired spelling`,
+				"\nfix: "+check.fix)
 		}
+		// Two words left on the path of a route read are refused by the
+		// dispatcher, never read as a selection: one word is the prefix text,
+		// never two, and no retired spelling is two such words. The refusal
+		// echoes the typed line and names the pipe form of the default
+		// selector as the fix.
+		a.refused("two-words", command13(ctx, plugin, "show bgp rib in out"),
+			`"show bgp rib in out" holds words`,
+			"\nfix: show bgp rib | limit prefix <prefix>")
 		return a.finish("RIB pipeline")
 	})
 }

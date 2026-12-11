@@ -5,14 +5,21 @@ package healthcheck
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// registerHealthcheckPipesForTest records this plugin's Stage 1 declarations
+// as plugin startup does: its pipe filters with the value kind each key
+// declares, and its per-command declarations (the command paths and the
+// default selector), so command.CanonicalLine judges a line typed after
+// `show bgp healthcheck` from the plugin's own declarations.
 func registerHealthcheckPipesForTest(t *testing.T) {
 	t.Helper()
 	const owner = "test-bgp-healthcheck-stage3"
@@ -22,6 +29,13 @@ func registerHealthcheckPipesForTest(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown pipe arg kind %q", decl.Argument)
 		}
+		var keyKinds map[string]string
+		for _, kv := range decl.KeyValues {
+			if keyKinds == nil {
+				keyKinds = make(map[string]string, len(decl.KeyValues))
+			}
+			keyKinds[strings.ToLower(kv.Key)] = kv.Kind
+		}
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
@@ -29,6 +43,7 @@ func registerHealthcheckPipesForTest(t *testing.T) {
 				Description: decl.Description,
 				Argument:    kind,
 				Keys:        decl.Keys,
+				KeyKinds:    keyKinds,
 			},
 		})
 	}
@@ -41,16 +56,21 @@ func registerHealthcheckPipesForTest(t *testing.T) {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
+		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
+	}
+	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(owner) })
 }
 
 // TestShowBGPSubSubjectsStructuredWiring verifies Stage 3 structured-tree
 // compliance for `show bgp healthcheck`: `{"probes": [...]}` named envelope,
 // `ShapeTab` with declared `Columns`, `| limit name <name>`, `| status`,
-// `| summary`, positional argument refusal, and payload contract compliance.
+// `| summary`, refusal of a `| limit name` no probe holds, and payload
+// contract compliance.
 //
 // VALIDATES: AC-10, AC-11 for `show bgp healthcheck`.
-// PREVENTS: bare JSON array responses, undeclared positional `<name>` arguments,
-// or missing `ShapeTab` / `Columns` declarations.
+// PREVENTS: bare JSON array responses, an unknown probe name answering no
+// rows, or missing `ShapeTab` / `Columns` declarations.
 func TestShowBGPSubSubjectsStructuredWiring(t *testing.T) {
 	registerHealthcheckPipesForTest(t)
 
@@ -178,12 +198,40 @@ func TestShowBGPSubSubjectsStructuredWiring(t *testing.T) {
 		t.Errorf("| summary unexpectedly included probes list")
 	}
 
-	// 6. Positional `<name>` argument is refused with `show bgp healthcheck | limit name <name>`.
-	st, _, err = mgr.handleCommandWithPipes(cmdShowHealthcheck, []string{"dns"}, nil)
-	if err == nil || st != statusError {
-		t.Fatalf("positional arg succeeded; want error")
+	// 6. A word typed after the command is the dispatcher's to rewrite: one
+	// word is the default selector's `| limit name` value, two are refused
+	// with the pipe form as the fix (AC-9, AC-10).
+	canonical, err := command.CanonicalLine(cmdShowHealthcheck + " dns")
+	if err != nil {
+		t.Fatalf("show bgp healthcheck dns: %v", err)
 	}
-	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name dns") {
-		t.Errorf("positional refusal = %q, want fix naming | limit name dns", err.Error())
+	if canonical != cmdShowHealthcheck+" | limit name dns" {
+		t.Errorf("show bgp healthcheck dns runs as %q, want %s | limit name dns", canonical, cmdShowHealthcheck)
+	}
+	_, err = command.CanonicalLine(cmdShowHealthcheck + " a b")
+	var leftover *opererr.Error
+	if !errors.As(err, &leftover) {
+		t.Fatalf("show bgp healthcheck a b: %v, want an operator refusal", err)
+	}
+	if leftover.Fix() != cmdShowHealthcheck+" | limit name name1" {
+		t.Errorf("show bgp healthcheck a b fix = %q, want the | limit name pipe form", leftover.Fix())
+	}
+
+	// A `| limit name` no probe holds is refused listing the probes, and the
+	// fix names the first held probe (api, the probes sorted).
+	st, _, err = mgr.handleCommandWithPipes(cmdShowHealthcheck, nil,
+		[]sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyName, "nosuch"}}})
+	if err == nil || st != statusError {
+		t.Fatalf("unknown probe name succeeded; want error")
+	}
+	var refusal *opererr.Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("unknown probe name: %v, want an operator refusal", err)
+	}
+	if refusal.Why() != "Configured probes are api, dns." {
+		t.Errorf("unknown-name why = %q, want the configured probes listed", refusal.Why())
+	}
+	if refusal.Fix() != cmdShowHealthcheck+" | limit name api" {
+		t.Errorf("unknown-name fix = %q, want %s | limit name api", refusal.Fix(), cmdShowHealthcheck)
 	}
 }

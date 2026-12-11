@@ -537,12 +537,14 @@ The fake parses every filter, and applies the ones a lookup test reads, each
 with the plugin's meaning: `covering`, the rows whose prefix contains the
 address, the most specific first within each peer; `exact`, the rows of that
 one prefix; `prefix`, the rows whose prefix text starts with the value; and
-`path` and `aspath`, the rows `matchASPath` keeps, the `path` value checked as
-`validatePathPattern` checks it: a run anywhere in the path, at its start
-after a leading `^`, at its end before a `$` that directly follows the last
-AS number, and the whole path between both. A `$` anywhere else is refused,
-as `parsePathPattern` refuses it. It refuses `covering` and `exact` where the
-plugin does: on `show bgp rib | best`, on every scope but `received`, together,
+`path` and `aspath`, the rows `aspathmatch.Pattern.Matches` keeps, the `path`
+value checked as `aspathmatch.ParsePattern` checks it
+(`internal/core/bgp/aspathmatch`, the grammar the dispatcher's
+`rib-path-pattern` kind judges `| limit path` by): a run anywhere in the path,
+at its start after a leading `^`, at its end before a `$` that directly
+follows the last AS number, and the whole path between both. A `$` anywhere
+else is refused, as `aspathmatch.ParsePattern` refuses it. It refuses
+`covering` and `exact` where the engine does: on `show bgp rib | best`, on every scope but `received`, together,
 and with a value that is not the address or the masked prefix each takes. A
 fake that accepted a keyword and returned its fixed rows would list a route
 the question excludes, and a test of the lookup would stay green over a

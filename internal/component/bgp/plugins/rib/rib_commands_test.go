@@ -350,7 +350,7 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = in2
 
-	status := r.statusWithPrefixCounts("", false)
+	status := r.statusWithPrefixCounts(everyFamily, false)
 
 	rows, ok := status["route-counts"].([]map[string]any)
 	require.True(t, ok, "status must carry a route-counts row array")
@@ -376,7 +376,7 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 // per-peer route-counts to that family, while no argument reports all-family
 // totals.
 //
-// VALIDATES: statusWithPrefixCounts(fam, false) counts only `fam`; empty fam counts every family.
+// VALIDATES: statusWithPrefixCounts(scopedTo(fam), false) counts only `fam`; everyFamily counts every family; an unregistered family is refused.
 // PREVENTS: a family-filtered `show bgp | limit family <afi/safi>` reporting all-family
 // route counts (the /ze-review NOTE this fixes) — the counts would include IPv6
 // routes for an `ipv4/unicast` filter.
@@ -415,23 +415,42 @@ func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {
 	}
 
 	// No family: all-family totals.
-	total := peerCount(r.statusWithPrefixCounts("", false))
+	total := peerCount(r.statusWithPrefixCounts(everyFamily, false))
 	assert.Equal(t, 3, total["in"], "all-family Adj-RIB-In")
 	assert.Equal(t, 3, total["out"], "all-family Adj-RIB-Out")
 
 	// IPv4 filter: only the IPv4 routes.
-	v4 := peerCount(r.statusWithPrefixCounts("ipv4/unicast", false))
+	v4 := peerCount(r.statusWithPrefixCounts(scopedTo(family.IPv4Unicast), false))
 	assert.Equal(t, 2, v4["in"], "IPv4-scoped Adj-RIB-In")
 	assert.Equal(t, 2, v4["out"], "IPv4-scoped Adj-RIB-Out")
 
 	// IPv6 filter: only the IPv6 route.
-	v6 := peerCount(r.statusWithPrefixCounts("ipv6/unicast", false))
+	v6 := peerCount(r.statusWithPrefixCounts(scopedTo(family.IPv6Unicast), false))
 	assert.Equal(t, 1, v6["in"], "IPv6-scoped Adj-RIB-In")
 	assert.Equal(t, 1, v6["out"], "IPv6-scoped Adj-RIB-Out")
 
-	// Unrecognized family falls back to all-family totals (never panics).
-	bogus := peerCount(r.statusWithPrefixCounts("not/afamily", false))
-	assert.Equal(t, 3, bogus["in"], "unknown family falls back to totals")
+	// A family the RIB does not hold is refused where the line is read, never
+	// counted as every family's totals (a silently wrong answer).
+	unknown := r.showPipeline("*", ribPipe("limit", "family", "not/afamily", "status"))
+	refusal, refused := unknown.(pipelineRefusal)
+	require.True(t, refused, "an unregistered family is refused, got %v", unknown)
+	require.Error(t, refusal.reason)
+	assert.Contains(t, refusal.reason.Error(), `family "not/afamily" is not registered in the RIB process`)
+
+	// `| summary` reads the same scope, so it refuses the same family.
+	unknownSummary := r.showPipeline("*", ribPipe("limit", "family", "not/afamily", "summary"))
+	refusal, refused = unknownSummary.(pipelineRefusal)
+	require.True(t, refused, "an unregistered family is refused by | summary, got %v", unknownSummary)
+	require.Error(t, refusal.reason)
+	assert.Contains(t, refusal.reason.Error(), `family "not/afamily" is not registered in the RIB process`)
+
+	// Two families name no one scope: refused, never counted as either one
+	// or as every family.
+	twoFamilies := r.showPipeline("*", ribPipe("limit", "family", "ipv4/unicast", "limit", "family", "ipv6/unicast", "status"))
+	refusal, refused = twoFamilies.(pipelineRefusal)
+	require.True(t, refused, "two | limit family are refused, got %v", twoFamilies)
+	require.Error(t, refusal.reason)
+	assert.Contains(t, refusal.reason.Error(), "specify at most one | limit family for status or summary")
 }
 
 // TestInboundShowFamilyFilter verifies family filter restricts results.

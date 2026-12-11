@@ -423,7 +423,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 			require.Equal(t, certW, pendingW.denialReceipt)
 			require.Equal(t, cutAfterW, pendingW.denialCut)
 			require.Equal(t, losslessSrcID, pendingW.sourceMessageID)
-			statusMap := r.statusWithPrefixCounts("", false)
+			statusMap := r.statusWithPrefixCounts(everyFamily, false)
 			require.Equal(t, 0, statusMap["routes-out"], "pending desired entries must be excluded from route counts")
 
 			// Step 2: W -> S2 with BOTH SENT and commit response lost; recover exact S2 via status(T) + RIB stage!

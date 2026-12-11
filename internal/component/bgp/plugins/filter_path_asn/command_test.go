@@ -117,14 +117,14 @@ func deliverShowConfig(t *testing.T) {
 // answerOf runs one command with no arguments and decodes its JSON answer.
 func answerOf(t *testing.T, command string) map[string]any {
 	t.Helper()
-	return answerOfWithPipe(t, command, nil, nil)
+	return answerOfWithPipe(t, command, nil)
 }
 
 // answerOfWithPipe runs one command with declared pipe operations and decodes its JSON answer.
-func answerOfWithPipe(t *testing.T, command string, args []string, pipe []sdk.PipeOperation) map[string]any {
+func answerOfWithPipe(t *testing.T, command string, pipe []sdk.PipeOperation) map[string]any {
 	t.Helper()
 
-	status, payload, err := handleCommand(command, args, pipe)
+	status, payload, err := handleCommand(command, pipe)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -252,38 +252,46 @@ func TestShowCountsPeersPerDirection(t *testing.T) {
 // answer an operator gets for a name that is not there.
 //
 // VALIDATES: `show bgp reject-asn | limit name <name>` answers that list alone,
-// and an unknown name is an ERROR rather than an empty list.
+// and an unknown name is an ERROR listing the held names rather than an empty
+// list; a word typed after the command is rewritten into `| limit name`.
 // PREVENTS: a mistyped name answering an empty entry set, which reads as a list
 // that holds no ASN rather than as a list that does not exist
 // (ai/rules/principles.md).
 func TestShowByNameAnswersOneList(t *testing.T) {
 	deliverShowConfig(t)
 
-	answer := answerOfWithPipe(t, cmdShowRejectASN, nil, []sdk.PipeOperation{
+	answer := answerOfWithPipe(t, cmdShowRejectASN, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{columnName, "NO-TRANSIT"}},
 	})
 	assert.Equal(t, "NO-TRANSIT", answer["name"])
 	assert.Len(t, entriesOf(t, answer), 3)
 	assert.Equal(t, []any{"^65001 174 "}, answer["patterns"], "the regex arm is part of the list")
 
-	_, _, err := handleCommand(cmdShowRejectASN, nil, []sdk.PipeOperation{
+	_, _, err := handleCommand(cmdShowRejectASN, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{columnName, "NO-SUCH-LIST"}},
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "NO-SUCH-LIST")
+	assert.Contains(t, err.Error(), "Configured reject-asn lists are ", "the refusal lists the held names")
+	assert.Contains(t, err.Error(), "show bgp reject-asn | limit name ", "the fix names a held list")
 
-	_, _, err = handleCommand(cmdShowRejectASN, []string{"NO-TRANSIT"}, nil)
-	require.Error(t, err, "retired positional name argument must be refused")
-	assert.Contains(t, err.Error(), "| limit name")
+	// A word typed after the command is the `| limit name` value: the
+	// dispatcher rewrites it, so the handler never reads a positional word.
+	require.NoError(t, command.RegisterCommandPath(cmdShowRejectASN))
+	canonical, err := command.CanonicalLine(cmdShowRejectASN + " NO-TRANSIT")
+	require.NoError(t, err)
+	assert.Equal(t, cmdShowRejectASN+" | limit name NO-TRANSIT", canonical)
 }
 
 // TestClassKDisplayCommandsLimitByKey proves `show bgp reject-asn` declares
 // `| limit name <name>`, isolates `show bgp reject-asn known transit-free`
 // from inheriting it, answers all lists bare, narrows via `| limit name`,
-// and refuses unknown keys and retired positional forms.
+// and refuses unknown keys and a `| limit` on the child.
 //
-// VALIDATES: Class K node #12 (`show bgp reject-asn`).
-// PREVENTS: `limit` leaking onto `known transit-free` or retired positional selectors returning.
+// VALIDATES: Class K node #12 (`show bgp reject-asn`); the child command wins
+// its words over the parent's default selector.
+// PREVENTS: `limit` leaking onto `known transit-free`, or `known
+// transit-free` read as words left over after `show bgp reject-asn`.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowRejectASN)
 	require.Len(t, filters, 1)
@@ -302,6 +310,15 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	badKeyLine, err := command.ReadDispatchLine("show bgp reject-asn | limit bogus NO-TRANSIT")
 	require.NoError(t, err)
 	require.Error(t, badKeyLine.ResidualRefusal())
+
+	// `known transit-free` is the child command, recorded as the dispatcher
+	// records both paths when they register: the child wins its words over
+	// the parent's default selector, and it declares no `| limit`.
+	require.NoError(t, command.RegisterCommandPath(cmdShowRejectASN))
+	require.NoError(t, command.RegisterCommandPath(cmdShowRejectASNTransitFree))
+	childLine, err := command.CanonicalLine(cmdShowRejectASNTransitFree)
+	require.NoError(t, err)
+	assert.Equal(t, cmdShowRejectASNTransitFree, childLine, "the child is not rewritten as a list name")
 	badChildLine, err := command.ReadDispatchLine("show bgp reject-asn known transit-free | limit name NO-TRANSIT")
 	require.NoError(t, err)
 	require.Error(t, badChildLine.ResidualRefusal())

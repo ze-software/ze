@@ -3,11 +3,14 @@
 package healthcheck
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -102,13 +105,13 @@ func TestDeclaredShapeSpellingIsOneTheEngineParses(t *testing.T) {
 
 // TestShowBranchesCarryDifferentRowFields proves `show bgp healthcheck` declares
 // "tab" with its 10-column schema because bare and `| limit name` branches now
-// emit the identical 10-field `probes[]` row set, while retired positional
-// `<name>` is refused with an actionable `| limit name` fix.
+// emit the identical 10-field `probes[]` row set, while a `| limit name` value
+// no probe holds is refused listing the probes.
 //
 // VALIDATES: the ShapeTab + Columns contract across bare and `| limit name`
-// views and refusal of retired positional `<name>`.
+// views and refusal of a `| limit name` no probe holds.
 // PREVENTS: row-shape divergence between bare and filtered views or silent
-// acceptance of retired positional `<name>` arguments.
+// answer of no rows for a name no probe holds.
 func TestShowBranchesCarryDifferentRowFields(t *testing.T) {
 	mgr := newTestManager()
 	mgr.probes["dns"] = &runningProbe{config: ProbeConfig{Name: "dns", Group: "hc"}}
@@ -121,8 +124,24 @@ func TestShowBranchesCarryDifferentRowFields(t *testing.T) {
 	assert.ElementsMatch(t, wantColumns["show bgp healthcheck"], listFields,
 		"probes[] row fields must match the declared ShapeTab Columns")
 
-	st, _, err := mgr.handleCommand("show bgp healthcheck", []string{"dns"})
-	require.Error(t, err, "retired positional <name> argument must be refused")
+	st, _, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil,
+		[]sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyName, "nosuch"}}})
+	require.Error(t, err, "a name no probe holds must be refused, never answered with no rows")
 	assert.Equal(t, statusError, st)
+	assert.Contains(t, err.Error(), `no healthcheck probe named "nosuch"`)
+	assert.Contains(t, err.Error(), "Configured probes are dns")
 	assert.Contains(t, err.Error(), "show bgp healthcheck | limit name dns")
+
+	// The word an operator types after the command reaches the `| limit name`
+	// branch above through the dispatcher's default selector, from the
+	// plugin's own Stage 1 declarations; two words are refused with the pipe
+	// form (AC-9, AC-10).
+	registerHealthcheckPipesForTest(t)
+	canonical, err := command.CanonicalLine("show bgp healthcheck dns")
+	require.NoError(t, err)
+	assert.Equal(t, "show bgp healthcheck | limit name dns", canonical)
+	_, err = command.CanonicalLine("show bgp healthcheck a b")
+	var leftover *opererr.Error
+	require.True(t, errors.As(err, &leftover), "two words must be refused, got %v", err)
+	assert.Equal(t, "show bgp healthcheck | limit name name1", leftover.Fix())
 }

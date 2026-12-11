@@ -188,50 +188,15 @@ func refuseUndeclaredOperation(name, operation string) error {
 // refuseRouteReadArguments refuses a word left on the path of a route read.
 // The route reads take their selection as pipe operations, which the engine
 // hands as the declared list, so a word here was bound to nothing and cannot
-// be read. The engine's argument validator already refuses a declared
-// operation's name typed as an argument (command.RefusePipeOperationWords);
-// this answers any other word, on every route into the plugin.
+// be read. The engine's line reader already runs a declared operation's name
+// typed alone as its view and refuses one inside a longer line
+// (command.CanonicalLine), rewrites a default-selector word into its `| limit`
+// and refuses a retired spelling with the fix `bgp/plugins/cmd/rib` declares,
+// so no word reaches here on the dispatcher's route; this answers a caller that
+// skipped it, on every route into the plugin.
 func refuseRouteReadArguments(path string, args []string) (pipelineRefusal, bool) {
 	if len(args) == 0 {
 		return pipelineRefusal{}, false
-	}
-	first := strings.ToLower(args[0])
-	switch first {
-	case pipeOpStatus:
-		return pipelineRefusal{reason: opererr.New(
-			"show bgp rib status is retired",
-			"RIB status moved onto show bgp rib as the | status pipe view",
-			"show bgp rib | status",
-		)}, true
-	case pipeOpBest:
-		if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
-			return pipelineRefusal{reason: opererr.New(
-				"show bgp rib best status is retired",
-				"Best-path status moved onto show bgp rib as | best | status",
-				"show bgp rib | best | status",
-			)}, true
-		}
-		return pipelineRefusal{reason: opererr.New(
-			"show bgp rib best is retired",
-			"Best-path inspection moved onto show bgp rib as the | best pipe view",
-			"show bgp rib | best",
-		)}, true
-	case limitKeyProtocol:
-		fix := "show bgp rib | limit protocol <proto>"
-		if len(args) >= 2 && args[1] != "" {
-			fix = "show bgp rib | limit protocol " + args[1]
-		}
-		return pipelineRefusal{reason: opererr.New(
-			"show bgp rib protocol is retired",
-			"Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>",
-			fix,
-		)}, true
-	case "commands", "events", "help":
-		return pipelineRefusal{reason: opererr.New(
-			"show bgp rib "+first+" is retired",
-			"RIB introspection subcommands were retired in favor of standard command help",
-			`show command help "show bgp rib"`,
-		)}, true
 	}
 	var problem, fix textbuf.Buffer
 	problem.Str(path).Str(" takes its selection after a pipe, and was given the argument ").Str(args[0])
@@ -1064,11 +1029,10 @@ func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool 
 }
 
 // ribSummary returns a compact RIB overview object without per-peer tables.
-func (r *RIBManager) ribSummary(famFilter string) map[string]any {
-	scopeFam, scoped := family.Family{}, false
-	if famFilter != "" {
-		scopeFam, scoped = family.LookupFamily(famFilter)
-	}
+// scope is the family the selected-table totals count, converted once by
+// singleStatusFamilyFilter.
+func (r *RIBManager) ribSummary(scope statusFamilyScope) map[string]any {
+	scopeFam, scoped := scope.fam, scope.scoped
 	haveTable := r.bestPrev != nil
 	var destinations, recordBytes, revision uint64
 	if haveTable {
@@ -1113,20 +1077,18 @@ func (r *RIBManager) ribSummary(famFilter string) map[string]any {
 	return result
 }
 
-func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map[string]any {
+func (r *RIBManager) statusWithPrefixCounts(scope statusFamilyScope, distinct bool) map[string]any {
 	// Per-peer Adj-RIB-In / Adj-RIB-Out sizes emitted as row arrays holding
 	// address and owner fields (AC-K3). summary.go merges these into `show bgp`
 	// via ForwardToPlugin without cmd/peer importing this plugin.
 	// RFC 4271 Section 3.2: Adj-RIB-In holds routes advertised by a peer,
 	// Adj-RIB-Out holds routes advertised to a peer.
 	//
-	// famFilter scopes the per-peer counts to one family. Empty famFilter, or
-	// an unrecognized one, reports all-family totals. The global
-	// routes-in/routes-out stay all-family totals regardless.
-	scopeFam, scoped := family.Family{}, false
-	if famFilter != "" {
-		scopeFam, scoped = family.LookupFamily(famFilter)
-	}
+	// scope narrows the per-peer counts to one family, or is everyFamily for
+	// all-family totals; singleStatusFamilyFilter converted it once and refused
+	// a name the RIB does not hold. The global routes-in/routes-out stay
+	// all-family totals regardless.
+	scopeFam, scoped := scope.fam, scope.scoped
 	// Elections take the selected-store shard before peerMu.
 	haveTable := distinct && r.bestPrev != nil
 	var destinations, recordBytes, revision uint64

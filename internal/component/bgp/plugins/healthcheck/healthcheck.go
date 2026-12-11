@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -55,6 +56,9 @@ const (
 	pipeOpStatus  = "status"
 	pipeOpSummary = "summary"
 	limitKeyName  = "name"
+	// valueKindName is the value kind of the name key, as
+	// internal/component/command registers it (command.ValueKindName).
+	valueKindName = "name"
 )
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -86,7 +90,8 @@ func commandDecls() []sdk.CommandDecl {
 			Description: "Shows configured healthcheck probes, watchdog groups, FSM state, and " +
 				"probe timing parameters wrapped in a probes array. Narrow by probe name with " +
 				"| limit name <name>, or view | status or | summary.",
-			Shape: "tab",
+			Shape:           "tab",
+			DefaultSelector: limitKeyName,
 			Columns: []string{
 				"name", "group", "state", "command",
 				"interval", "rise", "fall",
@@ -121,6 +126,7 @@ func pipeDecls() []sdk.PipeDecl {
 			Description: "Narrow healthcheck probes by probe name",
 			Argument:    "text",
 			Keys:        []string{limitKeyName},
+			KeyValues:   []rpc.KeyValueDecl{{Key: limitKeyName, Kind: valueKindName}},
 		},
 		{
 			Command:     cmdShowHealthcheck,
@@ -633,20 +639,12 @@ func (m *probeManager) handleCommandWithPipes(command string, args []string, pip
 
 // handleShowWithPipes returns probe status wrapped in a named `{"probes": [...]}`
 // envelope (or `| status` / `| summary` rollups), narrowed server-side by
-// `| limit name <name>`. Positional arguments are refused with an actionable fix.
-func (m *probeManager) handleShowWithPipes(args []string, pipes []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		fix := cmdShowHealthcheck + " | limit name <name>"
-		if args[0] != "" {
-			fix = cmdShowHealthcheck + " | limit name " + args[0]
-		}
-		return statusError, "", opererr.New(
-			"show bgp healthcheck does not accept positional arguments",
-			"narrow healthcheck probes using the | limit name pipe operation",
-			fix,
-		)
-	}
-
+// `| limit name <name>`. The command declares no leaf and `name` as its
+// default selector (commandDecls), so the dispatcher rewrites one word typed
+// after it into `| limit name <word>` and refuses any other; the handler reads
+// only the pipes. A name no configured probe holds is refused, listing the
+// probes, so an unknown name never answers no rows.
+func (m *probeManager) handleShowWithPipes(_ []string, pipes []sdk.PipeOperation) (string, any, error) {
 	limitNames, err := parseHealthcheckLimitNames(pipes)
 	if err != nil {
 		return statusError, "", err
@@ -664,6 +662,12 @@ func (m *probeManager) handleShowWithPipes(args []string, pipes []sdk.PipeOperat
 
 	m.mu.Lock()
 	names := slices.Sorted(maps.Keys(m.probes))
+	for _, wanted := range limitNames {
+		if _, held := m.probes[wanted]; !held {
+			m.mu.Unlock()
+			return statusError, "", unknownProbeRefusal(wanted, names)
+		}
+	}
 	probes := make([]probeRow, 0, len(names))
 	var upCount, downCount, disabledCount int
 	for _, name := range names {
@@ -750,16 +754,37 @@ func parseHealthcheckLimitNames(pipes []sdk.PipeOperation) ([]string, error) {
 				cmdShowHealthcheck+" | limit name <name>",
 			)
 		}
-		if strings.TrimSpace(op.Args[1]) == "" {
-			return nil, opererr.New(
-				"show bgp healthcheck | limit name requires a non-empty probe name",
-				"provide a configured probe name",
-				cmdShowHealthcheck+" | limit name <name>",
-			)
-		}
 		names = append(names, op.Args[1])
 	}
 	return names, nil
+}
+
+// probeNamesListedMax bounds how many probe names a refusal lists.
+const probeNamesListedMax = 16
+
+// probeNameEchoMax bounds the refused name a refusal quotes.
+const probeNameEchoMax = 64
+
+// unknownProbeRefusal refuses a `| limit name` value no configured probe
+// holds, listing the probes it holds (at most probeNamesListedMax) and naming
+// the first as the fix, so the operator can retype it. held is sorted.
+func unknownProbeRefusal(wanted string, held []string) error {
+	if len(wanted) > probeNameEchoMax {
+		wanted = wanted[:probeNameEchoMax]
+	}
+	var problem, why textbuf.Buffer
+	problem.Str("no healthcheck probe named ").Quoted(wanted)
+	fix := cmdShowHealthcheck
+	if len(held) == 0 {
+		why.Str("No healthcheck probe is configured.")
+		return opererr.New(problem.String(), why.String(), fix)
+	}
+	why.Str("Configured probes are ").Str(strings.Join(held[:min(len(held), probeNamesListedMax)], ", "))
+	if len(held) > probeNamesListedMax {
+		why.Str(", and ").Int(int64(len(held) - probeNamesListedMax)).Str(" more")
+	}
+	why.Byte('.')
+	return opererr.New(problem.String(), why.String(), fix+" | limit name "+held[0])
 }
 
 // handleReset withdraws the current route and restarts the probe from INIT.

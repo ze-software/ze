@@ -96,7 +96,7 @@ func TestFilterPath(t *testing.T) {
 	}
 
 	src := &sliceSource{items: items}
-	f := newPathFilter(src, "64501")
+	f := newPathFilter(src, mustPathPattern("64501"))
 
 	var results []RouteItem
 	for {
@@ -124,7 +124,7 @@ func TestFilterFamily(t *testing.T) {
 	}
 
 	src := &sliceSource{items: items}
-	f := newFamilyFilter(src, family.IPv4Unicast.String())
+	f := newFamilyFilter(src, family.IPv4Unicast)
 
 	var results []RouteItem
 	for {
@@ -742,9 +742,12 @@ func TestHandleCommandRibShowCount(t *testing.T) {
 
 // TestHandleCommandOldCommandsError verifies old commands return errors.
 //
-// VALIDATES: Old commands (bgp rib show in, bgp rib show out, bgp rib show best) return errors;
-// truly unknown commands return Go errors.
-// PREVENTS: Old commands silently working after migration.
+// VALIDATES: Old commands (bgp rib show in, bgp rib show out) return errors;
+// `show bgp rib best` runs as `| best` through the dispatcher, and an argument
+// word handed straight to the plugin is refused; truly unknown commands return
+// Go errors.
+// PREVENTS: Old commands silently working after migration, or a word on the
+// command path answering an unselected route list.
 func TestHandleCommandOldCommandsError(t *testing.T) {
 	r := newTestRIBManager(t)
 
@@ -758,12 +761,18 @@ func TestHandleCommandOldCommandsError(t *testing.T) {
 		assert.Contains(t, err.Error(), "unknown keyword: "+keyword)
 	}
 
-	// Retired subcommand paths return actionable errors or unknown command.
+	// The operator's `show bgp rib best` runs as its view: the dispatcher's
+	// line reader rewrites the lone view word into `| best` (AC-9), so the
+	// word never reaches this plugin.
+	assert.Equal(t, "show bgp rib | best", dispatcherCanonical(t, "show bgp rib best"))
+
+	// A caller that skipped the line reader and hands the word as an argument
+	// is still refused, never answered with an unselected route list.
 	status, data, err := r.handleCommand(cmdShowRIB, "*", []string{"best"})
-	require.Error(t, err, "retired path show bgp rib best must be refused")
+	require.Error(t, err, "an argument word on show bgp rib must be refused")
 	assert.Equal(t, statusError, status)
 	assert.Empty(t, data)
-	assert.Contains(t, err.Error(), "show bgp rib | best")
+	assert.Contains(t, err.Error(), "show bgp rib takes its selection after a pipe, and was given the argument best")
 
 	// Truly unknown or retired commands: fall through to default case in handleCommand.
 	for _, cmd := range []string{"bgp rib adjacent inbound show", "bgp rib adjacent outbound show", "show bgp rib best"} {
@@ -936,12 +945,12 @@ func TestMatchPoolCommunities(t *testing.T) {
 func TestParsePipelineInvalidASN(t *testing.T) {
 	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("limit", "path", "abc"))
 	assert.NotEmpty(t, errMsg, "expected error for invalid ASN")
-	assert.Contains(t, errMsg, "invalid ASN", "error should mention invalid ASN")
+	assert.Contains(t, errMsg, `internal fault: the RIB was handed | limit path "abc"`, "the rib-path-pattern kind judges the grammar; the RIB only converts")
 
 	// Also verify via bestPipelineArgs
 	_, _, errMsg = parseBestPipelineOperations(ribPipe("limit", "path", "abc"))
 	assert.NotEmpty(t, errMsg, "expected error for invalid ASN in best pipeline")
-	assert.Contains(t, errMsg, "invalid ASN", "error should mention invalid ASN")
+	assert.Contains(t, errMsg, `internal fault: the RIB was handed | limit path "abc"`, "the rib-path-pattern kind judges the grammar; the RIB only converts")
 }
 
 // TestFilterMatchCrossFieldInEntry verifies match filter checks InEntry pool attributes.
@@ -1368,7 +1377,7 @@ func TestApplyFirstPositionMatters(t *testing.T) {
 	// | first 3 | family ipv4-unicast: from first 3 items, keep only ipv4
 	src1 := &sliceSource{items: items}
 	first := newFirstFilter(src1, "3")
-	fam := newFamilyFilter(first, family.IPv4Unicast.String())
+	fam := newFamilyFilter(first, family.IPv4Unicast)
 
 	var results []RouteItem
 	for {
@@ -1928,8 +1937,9 @@ func TestMatchASPathEndAnchor(t *testing.T) {
 // must match nothing, even a path it would match with the $ ignored.
 //
 // VALIDATES: validatePathPattern and matchASPath accept exactly the same
-// patterns that carry a $, and both pipeline parsers refuse a misplaced $
-// with a message naming the pattern and the anchor.
+// patterns that carry a $; the dispatcher refuses a misplaced $ on
+// `show bgp rib` and `show bgp rib | best` with the kind's sentence on where $
+// goes, and both pipeline parsers refuse it as an internal fault.
 // PREVENTS: a pattern that validates and then matches nothing, which reads
 // as "no route has that path", and a refused pattern that matches everything.
 func TestValidatePathPatternEndAnchor(t *testing.T) {
@@ -1991,33 +2001,75 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	require.Len(t, bestStages, 1)
 	assert.Equal(t, "65001$", bestStages[0].arg)
 
+	// The grammar's own reader still names the fault: the anchor.
+	assert.Contains(t, validatePathPattern("65001$,65002"), "end anchor")
+
+	// The operator meets a misplaced anchor at the dispatcher: the key's
+	// rib-path-pattern kind refuses it, and the why is the kind's sentence on
+	// the grammar, which states where $ goes.
+	why := ribPathPatternWhy(t)
+	for _, tc := range []struct{ line, fix string }{
+		{"show bgp rib | limit path 65001$,65002", "show bgp rib | limit path 64501,64502"},
+		{"show bgp rib | best | limit path 65001$,65002", "show bgp rib | best | limit path 64501,64502"},
+	} {
+		refusal := dispatcherRefusal(t, tc.line)
+		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
+		assert.Equal(t, why, refusal.Why(), "%q", tc.line)
+		assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
+	}
+
+	// Handed past the dispatcher, both parsers still refuse it, as the
+	// internal fault it then is, never as a second operator refusal.
 	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", "path", "65001$,65002"))
-	assert.Contains(t, problem, "end anchor", "show bgp rib must refuse a misplaced anchor")
+	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show bgp rib must refuse a misplaced anchor")
 	_, _, problem = parseBestPipelineOperations(ribPipe("limit", "path", "65001$,65002"))
-	assert.Contains(t, problem, "end anchor", "show bgp rib | best must refuse a misplaced anchor")
+	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show bgp rib | best must refuse a misplaced anchor")
 }
 
 // TestParsePipelineValidatesASPathAlias checks that `limit path` validates
 // path patterns on both route and best-path parsers, and that retired bare
 // `aspath` and `limit aspath` are both refused with guidance to `| limit path`.
 //
-// VALIDATES: `| limit path <value>` refuses invalid patterns at parse time,
-// and both bare `aspath` and `| limit aspath` are refused pointing to `path`.
+// VALIDATES: `| limit path <value>` is refused by its kind at the dispatcher
+// for an invalid pattern, and by both parsers as an internal fault when handed
+// past it; both bare `aspath` and `| limit aspath` are refused pointing to
+// `path`.
 // PREVENTS: invalid AS-path patterns silently matching nothing, or retired
 // `aspath` spellings remaining accepted.
 func TestParsePipelineValidatesASPathAlias(t *testing.T) {
-	// `| limit path` validates ASN syntax and end anchors on both parsers.
-	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, "peer"))
-	assert.Contains(t, problem, "invalid ASN", "show bgp rib limit path peer")
-	_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, "peer"))
-	assert.Contains(t, problem, "invalid ASN", "show bgp rib | best limit path peer")
+	// The grammar's own reader still names each fault.
+	assert.Contains(t, validatePathPattern("peer"), "invalid ASN")
+	assert.Contains(t, validatePathPattern("65001$$"), "end anchor")
 
-	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", filterPath, "65001$$"))
-	assert.Contains(t, problem, "end anchor", "show bgp rib limit path 65001$$")
-	_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, "65001$$"))
-	assert.Contains(t, problem, "end anchor", "show bgp rib | best limit path 65001$$")
+	// `| limit path` is judged by its rib-path-pattern kind at the dispatcher,
+	// on the route list and under `| best` alike: a word that is no AS number
+	// and a doubled end anchor are refused, the why the kind's sentence on
+	// the grammar (the kind answers a verdict, so the why is one sentence).
+	why := ribPathPatternWhy(t)
+	assert.Contains(t, why, "AS numbers separated by commas", "the why states what the elements are")
+	for _, tc := range []struct{ line, fix string }{
+		{"show bgp rib | limit path peer", "show bgp rib | limit path 64501,64502"},
+		{"show bgp rib | best | limit path peer", "show bgp rib | best | limit path 64501,64502"},
+		{"show bgp rib | limit path 65001$$", "show bgp rib | limit path 64501,64502"},
+		{"show bgp rib | best | limit path 65001$$", "show bgp rib | best | limit path 64501,64502"},
+	} {
+		refusal := dispatcherRefusal(t, tc.line)
+		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
+		assert.Equal(t, why, refusal.Why(), "%q", tc.line)
+		assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
+	}
+	assert.Equal(t, "show bgp rib | limit path 65001$", dispatcherCanonical(t, "show bgp rib | limit path 65001$"))
 
-	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", filterPath, "65001$"))
+	// Handed past the dispatcher, both parsers refuse the same values as the
+	// internal fault they then are, never as a second operator refusal.
+	for _, value := range []string{"peer", "65001$$"} {
+		_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, value))
+		assert.Equal(t, limitValueFault(filterPath, value), problem, "show bgp rib | limit path %s", value)
+		_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, value))
+		assert.Equal(t, limitValueFault(filterPath, value), problem, "show bgp rib | best | limit path %s", value)
+	}
+
+	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, "65001$"))
 	assert.Empty(t, problem, "show bgp rib limit path 65001$")
 
 	// Retired bare `aspath` is refused with guidance to `| limit path`.
@@ -2044,7 +2096,8 @@ func TestParsePipelineValidatesASPathAlias(t *testing.T) {
 // path is [65001] under anchored patterns that name its origin and another.
 //
 // VALIDATES: `show bgp rib | received | limit path 65001$ | count` counts the route AS
-// 65001 originates, and a misplaced anchor is refused as a pipeline refusal.
+// 65001 originates; a misplaced anchor is refused by the key's kind at the
+// dispatcher, and as an internal-fault pipeline refusal when handed past it.
 // PREVENTS: the anchor being accepted by the parser and then ignored, or
 // dropped, by the filter stage that runs over the stored routes.
 func TestShowPipelinePathEndAnchor(t *testing.T) {
@@ -2069,8 +2122,17 @@ func TestShowPipelinePathEndAnchor(t *testing.T) {
 		assert.Equal(t, want, parsed["count"], "show bgp rib | received | limit path %s | count", pattern)
 	}
 
+	// The operator's line is refused by the key's kind before it reaches the
+	// RIB, with the kind's sentence on where $ goes.
+	operatorRefusal := dispatcherRefusal(t, "show bgp rib | received | limit path 65001$$ | count")
+	assert.Equal(t, "invalid AS-path pattern in | limit path", operatorRefusal.Problem())
+	assert.Equal(t, ribPathPatternWhy(t), operatorRefusal.Why())
+	assert.Equal(t, "show bgp rib | received | limit path 64501,64502", operatorRefusal.Fix())
+
+	// Handed past the dispatcher, the stored routes are still not read: the
+	// pipeline refuses it as the internal fault it then is.
 	refusal, refused := r.showPipeline("*", ribPipe("received", "limit", "path", "65001$$", "count")).(pipelineRefusal)
 	require.True(t, refused, "a misplaced end anchor must be refused, not answered")
 	require.Error(t, refusal.reason)
-	assert.Contains(t, refusal.reason.Error(), "end anchor")
+	assert.Contains(t, refusal.reason.Error(), limitValueFault(filterPath, "65001$$"))
 }

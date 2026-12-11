@@ -47,7 +47,7 @@ func TestSelectedOutputReportRegistrationBothTransports(t *testing.T) {
 			require.Equal(t, "selected destinations", warnings[0].Subject)
 			require.Contains(t, warnings[0].Message, "destination 192.0.2.1 Session 7")
 			require.LessOrEqual(t, len(warnings[0].Message), rpc.ReportMessageMax)
-			require.Equal(t, "ze show bgp peers", warnings[0].Fix)
+			require.Equal(t, "ze show bgp | peers", warnings[0].Fix)
 			require.Contains(t, diagnostic.EventCodes(), codeDoctorBGPSelectedOutput)
 			require.NotNil(t, diagnostic.Lookup(codeDoctorBGPSelectedOutput))
 

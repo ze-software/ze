@@ -5,7 +5,6 @@ package rib
 
 import (
 	"net/netip"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
@@ -48,7 +47,7 @@ func (wholeTableRead) read(peerRIB *storage.PeerRIB, fn func(fam family.Family, 
 // coveringRead reads only the trie entries on the path to address, the most
 // specific prefix first across the peer's families, with every ADD-PATH path
 // of each prefix (PeerRIB.IterateCovering). address is what
-// parseCoveringAddress accepted: an IP address with no mask and no zone.
+// convertCoveringAddress answered: an IP address with no mask and no zone.
 type coveringRead struct {
 	address netip.Addr
 }
@@ -58,7 +57,7 @@ func (w coveringRead) read(peerRIB *storage.PeerRIB, fn func(fam family.Family, 
 }
 
 // exactRead reads only the trie entry keyed by prefix, with every ADD-PATH
-// path of it (PeerRIB.IterateExact). prefix is what parseExactPrefix accepted:
+// path of it (PeerRIB.IterateExact). prefix is what convertExactPrefix answered:
 // a prefix with its mask, no host bits set and no zone.
 type exactRead struct {
 	prefix netip.Prefix
@@ -68,114 +67,35 @@ func (w exactRead) read(peerRIB *storage.PeerRIB, fn func(fam family.Family, nlr
 	peerRIB.IterateExact(w.prefix, fn)
 }
 
-// parseCoveringAddress reads the value of `covering`: one IP address, IPv4 or
-// IPv6, with no mask and no zone. It answers the refusal text for any other
-// value, naming the value and a form that works.
-//
-// A value with a mask is refused rather than read as its address. `covering
-// 10.0.0.0/8` would otherwise answer the routes containing 10.0.0.0, a
-// different question from the one the operator wrote, and `exact` answers the
-// routes of a prefix.
-func parseCoveringAddress(value string) (netip.Addr, string) {
+// convertCoveringAddress converts the value of `covering` to its address. The
+// dispatcher judged it by the key's `ip-address-no-zone` value kind (an IP
+// address with no mask and no zone, bgp/plugins/cmd/rib), so a value that does
+// not convert, or carries a zone, is an internal fault (limitValueFault).
+func convertCoveringAddress(value string) (netip.Addr, string) {
 	addr, err := netip.ParseAddr(value)
 	if err != nil {
-		return netip.Addr{}, coveringValueRefusal(value)
+		return netip.Addr{}, limitValueFault(filterCovering, value)
 	}
 	if addr.Zone() != "" {
-		// A route's prefix carries no zone, so a zoned address names no route.
-		var tb textbuf.Buffer
-		return netip.Addr{}, tb.Str("covering takes an IP address with no zone, such as ").
-			Str(addr.WithZone("").String()).Str(": ").Quoted(value).Str(" names a zone").String()
+		return netip.Addr{}, limitValueFault(filterCovering, value)
 	}
 	return addr, ""
 }
 
-// coveringValueRefusal words the refusal of a covering value that is not a
-// bare address. A value that is a prefix gets the address it was written with
-// as the example, and the keyword that answers the question it looks like.
-func coveringValueRefusal(value string) string {
-	var tb textbuf.Buffer
-	if pfx, err := netip.ParsePrefix(value); err == nil {
-		return tb.Str("covering takes an IP address with no mask, such as ").Str(pfx.Addr().String()).
-			Str(": ").Quoted(value).Str(" carries a mask; for the routes of that prefix itself, use exact ").
-			Str(pfx.Masked().String()).String()
-	}
-	example := "192.0.2.1"
-	if strings.Contains(value, ":") {
-		example = "2001:db8::1"
-	}
-	return tb.Str("covering takes an IP address with no mask, such as ").Str(example).
-		Str(": ").Quoted(value).Str(" is not an IP address").String()
-}
-
-// parseExactPrefix reads the value of `exact`: one IPv4 or IPv6 prefix with its
-// mask, no host bits set and no zone. It answers the refusal text for any other
-// value, naming the value and a form that works.
-//
-// A prefix with host bits set is refused rather than masked. `exact
-// 10.0.0.1/8` would otherwise answer the routes of 10.0.0.0/8, a prefix the
-// operator did not write, and the refusal names that masked form so the
-// operator can confirm it.
-func parseExactPrefix(value string) (netip.Prefix, string) {
+// convertExactPrefix converts the value of `exact` to its prefix. The
+// dispatcher judged it by the key's `exact-prefix` value kind (a prefix with
+// its mask, no host bits set and no zone, internal/component/bgp/plugin), so
+// a value that does not convert, or sets host bits, is an internal fault
+// (limitValueFault): reading it masked would answer a prefix nobody asked for.
+func convertExactPrefix(value string) (netip.Prefix, string) {
 	pfx, err := netip.ParsePrefix(value)
 	if err != nil {
-		return netip.Prefix{}, exactValueRefusal(value)
+		return netip.Prefix{}, limitValueFault(filterExact, value)
 	}
-	masked := pfx.Masked()
-	if pfx != masked {
-		var tb textbuf.Buffer
-		return netip.Prefix{}, tb.Str("exact takes a prefix with no host bits set, such as ").Str(masked.String()).
-			Str(": ").Quoted(value).Str(" sets bits past its mask").String()
+	if pfx != pfx.Masked() {
+		return netip.Prefix{}, limitValueFault(filterExact, value)
 	}
 	return pfx, ""
-}
-
-// exactValueRefusal words the refusal of an exact value that netip cannot read
-// as a prefix: a zoned value, a bare address, or text that is neither. A bare
-// address gets its host prefix as the example and the keyword that answers the
-// question it looks like.
-func exactValueRefusal(value string) string {
-	var tb textbuf.Buffer
-	if strings.Contains(value, "%") {
-		// netip refuses a zone in a prefix, and a route's prefix carries none.
-		return tb.Str("exact takes a prefix with no zone, such as ").Str(exactZonelessExample(value)).
-			Str(": ").Quoted(value).Str(" names a zone").String()
-	}
-	if addr, err := netip.ParseAddr(value); err == nil {
-		return tb.Str("exact takes a prefix with its mask, such as ").Str(netip.PrefixFrom(addr, addr.BitLen()).String()).
-			Str(": ").Quoted(value).Str(" is an address with no mask; for the routes containing that address, use covering ").
-			Str(value).String()
-	}
-	return tb.Str("exact takes a prefix with its mask, such as ").Str(exactExample(value)).
-		Str(": ").Quoted(value).Str(" is not a prefix").String()
-}
-
-// exactZonelessExample answers the form a zoned exact value names once its zone
-// is dropped, the mask kept: fe80::%eth0/64 gives fe80::/64, and a zoned
-// address gives its host prefix. A value that reads as neither gets the
-// generic example of its IP version.
-func exactZonelessExample(value string) string {
-	// The caller found a '%' in value, so the cut always splits it.
-	address, rest, _ := strings.Cut(value, "%")
-	if _, mask, hasMask := strings.Cut(rest, "/"); hasMask {
-		if pfx, err := netip.ParsePrefix(address + "/" + mask); err == nil {
-			return pfx.Masked().String()
-		}
-		return exactExample(value)
-	}
-	if addr, err := netip.ParseAddr(address); err == nil {
-		return netip.PrefixFrom(addr, addr.BitLen()).String()
-	}
-	return exactExample(value)
-}
-
-// exactExample is the prefix an exact refusal offers when the value itself
-// gives none, of the IP version the value looks like.
-func exactExample(value string) string {
-	if strings.Contains(value, ":") {
-		return "2001:db8::/32"
-	}
-	return "10.0.0.0/8"
 }
 
 // walkConflictRefusal refuses a command that names both covering and exact.

@@ -38,7 +38,7 @@ func TestRIBStatusCountsDestinationsPerOwner(t *testing.T) {
 		return nil
 	}
 
-	plain := r.statusWithPrefixCounts(fam.String(), false)
+	plain := r.statusWithPrefixCounts(scopedTo(fam), false)
 	plainOwners := plain["route-counts-by-owner"].([]map[string]any)
 	require.Equal(t, map[string]any{"owner": "1", rowKeyAddress: addr.String(), "in": 2, "out": 2}, ownerRow(plainOwners, "1"))
 
@@ -63,10 +63,10 @@ func TestRIBStatusSelectedTableRevisionIsFamilyScoped(t *testing.T) {
 	shard6.store.insert(prefix6, nil, bestPrevRecord{}, "")
 	shard6.store.delete(prefix6, nil)
 
-	scoped := r.statusWithPrefixCounts(v4.String(), true)
+	scoped := r.statusWithPrefixCounts(scopedTo(v4), true)
 	require.Equal(t, uint64(1), scoped["rib-entries"])
 	require.Equal(t, uint64(1), scoped["table-version"])
-	all := r.statusWithPrefixCounts("", true)
+	all := r.statusWithPrefixCounts(everyFamily, true)
 	require.Equal(t, uint64(1), all["rib-entries"])
 	require.Equal(t, uint64(3), all["table-version"])
 }
@@ -85,8 +85,8 @@ func TestRIBStatusBytesCountSelectedRecordsByFamily(t *testing.T) {
 
 	wantCIDR := uint64(unsafe.Sizeof(bestPrevRecord{}))
 	wantNative := uint64(unsafe.Sizeof(opaqueBestPrev{}))
-	require.Equal(t, wantCIDR, r.statusWithPrefixCounts(cidr.String(), true)["rib-record-bytes"])
-	require.Equal(t, wantNative, r.statusWithPrefixCounts(native.String(), true)["rib-record-bytes"])
-	require.Equal(t, wantCIDR+wantNative, r.statusWithPrefixCounts("", true)["rib-record-bytes"])
-	require.Equal(t, uint64(0), r.statusWithPrefixCounts(family.IPv6Unicast.String(), true)["rib-record-bytes"])
+	require.Equal(t, wantCIDR, r.statusWithPrefixCounts(scopedTo(cidr), true)["rib-record-bytes"])
+	require.Equal(t, wantNative, r.statusWithPrefixCounts(scopedTo(native), true)["rib-record-bytes"])
+	require.Equal(t, wantCIDR+wantNative, r.statusWithPrefixCounts(everyFamily, true)["rib-record-bytes"])
+	require.Equal(t, uint64(0), r.statusWithPrefixCounts(scopedTo(family.IPv6Unicast), true)["rib-record-bytes"])
 }

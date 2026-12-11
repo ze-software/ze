@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -55,9 +56,11 @@ func keysOf(m map[string]any) []string {
 
 // VALIDATES: "show bgp healthcheck | limit name <name>" answers a one-element
 // probes[] row set in the exact same 10-field spelling as bare "show bgp
-// healthcheck", while retired positional "<name>" is refused with a fix.
-// PREVENTS: the filtered branch drifting from the bare probes[] row shape or
-// silently re-accepting retired positional arguments.
+// healthcheck"; one word after the command runs as "| limit name <word>"
+// (the dispatcher's default selector), and a name no probe holds is refused
+// listing the configured probes.
+// PREVENTS: the filtered branch drifting from the bare probes[] row shape, a
+// handler reading a positional word, or an unknown name answering no rows.
 //
 // TestHealthcheckNamedProbeAnswersRows proves bare and | limit name views
 // produce identical row schemas inside {"probes": [...]}.
@@ -118,13 +121,34 @@ func TestHealthcheckNamedProbeAnswersRows(t *testing.T) {
 		t.Errorf("named-probe up-metric = %v, want 100", named["up-metric"])
 	}
 
-	// Retired positional <name> argument must be refused with an actionable | limit name fix.
-	st, _, err := mgr.handleCommand("show bgp healthcheck", []string{"dns"})
-	if err == nil || st != statusError {
-		t.Fatalf("retired positional arg: status=%q err=%v, want statusError and error", st, err)
+	// One word typed after the command is the value of its default selector:
+	// the dispatcher rewrites `show bgp healthcheck dns` into the
+	// `| limit name dns` that answered the named row above (AC-9), so the
+	// handler never reads a positional word.
+	registerHealthcheckPipesForTest(t)
+	canonical, err := command.CanonicalLine("show bgp healthcheck dns")
+	if err != nil {
+		t.Fatalf("show bgp healthcheck dns: %v", err)
 	}
-	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name dns") {
-		t.Errorf("retired positional refusal = %q, want fix naming | limit name dns", err.Error())
+	if canonical != "show bgp healthcheck | limit name dns" {
+		t.Errorf("show bgp healthcheck dns runs as %q, want show bgp healthcheck | limit name dns", canonical)
+	}
+
+	// A name no probe holds is refused listing the probes, never answered
+	// with no rows (the owner rule of a name-kind key, AC-13).
+	st, _, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil,
+		[]sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyName, "nosuch"}}})
+	if err == nil || st != statusError {
+		t.Fatalf("unknown probe name: status=%q err=%v, want statusError and error", st, err)
+	}
+	if !strings.Contains(err.Error(), `no healthcheck probe named "nosuch"`) {
+		t.Errorf("unknown-name refusal = %q, want the problem naming the name", err.Error())
+	}
+	if !strings.Contains(err.Error(), "Configured probes are ") || !strings.Contains(err.Error(), "dns") {
+		t.Errorf("unknown-name refusal = %q, want the configured probes listed", err.Error())
+	}
+	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name ") {
+		t.Errorf("unknown-name refusal = %q, want a fix naming a held probe", err.Error())
 	}
 }
 

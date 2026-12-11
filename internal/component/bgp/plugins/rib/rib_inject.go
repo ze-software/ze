@@ -302,14 +302,21 @@ func registerInjectCommands() {
 }
 
 // showProtocolPipeline runs the show pipeline filtered to a single protocol's
-// peers, reached through `show bgp rib | limit protocol <proto>`.
+// peers, reached through `show bgp rib | limit protocol <proto>`. The
+// dispatcher judged protocol by the key's `route-protocol` value kind, which
+// reads the same registry (bgp/plugins/cmd/rib), so a protocol this process
+// does not hold is an internal fault naming it, never an operator refusal.
 func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.PipeOperation) (string, any, error) {
 	protoID, ok := redistevents.ProtocolIDOf(protocol)
 	if !ok {
-		return statusError, "", opererr.New(
-			"unknown RIB protocol "+protocol,
-			"registered protocols: "+strings.Join(redistevents.ProtocolNames(), ", "),
-			"show bgp rib | limit protocol bgp",
+		if len(protocol) > limitEchoMax {
+			protocol = protocol[:limitEchoMax]
+		}
+		var problem textbuf.Buffer
+		problem.Str("internal fault: the RIB process holds no protocol ").Quoted(protocol)
+		return statusError, "", opererr.New(problem.String(),
+			"The dispatcher accepted it as a protocol the daemon registers, so the RIB process runs with another protocol registry.",
+			"ze show plugin list",
 		)
 	}
 

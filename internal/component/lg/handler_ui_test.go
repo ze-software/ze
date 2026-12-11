@@ -931,8 +931,8 @@ func TestSearchRefusesAnInvalidPrefix(t *testing.T) {
 // matches.
 //
 // VALIDATES: AS numbers typed with spaces, with commas, or with both, are sent
-// after `path` as the comma form matchASPath reads, a leading ^ kept; the
-// fake, matching as matchASPath does, lists the route whose path is 65001
+// after `path` as the comma form aspathmatch.Pattern.Matches reads, a leading
+// ^ kept; the fake, matching as Pattern.Matches does, lists the route whose path is 65001
 // then 65002 for the ordered run and for the anchored run, and leaves it out
 // for the reverse order and for a run anchored at an AS later in the path;
 // the largest AS number, 4294967295, is sent.
@@ -977,7 +977,8 @@ func TestSearchSendsEnginePathGrammar(t *testing.T) {
 // the last AS number as the engine's end anchor, and lists what it matches.
 //
 // VALIDATES: `65002$` and `^65001 65002$` are sent after `path` with the $
-// kept after the last number, and the fake, matching as matchASPath does,
+// kept after the last number, and the fake, matching as
+// aspathmatch.Pattern.Matches does,
 // lists the route whose path is 65001 then 65002 for both; `65001$` leaves it
 // out, because the route crosses 65001 and is originated by 65002, and so does
 // `^65001$`, because the path is longer than that one AS

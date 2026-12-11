@@ -24,7 +24,7 @@ func (d *selectedDispatch) doctorFailures() []rpc.DoctorCheckDiagnostic {
 			continue
 		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{Code: codeDoctorBGPSelectedOutput,
-			Severity: "error", Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: "ze show bgp peers"})
+			Severity: "error", Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: fixShowBGPPeerRows})
 	}
 	return findings
 }
@@ -35,12 +35,16 @@ func selectedDestinationFailure(id selectedDestinationID, cause error) string {
 
 const selectedReportSubject = "selected destinations"
 
+// fixShowBGPPeerRows is the fix for an owed selected destination: the peer rows
+// that `ze show bgp` declares as its `| peers` view.
+const fixShowBGPPeerRows = "ze show bgp | peers"
+
 func (r *RIBManager) reportSelectedDestinations(ctx context.Context, cause error) error {
 	if cause == nil {
 		return r.plugin.ClearIssue(ctx, codeDoctorBGPSelectedOutput, selectedReportSubject)
 	}
 	return r.plugin.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: codeDoctorBGPSelectedOutput,
-		Subject: selectedReportSubject, Message: report.FitMessage(cause.Error()), Fix: "ze show bgp peers"})
+		Subject: selectedReportSubject, Message: report.FitMessage(cause.Error()), Fix: fixShowBGPPeerRows})
 }
 
 // selectedReporter owns one current aggregate issue and its bounded retry.
@@ -160,7 +164,7 @@ func (r *selectedReporter) run() {
 					clearAfter = time.Now().Add(delay)
 				}
 				logger().Warn("BGP selected destination finding was not acknowledged", "error", err,
-					"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp peers")
+					"code", codeDoctorBGPSelectedOutput, "fix", fixShowBGPPeerRows)
 				timer.Reset(delay)
 				tick = timer.C
 				break

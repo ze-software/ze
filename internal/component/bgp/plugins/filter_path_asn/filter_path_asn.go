@@ -80,8 +80,8 @@ func runFilterPathASN(conn net.Conn) int {
 
 	newRejectASNConfigTx().Register(p)
 
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(command, args, pipe)
+	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return handleCommand(command, pipe)
 	})
 
 	ctx, cancel := sdk.SignalContext()

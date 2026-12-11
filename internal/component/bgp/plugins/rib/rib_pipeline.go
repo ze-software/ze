@@ -20,14 +20,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/policy"
-	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/aspathmatch"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -567,157 +566,18 @@ func (s *combinedSource) Meta() PipelineMeta {
 	return PipelineMeta{Count: s.count}
 }
 
-// --- AS path matching ---
-
-// pathPattern is a parsed `path` filter value: the run of AS numbers to find,
-// and the ends of the AS path the run is tied to. Only parsePathPattern builds
-// one, so a pathPattern that exists was accepted.
-type pathPattern struct {
-	run     []uint32
-	atStart bool // the pattern opened with ^
-	atEnd   bool // the pattern closed with $
-}
-
-// parsePathPattern reads a `path` filter value. It returns the pattern and an
-// empty problem, or the problem as text and no pattern.
-//
-// The grammar is `[^] <asn>[,<asn>...] [$]`:
-//   - "64501": the AS is anywhere in the path
-//   - "64501,64502": the two ASes follow each other, anywhere in the path
-//   - "^64501,64502": the path starts with that run
-//   - "64502$": the path ends with that run, so 64502 is the origin AS
-//   - "^64501,64502$": the path is exactly that run
-//   - "": no filter, every path matches
-//
-// An AS number is read by asn.Parse, in any RFC 5396 spelling. The $ is read
-// only once, directly after the last AS number: anywhere else, or with no AS
-// number before it, the pattern is refused. A pattern with no $ keeps the
-// reading it had before the end anchor existed: spaces around a number and
-// empty elements are skipped, and a pattern holding no number matches every
-// path.
-//
-// validatePathPattern and matchASPath both go through this one reader, so a
-// pattern the first accepts is a pattern the second matches with. Two readers
-// would let a pattern validate and then match nothing, which reads as "no
-// route has that path".
-func parsePathPattern(pattern string) (pathPattern, string) {
-	var parsed pathPattern
-	text := pattern
-	if strings.HasPrefix(text, "^") {
-		parsed.atStart = true
-		text = text[1:]
-	}
-	if strings.HasSuffix(text, "$") {
-		parsed.atEnd = true
-		text = text[:len(text)-1]
-	}
-	if strings.Contains(text, "$") {
-		return pathPattern{}, pathEndAnchorProblem(pattern)
-	}
-
-	parsed.run = make([]uint32, 0, strings.Count(text, ",")+1)
-	elementLast := ""
-	for element := range strings.SplitSeq(text, ",") {
-		elementLast = element
-		element = strings.TrimSpace(element)
-		if element == "" {
-			continue
-		}
-		number, err := asn.Parse(element)
-		if err != nil {
-			var problem textbuf.Buffer
-			return pathPattern{}, problem.Str("invalid ASN in path pattern: ").Str(element).String()
-		}
-		parsed.run = append(parsed.run, number)
-	}
-
-	if !parsed.atEnd {
-		return parsed, ""
-	}
-	// Every element above parsed, so the $ follows an AS number unless the
-	// last element is empty or a space separates the two.
-	if strings.TrimSpace(elementLast) == "" {
-		return pathPattern{}, pathEndAnchorProblem(pattern)
-	}
-	if strings.TrimRightFunc(elementLast, unicode.IsSpace) != elementLast {
-		return pathPattern{}, pathEndAnchorProblem(pattern)
-	}
-	return parsed, ""
-}
-
-// pathEndAnchorProblem is the refusal of a path pattern whose $ is not
-// directly after its last AS number. refusePipeline adds why it matters
-// and the command to start from.
-func pathEndAnchorProblem(pattern string) string {
-	var problem textbuf.Buffer
-	return problem.Str("invalid end anchor in path pattern: ").Str(pattern).
-		Str(" ($ is read only directly after the last AS number, as in 64501,64502$)").String()
-}
-
-// matches reports whether asPath holds the pattern's run where the anchors
-// tie it. asPath is the flat list formatASPath answers: every AS number of
-// every segment in wire order, AS_SET and confederation members included. The
-// end anchor therefore reads the last AS number of that list. A path that
-// ends with an AS_SET ends, for this filter, with the last member of the set.
-//
-// The comparison is literal, with prepending left as received. "64502$"
-// matches a path ending 64502 64502 64502, because its last AS is 64502.
-// "^64501,64502$" does not match 64501 64502 64502: it names two ASes and
-// the path holds three.
-func (p pathPattern) matches(asPath []uint32) bool {
-	if len(p.run) == 0 {
-		return true
-	}
-	if len(p.run) > len(asPath) {
-		return false
-	}
-	if p.atStart {
-		if p.atEnd {
-			return slices.Equal(asPath, p.run)
-		}
-		return slices.Equal(asPath[:len(p.run)], p.run)
-	}
-	if p.atEnd {
-		return slices.Equal(asPath[len(asPath)-len(p.run):], p.run)
-	}
-	for first := 0; first <= len(asPath)-len(p.run); first++ {
-		if slices.Equal(asPath[first:first+len(p.run)], p.run) {
-			return true
-		}
-	}
-	return false
-}
-
-// matchASPath tests whether asPath matches the given `path` filter value, in
-// the grammar parsePathPattern states. A value parsePathPattern refuses
-// matches no path: the pipeline parser refuses it before a filter is built,
-// and a caller that skipped that check is answered nothing, never everything.
-func matchASPath(asPath []uint32, pattern string) bool {
-	parsed, problem := parsePathPattern(pattern)
-	if problem != "" {
-		return false
-	}
-	return parsed.matches(asPath)
-}
-
-// validatePathPattern checks a `path` filter value against the grammar
-// parsePathPattern states. Returns the problem as text if the value is
-// refused, empty string if it is accepted.
-func validatePathPattern(pattern string) string {
-	_, problem := parsePathPattern(pattern)
-	return problem
-}
-
 // --- Filter stages ---
 
-// pathFilter filters routes by AS path pattern.
+// pathFilter filters routes by AS path pattern, in the grammar
+// aspathmatch.ParsePattern states. The pattern is parsed once, where the
+// pipeline operations are read (buildValueFilterStage), never per route.
 type pathFilter struct {
 	upstream pipelineIterator
-	pattern  string
+	pattern  aspathmatch.Pattern
 	count    int
 }
 
-func newPathFilter(upstream pipelineIterator, pattern string) *pathFilter {
+func newPathFilter(upstream pipelineIterator, pattern aspathmatch.Pattern) *pathFilter {
 	return &pathFilter{upstream: upstream, pattern: pattern}
 }
 
@@ -728,7 +588,7 @@ func (f *pathFilter) Next() (RouteItem, bool) {
 			return RouteItem{}, false
 		}
 		asPath := f.getASPath(item)
-		if matchASPath(asPath, f.pattern) {
+		if f.pattern.Matches(asPath) {
 			f.count++
 			return item, true
 		}
@@ -758,17 +618,17 @@ func (f *pathFilter) Meta() PipelineMeta {
 	return PipelineMeta{Count: f.count}
 }
 
-// familyFilter filters routes by address family.
+// familyFilter filters routes by address family. The family is the one the
+// pipeline parser converted from the accepted name (buildValueFilterStage),
+// so no unregistered name reaches here to be matched as text.
 type familyFilter struct {
 	upstream pipelineIterator
 	family   family.Family
-	match    string // original pattern for unregistered/fallback matching
 	count    int
 }
 
-func newFamilyFilter(upstream pipelineIterator, familyPattern string) *familyFilter {
-	f, _ := family.LookupFamily(familyPattern)
-	return &familyFilter{upstream: upstream, family: f, match: familyPattern}
+func newFamilyFilter(upstream pipelineIterator, fam family.Family) *familyFilter {
+	return &familyFilter{upstream: upstream, family: fam}
 }
 
 func (f *familyFilter) Next() (RouteItem, bool) {
@@ -777,7 +637,7 @@ func (f *familyFilter) Next() (RouteItem, bool) {
 		if !ok {
 			return RouteItem{}, false
 		}
-		if item.Family == f.family || item.Family.String() == f.match {
+		if item.Family == f.family {
 			f.count++
 			return item, true
 		}
@@ -1431,18 +1291,18 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 		return r.bestPathStatus()
 	}
 	if hasStatus {
-		famFilter, refusal, refused := singleStatusFamilyFilter(cmdOps)
-		if refused {
-			return refusal
+		scope, err := singleStatusFamilyFilter(cmdOps)
+		if err != nil {
+			return pipelineRefusal{reason: err}
 		}
-		return r.statusWithPrefixCounts(famFilter, true)
+		return r.statusWithPrefixCounts(scope, true)
 	}
 	if hasSummary {
-		famFilter, refusal, refused := singleStatusFamilyFilter(cmdOps)
-		if refused {
-			return refusal
+		scope, err := singleStatusFamilyFilter(cmdOps)
+		if err != nil {
+			return pipelineRefusal{reason: err}
 		}
-		return r.ribSummary(famFilter)
+		return r.ribSummary(scope)
 	}
 	if hasBest {
 		if len(protocols) > 0 {
@@ -1552,15 +1412,40 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 	return map[string]any{jsonKeyCount: meta.Count}
 }
 
-func singleStatusFamilyFilter(ops []command.PipeOperation) (string, pipelineRefusal, bool) {
+// statusFamilyScope is the family `| status` and `| summary` count: one
+// family, or every family. The zero value is everyFamily, the scope of a line
+// with no `| limit family`; scopedTo builds the other.
+type statusFamilyScope struct {
+	fam    family.Family
+	scoped bool
+}
+
+// everyFamily counts every family: the line names no `| limit family`.
+var everyFamily = statusFamilyScope{}
+
+// scopedTo counts the one family fam.
+func scopedTo(fam family.Family) statusFamilyScope {
+	return statusFamilyScope{fam: fam, scoped: true}
+}
+
+// singleStatusFamilyFilter converts the one `| limit family` of a status or
+// summary line to its family, once. A second `| limit family`, or a name the
+// RIB process does not hold (familyNotHeldProblem), answers the operator
+// error beside a scope the caller must not read; the caller answers the error
+// as a pipelineRefusal, so the line is never counted as every family's totals.
+func singleStatusFamilyFilter(ops []command.PipeOperation) (statusFamilyScope, error) {
 	families := command.PipeKeyValues(ops, filterLimit, rowKeyFamily)
 	if len(families) == 0 {
-		return "", pipelineRefusal{}, false
+		return everyFamily, nil
 	}
 	if len(families) > 1 {
-		return "", refusePipeline("specify at most one | limit family for status or summary", "show bgp rib | limit family ipv4/unicast | status"), true
+		return statusFamilyScope{}, refusePipeline("specify at most one | limit family for status or summary", "show bgp rib | limit family ipv4/unicast | status").reason
 	}
-	return families[0], pipelineRefusal{}, false
+	fam, known := family.LookupFamily(families[0])
+	if !known {
+		return statusFamilyScope{}, refusePipeline(familyNotHeldProblem(families[0]), "show bgp rib | limit family ipv4/unicast | status").reason
+	}
+	return scopedTo(fam), nil
 }
 
 // showRowsEnvelopeKey names the list `show bgp rib` answers with. One envelope,
@@ -1658,6 +1543,8 @@ type pipelineStage struct {
 	terminal    bool
 	pattern     *regexp.Regexp
 	community   attribute.Community
+	path        aspathmatch.Pattern
+	family      family.Family
 	policyMatch *policy.Match[policychain.MatchRoute]
 	// row writes the row the stage's reader answers for a route, which is
 	// what a match stage searches (matchFilter). Each parser sets it on the
@@ -1669,7 +1556,7 @@ type pipelineStage struct {
 func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	switch s.kind {
 	case filterPath:
-		return newPathFilter(upstream, s.arg)
+		return newPathFilter(upstream, s.path)
 	case filterRegexp:
 		return &routePredicateFilter{upstream: upstream, matches: asPathRegexpMatch(s.pattern)}
 	case filterCIDROnly:
@@ -1679,7 +1566,7 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 	case filterCommunity:
 		return newCommunityFilter(upstream, s.community)
 	case rowKeyFamily:
-		return newFamilyFilter(upstream, s.arg)
+		return newFamilyFilter(upstream, s.family)
 	case filterMatch:
 		return newMatchFilter(upstream, s.arg, s.row)
 	case filterFirst:
@@ -1823,7 +1710,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 				if _, held := walk.(coveringRead); held {
 					return "", "", nil, nil, "duplicate covering filter: one address per lookup"
 				}
-				addr, errMsg := parseCoveringAddress(value)
+				addr, errMsg := convertCoveringAddress(value)
 				if errMsg != "" {
 					return "", "", nil, nil, errMsg
 				}
@@ -1835,7 +1722,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 				if _, held := walk.(exactRead); held {
 					return "", "", nil, nil, "duplicate exact filter: one prefix per lookup"
 				}
-				pfx, errMsg := parseExactPrefix(value)
+				pfx, errMsg := convertExactPrefix(value)
 				if errMsg != "" {
 					return "", "", nil, nil, errMsg
 				}
@@ -1942,30 +1829,70 @@ func parseLimitOperation(operation sdk.PipeOperation) (key, value, problem strin
 	return key, value, ""
 }
 
-// buildValueFilterStage validates value and builds a value-taking filter stage
-// for one keyed `| limit <key> <value>` entry.
+// buildValueFilterStage converts the value of one keyed `| limit <key> <value>`
+// entry into its typed form and builds the filter stage, so the value is read
+// once here and never per route. The dispatcher judged the value by the key's
+// declared value kind before the line was forwarded (bgp/plugins/cmd/rib), so
+// a conversion that fails is an internal fault (limitValueFault), never a
+// second operator refusal of a value the kind judges.
 func buildValueFilterStage(keyword, value string) (pipelineStage, string) {
-	if keyword == filterPath {
-		if errMsg := validatePathPattern(value); errMsg != "" {
-			return pipelineStage{}, errMsg
-		}
-	}
 	stage := pipelineStage{kind: keyword, arg: value}
 	switch keyword {
+	case filterPath:
+		pattern, problem := aspathmatch.ParsePattern(value)
+		if problem != "" {
+			return pipelineStage{}, limitValueFault(keyword, value)
+		}
+		stage.path = pattern
 	case filterRegexp:
-		pattern, err := compileASPathRegexp(value)
+		pattern, err := aspathmatch.CompileRegexp(value)
 		if err != nil {
-			return pipelineStage{}, err.Error()
+			return pipelineStage{}, limitValueFault(keyword, value)
 		}
 		stage.pattern = pattern
 	case filterCommunity:
 		community, err := attribute.ParseCommunity(value)
 		if err != nil {
-			return pipelineStage{}, err.Error()
+			return pipelineStage{}, limitValueFault(keyword, value)
 		}
 		stage.community = attribute.Community(community)
+	case rowKeyFamily:
+		fam, known := family.LookupFamily(value)
+		if !known {
+			return pipelineStage{}, familyNotHeldProblem(value)
+		}
+		stage.family = fam
 	}
 	return stage, ""
+}
+
+// limitEchoMax bounds a `| limit` value a fault quotes.
+const limitEchoMax = 64
+
+// limitValueFault is the problem of a `| limit <key> <value>` whose value the
+// RIB cannot convert. Every value reaching the RIB passed the dispatcher's
+// check of the key's value kind, so this names an internal fault: a caller
+// that skipped the dispatcher, or a kind and a conversion that disagree.
+func limitValueFault(key, value string) string {
+	if len(value) > limitEchoMax {
+		value = value[:limitEchoMax]
+	}
+	var problem textbuf.Buffer
+	return problem.Str("internal fault: the RIB was handed | limit ").Str(key).Byte(' ').Quoted(value).
+		Str(", a value the dispatcher's check of the key refuses").String()
+}
+
+// familyNotHeldProblem is the problem of a `| limit family` name the RIB
+// process does not hold. The dispatcher accepted it as a family the daemon
+// registers, so the RIB process runs with another family registry; it is
+// refused, never answered with no rows or with every family's totals.
+func familyNotHeldProblem(name string) string {
+	if len(name) > limitEchoMax {
+		name = name[:limitEchoMax]
+	}
+	var problem textbuf.Buffer
+	return problem.Str("family ").Quoted(name).
+		Str(" is not registered in the RIB process, though the daemon registers it").String()
 }
 
 // filterStage builds the stage of one non-keyed filter operation (`cidr-only`,

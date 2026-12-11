@@ -16,7 +16,6 @@ import (
 	"errors"
 	"maps"
 	"net/netip"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -105,11 +104,57 @@ const (
 	rpfAddressLeaf = "address"
 )
 
-// maxRetiredTokenLen caps any echoed retired-path token in refusal messages.
-const maxRetiredTokenLen = 32
+// The `| limit` keys of show bgp rib that are not route-row field names.
+const (
+	limitKeyExact         = "exact"
+	limitKeyCovering      = "covering"
+	limitKeyPath          = "path"
+	limitKeyRegexp        = "regexp"
+	limitKeyCommunityList = "community-list"
+	limitKeyASPathList    = "as-path-list"
+	limitKeyProtocol      = "protocol"
+)
+
+// The value kinds the `| limit` keys of show bgp rib name, as
+// internal/component/bgp/plugin registers them (ValueKindPeerSelection,
+// ValueKindAddressFamily, ValueKindRoutePrefixText, ValueKindExactPrefix,
+// ValueKindRIBPathPattern, ValueKindASPathRegexp, ValueKindCommunity,
+// ValueKindRouteProtocol). A kind is named, never imported: the dispatcher
+// resolves the name when it judges a value, and refuses a value whose key
+// names a kind no package registered. `prefix` is the RIB's text filter (the
+// routes whose prefix begins with the text), not an IP prefix.
+const (
+	valueKindPeerSelection   = "peer-selection"
+	valueKindAddressFamily   = "address-family"
+	valueKindRoutePrefixText = "route-prefix-text"
+	valueKindExactPrefix     = "exact-prefix"
+	valueKindRIBPathPattern  = "rib-path-pattern"
+	valueKindASPathRegexp    = "as-path-regexp"
+	valueKindCommunity       = "community"
+	valueKindRouteProtocol   = "route-protocol"
+)
+
+// The why sentences of show bgp rib's retired spellings, as the handler gave
+// them before the dispatcher judged the words typed after the command. The
+// old scope words `in` and `out` had no sentence of their own: the handler
+// refused them as words naming no subcommand, and as one word they would now
+// be the `| limit prefix` text and answer no rows, so they are retired with
+// the views that replaced them.
+const (
+	whyRetiredBestStatus = "Best-path status moved onto show bgp rib as | best | status"
+	whyRetiredProtocol   = "Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>"
+	whyRetiredHelp       = "RIB introspection subcommands were retired in favor of the standard command help and status views"
+	whyRetiredIn         = "Received routes are selected on show bgp rib with the | received view"
+	whyRetiredOut        = "Advertised routes are selected on show bgp rib with the | advertised view"
+	fixRetiredProtocol   = "show bgp rib | limit protocol <proto>"
+	fixRetiredHelp       = `show command help "show bgp rib"`
+	fixRetiredIn         = "show bgp rib | received"
+	fixRetiredOut        = "show bgp rib | advertised"
+)
 
 func init() {
 	registerPipeFilters()
+	registerTailJudgment()
 
 	pluginserver.RegisterRPCs(
 		// Read-only commands (exposed via "ze show")
@@ -139,8 +184,21 @@ func registerPipeFilters() {
 			Description: "Narrow routes by peer, family, prefix, exact, covering, path, regexp, community, policy list, or protocol",
 			Argument:    command.ArgText,
 			Keys: []string{
-				fieldPeer, fieldFamily, fieldPrefix, "exact", "covering",
-				"path", "regexp", fieldCommunities, "community-list", "as-path-list", "protocol",
+				fieldPeer, fieldFamily, fieldPrefix, limitKeyExact, limitKeyCovering,
+				limitKeyPath, limitKeyRegexp, fieldCommunities, limitKeyCommunityList, limitKeyASPathList, limitKeyProtocol,
+			},
+			KeyKinds: map[string]string{
+				fieldPeer:             valueKindPeerSelection,
+				fieldFamily:           valueKindAddressFamily,
+				fieldPrefix:           valueKindRoutePrefixText,
+				limitKeyExact:         valueKindExactPrefix,
+				limitKeyCovering:      command.ValueKindIPAddressNoZone,
+				limitKeyPath:          valueKindRIBPathPattern,
+				limitKeyRegexp:        valueKindASPathRegexp,
+				fieldCommunities:      valueKindCommunity,
+				limitKeyCommunityList: command.ValueKindName,
+				limitKeyASPathList:    command.ValueKindName,
+				limitKeyProtocol:      valueKindRouteProtocol,
 			},
 		},
 		command.PipeFilter{Name: pipeOpReceived, Description: "Select received routes"},
@@ -240,14 +298,36 @@ func registerPipeFilters() {
 	command.RegisterAddressFields([]string{cmdFleetSourceBGPRIB})
 }
 
+// registerTailJudgment declares what the dispatcher needs to judge a word
+// typed after show bgp rib (command.CanonicalLine): its default selector, the
+// `| limit prefix` key, so `show bgp rib 192.0.2.0/24` runs as
+// `show bgp rib | limit prefix 192.0.2.0/24` and `show bgp rib 10.0.` as
+// `| limit prefix 10.0.` (the key is a text filter), and its retired
+// spellings. A lone `status` or `best` is a view of the command and runs as
+// `| status` or `| best`; a retired spelling and a second word are refused by
+// the dispatcher, so no word reaches forwardRibRoutes. The retired spellings
+// are matched before the default selector, so the old scope words `in` and
+// `out` are refused with their views rather than taken as prefix text.
+func registerTailJudgment() {
+	command.RegisterDefaultSelector([]string{cmdRibShow}, command.SelectByKey(fieldPrefix))
+	command.RegisterRetiredSpellings([]string{cmdRibShow},
+		command.RetiredSpelling{Pattern: "best status", Why: whyRetiredBestStatus, Replacement: "show bgp rib | best | status"},
+		command.RetiredSpelling{Pattern: "protocol", Why: whyRetiredProtocol, Replacement: fixRetiredProtocol},
+		command.RetiredSpelling{Pattern: "protocol <protocol>", Why: whyRetiredProtocol, Replacement: "show bgp rib | limit protocol <protocol>"},
+		command.RetiredSpelling{Pattern: "protocol *", Why: whyRetiredProtocol, Replacement: fixRetiredProtocol},
+		command.RetiredSpelling{Pattern: "commands", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
+		command.RetiredSpelling{Pattern: "events", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
+		command.RetiredSpelling{Pattern: "help", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
+		command.RetiredSpelling{Pattern: "in", Why: whyRetiredIn, Replacement: fixRetiredIn},
+		command.RetiredSpelling{Pattern: "out", Why: whyRetiredOut, Replacement: fixRetiredOut},
+	)
+}
+
 // forwardRibRoutes dispatches `show bgp rib` across `bgp-rib` and
-// `bgp-adj-rib-in` according to the validated pipe operations. Any extra path
-// token is refused with an actionable Stage 3 replacement hint.
+// `bgp-adj-rib-in` according to the validated pipe operations. show bgp rib
+// declares no leaf, and the dispatcher rewrites or refuses every word typed
+// after it (registerTailJudgment), so the handler reads only the pipes.
 func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) > 0 {
-		return refuseRetiredOrUnknownRibPath(args)
-	}
 	ops := validated.PipeOperations()
 	if len(ops) == 0 && ctx != nil {
 		ops = ctx.PipeOperations()
@@ -258,22 +338,22 @@ func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.Valida
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
 
 	if hasPrePolicy {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryPrePolicy, args)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryPrePolicy)
 	}
 	if hasAdjRIBIn && (hasStatus || hasSummary) {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryStatus, args)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryStatus)
 	}
 	if hasAdjRIBIn {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryRoutes, args)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryRoutes)
 	}
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibShow, args, ctx.PeerSelector())
+	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibShow, nil, ctx.PeerSelector())
 }
 
 // forwardToAdjRIBIn forwards an Adj-RIB-In view from show bgp rib to one of
 // bgp-adj-rib-in's hidden internal plumbing commands and turns an absent plugin
 // into an actionable opererr naming bgp-adj-rib-in.
-func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
-	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, args, ctx.PeerSelector())
+func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string) (*plugin.Response, error) {
+	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, nil, ctx.PeerSelector())
 	if err != nil && isAdjRIBInPluginAbsentError(err) {
 		fault := opererr.Wrap(err,
 			"Cannot inspect Adj-RIB-In because plugin bgp-adj-rib-in is not running",
@@ -290,78 +370,6 @@ func isAdjRIBInPluginAbsentError(err error) bool {
 		return true
 	}
 	return errors.Is(err, pluginserver.ErrPluginConnectionClosed)
-}
-
-func refuseRetiredOrUnknownRibPath(args []string) (*plugin.Response, error) {
-	first := strings.ToLower(args[0])
-	switch first {
-	case pipeOpStatus:
-		return retiredRibPathError(args[:1],
-			"RIB status moved onto show bgp rib as the | status pipe view",
-			"show bgp rib | status",
-		)
-	case pipeOpBest:
-		if len(args) >= 2 && strings.EqualFold(args[1], pipeOpStatus) {
-			return retiredRibPathError(args[:2],
-				"Best-path status moved onto show bgp rib as | best | status",
-				"show bgp rib | best | status",
-			)
-		}
-		return retiredRibPathError(args[:1],
-			"Best-path inspection moved onto show bgp rib as the | best pipe view",
-			"show bgp rib | best",
-		)
-	case "protocol":
-		fix := "show bgp rib | limit protocol <proto>"
-		if len(args) >= 2 {
-			proto := boundedRibToken(args[1])
-			if proto != "" {
-				fix = "show bgp rib | limit protocol " + proto
-			}
-		}
-		return retiredRibPathError(args[:min(len(args), 2)],
-			"Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>",
-			fix,
-		)
-	case "commands", "events", "help":
-		return retiredRibPathError(args[:1],
-			"RIB introspection subcommands were retired in favor of the standard command help and status views",
-			`show command help "show bgp rib"`,
-		)
-	default:
-		var problem textbuf.Buffer
-		problem.Quoted(boundedRibPath(args[:min(len(args), 2)])).Str(" names no subcommand")
-		fault := opererr.Wrap(
-			pluginserver.ErrUnknownCommand,
-			problem.String(),
-			"show bgp rib takes its views and filters after a pipe",
-			"show bgp rib | status",
-		)
-		return plugin.OperatorErrorResponse(fault), fault
-	}
-}
-
-func retiredRibPathError(tokens []string, why, fix string) (*plugin.Response, error) {
-	var problem textbuf.Buffer
-	problem.Quoted(boundedRibPath(tokens)).Str(" is retired")
-	fault := opererr.Wrap(pluginserver.ErrUnknownCommand, problem.String(), why, fix)
-	return plugin.OperatorErrorResponse(fault), fault
-}
-
-func boundedRibPath(tokens []string) string {
-	var tb textbuf.Buffer
-	tb.Str(cmdRibShow)
-	for _, token := range tokens {
-		tb.Byte(' ').Str(boundedRibToken(token))
-	}
-	return tb.String()
-}
-
-func boundedRibToken(token string) string {
-	if len(token) > maxRetiredTokenLen {
-		return token[:maxRetiredTokenLen]
-	}
-	return token
 }
 
 // ribClearSelector answers the peer selector a clear bgp rib command was given:

@@ -23,7 +23,7 @@
 # token (Bearer <token>, as command-outcome-rest-failed.ci), and
 # dispatch-pipe-chain-refused.ci's five-route peer. The routes are awaited on
 # STATE: one http=wait per prefix polls the family RIB route (GET
-# /api/v1/rib/ipv4/unicast runs `show bgp rib | family ipv4/unicast`) until it
+# /api/v1/rib/ipv4/unicast runs `show bgp rib | limit family ipv4/unicast`) until it
 # lists it.
 
 option=timeout:value=60s

@@ -1,6 +1,7 @@
 package rib
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -9,6 +10,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community_match"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -69,10 +71,57 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 	})
 }
 
+// TestNamedRouteInspectionRefusesUnknownListsAndWrongScopes proves the RIB,
+// which owns the configured lists, refuses a `| limit community-list` or
+// `| limit as-path-list` name no list holds, listing the held names, and
+// refuses a scope the inspection cannot read.
+//
+// VALIDATES: the owner-name rule of a name-kind key: problem, a why listing
+// the configured lists of that type (or saying none is configured), and a
+// pasteable fix naming a held list.
+// PREVENTS: an unknown list name answering no rows, which reads as "no route
+// matches the list".
 func TestNamedRouteInspectionRefusesUnknownListsAndWrongScopes(t *testing.T) {
 	r := newTestRIBManager(t)
 	unknown := r.showPipeline("*", ribPipe("limit", "community-list", "unknown"))
-	require.ErrorContains(t, unknown.(pipelineRefusal).reason, `policy has no community-match named "unknown"`)
+	refusal := requireOperatorError(t, requirePipelineRefusal(t, unknown).reason)
+	require.Equal(t, `no community-match named "unknown"`, refusal.Problem())
+	require.Equal(t, "No community-match is configured under policy.", refusal.Why())
+	require.Equal(t, "show bgp rib | candidates", refusal.Fix())
+
 	advertised := r.showPipeline("*", ribPipe("advertised", "limit", "as-path-list", "transit"))
-	require.ErrorContains(t, advertised.(pipelineRefusal).reason, "requires the candidates or received route scope")
+	require.ErrorContains(t, requirePipelineRefusal(t, advertised).reason, "requires the candidates or received route scope")
+
+	cfg, read, err := parseRIBConfig([]sdk.ConfigSection{{
+		Root: "policy",
+		Data: `{"as-path-list":{"transit":{"entry":[{"regex":"^65001"}]},"peering":{"entry":[{"regex":"^65002"}]}},` +
+			`"community-match":{"customers":{"entry":[{"community":"65000:100"}]}}}`,
+	}})
+	require.NoError(t, err)
+	require.True(t, read)
+	r.inspectionPolicy.Store(cfg.inspectionPolicy)
+
+	missing := r.showPipeline("*", ribPipe("received", "limit", "as-path-list", "nope"))
+	refusal = requireOperatorError(t, requirePipelineRefusal(t, missing).reason)
+	require.Equal(t, `no as-path-list named "nope"`, refusal.Problem())
+	require.Equal(t, "The configured as-path-list names are peering, transit.", refusal.Why(),
+		"only as-path-list names are listed, never the community-match ones")
+	require.Equal(t, "show bgp rib | received | limit as-path-list peering", refusal.Fix())
+}
+
+// requirePipelineRefusal answers got as the pipeline refusal it must be,
+// failing the test with what the pipeline answered instead.
+func requirePipelineRefusal(t *testing.T, got any) pipelineRefusal {
+	t.Helper()
+	refusal, refused := got.(pipelineRefusal)
+	require.True(t, refused, "want a pipeline refusal, got %v", got)
+	return refusal
+}
+
+// requireOperatorError answers err as the operator error it must be.
+func requireOperatorError(t *testing.T, err error) *opererr.Error {
+	t.Helper()
+	var refusal *opererr.Error
+	require.True(t, errors.As(err, &refusal), "want an operator error, got %v", err)
+	return refusal
 }

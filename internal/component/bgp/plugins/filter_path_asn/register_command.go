@@ -54,7 +54,13 @@ func registerRejectASNPipeFilters() {
 		Description: "Narrow reject-asn listing by list name",
 		Argument:    command.ArgText,
 		Keys:        []string{columnName},
+		KeyKinds:    map[string]string{columnName: command.ValueKindName},
 	})
+	// One word typed after show bgp reject-asn is the list name: the
+	// dispatcher rewrites `show bgp reject-asn transit` into
+	// `show bgp reject-asn | limit name transit`, so showRejectASN reads only
+	// the pipes. The child `known transit-free` wins its own word.
+	command.RegisterDefaultSelector([]string{cmdShowRejectASN}, command.SelectByKey(columnName))
 	command.RegisterPipeFilters([]string{cmdShowRejectASNTransitFree})
 }
 

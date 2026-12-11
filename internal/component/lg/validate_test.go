@@ -179,8 +179,8 @@ func TestParsePrefixLookupRefusesUnsafeInput(t *testing.T) {
 //
 // VALIDATES: AS numbers separated by spaces, commas or both, with one
 // optional leading ^ and one optional $ directly after the last number,
-// become the comma form bgp-rib's validatePathPattern and matchASPath read
-// (parsePathPattern, internal/component/bgp/plugins/rib/rib_pipeline.go),
+// become the comma form the engine's `| limit path` reads
+// (aspathmatch.ParsePattern and Pattern.Matches, internal/core/bgp/aspathmatch),
 // every AS number written back as asplain; the AS number bound holds at
 // 4294967295. Every other value is refused with an operator error naming the
 // value, the form the field takes, and a valid example on the last line.
@@ -195,9 +195,10 @@ func TestParsePrefixLookupRefusesUnsafeInput(t *testing.T) {
 // other place a $ can be typed, each of which the engine refuses as well
 // (`$`, `^$`, `65001$$`, `$65001`, `65001$,65002`, `65001 $`, `65001,$`).
 //
-// The accepted outputs are the engine's input. lg imports no RIB package, so
-// this table cannot be fed to validatePathPattern from here; the agreement is
-// proven through a real bgp-rib by test/plugin/lg-aspath-search.ci.
+// The accepted outputs are the engine's input. lg does not call
+// aspathmatch.ParsePattern, so this table is not fed to it here; the agreement
+// is proven through the real dispatcher and bgp-rib by
+// test/plugin/lg-aspath-search.ci.
 func TestParseASPathPattern(t *testing.T) {
 	accepted := []struct {
 		name, input, engine string

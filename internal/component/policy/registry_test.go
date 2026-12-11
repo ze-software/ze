@@ -180,6 +180,30 @@ func TestPolicyRegistryNamesSorted(t *testing.T) {
 	assert.Equal(t, []string{"A", "B"}, reg.Names())
 }
 
+// TestPolicyRegistryNamesOfOneListType: NamesOf answers, sorted, the names
+// held under one list type, its filter instances and its pure-data entries,
+// and nothing of another type. Method: two filter instances of one type, one
+// of another, and two data entries added through AddData.
+//
+// VALIDATES: the names a refusal of an unknown list lists.
+// PREVENTS: a refusal listing another type's names, or none at all.
+func TestPolicyRegistryNamesOfOneListType(t *testing.T) {
+	tree := config.NewTree()
+	tree.AddListEntry("test-filter-a", "B", config.NewTree())
+	tree.AddListEntry("test-filter-a", "A", config.NewTree())
+	tree.AddListEntry("test-filter-b", "C", config.NewTree())
+
+	reg, err := BuildRegistry(tree, policySchema(t))
+	require.NoError(t, err)
+	reg.AddData("data-list", "y", map[string]any{})
+	reg.AddData("data-list", "x", map[string]any{})
+
+	assert.Equal(t, []string{"A", "B"}, reg.NamesOf("test-filter-a"))
+	assert.Equal(t, []string{"C"}, reg.NamesOf("test-filter-b"))
+	assert.Equal(t, []string{"x", "y"}, reg.NamesOf("data-list"))
+	assert.Empty(t, reg.NamesOf("absent-list"))
+}
+
 // TestPolicyRegistryKeepsEntryOrder: an instance's config carries the order the
 // operator wrote its list entries in, so ordered rules or entries compiled from
 // the registry evaluate in that order and a list of two entries is not refused.

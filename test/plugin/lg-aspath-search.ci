@@ -19,10 +19,12 @@
 #
 # WHY A FUNCTIONAL TEST: the package tests feed bgp-rib's answers through a
 # fake (internal/component/lg/ribfake_test.go), and the page's check
-# (parseASPathPattern) cannot call the engine's validatePathPattern from the
-# looking glass, which imports no RIB package. Only the real plugin proves
-# that the comma form the page writes is the one matchASPath reads, and that
-# the run is ordered and anchored as the pages describe.
+# (parseASPathPattern) does not call the engine's grammar
+# (aspathmatch.ParsePattern, internal/core/bgp/aspathmatch, which the
+# dispatcher's rib-path-pattern kind judges `| limit path` by). Only the real
+# dispatcher and plugin prove that the comma form the page writes is the one
+# aspathmatch.Pattern.Matches reads, and that the run is ordered and anchored
+# as the pages describe.
 #
 # WHY A PLUGIN-DRIVEN HTTP CHECK (not an http= directive): the runner's http=
 # check matches a substring, and the assertion is the set of rows each search

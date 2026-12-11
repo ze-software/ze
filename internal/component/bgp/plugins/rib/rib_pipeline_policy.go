@@ -9,20 +9,34 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func isInspectionPolicy(keyword string) bool {
 	return keyword == filterCommunityList || keyword == filterASPathList
 }
 
+// inspectionListNamesListedMax bounds the configured list names a refusal of
+// an unknown `| limit community-list` or `| limit as-path-list` name lists.
+const inspectionListNamesListedMax = 16
+
+// bindInspectionPolicies compiles each `| limit community-list` and
+// `| limit as-path-list` stage against the configured policy lists. The
+// dispatcher judged the value as a name (command.ValueKindName); a name no
+// list of that type holds is refused here, listing the names that are held,
+// because the RIB owns the configured lists and an unknown name must never
+// answer no rows.
 func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage) error {
 	definitions := r.inspectionPolicy.Load()
+	var missingName, missingType string
 	resolve := func(name, kind string) (map[string]any, error) {
 		if definitions != nil {
 			if cfg, ok := definitions.LookupData(kind, name); ok {
@@ -32,6 +46,7 @@ func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage
 				return instance.Config, nil
 			}
 		}
+		missingName, missingType = name, kind
 		return nil, fmt.Errorf("policy has no %s named %q", kind, name)
 	}
 	for i := range stages {
@@ -46,9 +61,17 @@ func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage
 		if stage.kind == filterCommunityList {
 			condKey = "community-match"
 		}
+		missingName, missingType = "", ""
 		match, err := policy.CompileWhen(policychain.MatchConditions,
 			map[string]any{condKey: stage.arg}, resolve)
 		if err != nil {
+			if missingName != "" {
+				var held []string
+				if definitions != nil {
+					held = definitions.NamesOf(missingType)
+				}
+				return unknownInspectionListRefusal(scope, stage.kind, missingType, missingName, held)
+			}
 			return fmt.Errorf("%s %q: %w", stage.kind, stage.arg, err)
 		}
 		if !match.Named() {
@@ -57,6 +80,28 @@ func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage
 		stage.policyMatch = match
 	}
 	return nil
+}
+
+// unknownInspectionListRefusal refuses a `| limit <key> <name>` whose name no
+// configured list of listType holds. The why lists the held names, at most
+// inspectionListNamesListedMax of them, and the fix repeats the line's scope
+// with the first held name, or drops the filter when no list is configured.
+func unknownInspectionListRefusal(scope, key, listType, wanted string, held []string) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("no ").Str(listType).Str(" named ").Quoted(wanted)
+	fix.Str("show bgp rib | ").Str(scope)
+	if len(held) == 0 {
+		why.Str("No ").Str(listType).Str(" is configured under policy.")
+		return opererr.New(problem.String(), why.String(), fix.String())
+	}
+	why.Str("The configured ").Str(listType).Str(" names are ").
+		Str(strings.Join(held[:min(len(held), inspectionListNamesListedMax)], ", "))
+	if len(held) > inspectionListNamesListedMax {
+		why.Str(", and ").Int(int64(len(held) - inspectionListNamesListedMax)).Str(" more")
+	}
+	why.Byte('.')
+	fix.Str(" | limit ").Str(key).Byte(' ').Str(held[0])
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 // inspectionRun owns the stages that retain route references, policy scratch,

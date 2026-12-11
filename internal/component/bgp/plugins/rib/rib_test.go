@@ -396,7 +396,7 @@ func TestStatusJSON(t *testing.T) {
 	r.peerUp[1] = true
 	r.peerUp[2] = true
 
-	status := r.statusWithPrefixCounts("", false)
+	status := r.statusWithPrefixCounts(everyFamily, false)
 	assert.Contains(t, dataStr(t, status), `"running":true`)
 	assert.Contains(t, dataStr(t, status), `"peers":2`)
 	assert.Contains(t, dataStr(t, status), `"routes-in":2`)
@@ -1436,7 +1436,7 @@ func TestStatusJSON_WithPoolStorage(t *testing.T) {
 	r.peerMeta[1].Session = 11
 	r.peerUp[1] = true
 
-	status := r.statusWithPrefixCounts("", false)
+	status := r.statusWithPrefixCounts(everyFamily, false)
 	assert.Contains(t, dataStr(t, status), `"routes-in":2`, "status should count pool routes")
 }
 
@@ -2272,7 +2272,7 @@ func TestStatusJSONMultiFamilyCount(t *testing.T) {
 		},
 	})
 
-	data := r.statusWithPrefixCounts("", false)
+	data := r.statusWithPrefixCounts(everyFamily, false)
 	var result map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &result))
 	assert.Equal(t, float64(3), result["routes-out"], "should count 3 total routes across families")
@@ -2985,7 +2985,7 @@ func TestShowIteratesAllProtocols(t *testing.T) {
 	monitorPeers["10.0.0.2"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 0, 1})
 	r.ribInPool[monitorID] = monitorPeers
 
-	result := r.statusWithPrefixCounts("", false)
+	result := r.statusWithPrefixCounts(everyFamily, false)
 
 	var status map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &status))

@@ -18,12 +18,12 @@ import (
 const asPathPatternLengthMax = 200
 
 // asPathPatternForm is what the AS path field takes, said once for every
-// refusal. The grammar belongs to bgp-rib (parsePathPattern, the one reader
-// behind matchASPath and validatePathPattern,
-// internal/component/bgp/plugins/rib/rib_pipeline.go): AS numbers joined by
-// commas, matched as a contiguous run anywhere in the path, anchored at its
-// start by a leading ^ and at its end by a $ directly after the last AS
-// number. The page reads spaces where the engine reads commas, because routers
+// refusal. The grammar is the engine's `| limit path` grammar
+// (aspathmatch.ParsePattern in internal/core/bgp/aspathmatch, which the
+// dispatcher's rib-path-pattern kind checks and whose Pattern.Matches bgp-rib
+// keeps rows by): AS numbers joined by commas, matched as a contiguous run
+// anywhere in the path, anchored at its start by a leading ^ and at its end
+// by a $ directly after the last AS number. The page reads spaces where the engine reads commas, because routers
 // print AS paths with spaces.
 const asPathPatternForm = "the field takes AS numbers from 0 to 4294967295, such as 65001 or 1.10, " +
 	"separated by spaces and matched as a run anywhere in the path; " +

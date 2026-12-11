@@ -182,11 +182,13 @@ func instanceName(ref string) string {
 }
 
 // handleCommand answers one command RPC. The command string is the full path the
-// YANG node declares, so the switch reads like the command tree.
-func handleCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+// YANG node declares, so the switch reads like the command tree. No command
+// here takes an argument: the selection arrives as pipe operations, and the
+// dispatcher refuses a word left after the path before the RPC is sent.
+func handleCommand(command string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case cmdShowRejectASN:
-		return showRejectASN(args, pipe)
+		return showRejectASN(pipe)
 	case cmdShowRejectASNTransitFree:
 		return showKnownTransitFree()
 	}
@@ -204,15 +206,11 @@ func handleCommand(command string, args []string, pipe []sdk.PipeOperation) (str
 //
 // An unknown name is an error rather than an empty answer: an operator who
 // mistyped a list name is asking about something that is not there, and an empty
-// entry list would read as a list that holds no ASN.
-func showRejectASN(args []string, pipe []sdk.PipeOperation) (string, any, error) {
-	if len(args) > 0 {
-		return statusError, nil, opererr.New(
-			"show bgp reject-asn: unexpected positional argument",
-			"narrow reject-asn lists through the limit pipe operation",
-			fixShowRejectASNPipe,
-		)
-	}
+// entry list would read as a list that holds no ASN. The refusal lists the
+// names held. The command declares no leaf and `name` as its default selector
+// (registerRejectASNPipeFilters), so the dispatcher rewrites or refuses every
+// word typed after it, and this reads only the pipes.
+func showRejectASN(pipe []sdk.PipeOperation) (string, any, error) {
 	wanted, hasName, err := limitNameFromPipe(pipe)
 	if err != nil {
 		return statusError, nil, err
@@ -232,13 +230,7 @@ func showRejectASN(args []string, pipe []sdk.PipeOperation) (string, any, error)
 	if hasName {
 		list, ok := held.lists[wanted]
 		if !ok {
-			var tb textbuf.Buffer
-			tb.Str("no reject-asn list named ").Quoted(wanted)
-			return statusError, nil, opererr.New(
-				tb.String(),
-				"no configured reject-asn list carries that name",
-				cmdShowRejectASN,
-			)
+			return statusError, nil, unknownRejectASNListRefusal(wanted, slices.Sorted(maps.Keys(held.lists)))
 		}
 		appendList(b, list, held.attachments[list.name])
 		return statusDone, json.RawMessage(b.String()), nil
@@ -279,13 +271,6 @@ func limitNameFromPipe(pipe []sdk.PipeOperation) (string, bool, error) {
 			return "", false, opererr.New(
 				"show bgp reject-asn: unknown limit key "+op.Args[0],
 				"valid limit keys for show bgp reject-asn: name",
-				fixShowRejectASNPipe,
-			)
-		}
-		if op.Args[1] == "" {
-			return "", false, opererr.New(
-				"show bgp reject-asn: empty limit name value",
-				"provide a non-empty reject-asn list name",
 				fixShowRejectASNPipe,
 			)
 		}
@@ -490,4 +475,31 @@ func transitFreeBlock() []string {
 	block.Str(" ];")
 
 	return append(lines, block.String())
+}
+
+// rejectASNNamesListedMax bounds how many list names a refusal lists.
+const rejectASNNamesListedMax = 16
+
+// rejectASNNameEchoMax bounds the refused name a refusal quotes.
+const rejectASNNameEchoMax = 64
+
+// unknownRejectASNListRefusal refuses a `| limit name` value no configured
+// reject-asn list carries, listing the names held (at most
+// rejectASNNamesListedMax) and naming the first as the fix. held is sorted.
+func unknownRejectASNListRefusal(wanted string, held []string) error {
+	if len(wanted) > rejectASNNameEchoMax {
+		wanted = wanted[:rejectASNNameEchoMax]
+	}
+	var problem, why textbuf.Buffer
+	problem.Str("no reject-asn list named ").Quoted(wanted)
+	if len(held) == 0 {
+		why.Str("No reject-asn list is configured.")
+		return opererr.New(problem.String(), why.String(), cmdShowRejectASN)
+	}
+	why.Str("Configured reject-asn lists are ").Str(strings.Join(held[:min(len(held), rejectASNNamesListedMax)], ", "))
+	if len(held) > rejectASNNamesListedMax {
+		why.Str(", and ").Int(int64(len(held) - rejectASNNamesListedMax)).Str(" more")
+	}
+	why.Byte('.')
+	return opererr.New(problem.String(), why.String(), cmdShowRejectASN+" | limit name "+held[0])
 }

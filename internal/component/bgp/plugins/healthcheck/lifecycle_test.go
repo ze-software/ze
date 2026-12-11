@@ -4,11 +4,13 @@ package healthcheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -386,33 +388,39 @@ func TestShowSingleProbe(t *testing.T) {
 	}
 }
 
+// TestShowNonexistentProbe proves a probe name nothing configures is refused.
+//
+// VALIDATES: `| limit name <name>` with no such probe answers an operator
+// error naming the name, saying no probe is configured, and a fix.
+// PREVENTS: an unknown name answering an empty probes list.
 func TestShowNonexistentProbe(t *testing.T) {
 	mgr := newTestManager()
 
-	// Retired positional <name> is refused with an actionable | limit name fix.
-	status, _, err := mgr.handleCommand("show bgp healthcheck", []string{"missing"})
+	// `show bgp healthcheck missing` runs as `| limit name missing` (the
+	// dispatcher's default selector), and the owner refuses a name no probe
+	// holds rather than answering an empty {"probes":[]} envelope, which
+	// reads as a probe with no state (AC-13 owner rule of a name-kind key).
+	status, data, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil, []sdk.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyName, "missing"}},
+	})
 	if err == nil {
-		t.Fatal("expected error for retired positional probe name")
+		t.Fatalf("| limit name missing answered %v, want a refusal", data)
 	}
 	if status != statusError {
 		t.Errorf("status = %q, want error", status)
 	}
-	if !strings.Contains(err.Error(), "show bgp healthcheck | limit name missing") {
-		t.Errorf("error = %q, want actionable fix naming | limit name missing", err.Error())
+	var refusal *opererr.Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("| limit name missing: %v, want an operator error", err)
 	}
-
-	// Unmatched | limit name returns StatusDone with an empty {"probes":[]} envelope.
-	status, data, err := mgr.handleCommandWithPipes("show bgp healthcheck", nil, []sdk.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyName, "missing"}},
-	})
-	if err != nil {
-		t.Fatalf("| limit name missing: %v", err)
+	if refusal.Problem() != `no healthcheck probe named "missing"` {
+		t.Errorf("problem = %q", refusal.Problem())
 	}
-	if status != statusDone {
-		t.Errorf("status = %q, want done", status)
+	if refusal.Why() != "No healthcheck probe is configured." {
+		t.Errorf("why = %q, want the empty configuration named", refusal.Why())
 	}
-	if got := mustMarshalStr(t, data); got != `{"probes":[]}` {
-		t.Errorf("data = %q, want {\"probes\":[]}", got)
+	if refusal.Fix() != "show bgp healthcheck" {
+		t.Errorf("fix = %q, want show bgp healthcheck", refusal.Fix())
 	}
 }
 

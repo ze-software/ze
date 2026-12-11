@@ -164,6 +164,26 @@ func (r *Registry) LookupData(listType, name string) (map[string]any, bool) {
 	return cfg, ok
 }
 
+// NamesOf returns, sorted, every name the registry holds under the list
+// listType: its pure-data entries (an as-path-list, a community-match) and
+// its filter instances of that type, the two places LookupData and Lookup
+// answer a reference from. A refusal of a name the registry does not hold
+// lists them, so a mistyped name is never answered as an empty match.
+func (r *Registry) NamesOf(listType string) []string {
+	entries := r.data[listType]
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	for name, inst := range r.instances {
+		if inst.Type == listType {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // IsFilterType reports whether a list under the policy root is a filter type.
 func (r *Registry) IsFilterType(listName string) bool {
 	return r.types[listName]

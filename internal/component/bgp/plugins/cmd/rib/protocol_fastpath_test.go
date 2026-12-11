@@ -1,8 +1,8 @@
 // VALIDATES: `show bgp rib rpf` and `request bgp rib fastpath` declare their
 // arguments in the model, so the generated usage line states them and the
 // dispatcher refuses a value the model does not admit, while retired
-// `show bgp rib protocol` is removed from the model and refused with a Stage 3
-// replacement hint.
+// `show bgp rib protocol` is removed from the model; its retired spelling is
+// judged by the dispatcher (tail_judgment_test.go).
 // PREVENTS: a grammar spelled in the summary sentence, where `<address>` is
 // inline HTML under CommonMark and vanishes from the published reference
 // (plan/journal/command-takes-an-untyped-positional-value.md, 2026-09-15).
@@ -10,7 +10,6 @@
 package rib
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -24,7 +23,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ribLoader loads the embedded modules and the rib command module, so the
@@ -166,35 +164,6 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 				require.True(t, ok, "expected bound leaf %q", key)
 				assert.Equal(t, wantVal, gotVal)
 			}
-		})
-	}
-}
-
-// TestProtocolForwarderCarriesTheBoundValue proves that retired
-// `show bgp rib protocol` tokens passed to `forwardRibRoutes` return an
-// actionable Stage 3 opererr naming `show bgp rib | limit protocol <proto>`,
-// and `forwardRibRPF` requires its bound `family` and `address` leaves.
-func TestProtocolForwarderCarriesTheBoundValue(t *testing.T) {
-	cases := []struct {
-		name    string
-		tokens  []string
-		wantFix string
-	}{
-		{"named_protocol", []string{"protocol", "bmp"}, "show bgp rib | limit protocol bmp"},
-		{"bare_protocol", []string{"protocol"}, "show bgp rib | limit protocol <proto>"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			validated, err := command.ValidateArgs(tc.tokens, nil, nil)
-			require.NoError(t, err)
-			resp, fwdErr := forwardRibRoutes(&pluginserver.CommandContext{}, validated)
-			require.Error(t, fwdErr)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.ErrorIs(t, fwdErr, pluginserver.ErrUnknownCommand)
-			var oe *opererr.Error
-			require.True(t, errors.As(fwdErr, &oe), "retired protocol refusal must be an opererr")
-			assert.Contains(t, oe.Fix(), tc.wantFix)
 		})
 	}
 }

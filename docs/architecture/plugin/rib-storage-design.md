@@ -3472,7 +3472,8 @@ references of the section above apply unchanged, and the filters and
 terminals after it compose as they do on the whole table.
 
 The value is a bare address. A value with a mask, a zone, or anything that is
-not an address is refused at parse time with the value and a form that works;
+not an address is refused by the dispatcher before the line reaches the RIB,
+by the key's `ip-address-no-zone` value kind, with a form that works;
 `prefix` keeps its text meaning, partial form included. The scopes that hold
 sent routes refuse `covering`, naming the received form, because the
 Adj-RIB-Out is held in maps with no trie to walk. `show bgp rib | best` refuses it
@@ -3481,7 +3482,7 @@ too: its source collects prefixes with a whole-table walk of every peer.
 <!-- source: internal/core/rib/store/store_map.go -- Store.Covering -->
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- iterateCovering, familyHoldsAddress -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateCovering, iterateExact over several families -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, coveringRead, parseCoveringAddress, refuseCoveringScope, coveringOnBestRefusal -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, coveringRead, convertCoveringAddress, refuseCoveringScope, coveringOnBestRefusal -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePipelineOperations, showPipeline, inboundSource -->
 
 ### The exact read
@@ -3493,7 +3494,8 @@ The `prefix` filter cannot answer that question. It is a text filter
 (`prefixFilter`), so it keeps every row whose prefix text starts with its value:
 `prefix 192.0.0.0/2` also lists `192.0.0.0/24`, `prefix 2000::/3` also lists
 `2000::/32`, and it reads the whole table to find them. `prefix` keeps that
-meaning, because operators use its partial form (`prefix 10.0`).
+meaning, because operators use its partial form (`prefix 10.0`): its value kind,
+`route-prefix-text`, accepts any one word as typed.
 
 The read is one trie lookup per family, never a scan. `FamilyRIB.iterateExact`
 reads the entry keyed by the prefix (`store.Store.Lookup`) from `direct`, or
@@ -3508,10 +3510,11 @@ own payload, so no walk can name both an address and a prefix:
 `wholeTableRead` reads the whole table, `coveringRead` the routes containing an
 address, `exactRead` the routes of one prefix. `parsePipelineOperations` answers
 `wholeTableRead` when neither keyword is given, and no walk at all beside a
-refusal. It reads the value once. It refuses a bare
-address (naming the `covering` form), a value that is not a prefix, a zone, and
-a prefix with host bits set (naming the masked form, `10.0.0.1/8` gives
-`10.0.0.0/8`), because the store keys its entries by the masked prefix and
+refusal. The dispatcher judges the value first, by the key's `exact-prefix`
+value kind (`checkExactPrefix`), and the RIB converts the accepted value once
+(`convertExactPrefix`). The kind refuses a bare address (its why naming the
+`covering` form), a value that is not a prefix, a zone, and a prefix with host
+bits set, never masking `10.0.0.1/8` into `10.0.0.0/8`, because the store keys its entries by the masked prefix and
 masking silently would answer a prefix the operator did not write. One command
 takes `covering` or `exact`, never both (`walkConflictRefusal`). The scopes
 follow `covering`: `received` and `show bgp rib | limit protocol <name>` answer, while the
@@ -3519,7 +3522,8 @@ scopes holding sent routes and `show bgp rib | best` refuse with the received
 form, since neither the sent sources nor the best-path source take a walk.
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- iterateExact -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateExact, appendAddressFamilies -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, wholeTableRead, coveringRead, exactRead, parseExactPrefix, exactValueRefusal, walkConflictRefusal, refuseExactScope, exactOnBestRefusal -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, wholeTableRead, coveringRead, exactRead, convertExactPrefix, walkConflictRefusal, refuseExactScope, exactOnBestRefusal -->
+<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- prefixFilter, parsePipelineOperations, showPipeline -->
 
 ### Example: IPv4 Unicast

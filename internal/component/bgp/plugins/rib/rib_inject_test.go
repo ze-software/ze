@@ -256,8 +256,8 @@ func TestShowProtocolPipelineRefusesUnknownProtocol(t *testing.T) {
 	status, _, err := r.showProtocolPipeline("nosuch", nil)
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
-	assert.Contains(t, err.Error(), "unknown RIB protocol nosuch")
-	assert.Contains(t, err.Error(), "bmp")
+	assert.Contains(t, err.Error(), `internal fault: the RIB process holds no protocol "nosuch"`)
+	assert.Contains(t, err.Error(), "ze show plugin list")
 }
 
 // TestInjectWireRouteShortBody verifies that a too-short UPDATE body
