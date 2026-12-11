@@ -1666,15 +1666,15 @@ health checks, configuration, logs, and diagnostics into a compressed tar.gz
 with one JSON file per module. No shell-outs; gokrazy-safe.
 
 ```
-ze request support archive                             # Full bundle, all registered modules (20 static + live runtime)
-ze request support archive --module version,doctor     # Only named modules
-ze request support archive --exclude dmesg             # All except named modules
-ze request support archive '|' json                   # Print the manifest as JSON
-ze request support archive --list-modules              # List available modules
-ze request support archive --reason "BGP flap"         # Embed reason in manifest
-ze request support archive --sensitive                 # Include passwords (default: redacted)
-ze request support archive --since 2h                  # Time scope for log collection
-ze request support archive --output /var/support/      # Output directory (default: cwd)
+ze request support archive                          # Full bundle, all registered modules (20 static + live runtime)
+ze request support archive --module version,doctor  # Only named modules
+ze request support archive --exclude dmesg          # All except named modules
+ze request support archive '|' json                 # Print the manifest as JSON
+ze request support archive --list-modules           # List available modules
+ze request support archive --reason "BGP flap"      # Embed reason in manifest
+ze request support archive --sensitive              # Include passwords (default: redacted)
+ze request support archive --since 2h               # Time scope for log collection
+ze request support archive --output /var/support/   # Output directory (default: cwd)
 ```
 
 Alongside the 20 static host/config modules, `internal/core/supportreg`
@@ -2689,12 +2689,12 @@ Runs with CAP_NET_RAW, or without it when the daemon's group is inside
 ### show capture interface
 
 ```
-ze show capture interface eth0                                  # Capture 100 packets, pcap output
-ze show capture interface eth0 | first 10                       # Capture 10 packets
-ze show capture interface eth0 duration 5s                      # Capture for 5 seconds
-ze show capture interface eth0 tcp port 179 | first 10          # BPF filter: TCP port 179
-ze show capture interface eth0 format text                      # Human-readable one-line-per-packet
-ze show capture interface eth0 snap-len 128 format text         # Truncate packets to 128 bytes
+ze show capture interface eth0                                    # Capture 100 packets, pcap output
+ze show capture interface eth0 | first 10                         # Capture 10 packets
+ze show capture interface eth0 duration 5s                        # Capture for 5 seconds
+ze show capture interface eth0 tcp port 179 | first 10            # BPF filter: TCP port 179
+ze show capture interface eth0 format text                        # Human-readable one-line-per-packet
+ze show capture interface eth0 snap-len 128 format text           # Truncate packets to 128 bytes
 ze show capture interface eth0 udp port 53 format text | first 5  # DNS traffic, text output
 ```
 

@@ -33,7 +33,7 @@ that every CLI interaction has an equivalent MCP call.
 ```
 ze help command              # full command catalog, filterable
 ze help command bgp          # filter to BGP-related commands
-ze help command '|' json       # machine-readable JSON (for tooling, wiki generation)
+ze help command '|' json     # machine-readable JSON (for tooling, wiki generation)
 ze help ai                   # AI-oriented summary with recipes and context
 ze help ai '|' json          # machine-readable JSON reference
 ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
