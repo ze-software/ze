@@ -8,6 +8,7 @@ module ze-update-cmd {
     // links that leaf with it.
     import ze-raw-cmd { prefix rawcmd; }
     description "Send BGP UPDATE messages to peers";
+    revision 2026-12-11 { description "The words after the encoding are the message leaf, which takes the rest of the line. The dispatcher refuses a word left over after a command's declared grammar, so the update the encoding reads is declared rather than passed through, and a word in it that names another leaf, such as encoding, stays in the update."; }
     revision 2026-12-04 { description "The module imports ze-raw-cmd, which declares the selector leaf that send bgp update inherits. A binary that linked this module without ze-raw-cmd held the command with no leaf to name its peer, and the daemon refused to start."; }
     revision 2026-03-16 { description "Initial revision"; }
     revision 2026-09-05 { description "The encoding word is a declared enumeration, and the dispatcher refuses a fifth word before the handler runs. Completion offers the four the handler reads. The route expression after that word stays a tail ParseUpdateText owns. It is a recursive attribute and NLRI grammar that no flat leaf list can state, and ze:help names the page that does. The form answers at one path, send bgp, and the peer path it answered at before is gone. The bgp container declares the selector on the keyword the operator types it after."; }
@@ -30,9 +31,10 @@ module ze-update-cmd {
                 ze:rpc "ze-bgp-api:peer-update";
                 description "The encoding word says how the rest of the line is read. text is the
 route syntax docs/architecture/api/update-syntax.md states, hex and b64 are wire octets, and
-cursor replays a stored position. 'show bgp encode' builds a hex payload. The tokens after
-the encoding word are that encoding's own grammar, and this model states the encoding
-alone.";
+cursor replays a stored position. 'show bgp encode' builds a hex payload. The words after
+the encoding word are the message, in that encoding's own grammar, which update-syntax.md
+states: it is recursive, so this model declares it as one leaf that takes the rest of the
+line.";
                 ze:help "Send a pre-built BGP UPDATE to a peer.";
                 leaf encoding {
                     type enumeration {
@@ -47,6 +49,25 @@ handler runs. hex and b64 keep the structure of text with the octets in place of
 cursor keeps the attributes of the last command per process and peer, so a later command
 names only what changed, and 'cursor done' clears them.";
                     ze:help "How the tokens after this word are read.";
+                }
+                // The update is a grammar of its own (attributes, then NLRI
+                // sections, each with its keywords), so no flat leaf list states
+                // it, and a word in it can name another leaf. ze:rest-of-line
+                // keeps every such word in the message. Declared last: a client
+                // writes the leaves in this order, and the message takes every
+                // word after its keyword. The length is the 16 MiB a plugin RPC
+                // line carries (rpc.MaxMessageSize), because a plugin sends a
+                // whole batch of routes as one message; without it the joined
+                // words would meet the 1024-byte cap of an undeclared length.
+                // The validator still caps one value at 4 MiB of octets
+                // (command.argLengthMax), the most any declared length lifts it to.
+                leaf message {
+                    type string { length "1..16777216"; }
+                    ze:rest-of-line;
+                    description "Every word after the encoding, joined by one space, read in the grammar
+the encoding names. No word in it is read as a keyword of this command, so a message can
+hold the words encoding or message. Absent, the encoding reads no word.";
+                    ze:help "The update, in the encoding's grammar";
                 }
             }
         }

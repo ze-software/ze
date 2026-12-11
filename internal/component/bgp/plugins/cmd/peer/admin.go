@@ -61,9 +61,28 @@ func shutdownCommunicationRefusal(code message.NotifyErrorCode, subcode uint8, c
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
+// The leaves of teardown and disable (ze-peer-cmd.yang). message carries
+// ze:rest-of-line, so it holds every word after the grammar in front of it,
+// and no word in it is read as a keyword (command.ValidateArgs).
+const (
+	leafCeaseSubcode    = "cease-subcode"
+	leafShutdownMessage = "message"
+)
+
+// shutdownMessage answers the Shutdown Communication the operator typed: the
+// message leaf, or "" when no word was typed for it, which each caller sends
+// as the communication its subcode names.
+func shutdownMessage(validated command.ValidatedArgs) string {
+	text, typed := validated.Keyed(leafShutdownMessage)
+	if typed {
+		return text
+	}
+	return ""
+}
+
 // handlePeerDisable handles "request peer <sel> disable [message]": the peer is
-// held administratively down until "request peer <sel> enable". Every token
-// after the verb is the message, joined by one space, as teardown joins its own.
+// held administratively down until "request peer <sel> enable". The message
+// leaf is every word after the verb, joined by one space, as teardown's is.
 func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if _, errResp, err := pluginserver.RequireReactor(ctx); err != nil {
 		return errResp, err
@@ -73,7 +92,7 @@ func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.Valid
 		return errResp, err
 	}
 
-	shutdownMsg := textbuf.Join(validated.Tokens(), " ")
+	shutdownMsg := shutdownMessage(validated)
 	// RFC 9003 Section 2: "The Shutdown Communication field MUST be encoded using UTF-8"
 	wireData, err := buildValidatedShutdownData(message.NotifyCease, message.NotifyCeaseAdminShutdown, shutdownMsg)
 	if err != nil {

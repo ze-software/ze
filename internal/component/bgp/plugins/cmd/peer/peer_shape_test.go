@@ -220,7 +220,7 @@ func showBgpPaths(t *testing.T) []string {
 // PREVENTS: a command reaching no pre-dispatch refusal and publishing nothing.
 // validateDeclaredShape skips its shape test at `if !declared`
 // (internal/component/command/pipe.go), so an undeclared command accepts every
-// ROW operator until its answer is in hand, and `ze help command --json` gives
+// ROW operator until its answer is in hand, and `ze help command '|' json` gives
 // each one `"available": "with-rows"` rather than naming what it supports
 // (genericAvailability, read by command.PipeOperations in
 // internal/component/command/pipe_operations.go). Only the two address

@@ -619,7 +619,7 @@ gets.
 | ExaBGP line | Answer |
 |---|---|
 | `neighbor <ip> teardown [<code>] [<subcode>] [<text>]` | `request peer <ip> notify <code> <subcode> [hex <octets>]` |
-| `neighbor <ip> disable [<message>]` | `request peer <ip> disable [<message>]` |
+| `neighbor <ip> disable [<message>]` | `request peer <ip> disable [message <message>]` |
 | `neighbor <ip> enable` | `request peer <ip> enable` |
 | `create neighbor <ip> ...` | `create bgp peer <ip> asn <asn> ...` |
 | `delete neighbor <ip>` | `delete bgp peer <ip>` |

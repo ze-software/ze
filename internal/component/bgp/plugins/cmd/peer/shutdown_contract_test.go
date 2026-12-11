@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -44,7 +43,7 @@ func TestTeardownAndNotifyShareShutdownContract(t *testing.T) {
 			tdReactor := &mockReactor{}
 			tdCtx := newTestContext(tdReactor)
 			tdCtx.Peer = peerIP
-			tdResp, tdErr := handleTeardown(tdCtx, commandtest.Args(subStr))
+			tdResp, tdErr := handleTeardown(tdCtx, peerVerbArgs(t, "teardown", subStr))
 			require.NoError(t, tdErr)
 			assert.Equal(t, plugin.StatusDone, tdResp.Status)
 			require.Len(t, tdReactor.teardownCalls, 1)
@@ -81,7 +80,7 @@ func TestTeardownAndNotifyShareShutdownContract(t *testing.T) {
 				tdReactor := &mockReactor{}
 				tdCtx := newTestContext(tdReactor)
 				tdCtx.Peer = peerIP
-				tdResp, tdErr := handleTeardown(tdCtx, commandtest.Args(subStr, vm.msg))
+				tdResp, tdErr := handleTeardown(tdCtx, peerVerbArgs(t, "teardown", subStr, vm.msg))
 				require.NoError(t, tdErr, "%s subcode %d", vm.name, subcode)
 				assert.Equal(t, plugin.StatusDone, tdResp.Status)
 				require.Len(t, tdReactor.teardownCalls, 1)
@@ -119,7 +118,7 @@ func TestTeardownAndNotifyShareShutdownContract(t *testing.T) {
 				tdReactor := &mockReactor{}
 				tdCtx := newTestContext(tdReactor)
 				tdCtx.Peer = peerIP
-				tdResp, tdErr := handleTeardown(tdCtx, commandtest.Args(subStr, im.msg))
+				tdResp, tdErr := handleTeardown(tdCtx, peerVerbArgs(t, "teardown", subStr, im.msg))
 
 				ntReactor := &mockReactor{}
 				ntCtx := newTestContext(ntReactor)

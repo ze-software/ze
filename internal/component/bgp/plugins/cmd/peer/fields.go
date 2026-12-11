@@ -29,7 +29,7 @@ import (
 // prefix_update.go name YANG schema nodes.
 const (
 	// The peer address, under the two names the answers give it. `show bgp`
-	// and `| statistics` call it "address"; `show bgp health` and
+	// and `| statistics` call it "address"; `show bgp | status` and
 	// `| capabilities` call it "peer".
 	fieldAddress = "address"
 	fieldPeer    = "peer"

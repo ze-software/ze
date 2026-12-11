@@ -435,7 +435,7 @@ func (t Translator) Line(line string) (Translation, error) {
 	// below is on token text, so the run of spaces is collapsed once here
 	// rather than guarded against at each site. Neighbor inspection is parsed
 	// before v4ControlSpelling (to preserve API 4 vs API 6 semantics) and before
-	// servedSelector (because peer inspection uses `cli:show bgp peer` daemon
+	// servedSelector (because peer inspection uses `cli:show bgp` daemon
 	// grants rather than `cli:send bgp` route-scoping). A v6 control line is
 	// read in its v4 spelling from here on (v4ControlSpelling), so both
 	// spellings of a word reach one translation, and one refusal, which still

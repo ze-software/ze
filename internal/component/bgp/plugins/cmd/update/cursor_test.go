@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
@@ -358,7 +357,7 @@ func TestHandleUpdateCursorViaSwitch(t *testing.T) {
 	})
 
 	args := []string{"cursor", "origin", "igp", "next-hop", "10.0.0.1", "nlri", "add", "10.0.0.0/24"}
-	resp, err := handleUpdate(ctx, commandtest.Args(args...))
+	resp, err := handleUpdate(ctx, updateArgs(t, args...))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, "done", resp.Status)

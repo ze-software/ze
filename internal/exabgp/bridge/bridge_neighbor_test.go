@@ -521,9 +521,10 @@ func TestNeighborDisableEnable(t *testing.T) {
 		rest string
 		want string
 	}{
-		{"quoted message", `disable "back soon"`, "request peer 127.0.0.1 disable back soon"},
-		{"single quotes", `disable 'it''s' later`, "request peer 127.0.0.1 disable its later"},
-		{"escaped quote", `disable "say \"hi\""`, `request peer 127.0.0.1 disable say "hi"`},
+		{"quoted message", `disable "back soon"`, "request peer 127.0.0.1 disable message back soon"},
+		{"single quotes", `disable 'it''s' later`, "request peer 127.0.0.1 disable message its later"},
+		{"escaped quote", `disable "say \"hi\""`, `request peer 127.0.0.1 disable message say "hi"`},
+		{"text naming the keyword", `disable message from noc`, "request peer 127.0.0.1 disable message message from noc"},
 		{"no message", "disable", "request peer 127.0.0.1 disable"},
 		{"enable", "enable", "request peer 127.0.0.1 enable"},
 	}

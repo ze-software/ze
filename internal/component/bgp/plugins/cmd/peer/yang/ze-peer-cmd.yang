@@ -9,7 +9,8 @@ module ze-peer-cmd {
     // and request peer command surface. Its subtrees container-merge onto the
     // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
-    revision 2026-12-08 { description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
+    revision 2026-12-11 { description "The Shutdown Communication of request peer teardown is the message leaf, and the message of request peer disable carries ze:rest-of-line. Both take every word after their grammar, so the dispatcher's refusal of a word left over after a command's declared grammar never refuses a word of the text."; }
+    revision 2026-12-08 {description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
     revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations; convert show bgp peer to a bare display command with | limit peer <selector>, | extensive, | capabilities, | statistics, and | session-facts, removing list, detail, and the display selector leaf."; }
     revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
@@ -431,6 +432,20 @@ are refused.";
 is refused. Ze puts it in the Cease NOTIFICATION it sends before it closes the session.";
                     ze:help "BGP cease NOTIFICATION subcode";
                 }
+                // The message is free prose, so a word in it can name another
+                // leaf ("cease-subcode was wrong"); ze:rest-of-line keeps every
+                // such word in the message. Declared last: a client writes the
+                // leaves in this order, and the message takes every word after
+                // it. The length is notify's text length, so the handler's
+                // RFC 9003 refusal of a message over 128 octets answers first.
+                leaf message {
+                    type string { length "0..4075"; }
+                    ze:rest-of-line;
+                    description "Every word after the subcode, or after the keyword message, joined by one
+space. No word in it is read as a keyword, so a message can hold the words
+cease-subcode or message. Absent, Ze sends the subcode's name as the communication.";
+                    ze:help "Shutdown Communication";
+                }
             }
 
             container notify {
@@ -496,10 +511,16 @@ and opens none until 'request peer <selector> enable'. The words after disable
 are the RFC 9003 Shutdown Communication, and the answer echoes the text that
 fits on the wire.";
                 ze:help "Hold a peer administratively down.";
+                // ze:rest-of-line keeps a word of the prose that names the
+                // leaf (message) in the message, and lifts the 1024-byte cap
+                // of an undeclared length to notify's text length, so the
+                // handler's RFC 9003 refusal answers an over-long message.
                 leaf message {
-                    type string;
-                    description "Every word after disable, joined by one space. Absent, the Cease carries
-Administrative Shutdown as its communication.";
+                    type string { length "0..4075"; }
+                    ze:rest-of-line;
+                    description "Every word after disable, or after the keyword message, joined by one
+space. No word in it is read as a keyword. Absent, the Cease carries Administrative
+Shutdown as its communication.";
                     ze:help "Shutdown communication";
                 }
             }

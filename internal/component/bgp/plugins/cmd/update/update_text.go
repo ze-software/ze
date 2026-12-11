@@ -1281,25 +1281,45 @@ func init() {
 	pluginserver.RegisterProcessCleanup(clearProcessCursors)
 }
 
+// The leaves of the update container (ze-update-cmd.yang). message carries
+// ze:rest-of-line, so it holds every word after the encoding, and no word in it
+// is read as a keyword (command.ValidateArgs).
+const (
+	updateLeafEncoding = "encoding"
+	updateLeafMessage  = "message"
+)
+
 // handleUpdate dispatches update subcommands by encoding.
-// Syntax: send bgp <selector> update <encoding> ...
+// Syntax: send bgp <selector> update <encoding> [<message>...]
+//
+// It reads the two leaves the model bound: the encoding, typed bare or after its
+// keyword, and the message, which the encoding's handler reads word by word.
+// The message is the words the operator typed joined by one space, so splitting
+// it on white space answers those words again; no word of any encoding's
+// grammar holds a space.
 func handleUpdate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
 	_, errResp, err := pluginserver.RequireReactor(ctx)
 	if err != nil {
 		return errResp, err
 	}
 
-	if len(args) < 1 {
+	word, found := validated.Value(updateLeafEncoding)
+	if !found {
 		return nil, errUsageSendUpdateEncoding
 	}
 
-	encoding := strings.ToLower(args[0])
+	encoding := strings.ToLower(word)
 	handler, ok := updateEncodings[encoding]
 	if !ok {
 		return nil, fmt.Errorf("unknown encoding: %s", encoding)
 	}
-	return handler(ctx, args[1:])
+	// An absent message hands the encoding no word, as a line that ended at the
+	// encoding always did; each encoding's handler refuses what it cannot send.
+	var words []string
+	if message, typed := validated.Keyed(updateLeafMessage); typed {
+		words = strings.Fields(message)
+	}
+	return handler(ctx, words)
 }
 
 // updateEncodings dispatches `send bgp <selector> update <encoding>` to the

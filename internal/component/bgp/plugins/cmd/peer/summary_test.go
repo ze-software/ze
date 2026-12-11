@@ -727,7 +727,7 @@ func firstPeerRow(t *testing.T, resp *plugin.Response) plugin.Map {
 	return rows[0]
 }
 
-// peerRowHandler is the shape of a `show bgp peer` handler that builds one row
+// peerRowHandler is the shape of a `show bgp` handler that builds one row
 // for each matched peer.
 type peerRowHandler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 
@@ -834,7 +834,7 @@ func peerViewArgs(pipeName string) command.ValidatedArgs {
 // several matched peers use, and `| count` answers 1 over that answer.
 // PREVENTS: an answer that changes shape with its input. The handler answered a
 // flat object for one matched peer and an array for several, so
-// `show bgp peer | statistics | count` answered on a three-peer router
+// `show bgp | statistics | count` answered on a three-peer router
 // and was refused on a one-peer router, and no declaration can describe both.
 func TestPeerStatisticsAnswersRowsForOnePeer(t *testing.T) {
 	assertOneShapeWhateverTheInput(t, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {

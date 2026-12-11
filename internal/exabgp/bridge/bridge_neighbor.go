@@ -105,7 +105,7 @@ const (
 //
 //	neighbor <ip> teardown [<code>] [<subcode>] [<text>]
 //	                                  -> request peer <ip> notify <code> <subcode> [hex <octets>]
-//	neighbor <ip> disable [<text>]    -> request peer <ip> disable [<text>]
+//	neighbor <ip> disable [<text>]    -> request peer <ip> disable [message <text>]
 //	neighbor <ip> enable              -> request peer <ip> enable
 //	create neighbor <ip> ...          -> create bgp peer <ip> asn <asn> ...
 //	delete neighbor <ip>              -> delete bgp peer <ip>
@@ -371,8 +371,10 @@ var errUnclosedQuote = errors.New("No closing quotation") //nolint:staticcheck /
 // ExaBGP 6.0 (reactor/api/command/neighbor.py, disable) reads the words after
 // the verb with shlex.split and joins them with one space; that text is the RFC
 // 9003 Shutdown Communication of the Cease, Administrative Shutdown it sends.
-// The words go to ze unquoted: ze's handler joins its tokens with one space,
-// so the communication on the wire is the one ExaBGP would send.
+// The words go to ze unquoted after the keyword message: ze's message leaf
+// takes every word after it and joins them with one space, so the
+// communication on the wire is the one ExaBGP would send. Without the keyword,
+// a text whose first word is message would lose that word to the keyword.
 func convertDisable(selector, rest string) (Translation, bool, error) {
 	_, after, _ := strings.Cut(strings.TrimSpace(rest), " ")
 	words, err := SplitCommandLine(after)
@@ -381,6 +383,11 @@ func convertDisable(selector, rest string) (Translation, bool, error) {
 	}
 	var tb textbuf.Buffer
 	tb.Str("request peer ").Str(selector).Str(" disable")
+	// A text of empty or blank words (disable "") reaches ze as no word at
+	// all, so it takes no keyword: a bare message keyword would be refused.
+	if strings.TrimSpace(strings.Join(words, " ")) != "" {
+		tb.Str(" message")
+	}
 	for _, word := range words {
 		tb.Str(" ").Str(word)
 	}

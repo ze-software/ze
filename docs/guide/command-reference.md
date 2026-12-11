@@ -389,6 +389,14 @@ order of every `ordered-by user` list. A changed secret is listed with
 `/* SECRET-DATA */` on both sides.
 <!-- source: internal/component/config/infra/diff.go -- DiffConfigs -->
 
+`show config diff` and `show config supplied diff` answer one document of three
+keyed sets, `added`, `removed` and `changed`, which `| json` and `| yaml` print
+as it is. Their text output, the bare command included, is the lines
+`ze config diff` prints: `+ path: value`, `- path: value` and
+`~ path: old -> new`, however long the values, or `No differences`.
+<!-- source: internal/component/config/cli/cmd_diff.go -- drawConfigDiff -->
+<!-- source: internal/component/config/cli/config_data.go -- diffAnswer, renderConfigDiffText -->
+
 For a config that declares an external plugin, `validate`, `dump`, `diff`,
 `fmt` and `graph` ask the running Ze first, since only it holds that plugin's
 schema, and print its answer as a local one; `--user <name>` names the account
@@ -690,8 +698,11 @@ answered also has a keyword, which is the form a remote surface takes:
 | encode | `-n`, `--no-header` | `part nlri`, `part body` |
 | encode | `--asn4=false` | `asn-width two-octet` |
 
-A choice given both ways is refused. `--json` on decode is a rendering option of
-the local command only. The forms that read standard input (`decode -`,
+A choice given both ways is refused. No option picks how the answer is
+rendered: the pipe does, so `ze show bgp decode --update <hex> '|' json`
+answers the decode as JSON, each message's hexadecimal beside its Ze event,
+and the retired `--json` is refused by name on both spellings, its fix
+`show bgp decode | json`. The forms that read standard input (`decode -`,
 `decode pcap -`, and `encode` with no route) need the local `ze` process.
 
 A plugin named on decode is asked to decode every capability and NLRI before
@@ -1340,7 +1351,10 @@ declaration assigns the label `site=lon`. A removed device has no labels.
 Run `ze cli -c "show fleet device | limit name edge-01"` to read the same fields
 for one device with its first connection, most recent acknowledgement,
 fetch and acknowledgement errors, removal time, and record storage status.
-An unknown name directs you to the list. When the running hub cannot supply
+`ze show fleet device edge-01` is the short form of the same command. A name
+the hub does not hold, or one you may not read, is refused the same way: the
+refusal lists up to 16 of the devices the hub holds that you may read and
+directs you to `show fleet devices`. When the running hub cannot supply
 its registry, the error directs you to `ze show doctor`.
 
 <!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, registryReadRefusal -->
@@ -1655,7 +1669,7 @@ with one JSON file per module. No shell-outs; gokrazy-safe.
 ze request support archive                             # Full bundle, all registered modules (20 static + live runtime)
 ze request support archive --module version,doctor     # Only named modules
 ze request support archive --exclude dmesg             # All except named modules
-ze request support archive --json                      # Output manifest JSON to stdout
+ze request support archive '|' json                   # Print the manifest as JSON
 ze request support archive --list-modules              # List available modules
 ze request support archive --reason "BGP flap"         # Embed reason in manifest
 ze request support archive --sensitive                 # Include passwords (default: redacted)
@@ -1784,7 +1798,7 @@ ze show interface pppoe-client                          # Each PPPoE client: nam
 ze show interface delegated-prefix                      # Each LAN unit's delegated-prefix entry: interface, unit, source,
                                                         # subnet-id, state; installed adds device, address, prefix (the /64),
                                                         # delegated, valid-lifetime, preferred-lifetime; others add a reason
-ze show interface --json                                # JSON output
+ze show interface json                                  # JSON output (same as: ze show interface "| json")
 ze interface create dummy <name>                        # Create a dummy interface
 ze interface create veth <n> <p>                        # Create a veth pair
 ze interface delete <name>                              # Delete an interface
@@ -1801,19 +1815,27 @@ operational MAC, so overriding an interface's MAC does not hide the device's
 stable hardware identity.
 <!-- source: internal/component/iface/cli/show.go -- showOne / formatInterfaceDetail -->
 
-**Every subcommand above goes to the daemon; only the bare `ze show interface`
-and `ze show interface <name>` are served in-process.** `show interface` is a
-local handler registered at two words
-(internal/component/iface/cli/register.go), and its own arguments are an
-interface name, not a keyword. command.LookupLocal refuses it for any argv that
+**Every subcommand above goes to the daemon; only `ze show interface` itself,
+with its pipes and its one-word forms (`ze show interface <name>`,
+`ze show interface errors`), is served in-process,** from the producer the
+daemon's `show interface` answers from, so one line answers alike on both
+routes. `show interface` is a local handler registered at two words
+(internal/component/iface/cli/register.go). A word typed after it is judged
+before the handler runs, into its view or its `| limit name`, and the handler
+takes only `--json` besides. command.LookupLocal refuses it for any argv that
 reaches a declared command below it, so `scan`, `rate`, `pppoe-client` and
 `delegated-prefix` are answered by the daemon. Before that rule existed,
 subcommands reached the in-process handler and were read as interface names:
 `ze show interface scan` looked for an interface called "scan". The views
 `| summary`, `| errors` and `| counters` are pipe operations of
-`show interface`, never words of the command: the daemon refuses a view
-typed as a word and names the pipe operation to type.
-<!-- source: internal/component/iface/cmd/show_interface.go -- refuseShowInterfacePositional -->
+`show interface`, never words of the command. A view word typed alone after
+the command runs as that view (`show interface errors` answers what
+`show interface | errors` answers); typed inside a longer line it is refused
+with the pipe operation to type, and the retired `show interface brief` is
+refused with the fix `show interface | summary`.
+<!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- init, RegisterRetiredSpellings (brief) -->
+<!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, showInterfaceFlags -->
 
 **`show interface | limit type <type>`** is case-insensitive; unknown types reject
 with the sorted list of types actually present on the system. Empty-Type
@@ -1836,6 +1858,12 @@ backend nor a platform reader is registered (e.g. on macOS).
 ze show traffic control            # Summary of all interfaces with qdiscs
 ze show traffic control | limit name <ifname>   # Detail for one interface (with stats and classes)
 ```
+
+One word after the command is the interface: `ze show traffic control eth0`
+runs as `ze show traffic control | limit name eth0`. A name the backend cannot
+read is refused, listing the interfaces traffic control holds. Under
+`backend vpp`, which works but is not supported in the first release, the
+same refusal answers a name no applied traffic control config covers.
 
 Each summary row reports `interface`, `qdisc` (the real kernel qdisc kind such as
 `htb`, `tbf`, `fq_codel`, `pfifo_fast`, or `noqueue`), `handle`, `rate-bps`,
@@ -1901,6 +1929,14 @@ monitor traffic stat                  # All interfaces
 monitor traffic stat | limit name <interface> # One interface by name
 ```
 
+For both commands, one word after the command is the interface
+(`show traffic stat eth0` runs as `show traffic stat | limit name eth0`), and
+the retired `name <interface>` spelling is refused with the pipe form as its
+fix. An interface the sampled snapshot does not hold is refused, listing the
+interfaces it holds; before the first sample, when no interface is listed yet,
+the answer is the degraded snapshot. `monitor traffic stat` judges the name
+once, against the first snapshot that can answer it.
+
 ### show traffic feature
 <!-- source: internal/component/trafficfeature/cmd/traffic_feature.go -- handleShowTrafficFeature, ze-trafficfeature:show-traffic-feature -->
 
@@ -1909,8 +1945,12 @@ Neutral per-source traffic feature signals (facts, not verdicts): fan-out
 entropy, new-peer, rare-port/proto, and coarse beaconing. Returns
 `{"degraded": bool, "top-source-ips": [{address, fan-out, out-in-ratio,
 port-entropy, new-peer, rare-port, beaconing}]}`; `out-in-ratio` is the string
-`"inf"` when a source has no inbound bytes. Optional `name <address>` filters to
-one source.
+`"inf"` when a source has no inbound bytes. `| limit name <address>`, or the
+address alone after the command (`show traffic feature 203.0.113.7` runs as
+`show traffic feature | limit name 203.0.113.7`), narrows to one source. An
+address the signals do not hold is refused, listing up to 16 of the sources they
+hold; the address is matched as Ze prints it. The retired `name <address>`
+spelling is refused with the pipe form as its fix.
 
 ```
 show traffic feature                  # Top source entities
@@ -1970,6 +2010,11 @@ ze show traffic usage                 # All monitored interfaces
 ze show traffic usage | limit name <interface> # One interface by name
 ```
 
+One word after the command is the interface (`ze show traffic usage eth0`), and
+the retired `name <interface>` spelling is refused with the pipe form as its
+fix. An interface traffic usage does not monitor is refused, listing the
+monitored ones.
+
 Each entry reports `ingress-ports`, `egress-ports`, `map-entries`, and (only
 when `track-ip` is enabled) `ingress-ips` and `egress-ips`. The answer is
 rendered in the format `environment cli format default` names, whose registered
@@ -1993,6 +2038,7 @@ ze show neighbor | limit family ipv6                  # IPv6 only (ND)
 ze show route                          # Full kernel routing table (all protocols)
 ze show route | limit prefix <cidr>                   # Filter to an exact CIDR match
 ze show route | limit prefix default                  # Default route(s) (0.0.0.0/0, ::/0)
+ze show route | first <n>                             # Cap the routes read (default 100000)
 ```
 
 **`show neighbor`** (IPv4-only shortcut: **`show arp`**) returns per-entry
@@ -2308,8 +2354,11 @@ active backend is not `kernel`.
 **`show firewall group`** reads from the applied-state snapshot, not
 the kernel -- groups (nftables named sets) are part of the desired
 state the operator typed into config. Calling with no argument returns
-`{ name, tables[], members }` per group; a positional name returns the
-raw elements.
+`{ name, tables[], members }` per group; `| limit name <group>`, or the group
+name alone after the command (`show firewall group web-servers`), returns the
+raw elements. A group that has not been applied is refused, listing the applied
+groups. The same one-word form names a table for `show firewall ruleset`
+(`show firewall ruleset wan` runs as `show firewall ruleset | limit name wan`).
 
 **`show firewall trace`** evaluates a synthetic packet read-only against
 `firewall.LastApplied()` across both kernel and VPP backends without touching
@@ -2374,6 +2423,11 @@ ze show firewall irr                                     # One entry per referen
 ze cli -c "show firewall irr prefix | limit name <name>" # Prefixes enforced for an ASN or AS-SET
 ```
 
+One word after `show firewall irr prefix` is the reference
+(`show firewall irr prefix AS-EXAMPLE` runs as `| limit name AS-EXAMPLE`). A
+reference with no enforced list is refused, listing the references that have
+one.
+
 **`show firewall irr`** answers `{"entries":[...]}`, one entry per configured
 reference, in name order (an empty array with no reference). `status` is `ok`
 when the stored copy is what the IRR last answered, `stale` when a later refresh
@@ -2398,6 +2452,10 @@ ze show firewall domain-group | limit name <name>    # One group
 ze update firewall domain-group <name>  # Resolve the group's names now
 ze clear firewall domain-group <name>   # Remove the group's cached addresses
 ```
+
+One word after `show firewall domain-group` is the group
+(`ze show firewall domain-group cdn` runs as `| limit name cdn`). A group the
+config does not hold is refused, listing the configured groups.
 
 **`show firewall domain-group`** reports one row per configured group, and
 within it one entry per DNS name and address family. `status` carries what the
@@ -2632,19 +2690,20 @@ Runs with CAP_NET_RAW, or without it when the daemon's group is inside
 
 ```
 ze show capture interface eth0                                  # Capture 100 packets, pcap output
-ze show capture interface eth0 count 10                         # Capture 10 packets
+ze show capture interface eth0 | first 10                       # Capture 10 packets
 ze show capture interface eth0 duration 5s                      # Capture for 5 seconds
-ze show capture interface eth0 tcp port 179 count 10            # BPF filter: TCP port 179
+ze show capture interface eth0 tcp port 179 | first 10          # BPF filter: TCP port 179
 ze show capture interface eth0 format text                      # Human-readable one-line-per-packet
 ze show capture interface eth0 snap-len 128 format text         # Truncate packets to 128 bytes
-ze show capture interface eth0 udp port 53 count 5 format text  # DNS traffic, text output
+ze show capture interface eth0 udp port 53 format text | first 5  # DNS traffic, text output
 ```
 
 Live packet capture using AF_PACKET raw sockets with BPF filters. Replaces
 `tcpdump` on gokrazy appliances. Default output is base64-encoded pcap (pipe to
 `base64 -d > capture.pcap` for Wireshark). `format text` produces one line per
-packet: `TIMESTAMP PROTO SRC:PORT -> DST:PORT FLAGS LEN HEX`. Limits: count
-1-10000, duration 1s-60s, snap-len 64-65535. One active capture per interface.
+packet: `TIMESTAMP PROTO SRC:PORT -> DST:PORT FLAGS LEN HEX`. Limits: `| first`
+1-10000 packets (default 100), duration 1s-60s (default 10s), snap-len
+64-65535. One active capture per interface.
 Linux only (requires CAP_NET_RAW). Pure Go, no libpcap/cgo dependency.
 
 <!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface -->
@@ -3136,21 +3195,37 @@ arrays allocated for the selected peers' outbound buffers.
 
 The bare output retains the underlying peer diagnostics. Retired spellings
 such as `show bgp family ipv4 unicast`, `show bgp ipv4`, and
-`show bgp ipv4/unicast` report the replacement `show bgp | limit family ipv4/unicast`.
+`show bgp ipv4/unicast` report the replacement `show bgp | limit family ipv4/unicast`,
+and `show bgp peer 192.0.2.1 history` reports `show bgp | history`. A family
+word in such a spelling fills the fix only when it is a registered family:
+`show bgp family ipv4 foo` reports `show bgp | limit family <afi/safi>`.
+`| limit family` itself takes registered names only, so
+`show bgp | limit family ipv4` is refused with `unknown BGP family ipv4` and the
+fix `show bgp | limit family ipv4/unicast`. One other word after `show bgp` is
+the peer selector: `show bgp edge1` runs as `show bgp | limit peer edge1`, and a
+lone view word runs as its view (`show bgp summary` as `show bgp | summary`).
+A peer selector that selects no peer you may see is refused on every view,
+never answered with no rows: `show bgp ghost` reports `no BGP peer matches
+"ghost"`, lists the peers you may see (at most 16, then how many more), and
+its fix selects the first of them (`show bgp | limit peer edge1`). `*`, an
+exclusion such as `!edge1`, two selectors that each select a peer but none in
+common, and a known peer narrowed by a family it lacks still answer, with no
+rows when nothing is left.
+<!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/show_bgp_retired.go -- registerShowBgpRetiredSpellings -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
+<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkAddressFamily, checkPeerSelection -->
 
 `show bgp` declares its columns, pipes, and aliases, while `RegisterChildBoundary`
-confines them so sibling `show bgp *` subjects declare their own metadata.
+confines them so sibling `show bgp *` subjects declare their own metadata. No
+word typed after `show bgp` keeps its metadata: the dispatcher judges that word
+before the pipe chain, so `show bgp ipv4 | capabilities` reports the retired
+spelling's fix rather than a pipe error. A branch with its own declaration
+takes precedence.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
 
-A former one-token family spelling still routes through the overview's
-diagnostic when followed by a pipe. It is refused with the replacement
-syntax. A branch with its own declaration takes precedence.
-<!-- source: internal/component/command/column_order.go -- lookupPath -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, isFamilyArg -->
-
-`ze help command "<path>" --json` shows a command's declared metadata.
+`ze help command "<path>" '|' json` shows a command's declared metadata.
 <!-- source: internal/component/command/column_order.go -- declarationRegistry.declare -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns, registerShapes -->
 
@@ -3163,7 +3238,7 @@ cache server as siblings. When `| summary` is requested, the handler skips
 serializing `cache-servers` and returns the seven counters directly. The RPKI
 plugin declares the override on its `registry.Registration` (`pipeDecls`),
 which every reader that links the composition root sees, so
-`ze help command --json` and `./le cli list` both list `summary` on the
+`ze help command '|' json` and `./le cli list` both list `summary` on the
 command. Each row carries the command's summary and explanation, and the full
 RPKI command list is in `docs/guide/rpki.md`.
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
@@ -3173,8 +3248,9 @@ RPKI command list is in `docs/guide/rpki.md`.
 <!-- source: internal/le/cli/list/report.go -- joinAliases -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
 
-`show bgp summary` was removed in 2026-08. Use `show bgp | summary`.
-An authorization entry for this view keys on `show bgp`.
+`show bgp summary` is no longer a command of its own: the word runs as the
+view, so it answers what `show bgp | summary` answers, the spelling this
+reference uses. An authorization entry for this view keys on `show bgp`.
 
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd; internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases, registerColumns -->
@@ -4621,7 +4697,7 @@ Many commands take a `peer <selector>` argument:
 | `show bgp update-delay` | read-only | The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (`converged`, `establish-wait`, `max-delay`), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon <!-- source: internal/component/bgp/plugins/cmd/peer/update_delay.go -- handleBgpUpdateDelay --> |
 | `request peer <sel> pause` | write | Pause read loop (flow control) |
 | `request peer <sel> resume` | write | Resume read loop |
-| `request peer <sel> teardown [<code>] [<msg>]` | write | Graceful close with NOTIFICATION |
+| `request peer <sel> teardown <cease-subcode> [<message>]` | write | Graceful close with a Cease NOTIFICATION; every word after the subcode is the RFC 9003 Shutdown Communication |
 | `request peer <sel> notify <code> <subcode> [<text>]` | write | Close one peer's session with a NOTIFICATION of exactly that error code and subcode (each 0 to 255, assigned or not). The text, as UTF-8, is the RFC 9003 Shutdown Communication under Cease 2 and 4 and the Data field under every other pair; no text sends no Data. A text that does not fit is refused and the session stays up: more than 128 octets under Cease 2 and 4 (RFC 9003 Section 3, as Ze cannot know the peer takes 255), more than 4075 octets otherwise, or text that is not valid UTF-8. Every word after the subcode is the text, so a text can hold the words `code`, `subcode`, `text` or `hex`; a text whose first word is `text` or `hex` is typed after the keyword `text`. The keyword form `notify code <code> subcode <subcode> [text <text> \| hex <octets>]` is the same command, and the one MCP and the web form send. One specific peer only <!-- source: internal/component/bgp/plugins/cmd/peer/notify.go -- handlePeerNotify; internal/component/bgp/message/notification.go -- BuildTeardownData --> |
 | `request peer <sel> notify <code> <subcode> hex <octets>` | write | The same, with the Data field given verbatim as one word of hexadecimal digits, two per octet (`request peer 192.0.2.1 notify 6 2 hex 0474657374`). Ze sends the octets as they are, with no encoding and no check of their content, so the form can test how a peer handles a malformed Data field. More than 4075 octets (8150 digits), an odd number of digits, or a character other than 0-9, a-f or A-F is refused and the session stays up. The ExaBGP bridge sends this form for `teardown` <!-- source: internal/component/bgp/plugins/cmd/peer/notify.go -- notifyData --> |
 | `request peer <sel> disable [<message>]` | write | Hold the peer administratively down: a running session closes with Cease subcode 2 (Administrative Shutdown) carrying the words after `disable` as the RFC 9003 Shutdown Communication, and ze opens no session and answers an inbound connection with Cease subcode 5 until `enable`. It overrides the config `shutdown` container until a commit adds or removes that container <!-- source: internal/component/bgp/plugins/cmd/peer/admin.go -- disable handler; internal/component/bgp/reactor/peer_admin.go -- Peer.Disable --> |
@@ -4865,12 +4941,12 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `show bgp rib \| limit family <family> \| totals` | read-only | Count distinct destinations and individual matching paths after applying the preceding RIB filters. A destination can have several paths, including paths with different ADD-PATH IDs. <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_totals.go -- countRouteDestinations --> |
 | `show bgp rib \| limit peer <selector>` | read-only | Stream routes for one peer selector |
 | `show bgp rib \| received \| limit covering <address>` | read-only | Stream the received routes whose prefix contains the address, most specific first within each peer. Refused on advertised routes and on `show bgp rib \| best` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, refuseCoveringScope, coveringOnBestRefusal --> |
-| `show bgp rib \| received \| limit exact <prefix>` | read-only | Stream the received routes of exactly that prefix, every ADD-PATH path of it, for example `show bgp rib \| received \| limit exact 10.0.0.0/8`. `limit prefix` is a text filter that also matches longer prefixes sharing its leading text. Refused on advertised routes, on `show bgp rib \| best`, and beside `limit covering` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, parseExactPrefix, refuseExactScope, exactOnBestRefusal, walkConflictRefusal --> |
-| `show bgp rib \| limit path <pattern>` | read-only | Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. `^` first ties the run to the start of the path and `$` last ties it to the end, so `limit path 65001$` lists the routes AS 65001 originates and `limit path ^65010,65001$` lists the routes whose path is exactly those two AS numbers. A `$` anywhere but directly after the last AS number is refused. `show bgp rib \| best` takes the same filter <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePathPattern, pathPattern.matches --> |
+| `show bgp rib \| received \| limit exact <prefix>` | read-only | Stream the received routes of exactly that prefix, every ADD-PATH path of it, for example `show bgp rib \| received \| limit exact 10.0.0.0/8`. `limit prefix` is a text filter that also matches longer prefixes sharing its leading text. Refused on advertised routes, on `show bgp rib \| best`, and beside `limit covering` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, convertExactPrefix, refuseExactScope, exactOnBestRefusal, walkConflictRefusal --> |
+| `show bgp rib \| limit path <pattern>` | read-only | Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. `^` first ties the run to the start of the path and `$` last ties it to the end, so `limit path 65001$` lists the routes AS 65001 originates and `limit path ^65010,65001$` lists the routes whose path is exactly those two AS numbers. A `$` anywhere but directly after the last AS number is refused. `show bgp rib \| best` takes the same filter <!-- source: internal/core/bgp/aspathmatch/aspathmatch.go -- ParsePattern, Pattern.Matches --> |
 | `show bgp rib \| limit regexp <expression>` | read-only | Match an RE2 expression against space-separated decimal ASNs. For example, `limit regexp _65001$` selects paths ending with AS 65001. Quote expressions containing whitespace or pipes |
 | `show bgp rib \| cidr-only` | read-only | Select IPv4 unicast prefixes that differ from the natural /8, /16 or /24 mask for their address class |
-| `show bgp rib \| limit community-list <name>` | read-only | Select retained candidates permitted by the named `policy community-match` list, using its ordered standard, extended or large community entries. Use `\| received` for accepted learned paths only |
-| `show bgp rib \| limit as-path-list <name>` | read-only | Select retained candidates permitted by the named `policy as-path-list`. Use `\| received` for accepted learned paths only |
+| `show bgp rib \| limit community-list <name>` | read-only | Select retained candidates permitted by the named `policy community-match` list, using its ordered standard, extended or large community entries. Use `\| received` for accepted learned paths only. A name no `community-match` list holds is refused, listing the configured ones |
+| `show bgp rib \| limit as-path-list <name>` | read-only | Select retained candidates permitted by the named `policy as-path-list`. Use `\| received` for accepted learned paths only. A name no `as-path-list` holds is refused, listing the configured ones |
 | `show bgp rib \| best` | read-only | Best-path per prefix (combine with `\| reason` for RFC 4271 Section 9.1.2 selection explanation) |
 | `show bgp rib \| adj-rib-in` | read-only | Show raw Adj-RIB-In entries as a flat `routes[]` array holding `address` and `peer`. Each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryRoutes --> |
 | `show bgp rib \| adj-rib-in \| status` | read-only | Adj-RIB-In summary with `total-routes`, `filtered-routes`, `validation-decisions-dropped`, and per-peer `peers[]` count rows <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- status --> |

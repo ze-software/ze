@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
@@ -120,7 +121,7 @@ func TestHandlerTeardown(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -138,7 +139,7 @@ func TestHandlerTeardownWithMessage(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2", "maintenance", "window"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2", "maintenance", "window"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -163,7 +164,7 @@ func TestHandlerTeardownWithoutMessage(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -198,22 +199,62 @@ func TestHandlerTeardownWildcardPeer(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 	ctx.Peer = "*"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
 
+// teardownFreeSubcodeArgs binds tokens to teardown's two leaves with
+// cease-subcode as a free string, so a subcode word the model's uint8 refuses
+// before any handler runs still reaches the handler's own subcode refusal, the
+// second check of the pair.
+func teardownFreeSubcodeArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
+	t.Helper()
+	defs := []command.ArgDef{
+		commandtest.Must(command.NewStringArg(leafCeaseSubcode, nil, nil, command.ArgOptions{Mandatory: true})),
+		commandtest.Must(command.NewStringArg(leafShutdownMessage, []command.UintRange{{Min: 0, Max: 4075}}, nil,
+			command.ArgOptions{Rest: true})),
+	}
+	validated, err := command.ValidateArgs(tokens, defs, nil)
+	require.NoError(t, err, "tokens %q", tokens)
+	return validated
+}
+
 // TestHandlerTeardownInvalidSubcode verifies teardown rejects non-numeric subcode.
 //
-// VALIDATES: Subcode must be a valid uint8.
+// VALIDATES: Subcode must be a valid uint8. The model refuses such a word
+// before any handler runs, so it is bound to a free string leaf here, which
+// reaches the handler's own refusal. The refusal is an operator error that
+// names the typed word, the one-octet reason, and the command that retypes
+// the teardown on the same peer with a valid subcode.
 // PREVENTS: Sending garbage subcode to reactor.
 func TestHandlerTeardownInvalidSubcode(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("abc"))
+	resp, err := handleTeardown(ctx, teardownFreeSubcodeArgs(t, "abc"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+	assertInvalidCeaseSubcodeRefusal(t, resp, err, "abc")
+}
+
+// assertInvalidCeaseSubcodeRefusal checks that the teardown refusal of word on
+// peer 192.0.2.1 is an operator error naming the word, the one-octet reason,
+// and the exact retyped command, and that the response carries the same text,
+// rendered whole with no parse error appended to the why.
+func assertInvalidCeaseSubcodeRefusal(t *testing.T, resp *plugin.Response, err error, word string) {
+	t.Helper()
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "teardown must refuse an invalid subcode with *opererr.Error, got %T", err)
+	assert.Equal(t, `invalid subcode "`+word+`": a Cease subcode is a whole number from 0 to 255`, refusal.Problem())
+	assert.Contains(t, refusal.Why(), "one-octet field")
+	assert.Contains(t, refusal.Why(), "RFC 4271 Section 4.5")
+	assert.Equal(t, "request peer 192.0.2.1 teardown 2", refusal.Fix())
+	assert.Equal(t, `invalid subcode "`+word+`": a Cease subcode is a whole number from 0 to 255`+"\n"+
+		"The NOTIFICATION carries the Cease subcode (RFC 4486 Section 3) in a one-octet field "+
+		"(RFC 4271 Section 4.5). Ze cannot send this value, so the session stays up. "+
+		"Subcode 2 is Administrative Shutdown.\n"+
+		"fix: request peer 192.0.2.1 teardown 2", resp.Error)
 }
 
 // The five peer-add cases these lines described live in create_test.go, beside
@@ -583,7 +624,7 @@ func TestHandlerTeardownByName(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "router-east"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -614,7 +655,7 @@ func TestHandlerTeardownUnknownName(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "nonexistent"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("2"))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "teardown", "error must name the action")
@@ -643,7 +684,7 @@ func TestHandlerTeardownSelectorParity(t *testing.T) {
 		ctx := newTestContext(reactor)
 		ctx.Peer = "as65001"
 
-		resp, err := handleTeardown(ctx, commandtest.Args("2"))
+		resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 		require.NoError(t, err)
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 		require.Len(t, reactor.teardownCalls, 1)
@@ -658,7 +699,7 @@ func TestHandlerTeardownSelectorParity(t *testing.T) {
 		ctx := newTestContext(reactor)
 		ctx.Peer = "!router-east"
 
-		resp, err := handleTeardown(ctx, commandtest.Args("2"))
+		resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2"))
 		require.Error(t, err)
 		assert.Equal(t, plugin.StatusError, resp.Status)
 		assert.Empty(t, reactor.teardownCalls, "an exclusion selector must tear down nothing")
@@ -766,7 +807,9 @@ func TestHandlerFlushAddressList(t *testing.T) {
 
 // TestHandlerTeardownSubcodeOutOfRange verifies teardown rejects subcode > 255.
 //
-// VALIDATES: Subcode must fit in a uint8 (0-255).
+// VALIDATES: Subcode must fit in a uint8 (0-255). The model refuses 256
+// before any handler runs, so it is bound to a free string leaf here, which
+// reaches the handler's own range refusal.
 //
 // PREVENTS: Truncated subcode reaching reactor on out-of-range input.
 func TestHandlerTeardownSubcodeOutOfRange(t *testing.T) {
@@ -774,8 +817,9 @@ func TestHandlerTeardownSubcodeOutOfRange(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleTeardown(ctx, commandtest.Args("256"))
+	resp, err := handleTeardown(ctx, teardownFreeSubcodeArgs(t, "256"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "invalid subcode")
+	assertInvalidCeaseSubcodeRefusal(t, resp, err, "256")
 }

@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md — show bgp peer selection
+// Design: docs/architecture/api/commands.md — show bgp | limit peer selection
 // Overview: summary.go — handleBgpOverview, which refuses an unmatched peer selector
 // Related: session_facts.go — the session-facts view, which refuses one the same way
 

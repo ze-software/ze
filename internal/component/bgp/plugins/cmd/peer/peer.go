@@ -601,14 +601,16 @@ func buildPeerStatisticsBranch(p *plugin.PeerInfo) map[string]any {
 // Subcode is the Cease subcode per RFC 4486.
 // RFC 9003 Section 2: the message is the Shutdown Communication of subcodes 2
 // and 4, and an empty message sends the subcode's name instead.
+// It reads the leaves the model bound: cease-subcode, typed bare or after its
+// keyword, and message, which takes every word after it (ze:rest-of-line).
 func handleTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
 	_, errResp, err := pluginserver.RequireReactor(ctx)
 	if err != nil {
 		return errResp, err
 	}
 
-	if len(args) < 1 {
+	subcodeWord, found := validated.Value(leafCeaseSubcode)
+	if !found {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "usage: peer <ip> teardown <subcode> [message]",
@@ -626,29 +628,20 @@ func handleTeardown(ctx *pluginserver.CommandContext, validated command.Validate
 		return errResp, err
 	}
 
-	// Parse subcode
-	code, err := parseUint(args[0])
+	// A word that is not a number, or a number above 255, cannot be sent as a
+	// Cease subcode (RFC 4486 Section 3), whose Error subcode field is one octet.
+	// RFC 4271 Section 4.5: "This 1-octet unsigned integer provides more specific information about the nature of the reported error."
+	code, err := parseUint(subcodeWord)
 	if err != nil {
-		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("invalid subcode: ").Str(args[0]).String(),
-		}, fmt.Errorf("invalid subcode %s: %w", args[0], err)
+		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord)
 	}
 	if code > 255 {
-		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("invalid subcode: ").Str(args[0]).Str(" (must be 0-255)").String(),
-		}, fmt.Errorf("subcode out of range: %d", code)
+		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord)
 	}
 	subcode := uint8(code)
 
-	// RFC 9003 Section 2: the optional Shutdown Communication (remaining args joined).
-	var shutdownMsg string
-	if len(args) > 1 {
-		shutdownMsg = textbuf.Join(args[1:], " ")
-	}
+	// RFC 9003 Section 2: the optional Shutdown Communication (the message leaf).
+	shutdownMsg := shutdownMessage(validated)
 
 	// Ze's teardown is a Cease whose communication rides only under
 	// Administrative Shutdown and Administrative Reset (RFC 9003 Section 2).
@@ -700,6 +693,31 @@ func handleTeardown(ctx *pluginserver.CommandContext, validated command.Validate
 		Status: plugin.StatusDone,
 		Data:   plugin.Map(resp),
 	}, nil
+}
+
+// invalidCeaseSubcodeRefusal refuses the teardown of the peer selector names
+// because subcodeWord, the typed Cease subcode, does not fit the one-octet
+// NOTIFICATION Error subcode: it is not a number, or it is above 255. The
+// problem line quotes the word and states the range, so no parse error is
+// carried as evidence. The session stays up. The fix retypes the same command
+// on the same selector with subcode 2, Administrative Shutdown. selector is
+// the one ResolveSinglePeer already accepted, so it names exactly one peer.
+func invalidCeaseSubcodeRefusal(selector, subcodeWord string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Str("invalid subcode ").Quoted(subcodeWord).
+		Str(": a Cease subcode is a whole number from 0 to 255")
+
+	var fix textbuf.Buffer
+	fix.Str("request peer ").Str(selector).Str(" teardown 2")
+
+	fault := opererr.New(
+		problem.String(),
+		"The NOTIFICATION carries the Cease subcode (RFC 4486 Section 3) in a one-octet field "+
+			"(RFC 4271 Section 4.5). Ze cannot send this value, so the session stays up. "+
+			"Subcode 2 is Administrative Shutdown.",
+		fix.String(),
+	)
+	return plugin.OperatorErrorResponse(fault), fault
 }
 
 // parseUint parses a string as unsigned integer.

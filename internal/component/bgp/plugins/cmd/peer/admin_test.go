@@ -18,7 +18,7 @@ func TestHandlerPeerDisableCarriesMessage(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handlePeerDisable(ctx, commandtest.Args("back", "soon"))
+	resp, err := handlePeerDisable(ctx, peerVerbArgs(t, "disable", "back", "soon"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	require.Len(t, reactor.adminCalls, 1)

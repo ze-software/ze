@@ -25,7 +25,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -1771,28 +1770,10 @@ func TestHandleUpdate_TextSubcommand(t *testing.T) {
 		"nlri", "add", "10.0.0.0/24",
 	}
 
-	resp, err := handleUpdate(ctx, commandtest.Args(args...))
+	resp, err := handleUpdate(ctx, updateArgs(t, args...))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 	require.Len(t, reactor.announceCalls, 1)
-}
-
-// TestHandleUpdate_UnknownEncoding verifies unknown encoding returns error.
-//
-// VALIDATES: Unsupported encodings fail with clear error.
-// PREVENTS: Silent failure or panic.
-func TestHandleUpdate_UnknownEncoding(t *testing.T) {
-	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
-		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
-		Peer:   "*",
-	}
-
-	args := []string{"unknown", "some", "args"}
-
-	_, err := handleUpdate(ctx, commandtest.Args(args...))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown encoding")
 }
 
 // =============================================================================

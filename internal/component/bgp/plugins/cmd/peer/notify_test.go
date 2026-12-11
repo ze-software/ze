@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -31,6 +30,16 @@ func notifyArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
 	t.Helper()
 	validated, err := command.ValidateModelArgs(notifyPath, tokens, notifySelector)
 	require.NoError(t, err, "tokens %q", tokens)
+	return validated
+}
+
+// peerVerbArgs judges tokens against the leaves the model declares for
+// `request peer <sel> <verb>`, as every route does before it calls the
+// handler, and fails the test when the model refuses them.
+func peerVerbArgs(t *testing.T, verb string, tokens ...string) command.ValidatedArgs {
+	t.Helper()
+	validated, err := command.ValidateModelArgs("request peer "+verb, tokens, notifySelector)
+	require.NoError(t, err, "request peer %s %q", verb, tokens)
 	return validated
 }
 
@@ -249,7 +258,7 @@ func TestHandlerTeardownStaysCease(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
 		ctx.Peer = "192.0.2.1"
-		_, err := handleTeardown(ctx, commandtest.Args(tc.args...))
+		_, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", tc.args...))
 		require.NoError(t, err)
 		require.Len(t, reactor.teardownCalls, 1)
 		assert.Equal(t, uint8(6), reactor.teardownCalls[0].code)
@@ -259,7 +268,7 @@ func TestHandlerTeardownStaysCease(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
-	resp, err := handleTeardown(ctx, commandtest.Args("2", strings.Repeat("a", 130)))
+	resp, err := handleTeardown(ctx, peerVerbArgs(t, "teardown", "2", strings.Repeat("a", 130)))
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, message.ErrTeardownTextRefused), "%v", err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
