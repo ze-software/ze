@@ -285,6 +285,9 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // It reads pipes only: the dispatcher judges every word typed after `show bgp`
 // (a view word, a retired spelling declared in show_bgp_retired.go, the
 // default `peer` key, or a refusal) and every `| limit` value before this runs.
+// A `| limit peer` selector that selects no peer the caller may see is refused
+// here, on every view, because only the handler holds the peers
+// (selector_refusal.go).
 func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	families, errResp, err := parseLimitFamilies(validated)
 	if err != nil {
@@ -324,6 +327,16 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 		return authResp, authErr
 	}
 	peers := filterPeersBySelectors(authorizedPeers, selectors)
+	if len(peers) == 0 {
+		// A selector that names no peer the caller may see is refused rather
+		// than answered with no rows. It is judged before the family
+		// narrowing, so a known peer that lacks the family still answers
+		// no rows, and against authorizedPeers, so a peer the caller's grant
+		// hides is neither matched nor listed.
+		if selector, unmatched := unmatchedLivePeerSelector(authorizedPeers, selectors); unmatched {
+			return unmatchedSelectorResponse(selector, liveKnownPeers(authorizedPeers))
+		}
+	}
 	peers = filterPeersByFamilies(peers, families)
 
 	var selectedFamily family.Family

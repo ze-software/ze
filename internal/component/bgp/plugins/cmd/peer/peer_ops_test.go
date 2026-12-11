@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -541,12 +543,13 @@ func TestBgpPeerCapabilitiesNoPeer(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
-// TestBgpPeerCapabilitiesNotFound verifies an unmatched peer selector returns
-// StatusDone with an empty peers[] slice.
+// TestBgpPeerCapabilitiesNotFound verifies an unmatched peer selector under
+// `| capabilities` is refused naming the peers the caller may see, with no data.
 //
-// VALIDATES: buildPeerCapabilitiesResponse returns StatusDone with empty peers: []
-// for an unmatched selector.
-// PREVENTS: Nil pointer on peer not found.
+// VALIDATES: handleBgpOverview answers an unmatched selector with an operator
+// refusal (problem, why, fix) and no data.
+// PREVENTS: an unknown peer answering an empty list that reads as 'no
+// capabilities'; nil pointer on peer not found.
 func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -556,13 +559,14 @@ func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	ctx := newTestContext(reactor)
 
 	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.99", pipeOpCapabilities))
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusDone, resp.Status)
-	envelope, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	rows, ok := envelope[fieldPeers].(plugin.Slice[plugin.Map])
-	require.True(t, ok)
-	assert.Empty(t, rows)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "want an operator refusal, got %v", err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Nil(t, resp.Data, "a refused selector answers no data, so no other peer's capabilities")
+	assert.Equal(t, `no BGP peer matches "192.0.2.99"`, refusal.Problem())
+	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are 192.0.2.1", refusal.Why())
+	assert.Equal(t, "show bgp | limit peer 192.0.2.1", refusal.Fix())
 }
 
 // TestHandlerTeardownByName verifies teardown resolves peer by name.

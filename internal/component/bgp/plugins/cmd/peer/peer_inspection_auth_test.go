@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -602,11 +603,16 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, aliasRowsAfter)
 
-	aliasByLiveName, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp | limit peer p1 | session-facts")
-	require.NoError(t, err)
-	assert.Empty(t, aliasByLiveName, "ambiguous secondary IP alias must not match live p1 by name when configured-only p2 shares its IP")
-
-	aliasByCfgName, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp | limit peer p2 | session-facts")
-	require.NoError(t, err)
-	assert.Empty(t, aliasByCfgName, "ambiguous secondary IP alias must not match configured-only p2 by name when live p1 shares its IP")
+	// The alias sees no peer, so a hidden p1 or p2 is refused exactly like a peer
+	// that does not exist: no data, neither name nor their shared address revealed.
+	d := aliasCtx.Server.Dispatcher()
+	missing := dispatchRefused(t, d, aliasCtx, "show bgp | limit peer ghost | session-facts")
+	for _, tc := range []struct{ name, other string }{{"p1", "p2"}, {"p2", "p1"}} {
+		hidden := dispatchRefused(t, d, aliasCtx, "show bgp | limit peer "+tc.name+" | session-facts")
+		assert.Equal(t, "no BGP peer matches "+strconv.Quote(tc.name), hidden.Problem())
+		assert.Equal(t, missing.Why(), hidden.Why(), "%s: a hidden peer reads as a missing one", tc.name)
+		assert.Equal(t, "show bgp", hidden.Fix(), "%s: the alias may see no peer", tc.name)
+		assert.NotContains(t, hidden.Error(), sharedIP.String(), "%s", tc.name)
+		assert.NotContains(t, hidden.Error(), tc.other, "%s", tc.name)
+	}
 }

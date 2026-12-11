@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -97,7 +98,8 @@ func overviewPeerCount(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserv
 // VALIDATES: each declared retired spelling answers its exact fix, a typed
 // placeholder fills only a registered family and `*` copies no word; a word
 // no pattern takes falls to the default `peer` key when its kind accepts it,
-// else to the leftover-word refusal; a lone view word runs as its view; and
+// else to the leftover-word refusal; a name no visible peer holds is refused,
+// as its pipe form is; a lone view word runs as its view; and
 // a `| limit family` value is judged by the address-family kind.
 // PREVENTS: `show bgp ipv4 rubbish` answering the ipv4 summary (a different
 // question's answer, plan/journal/silent-fall-through.md, 2026-08-21), a
@@ -184,11 +186,18 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 			canonical, err := command.CanonicalLine(tc.line)
 			require.NoError(t, err, "%q", tc.line)
 			assert.Equal(t, tc.canonical, canonical, "%q", tc.line)
-			assert.Equal(t, overviewPeerCount(t, d, ctx, tc.canonical), overviewPeerCount(t, d, ctx, tc.line),
-				"%q answers as its pipe form", tc.line)
 		}
+		assert.Equal(t, overviewPeerCount(t, d, ctx, "show bgp | limit peer 192.0.2.1"), overviewPeerCount(t, d, ctx, "show bgp 192.0.2.1"),
+			"a selected peer answers as its pipe form")
 		assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp 192.0.2.1"))
-		assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp nonsense"), "a name no peer holds selects none")
+		for _, word := range []string{"nonsense", "edge1"} {
+			short := dispatchRefused(t, d, ctx, "show bgp "+word)
+			piped := dispatchRefused(t, d, ctx, "show bgp | limit peer "+word)
+			assert.Equal(t, piped.Error(), short.Error(), "%q is refused as its pipe form", word)
+			assert.Equal(t, "no BGP peer matches "+strconv.Quote(word), short.Problem())
+			assert.Contains(t, short.Why(), "The peers you may see are 192.0.2.1")
+			assert.Equal(t, "show bgp | limit peer 192.0.2.1", short.Fix())
+		}
 	})
 
 	t.Run("a lone view word runs as its view", func(t *testing.T) {

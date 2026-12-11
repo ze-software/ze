@@ -200,7 +200,8 @@ func authorizeLiveOverviewPeers(ctx *pluginserver.CommandContext) ([]plugin.Peer
 // the active delivery graph with zero preview compilation. Only when a selected
 // resolved static peer has no live object does a plugin query capture applied
 // inputs without acquiring txLock, compile one request-local read preview, and
-// verify the applied snapshot before serializing.
+// verify the applied snapshot before serializing. A `| limit peer` selector
+// that selects no peer the caller may see is refused (selector_refusal.go).
 func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, selectors []string, families []family.Family) (*plugin.Response, error) {
 	if ctx == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
@@ -229,6 +230,22 @@ func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, selectors []str
 	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selectors, families, isOperator, procName)
 	if errResp != nil {
 		return errResp, err
+	}
+	if len(entries) == 0 {
+		if len(selectors) > 0 {
+			// A selector that names no peer the caller may see is refused, as
+			// on every other `show bgp` view. The entries collected with no
+			// selector and no family are the peers the caller may see, so a
+			// peer its grant hides is neither matched nor listed, and a known
+			// peer that lacks a selected family still answers no rows.
+			visible, visibleResp, visibleErr := collectAuthorizedSessionFacts(ctx, nil, nil, isOperator, procName)
+			if visibleResp != nil {
+				return visibleResp, visibleErr
+			}
+			if selector, unmatched := unmatchedSessionFactSelector(visible, selectors); unmatched {
+				return unmatchedSelectorResponse(selector, sessionFactKnownPeers(visible))
+			}
+		}
 	}
 
 	slices.SortFunc(entries, compareSessionFactEntries)

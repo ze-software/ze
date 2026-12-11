@@ -1,7 +1,7 @@
 // VALIDATES: `show bgp [| limit peer <sel>] | session-facts` dispatches through the
 // registered pipe filter, orders rows by numeric address/port/canonical path,
-// preserves multiple peers sharing an IP on different ports, and answers an
-// empty slice with no error on an empty match.
+// preserves multiple peers sharing an IP on different ports, and refuses a
+// selector that matches no visible peer.
 // PREVENTS: dropping a second same-IP peer or mis-sorting rows in session-facts.
 
 package peer
@@ -93,15 +93,9 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "/bgp/peer/edge-a", sameIP.Peers[0]["canonical-path"])
 	assert.Equal(t, "/bgp/peer/edge-b", sameIP.Peers[1]["canonical-path"])
 
-	// Non-matching IP returns an empty peers slice with no error.
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 198.51.100.1 | session-facts")
-	require.NoError(t, err)
-	raw, err = json.Marshal(resp.Data)
-	require.NoError(t, err)
-	var empty struct {
-		Peers []map[string]any `json:"peers"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &empty))
-	require.NotNil(t, empty.Peers)
-	assert.Empty(t, empty.Peers)
+	// A selector that selects no visible peer is refused, never answered with no rows.
+	refusal := dispatchRefused(t, ctx.Server.Dispatcher(), ctx, "show bgp | limit peer 198.51.100.1 | session-facts")
+	assert.Equal(t, `no BGP peer matches "198.51.100.1"`, refusal.Problem())
+	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are edge-a (192.0.2.2), edge-b (192.0.2.2), ten (192.0.2.10)", refusal.Why())
+	assert.Equal(t, "show bgp | limit peer edge-a", refusal.Fix())
 }
