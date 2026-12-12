@@ -11,19 +11,15 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-11 |
+| Updated | 2026-12-12 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-<!-- DESIGN and WRITE (up to, not including, the judge) by a ze-work agent of
-     session 90d63be0, 2026-12-11. Next: the main session runs ze-design-judge,
-     then presents the design. Status stays `design` until Thomas approved. -->
-
 ## Task
 
-Two owner rulings of 2026-12-11 (`plan/records/ruling-policy-address-group-everywhere.md`). Thomas (voice-transcribed): "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code", read as: every config leaf where an operator writes addresses or prefixes to match accepts `@name`. And, relayed by the main session: a BGP prefix-list entry may name a group, each member becoming an entry with that entry's `ge` and `le`.
+This design applies the ten rulings in `plan/records/ruling-policy-address-group-everywhere.md` and the shared contracts in `plan/post-release/features/spec-policy-address-group.md`. An operator defines `policy { address-group branches { cidr [ 10.20.0.0/16 2001:db8:20::/48 ]; } }` once. The same `@branches` can select dynamic peers, trusted sources, routes and labels. The policy registry owns the definitions. A BGP prefix-list continues to match routes. Each entry that names a group applies its own length bounds to each prefix in both families.
 
-The foundation (`plan/post-release/features/spec-policy-address-group.md`) owns the group, the shared member type, the member rule, the per-family resolution and the reference source. This spec makes these consumers use them:
+Every position below uses the foundation's `address-member` type from `ze-policy-conf`. None declares a reader for live member sources. The reference check refuses a group fed by `dns` or `url` here, even if data is cached. These positions require the same membership through validation and application of a configuration. They never turn an unresolved name into an empty result. Port, interface, mark and MAC groups are distinct types and cannot satisfy an address reference.
 
 | # | Config path | Shape | What it gains |
 |---|-------------|-------|---------------|
@@ -33,22 +29,50 @@ The foundation (`plan/post-release/features/spec-policy-address-group.md`) owns 
 | M13 | `policy statement * rule * when prefix <key> { ge le }` | list key | `@group` as a key: each member becomes a condition entry with the key's `ge` and `le` |
 | M14 | `policy statement * rule * when next-hop` | leaf-list | `@group` |
 | M15 | `policy prefix-list * entry * prefix` | leaf beside `ge`, `le` | `@group`: each member becomes a route-matching entry with the entry's bounds (ruling 2) |
-| M16 | `mrt peer-filter` | leaf-list of addresses | `@group`, and a message matches when a member holds its peer address (D-6) |
+| M16 | `mrt peer-filter` | leaf-list of addresses | `@group`, and a message matches when a member contains its peer address |
 | M23 | `environment looking-glass next-hop-range <key>` | list key with `name` | `@group` as a key: every member is a range carrying that name |
 
 M23 is a membership match: the looking glass tests each next hop for containment in the ranges to choose the label it shows, so the ruling covers it. It sits in this spec, not the services spec the census proposed, because its reader is in `internal/component/config`, which this spec already changes for M11, and the ranges label BGP next hops.
 
-Behavior that changes for literals too: the leaves that adopt the shared type refuse host bits with the member rule's fix where they masked them before (`blackhole prefixes`, `when next-hop`, `next-hop-range`), and the readers that dropped an entry they could not parse (`dynamicGroupRanges`, MRT `New`) see only refused or resolved members.
+### Prefix lengths
+
+Apply `policy.ParsePrefixBounds` for every expanded member in both a named list and an inline condition. A written bound must be at least the member length and at most its family maximum. With both bounds, `ge` must not exceed `le`. With neither, each prefix matches exactly. With only `ge`, the upper bound is that family's maximum. With only `le`, the lower bound is that member's length.
+
+For `cidr [ 203.0.113.0/24 2001:d00::/24 ]`, `le 26` works for both. For `cidr [ 203.0.113.0/24 2001:db8:c::/48 ]`, no common explicit upper bound works. Reject the entire bounded entry in the latter case. Name the entry, group, offending member and bound, and give a valid repair. Removing the bound means exact matches. To keep different limits, use separate groups with their own entries. Never discard a family, clamp a bound or give just one member exact matching. This follows the December 11 prefix-list decision in `docs/architecture/core-design.md` and the existing literal rules.
+
+### Empty definitions and explicit nobody
+
+- Keep an empty definition ready. `range [ @standby 10.20.0.0/16 ]` admits only that range until the operator adds members to `standby`. A missing name always fails. A present empty list and a list of only empty definitions fail even on a deny condition. Adding an unrelated prefix-list entry cannot rescue a sole empty reference in an entry's scalar `prefix`.
+- A key list judges its keys together. In `when prefix` or `next-hop-range`, an empty group beside a populated key contributes nothing. Resolve the keys together and retain each expansion's originating key to attach its own bounds or label. A literal `none` cannot be a key. A key naming a group with `cidr [ none ]` contributes no matches.
+- On a scalar or leaf-list, literal `none` stands alone. It and a group holding it match nobody, even in a deny rule. A group holding it beside other groups or prefixes adds no matches. A positive condition with no matches stays a false condition. Removing that condition would make the rule broader. Each cumulative blackhole list is resolved at the level where written before merging, so an explicit nobody adds no authorization and does not erase inherited prefixes.
+- A group with `cidr [ none ]` is a member for the empty-definition rule. `[ @standby @quarantine ]` with empty `standby` and explicit nobody in `quarantine` matches nobody. The interpretations that need confirmation are in the foundation's choices.
+
+All eight positions refuse explicit prefixes with host bits. Use the shared covered-member predicate for leaf-lists. Delete a redundant covered member, otherwise give the canonical network as the repair. For keys always offer the network rename. Every bare host becomes a /32 or /128. The refusal includes the offending path and value, why it cannot be matched as written and the exact corrective command. Changing a key must preserve its children.
+
+## Startup and transactions
+
+The whole-tree reference walk judges all eight paths, including map keys and the `environment` subtree. The foundation scopes failures by the narrowest service block and passes the cause of an excluded definition to each referring block on the next pass. Original-tree validators run on the same candidate. They leave a member or reference failure to that walk so a second, unscoped error cannot preempt the correct report. They still enforce their own constraints after successful expansion.
+
+| Path | Startup behavior | Registration |
+|------|------------------|--------------|
+| `bgp/peer[*]`, `bgp/group[*]`, `bgp/group[*]/peer[*]` | Hold the failed peer or group only. For a failure on a group, report its affected peers or dynamic template. For one grouped peer, keep the other peers and the enclosing group. A successful correction starts the held peers without restarting unrelated sessions. | The BGP config owner registers the three service blocks. Extend the existing matcher to consume more than one complete keyed segment and return the longest concrete path. Keep fixed and terminal-wildcard registrations working. Include both keys in a grouped peer report. |
+| Global `bgp` outside those blocks, including global blackhole authorization, and `policy/statement`, `policy/prefix-list` | An invalid essential definition refuses the start. Never omit the filter or install a shortened chain. | No service block. Mark the BGP and prefix-filter owners as boot holders for their roots, and cover the statement root under its policy owner for the foundation's registration check. Preserve the narrower peer and definition exclusions. |
+| `mrt` and `control-plane-protection` | Exclude just the affected additional service. A bad BGP range is a group failure, never an independent error that removes CoPP. CoPP derives neighbors from the remaining tree. | MRT and CoPP each register their own root as a service block. |
+| `environment/looking-glass/next-hop-range` | Omit only the label list. Keep the looking glass and its listeners running. | Keep the more specific of the two existing LG blocks and its scoped validator. |
+
+Set `HoldsBoot` on the registrations for BGP, filter_prefix and the policy owner of statements. This covers the three essential paths in the foundation's pairing test. The flag also prevents `config/dataplane_start_exclude.go` from pruning a data-plane mismatch under a registered root, including the whole `policy` root. It does not scope a reference error. Test that distinction explicitly. A bad member in a peer or definition still takes its narrower service or definition block. A failure of RPKI alone still leaves BGP running. The breadth of the policy registration is a choice for Thomas.
+
+For each exclusion report the concrete path, cause and fix in the startup log and under the same code in `ze doctor`. Preserve the written configuration for repair. Commit, offline validation and reload refuse the same invalid candidate as a whole. Register original-tree validation for the bounds in the owning policy and prefix-list modules, using the same compiler checks as application, even on unattached entries. Reject reversed bounds even when `none` yields no concrete prefix. Do not rely on a plugin verifier alone.
 
 ## Required Reading
 
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
-  → Constraint: one type, one resolution; an unknown name is an error, never an empty list; an empty group's meaning is each consumer's rule
+  → Constraint: one type, one resolution; an unknown name is an error, never an empty list; the source distinguishes empty definitions, explicit nobody and absent lists
 - [ ] `ai/doors/system.md`, `ai/doors/bgp-engine.md`, `ai/doors/bgp-plugins.md` - process boundary, gates
   → Constraint: a BGP plugin can run forked: it sees a group only in a delivered `policy` section; `ze_bgp` code may not be imported by always-on code, so the range reader stays in the config component
 - [ ] `ai/doors/config-yang.md` - delivery and validation
-  → Constraint: the schema walk does not reach `environment` (the looking glass reader's own note), so the M23 refusals run in its registered tree validator
+  → Constraint: the reference walk reaches `environment` even though the custom-validator section list omits it. M23 also retains its scoped validator for range-specific checks
 - [ ] `ai/doors/system-plugins.md`, `ai/doors/api-surfaces.md`, `ai/doors/appliance.md` - CoPP, MRT, the looking glass, the config tree's system part
   → Constraint: "A leaf-list read as one value" and silent skips are the recurring trap
 - [ ] `docs/architecture/core-design.md`, Design decisions
@@ -68,26 +92,35 @@ Behavior that changes for literals too: the leaves that adopt the shared type re
 - [ ] `internal/component/bgp/config/bus_participants.go` - `dynamicGroupRanges` parses `range` itself and skips an entry that does not parse
 - [ ] `internal/component/bgp/config/resolve.go` - `resolveDynamicGroup` reads ranges through `config.BGPRemoteRanges`
 - [ ] `internal/component/bgp/blackholecfg/blackholecfg.go` - `parseLevel` refuses a `prefixes` entry that does not parse and masks host bits
-- [ ] `internal/component/policy/match_prefix.go` - `CompilePrefixEntries` reads `when prefix` keys with their bounds through `ParsePrefixBounds`
+- [ ] `internal/component/policy/match_prefix.go` - `CompilePrefixEntries` reads `when prefix` keys with their bounds through `ParsePrefixBounds`, which masks host bits and checks both bounds against the prefix and its family maximum
 - [ ] `internal/component/policy/match_route.go` - `compileRouteNextHop` parses and masks each next-hop prefix; it ignores its `InstanceResolver`
 - [ ] `internal/component/bgp/policychain/match_prefix.go` - `compileBGPPrefixCondition` and `compileBGPNextHopCondition`, the BGP twins, ignore their resolver too
-- [ ] `internal/component/bgp/plugins/filter_prefix/config.go` - `parsePrefixLists` reads the policy section; `parseOneEntry` reads one `prefix` with `ge`/`le`
+- [ ] `internal/component/bgp/plugins/filter_prefix/config.go` - `parsePrefixLists` reads the policy section; `parseOneEntry` reads one `prefix` with `ge`/`le` through the same masking `ParsePrefixBounds`
 - [ ] `internal/component/bgp/plugins/filter_prefix/condition.go` - `conditionEntries` resolves the named prefix-list through the resolver and parses its entries
 - [ ] `internal/component/policy/registry.go` - `collect` stores every non-filter `policy` list as data; `LookupData` answers it
 - [ ] `internal/component/bgp/policychain/chain.go` - `registryResolver` answers `LookupData` first, then filter instances
 - [ ] `internal/plugins/mrt/component.go` - `New` builds `peerSet` from `PeerFilter` and drops an entry that is not an address
-- [ ] `internal/component/config/lg_next_hop_ranges.go` - `ExtractLGNextHopRanges` refuses a non-prefix key, a mapped range, a duplicate range and more than 256 entries; masks host bits; runs as a registered tree validator
+- [ ] `internal/component/config/lg_next_hop_ranges.go` - `ExtractLGNextHopRanges` refuses a non-prefix key, a mapped range, a duplicate range and more than 256 entries; masks host bits; runs from a scoped validator as well as startup and reload
+- [ ] `internal/component/config/validate_sections.go` - `validateCustomSectionsSchema` calls `referenceFailures` over the whole tree independently of `validatedSections`
+- [ ] `internal/component/config/service_blocks.go` - `matchWildcardServiceBlock` handles only a terminal wildcard. `groupScopedFailures` fails on an unscoped error and merges nested exclusions into the parent
+- [ ] `internal/component/lg/register.go` - registers both the service and its narrower range block. `validateNextHopRanges` checks the latter
+- [ ] `internal/component/policy/rib_compile.go` - `compileRouteChain` supplies a resolver over the candidate policy map. It must check that the requested kind exists before indexing its map
+- [ ] `internal/component/bgp/plugins/rib/config_tx.go` - `parseRIBConfigSections` reads the policy registry before calling `parseBlackholeConfig` for BGP
+- [ ] `internal/component/bgp/plugins/rpki/rpki_config.go` - `parsePeerActions` reads the agreement with `blackholecfg.Parse`. The same plugin's `doctor.go` currently discards its error
+- [ ] `internal/component/bgp/config/loader_create.go` - `createTreeReloadFunc` rebuilds the candidate via `TreeFromPluginMap`. `reloadPeersFromTree` resolves the dynamic templates and rebuilds the peer populations
+- [ ] `internal/plugins/mrt/register.go` - `runEngine` verifies into a pending configuration, replaces the component on apply and currently does nothing on rollback
+- [ ] `internal/component/bgp/plugins/filter_prefix/config_tx.go` - `installPrefixLists` holds no state. The compiled condition decides membership
 
 **Behavior to preserve:**
-- Every literal accepted today with no host bits is accepted with the same meaning; refusal words of the readers above are kept for literals
-- A dynamic group with no range is refused as today; GTSM publishes one source per resolved range as today
-- A prefix-list's first-match order; a statement's `when prefix` is an any-match of its entries
+- Canonical prefixes keep their meaning and existing bare peer addresses match one host. Invalid values get the foundation's common refusal
+- A dynamic group with no `range` leaf is refused as today; GTSM publishes one source per resolved range as today
+- A prefix-list preserves entry order and matches any entry (`filter_prefix/match.go`, `matchesPrefix`). Statement rules still decide actions in rule order
 - MRT state-change records are written for every peer whatever `peer-filter` holds
 
 **Behavior to change:**
 - Each leaf above takes the shared type and accepts `@group`
 - `dynamicGroupRanges` reads through `config.BGPRemoteRanges`; MRT refuses rather than drops
-- Host bits are refused with the member rule's fix in `blackhole prefixes`, `when next-hop`, `next-hop-range`, `peer-filter` and `trusted-source`
+- Host bits are refused with the member rule's fix in all eight positions. MRT previously accepted only hosts in its runtime reader. The config and CoPP range readers used `netip.ParsePrefix` without a canonical network check
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -96,22 +129,27 @@ Behavior that changes for literals too: the leaves that adopt the shared type re
 | Shared type, source, resolution | the foundation spec | `@group` completion, commit judgment, per-family prefixes | Extends nothing; every consumer here calls them |
 | Policy registry data and `InstanceResolver` | `policy/registry.go` `collect`, `LookupData`; `policychain/chain.go` `registryResolver` | Gives a compiler any `policy` list by type and name | Extends: the condition compilers and the prefix-list parse fetch a group through it |
 | One reader of `range` | `config/bgp_neighbor_sources.go` `BGPRemoteRanges` | Shared by the BGP resolve and CoPP | Extends: takes the groups; replaces the lenient copy in `bus_participants.go` |
-| Blackhole rule parse | `blackholecfg` `Parse`, `parseLevel` | One parse for the three deciders | Extends: takes the groups from each caller |
+| Blackhole rule parse | `blackholecfg` `Parse`, `parseLevel` | One parse for the RIB, RPKI, community filter, announcement gate and diagnostics | Extends: takes the groups from each caller |
 | `ParsePrefixBounds` | `policy/match_prefix.go` | Validates `ge`/`le` against one prefix | Extends: called once per group member |
-| LG tree validator | `config/lg_next_hop_ranges.go`; `lg/register.go` | Refuses bad ranges at commit, validate, start, reload | Extends: resolves groups itself, because the reference walk does not reach `environment` |
-| `ConfigReads` | `registry.Registration.ConfigReads` | Delivers read roots | Extends: CoPP, filter_community, MRT and the BGP plugin read `policy` (filter_prefix already does) |
+| LG tree validator | `config/lg_next_hop_ranges.go`; `lg/register.go` | Refuses bad ranges at commit, validate, start, reload | Extends range-specific validation after the whole-tree reference check |
+| `ConfigReads` | `registry.Registration.ConfigReads` | Delivers read roots | Extends: CoPP, filter_community, RPKI, MRT and BGP read `policy`. RIB and filter_prefix already do |
+| Reference walk and scoped startup | `validate_sections.go` `referenceFailures`, `service_blocks.go` `excludeInvalidServiceBlocks`, `lg/register.go` | Validate cross-root references and exclude the narrowest failing block at startup | Extend keyed matching for nested peers and register the additional blocks above. Keep the existing LG scope |
+| Peer reload | `bgp/config/loader_create.go` `reloadPeersFromTree`, `bgp/plugin/register.go` `runBGPEngine` | Build and reconcile candidate peers with a rollback journal | Resolve memberships from the same candidate on a group-only change |
+| Blackhole agreement | `bgp/blackholecfg/blackholecfg.go` `merge`, `rib/config_tx.go` `parseRIBConfigSections`, `rpki/rpki_config.go` `parsePeerActions` | Global, group and peer lists accumulate | Resolve before merging. Use one candidate across readers |
+| MRT transaction | `mrt/register.go` `runEngine` | Stages settings and swaps the writer | Restore the last accepted filter on rollback |
+| Route compiler | `policy/rib_compile.go` `compileRouteChain` | Passes its section-backed resolver to the condition compilers | Use the foundation lookup and return an error on absent data |
 
 ## Design documents
 
-The pages are DERIVED: `./le spec design documents spec plan/post-release/features/spec-address-group-consumers-2-bgp-policy.md` (run 2026-12-11).
+The pages are DERIVED: `./le spec design documents spec plan/post-release/features/spec-address-group-consumers-2-bgp-policy.md` (run 2026-12-12).
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "A BGP prefix-list entry may name an address group" | agrees | M15 is this row: each member becomes an entry with the written `ge`/`le`, or its exact length; both families yield entries; the prefix-list stays the route filter and the group stays a list |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Same shape: group names reach the engine only through the registered source |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never" | agrees | A group refusal in CoPP, MRT or the looking glass at start leaves that service off with its doctor code, as any config refusal of theirs |
-| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the" | agrees | BGP and its filters are essential: an unresolved group in a range, a blackhole list or a filter fails the start as their other refusals do |
-| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family" | agrees | A dynamic group whose range names an unknown group is a peer definition failure reported for that group |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never" | agrees | MRT and CoPP failures remove the affected service. LG range failures remove only the names. Each reports the cause and repair under one doctor code |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the" | agrees | Global BGP and essential policy failures refuse startup. A failure confined to a peer or group follows the more specific December 1 ruling |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Hold and report just the failed peer or group. A nested peer failure preserves its siblings and the engine |
 | `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour whose" | agrees | A group edit that changes a dynamic group's ranges re-resolves that group as a range edit does |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Every automatic filter-chain member Ze inserts" | agrees | No member is inserted |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that" | agrees | Different subject |
@@ -126,10 +164,10 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/core-design.md` | Design decisions | derived | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | A group edit reaches a filter as a definition change through the existing notice; no lock changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | Keep the export notice's lock rules. In-process conditions are rebuilt from the candidate policy tree independently of the notice |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A firewall term's `source-address` and `destination-address` are leaf-lists, so" | agrees | Different consumer; the leaf-lists here are edited one member at a time too |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "`policy { address-group <name> }` is Ze's one named" | agrees | All eight leaves take the shared type; M23, which the reference walk does not reach, resolves through the same core leaf in its tree validator, with no parser of its own |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "`policy { address-group <name> }` is Ze's one named" | agrees | The shared type covers all eight positions. Whole-tree reference validation includes the LG key |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The settings a client gives feature X (the BFD" | agrees | No client module defines a group |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The allow and deny source lists of a service" | agrees | Different subject: `trusted-source` is CoPP's protection list, not a service's socket list |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "WireGuard, whose socket the kernel holds, offers the same" | agrees | Different subject |
@@ -161,7 +199,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "goes to a destination peer on the direct rail" | agrees | Different subject |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "The dissemination role graph is compiled once per input generation" | agrees | Different subject; a group edit is a config generation like any |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "The pipe wins: a command path names the subject" | agrees | No command is added |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A pipe operation works on the answer of the" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Every pipe operation has a generic implementation that works on any answer" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "When BGP graceful restart is enabled, reserve storage for" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "renders its scalar key-value block above" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "`show bgp peer` and `show bgp family` are retired" | agrees | Different subject |
@@ -218,6 +256,16 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/config` | "Preserve LLGR_STALE on every further advertisement" | agrees | Different subject |
 | `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/config` | "Toward an IBGP neighbour without LLGR" | agrees | Different subject |
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `internal/component/bgp/policychain` | "Record the exact count, latest reason and time for each peer" | agrees | Different subject |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Refuse the commit: a deny, drop or reject rule" | agrees | Refuse a sole empty definition or only empty groups, qualified by the mixed-list exception |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "One keyword, `none`, may stand alone in any address list" | agrees | Accept explicit nobody alone in lists. Reject empty lists and literal nobody as a key |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "whose own address list is the literal `[ none ]`" | agrees | A deny rule with an explicit nobody list is valid and matches no route |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "is superseded where it refuses a blocking rule" | agrees | A deny condition naming a group containing `none` never triggers on that group |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Every named definition a config references by `@name`" | agrees | All eight consumers use the one definition lookup over policy. Only address groups may supply these matches |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "An address group names each source of its members" | agrees | The supported source is `cidr`. No live-reader extension is declared for these consumers |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A list may name a defined empty group alongside other members" | agrees | A preconfigured empty definition adds no addresses beside other members. An edit of the group alone updates the consumer |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A configured object whose name is the word of a child command" | agrees | This changes configuration values only, with no new command name |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The one word typed after `show bgp rib` is an IP form" | agrees | Group references are not query arguments |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "it narrows the command's own data, in the daemon or the plugin" | agrees | This does not change pipe processing |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -225,20 +273,25 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 - Config: a group under `policy`, and a consumer leaf or key holding `@<name>`
 
 ### Transformation Path
-1. Commit and validate: the reference walk judges every leaf of the shared type through the `policy-address-group` source; `environment` is not walked, so `ExtractLGNextHopRanges` refuses an unknown group itself.
-2. Delivery: CoPP, filter_community, MRT and the BGP plugin add `policy` to `ConfigReads`; filter_prefix already reads it.
-3. Resolution per consumer, through the core leaf:
+1. Parse and store. Adopt the shared type, including the M13 and M23 keys. Remove CoPP's competing literal-only `ze:validate` check. Preserve ordered entries and cumulative inheritance. Store references as written and normalize bare hosts through the shared type. The editor completes the address names in the candidate.
+2. Validate the references and the consumer-specific constraints described under Startup and transactions. The foundation's `internal/core/policygroup` is the sole member classifier and resolver. The source sees the whole sibling list at each path. For keyed lists, retain the original member identity through resolution so a zero-contribution group never borrows the next entry's bounds or label.
+3. Join `policy` via `ConfigReads` on CoPP, MRT, BGP, RPKI and filter_community. Preserve the BFD, PKI and BGP reads those plugins already have. RIB and filter_prefix already read `policy`. Parse the policy delivery before dependent sections regardless of order. Distinguish an absent delivery, a delivered empty root and a missing definition. Never retain a removed definition. The policy plugin owns the root. The looking glass and command gate read the full tree.
+4. Build a definition lookup over that section or the compiler's `InstanceResolver`. The latter takes name then type, while `Registry.LookupData` takes type then name. Neither an unavailable root nor an absent type can cause a panic or match another kind. Resolution uses the candidate being verified, including inactive-node pruning, even for an edit of a group alone. All matches use the precomputed result.
 
-| Consumer | Groups reach it through | Mixed families | Empty group | Same prefix twice |
-|----------|-------------------------|----------------|-------------|-------------------|
-| CoPP `trusted-source` | the delivered `policy` section | both families trusted | trusts nothing more; the neighbor sources still apply | one source |
-| `range` | `BGPRemoteRanges` and `BGPNeighborSources` take a group lookup; the BGP resolve, the bus participants and CoPP pass it | both families | a dynamic group with no resolved range is refused, as with no `range` | one range |
-| `blackhole prefixes` | `blackholecfg.Parse` takes a group lookup; filter_community (section) and the announce handler (running tree) pass it | both | authorizes nothing more (narrower is the safe side) | one |
-| `when prefix @g { ge le }` | `CompilePrefixEntries` takes the compiler's resolver: `resolve(g, "address-group")` | entries of both families; a member whose length the bounds cannot meet is refused naming member, group and statement | the condition matches no route | entries are OR'd; duplicates are harmless |
-| `when next-hop` | the resolver, in both compilers | both | matches no route | one |
-| prefix-list `prefix @g` | `parsePrefixListEntries` takes a group lookup: the section in the plugin, the resolver in `conditionEntries` | entries of both families, each with the entry's bounds | the entry matches nothing; later entries still decide | first match wins, as today |
-| MRT `peer-filter` | the delivered `policy` section | both | a written filter that names no peer records no peer's messages; state records stay | one |
-| LG `next-hop-range @g` | the tree validator reads `policy` from the tree it is given | both | labels nothing | two entries reaching one range are refused as today; the 256 bound counts resolved ranges |
+| Consumer | Production path | Both families and overlap | Explicit nobody |
+|----------|-----------------|---------------------------|-----------------|
+| CoPP `trusted-source` | `parseCoppSections` passes the lookup to `parseTrustedSources` and `parseNeighborSources` | Deduplicate identical trusted prefixes. Preserve independent neighbor rules | Adds no trusted term |
+| Dynamic `range` | `config.BGPRemoteRanges` from `resolveDynamicGroup`, `BGPNeighborSources` and the bus path resolver | Keep both families, unique ranges, longest-match selection and GTSM publication per prefix | Present, with no eligible address. No new peer, bus target, CoPP neighbor or GTSM source from this group. A missing range is still an error |
+| Blackhole `prefixes` | `blackholecfg.Parse` resolves each configured level before `merge` | Keep coverage, session agreement, defaults and cumulative inheritance. Run `applyDefaultCommunity` on actual authorized prefixes | Adds no authorization and alone creates no default agreement |
+| Inline `when prefix` | `CompilePrefixEntries` for map and array forms, called by BGP and route compilers | Any expanded prefix with its own entry's bounds may match | No match from that key |
+| `when next-hop` | `compileRouteNextHop` and `compileBGPNextHopCondition` | Any containing prefix matches. No next hop still fails | Always false when nothing else matches |
+| Named prefix-list | `parsePrefixListEntries` from `parsePrefixLists` and `conditionEntries` | Any matching entry, each expanded in place with its bounds | No match from this entry. Preserve other entries |
+| MRT `peer-filter` | `ParseConfig` and `runEngine` stage resolved prefixes and a presence flag. `shouldRecord` tests containment in place of exact `peerSet` lookup | Both directions retain existing direction and stream checks. A match writes once | No peer messages. Preserve state changes and the independent RIB dump. An absent filter still selects every peer |
+| LG `next-hop-range` | `ExtractLGNextHopRanges` at scoped validation, hub startup and reload | Retain both limits of 256 written keys and 256 expanded ranges, mapped-address refusal, required names, duplicate-range refusal naming both keys and longest-prefix labeling | No label from this key |
+
+5. Preserve the distinction between absent, invalid and explicit nobody through each reader. In the dynamic range path replace the length-only refusals in both `resolveDynamicGroup` and `BGPNeighborSources` with the shared result's presence and nobody checks. A valid dormant template still passes the other dynamic-group checks. Any peer previously admitted only by removed ranges must lose eligibility on accepted reconcile. Never emit a wildcard to represent no address.
+6. On an edit of `policy` alone, compare the old and new effective memberships for affected consumers. Rebuild both routes' condition compilers and re-evaluate affected imports and exports via the existing peer reconciliation. Include static peers and dynamic templates, including instantiated members. A template whose admission ranges changed must reach the dynamic reconcile even with identical raw BGP text. Use the full candidate in file-backed and fileless transactions. The standalone BGP-only reader cannot resolve a group without the policy section. It refuses such a request.
+7. Journal changes through acceptance, including restoring the previous MRT configuration if a later apply fails. Do not restart an unrelated peer. A change to a compiled prefix condition does not depend on the external-filter export notice. Preserve that notice for actual changed plugin definitions. The LG reload re-extracts labels even if the environment block did not change. After a failed transaction every reader keeps or recovers the previous accepted membership.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -249,14 +302,14 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 ### Changed-Wire Census
 
-**Search evidence:** scope `internal`, `test`, `docs` (2026-12-11). Terms: `BGPRemoteRanges(`, `BGPNeighborSources(`, `dynamicGroupRanges(`, `blackholecfg.Parse`, `CompilePrefixEntries(`, `compileRouteNextHop`, `compileBGPNextHopCondition`, `parseOneEntry`, `PeerFilter`, `ExtractLGNextHopRanges`. Positive controls: `resolve.go` calling `BGPRemoteRanges` (found), `filter_community/blackhole.go` naming `blackholecfg.Parse` (found). No RPC or plugin message changes; BGP UPDATEs are unchanged in format.
+**Search evidence:** scope `cmd`, `internal`, `test`, `etc`, `docs` (2026-12-12). Terms: `BGPRemoteRanges(`, `BGPNeighborSources(`, `dynamicGroupRanges(`, `blackholecfg.Parse`, `CompilePrefixEntries(`, `compileRouteNextHop`, `compileBGPNextHopCondition`, `parseOneEntry`, `PeerFilter`, `ExtractLGNextHopRanges`. Positive controls: `resolve.go` calling `BGPRemoteRanges` (found), `filter_community/filter_community.go` calling `blackholecfg.Parse` (found). No RPC or plugin message changes; BGP UPDATEs are unchanged in format.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | Config `range` holding `@group` | writer | the operator; `test/plugin/bgp-dynamic-range-address-group.ci` | YANG | New |
 | Config `range` holding `@group` | reader | `config.BGPRemoteRanges` from `resolve.go`, `BGPNeighborSources` from CoPP, `bus_participants.go` | grep | Changed; `dynamicGroupRanges` replaced by the one reader |
 | Config `blackhole prefixes` holding `@group` | writer | the operator | YANG | New |
-| Config `blackhole prefixes` holding `@group` | reader | `blackholecfg.Parse` from `filter_community` and `cmd/announce/blackhole_agreement.go` | grep | Changed |
+| Config `blackhole prefixes` holding `@group` | reader | `blackholecfg.Parse` from RIB `parseBlackholeConfig`, RPKI `parsePeerActions`, filter_community `parseBlackholeAgreements`, `cmd/announce/blackhole_agreement.go`, RPKI `collectRPKIPeerConfigDiagnostics` and filter_community `blackholeWithheldFindings` | six callers in production | Every caller supplies the lookup, including both diagnostics from the same pruned tree as BGP. Report parse failures instead of silently substituting no agreements |
 | Config `when prefix`/`when next-hop` holding `@group` | writer | the operator; `test/plugin/policy-statement-address-group.ci` | YANG | New |
 | Config `when prefix`/`when next-hop` holding `@group` | reader | `policy.CompilePrefixEntries`, `compileRouteNextHop`, `policychain` twins | read | Changed |
 | Config prefix-list `prefix @group` | writer | the operator; `test/plugin/prefix-list-address-group.ci` | YANG | New |
@@ -264,10 +317,24 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | Config `trusted-source`, `peer-filter`, `next-hop-range` holding `@group` | writer | the operator | YANG | New |
 | Config `trusted-source`, `peer-filter`, `next-hop-range` holding `@group` | reader | copp `parseTrustedSources`; mrt `New`; `ExtractLGNextHopRanges` | read | Changed |
 
+### Literal inputs and repository conversion
+
+The changed input contract also covers every literal. Search terms for the writers were `trusted-source`, `ip dynamic`, `range`, `blackhole`, `prefixes`, `when`, `next-hop`, `prefix-list`, `prefix`, `peer-filter` and `next-hop-range`. The following positive controls pin the paths. A spelling search alone cannot prove all instances conform. In the implementation phase enumerate the changed schema paths, read the parsed configuration and validate every affected config, example, test fixture and generated input against the shared member rule. Record the discovered paths and dispositions before editing fixtures. Convert all previously positive noncanonical examples in the same phase, keep original negative cases and prove the refusal. Send changed test expectations to the independent test judge.
+
+| Input | Current producer and reader | Disposition |
+|-------|-----------------------------|-------------|
+| M5 | `test/firewall/copp-trusted.ci`, `ze-copp-conf.yang` string with prefix validator, `parseTrustedSources` | Preserve canonical entries and reject host bits at the shared walk |
+| M11 | `test/parse/bgp-dynamic-peer-group.ci`, `ze-bgp-conf.yang` remote range, `appendBGPRange`, `dynamicGroupRanges` | A parsed range with host bits cannot survive as a range or silently disappear |
+| M12 | `test/plugin/bgp-blackhole-honor.ci`, `test/interop/scenarios/bgp-rfc7999-blackhole-frr/ze.conf`, `ze-rib.yang` prefix strings, `parseLevel` | Replace masking with refusal at each layer |
+| M13 and M15 | `test/parse/prefix-list-config.ci`, `test/parse/policy-statement.ci`, `docs/guide/bgp-policy.md`, `ze-policy-conf.yang` and `ze-filter-prefix.yang` family unions | Both reach `ParsePrefixBounds`. Reject host bits before matching, including standalone calls. Preserve exact and bounded matches |
+| M14 | `ze-policy-conf.yang` string list and `docs/guide/route-policy.md` | Replace masking by both next-hop compilers with the shared check |
+| M16 | `internal/plugins/mrt/register_test.go` peer-filter array, `ze-mrt-conf.yang` string list | Preserve bare host identity. Replace the runtime skip with a refusal. Accept canonical networks by containment |
+| M23 | `test/plugin/lg-named-next-hop.ci` and `docs/guide/looking-glass.md`, `ze-lg-conf.yang` prefix key | Remove masking. `config/lg_next_hop_ranges_test.go` currently expects `203.0.113.9/24` to succeed. Keep the nested-range proof with the network key and add the refusal with the repair. In that file and `lg/nexthop_ranges_test.go`, prove a duplicate with two different keys that expand to the same canonical prefix, and retain a separate refusal for `198.51.100.1/24` |
+
 ### Integration Points
 - `policy.InstanceResolver` with type `address-group`
 - `config.BGPRemoteRanges`, `config.BGPNeighborSources`, `blackholecfg.Parse` - gain a group lookup argument
-- `registry.Registration.ConfigReads` - `policy` on CoPP, filter_community, MRT, the BGP plugin
+- `registry.Registration.ConfigReads` - `policy` on CoPP, filter_community, RPKI, MRT and the BGP plugin
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -284,16 +351,16 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The tree `ResolveBGPTree` reads holds `policy` once the BGP plugin declares it in `ConfigReads` | `ResolveBGPTree` takes a `*config.Tree` | The resolve receives groups another way, through the delivered sections | `TestResolveDynamicGroupRangeFromGroup` | unvalidated |
-| A-2 | The route-policy chain (sysrib) passes a resolver to its compilers as the BGP chain does | the compiler signature carries one | The route chain builds one from its registry | read the route chain's compile | unvalidated |
-| A-3 | No repository config writes host bits in the leaves that now refuse them | not searched | Each is converted in the same work | grep of `test/`, `docs/`, `etc/` | unvalidated |
-| A-4 | A group edit re-delivers `policy` and re-compiles a chain that names it | `bgp:filter-definition-changed` exists for definition edits | A chain keeps a stale expansion until reload | `test/reload/prefix-list-address-group-edit.ci` | unvalidated |
+| A-1 | A fileless loader can resolve a group from the full candidate | `reactor_api.go` uses the operation's tree loader | Supply both delivered sections on every fallback or refuse a missing lookup | `loadPeersFullOrTree` and `createTreeReloadFunc` inspection | confirmed |
+| A-2 | Route conditions accept a resolver | `policy/rib_compile.go` creates one | Add a checked registry lookup | `compileRouteChain` inspection. Also check absence before type assertion | confirmed |
+| A-3 | All current examples are canonical | LG tests explicitly accept host bits | Convert the positive fixtures and add refusal tests as listed above | Literal census | broken |
+| A-4 | A filter change event recompiles all chains | `onFilterDefinitionChanged` only covers external filter changes on export | Drive full candidate reconciliation and assert changes on both imports and exports | Reactor inspection and AC-14 | broken |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | A prefix-list group with members longer than `le` | refusal surprises the operator | The refusal names the member, the group, the entry and both fixes (raise `le`, or split the group) |
-| R-2 | MRT `peer-filter` naming an empty group read as no filter, recording every peer | a dump holding peers outside the group | A present filter is a filter; AC-8 proves an empty group records none |
+| R-2 | A present MRT filter selects every peer after a change to `none` | A dump contains updates from any peer | Keep the presence flag independent of the expanded length. Verify AC-8 |
 | R-3 | A dynamic range widened by a group admits unintended sources | sessions from unexpected addresses | The range is exactly the group's members; `show bgp` lists the resolved ranges |
 | R-4 | Host-bit refusals break configs accepted today | commit refused after upgrade | A-3 conversion; the fix line names the masked prefix |
 
@@ -303,7 +370,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 |----------|--------|
 | What breaks if this is wrong? | Routes filtered wrongly, a dynamic peer refused or admitted, a blackhole authorized wrongly |
 | How is it reverted? | One commit per consumer phase |
-| Who else touches this path? | `spec-address-group-consumers-1-forwarding.md` (the source's local names), the foundation |
+| Who else touches this path? | The foundation supplies the lookup. The forwarding spec supplies the other typed groups. Neither adds a local namespace |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -321,21 +388,27 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `customers` = 203.0.113.0/24, 2001:db8:c::/48; prefix-list `pl` entry 10 `prefix @customers le 26` then accept on import; the peer announces 203.0.113.0/25, 203.0.113.0/27, 2001:db8:c::/48, 198.51.100.0/24 | 203.0.113.0/25 and 2001:db8:c::/48 are accepted into the RIB; 203.0.113.0/27 and 198.51.100.0/24 fall through to the next entry or the default | Literal entries keep today's meaning |
-| AC-2 | Entry 10 `prefix @customers` with no bounds | Each member matches its exact length only | Routes of other lengths fall through: no bounds means exact |
-| AC-3 | Group member 10.0.0.0/24 with entry `prefix @g le 16` | Refused naming `policy prefix-list pl entry 10`, member 10.0.0.0/24 of `g`, fix: raise `le` to at least 24 or move the member to another group | Members the bounds admit |
-| AC-4 | Statement rule `when prefix @customers { le 26 }` | Same matches as AC-1 through the statement; the BGP and route chains agree | Literal keys keep today's meaning |
+| AC-1 | `customers` contains `203.0.113.0/24` and `2001:d00::/24`. Import accepts matches of list `pl` with entry 10 `prefix @customers` and `le 26`, rejecting the rest | For each family accept the network and contained /25 and /26 into the RIB. Reject a contained /27 and an outside /25 | Literal entries keep the same bounds |
+| AC-2 | Replace the IPv6 prefix by `2001:db8:c::/48` and omit both bounds | Match exactly the /24 and /48. Neither a /25 nor a /49 matches | More specifics may match another entry |
+| AC-3 | Apply `le 26` to AC-2, then try `ge 48`. Separately try `le 16` on an IPv4 /24 | Refuse each entire candidate even when the list is unused. Identify `policy prefix-list pl entry 10`, the group, /48 too long for 26, /24 with 48 above IPv4 maximum, or /24 longer than 16 respectively. Offer separate groups or exact matches, or raise 16 to 24 in the last case | No partial family expansion |
+| AC-4 | Repeat AC-1 through AC-3 with inline `when prefix @customers` and the same bounds in both BGP and route-policy chains | Same positive matches and refusals at the statement path. An adjacent key keeps its own bounds | Literal keys retain their meaning |
 | AC-5 | `when next-hop @transit` with `transit` = 192.0.2.0/28 | A route with next hop 192.0.2.5 matches; one with 192.0.2.17 does not | Literal next-hop prefixes |
 | AC-6 | Dynamic group `range [ @branches ]`, `branches` = 10.20.0.0/16, 2001:db8:20::/48 | A session from 10.20.3.4 and one from 2001:db8:20::9 are accepted into the group; CoPP's neighbor set holds both prefixes; GTSM publishes one source per prefix | Literal ranges |
 | AC-7 | `range [ @empty ]` with no other range | Refused as a dynamic group with no range, naming the group and the fix | A group with members |
-| AC-8 | `mrt peer-filter [ @upstreams ]`, `upstreams` = 192.0.2.0/30; a peer 192.0.2.2 and a peer 198.51.100.1; then `upstreams` emptied | Updates of 192.0.2.2 are recorded, of 198.51.100.1 not; with the empty group no update is recorded while state records stay | An absent `peer-filter` still records every peer |
+| AC-8 | `mrt peer-filter [ @upstreams ]` covers `192.0.2.0/30` and `2001:db8::/64`. Observe messages in both directions from inside and outside. Empty the definition, then set `cidr [ none ]` instead | Only covered messages pass, once per match. Refuse the empty edit and preserve the old selection. Accept explicit nobody and record no peer messages | State changes and RIB dumps remain independent. An absent filter still selects every peer |
 | AC-9 | `blackhole prefixes [ @victims ]`, `victims` = 198.51.100.0/24 | A BLACKHOLE route for 198.51.100.7/32 from that peer is honored; one for 203.0.113.1/32 is not authorized | Literal prefixes |
 | AC-10 | `trusted-source [ @noc ]` with `noc` = 192.0.2.0/24 | The CoPP table accepts TCP 179 from 192.0.2.10 and keeps dropping 198.51.100.10 (not a neighbor) | The neighbor sources CoPP derives |
 | AC-11 | `next-hop-range @ix name IX`, `ix` = 192.0.2.0/24, 2001:db8:ff::/64; another entry `192.0.2.0/24 name Other` | The first alone: the looking glass labels next hops in both ranges `IX`; with the second: refused naming both entries and the shared range | Literal ranges; distinct ranges |
-| AC-12 | `next-hop-range @missing name X` | Commit, validate and reload refused naming the entry and `missing`; at start the looking glass is reported with its doctor code as for its other config refusals | Defined groups |
-| AC-13 | `blackhole prefixes 198.51.100.7/24`, `when next-hop 192.0.2.1/28`, `next-hop-range 192.0.2.1/24` | Each refused with the member rule's fix naming the masked prefix | Canonical prefixes and bare hosts |
-| AC-14 | A group member edited while a prefix-list names it | The next import re-evaluation uses the new member set | Unchanged groups recompile nothing |
+| AC-12 | `next-hop-range @missing name X` plus working LG and another service | Strict paths refuse with the path, name and fix. Startup omits the labels block with `doctor-service-not-started`. LG and the other service still run | Valid keys after correction |
+| AC-13 | At every M path try `198.51.100.7/24`, `2001:db8::7/64`, their canonical forms and bare hosts | Refuse the first two with exact repair commands preserving key children. Accept networks and normalize bare hosts to /32 and /128. Exercise direct readers too | No masked or dropped bad inputs |
+| AC-14 | Edit only a group used by all eight paths. Repeat on file and fileless reload, then inject a failure after MRT applies | Existing imports and exports, route decisions, dynamic eligibility, GTSM, bus, CoPP, agreements, MRT and labels reflect the accepted change. The failed transaction restores every previous result | Unrelated peers keep their sessions |
 | AC-15 | `mrt peer-filter not-an-address` (literal) | Refused at commit | Today it is dropped and the filter silently narrows |
+
+| AC-16 | Each list containing a literal and empty `@standby`, then populated by editing only that group. Repeat for keyed lists and for only empty references | Accept mixed lists before and after. Only literal matches at first, then both. Reject only-empty lists, written empty lists and an empty group alone in a scalar entry even beside another entry | Unused empty definitions survive |
+| AC-17 | Explicit `none` and `@quarantine` holding `cidr [ none ]` at each position including deny conditions. Try literal keys and mixed literal `none` too | Apply the explicit nobody column above. Accept the group beside other entries including empty groups. Refuse literal keys of `none` and mixed literal `none` | Independent neighbor and inherited grants still apply |
+| AC-18 | A missing, wrong-kind, excluded, DNS-fed or URL-fed group at each path. Exercise validation, commit, reload and cold start | All strict paths refuse. Startup follows the table above, preserving the original cause. Verify the three peer scopes separately, global BGP and both essential policy refusals, and isolated MRT, CoPP and label failures. Correcting a held configuration recovers just its dependents | Unaffected peers and services when startup succeeds |
+| AC-19 | A group in inherited and peer-specific blackhole authorization. Remove one grant, then apply explicit nobody to the last one without an explicit community | The six readers agree before and after. No default agreement remains without authorized prefixes. A parse error reaches diagnostics | An independent inherited grant survives a local nobody |
+| AC-20 | Complete and store a reference in each position, reopen it after a membership edit and inspect the persisted tree | Offer only address groups. Keep the written name and the original key children. Resolve duplicate overlaps once per semantic match. LG still rejects identical expanded ranges | Separate conditions keep their individual bounds |
 
 ## End-to-End User Stories
 
@@ -359,11 +432,16 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `TestLGNextHopRangeGroup`, `TestLGNextHopRangeUnknownGroup`, `TestLGNextHopRangeBoundCountsResolved` | AC-11, AC-12 | |
 | `TestHostBitsRefusedInFormerlyMaskedLeaves` | AC-13 | |
 
+| `TestAddressGroupSiblingMembership`, `TestAddressGroupNoneByShape`, `TestAddressGroupKeyRoundTrip` | AC-16, AC-17, AC-20 at all eight paths |
+| `TestAddressGroupStartupScopes`, `TestNestedKeyedServiceBlock` | AC-12 and AC-18, longest concrete match and siblings retained. Extend `dataplane_start_exclude_test.go` to pin protected roots separately |
+| `TestBlackholeAgreementReaders`, `TestGroupEditRollback` | AC-19 and AC-14, including diagnostic and command paths |
+
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| Resolved next-hop ranges | 1-256 | 256 | N/A | 257 |
-| `le` for an IPv4 member of length L | L-32 | 32 | L-1 | 33 |
+| Written LG keys, expanded ranges independently | 0-256 | 256 | N/A, zero expanded via explicit nobody | 257 |
+| Either explicit bound for a member of length L | L to 32 or 128 | 32 IPv4, 128 IPv6 | L minus one when L is positive | 33 or 129 respectively |
+| Both bounds | L ≤ ge ≤ le ≤ family maximum | ge equal to le including 0 on /0 | le below ge | ge above le |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -372,6 +450,9 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `copp-trusted-source-address-group` | `test/firewall/` (needs-linux) | AC-10 | |
 | `lg-next-hop-range-address-group`, `bgp-host-bits-refused` | `test/parse/` | AC-11 to AC-13 | |
 | `prefix-list-address-group-edit` | `test/reload/` | AC-14 | |
+| `bgp-address-group-startup`, `bgp-address-group-siblings` | `test/parse/` | AC-15 to AC-18, AC-20. Run the actual daemon with a healthy control service and check startup and doctor reports | |
+| `blackhole-prefixes-address-group`, `lg-next-hop-range-address-group` | `test/plugin/` | AC-19 and AC-11 including actual labels shown | |
+| `bgp-address-group-recovery` | `test/reload/` | AC-14, AC-18. Restore held peers and verify membership changes without a daemon restart | |
 
 ### Interop Tests (Scope: protocol)
 N-A: no protocol encoding, state machine or negotiation changes. The groups change which configured prefixes a filter or a range holds; the filters and the dynamic-group accept path are unchanged, and the functional tests assert the UPDATEs and sessions they produce.
@@ -388,7 +469,9 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 - `internal/component/bgp/plugins/filter_prefix` - a prefix-list entry naming a group expands per member
 - `internal/plugins/mrt` - `peer-filter` takes groups and matches by containment
 - `internal/component/lg` - the next-hop-range key takes the shared member type
-- `internal/component/bgp/yang` - `range` and `blackhole prefixes` take the shared member type
+- `internal/component/bgp/yang` - `range` takes the shared member type
+- `internal/component/bgp/plugins/rib` - `ze-rib.yang` blackhole prefixes and RIB authorization
+- `internal/component/bgp/plugins/rpki` - RPKI config and diagnostics resolve the same grants
 - `internal/component/bgp/plugin` - the BGP plugin adds `policy` to its `ConfigReads`
 
 ### Integration Checklist
@@ -396,7 +479,7 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | Yes | the eight leaves and keys take the shared type |
 | YANG validation constraints | Yes | the shared type |
-| YANG custom validators | No | the reference source judges |
+| YANG custom validators | Yes | Bounds on expanded members and scoped LG validation after reference checking. Retire the competing CoPP validator |
 | CLI commands/flags | No | none |
 | CLI grammar (keyword before value) | N-A | no command |
 | Editor autocomplete | Yes | `@` offers groups |
@@ -404,7 +487,7 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 | Pipe completeness | N-A | no command |
 | Env var registration | No | config only; `next-hop-range` has no env form |
 | Doctor check for runtime dependencies | N-A | none |
-| Doctor code per problem class | No | refusals at commit; the looking glass keeps its start-time code |
+| Doctor code per problem class | Yes | Reuse `doctor-service-not-started` for service exclusions and the existing peer reporting path for held peers. Exercise both agreement diagnostics |
 | Prometheus counters/metrics | No | none |
 | BGP family surface | N-A | no family |
 
@@ -415,8 +498,8 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 | 2 | Config syntax changed? | Yes | `docs/guide/configuration.md` |
 | 3 | CLI command added/changed? | No | - |
 | 4 | API/RPC added/changed? | No | - |
-| 5 | Plugin added/changed? | No | - |
-| 6 | Has a user guide page? | Yes | `docs/guide/bgp-policy.md`, `docs/guide/route-policy.md`, `docs/guide/mrt.md`, `docs/guide/looking-glass.md`, the CoPP guide |
+| 5 | Plugin added/changed? | Yes | Policy delivery, service exclusions and startup in `docs/architecture/core-design.md` |
+| 6 | Has a user guide page? | Yes | `docs/guide/bgp-policy.md`, `docs/guide/route-policy.md`, `docs/guide/mrt-analysis.md` under Daemon MRT Recording, `docs/guide/looking-glass.md`, `docs/guide/firewall.md` |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | - |
 | 9 | RFC behavior changed? | No | - |
@@ -433,15 +516,14 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 
 ### What changes
 
-Every BGP and route-policy place that matches addresses can name a group with `@name`: a prefix-list entry, a statement's `when prefix` and `when next-hop`, a dynamic group's `range`, the blackhole authorization list, CoPP's trusted sources, MRT's peer filter and the looking glass's next-hop labels. A prefix-list entry or `when prefix` naming a group becomes one entry per member with the bounds written on it, as Thomas ruled. A group holding both families works everywhere. A few of these leaves masked host bits silently; they now refuse them with the exact fix, as the firewall does.
+A single group can select routes, next hops, dynamic peers, blackhole authorizations, trusted sources, recorded peers and looking-glass labels. Edit the group once to change all its uses together. A mixed-family group works when every member satisfies the written length bounds.
 
 ### Before and after
 
-1. Before: forty prefix-list entries, one per customer prefix, each with `le 24`. After: `policy { prefix-list customers-in { entry 10 { prefix @customers; le 24; } } }`.
-2. Before: `range [ 10.20.0.0/16 10.21.0.0/16 ]` copied in three dynamic groups. After: `range @branches` in each.
-3. Before: `mrt peer-filter [ 192.0.2.1 192.0.2.2 ]`, and a typo `192.0.2.300` silently dropped. After: `mrt peer-filter @upstreams` matches any peer inside the group, and the typo is refused.
-4. Before: `blackhole prefixes 198.51.100.7/24` stored as 198.51.100.0/24. After: refused, "Fix: delete ... prefixes 198.51.100.7/24, then set ... prefixes 198.51.100.0/24".
-5. After: `prefix @customers le 16` with a /24 member: refused naming the member and the fix.
+1. Replace repeated entries with `policy { address-group customers { cidr [ 203.0.113.0/24 2001:d00::/24 ]; } prefix-list customers-in { entry 10 { prefix @customers; le 26; } } }`. A /48 cannot satisfy that limit. Split the groups for separate limits or omit the bound for exact matches.
+2. Replace copied ranges with `range [ 10.20.0.0/16 @standby ];`. Define `policy { address-group standby { } }` first. Add members later without editing the peers.
+3. Change `mrt { peer-filter [ 192.0.2.1 192.0.2.2 ]; }` to `mrt { peer-filter [ @upstreams ]; }`. A typo such as `192.0.2.300` now prevents the change.
+4. For a network authorization use `blackhole { prefixes [ 198.51.100.0/24 ]; }`. To authorize a single host write `198.51.100.7`. The ambiguous `198.51.100.7/24` now fails validation.
 
 ### Alternatives set aside
 
@@ -460,16 +542,16 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| - | none: the rulings, the foundation and exactness answer each question here | - | - |
+| 1 | Should protection against data-plane pruning cover all of `policy`, including unrelated lists, because the registration owns that whole root? | Protect the whole root with `HoldsBoot`, or narrow the registration contract to protect only essential paths such as `policy/statement` | Recommend the whole root to avoid starting with a changed policy. In both cases a bad group definition still follows the separate exclusion rules above |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** - `ConfigReads: policy` on CoPP, filter_community, MRT and the BGP plugin; the wiring `.ci` files written failing.
+1. **Phase: Wiring** - add policy reads on CoPP, filter_community, RPKI, MRT and BGP. Write failing startup and transaction tests, add the scoped registrations and check the service matcher (AC-18).
 2. **Phase: policy conditions and prefix-lists** (AC-1 to AC-5, AC-14).
 3. **Phase: ranges** - the one reader with groups; `dynamicGroupRanges` deleted (AC-6, AC-7).
 4. **Phase: blackhole, CoPP, MRT** (AC-8 to AC-10, AC-15).
 5. **Phase: looking glass** (AC-11, AC-12).
-6. **Phase: host bits** - the formerly masking leaves; repository configs converted (AC-13).
+6. **Phase: host bits** - finish the repository conversion and demonstrate all positions, startup scopes, six agreement callers, edit and rollback together (AC-13 to AC-20).
 
 Each phase edits the pages its change makes wrong before the next starts.
 
@@ -490,7 +572,7 @@ Each phase edits the pages its change makes wrong before the next starts.
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Fail-open | An empty group never widens: no range, no authorization, no recording |
+| Fail-open | A present match that resolves to nobody must never become a missing condition, filter, range or grant |
 | Input validation | Host bits, unknown groups, unmeetable bounds |
 
 ### Failure Routing
@@ -514,12 +596,12 @@ Each phase edits the pages its change makes wrong before the next starts.
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | Expansion per member with the entry's bounds | group-level bounds | Ruling 2 |
-| Containment for MRT | exact addresses only | D-6: a group holds prefixes |
+| Containment for MRT | exact addresses only | A member can be a network. Bare hosts retain exact matching |
 | LG in scope | display-only exemption | It is a containment match |
 | Empty group never widens | read as no filter | Fail-safe and exact |
 
 ## Known Limitations
-- A URL-fed group (`spec-firewall-remote-group.md`) is refused by these consumers until that spec's seam carries refreshed members.
+- These positions require configuration-only groups. DNS and URL sources can change without recompiling a policy or reconciling peers, so the reference check refuses them.
 
 ## Checklist
 
@@ -530,7 +612,7 @@ Each phase edits the pages its change makes wrong before the next starts.
 - [ ] AC-N rows carry testable assertions
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-15 all demonstrated
+- [ ] AC-1..AC-20 all demonstrated
 - [ ] `./le test functional plugin`, `./le test functional parse`, `./le test firewall` and the scoped package tests (`-tags ze_bgp`) run by the main thread
 - [ ] Every A-N confirmed or broken
 
