@@ -72,6 +72,7 @@ licence, for data the RIR files already give).
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/firewall` | "Static policy groups hold values without per-entry expiry." | agrees | Registry updates replace a complete country dataset. They leave static entries untouched. |
 | `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Require the saved input manifests, chunks and group pointers and refuse missing or inconsistent records before publication. |
 | `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "stage the selected configuration with its filter inputs" | agrees | Stage registry inputs alongside group data and configuration and use the remote owner’s live restore barrier. |
 | `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "Keep the BGP graceful-restart marker beside the database" | agrees | Different subject |
@@ -82,6 +83,17 @@ licence, for data the RIR files already give).
 | `standards/rir/short/rir-statistics-exchange-format.md` | Compliance Checklist | `internal/plugins/addressgroup` | "[RIR-STATISTICS-EXCHANGE-FORMAT-3.3-1] [INFO] This count does not have to represent a CIDR range." | agrees | Convert the exact IPv4 range (AC-9). |
 | `standards/rir/short/rir-statistics-exchange-format.md` | Compliance Checklist | `internal/plugins/addressgroup` | "[RIR-STATISTICS-EXCHANGE-FORMAT-3.3-2] [INFO] In the case of an IPv6 address the value will be the CIDR prefix length" | agrees | Reject invalid IPv6 lengths (AC-9). |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for country. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`" | agrees | The shared address type and forwarding group types retain the selected names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups" | agrees | Forwarding checks each group against the table before merging alternatives. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | Service lookup preserves the original prefix lengths until it selects the winner. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Equal-length matches on both service lists deny access" | agrees | The same service decision resolves equal matches for sockets and WireGuard. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback" | agrees | The management commit guard checks its own source before publication. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | The policy owner holds boot for its full root. Definition errors retain their narrower scope. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | The protocol consumer must compare enforcement paths before proposing a local bound. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The source registry enforces exclusivity. Consumers union list members and intersect distinct conditions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The shared check rejects inverted placeholders and nobody. Live sources guard empty results before complementing. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list of only empty definitions is still refused. A configured source is a definition even before it yields an address. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The keyword remains a standalone literal. Source failure never synthesizes it. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Literal nobody on a blocking rule is still valid. |
@@ -142,7 +154,7 @@ licence, for data the RIR files already give).
 
 ## Design: RIR statistics source
 
-1. **What is fetched.** Default to `https://ftp.ripe.net/pub/stats/<rir>/delegated-<rir>-extended-latest` for afrinic, apnic, arin, lacnic and ripencc. Require a companion `.md5` at the same location, including overrides. Accept one digest in either observed syntax, ignoring the filename. Use it only for transfer consistency. Enforce HTTPS certificate and host verification, the remote URL restrictions and a 4 KiB checksum limit. Local overrides use the same checks on a regular file under an operator-provisioned read-only import directory, rejecting symlinks and path traversal.
+1. **What is fetched.** Default to `https://ftp.ripe.net/pub/stats/<rir>/delegated-<rir>-extended-latest` for afrinic, apnic, arin, lacnic and ripencc. Require a companion `.md5` at the same location, including overrides. Accept one digest in either observed syntax, ignoring the filename. Use it only for transfer consistency. For registry mirrors require HTTPS with certificate and host verification, the remote URL restrictions and a 4 KiB checksum limit. Local overrides use the same checksum and size checks on a regular file under an operator-provisioned read-only import directory, rejecting symlinks and path traversal.
 2. **Format.** Pipe-separated lines: `registry|cc|type|start|value|date|status|...`. Follow the RIR Statistics Exchange Format §§3.1–3.4 in `standards/rir/short/rir-statistics-exchange-format.md`. Read one version 2 or 2.3 header, validate totals including ASN with one summary per type in any order, ignore comments and accept an optional opaque ID. Only `ipv4` and `ipv6` records with status `allocated` or `assigned` count; `available` and `reserved` are never selected. For IPv4, `value` is an address count that need not be a power of two, so a record becomes the range start to start plus count minus one, converted into an exact cover of aligned prefixes without rounding outwards. For IPv6, `value` is a prefix length. A record it cannot read fails the whole file, never a shorter list.
 3. **Building sets.** Only after each registry has a valid input are the five files merged into one map from country code to IPv4 and IPv6 ranges; each country list the config names becomes one interval set per family, named by the forwarding consumer from the group and family (AC-1, AC-2).
 4. **Refresh.** The owner refreshes on a timer (default once a day, operator-settable), fetching each RIR independently. A failed fetch retries sooner than the full interval, as the remote-group design does. A refresh swaps set elements atomically.
@@ -157,7 +169,7 @@ licence, for data the RIR files already give).
 ### Entry Point
 
 Validate the codes against an embedded list of assigned two-letter country
-codes. Reject duplicates and unknown codes. A proposed `invert yes` beside
+codes. Reject duplicates and unknown codes. The shared `invert yes` beside
 `country` selects the complement of the union in each family. Derive this
 only after validating the complete input. Never invert missing data.
 
@@ -171,7 +183,7 @@ only after validating the complete input. Never invert missing data.
    files. Retain the source location with each input to prevent reuse after
    an operator changes the mirror.
    Deliver `system/address-group` as an additional read-only candidate section to the firewall. The shared identity function reads those overrides in registry order on verify, startup, reload and restore. Re-evaluate dependent groups even on a mirror-only diff. A mismatched identity follows the remote missing-data path. Reject stale worker results and keep the previous enforced view on a failed reload.
-2. Require at least one selected record across both families before inversion. A valid code with no records alone fails even under inversion. A missing family in a nonempty union has the full family as its complement. Build the union and optional complement as exact prefix covers. Apply
+2. Require at least one selected record across both families before inversion. A valid code with no records alone fails even under inversion. A missing family contributes no members under the shared inversion rule. Build the union and invoke the shared inversion step once for represented families. Preserve raw family metadata for per-group compatibility checks. Apply
    the remote-group bound per family after expansion. Fail the refresh on
    overflow or an unexpectedly empty result. Keep the previous generation.
 3. Include codes, inversion and registry locations in the source identity.
@@ -276,7 +288,7 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Country source spelling and inversion | `country [ NL BE ]; invert yes` on the group (recommended), or a separate `country-except` source | open |
+| C-1 | Country exclusion | `country [ NL BE ]; invert yes;` uses the common group modifier. | Decided 2026-12-12, decisions 10 and 10a |
 
 ## Implementation Steps
 
