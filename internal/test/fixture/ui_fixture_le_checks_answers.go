@@ -110,7 +110,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 	}
 
 	// A config-claims report is one document containing two row sets.
-	claimsResult, err := runLE(nil, "config claims", "|", "json")
+	claimsResult, err := runLE(nil, "config claims", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 
 	// Gates whose complete answer is a row set accept row operators.
 	for _, command := range []string{checkIfaceResolution, checkCommandOwnership} {
-		rowsResult, err := runLE(nil, command, "|", "json")
+		rowsResult, err := runLE(nil, command, "|", renderJSON)
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		}
 	}
 
-	portCases, err := runLE(nil, checkPortDefaults, "selftest", "|", "json")
+	portCases, err := runLE(nil, checkPortDefaults, "selftest", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 	if !strings.Contains(scoped.stderr, "4 of") {
 		return leChecksFailf("the scoped run judged every row, so the variable never reached it: %q", scoped.stderr)
 	}
-	scopedJSON, err := runLE(scopeEnv, checkStaticcheckFeatureMatrix, "rows", "|", "json")
+	scopedJSON, err := runLE(scopeEnv, checkStaticcheckFeatureMatrix, "rows", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -285,7 +285,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 	if !strings.Contains(grammarCount.stderr, "count") {
 		return leChecksFailf("the refusal does not name the operator: %q", grammarCount.stderr)
 	}
-	grammarResult, err := runLE(nil, checkCLIGrammar, "|", "json")
+	grammarResult, err := runLE(nil, checkCLIGrammar, "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -322,7 +322,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		{checkPluginBoundary + " check", []string{checkPluginBoundary, actionCheck}},
 		{checkDashStdio + " check", []string{checkDashStdio, actionCheck}},
 	} {
-		rowsResult, err := runLE(nil, append(append([]string{}, tc.args...), "|", "json")...)
+		rowsResult, err := runLE(nil, append(append([]string{}, tc.args...), "|", renderJSON)...)
 		if err != nil {
 			return err
 		}
@@ -346,7 +346,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		}
 	}
 
-	dispatchResult, err := runLE(nil, checkCIDispatch, "check", "|", "json")
+	dispatchResult, err := runLE(nil, checkCIDispatch, "check", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -376,7 +376,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		return leChecksFailf("the gate saw %d commands and %d emitters", commandsKnown, emittersChecked)
 	}
 
-	leafResult, err := runLE(nil, "config unread-leaves", "report", "|", "json")
+	leafResult, err := runLE(nil, "config unread-leaves", "report", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -419,7 +419,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		return leChecksFailf("`le test sensitivity check` wrote no verdict to stdout")
 	}
 
-	trackedResult, err := runLE(nil, checkTestSensitivity, "tracked", "|", "json")
+	trackedResult, err := runLE(nil, checkTestSensitivity, "tracked", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -460,7 +460,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		return leChecksFailf("the compiles report has no elapsed-time column:\n%s", compilesResult.stdout)
 	}
 
-	matrixResult, err := runLE(nil, checkRepoCompiles, "matrix", "|", "json")
+	matrixResult, err := runLE(nil, checkRepoCompiles, "matrix", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -481,12 +481,12 @@ func runLEChecksAnswers(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := leChecksRequireKeys(flavor, fmt.Sprintf("compiles flavor %d", i), "name", "tags", "anchor-files"); err != nil {
+		if err := leChecksRequireKeys(flavor, "compiles flavor "+strconv.Itoa(i), fieldName, "tags", "anchor-files"); err != nil {
 			return err
 		}
-		name, ok := flavor["name"].(string)
+		name, ok := flavor[fieldName].(string)
 		if !ok || name == "" {
-			return leChecksFailf("compiles flavor %d has invalid name %#v", i, flavor["name"])
+			return leChecksFailf("compiles flavor %d has invalid name %#v", i, flavor[fieldName])
 		}
 		if _, duplicate := seenFlavors[name]; duplicate {
 			return leChecksFailf("the compiles matrix repeats flavor %q", name)
@@ -503,7 +503,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		}
 	}
 
-	staticMatrixResult, err := runLE(nil, checkStaticcheckFeatureMatrix, "rows", "|", "json")
+	staticMatrixResult, err := runLE(nil, checkStaticcheckFeatureMatrix, "rows", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -526,8 +526,11 @@ func runLEChecksAnswers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if first["name"] != "all_features" || second["name"] != "core_only" {
-		return leChecksFailf("the first two rows are %q and %q", first["name"], second["name"])
+	if first[fieldName] != "all_features" {
+		return leChecksFailf("the first two rows are %q and %q", first[fieldName], second[fieldName])
+	}
+	if second[fieldName] != "core_only" {
+		return leChecksFailf("the first two rows are %q and %q", first[fieldName], second[fieldName])
 	}
 
 	// Case populations grow independently of the row-answer contract.
@@ -536,7 +539,7 @@ func runLEChecksAnswers(ctx context.Context) error {
 		checkPortDefaults, checkDashStdio, checkCIDispatch, checkRepoCompiles,
 		checkTestSensitivity,
 	} {
-		answered, err := runLE(nil, command, "selftest", "|", "json")
+		answered, err := runLE(nil, command, "selftest", "|", renderJSON)
 		if err != nil {
 			return err
 		}

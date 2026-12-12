@@ -747,10 +747,10 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 			label, command string
 			directions     []string
 		}{
-			{"scope-received", "show bgp rib | received", []string{directionReceived}},
+			{"scope-received", cmdShowBGPRIBReceived, []string{directionReceived}},
 			{"scope-sent", "show bgp rib | sent", []string{directionSent}},
 			{"scope-sent-received", "show bgp rib | sent-received", []string{directionReceived, directionSent}},
-			{"scope-default", "show bgp rib", []string{directionReceived, directionSent}},
+			{"scope-default", cmdShowBGPRIB, []string{directionReceived, directionSent}},
 		} {
 			result := command13(ctx, plugin, check.command)
 			a.status(check.label, result)
@@ -799,8 +799,8 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 		// none), with or without a pipe after it, and its fix names the view
 		// that replaced it.
 		for _, check := range []struct{ label, command, word, fix string }{
-			{"old-show-in", "show bgp rib in", "in", "show bgp rib | received"},
-			{"old-show-in-count", "show bgp rib in | count", "in", "show bgp rib | received"},
+			{"old-show-in", "show bgp rib in", "in", cmdShowBGPRIBReceived},
+			{"old-show-in-count", "show bgp rib in | count", "in", cmdShowBGPRIBReceived},
 			{"old-show-out", "show bgp rib out", "out", "show bgp rib | advertised"},
 			{"old-show-out-count", "show bgp rib out | count", "out", "show bgp rib | advertised"},
 		} {

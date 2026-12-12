@@ -104,7 +104,7 @@ func commandOutcomeCLICheck(ctx context.Context, binary, root, address string, i
 	if err := os.Mkdir(home, 0o700); err != nil {
 		return err
 	}
-	for _, name := range []string{commandOutcomeConfigDirectory, "runtime", "store"} {
+	for _, name := range []string{commandOutcomeConfigDirectory, dirRuntime, "store"} {
 		if err := os.Mkdir(filepath.Join(home, name), 0o700); err != nil {
 			return err
 		}
@@ -122,14 +122,14 @@ func commandOutcomeCLICheck(ctx context.Context, binary, root, address string, i
 		envHome:             home,
 		"XDG_CONFIG_HOME":   filepath.Join(home, commandOutcomeConfigDirectory),
 		"XDG_DATA_HOME":     dataHome,
-		envXDGRuntimeDir:    filepath.Join(home, "runtime"),
+		envXDGRuntimeDir:    filepath.Join(home, dirRuntime),
 		envConfigDir:        filepath.Join(home, "store"),
 		envSSHHost:          addrLoopback,
 		envSSHPort:          port,
 		envSSHUsername:      valueTestUser,
 		envSSHPassword:      valueTestPassword,
-		"ze.ssh.insecure":   "false",
-		"ze.cli.transcript": "true",
+		"ze.ssh.insecure":   valueFalse,
+		"ze.cli.transcript": valueTrue,
 	})
 	input := question.Command + " | raw"
 	if first {

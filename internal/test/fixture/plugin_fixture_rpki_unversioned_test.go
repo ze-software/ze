@@ -21,7 +21,7 @@ func TestCheckUnversionedDroppedAnswer(t *testing.T) {
 		{"both early and dropped", map[string]any{"status": "ok", "early": true, "dropped": true}},
 		{"bare ok without dropped", map[string]any{"status": "ok"}},
 		{"dropped false", map[string]any{"status": "ok", "dropped": false}},
-		{"wrong status", map[string]any{"status": "error", "dropped": true}},
+		{"wrong status", map[string]any{"status": statusError, "dropped": true}},
 	} {
 		if err := checkUnversionedDroppedAnswer(bad.answer); err == nil {
 			t.Errorf("case %q: expected error, got nil", bad.name)
@@ -43,7 +43,7 @@ func TestCheckUnversionedAppliedAnswer(t *testing.T) {
 		{"nil", nil},
 		{"dropped", map[string]any{"status": "ok", "dropped": true}},
 		{"early", map[string]any{"status": "ok", "early": true}},
-		{"wrong status", map[string]any{"status": "error"}},
+		{"wrong status", map[string]any{"status": statusError}},
 	} {
 		if err := checkUnversionedAppliedAnswer(bad.answer); err == nil {
 			t.Errorf("case %q: expected error, got nil", bad.name)

@@ -460,7 +460,7 @@ func healthShow08(ctx context.Context, p *sdk.Plugin) error {
 	names := make(map[string]bool)
 	for _, value := range components {
 		row, _ := value.(map[string]any)
-		if name, ok := row["name"].(string); ok {
+		if name, ok := row[fieldName].(string); ok {
 			names[name] = true
 		}
 	}

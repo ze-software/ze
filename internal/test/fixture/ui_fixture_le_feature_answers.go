@@ -65,7 +65,7 @@ func leFeatureAnswers(ctx context.Context) error {
 	}
 
 	// The report names the ceiling and the unmet Supported criterion (D-6).
-	report, err := leFeatureRun(ctx, tree, binary, "feature", "report", "feature", "widget", "|", "json")
+	report, err := leFeatureRun(ctx, tree, binary, "feature", "report", "feature", "widget", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func leFeatureAnswers(ctx context.Context) error {
 	if err := os.WriteFile(filepath.Join(tree, "features", "widget.md"), []byte(supported), 0o600); err != nil {
 		return fmt.Errorf("le-feature-answers: %w", err)
 	}
-	refused, err := leFeatureRun(ctx, tree, binary, "feature", "check", "|", "json")
+	refused, err := leFeatureRun(ctx, tree, binary, "feature", "check", "|", renderJSON)
 	if err != nil {
 		return err
 	}

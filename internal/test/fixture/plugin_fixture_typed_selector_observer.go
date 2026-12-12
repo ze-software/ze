@@ -245,7 +245,7 @@ func typedSelectorCheckReply(observed typedSelectorObserved, listener string, co
 
 func (client *typedSelectorClient) state(ctx context.Context) (typedSelectorCounts, error) {
 	var result typedSelectorEnvelope
-	if err := client.request(ctx, http.MethodPost, "/execute", map[string]string{"command": externalyang.TypedSelectorState}, &result); err != nil {
+	if err := client.request(ctx, http.MethodPost, "/execute", map[string]string{fieldCommand: externalyang.TypedSelectorState}, &result); err != nil {
 		return typedSelectorCounts{}, err
 	}
 	if result.Status != statusDone {

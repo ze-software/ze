@@ -626,7 +626,7 @@ func sessionEditorRunIn(ctx context.Context, env []string, dir, config string, s
 
 // start opens one editor as env's user and waits for its first frame.
 func (script sessionEditorScript) start(ctx context.Context, name string, env []string) (*sessionEditorSession, error) {
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", script.config) //nolint:gosec // the fixture chooses the program and its arguments
+	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, script.config) //nolint:gosec // the fixture chooses the program and its arguments
 	cmd.Env = env
 	cmd.Dir = script.dir
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})

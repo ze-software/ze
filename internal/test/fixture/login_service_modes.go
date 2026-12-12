@@ -350,7 +350,7 @@ func lsFixtureRecoveryUser(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, serviceWeb}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -437,7 +437,7 @@ func lsFixtureShadowedRecoveryName(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {restPort, serviceREST}, {webPort, "web"}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {restPort, serviceREST}, {webPort, serviceWeb}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -530,7 +530,7 @@ func lsFixtureAbsentSection(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, serviceWeb}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -612,7 +612,7 @@ func lsFixtureEmptySet(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, serviceWeb}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}

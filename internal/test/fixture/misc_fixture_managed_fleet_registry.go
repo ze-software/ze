@@ -54,7 +54,7 @@ func (s *fleetHoldScenario) registryRow(ctx context.Context, connected bool) (fl
 			return false
 		}
 		return row.Name == caTrustClientName && *row.Connected == connected && row.EverConnected &&
-			row.SourceAddress != "" && row.ConfigState == "in-sync" && row.HubVersion == wantVersion &&
+			row.SourceAddress != "" && row.ConfigState == fleetConfigStateInSync && row.HubVersion == wantVersion &&
 			registryTime(row.ConnectedSince) && registryTime(row.LastFetch)
 	})
 	if !found {
@@ -261,7 +261,7 @@ func managedFleetDevicesDivergedDriver(ctx context.Context, args []string) error
 				}
 				row := rows[0]
 				return row.Name == caTrustClientName && row.Diverged != nil && !*row.Diverged &&
-					row.HubVersion == s.version(fleetHoldLocalRouterID) && row.ConfigState == "in-sync"
+					row.HubVersion == s.version(fleetHoldLocalRouterID) && row.ConfigState == fleetConfigStateInSync
 			})
 			if !found {
 				return errors.Join(fmt.Errorf("device still held after the hub served its exact configuration: %+v", rows), err)

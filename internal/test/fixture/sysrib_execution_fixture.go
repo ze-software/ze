@@ -31,6 +31,10 @@ const (
 	sysribPlacementInternal = "internal"
 	sysribPlacementForked   = "forked"
 
+	// sysribProofKernel is the proof argument a .ci passes: the system RIB's
+	// best routes reach the kernel.
+	sysribProofKernel = "kernel"
+
 	// sysribPluginName is the system RIB's plugin name, as in ze plugin rib.
 	sysribPluginName = "rib"
 )
@@ -62,7 +66,7 @@ func sysribExecutionDriver(ctx context.Context, args []string) error {
 			return fmt.Errorf("unknown system RIB placement %q", placement)
 		}
 	}
-	if args[1] != "kernel" {
+	if args[1] != sysribProofKernel {
 		return fmt.Errorf("unknown system RIB proof %q: use kernel", args[1])
 	}
 	return Observe(ctx, "sysrib-execution-test", &sdk.Registration{}, func(ctx context.Context, plugin *sdk.Plugin) error {

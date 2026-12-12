@@ -105,7 +105,7 @@ func leSTEAnswers(ctx context.Context) error {
 		return leSTEFailf("the ordered review page is not stable across identical reads\nfirst tail:\n%s\nsecond tail:\n%s", leSTETail(page.stdout), leSTETail(pageAgain.stdout))
 	}
 
-	payloadResult := le("doc", "ste", "review", "|", "json")
+	payloadResult := le("doc", "ste", "review", "|", renderJSON)
 	if payloadResult.code != 0 || payloadResult.err != nil {
 		return leSTEFailf("the review payload failed with %d: %s%s%v", payloadResult.code, payloadResult.stdout, payloadResult.stderr, payloadResult.err)
 	}
@@ -138,7 +138,7 @@ func leSTEAnswers(ctx context.Context) error {
 			return leSTEFailf("the %s surface contributed no finding", surface)
 		}
 	}
-	payloadAgain := le("doc", "ste", "review", "|", "json")
+	payloadAgain := le("doc", "ste", "review", "|", renderJSON)
 	if payloadAgain.code != 0 || payloadAgain.err != nil || len(payloadAgain.stderr) != 0 || !bytes.Equal(payloadResult.stdout, payloadAgain.stdout) {
 		return leSTEFailf("the ordered review payload is not stable across identical reads")
 	}
@@ -283,7 +283,7 @@ func leSTEAnswers(ctx context.Context) error {
 		return leSTEFailf("the ordered ste listing is not stable across identical reads")
 	}
 
-	actionsResult := le("doc", "ste", "|", "json")
+	actionsResult := le("doc", "ste", "|", renderJSON)
 	if actionsResult.code != 0 || actionsResult.err != nil {
 		return leSTEFailf("the ste action payload failed with %d: %s%s%v", actionsResult.code, actionsResult.stdout, actionsResult.stderr, actionsResult.err)
 	}

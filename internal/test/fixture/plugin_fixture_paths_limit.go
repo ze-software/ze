@@ -101,12 +101,12 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 		args []string
 	}{
 		{
-			name: "capabilities",
-			args: []string{"show", namespaceBGP, "|", "limit", fieldPeer, addrLoopback, "|", "capabilities", "|", "json"},
+			name: pipeCapabilities,
+			args: []string{"show", namespaceBGP, "|", pipeLimit, fieldPeer, addrLoopback, "|", pipeCapabilities, "|", renderJSON},
 		},
 		{
-			name: "extensive",
-			args: []string{"show", namespaceBGP, "|", "limit", fieldPeer, addrLoopback, "|", "extensive", "|", "json"},
+			name: pipeExtensive,
+			args: []string{"show", namespaceBGP, "|", pipeLimit, fieldPeer, addrLoopback, "|", pipeExtensive, "|", renderJSON},
 		},
 	}
 	for _, surface := range surfaces {
@@ -116,7 +116,7 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 			return fmt.Errorf("peer %s JSON exit=%d: %s", surface.name, result.code, result.out)
 		}
 		var limits *pathsLimitPeerOutput
-		if surface.name == "capabilities" {
+		if surface.name == pipeCapabilities {
 			var answer struct {
 				Peers []struct {
 					Address             string `json:"address"`

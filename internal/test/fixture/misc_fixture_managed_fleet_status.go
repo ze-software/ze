@@ -29,6 +29,9 @@ const (
 	// is stopped: the route an operator has to both.
 	fleetStatusKeyManaged  = "meta/instance/managed"
 	fleetStatusKeyBaseline = "meta/managed/base-version"
+	// The config state of a fleet registry row whose device runs the hub's
+	// current configuration.
+	fleetConfigStateInSync = "in-sync"
 	// A baseline no configuration hashes to, so the device reads as diverged.
 	fleetStatusOtherBaseline = "0000000000000000"
 	// The words of the client, connection and holding fields
@@ -176,7 +179,7 @@ func managedFleetStatusDriver(ctx context.Context, args []string) error {
 	}
 
 	// The same device taken out of the fleet: stopped, then running.
-	if err := scenario.writeKey(ctx, fleetStatusKeyManaged, "false"); err != nil {
+	if err := scenario.writeKey(ctx, fleetStatusKeyManaged, valueFalse); err != nil {
 		return err
 	}
 	unmanaged, err := scenario.ask(ctx)

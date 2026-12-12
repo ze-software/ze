@@ -156,7 +156,7 @@ func verifyPackageManagedDoctor(ctx context.Context, absDir, launcherPath string
 		return err
 	}
 
-	cmd := exec.CommandContext(ctx, launcherPath, "doctor", "config", doctorConf, "|", "json") //nolint:gosec // fixture runs staged launcher
+	cmd := exec.CommandContext(ctx, launcherPath, "doctor", "config", doctorConf, "|", renderJSON) //nolint:gosec // fixture runs staged launcher
 	cmd.Env = extra1Environment(map[string]string{
 		"ze.test.doctor.platform": "plain-linux",
 		envZeVersion:              "",

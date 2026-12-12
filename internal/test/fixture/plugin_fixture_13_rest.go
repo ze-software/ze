@@ -96,7 +96,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 		}
 		advertised := false
 		for _, command := range commands {
-			if command["name"] == cmdShowBGP {
+			if command[fieldName] == cmdShowBGP {
 				advertised = true
 				break
 			}
@@ -114,7 +114,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 			return fmt.Errorf("decode execute response (HTTP %d): %w: %.200s", result.status, err, result.body)
 		}
 		if answer["status"] != statusDone {
-			return fmt.Errorf("execute status=%v error=%v data=%v", answer["status"], answer["error"], answer["data"])
+			return fmt.Errorf("execute status=%v error=%v data=%v", answer["status"], answer[fieldError], answer["data"])
 		}
 		if err := requireBGPPeerSummary13(answer["data"], "127.0.0.1"); err != nil {
 			return err

@@ -168,7 +168,7 @@ func bgpBestRouteRefreshReceived(ctx context.Context, plugin *sdk.Plugin) (float
 		return 0, err
 	}
 	row := rows[addrLoopbackThird]
-	capabilities, _ := row["capabilities"].(map[string]any)
+	capabilities, _ := row[columnCapabilities].(map[string]any)
 	if capabilities["route-refresh"] != true || capabilities["enhanced-route-refresh"] != false {
 		return 0, fmt.Errorf("recipient did not negotiate standard-only route refresh: %v", capabilities)
 	}

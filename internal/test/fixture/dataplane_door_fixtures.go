@@ -373,7 +373,7 @@ func dpDoorEphemeralEditorDriver(ctx context.Context, args []string) error {
 		{verb: sessionEditorSend, text: "discard all"},
 		{verb: sessionEditorWait, text: "discarded"},
 	}
-	transcript1, err := runEphemeralEditorPTY(ctx, env, workDir, []string{"--plugin", dpDoorCLIPluginArg, commandOutcomeConfigDirectory, "edit", confName}, refusedSteps)
+	transcript1, err := runEphemeralEditorPTY(ctx, env, workDir, []string{"--plugin", dpDoorCLIPluginArg, commandOutcomeConfigDirectory, argEdit, confName}, refusedSteps)
 	if err != nil {
 		return fmt.Errorf("ephemeral session with --plugin: %w", err)
 	}
@@ -399,7 +399,7 @@ func dpDoorEphemeralEditorDriver(ctx context.Context, args []string) error {
 		{verb: sessionEditorSend, text: "commit now"},
 		{verb: sessionEditorWait, text: "Session committed:"},
 	}
-	if _, err := runEphemeralEditorPTY(ctx, env, workDir, []string{commandOutcomeConfigDirectory, "edit", confName}, acceptedSteps); err != nil {
+	if _, err := runEphemeralEditorPTY(ctx, env, workDir, []string{commandOutcomeConfigDirectory, argEdit, confName}, acceptedSteps); err != nil {
 		return fmt.Errorf("ephemeral session without --plugin: %w", err)
 	}
 
@@ -584,7 +584,7 @@ func runDPDoorManagedLivePush(ctx context.Context, hubPort, pluginPort int) erro
 		return err
 	}
 
-	active := dpDoorManagedConfig("kernel", hubPort, pluginPort)
+	active := dpDoorManagedConfig(backendKernel, hubPort, pluginPort)
 	pushed := dpDoorManagedConfig(actionVPPTest, hubPort, pluginPort)
 	activePath := filepath.Join(cfgDir, managedClientName+".conf")
 	if err := os.WriteFile(activePath, []byte(active), 0o600); err != nil {

@@ -83,7 +83,7 @@ func pipeAliasCompletion(ctx context.Context, args []string) error {
 	}
 	// A built-in operator has to survive beside it. An offer that REPLACED the
 	// operators would satisfy the assertion above and break the surface.
-	if !strings.Contains(screen, "json") {
+	if !strings.Contains(screen, renderJSON) {
 		return fmt.Errorf("completion dropped the built-in operators:\n%s", screen)
 	}
 

@@ -18,7 +18,7 @@ func TestSysribProcessPlacementUsesNativeCensus(t *testing.T) {
 	}
 	pid := strconv.Itoa(os.Getpid())
 	const subject = "sysrib-placement-unit-control"
-	if err := sysribProcessPlacementDriver(t.Context(), []string{pid, subject, "internal"}); err != nil {
+	if err := sysribProcessPlacementDriver(t.Context(), []string{pid, subject, sysribPlacementInternal}); err != nil {
 		t.Fatalf("real native process with no matching child refused: %v", err)
 	}
 	if err := sysribProcessPlacementDriver(t.Context(), []string{pid, subject, "forked"}); err == nil || !strings.Contains(err.Error(), "want 1") {
@@ -26,13 +26,13 @@ func TestSysribProcessPlacementUsesNativeCensus(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := sysribProcessPlacementDriver(ctx, []string{pid, subject, "internal"}); !errors.Is(err, context.Canceled) {
+	if err := sysribProcessPlacementDriver(ctx, []string{pid, subject, sysribPlacementInternal}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled native observation returned %v", err)
 	}
 }
 
 func TestSysribProcessPlacementRefusesInvalidInput(t *testing.T) {
-	for _, args := range [][]string{nil, {"1", "rib"}, {"invalid", "rib", "internal"}, {"0", "rib", "internal"}, {"1", "rib", "unknown"}} {
+	for _, args := range [][]string{nil, {"1", "rib"}, {"invalid", "rib", sysribPlacementInternal}, {"0", "rib", sysribPlacementInternal}, {"1", "rib", "unknown"}} {
 		if err := sysribProcessPlacementDriver(t.Context(), args); err == nil {
 			t.Fatalf("accepted invalid observer arguments %q", args)
 		}

@@ -109,7 +109,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 		leRFCAnswersRequire(strings.Contains(rendered.stdout, "enrolled"),
 			"rfc extraction report | %s rendered no envelope: %.200s", operator, rendered.stdout)
 	}
-	extractionJSON := runLE(root, "rfc", "extraction", "report", "|", "json")
+	extractionJSON := runLE(root, "rfc", "extraction", "report", "|", renderJSON)
 	leRFCAnswersRequire(extractionJSON.code == 0,
 		"second JSON rendering of extraction report exited %d: %s",
 		extractionJSON.code, extractionJSON.stderr)
@@ -213,7 +213,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 			"red rfc selftest omitted its real-tree row:\n%s", selftest.stdout)
 	}
 
-	selftestJSON := runLE(root, "rfc", "selftest", "|", "json")
+	selftestJSON := runLE(root, "rfc", "selftest", "|", renderJSON)
 	leRFCAnswersRequire(selftestJSON.code == selftest.code,
 		"rfc selftest | json changed action exit %d to %d\nstdout:\n%s\nstderr:\n%s",
 		selftest.code, selftestJSON.code, selftestJSON.stdout, selftestJSON.stderr)
@@ -365,7 +365,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 		"two no-op re-seals rendered different bytes\nfirst:\n%s\nsecond:\n%s",
 		reseal.stdout, resealAgain.stdout)
 
-	resealJSON := runLE(noopTree, "rfc", "reseal", "stem", "rfc4456", "|", "json")
+	resealJSON := runLE(noopTree, "rfc", "reseal", "stem", "rfc4456", "|", renderJSON)
 	leRFCAnswersRequire(resealJSON.code == 0,
 		"rfc reseal | json exited %d\nstdout:\n%s\nstderr:\n%s",
 		resealJSON.code, resealJSON.stdout, resealJSON.stderr)
@@ -462,7 +462,7 @@ func leRFCAnswers(ctx context.Context) (err error) {
 	}
 
 	indexJSONTree := leRFCAnswersCopyTree(root, here, "index-json")
-	indexJSON := runLE(indexJSONTree, "rfc", "update", "|", "json")
+	indexJSON := runLE(indexJSONTree, "rfc", "update", "|", renderJSON)
 	leRFCAnswersRequire(indexJSON.code == 0,
 		"rfc update | json exited %d\nstdout:\n%s\nstderr:\n%s",
 		indexJSON.code, indexJSON.stdout, indexJSON.stderr)

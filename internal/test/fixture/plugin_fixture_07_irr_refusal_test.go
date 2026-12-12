@@ -115,7 +115,7 @@ func firewallIRRRefusalEvent07(reason string) map[string]string {
 		"source":   "plugin-server",
 		"code":     "doctor-config-reload-refused",
 		"subject":  "config-reload",
-		"severity": "error",
+		"severity": severityError,
 		"message":  "configuration reload refused: firewall irr: " + reason + "\nthe rules naming it would filter nothing\nfix: update irr all",
 	}
 }

@@ -75,7 +75,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 	plugin.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		case cmdShowFixtureFailureDeclared, cmdShowFixtureFailureHidden, cmdShowFixtureFailureChild:
-			return statusDone, map[string]any{"command": command}, nil
+			return statusDone, map[string]any{fieldCommand: command}, nil
 		default:
 			return statusError, nil, fmt.Errorf("unknown command: %s", command)
 		}

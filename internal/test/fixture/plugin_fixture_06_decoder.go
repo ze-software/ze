@@ -457,7 +457,7 @@ func fixture06FrameCheck(_ context.Context, args []string) error {
 			return err
 		}
 		nay := lines[0]
-		if err := fail(nay.codeCount == 0 && nay.code == "" && nay.message == "unknown command" && nay.messageCount == uint64(len(nay.message)) && len(body) == 0, "invalid unknown frame: %+v body=%q", nay, body); err != nil {
+		if err := fail(nay.codeCount == 0 && nay.code == "" && nay.message == textUnknownCommand && nay.messageCount == uint64(len(nay.message)) && len(body) == 0, "invalid unknown frame: %+v body=%q", nay, body); err != nil {
 			return err
 		}
 		said = "a command text naming no command is the whole answer: `nay 0: 15:unknown command`"

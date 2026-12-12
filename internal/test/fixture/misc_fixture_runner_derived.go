@@ -189,7 +189,7 @@ func derivedWriteHook(ctx context.Context, repo, le, path string) (int, string, 
 // derivedReadHook runs the pre-command chain over one shell command, which is
 // the half that REBUILDS every artifact the command names.
 func derivedReadHook(ctx context.Context, repo, le, command string) (int, string, error) {
-	return derivedHook(ctx, repo, le, "pretool-bash", "Bash", map[string]any{"command": command})
+	return derivedHook(ctx, repo, le, "pretool-bash", "Bash", map[string]any{fieldCommand: command})
 }
 
 // derivedHook runs one `le ai hooks <kind>` over the scratch checkout, with

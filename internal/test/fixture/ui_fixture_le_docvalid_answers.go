@@ -80,7 +80,7 @@ func leDocvalidAnswers(ctx context.Context) error {
 		return fmt.Errorf("doc-drift changed over an unchanged checkout\nfirst: %q\nsecond: %q", joined(drift), joined(driftAgain))
 	}
 
-	driftData, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "doc-drift", "|", "json")
+	driftData, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "doc-drift", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func leDocvalidAnswers(ctx context.Context) error {
 	if err := os.WriteFile(claimPath, []byte("The parser uses strings.Fields.\n"), 0o600); err != nil {
 		return err
 	}
-	broken, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "doc-drift", "|", "json")
+	broken, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "doc-drift", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func leDocvalidAnswers(ctx context.Context) error {
 		return fmt.Errorf("command-contract produced different ordered output over one unchanged tree")
 	}
 
-	contractData, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "command-contract", "|", "json")
+	contractData, err := uiLeDocvalidAnswersRunCommand(ctx, work, owned, le, "doc", "yang-contract", "command-contract", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -332,7 +332,7 @@ func leDocvalidAnswers(ctx context.Context) error {
 // filesystem inputs are isolated from subsequent edits in the shared checkout.
 // This is a document/source fixture, not a module or a publication checkout.
 func leDocvalidTree(source, tree string) error {
-	for _, directory := range []string{"cmd/ze", "internal"} {
+	for _, directory := range []string{"cmd/ze", dirInternal} {
 		err := filepath.WalkDir(filepath.Join(source, directory), func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr

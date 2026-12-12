@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/fixturedecl"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -141,7 +142,7 @@ func fixture06Registration(name string) *sdk.Registration {
 	case "plugin/explicit-plugin-config":
 		return &sdk.Registration{Families: []sdk.FamilyDecl{
 			{Name: "ipv4/flow", Mode: modeDecode, AFI: 1, SAFI: 133},
-			{Name: "ipv6/flow", Mode: modeDecode, AFI: 2, SAFI: 133},
+			{Name: familyIPv6Flow, Mode: modeDecode, AFI: 2, SAFI: 133},
 			{Name: "ipv4/flow-vpn", Mode: modeDecode, AFI: 1, SAFI: 134},
 			{Name: "ipv6/flow-vpn", Mode: modeDecode, AFI: 2, SAFI: 134},
 			{Name: familyIPv4Unicast, Mode: modeBoth, AFI: 1, SAFI: 1},
@@ -424,8 +425,8 @@ func fixture06DNSLookupShow(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	if data["name"] != "localhost" {
-		return fmt.Errorf("dns lookup name=%v, want localhost", data["name"])
+	if data[fieldName] != "localhost" {
+		return fmt.Errorf("dns lookup name=%v, want localhost", data[fieldName])
 	}
 	if _, ok := data["records"]; !ok {
 		return fmt.Errorf("dns lookup missing records: %v", data)
@@ -433,7 +434,15 @@ func fixture06DNSLookupShow(ctx context.Context, p *sdk.Plugin) error {
 	if _, ok := data["query-time-ms"]; !ok {
 		return fmt.Errorf("dns lookup missing query-time-ms: %v", data)
 	}
-	fmt.Fprintf(os.Stderr, "OK: dns lookup name=%v records=%v\n", data["name"], data["records"])
+	records, err := json.Marshal(data["records"])
+	if err != nil {
+		return fmt.Errorf("dns lookup records do not encode: %w", err)
+	}
+	var okLine textbuf.Buffer
+	okLine.Str("OK: dns lookup name=localhost records=").Str(string(records)).Byte('\n')
+	if err := okLine.StdErr(); err != nil {
+		return err
+	}
 	return nil
 }
 

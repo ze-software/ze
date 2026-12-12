@@ -159,7 +159,7 @@ func commandOutcomeWebRequest(ctx context.Context, client *http.Client, base, me
 }
 
 func commandOutcomeWebLogin(ctx context.Context, client *http.Client, base, username string) error {
-	reply, err := commandOutcomeWebRequest(ctx, client, base, http.MethodPost, "/login", url.Values{"username": {username}, "password": {"testpass"}}, base)
+	reply, err := commandOutcomeWebRequest(ctx, client, base, http.MethodPost, "/login", url.Values{formFieldUsername: {username}, formFieldPassword: {"testpass"}}, base)
 	if err != nil {
 		return err
 	}

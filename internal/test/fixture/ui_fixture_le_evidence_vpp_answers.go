@@ -63,7 +63,7 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if err := os.MkdirAll(fixtureRoot, 0o750); err != nil {
 		return fmt.Errorf("create fixture checkout: %w", err)
 	}
-	for _, rel := range []string{pathGokrazyKernel, pathKernelBuilder, "internal/appliance/kernelbuilder", fileGoMod, "internal/core"} {
+	for _, rel := range []string{pathGokrazyKernel, pathKernelBuilder, pathKernelBuilderPackage, fileGoMod, "internal/core"} {
 		if err := copyFixtureTree(filepath.Join(repo, filepath.FromSlash(rel)), filepath.Join(fixtureRoot, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("copy fixture %s: %w", rel, err)
 		}

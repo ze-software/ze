@@ -300,7 +300,7 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	if !strings.Contains(out+stderr, "fix: show bgp rpki | limit prefix 192.0.2.0/24 | status") {
 		return fmt.Errorf("`%s` must be refused with the reordered line as its fix: exit=%d out=%s stderr=%s", limitAfterView, code, out, stderr)
 	}
-	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", "show bgp rpki | status"} {
+	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", cmdShowBGPRPKIStatus} {
 		code, out, stderr, runErr := cli(command)
 		if runErr != nil || code != 0 {
 			return fmt.Errorf("%s exit=%d: %w %s%s", command, code, runErr, out, stderr)

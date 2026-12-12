@@ -307,7 +307,7 @@ func managedFleetReloadListenerVerifiedDriver(ctx context.Context, args []string
 	if err != nil {
 		return err
 	}
-	hub.env = childEnvironment(hub.env, map[string]string{"ze.log.hub": logLevelInfo})
+	hub.env = childEnvironment(hub.env, map[string]string{envLogHub: logLevelInfo})
 	if err := caTrustImportConfig(ctx, hub, caTrustHubName+".conf", hubConfigNoManagedClients(sshPort, pluginPort, managedPort)); err != nil {
 		return err
 	}
@@ -376,7 +376,7 @@ func managedFleetReloadListenerVerifiedDriver(ctx context.Context, args []string
 		if len(rows) != 1 {
 			return false
 		}
-		return rows[0].Name == caTrustClientName && rows[0].Connected != nil && *rows[0].Connected && rows[0].ConfigState == "in-sync"
+		return rows[0].Name == caTrustClientName && rows[0].Connected != nil && *rows[0].Connected && rows[0].ConfigState == fleetConfigStateInSync
 	})
 	if !ok {
 		return fmt.Errorf("verifying client never connected to reloaded 127.0.0.2 listener: %s", answer)
@@ -411,7 +411,7 @@ func managedFleetReloadCertificateRotatedDriver(ctx context.Context, args []stri
 	if err != nil {
 		return err
 	}
-	hub.env = childEnvironment(hub.env, map[string]string{"ze.log.hub": logLevelInfo})
+	hub.env = childEnvironment(hub.env, map[string]string{envLogHub: logLevelInfo})
 	clients := "            client " + caTrustClientName + " { secret \"" + caTrustClientSecret + "\"; }\n" +
 		"            client " + fleetReloadSecondClient + " { secret \"" + fleetReloadSecondSecret + "\"; }\n"
 	initialHub := hubConfigServingHost(sshPort, pluginPort, "127.0.0.1", managedPort, pkiBlock, "", clients)
@@ -478,7 +478,7 @@ func managedFleetReloadCertificateRotatedDriver(ctx context.Context, args []stri
 			return false
 		}
 		for _, r := range rows {
-			if r.Name == caTrustClientName && r.Connected != nil && *r.Connected && r.ConfigState == "in-sync" && registryTime(r.ConnectedSince) {
+			if r.Name == caTrustClientName && r.Connected != nil && *r.Connected && r.ConfigState == fleetConfigStateInSync && registryTime(r.ConnectedSince) {
 				edge1Since = r.ConnectedSince
 				return true
 			}
@@ -538,7 +538,7 @@ func managedFleetReloadCertificateRotatedDriver(ctx context.Context, args []stri
 			if r.Name == caTrustClientName && r.Connected != nil && *r.Connected && r.ConnectedSince == edge1Since {
 				e1OK = true
 			}
-			if r.Name == fleetReloadSecondClient && r.Connected != nil && *r.Connected && r.ConfigState == "in-sync" {
+			if r.Name == fleetReloadSecondClient && r.Connected != nil && *r.Connected && r.ConfigState == fleetConfigStateInSync {
 				e2OK = true
 			}
 		}
@@ -589,7 +589,7 @@ func managedFleetCertificateRefusedDoctorDriver(ctx context.Context, args []stri
 	if err != nil {
 		return err
 	}
-	hub.env = childEnvironment(hub.env, map[string]string{"ze.log.hub": logLevelInfo})
+	hub.env = childEnvironment(hub.env, map[string]string{envLogHub: logLevelInfo})
 	clients := "            client " + caTrustClientName + " { secret \"" + caTrustClientSecret + "\"; }\n"
 	initialHub := hubConfigServingHost(sshPort, pluginPort, "127.0.0.1", managedPort, pkiBlock, "", clients)
 	if err := caTrustImportConfig(ctx, hub, caTrustHubName+".conf", initialHub); err != nil {
@@ -652,7 +652,7 @@ func managedFleetCertificateRefusedDoctorDriver(ctx context.Context, args []stri
 		if len(rows) != 1 {
 			return false
 		}
-		return rows[0].Name == caTrustClientName && rows[0].Connected != nil && *rows[0].Connected && rows[0].ConfigState == "in-sync"
+		return rows[0].Name == caTrustClientName && rows[0].Connected != nil && *rows[0].Connected && rows[0].ConfigState == fleetConfigStateInSync
 	})
 	if !connected {
 		return errors.New("edge-01 never connected to hub before certificate rotation")

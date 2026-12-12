@@ -239,7 +239,7 @@ func containerRegistryPut(server *ociregistry.Registry, repository string, file 
 		"architecture": runtime.GOARCH,
 		"os":           runtime.GOOS,
 		"config":       process,
-		"rootfs":       map[string]any{"type": "layers", "diff_ids": []string{"sha256:" + hex.EncodeToString(sum[:])}},
+		"rootfs":       map[string]any{fieldType: "layers", "diff_ids": []string{"sha256:" + hex.EncodeToString(sum[:])}},
 	})
 	if err != nil {
 		return fmt.Errorf("container/registry: %s configuration: %w", repository, err)

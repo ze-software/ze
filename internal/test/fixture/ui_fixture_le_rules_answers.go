@@ -485,7 +485,7 @@ func uiLeRulesAnswersExecute(ctx context.Context, dir string, env []string, prog
 }
 
 func jsonAnswer(le func(string, ...string) (uiLeRulesAnswersCommandResult, error), tree, verb string) (map[string]any, error) {
-	answer, err := le(tree, append(append([]string{areaAIRules}, strings.Fields(verb)...), "|", "json")...)
+	answer, err := le(tree, append(append([]string{areaAIRules}, strings.Fields(verb)...), "|", renderJSON)...)
 	if err != nil {
 		return nil, err
 	}

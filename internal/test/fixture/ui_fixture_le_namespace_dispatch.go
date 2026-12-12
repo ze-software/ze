@@ -96,7 +96,7 @@ func leNamespaceDispatch(ctx context.Context) error {
 
 	// The pipe word ends the candidate span, so a member still resolves with
 	// an operator after it.
-	piped, err := leNamespaceRun(ctx, root, binary, "verify", "list", "full", "|", "json")
+	piped, err := leNamespaceRun(ctx, root, binary, "verify", "list", "full", "|", renderJSON)
 	if err != nil {
 		return err
 	}

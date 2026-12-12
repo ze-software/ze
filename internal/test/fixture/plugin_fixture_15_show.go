@@ -304,7 +304,7 @@ func plugin15ShowBGPChildren(ctx context.Context, p *sdk.Plugin) error {
 	}
 	var failures []string
 	for _, command := range []string{
-		"show bgp rpki | status",
+		cmdShowBGPRPKIStatus,
 		commandShowRSPeers,
 		"show bgp rib | adj-rib-in",
 		"show bgp healthcheck",

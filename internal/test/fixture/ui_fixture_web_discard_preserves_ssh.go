@@ -47,7 +47,7 @@ func webDiscardPreservesSSH(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	command := exec.CommandContext(ctx, "ze", "config", "edit", args[1]) //nolint:gosec // fixture-selected arguments
+	command := exec.CommandContext(ctx, "ze", "config", argEdit, args[1]) //nolint:gosec // fixture-selected arguments
 	command.Env = env
 	terminal, err := pty.StartWithSize(command, &pty.Winsize{Rows: 30, Cols: 160})
 	if err != nil {

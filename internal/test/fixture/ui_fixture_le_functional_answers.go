@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -40,7 +41,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 	}
 
 	// The suite table and the built personality.
-	command, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "list", "|", "json")
+	command, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "list", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -57,7 +58,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 	}
 
 	// A second answer verifies that the complete row order is deterministic.
-	repeated, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "list", "|", "json")
+	repeated, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "list", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -85,7 +86,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 			}
 		}
 
-		name, err := requiredString(row, "name", fmt.Sprintf("suite row %d", i))
+		name, err := requiredString(row, fieldName, "suite row "+strconv.Itoa(i))
 		if err != nil {
 			return err
 		}
@@ -114,8 +115,11 @@ func leFunctionalAnswers(ctx context.Context) error {
 			return err
 		}
 		var commandArgv []string
-		if err := json.Unmarshal(row["command"], &commandArgv); err != nil || len(commandArgv) == 0 {
-			return uiLeFunctionalAnswersFailf("suite %s has an invalid command: %s", name, row["command"])
+		if err := json.Unmarshal(row[fieldCommand], &commandArgv); err != nil {
+			return uiLeFunctionalAnswersFailf("suite %s has an invalid command: %s", name, row[fieldCommand])
+		}
+		if len(commandArgv) == 0 {
+			return uiLeFunctionalAnswersFailf("suite %s has an invalid command: %s", name, row[fieldCommand])
 		}
 
 		if name == "" || action != name {
@@ -135,7 +139,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 			gatingNames = append(gatingNames, name)
 		}
 	}
-	firstName, err := requiredString(suites[0], "name", "first suite")
+	firstName, err := requiredString(suites[0], fieldName, "first suite")
 	if err != nil {
 		return err
 	}
@@ -149,7 +153,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 	// the tree being right. `le test functional preview` publishes the run list a
 	// gating run would start, so the two surfaces are cross-checked against each
 	// other, which catches a name moving between them and not only a count.
-	plan, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "preview", "|", "json")
+	plan, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "functional", "preview", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -217,7 +221,7 @@ func leFunctionalAnswers(ctx context.Context) error {
 		return uiLeFunctionalAnswersFailf("the refusal said nothing: %q", bare.stderr)
 	}
 
-	listing, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "integration", "|", "json")
+	listing, err := uiLeFunctionalAnswersRunCommand(ctx, here, binary, "test", "integration", "|", renderJSON)
 	if err != nil {
 		return err
 	}

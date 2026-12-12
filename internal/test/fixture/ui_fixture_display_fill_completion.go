@@ -147,7 +147,7 @@ system {
 		envSSHUsername: "ci",
 		envSSHPassword: valueSecret,
 		envConfigDir:   work,
-		envTerm:        "xterm",
+		envTerm:        termXterm,
 		envNoColor:     "1",
 	})
 

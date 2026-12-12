@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	roleOpenProbeModeRefused   = "refused"
+	// The probe's two modes: outcomeRefused, and roleOpenProbeModeEstablish.
 	roleOpenProbeModeEstablish = "establish"
 
 	roleOpenProbeUsage = "usage: plugin/bgp-role-open-probe <refused|establish> <addr> <local-ip> <asn> <want-local-role> <send-remote-role>"
@@ -63,7 +63,7 @@ func parseRoleOpenProbeArgs(args []string) (roleOpenProbeConfig, error) {
 		return roleOpenProbeConfig{}, errRoleOpenProbeUsage
 	}
 	mode := args[0]
-	if mode != roleOpenProbeModeRefused {
+	if mode != outcomeRefused {
 		if mode != roleOpenProbeModeEstablish {
 			return roleOpenProbeConfig{}, fmt.Errorf("%w: unknown mode %q", errRoleOpenProbeUsage, mode)
 		}
@@ -107,7 +107,7 @@ func bgpRoleOpenProbeDriver(ctx context.Context, args []string) error {
 
 	var report textbuf.Buffer
 	report.Str("OK: ze OPEN carried Role capability ").Int(int64(cfg.wantLocalRole))
-	if cfg.mode == roleOpenProbeModeRefused {
+	if cfg.mode == outcomeRefused {
 		report.Str(" and refused peer OPEN with NOTIFICATION 2/11\n")
 	} else {
 		report.Str(" and session established\n")
@@ -143,7 +143,7 @@ func runRoleOpenProbe(conn net.Conn, cfg roleOpenProbeConfig) error {
 	if err := verifyOpenRoleCapability(localOpen, cfg.wantLocalRole); err != nil {
 		return err
 	}
-	if cfg.mode == roleOpenProbeModeRefused {
+	if cfg.mode == outcomeRefused {
 		return verifyOpenRefusedRoleMismatch(conn)
 	}
 	return verifyOpenEstablished(conn)

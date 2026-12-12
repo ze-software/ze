@@ -93,7 +93,7 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	// (genericAvailability, internal/component/command/pipe_operations.go).
 	version, err := requirePublishedOperators(ctx, cmdShowVersion, publishedOperators{
 		always: stringSet(
-			"json", "ndjson", "table", "text", "yaml", "raw",
+			renderJSON, "ndjson", renderTable, renderText, renderYAML, renderRaw,
 			"transpose", "vertical", "wide", "no-more", "save",
 			"status", "summary", "get", "depth", "recursive"),
 		withRows:  stringSet(),
@@ -113,7 +113,7 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	// declares no shape for it (internal/plugins/debug/register.go).
 	clearDebug, err := requirePublishedOperators(ctx, cmdClearDebugUnshaped, publishedOperators{
 		always: stringSet(
-			"json", "ndjson", "table", "text", "yaml", "raw",
+			renderJSON, "ndjson", renderTable, renderText, renderYAML, renderRaw,
 			"transpose", "vertical", "wide", "no-more", "save"),
 		withRows: stringSet(
 			"status", "summary", "get", "depth", "recursive",
@@ -131,7 +131,7 @@ func pipeReviewEntryContracts(ctx context.Context) error {
 	// These are the exact fields the primary website renders from the same
 	// machine contract.
 	monitorResult := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", "help", argCommand, "monitor ping", "|", "json"}, nil)
+		[]string{"ze", "help", argCommand, "monitor ping", "|", renderJSON}, nil)
 	monitorPing, err := oneJSONObject(monitorResult, "monitor ping published contract")
 	if err != nil {
 		return err
@@ -247,7 +247,7 @@ type publishedOperators struct {
 // on every operator. It answers the published object for further checks.
 func requirePublishedOperators(ctx context.Context, path string, want publishedOperators) (map[string]any, error) {
 	result := uiPipeReviewEntryContractsRunCommand(ctx,
-		[]string{"ze", "help", argCommand, path, "|", "json"}, nil)
+		[]string{"ze", "help", argCommand, path, "|", renderJSON}, nil)
 	published, err := oneJSONObject(result, path+" published contract")
 	if err != nil {
 		return nil, err
@@ -422,7 +422,7 @@ func objectSlice(value any) ([]map[string]any, bool) {
 func operatorsByName(operators []map[string]any, label string) (map[string]map[string]any, error) {
 	result := make(map[string]map[string]any, len(operators))
 	for _, operator := range operators {
-		name, ok := operator["name"].(string)
+		name, ok := operator[fieldName].(string)
 		if !ok {
 			return nil, fmt.Errorf("%s operator has no string name: %#v", label, operator)
 		}
@@ -486,9 +486,9 @@ func renderCLICatalog(destination string, commands []map[string]any) error {
 	page.Str("<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>CLI catalog</title></head><body>\n")
 	page.Str("<main class=\"cli-catalog\">\n")
 	for _, command := range commands {
-		name, _ := command["name"].(string)
+		name, _ := command[fieldName].(string)
 		if name == "" {
-			name, _ = command["command"].(string)
+			name, _ = command[fieldCommand].(string)
 		}
 		page.Str("<article class=\"cli-command\">").Str("<h2>").Str(html.EscapeString(name)).Str("</h2>")
 		if shape, ok := command["answer-shape"].(string); ok {
@@ -506,7 +506,7 @@ func renderCLICatalog(destination string, commands []map[string]any) error {
 		if operators, ok := catalogOperatorRows(command); ok {
 			page.Str("<ul class=\"cli-operators\">")
 			for _, operator := range operators {
-				operatorName, _ := operator["name"].(string)
+				operatorName, _ := operator[fieldName].(string)
 				page.Str("<li><code>").Str(html.EscapeString(operatorName)).Str("</code></li>")
 			}
 			page.Str("</ul>")

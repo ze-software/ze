@@ -42,7 +42,7 @@ func newSysribFIBCapture(prefixes ...string) *sysribFIBCapture {
 
 func (c *sysribFIBCapture) setup(p *sdk.Plugin) error {
 	declareObserverReceives(p, nsReceiveDecls(sysribevents.Namespace, []string{sysribevents.EventBestChange}, nil)...)
-	p.SetEventFormat("json")
+	p.SetEventFormat(encodingJSON)
 	p.SetEnvelope(true)
 	p.OnEvent(func(event string) error {
 		envelope, err := rpc.ParseEventEnvelope(event)

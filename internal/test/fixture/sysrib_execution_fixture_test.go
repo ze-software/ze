@@ -97,7 +97,7 @@ func TestSysribExecutionRIBArgs(t *testing.T) {
 		{"supported trailing flags", []string{"/tmp/zebin/ze", "plugin", "rib", "--log-level", "info"}, true},
 		{"flag validity belongs to CLI", []string{"ze", "plugin", "rib", "--rpc"}, true},
 		{"shell command is not the child", []string{"sh", "-c", "ze plugin rib"}, false},
-		{"observer is not the owner", []string{"le", "test", "fixture", "plugin/sysrib-execution-parity", "forked", "kernel"}, false},
+		{"observer is not the owner", []string{"le", "test", "fixture", "plugin/sysrib-execution-parity", sysribPlacementForked, sysribProofKernel}, false},
 		{"another plugin", []string{"ze", "plugin", "bgp-rib"}, false},
 		{"suffix inside another command", []string{"ze", "other", "plugin", "rib"}, false},
 		{"missing plugin", []string{"ze", "plugin"}, false},

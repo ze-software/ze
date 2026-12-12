@@ -197,7 +197,7 @@ system {
 	if err := os.WriteFile(defaultTrustPath, defaultBody, 0o600); err != nil {
 		return err
 	}
-	clientEnv := remoteTrustEnvironment(os.Environ(), map[string]string{"HOME": filepath.Join(clientDir, "home"), "XDG_CONFIG_HOME": filepath.Join(clientDir, "home"), envXDGRuntimeDir: filepath.Join(clientDir, "r"), envSSHPassword: password, "ZE_SSH_KNOWN_HOSTS": trustPath, "ZE_SSH_INSECURE": "false"})
+	clientEnv := remoteTrustEnvironment(os.Environ(), map[string]string{"HOME": filepath.Join(clientDir, "home"), "XDG_CONFIG_HOME": filepath.Join(clientDir, "home"), envXDGRuntimeDir: filepath.Join(clientDir, "r"), envSSHPassword: password, "ZE_SSH_KNOWN_HOSTS": trustPath, "ZE_SSH_INSECURE": valueFalse})
 	client := func(environment []string) fixture10ProcessResult {
 		return remoteTrustRunCLI(ctx, binary, clientDir, address, environment)
 	}

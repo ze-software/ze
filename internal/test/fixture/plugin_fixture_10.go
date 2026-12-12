@@ -1228,7 +1228,7 @@ func fixture10PluginCheck(ctx context.Context, _ []string) error {
 	matched := make(chan struct{}, 1)
 	result := make(chan error, 1)
 	plugin.SetEventFormat("parsed")
-	plugin.SetEncoding("json")
+	plugin.SetEncoding(encodingJSON)
 	plugin.OnEvent(func(event string) error {
 		var root map[string]any
 		if json.Unmarshal([]byte(event), &root) != nil {

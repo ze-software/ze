@@ -1275,10 +1275,10 @@ func parseImpliedRuleQuery(args []string) (impliedRuleQuery, error) {
 				return impliedRuleQuery{}, fmt.Errorf("rule flag %s requires true or false", impliedFlagAllowed)
 			}
 			switch args[i+1] {
-			case "true":
+			case valueTrue:
 				q.checkAllowed = true
 				q.wantAllowed = true
-			case "false":
+			case valueFalse:
 				q.checkAllowed = true
 				q.wantAllowed = false
 			default:

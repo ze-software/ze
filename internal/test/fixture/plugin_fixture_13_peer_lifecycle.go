@@ -145,7 +145,7 @@ func lifecycleCreate(ctx context.Context, plugin *sdk.Plugin) error {
 func lifecycleRoutesReachTheRIB(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, command := range []string{
 		"show bgp rib | limit peer " + lifecycleCreatedPeer + " | received",
-		"show bgp rib",
+		cmdShowBGPRIB,
 	} {
 		if !lifecycleWaitText(ctx, plugin, command, func(text string) bool { return strings.Contains(text, lifecyclePrefix) }) {
 			return fmt.Errorf("%s never answered %s", command, lifecyclePrefix)

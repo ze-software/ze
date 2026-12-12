@@ -20,11 +20,11 @@ func pluginSystemTriage(ctx context.Context, p *sdk.Plugin) error {
 	}
 
 	sections := []string{
-		"version",
+		fieldVersion,
 		"health",
 		"doctor",
 		"errors",
-		"warnings",
+		fieldWarnings,
 		"crashes",
 		"plugins",
 		"reload",
@@ -65,7 +65,7 @@ func pluginSystemTriage(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 
-	for _, name := range []string{"errors", "warnings", "crashes", "recent-logs"} {
+	for _, name := range []string{"errors", fieldWarnings, "crashes", "recent-logs"} {
 		if err := requireTriageListSection(objs[name], name); err != nil {
 			return err
 		}

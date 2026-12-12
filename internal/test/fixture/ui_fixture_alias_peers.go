@@ -19,7 +19,7 @@ import (
 // aliasPeersAggregateKeys are the keys of the record `show bgp` answers beside
 // its peer rows. `| peers` keeps the rows alone, so none of them may render.
 var aliasPeersAggregateKeys = []string{
-	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished, "peers-not-established",
+	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished,
 	fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
 }
 
@@ -368,7 +368,7 @@ system {
 		// survived; each peer row carries its own router-id, local-as and uptime, so
 		// verify every aggregate-only key is absent from every row as well.
 		aggregateOnlyKeys := []string{
-			fieldPeersConfigured, fieldPeersEstablished, "peers-not-established", fieldTableVersion,
+			fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, fieldTableVersion,
 			fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
 			fieldPeers,
 		}

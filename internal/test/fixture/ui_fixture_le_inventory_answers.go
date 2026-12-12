@@ -86,7 +86,7 @@ func runLEInventoryAnswers(ctx context.Context) error {
 	}
 
 	// One inventory payload must expose every documented top-level data set.
-	answer, err := executeClean(ctx, here, childEnv, binary, "repo", "inventory", "|", "json")
+	answer, err := executeClean(ctx, here, childEnv, binary, "repo", "inventory", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func runLEInventoryAnswers(ctx context.Context) error {
 		if !ok {
 			return fmt.Errorf("FAIL: inventory plugin has type %T, want an object", plugin)
 		}
-		name, ok := row["name"].(string)
+		name, ok := row[fieldName].(string)
 		if !ok || names[name] {
 			return fmt.Errorf("FAIL: inventory plugin has an absent, non-string or repeated name: %#v", row)
 		}
@@ -168,7 +168,7 @@ func runLEInventoryAnswers(ctx context.Context) error {
 		}
 	}
 
-	listing, err := executeClean(ctx, here, childEnv, binary, areaCLI, "list", "|", "json")
+	listing, err := executeClean(ctx, here, childEnv, binary, areaCLI, "list", "|", renderJSON)
 	if err != nil {
 		return err
 	}

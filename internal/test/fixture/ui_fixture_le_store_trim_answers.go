@@ -411,7 +411,7 @@ func leStoreTrimForeground(le func(args ...string) (leStoreTrimResult, error), c
 	if text.exitCode != 0 {
 		return leStoreTrimFailf("`le scratch trim` exited %d:\n%s%s", text.exitCode, text.stdout, text.stderr)
 	}
-	answer, err := le("scratch", "trim", "|", "json")
+	answer, err := le("scratch", "trim", "|", renderJSON)
 	if err != nil {
 		return err
 	}

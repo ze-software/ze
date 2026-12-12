@@ -108,7 +108,7 @@ func parseBusSendExpect(raw string) (busSendExpect, error) {
 	switch raw {
 	case "ok", "expect-ok":
 		return busSendExpectOK, nil
-	case "expect-refused", "refused":
+	case "expect-refused", outcomeRefused:
 		return busSendExpectRefused, nil
 	case "allow-refused", "expect-allow-refused":
 		return busSendExpectAllowRefused, nil

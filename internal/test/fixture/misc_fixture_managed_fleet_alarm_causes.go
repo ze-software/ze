@@ -259,7 +259,7 @@ func verifyInvalidHiddenPipeRefused(ctx context.Context, s *fleetHoldScenario) e
 	if !strings.Contains(lower, "true") {
 		return fmt.Errorf("%q refusal did not name \"true\":\n%s", cmd, output)
 	}
-	if !strings.Contains(lower, "false") {
+	if !strings.Contains(lower, valueFalse) {
 		return fmt.Errorf("%q refusal did not name \"false\":\n%s", cmd, output)
 	}
 	return nil

@@ -117,7 +117,7 @@ func bootstrapCredentialDoctorScenario(ctx context.Context, args []string) error
 func bootstrapCredentialDoctorJSON(ctx context.Context, want bool) error {
 	// Standard input is explicitly local: askDaemonDoctor refuses to forward
 	// "-", so this fixture never probes or answers from another running daemon.
-	output, err := storageCommand(ctx, doctorLocalDNSConfig, "doctor", sourceConfig, "-", "|", "json")
+	output, err := storageCommand(ctx, doctorLocalDNSConfig, "doctor", sourceConfig, "-", "|", renderJSON)
 	if err != nil {
 		var exited *exec.ExitError
 		if !errors.As(err, &exited) {

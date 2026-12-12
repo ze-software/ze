@@ -518,7 +518,7 @@ func lgPKICertificateServed(ctx context.Context, _ []string) error {
 		return err
 	}
 	config := lgPKIConfig(chain, []string{"lg-public"}, "lg-public", lgPKIToken, port)
-	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, "hub.conf"), config, port)
+	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, fileHubConf), config, port)
 	if err != nil {
 		return err
 	}
@@ -592,7 +592,7 @@ func lgPKIReferenceReload(ctx context.Context, _ []string) error {
 		return err
 	}
 	names := []string{"lg-first", "lg-second"}
-	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, "hub.conf"),
+	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, fileHubConf),
 		lgPKIConfig(chain, names, "lg-first", "", port), port)
 	if err != nil {
 		return err
@@ -688,7 +688,7 @@ func lgPKIReferenceReloadBroken(ctx context.Context, _ []string) error {
 		return err
 	}
 	names := []string{"lg-first", "lg-second"}
-	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, "hub.conf"),
+	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, fileHubConf),
 		lgPKIConfig(chain, names, "lg-first", "", port), port)
 	if err != nil {
 		return err

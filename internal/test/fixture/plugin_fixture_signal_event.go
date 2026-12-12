@@ -23,7 +23,7 @@ import (
 // delivers `"signal":{"code":1,"name":"SIGHUP"}` for the configured peer.
 // It is the only half that sends the signal, so one SIGHUP serves both.
 func p12SignalEventJSON(plugin *sdk.Plugin) p12Scenario {
-	return p12SignalEvent(plugin, "json", true, func(event string) bool {
+	return p12SignalEvent(plugin, encodingJSON, true, func(event string) bool {
 		var decoded struct {
 			BGP struct {
 				Message struct {

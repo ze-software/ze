@@ -39,7 +39,7 @@ const webEnvironmentContainer = "web"
 
 var (
 	pkiDroppedWeb = pkiDroppedListener{container: webEnvironmentContainer, banner: "web server listening on", web: true}
-	pkiDroppedLG  = pkiDroppedListener{container: "looking-glass", banner: lgPKIListenBanner}
+	pkiDroppedLG  = pkiDroppedListener{container: containerLookingGlass, banner: lgPKIListenBanner}
 )
 
 // pkiDroppedConfig renders the daemon config: the pki container holding the
@@ -115,7 +115,7 @@ func pkiReferenceDropped(listener pkiDroppedListener) Driver {
 		if err != nil {
 			return err
 		}
-		daemon, err := startTLSFixtureDaemon(ctx, filepath.Join(root, "hub.conf"),
+		daemon, err := startTLSFixtureDaemon(ctx, filepath.Join(root, fileHubConf),
 			pkiDroppedConfig(listener, chain, true, port), port, listener.banner)
 		if err != nil {
 			return err

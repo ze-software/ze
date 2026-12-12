@@ -320,7 +320,7 @@ func verifyScopeSuiteMapDriver(ctx context.Context, args []string) error {
 
 	// A commit after the recording moves the package out of the map's reach,
 	// and the answer must widen and name it.
-	if err := os.WriteFile(filepath.Join(repo, "internal", "component", "ssh", "ssh.go"),
+	if err := os.WriteFile(filepath.Join(repo, dirInternal, "component", "ssh", "ssh.go"),
 		[]byte("package ssh\n\nfunc Listen() {}\n"), 0o600); err != nil {
 		return err
 	}
@@ -362,7 +362,7 @@ func checkSuiteMapScenario(ctx context.Context, le, repo string, scenario suiteM
 	}
 	environment := suiteMapEnvironment(repo, scopeFile, scenario.skipSuites)
 
-	out, _, code, err := rawCommandStreams(ctx, repo, environment, le, "test", "functional", "preview", "|", "json")
+	out, _, code, err := rawCommandStreams(ctx, repo, environment, le, "test", "functional", "preview", "|", renderJSON)
 	if err != nil || code != 0 {
 		return fmt.Errorf("%s: le test functional preview exit=%d: %w %s", scenario.name, code, err, out)
 	}

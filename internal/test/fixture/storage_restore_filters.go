@@ -38,6 +38,9 @@ const (
 	restoreFilterKey   = "meta/test/restore-sentinel"
 	restoreIRREndpoint = "restore-irr"
 	restoreReceiptName = "_ze_restore_receipt"
+	// restoreFilterTargetSentinel is the sentinel the restore target's seeded
+	// configuration carries, which an offline restore must leave in place.
+	restoreFilterTargetSentinel = "target"
 )
 
 var restoreSourceAnswers = [2]string{"192.0.2.8", "2001:db8::8"}
@@ -67,7 +70,7 @@ func restoreFilterInputs(ctx context.Context, args []string, live bool) error {
 	if err := restoreFilterSeed(source, config, "source"); err != nil {
 		return err
 	}
-	if err := restoreFilterSeed(target, config, "target"); err != nil {
+	if err := restoreFilterSeed(target, config, restoreFilterTargetSentinel); err != nil {
 		return err
 	}
 
@@ -150,7 +153,7 @@ func (s restoreFilterScenario) offlineRestore(ctx context.Context, dir, artifact
 	if err := s.startAndCheck(ctx, dir, restoreSourceAnswers, 0, 2, false); err != nil {
 		return fmt.Errorf("%s target after offline restore: %w", role, err)
 	}
-	wantSentinel := "target"
+	wantSentinel := restoreFilterTargetSentinel
 	if role == "fresh" {
 		wantSentinel = ""
 	}
@@ -205,7 +208,7 @@ func (s restoreFilterScenario) liveRestore(ctx context.Context, dir, artifact st
 		return err
 	}
 	stop()
-	if err := restoreFilterSentinel(dir, "target"); err != nil {
+	if err := restoreFilterSentinel(dir, restoreFilterTargetSentinel); err != nil {
 		return err
 	}
 	var proof textbuf.Buffer
@@ -287,10 +290,10 @@ func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemo
 		name string
 		mode string
 	}{
-		{restoreIRREndpoint, "external"},
-		{"bgp-filter-irr", "external"},
-		{"firewall-domain", "internal"},
-		{"firewall-irr", "internal"},
+		{restoreIRREndpoint, pluginModeExternal},
+		{"bgp-filter-irr", pluginModeExternal},
+		{"firewall-domain", pluginModeInternal},
+		{"firewall-irr", pluginModeInternal},
 	} {
 		// le-ci-dispatch: dynamic -- the endpoint name selects the runtime process.
 		out, err := s.command(ctx, "show runtime memory | limit plugin "+endpoint.name)
@@ -319,7 +322,7 @@ func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemo
 		if observed.PID < 1 {
 			return fmt.Errorf("plugin %s did not return a live PID: %s", endpoint.name, out)
 		}
-		if sameProcess != (endpoint.mode == "internal") {
+		if sameProcess != (endpoint.mode == pluginModeInternal) {
 			return fmt.Errorf("plugin %s did not answer from its %s process relative to daemon PID %d: %s", endpoint.name, endpoint.mode, daemonPID, out)
 		}
 	}

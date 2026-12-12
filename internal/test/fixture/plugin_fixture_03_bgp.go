@@ -43,7 +43,7 @@ func bgpHealthShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !ok {
 		return fmt.Errorf("bgp-health: expected object, got %T", value)
 	}
-	for _, key := range []string{fieldPeers, fieldCount, "peers-not-established"} {
+	for _, key := range []string{fieldPeers, fieldCount, fieldPeersNotEstablished} {
 		if _, exists := data[key]; !exists {
 			return fmt.Errorf("bgp-health: missing key %q", key)
 		}
@@ -89,7 +89,13 @@ func bgpPeerDetailShow03(ctx context.Context, p *sdk.Plugin) error {
 	if peer == nil {
 		return fmt.Errorf("127.0.0.1 not in peer detail")
 	}
-	if kind, ok := peer["peer-type"].(string); !ok || (kind != "internal" && kind != "external") {
+	peerKind, ok := peer["peer-type"].(string)
+	if !ok {
+		return fmt.Errorf("bad peer-type: %v", peer["peer-type"])
+	}
+	switch peerKind {
+	case peerTypeInternal, peerTypeExternal:
+	default:
 		return fmt.Errorf("bad peer-type: %v", peer["peer-type"])
 	}
 	messages, ok := peer["messages"].(map[string]any)
@@ -107,7 +113,7 @@ func bgpPeerDetailShow03(ctx context.Context, p *sdk.Plugin) error {
 			}
 		}
 	}
-	caps, ok := peer["capabilities"].(map[string]any)
+	caps, ok := peer[columnCapabilities].(map[string]any)
 	if !ok {
 		return fmt.Errorf("missing capabilities block")
 	}

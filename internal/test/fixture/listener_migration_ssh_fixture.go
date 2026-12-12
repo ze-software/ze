@@ -63,7 +63,7 @@ func listenerMigrationSSH(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(root) //nolint:errcheck // fixture cleanup
 
-	daemon, err := startSSHMigrationDaemon(ctx, filepath.Join(root, "hub.conf"), sshMigrationConfig("127.0.0.1", before), oldAddress)
+	daemon, err := startSSHMigrationDaemon(ctx, filepath.Join(root, fileHubConf), sshMigrationConfig("127.0.0.1", before), oldAddress)
 	if err != nil {
 		return err
 	}

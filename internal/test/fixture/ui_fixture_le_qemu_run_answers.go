@@ -162,7 +162,7 @@ func leQEMURunAnswers(ctx context.Context) error {
 	}
 
 	base := []string{areaQEMU, actionRun, argCommand, "printf ui-proof", fieldPackages, "git bash", "timeout", "30s"}
-	answerArgs := append(append([]string{}, base...), "|", "json")
+	answerArgs := append(append([]string{}, base...), "|", renderJSON)
 	answer := runLE("0", "calls.ndjson", answerArgs...)
 	if answer.code != 0 {
 		return fmt.Errorf("FAIL: qemu run exited %d: %s", answer.code, uiLeQemuRunAnswersTail(answer.stderr))
@@ -186,8 +186,8 @@ func leQEMURunAnswers(ctx context.Context) error {
 	if plan["go-version"] != uiLeQemuRunAnswersGoRelease {
 		return fmt.Errorf("FAIL: the plan installs Go %#v, want the %s the stand-in go.mod declares", plan["go-version"], uiLeQemuRunAnswersGoRelease)
 	}
-	if plan["command"] != "printf ui-proof" {
-		return fmt.Errorf("FAIL: command changed: %#v", plan["command"])
+	if plan[fieldCommand] != "printf ui-proof" {
+		return fmt.Errorf("FAIL: command changed: %#v", plan[fieldCommand])
 	}
 	packages, ok := plan["packages"].([]any)
 	if !ok || len(packages) != 2 || packages[0] != "git" || packages[1] != "bash" {

@@ -101,7 +101,7 @@ func leBinaryDispatches(ctx context.Context) error {
 	}
 
 	// The performance nudge is advisory and must never block the build.
-	listing, err := le("perf", "|", "json")
+	listing, err := le("perf", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func leBinaryDispatches(ctx context.Context) error {
 		return uiLeBinaryDispatchesFailf("the perf area lists no record verb: %v", sortedSet(verbs))
 	}
 
-	nudge, err := le("perf", "suggest", "|", "json")
+	nudge, err := le("perf", "suggest", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func leBinaryDispatches(ctx context.Context) error {
 	}
 
 	// Check the source-anchor reverse index and preserve the whole gate names.
-	docs, err := le("doc", "index", "|", "json")
+	docs, err := le("doc", "index", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func leBinaryDispatches(ctx context.Context) error {
 		}
 	}
 
-	anchors, err := le("doc", "index", "check", "|", "json")
+	anchors, err := le("doc", "index", "check", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func leBinaryDispatches(ctx context.Context) error {
 		return uiLeBinaryDispatchesFailf("the report does not name the corpus it read:\n%s", economy.stdout)
 	}
 
-	economyJSONArgs := append(append([]string{}, fixtureArgs...), "|", "json")
+	economyJSONArgs := append(append([]string{}, fixtureArgs...), "|", renderJSON)
 	economyJSON, err := le(economyJSONArgs...)
 	if err != nil {
 		return err

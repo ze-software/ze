@@ -55,7 +55,7 @@ bgp { session { asn { local 65000; } } router-id 1.2.3.4; }
 	if err != nil {
 		return err
 	}
-	clientEnv := extra1Environment(map[string]string{envConfigDir: clientDir, envSSHHost: addrLoopback, envSSHPort: sshPort, envSSHUsername: storageSeedUser, envSSHPassword: valueTestPassword, envTerm: "xterm", envNoColor: "1"})
+	clientEnv := extra1Environment(map[string]string{envConfigDir: clientDir, envSSHHost: addrLoopback, envSSHPort: sshPort, envSSHUsername: storageSeedUser, envSSHPassword: valueTestPassword, envTerm: termXterm, envNoColor: "1"})
 	defer os.RemoveAll(clientDir) //nolint:errcheck // fixture cleanup
 	if _, err := runCommandProcess04(ctx, clientEnv, nil, "cli", "-c", "show version"); err != nil {
 		return fmt.Errorf("tree credentials did not authenticate: %w", err)
@@ -128,7 +128,7 @@ func storageAssertActive(path string) error {
 }
 
 func storageEditorConflict(ctx context.Context, environment []string, path string, external []byte) error {
-	command := exec.CommandContext(ctx, "ze", "config", "edit", filepath.Base(path)) //nolint:gosec // the fixture chooses the program and its arguments
+	command := exec.CommandContext(ctx, "ze", "config", argEdit, filepath.Base(path)) //nolint:gosec // the fixture chooses the program and its arguments
 	command.Env = environment
 	terminal, err := pty.StartWithSize(command, &pty.Winsize{Rows: 30, Cols: 120})
 	if err != nil {

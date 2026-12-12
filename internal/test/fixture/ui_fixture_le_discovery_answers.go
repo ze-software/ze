@@ -151,7 +151,7 @@ func leDiscoveryAnswers(ctx context.Context) error {
 		return uiLeDiscoveryAnswersFailf("the dry run wrote to stderr: %s", plainWiring.stderr)
 	}
 
-	wiringJSON := runLE("", "doc wiring", "dry-run", "|", "json")
+	wiringJSON := runLE("", "doc wiring", "dry-run", "|", renderJSON)
 	if wiringJSON.code != 0 || wiringJSON.err != nil {
 		return uiLeDiscoveryAnswersFailf("doc-wiring JSON dry-run exited %d: %s%s", wiringJSON.code, wiringJSON.stdout, wiringJSON.stderr)
 	}
@@ -213,7 +213,7 @@ func leDiscoveryAnswers(ctx context.Context) error {
 	}
 
 	// One discovery payload supports all three row renderings.
-	report := runLE(answerTree, "repo package-map", actionUpdate, "|", "json")
+	report := runLE(answerTree, "repo package-map", actionUpdate, "|", renderJSON)
 	if report.code != 0 || report.err != nil {
 		return uiLeDiscoveryAnswersFailf("repo package-map JSON update exited %d: %s%s", report.code, report.stdout, report.stderr)
 	}

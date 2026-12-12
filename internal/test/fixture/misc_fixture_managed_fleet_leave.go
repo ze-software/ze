@@ -287,7 +287,7 @@ func (s *fleetHoldScenario) requireStoppedFlagChanges(ctx context.Context) error
 	if err := fleetLeaveRequireNoHubRefusal(stdout, stderr, "ze request fleet enable with the daemon stopped"); err != nil {
 		return err
 	}
-	if err := s.requireFlag(ctx, "false"); err != nil {
+	if err := s.requireFlag(ctx, valueFalse); err != nil {
 		return fmt.Errorf("after the refused ze request fleet enable: %w", err)
 	}
 
@@ -299,7 +299,7 @@ func (s *fleetHoldScenario) requireStoppedFlagChanges(ctx context.Context) error
 	if err := s.requestFleetStopped(ctx, "enable", fleetLeaveNoteJoinsAtBoot, valueTrue); err != nil {
 		return err
 	}
-	if err := s.requestFleetStopped(ctx, "disable", fleetLeaveNoteStopped, "false"); err != nil {
+	if err := s.requestFleetStopped(ctx, "disable", fleetLeaveNoteStopped, valueFalse); err != nil {
 		return err
 	}
 	return s.requestFleetStopped(ctx, "enable", fleetLeaveNoteJoinsAtBoot, valueTrue)
@@ -382,7 +382,7 @@ func (s *fleetHoldScenario) requireFlag(ctx context.Context, want string) error 
 // the daemon reports it unmanaged with its hub client stopped, no connection
 // and nothing held.
 func (s *fleetHoldScenario) requireLeft(ctx context.Context, state string) error {
-	if err := s.requireFlag(ctx, "false"); err != nil {
+	if err := s.requireFlag(ctx, valueFalse); err != nil {
 		return fmt.Errorf("%s: %w", state, err)
 	}
 	status, err := s.deviceOperator.askDaemon(ctx)

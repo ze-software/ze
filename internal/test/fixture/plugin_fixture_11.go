@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -559,10 +560,17 @@ func policyChainNames(ctx context.Context, _ []string) error {
 		}
 		for i, want := range expected {
 			ref, _ := exports[i].(map[string]any)
-			if ref["name"] != want.name || ref["canonical"] != want.canonical {
+			if ref[fieldName] != want.name {
 				return fmt.Errorf("unexpected export ref %d: %v, want %v", i, ref, want)
 			}
-			fmt.Printf("OK: export ref name=%q canonical=%q\n", ref["name"], ref["canonical"])
+			if ref["canonical"] != want.canonical {
+				return fmt.Errorf("unexpected export ref %d: %v, want %v", i, ref, want)
+			}
+			var okLine textbuf.Buffer
+			okLine.Str("OK: export ref name=").Quoted(want.name).Str(" canonical=").Quoted(want.canonical).Byte('\n')
+			if err := okLine.StdOut(); err != nil {
+				return err
+			}
 		}
 		fmt.Println("OK: show policy chain exposes plain name and canonical ref")
 		return nil
@@ -983,7 +991,10 @@ func policyRoutesShow(ctx context.Context, _ []string) error {
 	if err := json.Unmarshal([]byte(out), &entries); err != nil {
 		return fmt.Errorf("invalid JSON from show policy routes: %w; output: %s", err, out)
 	}
-	if len(entries) == 0 || entries[0]["name"] == nil {
+	if len(entries) == 0 {
+		return fmt.Errorf("expected named policy entry, got: %s", out)
+	}
+	if entries[0][fieldName] == nil {
 		return fmt.Errorf("expected named policy entry, got: %s", out)
 	}
 	fmt.Print(out)

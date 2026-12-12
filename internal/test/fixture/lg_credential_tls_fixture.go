@@ -254,7 +254,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 
 	goodCfg := buildConfig(false)
 	unsafeCfg := buildConfig(true)
-	cfgPath := filepath.Join(dir, "hub.conf")
+	cfgPath := filepath.Join(dir, fileHubConf)
 	if err := os.WriteFile(cfgPath, []byte(goodCfg), 0o600); err != nil {
 		return err
 	}
@@ -269,7 +269,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 		envSSHUsername: "webadmin",
 		envSSHPassword: valueTestPassword,
 		envNoColor:     "1",
-		envTerm:        "xterm",
+		envTerm:        termXterm,
 	})
 	goodBanner := "looking glass listening on https://127.0.0.1:" + strconv.Itoa(goodPort) + "/"
 	daemon, err := ac21StartDaemon(ctx, []string{actionStart, cfgPath}, "", env, cfgPath, []string{logZeRunning, goodBanner})
@@ -308,7 +308,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 		{verb: sessionEditorSend, text: "discard all"},
 		{verb: sessionEditorWait, text: "server secure"},
 	}
-	if _, err := runEphemeralEditorPTY(ctx, env, dir, []string{commandOutcomeConfigDirectory, "edit", "hub.conf"}, editorSteps); err != nil {
+	if _, err := runEphemeralEditorPTY(ctx, env, dir, []string{commandOutcomeConfigDirectory, argEdit, fileHubConf}, editorSteps); err != nil {
 		return fmt.Errorf("commit verify / commit refusal: %w", err)
 	}
 
@@ -330,7 +330,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 	}
 
 	// 3. Doctor must report an address-specific config-lg-invalid finding.
-	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", commandOutcomeConfigDirectory, unsafePath, "|", "json")
+	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", commandOutcomeConfigDirectory, unsafePath, "|", renderJSON)
 	if docErr == nil {
 		return fmt.Errorf("`ze doctor` unexpectedly succeeded on unsafe LG plaintext:\n%s", docOut)
 	}

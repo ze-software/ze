@@ -195,19 +195,19 @@ system {
 	// of them may leak across the child boundary to `show bgp update-delay` or
 	// `show bgp rib`. (`summary` is a standard catalog operator, so it is not
 	// parent-only.)
-	parentOnlyPipes := []string{aliasPeers, "extensive", "capabilities", "statistics", "history", "session-facts"}
+	parentOnlyPipes := []string{aliasPeers, pipeExtensive, pipeCapabilities, pipeStatistics, pipeHistory, "session-facts"}
 	children := []struct {
 		command        string
 		refusedPipes   []string
 		expectedPhrase string
 	}{
 		{
-			command:        "show bgp update-delay",
+			command:        cmdShowBGPUpdateDelay,
 			refusedPipes:   parentOnlyPipes,
 			expectedPhrase: "unknown pipe operator",
 		},
 		{
-			command:        "show bgp rib",
+			command:        cmdShowBGPRIB,
 			refusedPipes:   parentOnlyPipes,
 			expectedPhrase: "unknown pipe filter",
 		},

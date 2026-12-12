@@ -53,7 +53,7 @@ func leQEMUInstallAnswers(ctx context.Context) error {
 	}
 
 	kernel := filepath.Join(work, "installer-kernel")
-	if err := os.WriteFile(kernel, []byte("kernel"), 0o600); err != nil {
+	if err := os.WriteFile(kernel, []byte(contentKernelImage), 0o600); err != nil {
 		return fmt.Errorf("FAIL: writing installer kernel: %w", err)
 	}
 
@@ -104,7 +104,7 @@ func leQEMUInstallAnswers(ctx context.Context) error {
 			return fmt.Errorf("FAIL: %s skip changed: %q want %q", action.name, bare.stdout, exact)
 		}
 
-		answer := invokeLE(action.name, "|", "json")
+		answer := invokeLE(action.name, "|", renderJSON)
 		if answer.startErr != nil {
 			return fmt.Errorf("FAIL: %s json failed to start: %w", action.name, answer.startErr)
 		}
@@ -146,7 +146,7 @@ func leQEMUInstallAnswers(ctx context.Context) error {
 		}
 	}
 
-	logged := invokeLE("installer", "|", "log", "|", "json")
+	logged := invokeLE("installer", "|", "log", "|", renderJSON)
 	if logged.startErr != nil {
 		return fmt.Errorf("FAIL: one-shot log refusal failed to start: %w", logged.startErr)
 	}

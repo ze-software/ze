@@ -14,11 +14,9 @@ import (
 	"strings"
 )
 
-// The two modes of confirmWindowWriters.
-const (
-	confirmWindowWritersRefused  = "refused"
-	confirmWindowWritersAccepted = "accepted"
-)
+// confirmWindowWritersAccepted is the accepted mode of confirmWindowWriters;
+// outcomeRefused names its refused mode.
+const confirmWindowWritersAccepted = "accepted"
 
 // The router-ids the refused mode tries to write. Neither is the value the
 // window holds, so a write that got through is visible in the running config.
@@ -69,7 +67,7 @@ func confirmWindowWriters(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "OK: REST config session commit applied after the window closed") //nolint:errcheck // fixture progress line
 		return confirmWindowRunning(readRouterID, routerID)
 	}
-	if args[0] != confirmWindowWritersRefused {
+	if args[0] != outcomeRefused {
 		return errors.New(usage)
 	}
 

@@ -12,8 +12,8 @@ import (
 func TestDeploymentRemoteTrustEnvironmentRemovesInheritedSpellings(t *testing.T) {
 	base := []string{"PATH=/runner/bin", "HOME=/operator", "ZE_SSH_PASSWORD=old", "ze.ssh.password=dotted", "Ze-SsH-InSeCuRe=true", "ZE_CONFIG_DIR=/operator/store", "ze.plugin.mode=declare", "ZE_TEST_SSH_SKIP_AUTH=true"}
 	original := slices.Clone(base)
-	got := remoteTrustEnvironment(base, map[string]string{"HOME": "/private/home", "ZE_SSH_PASSWORD": "proof-password", "ZE_SSH_KNOWN_HOSTS": "/private/trusted hosts", "ZE_SSH_INSECURE": "false"})
-	for key, want := range map[string]string{"HOME": "/private/home", "ze.ssh.password": "proof-password", "ze.ssh.known.hosts": "/private/trusted hosts", "ze.ssh.insecure": "false", "ze.config.dir": "", "ze.plugin.mode": "", "ze.test.ssh.skip.auth": "", "PATH": "/runner/bin"} {
+	got := remoteTrustEnvironment(base, map[string]string{"HOME": "/private/home", "ZE_SSH_PASSWORD": "proof-password", "ZE_SSH_KNOWN_HOSTS": "/private/trusted hosts", "ZE_SSH_INSECURE": valueFalse})
+	for key, want := range map[string]string{"HOME": "/private/home", "ze.ssh.password": "proof-password", "ze.ssh.known.hosts": "/private/trusted hosts", "ze.ssh.insecure": valueFalse, "ze.config.dir": "", "ze.plugin.mode": "", "ze.test.ssh.skip.auth": "", "PATH": "/runner/bin"} {
 		if value := env.LookupIn(got, key); value != want {
 			t.Fatalf("private child env %s = %q, want %q", key, value, want)
 		}

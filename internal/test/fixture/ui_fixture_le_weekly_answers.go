@@ -83,7 +83,7 @@ func leWeeklyAnswers(ctx context.Context) error {
 		return fmt.Errorf("FAIL: the plan does not say that it published nothing:\n%s", plan.stdout)
 	}
 
-	answer := run("|", "json")
+	answer := run("|", renderJSON)
 	var report map[string]any
 	if err := json.Unmarshal([]byte(answer.stdout), &report); err != nil {
 		preview := answer.stdout

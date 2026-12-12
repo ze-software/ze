@@ -96,7 +96,7 @@ func runLEDevAnswers(ctx context.Context) error {
 	}
 
 	// One payload, every rendering.
-	report, err := le(gateGokrazyGosum, "|", "json")
+	report, err := le(gateGokrazyGosum, "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func runLEDevAnswers(ctx context.Context) error {
 	}
 
 	// Generated blocks carry their own counts and check mode must not write.
-	answer, err := le("repo arch-map", "check", "|", "json")
+	answer, err := le("repo arch-map", "check", "|", renderJSON)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func runLEDevAnswers(ctx context.Context) error {
 	}
 
 	// The selftest exposes a row per case, and count acts on those rows.
-	answer, err = le(gateProtocolSkeleton, "selftest", "|", "json")
+	answer, err = le(gateProtocolSkeleton, "selftest", "|", renderJSON)
 	if err != nil {
 		return err
 	}

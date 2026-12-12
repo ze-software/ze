@@ -192,7 +192,7 @@ func webRecoveryExercise(client *webRecoveryClient, logPath string) error {
 		return err
 	}
 
-	response = client.setFormat(*token, "json")
+	response = client.setFormat(*token, renderJSON)
 	if err := webRecoveryRequire(webRecoveryStatusIs(response.status, http.StatusOK) && strings.Contains(response.body, `id="commit-bar"`),
 		fmt.Sprintf("the same session still edits after its own commit (status %s)", webRecoveryStatusText(response.status))); err != nil {
 		return err
@@ -236,8 +236,8 @@ func (client *webRecoveryClient) loginCookie(user, password string) *string {
 	defer cancel()
 
 	body := webRecoveryEncodeForm([]webRecoveryField{
-		{name: "username", value: user},
-		{name: "password", value: password},
+		{name: formFieldUsername, value: user},
+		{name: formFieldPassword, value: password},
 	})
 	request, err := http.NewRequestWithContext(requestContext, http.MethodPost, client.baseURL+"/login", strings.NewReader(body))
 	if err != nil {

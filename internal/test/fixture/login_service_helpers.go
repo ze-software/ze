@@ -342,11 +342,11 @@ func lsMCPToolCall(ctx context.Context, port, token string) (lsMCPResponse, erro
 				"io.modelcontextprotocol/protocolVersion":    lsMCPVersion,
 				"io.modelcontextprotocol/clientCapabilities": map[string]any{},
 				"io.modelcontextprotocol/clientInfo": map[string]any{
-					"name":    "ze-login-service-fixture",
-					"version": lsMCPVersion,
+					fieldName:    "ze-login-service-fixture",
+					fieldVersion: lsMCPVersion,
 				},
 			},
-			"name": "ze_execute",
+			fieldName: "ze_execute",
 			"arguments": map[string]string{
 				fieldCommand: lsCmdShowVersion,
 			},

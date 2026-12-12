@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -520,7 +521,7 @@ func storageDoctorLooseModeScenario(ctx context.Context) error {
 	if err := os.Chmod(storageTreeName, 0o755); err != nil { //nolint:gosec // the fixture weakens the mode so doctor reports it
 		return err
 	}
-	output, err := storageCommand(ctx, "", "doctor", sourceConfig, "router.conf", "|", "json")
+	output, err := storageCommand(ctx, "", "doctor", sourceConfig, "router.conf", "|", renderJSON)
 	if err == nil {
 		return fmt.Errorf("doctor accepted a loose-mode tree:\n%s", output)
 	}
@@ -686,12 +687,13 @@ func storageHistoryCheckScenario(ctx context.Context) error {
 func storageBackupScenario(ctx context.Context) error {
 	// A history entry holds sha256:<hex> of its object, so `ze data check`
 	// accepts the artifact; future/ab/cdef is a nested unknown namespace.
-	historyDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("history")))
+	historySum := sha256.Sum256([]byte(contentHistoryObject))
+	historyDigest := hex.EncodeToString(historySum[:])
 	values := map[string][]byte{
 		"meta/ssh/default":                []byte("127.0.0.1/2222"),
 		"file/active/router.conf":         []byte("bgp { router-id 203.0.113.253; session { asn { local 65000; } } }\n"),
 		"file/20260926-101500.000/r.conf": []byte("sha256:" + historyDigest),
-		"object/" + historyDigest:         []byte("history"),
+		"object/" + historyDigest:         []byte(contentHistoryObject),
 		"future/ab/cdef":                  []byte("future namespace"),
 	}
 	store, err := createDaemonStore(os.Environ(), ".")
@@ -894,7 +896,7 @@ func storageOfflineScenario(ctx context.Context) error {
 	if !bytes.Contains(content, []byte("5.6.7.8")) {
 		return fmt.Errorf("offline set did not write source: %s", content)
 	}
-	for _, args := range [][]string{{sourceConfig, "history", "router.conf"}, {sourceConfig, "rollback", "1", "router.conf"}} {
+	for _, args := range [][]string{{sourceConfig, argHistory, "router.conf"}, {sourceConfig, "rollback", "1", "router.conf"}} {
 		output, err := storageCommand(ctx, "", args...)
 		if err == nil || !bytes.Contains(output, []byte("ze init")) {
 			return errors.Join(fmt.Errorf("%v did not refuse unavailable history\n%s", args, output), err)

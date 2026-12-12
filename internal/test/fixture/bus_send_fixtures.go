@@ -141,7 +141,7 @@ func busRunPlugin(
 // parser defects so a probe never passes falsely for a non-bus error.
 func busCheckRefusalBase(operation, refusal string) error {
 	for _, bad := range []string{
-		"unknown command",
+		textUnknownCommand,
 		"unknown method",
 		"unknown protocol",
 		"not registered",

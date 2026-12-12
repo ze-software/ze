@@ -63,6 +63,7 @@ const (
 
 	liSurfaceLookingGlass = "looking-glass"
 	liLGRefusedMetric     = "ze_lg_login_refused_total"
+	liReasonLimit         = "limit" // The reason label of a login refused by the failure limit.
 	liErrorBannerMarker   = "error-banner"
 	liBGPPeersMarker      = "BGP Peers"
 	liGNMIActorConstant   = "gnmi"

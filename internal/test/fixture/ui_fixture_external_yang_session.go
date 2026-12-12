@@ -263,7 +263,7 @@ func externalYANGTreeHoldsTheModule(answer string) error {
 func externalYANGTreeNode(value any, name string) map[string]any {
 	switch typed := value.(type) {
 	case map[string]any:
-		if typed["name"] == name {
+		if typed[fieldName] == name {
 			return typed
 		}
 		for _, member := range typed {

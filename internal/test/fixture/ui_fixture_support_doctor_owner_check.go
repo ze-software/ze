@@ -32,7 +32,7 @@ func supportDoctorOwnerCheck(ctx context.Context) error {
 		".",
 		"missing-plugin.conf",
 		"|",
-		"json",
+		renderJSON,
 	)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = &stdout

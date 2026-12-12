@@ -603,7 +603,7 @@ func p05ControlCommunityWithdraw(ctx context.Context, args []string) error {
 func p05ProfileNames(value any) map[string]bool {
 	names := make(map[string]bool)
 	for _, candidate := range p05List(value) {
-		if name, ok := p05Map(candidate)["name"].(string); ok {
+		if name, ok := p05Map(candidate)[fieldName].(string); ok {
 			names[name] = true
 		}
 	}
@@ -651,7 +651,7 @@ func p05CoSDynamicSession(ctx context.Context, args []string) error {
 		}
 		for _, candidate := range profiles {
 			profile := p05Map(candidate)
-			if profile["name"] != profileResidential {
+			if profile[fieldName] != profileResidential {
 				continue
 			}
 			matched := false
@@ -726,7 +726,7 @@ func p05CustomFlowspecPlugin(ctx context.Context, args []string) error {
 	}
 	registration := sdk.Registration{Families: []sdk.FamilyDecl{
 		{Name: "ipv4/flow", Mode: modeDecode, AFI: 1, SAFI: 133},
-		{Name: "ipv6/flow", Mode: modeDecode, AFI: 2, SAFI: 133},
+		{Name: familyIPv6Flow, Mode: modeDecode, AFI: 2, SAFI: 133},
 		{Name: "ipv4/flow-vpn", Mode: modeDecode, AFI: 1, SAFI: 134},
 		{Name: "ipv6/flow-vpn", Mode: modeDecode, AFI: 2, SAFI: 134},
 		{Name: familyIPv4Unicast, Mode: modeBoth, AFI: 1, SAFI: 1},

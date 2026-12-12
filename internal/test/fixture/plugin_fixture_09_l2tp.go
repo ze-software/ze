@@ -353,9 +353,9 @@ func l2tpRows09(data any, key string) []any {
 func l2tpListKey09(command string) string {
 	switch command {
 	case "show l2tp tunnel":
-		return "tunnels"
+		return fieldTunnels
 	case "show l2tp session":
-		return "sessions"
+		return fieldSessions
 	case "show l2tp listeners":
 		return "listeners"
 	default:
@@ -457,7 +457,7 @@ func l2tpTunnelDetailShow09(ctx context.Context, _ []string) error {
 		if !done09(r) {
 			return fmt.Errorf("show l2tp tunnel %d: %s", localTID, r.text)
 		}
-		for _, key := range []string{"peer-framing", "peer-bearer", "peer-recv-window", "sessions"} {
+		for _, key := range []string{"peer-framing", "peer-bearer", "peer-recv-window", fieldSessions} {
 			if _, ok := t[key]; !ok {
 				return fmt.Errorf("tunnel detail missing %q: %v", key, t)
 			}

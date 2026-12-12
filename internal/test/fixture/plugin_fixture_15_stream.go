@@ -30,7 +30,7 @@ func plugin15SubscriberEnricher(ctx context.Context, p *sdk.Plugin) error {
 	}
 	for _, value := range profiles {
 		profile, _ := value.(map[string]any)
-		if profile["name"] == profileResidential {
+		if profile[fieldName] == profileResidential {
 			return plugin15WaitEOR(ctx, p, "peer1")
 		}
 	}

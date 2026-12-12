@@ -327,7 +327,7 @@ func routeOverflowDiagnostics(ctx context.Context, plugin *sdk.Plugin, original 
 	}
 	for key, value := range map[string]any{
 		"subscriber-id": original.Birth.String(), fieldTunnelID: float64(original.TunnelID),
-		fieldSessionID: float64(original.SessionID), "framed-routes-at-least": float64(65), "limit": float64(64),
+		fieldSessionID: float64(original.SessionID), "framed-routes-at-least": float64(65), fieldLimit: float64(64),
 	} {
 		if detail[key] != value {
 			return fmt.Errorf("retained refusal %s=%v, want %v", key, detail[key], value)
@@ -402,7 +402,7 @@ func routeOverflowWarning(ctx context.Context, plugin *sdk.Plugin, original rout
 		}
 		for key, expected := range map[string]any{
 			fieldTunnelID: float64(original.TunnelID), fieldSessionID: float64(original.SessionID),
-			"error": cause, "fix": routeOverflowFix,
+			fieldError: cause, "fix": routeOverflowFix,
 		} {
 			if attributes[key] != expected {
 				return fmt.Errorf("original warning %s=%v, want %v", key, attributes[key], expected)

@@ -402,7 +402,7 @@ func lgTransportMixed(ctx context.Context, args []string) error {
 		{name: "public", port: publicPort, leaf: lgTransportLeafFalse},
 		{name: "secure", port: securePort, leaf: lgTransportLeafDefault},
 	}
-	daemon, err := startLGTransportDaemon(ctx, filepath.Join(root, "hub.conf"), lgTransportConfig(chain, entries), entries[0], entries[1])
+	daemon, err := startLGTransportDaemon(ctx, filepath.Join(root, fileHubConf), lgTransportConfig(chain, entries), entries[0], entries[1])
 	if err != nil {
 		return err
 	}

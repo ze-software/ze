@@ -133,7 +133,7 @@ func dnsStubAnswerChange(ctx context.Context, p *sdk.Plugin) error {
 // An empty status means the field must be ABSENT, which is how a NOERROR answer
 // arrives.
 func dnsCheckAnswer(command string, data map[string]any, records []string, status string) error {
-	if raw, held := data["error"]; held {
+	if raw, held := data[fieldError]; held {
 		return fmt.Errorf("%s: error=%v", command, raw)
 	}
 

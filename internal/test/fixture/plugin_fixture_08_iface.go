@@ -158,7 +158,7 @@ func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 		return nil
 	}
 	absent := func(name, why string) error {
-		status, message := pollStatus08(ctx, p, "show interface | limit name "+name+" | extensive", "error")
+		status, message := pollStatus08(ctx, p, "show interface | limit name "+name+" | extensive", statusError)
 		if status != statusError {
 			return fmt.Errorf("%s: expected %s absent: status=%s %s", why, name, status, message)
 		}
@@ -400,7 +400,7 @@ func ifaceTunnelKinds08(ctx context.Context, p *sdk.Plugin) error {
 	}
 	present := make(map[string]bool)
 	for _, row := range rows {
-		if name, ok := row["name"].(string); ok {
+		if name, ok := row[fieldName].(string); ok {
 			present[name] = true
 		}
 	}
@@ -517,7 +517,7 @@ func ifaceTunnelRestartCheck08(ctx context.Context, p *sdk.Plugin) error {
 	}
 	found := false
 	for _, row := range rows {
-		if row["name"] == "trs0" {
+		if row[fieldName] == "trs0" {
 			found = true
 		}
 	}
@@ -575,7 +575,7 @@ func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 			return err
 		}
 	}
-	status, _ := pollStatus08(ctx, p, "show interface | limit name zetest0 | extensive", "error")
+	status, _ := pollStatus08(ctx, p, "show interface | limit name zetest0 | extensive", statusError)
 	if status != statusError {
 		return fmt.Errorf("delete: zetest0 still present")
 	}
@@ -611,7 +611,7 @@ func interfaceErrors08(ctx context.Context, p *sdk.Plugin) error {
 			values[i] = int(number08(stats[key]))
 			nonzero = nonzero || values[i] != 0
 		}
-		name, _ := row["name"].(string)
+		name, _ := row[fieldName].(string)
 		if nonzero {
 			expected[name] = values
 		} else {
@@ -639,7 +639,7 @@ func interfaceErrors08(ctx context.Context, p *sdk.Plugin) error {
 		if !ok {
 			return fmt.Errorf("malformed row %v", value)
 		}
-		name, ok := row["name"].(string)
+		name, ok := row[fieldName].(string)
 		if !ok {
 			return fmt.Errorf("row missing name: %v", row)
 		}

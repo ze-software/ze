@@ -141,11 +141,11 @@ system {
 		envSSHUsername: "ci",
 		envSSHPassword: valueSecret,
 		envConfigDir:   work,
-		envTerm:        "xterm",
+		envTerm:        termXterm,
 		envNoColor:     "1",
 	})
 
-	peerOps := []string{"limit", "extensive", "capabilities", "statistics", "session-facts"}
+	peerOps := []string{pipeLimit, pipeExtensive, pipeCapabilities, pipeStatistics, "session-facts"}
 	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp | ", peerOps...)
 	if err != nil {
 		return err
@@ -184,7 +184,7 @@ system {
 		return fmt.Errorf("tab after `show bgp reject-asn | limit ` did not offer %q:\n%s", argName, afterRejectASNLimit)
 	}
 
-	ifaceKeys := []string{"name", "type"}
+	ifaceKeys := []string{columnName, "type"}
 	afterIfaceLimit, err := displayFillTabAfter(ctx, cliEnv, "show interface | limit ", ifaceKeys...)
 	if err != nil {
 		return err

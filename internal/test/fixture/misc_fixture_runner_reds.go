@@ -74,7 +74,7 @@ func verifyRedsInFlightDriver(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(os.Stdout, "reds-names-the-reddened-file") //nolint:errcheck // progress output
 
-	out, code, err = run(repo, "verify", "reds", "file", "internal/mine/a.go", "|", "json")
+	out, code, err = run(repo, "verify", "reds", "file", "internal/mine/a.go", "|", renderJSON)
 	if err != nil || code == 0 {
 		return fmt.Errorf("json rendering exit=%d: %w %s", code, err, out)
 	}

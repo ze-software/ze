@@ -18,10 +18,6 @@ import (
 	"time"
 )
 
-// leCompletionShellsTerm is the terminal the shells are told they drive: one
-// whose line editor runs, so Tab reaches the completion function.
-const leCompletionShellsTerm = "xterm"
-
 // leCompletionShellsLine matches the line the echo wrapper prints: the
 // command line as the shell held it after the Tabs, between LINE: and '|'.
 var leCompletionShellsLine = regexp.MustCompile(`(?m)^LINE:(.*)\|$`)
@@ -101,7 +97,7 @@ func leCompletionShells(ctx context.Context) error {
 		envHome:   work,
 		"ZDOTDIR": work,
 		"INPUTRC": os.DevNull,
-		envTerm:   leCompletionShellsTerm,
+		envTerm:   termXterm,
 		"PS1":     "$ ",
 		"EDITOR":  "",
 		"VISUAL":  "",

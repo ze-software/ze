@@ -216,7 +216,7 @@ func showMTUJSON(ctx context.Context, _ []string) error {
 				return fmt.Errorf("%s: key %q is not kebab-case", command, key)
 			}
 		}
-		for _, key := range []string{"measurements", "tunnels", "notes"} {
+		for _, key := range []string{"measurements", fieldTunnels, "notes"} {
 			if _, err := showMTURows(doc, key); err != nil {
 				return fmt.Errorf("%s: %w", command, err)
 			}

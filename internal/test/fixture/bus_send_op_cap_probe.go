@@ -21,6 +21,9 @@ const (
 	busSendOpCapNextHop = "192.0.2.1"
 	busSendOpCapMetric  = 10
 	busSendOpCapPeerKey = "127.0.0.2"
+	// The probe's two modes: Run 1 declares no sends, Run 2 declares them.
+	busSendOpCapModeUndeclared = "undeclared"
+	busSendOpCapModeDeclared   = "declared"
 )
 
 // busSendOpCapUpdateBody is a valid RFC 4271 Section 4.3 IPv4 unicast UPDATE
@@ -43,7 +46,7 @@ var busSendOpCapUpdateBody = []byte{
 // remove so the caller verifies 198.51.100.0/24 enters and leaves show rib.
 // Usage: plugin/bus-send-op-cap-probe [undeclared <done-file> | declared <installed-file> <remove-go-file> <done-file>].
 func busSendOpCapProbeDriver(ctx context.Context, args []string) error {
-	mode := "undeclared"
+	mode := busSendOpCapModeUndeclared
 	doneFile := "run1.done"
 	installedFile := ""
 	removeGoFile := ""
@@ -52,13 +55,13 @@ func busSendOpCapProbeDriver(ctx context.Context, args []string) error {
 	case 0:
 		// Default Run 1 mode.
 	case 2:
-		if args[0] != "undeclared" {
+		if args[0] != busSendOpCapModeUndeclared {
 			return fmt.Errorf("bus-send-op-cap-probe: 2-arg form requires mode undeclared, got %q", args[0])
 		}
 		mode = args[0]
 		doneFile = args[1]
 	case 4:
-		if args[0] != "declared" {
+		if args[0] != busSendOpCapModeDeclared {
 			return fmt.Errorf("bus-send-op-cap-probe: 4-arg form requires mode declared, got %q", args[0])
 		}
 		mode = args[0]
@@ -70,7 +73,7 @@ func busSendOpCapProbeDriver(ctx context.Context, args []string) error {
 	}
 
 	reg := &sdk.Registration{}
-	if mode == "declared" {
+	if mode == busSendOpCapModeDeclared {
 		reg.Sends = []sdk.MessageSendDecl{
 			{Message: busMsgSysRIBInst},
 			{Message: busMsgBGPRaw},
@@ -79,7 +82,7 @@ func busSendOpCapProbeDriver(ctx context.Context, args []string) error {
 	}
 
 	return busRunPlugin(ctx, busSendOpCapPlugin, reg, nil, func(ctx context.Context, p *sdk.Plugin) error {
-		if mode == "undeclared" {
+		if mode == busSendOpCapModeUndeclared {
 			return busSendOpCapRunUndeclared(ctx, p, doneFile)
 		}
 		return busSendOpCapRunDeclared(ctx, p, installedFile, removeGoFile, doneFile)

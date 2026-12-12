@@ -316,7 +316,7 @@ func rsObserver09(_ string, expectedPeers int) Driver {
 		}
 		defer plugin.Close() //nolint:errcheck // fixture teardown
 		plugin.SetEventFormat("parsed")
-		plugin.SetEncoding("json")
+		plugin.SetEncoding(encodingJSON)
 		var mu sync.Mutex
 		forwardSeen := prefix == ""
 		plugin.OnEvent(func(event string) error {
@@ -574,7 +574,7 @@ func accumulatorIsolation09(ctx context.Context, _ []string) error {
 	clients := map[string]bool{addrLoopbackSecond: false, addrLoopbackThird: false, addrLoopbackFourth: false}
 	var mu sync.Mutex
 	plugin.SetEventFormat("parsed")
-	plugin.SetEncoding("json")
+	plugin.SetEncoding(encodingJSON)
 	plugin.OnEvent(func(event string) error {
 		var decoded map[string]any
 		if json.Unmarshal([]byte(event), &decoded) != nil {

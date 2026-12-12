@@ -468,7 +468,7 @@ func pluginShellExtra4TacacsReadonly(ctx context.Context, args []string) error {
 
 func pluginShellExtra4TacacsSingleConnect(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-singleconnect", args, "admin:testpass:15", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		for _, command := range []string{cmdShowBGP, "show bgp update-delay", cmdShowBGP, "show bgp update-delay"} {
+		for _, command := range []string{cmdShowBGP, cmdShowBGPUpdateDelay, cmdShowBGP, cmdShowBGPUpdateDelay} {
 			if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", command, command); err != nil {
 				return err
 			}

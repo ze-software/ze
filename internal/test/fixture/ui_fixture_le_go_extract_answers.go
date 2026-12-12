@@ -115,7 +115,7 @@ func leGoExtractAnswers(ctx context.Context) error {
 		return err
 	}
 	answer, err := runGoExtractCommand(ctx, jsonDir, le,
-		"go", "extract", "source", "sample.go", "dest", "beta.go", "symbol", "Beta", "|", "json")
+		"go", "extract", "source", "sample.go", "dest", "beta.go", "symbol", "Beta", "|", renderJSON)
 	if err != nil {
 		return fmt.Errorf("FAIL: run `le go extract | json`: %w", err)
 	}

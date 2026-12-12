@@ -384,7 +384,7 @@ func rfc8212ReloadInvalidateRefresh(ctx context.Context, p *sdk.Plugin, wire *rf
 		return err
 	}
 	for _, address := range []string{addrLoopback, addrLoopbackSecond, addrLoopbackThird} {
-		capabilities, ok := rows[address]["capabilities"].(map[string]any)
+		capabilities, ok := rows[address][columnCapabilities].(map[string]any)
 		if !ok {
 			return fmt.Errorf("%s detail omitted its capabilities: %v", address, rows[address])
 		}

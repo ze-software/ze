@@ -200,7 +200,7 @@ func leExecSource() (string, error) {
 // leExecCheckout lays out the smallest checkout le activates a patched GOROOT
 // for: the two markers lepath looks for, and the patches with go.mod's pin.
 func leExecCheckout(source, checkout string) error {
-	patchDir := filepath.Join("internal", "le", "go", "stdpatch", "patches")
+	patchDir := filepath.Join(dirInternal, "le", "go", "stdpatch", "patches")
 	if err := os.MkdirAll(filepath.Join(checkout, patchDir), 0o750); err != nil {
 		return leExecFailf("create the throwaway checkout: %v", err)
 	}

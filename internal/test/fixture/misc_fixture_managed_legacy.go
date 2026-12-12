@@ -189,7 +189,7 @@ func managedLegacyScenario(ctx context.Context, scenario string, args []string) 
 		if err := mustEqual("meta/ssh/default", "127.0.0.1/2222"); err != nil {
 			return err
 		}
-		if err := mustEqual("meta/instance/managed", "false"); err != nil {
+		if err := mustEqual("meta/instance/managed", valueFalse); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: ze init writes meta/ssh/* keys")

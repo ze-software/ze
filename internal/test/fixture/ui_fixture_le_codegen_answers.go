@@ -149,7 +149,7 @@ func runLECodegenAnswers(ctx context.Context) error {
 	}
 
 	// One payload, rendered as JSON and as a count.
-	answer := runLE("plugin imports", "check", "|", "json")
+	answer := runLE("plugin imports", "check", "|", renderJSON)
 	var report map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(answer.stdout), &report); err != nil {
 		preview := answer.stdout
@@ -210,7 +210,7 @@ func runLECodegenAnswers(ctx context.Context) error {
 
 	// web assets pages is a document-shaped answer. JSON is supported, while
 	// its values retain the distinction between pages with and without assets.
-	pages := runLE("web assets", "pages", "|", "json")
+	pages := runLE("web assets", "pages", "|", renderJSON)
 	var sets map[string][]json.RawMessage
 	if err := json.Unmarshal([]byte(pages.stdout), &sets); err != nil {
 		preview := pages.stdout

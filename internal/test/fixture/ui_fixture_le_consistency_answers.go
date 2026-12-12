@@ -42,12 +42,12 @@ func runLEConsistencyAnswers(parent context.Context) error {
 		return fmt.Errorf("FAIL: %w", err)
 	}
 	root := filepath.Join(work, "tree")
-	if err := os.MkdirAll(filepath.Join(root, "internal", "sample"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, dirInternal, "sample"), 0o750); err != nil {
 		return fmt.Errorf("FAIL: create owned consistency tree: %w", err)
 	}
 	// One source exercises both an error and a warning. The finding identities,
 	// not the size of today's repository, make the comparison non-vacuous.
-	name := filepath.Join(root, "internal", "sample", "sample.go")
+	name := filepath.Join(root, dirInternal, "sample", "sample.go")
 	body := "package sample\n\ntype Sample struct { Value string `json:\"bad_name\"` }\n"
 	if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
 		return fmt.Errorf("FAIL: write owned consistency input: %w", err)
@@ -96,7 +96,7 @@ func runLEConsistencyAnswers(parent context.Context) error {
 	// Exercise the same answer through its data renderer. The payload must be a
 	// report, and its finding totals and process status must agree with the bare
 	// command.
-	answer, err := run(work, "doc", "consistency", "|", "json")
+	answer, err := run(work, "doc", "consistency", "|", renderJSON)
 	if err != nil {
 		return fmt.Errorf("FAIL: execute `le doc consistency | json`: %w", err)
 	}
@@ -108,7 +108,7 @@ func runLEConsistencyAnswers(parent context.Context) error {
 	if err := json.Unmarshal([]byte(answer.stdout), &report); err != nil {
 		return fmt.Errorf("FAIL: `le doc consistency | json` did not answer JSON: %w\n%s", err, uiLeConsistencyAnswersPrefix(answer.stdout, 400))
 	}
-	for _, key := range []string{"findings", fieldErrors, "warnings"} {
+	for _, key := range []string{"findings", fieldErrors, fieldWarnings} {
 		if _, ok := report[key]; !ok {
 			return fmt.Errorf("FAIL: the report answered no %q key: %v", key, uiLeConsistencyAnswersSortedKeys(report))
 		}

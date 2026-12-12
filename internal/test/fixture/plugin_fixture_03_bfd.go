@@ -42,7 +42,10 @@ func bfdEchoConfig03(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	profile, ok := value.(map[string]any)
-	if !ok || profile["name"] != "fast-echo" {
+	if !ok {
+		return fmt.Errorf("profile name: %v", value)
+	}
+	if profile[fieldName] != "fast-echo" {
 		return fmt.Errorf("profile name: %v", value)
 	}
 	value, err = done03(ctx, p, "show bfd | limit address 203.0.113.9")
@@ -141,7 +144,7 @@ func bfdProfileShow03(ctx context.Context, p *sdk.Plugin) error {
 	names := map[string]bool{}
 	for _, raw := range profiles {
 		if profile, ok := raw.(map[string]any); ok {
-			if name, ok := profile["name"].(string); ok {
+			if name, ok := profile[fieldName].(string); ok {
 				names[name] = true
 			}
 		}
@@ -156,7 +159,13 @@ func bfdProfileShow03(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	fast, ok := value.(map[string]any)
-	if !ok || fast["name"] != profileFast || number03(fast["desired-min-tx-us"]) != 50000 {
+	if !ok {
+		return fmt.Errorf("fast profile: %v", value)
+	}
+	if fast[fieldName] != profileFast {
+		return fmt.Errorf("fast profile: %v", value)
+	}
+	if number03(fast["desired-min-tx-us"]) != 50000 {
 		return fmt.Errorf("fast profile: %v", value)
 	}
 	status, _, err := dispatchAny03(ctx, p, "show bfd profile | limit name nope")

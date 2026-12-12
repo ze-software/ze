@@ -829,7 +829,7 @@ func bfdAuthProfileSigns02(ctx context.Context, plugin *sdk.Plugin, profileName,
 	if err != nil {
 		return fmt.Errorf("profile name: %v (decode: %w)", profile, err)
 	}
-	if profile["name"] != profileName {
+	if profile[fieldName] != profileName {
 		return fmt.Errorf("profile name: %v (decode: <nil>)", profile)
 	}
 	raw, err = requireDone02(ctx, plugin, "show bfd | limit address 203.0.113.9")
@@ -885,7 +885,7 @@ func pathASNShow02(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("show bgp reject-asn: want one list, got %v", data["lists"])
 	}
 	list, _ := lists[0].(map[string]any)
-	if list["name"] != "NO-TRANSIT" {
+	if list[fieldName] != "NO-TRANSIT" {
 		return fmt.Errorf("show bgp reject-asn: wrong list: %v", list)
 	}
 	// peer1 names the list on import, so the attachment count says so.
@@ -904,7 +904,7 @@ func pathASNShow02(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	if named["name"] != "NO-TRANSIT" {
+	if named[fieldName] != "NO-TRANSIT" {
 		return fmt.Errorf("show bgp reject-asn | limit name: %v", named)
 	}
 

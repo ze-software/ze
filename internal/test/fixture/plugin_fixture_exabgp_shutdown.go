@@ -66,7 +66,7 @@ func exabgpShutdownHelper(ctx context.Context, args []string) error {
 // neighbor-up line and the test for the shutdown line.
 func exabgpShutdownMatchers(format string) (isUp, isShutdown func(string) bool, err error) {
 	switch format {
-	case "json":
+	case encodingJSON:
 		return exabgpJSONIsUp, exabgpJSONIsShutdown, nil
 	case "text":
 		return exabgpTextIsUp, exabgpTextIsShutdown, nil

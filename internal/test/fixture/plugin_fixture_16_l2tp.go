@@ -305,9 +305,9 @@ func plugin16L2TPList(ctx context.Context, p *sdk.Plugin, command string) ([]map
 	var key string
 	switch command {
 	case "show l2tp tunnel":
-		key = "tunnels"
+		key = fieldTunnels
 	case "show l2tp session":
-		key = "sessions"
+		key = fieldSessions
 	case "show l2tp listeners":
 		key = "listeners"
 	default:

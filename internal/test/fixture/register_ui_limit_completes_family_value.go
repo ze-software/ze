@@ -27,6 +27,7 @@ import (
 const (
 	completionsTitle     = "Completions"
 	familyIPv4Flow       = "ipv4/flow"
+	familyIPv6Flow       = "ipv6/flow"
 	familyShortIPv4      = "ipv4"
 	familyShortIPv6      = "ipv6"
 	familyShortL2VPN     = "l2vpn"
@@ -49,7 +50,7 @@ var familyShaped = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 // positionalFamilyTells are registered families no help text of `show bgp rib
 // rpf` quotes, so only an offered value puts one on the screen after
 // `show bgp rib `.
-var positionalFamilyTells = []string{familyIPv4Flow, "ipv6/flow", "ipv4/multicast", "l2vpn/evpn", "ipv4/mpls-vpn"}
+var positionalFamilyTells = []string{familyIPv4Flow, familyIPv6Flow, "ipv4/multicast", "l2vpn/evpn", "ipv4/mpls-vpn"}
 
 func init() {
 	Register("ui/limit-completes-family-value", uiDriver(limitCompletesFamilyValue))
@@ -199,7 +200,7 @@ system {
 		envSSHUsername: "ci",
 		envSSHPassword: valueSecret,
 		envConfigDir:   work,
-		envTerm:        "xterm",
+		envTerm:        termXterm,
 		envNoColor:     "1",
 	})
 

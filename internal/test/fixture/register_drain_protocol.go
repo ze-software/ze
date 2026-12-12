@@ -538,7 +538,7 @@ func runCommitDuringDrain(ctx context.Context, plugin *sdk.Plugin, port, configF
 	if err != nil {
 		return fmt.Errorf("init SSH editor client: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", configFile) //nolint:gosec // fixture controls arguments
+	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, configFile) //nolint:gosec // fixture controls arguments
 	cmd.Env = clientEnv
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})
 	if err != nil {
@@ -720,7 +720,7 @@ func triggerFenceCommit(ctx context.Context, plugin *sdk.Plugin, port, configFil
 	if err != nil {
 		return fmt.Errorf("init SSH editor client: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", configFile) //nolint:gosec // fixture controls arguments
+	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, configFile) //nolint:gosec // fixture controls arguments
 	cmd.Env = clientEnv
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})
 	if err != nil {

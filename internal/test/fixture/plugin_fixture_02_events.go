@@ -173,7 +173,7 @@ func eventFacts02(raw string) (name, kind, direction string) {
 	body := eventBody02(raw)
 	peer, _ := body["peer"].(map[string]any)
 	message, _ := body["message"].(map[string]any)
-	name, _ = peer["name"].(string)
+	name, _ = peer[fieldName].(string)
 	kind, _ = message["type"].(string)
 	direction, _ = message["direction"].(string)
 	return name, kind, direction

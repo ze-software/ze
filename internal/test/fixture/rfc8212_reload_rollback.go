@@ -132,7 +132,7 @@ func rfc8212ReloadPrepare(tree *config.Tree, mode string) error {
 	if format == nil {
 		return errors.New("fault fixture omitted environment cli format")
 	}
-	format.Set("default", "json")
+	format.Set("default", encodingJSON)
 	return nil
 }
 

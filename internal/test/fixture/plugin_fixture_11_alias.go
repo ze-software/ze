@@ -93,7 +93,7 @@ func aliasProvider(which aliasCase) Driver {
 				Pipes:    []sdk.PipeDecl{{Command: cmdShowBGP, Name: aliasPeers, Expansion: "select vrp-count", Description: "The name show bgp already answers to"}},
 			}
 		case aliasCaseShape:
-			registration = sdk.Registration{Commands: []sdk.CommandDecl{{Name: "show shape typo", Shape: renderTable, Columns: []string{columnAddress, columnState}}}}
+			registration = sdk.Registration{Commands: []sdk.CommandDecl{{Name: cmdShowShapeTypo, Shape: renderTable, Columns: []string{columnAddress, columnState}}}}
 		default:
 			panic("BUG: unknown alias provider fixture")
 		}
@@ -358,7 +358,7 @@ func aliasDriver(which aliasCase) Driver {
 		case aliasCaseCollision:
 			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasPeers, cmdShowBGP, "already registered"}
 		case aliasCaseShape:
-			refusal = []string{"answer shape", caseNameShapeTypo, "show shape typo", renderTable}
+			refusal = []string{"answer shape", caseNameShapeTypo, cmdShowShapeTypo, renderTable}
 		}
 		if refusal != nil {
 			unexpected, _, bootErr := startFixtureDaemon(ctx, args, config)
@@ -497,7 +497,7 @@ func checkRefusedAliasCatalog(raw string, which aliasCase) error {
 			hasBGP = true
 		case aliasGenerationCommand:
 			return fmt.Errorf("the command catalog retained the refused plugin's %q", row.Value)
-		case "show shape typo":
+		case cmdShowShapeTypo:
 			if which == aliasCaseShape {
 				return errors.New("the command catalog published the refused shape")
 			}
@@ -556,7 +556,7 @@ func runAliasHelp(ctx context.Context, cli func(string) (string, error)) error {
 	if err != nil {
 		return err
 	}
-	if declared["command"] != cmdShowPipehelpCounters {
+	if declared[fieldCommand] != cmdShowPipehelpCounters {
 		return fmt.Errorf("help does not name plugin command: %v", declared)
 	}
 	aliases := aliasMap(declared)
@@ -613,7 +613,7 @@ func pipeOpsBySource(doc map[string]any, wantSource string) map[string]map[strin
 		if source, _ := row["source"].(string); source != wantSource {
 			continue
 		}
-		name, _ := row["name"].(string)
+		name, _ := row[fieldName].(string)
 		result[name] = row
 	}
 	return result

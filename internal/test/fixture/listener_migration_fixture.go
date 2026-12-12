@@ -57,8 +57,8 @@ type listenerMigrationConn struct {
 // connections it had accepted.
 func listenerMigration(ctx context.Context, _ []string) error {
 	services := []*listenerMigrationService{
-		{name: "web", banner: "web server listening on", tls: true, path: "/"},
-		{name: "looking-glass", banner: "looking glass listening on", tls: true, path: lgPKIStatusPath},
+		{name: serviceWeb, banner: "web server listening on", tls: true, path: "/"},
+		{name: containerLookingGlass, banner: "looking glass listening on", tls: true, path: lgPKIStatusPath},
 		{name: "mcp", banner: "MCP server listening on", path: "/"},
 	}
 	for _, service := range services {
@@ -77,7 +77,7 @@ func listenerMigration(ctx context.Context, _ []string) error {
 	}
 	defer os.RemoveAll(root) //nolint:errcheck // fixture cleanup
 
-	daemon, err := startListenerMigrationDaemon(ctx, filepath.Join(root, "hub.conf"), services)
+	daemon, err := startListenerMigrationDaemon(ctx, filepath.Join(root, fileHubConf), services)
 	if err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func listenerMigrationConfig(services []*listenerMigrationService, moved bool) s
 			port = service.after
 		}
 		tb.Str("\t").Str(service.name).Str(" {\n\t\tenabled true\n")
-		if service.name == "looking-glass" {
+		if service.name == containerLookingGlass {
 			tb.Str("\t\tauth-mode open\n")
 		}
 		tb.Str("\t\tserver main {\n\t\t\tip 127.0.0.1;\n\t\t\tport ").Int(int64(port)).Str(";\n\t\t}\n\t}\n")

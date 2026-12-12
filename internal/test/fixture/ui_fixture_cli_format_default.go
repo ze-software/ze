@@ -164,7 +164,7 @@ system {
 	}
 
 	// 2. AC-5: an explicit machine format overrides the configured default.
-	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show version", "--format", "json")
+	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show version", "--format", renderJSON)
 	if code != 0 {
 		return fmt.Errorf("--format json exit=%d: %s%s", code, out, stderr)
 	}
@@ -192,7 +192,7 @@ system {
 	}
 
 	// 4. A format in the command outranks the flag.
-	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show version | yaml", "--format", "json")
+	code, out, stderr = cliFormatDefaultRun(ctx, cliEnv, "", "cli", "-c", "show version | yaml", "--format", renderJSON)
 	if code != 0 {
 		return fmt.Errorf("| yaml with --format json exit=%d: %s%s", code, out, stderr)
 	}

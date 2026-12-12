@@ -123,7 +123,7 @@ func managedHubEditorDeclaredDriver(ctx context.Context, args []string) (retErr 
 // was drawn, and the output names the config, the missing client entry and the
 // fix. An editor that opens is killed and reported.
 func hubEditorRequireRefusal(ctx context.Context, env []string, dir, config, client string) error {
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", config) //nolint:gosec // the fixture chooses the program and its arguments
+	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, config) //nolint:gosec // the fixture chooses the program and its arguments
 	cmd.Env = env
 	cmd.Dir = dir
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 160})

@@ -115,7 +115,7 @@ func sshExecLineModeFrom(word string) (sshExecLineMode, error) {
 		return sshExecLineModeStream, nil
 	case "once":
 		return sshExecLineModeOnce, nil
-	case "refused":
+	case outcomeRefused:
 		return sshExecLineModeRefused, nil
 	}
 	return sshExecLineModeUnspecified, fmt.Errorf("ssh-exec-line mode %q is none of stream, once, refused", word)

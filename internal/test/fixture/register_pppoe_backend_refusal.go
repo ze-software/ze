@@ -41,7 +41,7 @@ func pppoeBackendRefusal(ctx context.Context, args []string) error {
 		if !ok {
 			return fmt.Errorf("initial interface backend is not kernel: %v", before["interface"])
 		}
-		if interfaces["backend"] != "kernel" {
+		if interfaces["backend"] != backendKernel {
 			return fmt.Errorf("initial interface backend is not kernel: %v", before["interface"])
 		}
 		if err := pppoeBackendCommit(ctx, args[0], args[1]); err != nil {

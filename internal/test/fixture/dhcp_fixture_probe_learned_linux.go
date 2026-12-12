@@ -115,7 +115,7 @@ func parseLearnedStep(arg string) (learnedStep, error) {
 			return learnedStep{}, fmt.Errorf("dhcp/probe-learned: wan-up: %w", err)
 		}
 		return learnedStep{verb: learnedWANUp, serverEnd: fields[0], serverAddress: prefix, clientEnd: fields[2]}, nil
-	case "reload":
+	case scriptStepReload:
 		if rest == "" {
 			// The probe's own reload: config2.conf.
 			break

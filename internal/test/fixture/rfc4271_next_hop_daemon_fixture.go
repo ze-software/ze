@@ -42,7 +42,7 @@ func rfc4271NextHopKernelDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	return Observe(ctx, "rfc4271-next-hop-test", &sdk.Registration{}, func(ctx context.Context, plugin *sdk.Plugin) error {
-		if err := sysribExecutionPlacement(ctx, plugin, "internal"); err != nil {
+		if err := sysribExecutionPlacement(ctx, plugin, sysribPlacementInternal); err != nil {
 			return err
 		}
 		if err := sysribExecutionPluginPlacement(ctx, plugin, "bgp-rib", "bgp-rib", args[0]); err != nil {

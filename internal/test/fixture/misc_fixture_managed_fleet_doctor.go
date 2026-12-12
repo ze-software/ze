@@ -119,7 +119,7 @@ func managedFleetDivergedDoctorDriver(ctx context.Context, args []string) error 
 	}
 
 	// The same store, the same difference, and no fleet: nothing to report.
-	if err := scenario.writeKey(ctx, fleetStatusKeyManaged, "false"); err != nil {
+	if err := scenario.writeKey(ctx, fleetStatusKeyManaged, valueFalse); err != nil {
 		return err
 	}
 	if err := fleetDoctorRequireSilent(ctx, scenario.env, "not managed, same difference, daemon stopped", fleetDoctorHubUnreachableCode); err != nil {
@@ -135,7 +135,7 @@ func managedFleetDivergedDoctorDriver(ctx context.Context, args []string) error 
 // diagnostics of its report. The exit code is not judged: a report that
 // carries an error exits non-zero, and the rows are what the callers read.
 func fleetDoctorReport(ctx context.Context, env []string) ([]doctorConfigClaimsDiagnostic, error) {
-	_, stdout, stderr, err := runCaptured(ctx, env, "", "ze", "doctor", "|", "json")
+	_, stdout, stderr, err := runCaptured(ctx, env, "", "ze", "doctor", "|", renderJSON)
 	if err != nil {
 		return nil, fmt.Errorf("run ze doctor '|' json: %w", err)
 	}

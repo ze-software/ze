@@ -277,7 +277,7 @@ func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if !routingAny(interfaces, func(row map[string]any) bool {
-		return routingString(row, "name") == "lo" && routingBool(row, "passive")
+		return routingString(row, fieldName) == "lo" && routingBool(row, "passive")
 	}) {
 		return fmt.Errorf("show isis interface: passive lo not reported: %#v", interfaces)
 	}
@@ -470,7 +470,7 @@ func ospfInterfaceRuntimeScenario(ctx context.Context, plugin *sdk.Plugin) error
 
 func requireOSPFInterface(rows []map[string]any, name, networkType string, passive bool, state string) error {
 	for _, row := range rows {
-		if routingString(row, "name") != name {
+		if routingString(row, fieldName) != name {
 			continue
 		}
 		if networkType != "" && routingString(row, "network-type") != networkType {
@@ -884,7 +884,7 @@ func ospfNBMAScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var iface map[string]any
 	for _, row := range rows {
-		if routingString(row, "name") == "nbma0" {
+		if routingString(row, fieldName) == "nbma0" {
 			iface = row
 			break
 		}
@@ -932,7 +932,7 @@ func ospfPTMPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var iface map[string]any
 	for _, row := range rows {
-		if routingString(row, "name") == "ptmp0" {
+		if routingString(row, fieldName) == "ptmp0" {
 			iface = row
 			break
 		}
@@ -1053,7 +1053,7 @@ func rsvpteBandwidthScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var lo map[string]any
 	for _, iface := range interfaces {
-		if routingString(iface, "name") == "lo" {
+		if routingString(iface, fieldName) == "lo" {
 			lo = iface
 			break
 		}
@@ -1100,7 +1100,7 @@ func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var lo map[string]any
 	for _, iface := range interfaces {
-		if routingString(iface, "name") == "lo" {
+		if routingString(iface, fieldName) == "lo" {
 			lo = iface
 			break
 		}

@@ -37,14 +37,14 @@ var bgpSummaryPeerOrder = []string{
 	"eor-received", "eor-sent",
 	"connections-established", columnConnectionsDropped, "flap-count", "connect-retry-counter",
 	"connect", "accept",
-	"timers", "messages", columnCapabilities, "statistics",
+	"timers", "messages", columnCapabilities, columnStatistics,
 }
 
 // bgpSummaryRecordOrder is the order `show bgp` declares for the record that
 // carries the peer rows, the second ColumnOrder of the same registration.
 var bgpSummaryRecordOrder = []string{
 	fieldRouterID, fieldLocalAS, columnUptime,
-	fieldPeersConfigured, fieldPeersEstablished, "peers-not-established",
+	fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished,
 	"family", "peers-in-family", "table-version", "rib-entries", "rib-record-bytes",
 	"peer-record-bytes", "peer-outgoing-buffer-bytes", fieldPeers,
 }

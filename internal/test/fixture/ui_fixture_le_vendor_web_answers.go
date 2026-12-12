@@ -82,7 +82,7 @@ func leVendorWebAnswers(parent context.Context) error {
 
 	// The same answer must be available as data. Unmarshal the complete stdout,
 	// so any non-data chatter before or after the payload is also a failure.
-	answered, err := leVendorWebRun(ctx, work, productEnv, binary, "web", "vendor", "check", "|", "json")
+	answered, err := leVendorWebRun(ctx, work, productEnv, binary, "web", "vendor", "check", "|", renderJSON)
 	if err != nil {
 		return err
 	}

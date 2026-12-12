@@ -89,7 +89,7 @@ func runLiveStage(ctx context.Context, plugin *sdk.Plugin, step string) error {
 		return nil
 	case "cover":
 		return liveStagesCover(ctx, plugin, rest)
-	case "reload":
+	case scriptStepReload:
 		return liveStagesReload(ctx, plugin, rest)
 	case "has":
 		return liveStagesRead(ctx, plugin, rest, true)

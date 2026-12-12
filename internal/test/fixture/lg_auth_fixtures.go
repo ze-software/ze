@@ -133,7 +133,7 @@ func lgaAssertJSONError(body string) error {
 	if err := json.Unmarshal([]byte(body), &env); err != nil {
 		return fmt.Errorf("body is not valid JSON (%w): %s", err, body)
 	}
-	msg, _ := env["error"].(string)
+	msg, _ := env[fieldError].(string)
 	if msg == "" {
 		return fmt.Errorf("JSON body missing non-empty error field: %s", body)
 	}
@@ -470,7 +470,7 @@ func lgaFixtureUserQueryAuthorization(ctx context.Context, args []string) error 
 		if resp.status != http.StatusForbidden {
 			return fmt.Errorf("bgponly GET %s status = %d, want 403 (body: %s)", path, resp.status, resp.body)
 		}
-		if err := lgaAssertJSendStatus(resp.body, "error"); err != nil {
+		if err := lgaAssertJSendStatus(resp.body, statusError); err != nil {
 			return fmt.Errorf("bgponly GET %s: %w", path, err)
 		}
 	}
@@ -498,7 +498,7 @@ func lgaFixtureUserQueryAuthorization(ctx context.Context, args []string) error 
 
 	lockedHTMX, err := lgaDoHTTP(ctx, client, http.MethodGet, liHTTPURL(lgPort, liLGPeersPath), "", map[string]string{
 		liHeaderCookie:     liLGCookiePrefix + lockedLogin.cookie,
-		lgaHeaderHXRequest: "true",
+		lgaHeaderHXRequest: valueTrue,
 	})
 	if err != nil {
 		return fmt.Errorf("locked HTMX GET %s: %w", liLGPeersPath, err)
@@ -528,7 +528,7 @@ func lgaFixtureUserQueryAuthorization(ctx context.Context, args []string) error 
 	if lockedRFC.status != http.StatusForbidden {
 		return fmt.Errorf("locked RFC 8522 GET %s status = %d, want 403", lgaRFC8522BGPSumPath, lockedRFC.status)
 	}
-	if err := lgaAssertJSendStatus(lockedRFC.body, "error"); err != nil {
+	if err := lgaAssertJSendStatus(lockedRFC.body, statusError); err != nil {
 		return fmt.Errorf("locked RFC 8522 GET %s: %w", lgaRFC8522BGPSumPath, err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: denied commands returned HTTP 403 on HTML, HTMX, Birdwatcher JSON, and RFC 8522 JSend")
@@ -592,7 +592,7 @@ func lgaFixtureUserModeBirdwatcher(ctx context.Context, args []string) error {
 		if !strings.Contains(resp.body, lgaUnauthorizedMessage) {
 			return fmt.Errorf("unauthenticated GET %s body missing %q: %s", path, lgaUnauthorizedMessage, resp.body)
 		}
-		if err := lgaAssertJSendStatus(resp.body, "error"); err != nil {
+		if err := lgaAssertJSendStatus(resp.body, statusError); err != nil {
 			return fmt.Errorf("unauthenticated GET %s: %w", path, err)
 		}
 	}
@@ -705,15 +705,15 @@ func lgaFixtureRefusedLoginLimit(ctx context.Context, args []string) error {
 	if err := lgaAssertRateLimitAnswer(rfcLimited, lgaRFC8522RoutersPath); err != nil {
 		return err
 	}
-	if err := lgaAssertJSendStatus(rfcLimited.body, "error"); err != nil {
+	if err := lgaAssertJSendStatus(rfcLimited.body, statusError); err != nil {
 		return fmt.Errorf("12th attempt JSend body: %w", err)
 	}
 
 	// 13th attempt on POST /lg/login -> 429 + Retry-After + Cache-Control: no-store + form HTML.
 	formBody := url.Values{
-		"username":  {liUserLG},
-		"password":  {lsWrongPassword},
-		"return_to": {liLGPeersPath},
+		formFieldUsername: {liUserLG},
+		formFieldPassword: {lsWrongPassword},
+		"return_to":       {liLGPeersPath},
 	}.Encode()
 	formLimited, err := lgaDoHTTP(ctx, client, http.MethodPost, liHTTPURL(lgPort, liLGLoginPath), formBody, map[string]string{
 		lgaHeaderContentType: liFormContentType,
@@ -743,7 +743,7 @@ func lgaFixtureRefusedLoginLimit(ctx context.Context, args []string) error {
 	if credCount != lgaRefusedLimitWindow {
 		return fmt.Errorf("%s{reason=\"credential\"} = %v, want %d", liLGRefusedMetric, credCount, lgaRefusedLimitWindow)
 	}
-	limitCount, limitFound, err := liMetricValue(metricsText, liLGRefusedMetric, "reason", "limit")
+	limitCount, limitFound, err := liMetricValue(metricsText, liLGRefusedMetric, "reason", liReasonLimit)
 	if err != nil {
 		return err
 	}

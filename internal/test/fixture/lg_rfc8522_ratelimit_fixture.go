@@ -62,7 +62,7 @@ func lgRFC8522RateLimitStatus(ctx context.Context, _ []string) error {
 	}
 
 	config := lgPKIConfig(chain, []string{"lg-rfc8522"}, "lg-rfc8522", "", port)
-	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, "hub.conf"), config, port)
+	daemon, err := startLGPKIDaemon(ctx, filepath.Join(root, fileHubConf), config, port)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func lgRFC8522RateLimitStatus(ctx context.Context, _ []string) error {
 	if overContentType != lgRFC8522JSONContentType {
 		return fmt.Errorf("61st request Content-Type = %q, want %q", overContentType, lgRFC8522JSONContentType)
 	}
-	if overBody["status"] != "error" {
+	if overBody["status"] != statusError {
 		return fmt.Errorf("61st request JSend status = %v, want error (body=%v)", overBody["status"], overBody)
 	}
 	msg, _ := overBody["message"].(string)

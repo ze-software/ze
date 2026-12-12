@@ -112,7 +112,7 @@ func plugin15SubsystemList(ctx context.Context, p *sdk.Plugin) error {
 				return fmt.Errorf("subsystem-list: missing field %q in %v", field, subsystem)
 			}
 		}
-		name, _ := subsystem["name"].(string)
+		name, _ := subsystem[fieldName].(string)
 		names = append(names, name)
 		if name == "subsystem-list-test" {
 			if own != nil {

@@ -95,7 +95,7 @@ func runLEL2TPDiagnosticsAnswers(ctx context.Context) error {
 		fieldTunnelID, "1", "peer-tunnel-id", valueHundred,
 		fieldSessionID, "1", "peer-session-id", valueHundred,
 	}
-	pppox := runLE(ctx, binary, work, "pppox.ndjson", append(pppoxArgs, "|", "json")...)
+	pppox := runLE(ctx, binary, work, "pppox.ndjson", append(pppoxArgs, "|", renderJSON)...)
 	if pppox.code != 0 {
 		return uiLeL2tpDiagnosticsAnswersFailf("PPPoX diagnostic failed: %s", pppox.stderr)
 	}
@@ -158,7 +158,7 @@ func runLEL2TPDiagnosticsAnswers(ctx context.Context) error {
 		"source-port", portL2TP, "destination-port", "1702",
 		fieldTunnelID, "1", "peer-tunnel-id", valueHundred,
 	}
-	tunnel := runLE(ctx, binary, work, "tunnel.ndjson", append(tunnelArgs, "|", "json")...)
+	tunnel := runLE(ctx, binary, work, "tunnel.ndjson", append(tunnelArgs, "|", renderJSON)...)
 	if tunnel.code != 0 {
 		return uiLeL2tpDiagnosticsAnswersFailf("tunnel diagnostic failed: %s", tunnel.stderr)
 	}

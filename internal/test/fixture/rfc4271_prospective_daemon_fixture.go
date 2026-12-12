@@ -36,7 +36,7 @@ func rfc4271ProspectiveKernelDriver(ctx context.Context, args []string) error {
 	}
 	capture := newRFC4271ProspectiveCapture()
 	return observeConfigured(ctx, "rfc4271-prospective-test", &sdk.Registration{}, capture.setup, func(ctx context.Context, plugin *sdk.Plugin) error {
-		if err := sysribExecutionPlacement(ctx, plugin, "internal"); err != nil {
+		if err := sysribExecutionPlacement(ctx, plugin, sysribPlacementInternal); err != nil {
 			return err
 		}
 		if err := sysribExecutionPluginPlacement(ctx, plugin, "bgp-rib", "bgp-rib", args[0]); err != nil {

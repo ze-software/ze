@@ -222,7 +222,7 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 		for _, value := range rows {
 			row := map09(value)
 			if typeName, _ := row["type"].(string); strings.EqualFold(typeName, wanted) {
-				if name, ok := row["name"].(string); ok {
+				if name, ok := row[fieldName].(string); ok {
 					expected = append(expected, name)
 				}
 			}
@@ -237,7 +237,7 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 		got := make([]string, 0, len(filteredRows))
 		for _, value := range filteredRows {
 			row := map09(value)
-			name, _ := row["name"].(string)
+			name, _ := row[fieldName].(string)
 			typeName, _ := row["type"].(string)
 			got = append(got, name)
 			if !strings.EqualFold(typeName, wanted) {

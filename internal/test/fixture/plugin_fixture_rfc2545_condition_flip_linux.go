@@ -544,7 +544,7 @@ func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase i
 		return nil, nil, fmt.Errorf("rfc2545-condition-flip peer detail missing recipient %s", rfc2545FlipPeer)
 	}
 	for key, want := range map[string]any{
-		"local-ip":                  rfc2545FlipLocal,
+		fieldLocalIP:                rfc2545FlipLocal,
 		fieldState:                  stateEstablished,
 		fieldConnectionsEstablished: float64(1),
 		columnConnectionsDropped:    float64(0),

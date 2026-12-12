@@ -55,7 +55,7 @@ func poolStats(ctx context.Context, p *sdk.Plugin) error {
 		if !isRow {
 			return fmt.Errorf("show metrics pool: row %d is %T", i, raw)
 		}
-		name, _ := row["name"].(string)
+		name, _ := row[fieldName].(string)
 		if name != want[i].Name {
 			return fmt.Errorf("show metrics pool: row %d named %q, want %q", i, name, want[i].Name)
 		}

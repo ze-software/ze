@@ -495,7 +495,7 @@ func overrideEnv04(base []string, values ...string) []string {
 // driveEditor04 opens config in the TUI editor over a PTY, commits it, and
 // answers the failure with the transcript in its text.
 func driveEditor04(ctx context.Context, env []string, config string, reject bool) error {
-	cmd := exec.CommandContext(ctx, "ze", "config", "edit", config) //nolint:gosec // the fixture chooses the program and its arguments
+	cmd := exec.CommandContext(ctx, "ze", "config", argEdit, config) //nolint:gosec // the fixture chooses the program and its arguments
 	cmd.Env = env
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 120})
 	if err != nil {

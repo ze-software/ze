@@ -392,7 +392,7 @@ func firewallIRREmptyAnswer07(ctx context.Context, p *sdk.Plugin) error {
 	}
 	for _, row := range array07(object07(shown.data)["entries"]) {
 		entry := object07(row)
-		if entry["name"] != irrTestASSet {
+		if entry[fieldName] != irrTestASSet {
 			continue
 		}
 		if number07(entry["ipv4-count"]) != v4 || number07(entry["ipv6-count"]) != v6 || entry["status"] != statusStale || entry["stale-since"] == nil {
@@ -452,7 +452,7 @@ func firewallIRRShow07(ctx context.Context, p *sdk.Plugin) error {
 			return false
 		}
 		for _, row := range array07(object07(r.data)["entries"]) {
-			if candidate := object07(row); candidate["name"] == irrTestASSet {
+			if candidate := object07(row); candidate[fieldName] == irrTestASSet {
 				entry = candidate
 			}
 		}

@@ -147,7 +147,7 @@ func leJobAdmits(ctx context.Context) error {
 		}
 	}
 
-	listing := runLE(ctx, environment, "job", "|", "json")
+	listing := runLE(ctx, environment, "job", "|", renderJSON)
 	var actions struct {
 		Actions []struct {
 			Verb string `json:"verb"`
@@ -169,7 +169,7 @@ func leJobAdmits(ctx context.Context) error {
 
 	codedEnv := uiLeJobAdmitsWithEnv(environment, leJobAdmitsHelperEnv, "coded")
 	coded := runLE(ctx, codedEnv,
-		"job", "run", "label", "ui-coded", "command",
+		"job", "run", "label", "ui-coded", argCommand,
 		testBinary, "test", "fixture", "ui/le-job-admits",
 	)
 	if coded.exitCode != 3 {
@@ -178,7 +178,7 @@ func leJobAdmits(ctx context.Context) error {
 
 	sharedEnv := uiLeJobAdmitsWithEnv(environment, leJobAdmitsHelperEnv, "shared")
 	holder := exec.CommandContext(ctx, binary, //nolint:gosec // the fixture chooses the program and its arguments
-		"job", "run", "label", leJobAdmitsSharedLabel, "command",
+		"job", "run", "label", leJobAdmitsSharedLabel, argCommand,
 		testBinary, "test", "fixture", "ui/le-job-admits",
 	)
 	holder.Dir = scratch
@@ -330,7 +330,7 @@ func leJobAdmits(ctx context.Context) error {
 
 	successEnv := uiLeJobAdmitsWithEnv(environment, leJobAdmitsHelperEnv, "success")
 	escaped := runLE(ctx, successEnv,
-		"job", "run", "label", "../escape", "command",
+		"job", "run", "label", "../escape", argCommand,
 		testBinary, "test", "fixture", "ui/le-job-admits",
 	)
 	if escaped.exitCode == 0 {
@@ -388,7 +388,7 @@ func leJobAdmitsStartFollower(ctx context.Context, binary, scratch string, env [
 		done:     make(chan error, 1),
 	}
 	follower.command = exec.CommandContext(ctx, binary, //nolint:gosec // the fixture chooses the program and its arguments
-		"job", "run", "label", leJobAdmitsSharedLabel, "command",
+		"job", "run", "label", leJobAdmitsSharedLabel, argCommand,
 		testBinary, "test", "fixture", "ui/le-job-admits",
 	)
 	follower.command.Dir = scratch

@@ -189,7 +189,7 @@ func commandOutcomeMCP(ctx context.Context, args []string) error {
 		var script strings.Builder
 		script.WriteString("wait-tool ze_execute\n")
 		for _, question := range questions {
-			params, err := json.Marshal(map[string]any{"name": "ze_execute", "arguments": map[string]string{fieldCommand: question.Command}})
+			params, err := json.Marshal(map[string]any{fieldName: "ze_execute", "arguments": map[string]string{fieldCommand: question.Command}})
 			if err != nil {
 				return err
 			}

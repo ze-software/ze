@@ -26,18 +26,18 @@ func TestRFC8212ReloadDownWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			wire := newRFC8212ReloadWire()
 			old := plugin.PeerInfo{Address: netip.MustParseAddr(addrLoopbackSecond), PeerOwner: 3, SessionGeneration: 1}
-			startup := string(format.AppendStateChange(nil, &old, rpc.SessionStateDown, rpc.ReasonPeerRemoved, nil, "json"))
+			startup := string(format.AppendStateChange(nil, &old, rpc.SessionStateDown, rpc.ReasonPeerRemoved, nil, encodingJSON))
 			if err := wire.receive(startup); err != nil {
 				t.Fatal(err)
 			}
 			current := plugin.PeerInfo{Address: old.Address, PeerOwner: 7, DestinationSession: 26}
-			if err := wire.receive(string(format.AppendStateChange(nil, &current, rpc.SessionStateUp, "", nil, "json"))); err != nil {
+			if err := wire.receive(string(format.AppendStateChange(nil, &current, rpc.SessionStateUp, "", nil, encodingJSON))); err != nil {
 				t.Fatal(err)
 			}
 			start := wire.markDiagnosticPhase("scenario-start-after-event-barrier")
 			if during {
 				current.SessionGeneration = 1
-				if err := wire.receive(string(format.AppendStateChange(nil, &current, rpc.SessionStateDown, rpc.ReasonTCPFailure, nil, "json"))); err != nil {
+				if err := wire.receive(string(format.AppendStateChange(nil, &current, rpc.SessionStateDown, rpc.ReasonTCPFailure, nil, encodingJSON))); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -155,7 +155,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 
 func configRefusalPath() *gpb.Path {
 	return &gpb.Path{Elem: []*gpb.PathElem{
-		{Name: namespaceBGP}, {Name: fieldPeer, Key: map[string]string{"name": "peer1"}},
+		{Name: namespaceBGP}, {Name: fieldPeer, Key: map[string]string{leafName: "peer1"}},
 		{Name: configRefusalSessionContainer}, {Name: "capability"}, {Name: configRefusalRouteRefreshLeaf},
 	}}
 }
@@ -207,7 +207,7 @@ func gnmiSetEnumRefusal(ctx context.Context, plugin *sdk.Plugin, address, certif
 			{Name: "ospf"}, {Name: "redistribute", Key: map[string]string{"source": "bogus"}},
 			{Name: "nssa-propagate"},
 		}},
-		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "true"}},
+		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: valueTrue}},
 	}}})
 	if err := configKeyStatus(err); err != nil {
 		return err

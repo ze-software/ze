@@ -502,14 +502,14 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 	if repo == "" {
 		return errors.New("ZE_REPO_ROOT is not set")
 	}
-	version, err := os.ReadFile(filepath.Join(repo, "internal", "appliance", "kernel.version")) //nolint:gosec // the path is the fixture's own scratch file
+	version, err := os.ReadFile(filepath.Join(repo, dirInternal, "appliance", "kernel.version")) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
 		return fmt.Errorf("read kernel version: %w", err)
 	}
 	for _, dir := range []string{
 		"appliances",
-		filepath.Join("deploy", "kernel", "installer"),
-		filepath.Join("build", "kernel"),
+		filepath.Join("deploy", dirKernel, "installer"),
+		filepath.Join("build", dirKernel),
 		filepath.Join("build", "initrd"),
 	} {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -517,7 +517,7 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 		}
 	}
 	for _, name := range []string{"kernel.config", "kernel.require", "qemu.config", "qemu.require"} {
-		if err := os.WriteFile(filepath.Join("deploy", "kernel", "installer", name), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join("deploy", dirKernel, "installer", name), nil, 0o600); err != nil {
 			return err
 		}
 	}
@@ -526,7 +526,7 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 	// The builder trees are copied, not linked: the key walks deploy/kernel/builder,
 	// and a walk does not descend a symlinked root, so a link would hand the key
 	// the directory itself as a file it cannot read.
-	for _, rel := range []string{pathKernelBuilder, "internal/appliance/kernelbuilder"} {
+	for _, rel := range []string{pathKernelBuilder, pathKernelBuilderPackage} {
 		if err := copyFixtureTree(filepath.Join(repo, filepath.FromSlash(rel)), filepath.FromSlash(rel)); err != nil {
 			return err
 		}
@@ -542,7 +542,7 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 		return fmt.Errorf("appliance init: %w: %s", err, output)
 	}
 	image := filepath.Join("appliances", "lab", "ze-20260101-000000.img")
-	kernel := filepath.Join("build", "kernel", "Image")
+	kernel := filepath.Join("build", dirKernel, "Image")
 	if err := os.WriteFile(image, []byte("image-bytes\n"), 0o600); err != nil {
 		return err
 	}
@@ -550,7 +550,7 @@ func applianceISOFixture(ctx context.Context, arch string, magicOffset int, magi
 		return err
 	}
 	variant := fmt.Sprintf("%s-qemu-%s-test\n", arch, strings.TrimSpace(string(version)))
-	if err := os.WriteFile(filepath.Join("build", "kernel", ".variant"), []byte(variant), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join("build", dirKernel, ".variant"), []byte(variant), 0o600); err != nil {
 		return err
 	}
 	initrd := "initrd-" + arch + "\n"
@@ -1279,7 +1279,7 @@ func kernelBuilderNativeFixture(ctx context.Context, args []string) error {
 		return errors.New("kernel-builder-no-shell requires REPOSITORY")
 	}
 
-	entries, err := os.ReadDir(filepath.Join(args[0], "deploy", "kernel", "builder"))
+	entries, err := os.ReadDir(filepath.Join(args[0], "deploy", dirKernel, "builder"))
 	if err != nil {
 		return err
 	}
@@ -1288,7 +1288,7 @@ func kernelBuilderNativeFixture(ctx context.Context, args []string) error {
 			return fmt.Errorf("unexpected command script in native builder: %s", entry.Name())
 		}
 	}
-	if err := requireRegularFile(filepath.Join(args[0], "deploy", "kernel", "builder", "main.go")); err != nil {
+	if err := requireRegularFile(filepath.Join(args[0], "deploy", dirKernel, "builder", "main.go")); err != nil {
 		return fmt.Errorf("native builder entrypoint: %w", err)
 	}
 
@@ -1355,7 +1355,7 @@ func runSyntheticWorker(ctx context.Context, config, profile, modules string) (s
 		filepath.Join(work, "linux-7.1.1.tar.xz"):             fixtureSourceTarball,
 		filepath.Join(tree, "scripts", "Kbuild.include"):      "present",
 		filepath.Join(tree, ".config"):                        config,
-		filepath.Join(tree, "arch", "x86", "boot", "bzImage"): "kernel",
+		filepath.Join(tree, "arch", "x86", "boot", "bzImage"): contentKernelImage,
 		fragment: "CONFIG_REQUIRED=y\n",
 		strings.TrimSuffix(fragment, filepath.Ext(fragment)) + ".require": "CONFIG_REQUIRED\nCONFIG_EQUALS=y\n",
 	}
@@ -1443,10 +1443,10 @@ func kernelBuilderSingleDriverFixture(ctx context.Context, args []string) error 
 	if err != nil {
 		return err
 	}
-	if err := requireRegularFile(filepath.Join(root, "deploy", "kernel", "builder", "main.go")); err != nil {
+	if err := requireRegularFile(filepath.Join(root, "deploy", dirKernel, "builder", "main.go")); err != nil {
 		return fmt.Errorf("shared native entrypoint: %w", err)
 	}
-	versionData, err := os.ReadFile(filepath.Join(root, "internal", "appliance", "kernel.version")) //nolint:gosec // the path is the fixture's own scratch file
+	versionData, err := os.ReadFile(filepath.Join(root, dirInternal, "appliance", "kernel.version")) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
 		return err
 	}
@@ -1714,8 +1714,7 @@ func kernelCacheMutationPaths(root string) (build, hostSide []string, err error)
 	if err != nil {
 		return nil, nil, err
 	}
-	const builderPkg = "internal/appliance/kernelbuilder"
-	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(builderPkg)))
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pathKernelBuilderPackage)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1727,7 +1726,7 @@ func kernelCacheMutationPaths(root string) (build, hostSide []string, err error)
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		rel := filepath.ToSlash(filepath.Join(builderPkg, name))
+		rel := filepath.ToSlash(filepath.Join(pathKernelBuilderPackage, name))
 		if slices.Contains(kernelbuilder.BuildSources, name) {
 			build = append(build, rel)
 			continue
@@ -1736,7 +1735,7 @@ func kernelCacheMutationPaths(root string) (build, hostSide []string, err error)
 	}
 	// Without a host-side file the exclusion half proves nothing.
 	if len(hostSide) == 0 {
-		return nil, nil, fmt.Errorf("%s holds no host-side file, so the fixture cannot show an edit there keeps the cache", builderPkg)
+		return nil, nil, fmt.Errorf("%s holds no host-side file, so the fixture cannot show an edit there keeps the cache", pathKernelBuilderPackage)
 	}
 	return build, hostSide, nil
 }
@@ -1813,7 +1812,7 @@ func kernelSharedFragmentFixture(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(scratch) //nolint:errcheck // fixture cleanup
-	common := filepath.Join(scratch, "deploy", "kernel", "builder", "common", "efi-console.config")
+	common := filepath.Join(scratch, "deploy", dirKernel, "builder", "common", "efi-console.config")
 	data, err := os.ReadFile(common) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {
 		return err
@@ -1924,7 +1923,7 @@ func assertRuntimeKernelComposition(root string) error {
 		}
 	}
 	configs := [][]byte{combined}
-	installerConfigs, err := filepath.Glob(filepath.Join(root, "deploy", "kernel", "installer", "*.config"))
+	installerConfigs, err := filepath.Glob(filepath.Join(root, "deploy", dirKernel, "installer", "*.config"))
 	if err != nil {
 		return err
 	}
@@ -1984,7 +1983,7 @@ func copyKernelFixtureTree(repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, rel := range []string{pathGokrazyKernel, pathInstallerKernel, pathKernelBuilder, "internal/appliance/kernelbuilder"} {
+	for _, rel := range []string{pathGokrazyKernel, pathInstallerKernel, pathKernelBuilder, pathKernelBuilderPackage} {
 		if err := copyFixtureTree(filepath.Join(repo, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 			os.RemoveAll(root) //nolint:errcheck // fixture cleanup
 			return "", err

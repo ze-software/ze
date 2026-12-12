@@ -19,13 +19,13 @@ const (
 	catalogCommandIRR      = "show bgp irr"
 	catalogCommandIRRCheck = "show bgp irr check"
 	catalogCommandNTP      = "show system ntp"
-	// catalogCommandRib and catalogCommandRibRPF are the ancestor and the
-	// child of the resolution rule this fixture reads last. The ancestor's
-	// declaration is in the REGISTRY (RegisterShape, RegisterColumns, and
-	// RegisterPipeFilters, internal/component/bgp/plugins/cmd/rib/rib.go) and
-	// the child's own shape, fields, and empty filter floor sit below it so
-	// exact-path resolution wins over the ancestor.
-	catalogCommandRib    = "show bgp rib"
+	// cmdShowBGPRIB (constants.go) and catalogCommandRibRPF are the ancestor
+	// and the child of the resolution rule this fixture reads last. The
+	// ancestor's declaration is in the REGISTRY (RegisterShape,
+	// RegisterColumns, and RegisterPipeFilters,
+	// internal/component/bgp/plugins/cmd/rib/rib.go) and the child's own
+	// shape, fields, and empty filter floor sit below it so exact-path
+	// resolution wins over the ancestor.
 	catalogCommandRibRPF = "show bgp rib rpf"
 	// catalogSourceRPKI is the plugin instance the configuration below names.
 	// commandHelp answers cmd.Process.Name() for a command the plugin registry
@@ -51,7 +51,7 @@ const (
 // derive from the rows, so a surface that invented a list rather than reading
 // the declaration answers a different one.
 var catalogRPKIColumns = []string{
-	columnAddress, "port", "preference", columnState, "synced", "version",
+	columnAddress, columnPort, "preference", columnState, "synced", "version",
 	"session-id", "serial", "refresh-interval", "retry-interval",
 	"expire-interval",
 }
@@ -78,8 +78,8 @@ var (
 		},
 	}
 	catalogAddressFieldsRib    = []string{columnAddress, fieldPeer, fieldBestPeer, columnNextHop}
-	catalogRibRPFColumns       = []string{"source", fieldFamily, "found", "matched-prefix", columnNextHop, "distance", "metric"}
-	catalogAddressFieldsRibRPF = []string{"source", columnNextHop}
+	catalogRibRPFColumns       = []string{columnSource, fieldFamily, "found", "matched-prefix", columnNextHop, "distance", "metric"}
+	catalogAddressFieldsRibRPF = []string{columnSource, columnNextHop}
 )
 
 // catalogConfig starts the in-tree plugins under test and no peer. bgp-rpki
@@ -153,7 +153,7 @@ func commandCatalogPluginShape(ctx context.Context, args []string) error {
 		if helpErr != nil {
 			return false
 		}
-		if doc["command"] != catalogCommandRPKI {
+		if doc[fieldCommand] != catalogCommandRPKI {
 			return false
 		}
 		irrDoc, irrErr := catalogHelp(ctx, cliEnv, catalogCommandIRR)
@@ -238,7 +238,7 @@ func catalogCheckDaemon(ctx context.Context, cliEnv []string, rpkiHelp map[strin
 	}
 
 	// The exact path against its ancestor, on the channel a daemon reads.
-	ribHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRib)
+	ribHelp, err := catalogHelp(ctx, cliEnv, cmdShowBGPRIB)
 	if err != nil {
 		return err
 	}
@@ -300,19 +300,19 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 		return nil, err
 	}
 
-	ribEntries, err := catalogPublished(ctx, catalogCommandRib)
+	ribEntries, err := catalogPublished(ctx, cmdShowBGPRIB)
 	if err != nil {
 		return nil, err
 	}
-	rib := ribEntries[catalogCommandRib]
+	rib := ribEntries[cmdShowBGPRIB]
 	if rib == nil {
 		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
-			catalogCommandRib, catalogCommandRib, catalogPaths(ribEntries))
+			cmdShowBGPRIB, cmdShowBGPRIB, catalogPaths(ribEntries))
 	}
 	ribRPF := ribEntries[catalogCommandRibRPF]
 	if ribRPF == nil {
 		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
-			catalogCommandRib, catalogCommandRibRPF, catalogPaths(ribEntries))
+			cmdShowBGPRIB, catalogCommandRibRPF, catalogPaths(ribEntries))
 	}
 	if err := catalogCheckExactPathWins(rib, ribRPF, "ze help command '|' json"); err != nil {
 		return nil, err
@@ -332,19 +332,19 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 func catalogCheckExactPathWins(parent, child map[string]any, surface string) error {
 	shape, _ := parent[catalogKeyShape].(string)
 	if shape != shapeTab {
-		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRib, shapeTab, parent)
+		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, cmdShowBGPRIB, shapeTab, parent)
 	}
 	orders := catalogOrders(parent[catalogKeyColumns])
 	if len(orders) != len(catalogRibOrders) {
-		return fmt.Errorf("%s reports %d column orders %v for %q, want %d orders %v", surface, len(orders), orders, catalogCommandRib, len(catalogRibOrders), catalogRibOrders)
+		return fmt.Errorf("%s reports %d column orders %v for %q, want %d orders %v", surface, len(orders), orders, cmdShowBGPRIB, len(catalogRibOrders), catalogRibOrders)
 	}
 	for i, want := range catalogRibOrders {
 		if !slices.Equal(orders[i], want) {
-			return fmt.Errorf("%s reports column order %d as %v for %q, want %v", surface, i, orders[i], catalogCommandRib, want)
+			return fmt.Errorf("%s reports column order %d as %v for %q, want %v", surface, i, orders[i], cmdShowBGPRIB, want)
 		}
 	}
 	if fields := catalogStrings(parent[catalogKeyAddress]); !slices.Equal(fields, catalogAddressFieldsRib) {
-		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRib, catalogAddressFieldsRib)
+		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, cmdShowBGPRIB, catalogAddressFieldsRib)
 	}
 
 	if shape, _ := child[catalogKeyShape].(string); shape != shapeDoc {
@@ -362,7 +362,7 @@ func catalogCheckExactPathWins(parent, child map[string]any, surface string) err
 	}
 	if filters := catalogOperations(child, catalogSourceOverride, catalogSourceCommand); len(filters) != 0 {
 		return fmt.Errorf("%s gives %q the route pipe operations of %q, and its answer has no route to filter: %v",
-			surface, catalogCommandRibRPF, catalogCommandRib, filters)
+			surface, catalogCommandRibRPF, cmdShowBGPRIB, filters)
 	}
 	return nil
 }
@@ -448,7 +448,7 @@ func catalogHelp(ctx context.Context, cliEnv []string, name string) (map[string]
 // commandModeOffline (cmd/ze/ze_core_dispatch.go), so it answers from what its
 // own process links.
 func catalogPublished(ctx context.Context, filter string) (map[string]map[string]any, error) {
-	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "help", "command", filter, "|", "json")
+	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "help", argCommand, filter, "|", renderJSON)
 	if err != nil || code != 0 {
 		return nil, fmt.Errorf("ze help command %q '|' json exit=%d: %w %s%s", filter, code, err, stdout, stderr)
 	}
@@ -477,7 +477,7 @@ func catalogSummaryOverride(entry map[string]any) map[string]any {
 		if !ok {
 			continue
 		}
-		if row["name"] == aliasSummary {
+		if row[fieldName] == aliasSummary {
 			return row
 		}
 	}
@@ -494,7 +494,7 @@ func catalogOverrideNames(entry map[string]any) []string {
 		if !ok {
 			continue
 		}
-		if name, ok := row["name"].(string); ok {
+		if name, ok := row[fieldName].(string); ok {
 			names = append(names, name)
 		}
 	}

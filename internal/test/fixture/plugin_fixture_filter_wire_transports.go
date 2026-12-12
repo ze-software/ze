@@ -405,7 +405,7 @@ func filterWireTransportsDryRun(ctx context.Context, p *sdk.Plugin) error {
 		if entry["action"] != wantAction {
 			return fmt.Errorf("trace entry %d action=%v, want %s", i, entry["action"], wantAction)
 		}
-		if entry["error"] != nil && entry["error"] != "" {
+		if entry[fieldError] != nil && entry[fieldError] != "" {
 			return fmt.Errorf("trace entry %d failed: %v", i, entry)
 		}
 	}

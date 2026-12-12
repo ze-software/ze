@@ -15,15 +15,17 @@ import (
 
 // Command words and fields several le fixtures share.
 const (
-	areaSpec            = "spec"
-	containerConnection = "connection" // The BGP peer config container of the local and remote endpoints.
-	fieldDryRun         = "dry-run"
-	flagJSON            = "--json"
-	leafPort            = "port"   // The config leaf that carries a listener or peer port.
-	leafTarget          = "target" // The acme-monitor leaf the external YANG fixture plugin's module defines.
-	mockRadius          = "radius" // The le mock server selector.
-	programZeLe         = "ze le"
-	sourceRadius        = "radius" // The authentication source recorded after a RADIUS login.
+	areaSpec              = "spec"
+	containerConnection   = "connection"    // The BGP peer config container of the local and remote endpoints.
+	containerLookingGlass = "looking-glass" // The looking glass listener's config container.
+	fieldDryRun           = "dry-run"
+	flagJSON              = "--json"
+	leafName              = "name"   // The key leaf of a YANG list keyed by name, as a gNMI path element names it.
+	leafPort              = "port"   // The config leaf that carries a listener or peer port.
+	leafTarget            = "target" // The acme-monitor leaf the external YANG fixture plugin's module defines.
+	mockRadius            = "radius" // The le mock server selector.
+	programZeLe           = "ze le"
+	sourceRadius          = "radius" // The authentication source recorded after a RADIUS login.
 )
 
 // Environment variables and build tags.
@@ -48,6 +50,7 @@ const (
 	envLogBFD          = "ze.log.bfd"
 	envLogBGP          = "ze.log.bgp"
 	envLogFIBVPP       = "ze.log.fib.vpp"
+	envLogHub          = "ze.log.hub"
 	envLogInterface    = "ze.log.interface"
 	envLogVPP          = "ze.log.vpp"
 	envNoColor         = "NO_COLOR"
@@ -63,6 +66,9 @@ const (
 	envTestBGPPort     = "ze_test_bgp_port"
 	envTypeString      = "string" // The value type an env.EnvEntry declares.
 	envXDGRuntimeDir   = "XDG_RUNTIME_DIR"
+	// termXterm is the TERM value a fixture gives a child that drives a
+	// terminal: one whose line editor runs, so a key such as Tab reaches it.
+	termXterm = "xterm"
 )
 
 // The two address families these fixtures drive, in the registry's own words.
@@ -127,61 +133,64 @@ const (
 
 // Plugin dispatch statuses, event kinds and payload field keys.
 const (
-	codeDoctorTestCacheDown = "doctor-test-cache-down"
-	decoderKindEnd          = "end"
-	decoderKindNay          = "nay"
-	decoderKindTop          = "top" // The kind of a decoded line.
-	directionExport         = "export"
-	directionLocal          = "local"
-	directionReceived       = "received"
-	directionRemote         = "remote"
-	directionSent           = "sent"
-	eventActionDel          = "del"    // The action of an update event's NLRI entry that withdraws it.
-	eventSignal             = "signal" // The event kind a plugin subscribes to, and the message type it arrives as.
-	eventState              = "state"  // The event kind a plugin subscribes to.
-	eventUpdate             = "update" // The event kind a plugin subscribes to.
-	fieldASPath             = "as-path"
-	fieldAddress            = "address"    // The peer address field in a payload.
-	fieldAnnounce           = "announce"   // The summary-format NLRI flag for a legacy announcement.
-	fieldAttributes         = "attributes" // The path-attribute object of a route row.
-	fieldBestPeer           = "best-peer"  // The peer whose path a best-path row elected.
-	fieldChecks             = "checks"
-	fieldCommand            = "command" // The field in a payload or a query.
-	fieldCommands           = "commands"
-	fieldEvidence           = "evidence" // The RFC check report field.
-	fieldCommunity          = "community"
-	fieldContainer          = "container"
-	fieldContent            = "content"
-	fieldCount              = "count" // The field in a payload.
-	fieldEntries            = "entries"
-	fieldError              = "error" // The field that carries the message in a payload.
-	fieldErrors             = "errors"
-	fieldFamily             = "family"
-	fieldFile               = "file"
-	fieldFiles              = "files"
-	fieldImage              = "image"
-	fieldInput              = "input" // The field in a payload.
-	fieldKind               = "kind"
-	fieldLeaf               = "leaf"
-	fieldLocalAS            = "local-as"
-	fieldLocalPreference    = "local-preference" // The LOCAL_PREF field name in the filter protocol.
-	fieldMED                = "med"              // The MED attribute name in the filter and catalog protocols.
-	fieldMessage            = "message"
-	fieldMode               = "mode"
-	fieldOrigin             = "origin" // The ORIGIN field name in the filter protocol.
-	fieldName               = "name"   // The field in a payload.
-	fieldPackages           = "packages"
-	fieldPassed             = "passed"
-	fieldPath               = "path"
-	fieldPeer               = "peer"  // The field in a payload.
-	fieldPeers              = "peers" // The field in a payload.
-	fieldPeersConfigured    = "peers-configured"
-	fieldPeersEstablished   = "peers-established"
-	fieldReady              = "ready"
-	fieldRecord             = "record" // The rejected answer's record number.
-	fieldRerun              = "rerun"
-	fieldResult             = "result" // The field in a dispatch answer.
-	fieldRouterID           = "router-id"
+	codeDoctorTestCacheDown  = "doctor-test-cache-down"
+	decoderKindEnd           = "end"
+	decoderKindNay           = "nay"
+	decoderKindTop           = "top" // The kind of a decoded line.
+	directionExport          = "export"
+	directionLocal           = "local"
+	directionReceived        = "received"
+	directionRemote          = "remote"
+	directionSent            = "sent"
+	eventActionDel           = "del"    // The action of an update event's NLRI entry that withdraws it.
+	eventSignal              = "signal" // The event kind a plugin subscribes to, and the message type it arrives as.
+	eventState               = "state"  // The event kind a plugin subscribes to.
+	eventUpdate              = "update" // The event kind a plugin subscribes to.
+	fieldASPath              = "as-path"
+	fieldAddress             = "address"    // The peer address field in a payload.
+	fieldAnnounce            = "announce"   // The summary-format NLRI flag for a legacy announcement.
+	fieldAttributes          = "attributes" // The path-attribute object of a route row.
+	fieldBestPeer            = "best-peer"  // The peer whose path a best-path row elected.
+	fieldChecks              = "checks"
+	fieldCommand             = "command" // The field in a payload or a query.
+	fieldCommands            = "commands"
+	fieldEvidence            = "evidence" // The RFC check report field.
+	fieldCommunity           = "community"
+	fieldContainer           = "container"
+	fieldContent             = "content"
+	fieldCount               = "count" // The field in a payload.
+	fieldEntries             = "entries"
+	fieldError               = "error" // The field that carries the message in a payload.
+	fieldErrors              = "errors"
+	fieldFamily              = "family"
+	fieldFile                = "file"
+	fieldFiles               = "files"
+	fieldImage               = "image"
+	fieldInput               = "input" // The field in a payload.
+	fieldKind                = "kind"
+	fieldLeaf                = "leaf"
+	fieldLimit               = "limit" // The route limit an L2TP route-overflow diagnostic reports.
+	fieldLocalAS             = "local-as"
+	fieldLocalIP             = "local-ip"
+	fieldLocalPreference     = "local-preference" // The LOCAL_PREF field name in the filter protocol.
+	fieldMED                 = "med"              // The MED attribute name in the filter and catalog protocols.
+	fieldMessage             = "message"
+	fieldMode                = "mode"
+	fieldOrigin              = "origin" // The ORIGIN field name in the filter protocol.
+	fieldName                = "name"   // The field in a payload.
+	fieldPackages            = "packages"
+	fieldPassed              = "passed"
+	fieldPath                = "path"
+	fieldPeer                = "peer"  // The field in a payload.
+	fieldPeers               = "peers" // The field in a payload.
+	fieldPeersConfigured     = "peers-configured"
+	fieldPeersEstablished    = "peers-established"
+	fieldPeersNotEstablished = "peers-not-established"
+	fieldReady               = "ready"
+	fieldRecord              = "record" // The rejected answer's record number.
+	fieldRerun               = "rerun"
+	fieldResult              = "result" // The field in a dispatch answer.
+	fieldRouterID            = "router-id"
 	// The aggregate keys of the record `show bgp` answers beside its peer rows.
 	fieldTableVersion            = "table-version"
 	fieldRIBEntries              = "rib-entries"
@@ -191,6 +200,7 @@ const (
 	fieldRows                    = "rows"
 	fieldSessionID               = "session-id" // The L2TP session identifier in a payload or a diagnostic argument.
 	fieldSeverity                = "severity"   // The severity field of a diagnostic, a doctor check or a finding.
+	fieldSessions                = "sessions"   // The L2TP sessions field of an answer or of a tunnel row.
 	fieldSource                  = "source"     // The field in a payload.
 	fieldStage                   = "stage"
 	fieldState                   = "state" // State in a command answer or event payload.
@@ -201,10 +211,13 @@ const (
 	fieldTotals                  = "totals"
 	fieldTree                    = "tree" // The checkout path in an evidence report.
 	fieldTunnelID                = "tunnel-id"
+	fieldTunnels                 = "tunnels" // The tunnels field of an L2TP or an MTU answer.
 	fieldType                    = "type"    // The field in a payload.
 	fieldUpdated                 = "updated" // The field in a payload.
 	fieldVRPCount                = "vrp-count"
 	fieldValue                   = "value"
+	fieldVersion                 = "version" // The field in a payload.
+	fieldWarnings                = "warnings"
 	fieldWritten                 = "written"
 	bgpStateEstablished          = "ESTABLISHED" // The spelling used by an FSM transition event.
 	linkStateDown                = "down"
@@ -212,6 +225,7 @@ const (
 	namespaceBGP                 = "bgp"
 	namespaceL2TP                = "l2tp" // The event namespace an L2TP observer subscribes to.
 	outcomeFailed                = "failed"
+	outcomeRefused               = "refused" // The .ci word that selects a probe's refused case.
 	outcomeSuccess               = "success"
 	severityError                = "error" // The severity of a diagnostic entry.
 	severityWarning              = "warning"
@@ -255,20 +269,29 @@ const (
 	columnName               = "name" // The column in a rendered table.
 	columnNextHop            = "next-hop"
 	columnOrigin             = "origin" // The BGP origin column of a route row.
+	columnPort               = "port"   // The cache port column of a `show bgp rpki` row.
 	columnPrefix             = "prefix"
 	columnRemoteAS           = "remote-as"
-	columnReceive            = "receive" // The direction column of a paths-limit table.
-	columnSend               = "send"    // The direction column of a paths-limit table.
-	columnState              = "state"   // The column in a rendered table.
+	columnReceive            = "receive"    // The direction column of a paths-limit table.
+	columnSend               = "send"       // The direction column of a paths-limit table.
+	columnSource             = "source"     // The source column of a `show bgp rib rpf` row.
+	columnState              = "state"      // The column in a rendered table.
+	columnStatistics         = "statistics" // The statistics column of a BGP peer row.
 	columnUptime             = "uptime"
 	headerContentType        = "Content-Type"
+	encodingJSON             = "json" // The event encoding a plugin or the ExaBGP bridge asks for.
 	mediaTypeJSON            = "application/json"
 	pemCertificate           = "CERTIFICATE"
-	pipeCommand              = "pipe"  // The standalone pipe command.
-	pipeCount                = "count" // The pipe operator.
-	pipeFirst                = "first" // The pipe operator.
+	pipeCapabilities         = "capabilities" // The pipe operator that shows a BGP peer's negotiated capabilities.
+	pipeCommand              = "pipe"         // The standalone pipe command.
+	pipeCount                = "count"        // The pipe operator.
+	pipeExtensive            = "extensive"
+	pipeFirst                = "first"   // The pipe operator.
+	pipeHistory              = "history" // The pipe operator.
+	pipeLimit                = "limit"   // The pipe operator that keeps the rows a key matches.
 	pipeOrigin               = "origin"
 	pipeResolve              = "resolve"
+	pipeStatistics           = "statistics" // The pipe operator that shows a BGP peer's statistics.
 	renderJSON               = "json"
 	renderRaw                = "raw"
 	renderTable              = "table" // The pipe operator and the answer shape.
@@ -288,6 +311,8 @@ const (
 	argCommit                    = "commit"  // The git subcommand, and the `le` area of the same name.
 	argConfig                    = "config"  // The git subcommand.
 	argDel                       = "del"     // The ip subcommand verb that removes, beside argAdd.
+	argEdit                      = "edit"    // The ze config subcommand that opens the editor.
+	argHistory                   = "history" // The ze config subcommand that lists archived revisions.
 	argInit                      = "init"
 	argInterface                 = "interface"
 	argName                      = "name" // The command keyword.
@@ -298,10 +323,15 @@ const (
 	cmdDocIndex                  = "doc index"
 	cmdRIBInject                 = "request bgp rib inject " // Followed by the peer, the family and the route.
 	cmdShowBGP                   = "show bgp"
+	cmdShowBGPRIB                = "show bgp rib"
+	cmdShowBGPRIBReceived        = "show bgp rib | received"
+	cmdShowBGPRPKIStatus         = "show bgp rpki | status"
+	cmdShowBGPUpdateDelay        = "show bgp update-delay"
 	cmdShowNsaliasCounters       = "show nsalias counters"
 	cmdShowPipealiasCounters     = "show pipealias counters"
 	cmdShowPipehelpCounters      = "show pipehelp counters"
 	cmdShowRIBCandidatesPrefix   = "show rib candidates | limit prefix " // Followed by the prefix.
+	cmdShowShapeTypo             = "show shape typo"                     // The command the shape-typo case declares.
 	cmdShowTestCompletionHidden  = "show test-completion hidden"
 	cmdShowTestCompletionVisible = "show test-completion visible"
 	cmdShowTestTwoTextsBoth      = "show test-twotexts both"
@@ -401,12 +431,17 @@ const (
 	contentEmptyMain                = "package main\n\nfunc main() {}\n"
 	contentFeatureGate              = "fixture\n"
 	contentGitIgnoreTmp             = "tmp/\n"
+	contentHistoryObject            = "history" // The bytes of the archived object a store's history entry digests.
+	contentKernelImage              = "kernel"  // The bytes of a fake kernel image.
 	descriptionCountersAlone        = "The counters alone"
 	dirBuilder                      = "builder"
 	dirCommon                       = "common"
+	dirInternal                     = "internal" // The repository's internal/ directory.
+	dirKernel                       = "kernel"   // The kernel directory under deploy/ and build/.
 	dirOut                          = "out"
 	dirPlan                         = "plan"
-	dirSource                       = "src" // The kernel source directory.
+	dirRuntime                      = "runtime" // The runtime directory under a client's home.
+	dirSource                       = "src"     // The kernel source directory.
 	valueNone                       = "none"
 	expansionVRPCount               = "select kind vrp-count"
 	fileBGPConf                     = "ze-bgp.conf"
@@ -418,6 +453,7 @@ const (
 	fileFeatureGates                = "feature-gates.txt"
 	fileGitIgnore                   = ".gitignore"
 	fileGoMod                       = "go.mod"
+	fileHubConf                     = "hub.conf"
 	fileSampleGo                    = "sample.go"
 	fileTriggersMD                  = "TRIGGERS.md"
 	fileZeMain                      = "cmd/ze/main.go"
@@ -445,8 +481,10 @@ const (
 	pathInstallerKernelConfig       = "deploy/kernel/installer/kernel.config"
 	pathKernelBuilder               = "deploy/kernel/builder"
 	pathKernelBuilderCommon         = "deploy/kernel/builder/common"
+	pathKernelBuilderPackage        = "internal/appliance/kernelbuilder"
 	textRPKIDirectionReceived       = "rpki direction received"
 	textUpdateRPKIDirectionReceived = "update-rpki direction received"
+	textUnknownCommand              = "unknown command" // The error a dispatcher answers for a command nothing registered.
 	wordWrites                      = "writes"
 	wordLint                        = "lint"
 )
@@ -455,6 +493,7 @@ const (
 const (
 	archAMD64                  = "amd64"
 	archARM64                  = "arm64"
+	backendKernel              = "kernel" // The kernel dataplane backend.
 	builderDocker              = "docker"
 	builderQEMU                = "qemu" // The kernel builder.
 	caseNamePipeAliasThief     = "pipe-alias-thief"
@@ -466,6 +505,10 @@ const (
 	modeDecode                 = "decode"
 	modeStopCCN                = "stopccn"
 	nameNoSuchInterface        = "no-such-interface"
+	peerTypeExternal           = "external" // The peer-type of an eBGP peer.
+	peerTypeInternal           = "internal" // The peer-type of an iBGP peer.
+	pluginModeExternal         = "external" // A plugin that runs as a forked process.
+	pluginModeInternal         = "internal" // A plugin that runs as a goroutine in the daemon.
 	pluginNameAddRemove        = "add-remove"
 	pluginNameDeliveryGraph    = "delivery-graph-test" // The plugin whose bus delivery graph the plugin fixtures observe.
 	profileFast                = "fast"
@@ -479,6 +522,7 @@ const (
 	scenarioClientReconnect    = "client-reconnect"
 	scenarioConfigChangeNotify = "config-change-notify"
 	scenarioInitManagedKey     = "init-managed-key"
+	scriptStepReload           = "reload" // The script step that reloads the daemon's configuration.
 	sectionPlugins             = "plugins"
 	targetInstaller            = "installer"
 	targetRuntime              = "runtime"
@@ -503,6 +547,8 @@ const (
 // several fixtures share, each with one meaning.
 const (
 	bearerSecret           = "Bearer secret" // The Authorization value of the API token "secret" the fixtures configure.
+	formFieldPassword      = "password"      // The password field of a web or looking glass login form.
+	formFieldUsername      = "username"      // The username field of a web or looking glass login form.
 	headerAuthorization    = "Authorization"
 	headerCookie           = "Cookie"
 	headerHXRequest        = "HX-Request"
@@ -511,6 +557,7 @@ const (
 	reloadOutcomeApplied   = "applied" // The last-outcome of a reload the daemon applied.
 	serviceGRPC            = "gRPC"    // The gRPC listener, as a readiness wait names it.
 	serviceREST            = "REST"    // The REST listener, as a readiness wait names it.
+	serviceWeb             = "web"     // The web listener, as a readiness wait and a listener migration name it.
 	summaryHeadingPeer     = "Peer"    // Also heads the peer column of the looking glass route table.
 	summaryHeadingRemoteAS = "Remote AS"
 	summaryHeadingState    = "State"

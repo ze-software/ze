@@ -187,9 +187,9 @@ environment {
 
 	cases := []fixture06ExecAnswerCase{
 		{name: "document", command: cmdShowVersion, wantedExit: 0},
-		{name: "json", command: cmdShowVersion + " | json", wantedExit: 0, wantJSON: true},
+		{name: renderJSON, command: cmdShowVersion + " | json", wantedExit: 0, wantJSON: true},
 		{name: "streamed", command: "system command list | ndjson", wantedExit: 0, unorderedRows: true},
-		{name: valueUnknown, command: "shwo bgp peers", wantedExit: 1, plainErrSubstr: "unknown command"},
+		{name: valueUnknown, command: "shwo bgp peers", wantedExit: 1, plainErrSubstr: textUnknownCommand},
 		{name: outcomeFailed, command: "show pki certificate | limit name Жé", wantedExit: 1, plainErrSubstr: "pki: certificate Жé not found"},
 	}
 	for _, tc := range cases {

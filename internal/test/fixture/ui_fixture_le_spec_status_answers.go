@@ -164,7 +164,7 @@ func checkRecordContract(records []map[string]json.RawMessage, page []byte) erro
 			}
 		}
 
-		name, err := stringField(record, "name")
+		name, err := stringField(record, fieldName)
 		if err != nil || name == "" {
 			return uiLeSpecStatusAnswersFailf("record %d has an invalid name: %v", i, err)
 		}
@@ -349,7 +349,7 @@ func specStatusOverAStillTree(ctx context.Context, root, here, binary string, ch
 	if err != nil {
 		return page, structured, structuredAgain, err
 	}
-	structured, err = uiLeSpecStatusAnswersRunCommand(ctx, root, childEnv, binary, "spec", "status", "|", "json")
+	structured, err = uiLeSpecStatusAnswersRunCommand(ctx, root, childEnv, binary, "spec", "status", "|", renderJSON)
 	if err != nil {
 		return page, structured, structuredAgain, err
 	}
@@ -361,7 +361,7 @@ func specStatusOverAStillTree(ctx context.Context, root, here, binary string, ch
 		err = uiLeSpecStatusAnswersFailf("two page answers over the owned tree disagree:\nfirst: %#v\nsecond: %#v", page, pageAgain)
 		return page, structured, structuredAgain, err
 	}
-	structuredAgain, err = uiLeSpecStatusAnswersRunCommand(ctx, root, childEnv, binary, "spec", "status", "|", "json")
+	structuredAgain, err = uiLeSpecStatusAnswersRunCommand(ctx, root, childEnv, binary, "spec", "status", "|", renderJSON)
 	return page, structured, structuredAgain, err
 }
 

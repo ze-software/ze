@@ -175,14 +175,15 @@ func storageRestoreFullScenario(ctx context.Context, port int) error {
 		zefs.KeySSHDefault.Pattern: []byte(endpoint),
 		storageKeyActive:           []byte("old config\n"),
 	}
-	historyDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("history")))
+	historySum := sha256.Sum256([]byte(contentHistoryObject))
+	historyDigest := hex.EncodeToString(historySum[:])
 	backup := map[string][]byte{
 		zefs.KeySSHDefault.Pattern:        []byte(endpoint),
 		storageKeyActive:                  []byte("bgp { router-id 203.0.113.253; session { asn { local 65000; } } }\n"),
 		storageKeyPassword:                {0, 1, 2, 0xff},
 		"custom/unregistered/nested/key":  []byte("unknown keys survive"),
 		"file/20260926-101500.000/r.conf": []byte("sha256:" + historyDigest),
-		"object/" + historyDigest:         []byte("history"),
+		"object/" + historyDigest:         []byte(contentHistoryObject),
 	}
 	if err := storageWriteTree(daemonStoreCreator(os.Environ()), ".", old); err != nil {
 		return err

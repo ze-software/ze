@@ -36,7 +36,7 @@ func rsvpteInterfaceNames(ctx context.Context, plugin *sdk.Plugin) ([]string, er
 	}
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
-		names = append(names, routingString(row, "name"))
+		names = append(names, routingString(row, fieldName))
 	}
 	return names, nil
 }

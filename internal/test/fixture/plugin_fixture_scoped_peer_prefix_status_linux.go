@@ -61,7 +61,7 @@ func scopedPrefixStatusDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("scoped-prefix detail lost scoped recipient key %s", scopedPrefixPeer)
 			}
 			for key, want := range map[string]any{
-				"local-ip":                  scopedPrefixLocal,
+				fieldLocalIP:                scopedPrefixLocal,
 				fieldState:                  stateEstablished,
 				fieldConnectionsEstablished: float64(1),
 				"connections-dropped":       float64(0),

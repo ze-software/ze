@@ -51,8 +51,8 @@ const (
 	srv6BestPathDoctorFix     = "ze show bgp rib | match srv6-sid-unresolvable"
 	srv6BestPathIneligibleKey = "srv6-sid-unresolvable"
 	srv6BestPathMatchCmd      = "show bgp rib | match srv6-sid-unresolvable"
-	srv6BestPathReceivedCmd   = "show bgp rib | received"
 	srv6BestPathDoctorCmd     = "show doctor"
+	srv6BestPathDevice        = "srv6nh0" // The interface the next-hop covers of the SRv6 best-path scenarios name.
 	srv6BestPathExclMetric    = `ze_rib_srv6_sid_unresolvable_exclusions_total{family="ipv4/unicast"}`
 
 	srv6BestPathPollAttempts = 80
@@ -121,7 +121,7 @@ func srv6BestPathUnresolvableDriver(ctx context.Context, args []string) error {
 
 		nhCovers := terminalCovers{
 			label:     "srv6-unresolvable-nh",
-			device:    "srv6nh0",
+			device:    srv6BestPathDevice,
 			instance:  9252,
 			addresses: []string{srv6BestPathSRNextHop, srv6BestPathFallbackNH},
 		}
@@ -190,7 +190,7 @@ func srv6BestPathResolvableDriver(ctx context.Context, args []string) error {
 
 		nhCovers := terminalCovers{
 			label:     "srv6-resolvable-nh",
-			device:    "srv6nh0",
+			device:    srv6BestPathDevice,
 			instance:  9252,
 			addresses: []string{srv6BestPathSRNextHop, srv6BestPathFallbackNH},
 		}
@@ -435,7 +435,7 @@ func srv6BestPathBypassConfigDriver(ctx context.Context, args []string) error {
 
 		nhCovers := terminalCovers{
 			label:     "srv6-bypass-nh",
-			device:    "srv6nh0",
+			device:    srv6BestPathDevice,
 			instance:  9252,
 			addresses: []string{srv6BestPathSRNextHop, srv6BestPathV6NextHop},
 		}
@@ -848,7 +848,7 @@ func srv6WaitWireEvents(conn net.Conn, want srv6WireExpectation) error {
 func srv6WaitReceivedCount(ctx context.Context, plugin *sdk.Plugin, prefix string, want int) error {
 	var last string
 	if Poll(ctx, srv6BestPathPollAttempts, srv6BestPathPollDelay, func() bool {
-		raw, err := requireDone02(ctx, plugin, srv6BestPathReceivedCmd)
+		raw, err := requireDone02(ctx, plugin, cmdShowBGPRIBReceived)
 		if err != nil {
 			last = err.Error()
 			return false
@@ -904,7 +904,7 @@ func srv6RowMatchesIneligible(rows []srv6RIBRow, peer, prefix string, wantInelig
 func srv6WaitRowMarkedIneligible(ctx context.Context, plugin *sdk.Plugin, peer, prefix string, wantIneligible bool) error {
 	var last string
 	if Poll(ctx, srv6BestPathPollAttempts, srv6BestPathPollDelay, func() bool {
-		raw, err := requireDone02(ctx, plugin, srv6BestPathReceivedCmd)
+		raw, err := requireDone02(ctx, plugin, cmdShowBGPRIBReceived)
 		if err != nil {
 			last = err.Error()
 			return false

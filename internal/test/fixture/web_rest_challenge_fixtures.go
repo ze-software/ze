@@ -350,7 +350,7 @@ func wrcFixtureRESTUnauthorizedChallenge(ctx context.Context, args []string) err
 		if err := json.Unmarshal([]byte(resp.body), &parsed); err != nil {
 			return fmt.Errorf("REST execute (%s) body not valid JSON: %w (body=%q)", tc.label, err, resp.body)
 		}
-		if parsed.Status != "error" {
+		if parsed.Status != statusError {
 			return fmt.Errorf("REST execute (%s) body status=%q, want error", tc.label, parsed.Status)
 		}
 		if parsed.Error != "unauthorized" {

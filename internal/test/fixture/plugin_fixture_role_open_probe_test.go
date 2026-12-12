@@ -22,7 +22,7 @@ func TestRoleOpenProbeArgsValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid args failed: %v", err)
 	}
-	if cfg.mode != roleOpenProbeModeRefused || cfg.asn != 65001 || cfg.wantLocalRole != 0 || cfg.sendRole != 3 {
+	if cfg.mode != outcomeRefused || cfg.asn != 65001 || cfg.wantLocalRole != 0 || cfg.sendRole != 3 {
 		t.Fatalf("unexpected parsed config: %+v", cfg)
 	}
 
@@ -47,7 +47,7 @@ func TestRunRoleOpenProbeRefusedAndEstablished(t *testing.T) {
 		}()
 
 		err := runRoleOpenProbe(client, roleOpenProbeConfig{
-			mode: roleOpenProbeModeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
+			mode: outcomeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
 		})
 		if err != nil {
 			t.Fatalf("expected refusal probe to pass, got: %v", err)
@@ -67,7 +67,7 @@ func TestRunRoleOpenProbeRefusedAndEstablished(t *testing.T) {
 		}()
 
 		err := runRoleOpenProbe(client, roleOpenProbeConfig{
-			mode: roleOpenProbeModeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
+			mode: outcomeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
 		})
 		if !errors.Is(err, errRoleOpenCapMissing) {
 			t.Fatalf("err = %v, want %v", err, errRoleOpenCapMissing)
@@ -87,7 +87,7 @@ func TestRunRoleOpenProbeRefusedAndEstablished(t *testing.T) {
 		}()
 
 		err := runRoleOpenProbe(client, roleOpenProbeConfig{
-			mode: roleOpenProbeModeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
+			mode: outcomeRefused, asn: 65001, wantLocalRole: 0, sendRole: 3,
 		})
 		if !errors.Is(err, errRoleOpenAccepted) {
 			t.Fatalf("err = %v, want %v", err, errRoleOpenAccepted)
