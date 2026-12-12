@@ -144,7 +144,7 @@ expect=stderr:contains=fix: show bgp rib | best | status
 # AC-11: no pattern matches `foo bar` (`<afi> <safi>` refuses foo/bar), so the
 # generic leftover refusal answers and no `| limit family` fix is made up.
 cmd=foreground:seq=12:exec=ze cli -c "show bgp foo bar":exit=1
-expect=stderr:contains=holds words show bgp does not take
+expect=stderr:contains="show bgp foo bar" holds the words foo bar, which show bgp does not take
 expect=stderr:contains=fix: show bgp | limit peer 192.0.2.1
 reject=stderr:contains=limit family
 reject=stderr:contains=is a retired spelling
@@ -171,7 +171,7 @@ expect=stderr:contains=fix: show bgp | history
 # AC-11 matching rule: `health` matches one word only, never the leading word
 # of a longer tail.
 cmd=foreground:seq=16:exec=ze cli -c "show bgp health foo":exit=1
-expect=stderr:contains=holds words show bgp does not take
+expect=stderr:contains="show bgp health foo" holds the words health foo, which show bgp does not take
 reject=stderr:contains=is a retired spelling
 reject=stderr:contains=fix: show bgp | status
 

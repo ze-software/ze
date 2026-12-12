@@ -23,12 +23,15 @@ import (
 func TestCoSCleanupWordsJudgedByDispatcher(t *testing.T) {
 	require.Equal(t, cleanupCommand, mustCanonical(t, cleanupCommand))
 
-	for _, typed := range []string{"extra", "all now"} {
-		line := cleanupCommand + " " + typed
+	for _, tc := range []struct{ typed, named string }{
+		{"extra", "the word extra"},
+		{"all now", "the words all now"},
+	} {
+		line := cleanupCommand + " " + tc.typed
 		_, err := command.CanonicalLine(line)
 		refusal, isRefusal := errors.AsType[*opererr.Error](err)
 		require.True(t, isRefusal, "%q: want an operator refusal, got %v", line, err)
-		require.Equal(t, `"`+line+`" holds words `+cleanupCommand+` does not take`, refusal.Problem(), "problem of %q", line)
+		require.Equal(t, `"`+line+`" holds `+tc.named+`, which `+cleanupCommand+` does not take`, refusal.Problem(), "problem of %q", line)
 		require.NotEmpty(t, refusal.Why(), "why of %q", line)
 		require.Equal(t, cleanupCommand, refusal.Fix(), "fix of %q", line)
 	}

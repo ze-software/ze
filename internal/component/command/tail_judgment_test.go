@@ -401,8 +401,8 @@ func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
 
 	_, err = CanonicalLine("show tailtest id 7")
 	refusal := operatorError(t, err)
-	if !strings.Contains(refusal.Problem(), "holds words") {
-		t.Errorf("problem = %q, want the leftover-word refusal", refusal.Problem())
+	if want := `"show tailtest id 7" holds the words id 7, which show tailtest does not take`; refusal.Problem() != want {
+		t.Errorf("problem = %q, want the leftover-word refusal %q", refusal.Problem(), want)
 	}
 	if refusal.Fix() != "show tailtest | limit name <name>" {
 		t.Errorf("fix = %q, want the | limit usage", refusal.Fix())

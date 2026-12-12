@@ -5637,7 +5637,10 @@ a client reading the registries, a daemon whose plugin is not running. The
 Stage 1 restatement is the equal value `declareFor` accepts with no record under
 the plugin's name, so `UnregisterPluginShapes` on plugin stop leaves it in
 place. `commandtest.RequireDeclaredShapesInCore` is the test each such package
-runs over its own `commandDecls()`.
+runs over its own `commandDecls()`. A container sibling's command, which
+`container.RegisterSiblingCommand` adds to the container plugin's declarations
+after that plugin's `init()` ran, is declared in-core by the registration
+itself, from the one declaration it adds.
 
 **A plugin can never panic the daemon with a declaration.** The three registries
 keep the panic on `declare`, which only Go compiled into the daemon reaches. The
@@ -5661,6 +5664,7 @@ reason.
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, registerPluginShapes -->
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, RegisterDeclaredShapes, UnregisterPluginShapes -->
+<!-- source: internal/plugins/container/sibling.go -- RegisterSiblingCommand, addCommand -->
 <!-- source: internal/component/command/column_order.go -- declarationRegistry, declare, declareFor, withdraw -->
 <!-- source: internal/component/command/completer.go -- completeCommandFields, completePipeForCommand, completePipeArg -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->

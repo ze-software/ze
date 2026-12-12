@@ -91,7 +91,7 @@ func TestArgumentlessAdjRIBInCommandsRefuseAStrayWord(t *testing.T) {
 		_, err = command.ValidateModelArgs(path, []string{stray}, nil)
 		refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 		require.True(t, isOperatorError, "%s %s: want an operator refusal, got %v", path, stray, err)
-		assert.Equal(t, `"`+path+` `+stray+`" holds words `+path+" does not take", refusal.Problem(), "problem of %s", path)
+		assert.Equal(t, `"`+path+` `+stray+`" holds the word `+stray+", which "+path+" does not take", refusal.Problem(), "problem of %s", path)
 		assert.Equal(t, path, refusal.Fix(), "the fix of %s is the command alone", path)
 	}
 }

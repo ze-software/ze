@@ -450,7 +450,7 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 				// command does not take them, and gives the pipe form of the
 				// default selector's first key (longest-match), ending in its
 				// kind's example value, as the fix.
-				parts := []string{`"show bgp rib bogus extra" holds words`, "\nfix: show bgp rib | limit longest-match 192.0.2.1"}
+				parts := []string{`"show bgp rib bogus extra" holds the words bogus extra, which show bgp rib does not take`, "\nfix: show bgp rib | limit longest-match 192.0.2.1"}
 				if err := refusal13(check.label, result, parts); err != nil {
 					return err
 				}
@@ -815,7 +815,7 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 		// selector's first key (longest-match), ending in its kind's example
 		// value, as the fix.
 		a.refused("two-words", command13(ctx, plugin, "show bgp rib in out"),
-			`"show bgp rib in out" holds words`,
+			`"show bgp rib in out" holds the words in out, which show bgp rib does not take`,
 			"\nfix: show bgp rib | limit longest-match 192.0.2.1")
 		return a.finish("RIB pipeline")
 	})

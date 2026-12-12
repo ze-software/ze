@@ -297,7 +297,7 @@ func plugin01SaveRefusesASelector(ctx context.Context, plugin *sdk.Plugin) error
 		return fmt.Errorf("update bgp config 192.0.2.7 answered %s, want an error: %v", status, data)
 	}
 	refusal := fmt.Sprint(data)
-	if !strings.Contains(refusal, `"update bgp config 192.0.2.7" holds words update bgp config does not take`) {
+	if !strings.Contains(refusal, `"update bgp config 192.0.2.7" holds the word 192.0.2.7, which update bgp config does not take`) {
 		return fmt.Errorf("the refusal does not say the command does not take the word: %s", refusal)
 	}
 	if !strings.Contains(refusal, "update bgp config declares no argument") {

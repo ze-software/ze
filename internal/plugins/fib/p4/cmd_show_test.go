@@ -46,12 +46,20 @@ func TestShowFIBP4StrayWordRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, validated.Tokens(), "show fib p4 alone is accepted")
 
-	for _, words := range [][]string{{"bogus"}, {"10.0.0.0/8"}, {"bogus", "extra"}} {
+	for _, tc := range []struct {
+		words []string
+		named string
+	}{
+		{[]string{"bogus"}, "the word bogus"},
+		{[]string{"10.0.0.0/8"}, "the word 10.0.0.0/8"},
+		{[]string{"bogus", "extra"}, "the words bogus extra"},
+	} {
+		words := tc.words
 		_, err := command.ValidateModelArgs(cmdShowP4, words, nil)
 		refusal, isRefusal := errors.AsType[*opererr.Error](err)
 		require.True(t, isRefusal, "%q: want an operator refusal, got %v", words, err)
 		typed := cmdShowP4 + " " + strings.Join(words, " ")
-		assert.Equal(t, `"`+typed+`" holds words `+cmdShowP4+` does not take`, refusal.Problem(), "problem of %q", words)
+		assert.Equal(t, `"`+typed+`" holds `+tc.named+`, which `+cmdShowP4+` does not take`, refusal.Problem(), "problem of %q", words)
 		assert.NotEmpty(t, refusal.Why(), "why of %q", words)
 		assert.True(t, strings.HasPrefix(refusal.Fix(), cmdShowP4), "fix of %q starts at the command: %q", words, refusal.Fix())
 		assert.NotContains(t, refusal.Fix(), words[0], "fix of %q copies no refused word", words)

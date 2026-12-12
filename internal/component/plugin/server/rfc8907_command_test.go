@@ -1565,7 +1565,7 @@ func TestDispatcherNoArgDefsRefusesWords(t *testing.T) {
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, err.Error(), `"show version anything goes here" holds words show version does not take`)
+	assert.Contains(t, err.Error(), `"show version anything goes here" holds the words anything goes here, which show version does not take`)
 	assert.Contains(t, err.Error(), "show version declares no argument, view or retired spelling that takes them")
 	assert.Contains(t, err.Error(), "\nfix: show version")
 	assert.False(t, called, "the handler must not run on a refused word")

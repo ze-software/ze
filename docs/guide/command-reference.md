@@ -1180,7 +1180,7 @@ running: stopped and started again` (the `was-running` field says which).
 | Refusal | When |
 |---------|------|
 | `required argument missing: name` | no name was given. The daemon refuses the line against the command's schema, explains why it needs the name, and gives the full corrected command on its `fix:` line, before the command runs |
-| `... holds words request plugin restart does not take` | more than one name was given. The command takes one name, so the daemon refuses the second word before the command runs, and its `fix:` line names the command |
+| `"request plugin restart <name> <other>" holds the word <other>, which request plugin restart does not take` | more than one name was given. The command takes one name, so the daemon refuses the second word before the command runs, and its `fix:` line names the command |
 | `plugin <name> is not a configured plugin` | neither the configuration nor its auto-load started a plugin of that name. The name is refused, never guessed |
 | `plugin <name> cannot restart itself` | the plugin sent the command for its own name. The restart waits until the plugin's calls into ze have ended, and this request is one of them, so it is refused before anything stops; type the command at the CLI |
 | `plugin <name> was not restarted: a config transaction is in flight` | a reload or commit is running, whichever plugins it talks to; run the command again once it has answered |

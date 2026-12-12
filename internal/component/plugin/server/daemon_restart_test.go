@@ -121,7 +121,7 @@ func TestDaemonRestartRefusesArguments(t *testing.T) {
 	require.NotNil(t, resp)
 	// The model declares no leaf for request restart, so the dispatcher
 	// refuses the word before the handler runs.
-	assert.Contains(t, resp.Error, `"request restart accidental" holds words request restart does not take`)
+	assert.Contains(t, resp.Error, `"request restart accidental" holds the word accidental, which request restart does not take`)
 	assert.Contains(t, resp.Error, "\nfix: request restart")
 	resp.TransportComplete()
 	assert.Zero(t, calls)

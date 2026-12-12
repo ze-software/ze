@@ -685,7 +685,7 @@ func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 		if err == nil {
 			t.Fatal("a word the command does not take was accepted")
 		}
-		const problem = `"` + path + ` alpha" holds words ` + path + ` does not take`
+		const problem = `"` + path + ` alpha" holds the word alpha, which ` + path + ` does not take`
 		if !strings.Contains(err.Error(), problem) {
 			t.Errorf("refusal %q, want the problem %q", err, problem)
 		}

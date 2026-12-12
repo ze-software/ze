@@ -62,12 +62,19 @@ func TestSysribShowCommandsRefuseAStrayWord(t *testing.T) {
 	}
 
 	for _, path := range []string{cmdShowRIB, cmdShowNexthopTable, cmdShowECMPGroups} {
-		for _, words := range [][]string{{"bogus"}, {"bogus", "extra"}} {
+		for _, tc := range []struct {
+			words []string
+			named string
+		}{
+			{[]string{"bogus"}, "the word bogus"},
+			{[]string{"bogus", "extra"}, "the words bogus extra"},
+		} {
+			words := tc.words
 			_, err := command.ValidateModelArgs(path, words, nil)
 			refusal, isRefusal := errors.AsType[*opererr.Error](err)
 			require.True(t, isRefusal, "%s %q: want an operator refusal, got %v", path, words, err)
 			typed := path + " " + strings.Join(words, " ")
-			assert.Equal(t, `"`+typed+`" holds words `+path+` does not take`, refusal.Problem(), "problem of %s %q", path, words)
+			assert.Equal(t, `"`+typed+`" holds `+tc.named+`, which `+path+` does not take`, refusal.Problem(), "problem of %s %q", path, words)
 			assert.NotContains(t, refusal.Fix(), words[0], "fix of %s %q copies no refused word", path, words)
 		}
 	}

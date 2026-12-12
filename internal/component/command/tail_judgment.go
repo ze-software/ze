@@ -690,7 +690,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	// leftover tail, so it is matched before the generic refusal of a pipe
 	// operation typed inside the tail: `show bgp rib best status` holds the
 	// view `best`, and its declared why and fix answer it.
-	kept, leftover := leftoverWords(tail, defs, claimed, typed, leaves.bound)
+	kept, leftover, leftoverAt := leftoverWords(tail, defs, claimed, typed, leaves.bound)
 	var outcome RetiredOutcome
 	if len(leftover) > 0 {
 		if hasRetiredSpellings(path) {
@@ -708,7 +708,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 		return tailJudgment{kept: tail}, nil
 	}
 	line := leftoverLine{
-		head: head, tail: tail, kept: kept, leftover: leftover,
+		head: head, tail: tail, kept: kept, leftover: leftover, leftoverAt: leftoverAt,
 		defs: defs, typed: typed, claimed: claimed, bound: leaves.bound,
 		guarded: openGuardedLeaf(defs, typed, leaves),
 	}
@@ -736,9 +736,10 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 
 // leftoverLine is the line a leftover refusal answers: the command as typed
 // (head), every word typed after it (tail), and how the judgment split those
-// words into the ones the command's grammar took (kept) and the ones left over.
-// defs are the command's own leaves and typed names each one whose keyword the
-// line holds (keywordClaims), so the refusal can name the keyword a leftover
+// words into the ones the command's grammar took (kept) and the ones left over
+// (leftover, and leftoverAt the index in tail of each, so the refusal names
+// each word as redact.Command masks it in the line). defs are the command's
+// own leaves and typed names each one whose keyword the line holds (keywordClaims), so the refusal can name the keyword a leftover
 // value was typed without (loneKeywordValue). claimed marks the words of tail
 // a keyword claimed, bound the leaves a value typed in the head fills
 // (tailLeaves.bound), and guarded is the leaf the route's own guard answers
@@ -746,6 +747,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 type leftoverLine struct {
 	head, tail     []string
 	kept, leftover []string
+	leftoverAt     []int
 	defs           []ArgDef
 	typed          map[string]bool
 	claimed        []bool
@@ -1012,11 +1014,12 @@ func hasRetiredSpellings(path string) bool {
 // default selector, not to the `tunnel-id` qualifier). A leaf a value typed
 // in the command's head fills (bound, CommandResolution.HeadBound) is given as
 // a typed one is, so `request peer edge1 pause extra` leaves `extra` over.
-func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[string]bool, bound []string) (kept, leftover []string) {
+// leftoverAt holds the index in tail of each leftover word, in the same order.
+func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[string]bool, bound []string) (kept, leftover []string, leftoverAt []int) {
 	open := 0
 	for i := range defs {
 		if defs[i].rest {
-			return tail, nil
+			return tail, nil, nil
 		}
 		if openToBareWord(&defs[i], typed, bound) {
 			open++
@@ -1034,8 +1037,9 @@ func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[strin
 			continue
 		}
 		leftover = append(leftover, word)
+		leftoverAt = append(leftoverAt, i)
 	}
-	return kept, leftover
+	return kept, leftover, leftoverAt
 }
 
 // selectorStage judges word as the value of path's default selector and
@@ -1156,7 +1160,11 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 // leftoverRefusal refuses the words left over after path's grammar. The
 // problem quotes the line as the operator typed it, every word of it: the
 // words an open leaf took stay in the quote, so it never names a line nobody
-// typed (`clear bgp rib in * extra`, never `clear bgp rib in extra`). The why
+// typed (`clear bgp rib in * extra`, never `clear bgp rib in extra`). It then
+// names the words left over (writeLeftoverWords), or the one value a
+// keyword-only leaf reads where one does (loneKeywordValue), so the operator
+// reads which of the words typed path refused: `"show host bogus extra" holds
+// the words bogus extra, which show host does not take`. The why
 // says what each value kind that refused a word expected and, for a command
 // with no default selector, names its views (commandViews), so the operator
 // who typed a section as a word learns the ones that exist; the fix is the
@@ -1177,8 +1185,31 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 		}
 		typed.Str(echoValue(word))
 	}
+	// A line with one reading in which a bare word is the value of a
+	// keyword-only leaf, whose keyword the line does not hold, holds that value
+	// typed without its keyword (`clear bgp rib out * ipv4/unicast`, or `clear
+	// bgp rib out ipv4/unicast *` when the selector is guarded). That value is
+	// the word refused, wherever the open leaves left it: with the selector
+	// guarded, the word left over by position may be the selector's. A command
+	// with a default selector reads one word as the selector's value, so a word
+	// its kind refused was typed for the selector, and no such reading holds.
+	refusedAt := line.leftoverAt
+	reading, keywordRead := keywordValue{}, false
+	if !hasSelector {
+		reading, keywordRead = loneKeywordValue(line)
+	}
+	if keywordRead {
+		refusedAt = []int{reading.at}
+	}
 	var problem textbuf.Buffer
-	problem.Quoted(redact.Command(typed.String())).Str(" holds words ").Str(path).Str(" does not take")
+	problem.Quoted(redact.Command(typed.String()))
+	if len(refusedAt) == 1 {
+		problem.Str(" holds the word ")
+	} else {
+		problem.Str(" holds the words ")
+	}
+	writeLeftoverWords(&problem, line, refusedAt)
+	problem.Str(", which ").Str(path).Str(" does not take")
 
 	var why textbuf.Buffer
 	why.Str(path).Str(" declares no argument, view or retired spelling that takes them")
@@ -1200,16 +1231,11 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 
 	var fix textbuf.Buffer
 	writeLineWords(&fix, line.head)
-	// A line with one reading in which a bare word is the value of a
-	// keyword-only leaf, whose keyword the line does not hold, holds that value
-	// typed without its keyword (`clear bgp rib out * ipv4/unicast`, or `clear
-	// bgp rib out ipv4/unicast *` when the selector is guarded): the fix keeps
-	// every other word where it was typed and types the value after the
+	// For the value of a keyword-only leaf typed without its keyword, the fix
+	// keeps every other word where it was typed and types the value after the
 	// keyword, so it runs what the operator meant, and names no pipe form. A
-	// command with a default selector reads one word as the selector's value,
-	// so a word its kind refused was typed for the selector, and the `| limit`
-	// fix stays.
-	if reading, found := loneKeywordValue(line); found && !hasSelector {
+	// command with a default selector keeps the `| limit` fix.
+	if keywordRead {
 		value := line.tail[reading.at]
 		why.Str("; ").Str(echoValue(value)).Str(" is a value of ").Str(reading.leaf.name).Str(", typed after its keyword")
 		for at, word := range line.tail {
@@ -1243,6 +1269,49 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	// The fix repeats the words the grammar took, so a secret among them is
 	// masked as every echo of a line is (redact.Command).
 	return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+}
+
+// writeLeftoverWords writes the words of line.tail at the indexes refusedAt
+// (the words left over, or the one value a keyword-only leaf reads), in the
+// order typed and separated by a space, for the problem of the leftover
+// refusal. Each word is masked as redact.Command masks it in the quoted line:
+// a word typed after a credential keyword (redact.IsCredentialKeyword, judged on the last field of
+// the word before it, the head's last word for the first word of the tail) is
+// written as redact.Placeholder, and any other word through redact.Command,
+// then cut to echoMax (echoValue) after the redaction, so a secret is never
+// half shown. A word that holds a space is quoted (WriteInvocationValue), so
+// the operator reads where each word ends.
+func writeLeftoverWords(tb *textbuf.Buffer, line leftoverLine, refusedAt []int) {
+	for i, at := range refusedAt {
+		if i > 0 {
+			tb.Byte(' ')
+		}
+		if typedAfterCredentialKeyword(line, at) {
+			tb.Str(redact.Placeholder)
+			continue
+		}
+		WriteInvocationValue(tb, echoValue(redact.Command(line.tail[at])))
+	}
+}
+
+// typedAfterCredentialKeyword reports whether the word typed before tail[at]
+// (the head's last word when at is 0) ends in a credential keyword, the token
+// redact.Command replaces the next token after.
+func typedAfterCredentialKeyword(line leftoverLine, at int) bool {
+	var before string
+	switch {
+	case at > 0:
+		before = line.tail[at-1]
+	case len(line.head) > 0:
+		before = line.head[len(line.head)-1]
+	default:
+		return false
+	}
+	fields := strings.Fields(before)
+	if len(fields) == 0 {
+		return false
+	}
+	return redact.IsCredentialKeyword(fields[len(fields)-1])
 }
 
 // keywordValue is a reading of a line in which the bare word tail[at] is the

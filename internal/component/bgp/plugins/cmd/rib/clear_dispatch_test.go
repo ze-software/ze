@@ -95,10 +95,11 @@ func TestClearBgpRibUnkeyedValuesAreRefused(t *testing.T) {
 
 // assertLeftoverRefusal dispatches line and requires the dispatcher's leftover
 // refusal of path: an error response carrying the same text, an operator
-// error whose problem quotes line as typed, whose why says path takes no such
-// word (followed by whyTail, empty when the refusal carries no keyword hint),
-// and whose fix is exactly fix, alone on the last line.
-func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path, whyTail, fix string) {
+// error whose problem quotes line as typed and names refused as the word path
+// does not take, whose why says path takes no such word (followed by whyTail,
+// empty when the refusal carries no keyword hint), and whose fix is exactly
+// fix, alone on the last line.
+func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path, refused, whyTail, fix string) {
 	t.Helper()
 	resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
 	require.Error(t, err)
@@ -107,7 +108,7 @@ func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path,
 	assert.Equal(t, err.Error(), resp.Error)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "the refusal must be an operator error: %v", err)
-	assert.Equal(t, `"`+line+`" holds words `+path+" does not take", refusal.Problem())
+	assert.Equal(t, `"`+line+`" holds the word `+refused+", which "+path+" does not take", refusal.Problem())
 	assert.Equal(t, path+" declares no argument, view or retired spelling that takes them"+whyTail, refusal.Why())
 	assert.Equal(t, fix, refusal.Fix())
 	assert.True(t, strings.HasSuffix(err.Error(), "\nfix: "+fix), "the fix must be the last line: %q", err.Error())
@@ -145,7 +146,7 @@ func assertSelectorRefusal(t *testing.T, err error, path, whyStart, fix string) 
 // `*` that none was taken as the selector.
 func TestClearBgpRibOutPositionalFamilyIsRefused(t *testing.T) {
 	d, _ := ribClearDispatcher(t)
-	assertLeftoverRefusal(t, d, cmdRibClearOut+" * ipv4/unicast", cmdRibClearOut,
+	assertLeftoverRefusal(t, d, cmdRibClearOut+" * ipv4/unicast", cmdRibClearOut, "ipv4/unicast",
 		"; ipv4/unicast is a value of family, typed after its keyword",
 		cmdRibClearOut+" * family ipv4/unicast")
 }

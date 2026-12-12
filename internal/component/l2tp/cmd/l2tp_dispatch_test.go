@@ -177,7 +177,7 @@ func TestL2TPDispatcherRefusesIDKeywordOnSessionReads(t *testing.T) {
 	} {
 		line := path + " id 7"
 		refusal := l2tpRefusal(t, line)
-		require.Contains(t, refusal.Problem(), "holds words", "problem of %q", line)
+		require.Equal(t, `"`+line+`" holds the words id 7, which `+path+` does not take`, refusal.Problem(), "problem of %q", line)
 		require.Contains(t, refusal.Why(), "never two or more", "why of %q", line)
 		require.Equal(t, path+" | limit id 1", refusal.Fix(), "fix of %q", line)
 	}

@@ -276,7 +276,7 @@ func TestPositionalCommandsRefuseAStrayWord(t *testing.T) {
 	_, err := command.ValidateModelArgs(pathWithdrawProtocol, []string{"bmp", "192.0.2.1", stray}, nil)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "the refusal is an operator error: %v", err)
-	assert.Equal(t, `"`+pathWithdrawProtocol+` bmp 192.0.2.1 `+stray+`" holds words `+pathWithdrawProtocol+" does not take",
+	assert.Equal(t, `"`+pathWithdrawProtocol+` bmp 192.0.2.1 `+stray+`" holds the word `+stray+", which "+pathWithdrawProtocol+" does not take",
 		refusal.Problem())
 	assert.Equal(t, pathWithdrawProtocol+" bmp 192.0.2.1", refusal.Fix())
 }

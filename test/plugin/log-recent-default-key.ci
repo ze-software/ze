@@ -110,7 +110,7 @@ expect=stdout:contains=OK:
 cmd=foreground:seq=9:exec=ze cli -c "show log recent fifty":exit=1
 expect=stderr:contains=show log recent | first <n>
 cmd=foreground:seq=10:exec=ze cli -c "show log recent 50 60":exit=1
-expect=stderr:contains=holds words show log recent does not take
+expect=stderr:contains="show log recent 50 60" holds the words 50 60, which show log recent does not take
 expect=stderr:contains=show log recent | first <n>
 
 reject=stderr:pattern=panic

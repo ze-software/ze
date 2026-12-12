@@ -36,13 +36,17 @@ func TestHeadBoundSelectorLeavesExtraWordsOver(t *testing.T) {
 		commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
 	}}))
 
-	for _, line := range []string{"request peer edge1 pause extra", "request peer edge1 pause extra more"} {
+	for _, tc := range []struct{ line, named string }{
+		{"request peer edge1 pause extra", "the word extra"},
+		{"request peer edge1 pause extra more", "the words extra more"},
+	} {
+		line := tc.line
 		t.Run(line, func(t *testing.T) {
 			resp, err := d.Dispatch(&CommandContext{}, line)
 			require.Error(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, err.Error(), `"`+line+`" holds words request peer pause does not take`)
+			assert.Contains(t, err.Error(), `"`+line+`" holds `+tc.named+`, which request peer pause does not take`)
 			assert.Contains(t, err.Error(), "\nfix: request peer edge1 pause")
 			assert.NotContains(t, err.Error(), "\nfix: request peer pause", "the fix keeps the selector the operator typed")
 			assert.Zero(t, calls, "a word no leaf takes must not reach the handler")
@@ -73,7 +77,7 @@ func TestDaemonRestartRefusesAWordBeforeTheHandler(t *testing.T) {
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, `"request restart now" holds words request restart does not take`)
+	assert.Contains(t, resp.Error, `"request restart now" holds the word now, which request restart does not take`)
 	assert.Contains(t, resp.Error, "\nfix: request restart")
 	assert.NotContains(t, resp.Error, "not available", "the restart handler must not run on a refused line")
 }
@@ -136,5 +140,5 @@ func TestResolveLineReachesADeeperDeclaredNode(t *testing.T) {
 	require.NoError(t, err, "the node's name leaf takes probe-b")
 	_, err = command.ReadDispatchLineWith("show acme-monitor target probe-b probe-c", d.lineCommand)
 	require.Error(t, err, "the node's one name leaf takes one value")
-	assert.Contains(t, err.Error(), "holds words show acme-monitor target does not take")
+	assert.Contains(t, err.Error(), `"show acme-monitor target probe-b probe-c" holds the word probe-c, which show acme-monitor target does not take`)
 }

@@ -38,7 +38,7 @@ func TestGuardedSelectorKeywordOnlyValueEitherOrder(t *testing.T) {
 	require.Error(t, err)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "the refusal must be an operator error: %v", err)
-	assert.Equal(t, `"clear demo out ipv4/unicast *" holds words clear demo out does not take`, refusal.Problem())
+	assert.Equal(t, `"clear demo out ipv4/unicast *" holds the word ipv4/unicast, which clear demo out does not take`, refusal.Problem())
 	assert.Equal(t, "clear demo out * family ipv4/unicast", refusal.Fix())
 
 	_, err = d.Dispatch(&CommandContext{}, "clear demo out ipv4/unicast ipv6/unicast")

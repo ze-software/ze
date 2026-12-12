@@ -94,7 +94,7 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 		_, err := command.CanonicalLine(line)
 		refusal, isRefusal := errors.AsType[*opererr.Error](err)
 		require.True(t, isRefusal, "%q: want an operator refusal, got %v", line, err)
-		assert.Equal(t, `"`+line+`" holds words `+cmd+` does not take`, refusal.Problem(), "problem of %q", line)
+		assert.Equal(t, `"`+line+`" holds the word extra, which `+cmd+` does not take`, refusal.Problem(), "problem of %q", line)
 		assert.NotEmpty(t, refusal.Why(), "why of %q", line)
 		assert.True(t, strings.HasPrefix(refusal.Fix(), cmd), "fix of %q = %q, want a %s line", line, refusal.Fix(), cmd)
 		assert.NotContains(t, refusal.Fix(), "extra", "fix of %q must not carry the refused word", line)
@@ -113,5 +113,5 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 	_, err = command.CanonicalLine("show isis database detail extra")
 	stray, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail extra: want an operator refusal, got %v", err)
-	assert.Equal(t, `"show isis database detail extra" holds words show isis database does not take`, stray.Problem())
+	assert.Equal(t, `"show isis database detail extra" holds the words detail extra, which show isis database does not take`, stray.Problem())
 }

@@ -64,8 +64,13 @@ func TestValidationKeyedFileWithSecondFileRefused(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s %q: validation of two files was accepted", path, tokens)
 		}
-		if !strings.Contains(err.Error(), "holds words "+path+" does not take") {
-			t.Errorf("%s %q: refusal %q does not name the word left over", path, tokens, err)
+		// The one word left over is the second file. A refusal cuts a long
+		// word it echoes after 64 characters, so its first 64 are matched.
+		if named := `" holds the word ` + file[:min(len(file), 64)]; !strings.Contains(err.Error(), named) {
+			t.Errorf("%s %q: refusal %q does not name the second file as the one word left over (%q)", path, tokens, err, named)
+		}
+		if !strings.Contains(err.Error(), ", which "+path+" does not take") {
+			t.Errorf("%s %q: refusal %q does not name the command that refused the word", path, tokens, err)
 		}
 		lines := strings.Split(err.Error(), "\n")
 		if fix, want := lines[len(lines)-1], "fix: "+path+" "+strings.Join(tokens[:len(tokens)-1], " "); fix != want {

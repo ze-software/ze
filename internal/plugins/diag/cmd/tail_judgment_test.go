@@ -103,7 +103,7 @@ func TestCaptureTailIsJudgedByTheDispatcher(t *testing.T) {
 
 	t.Run("a word that is no address is refused by the kind", func(t *testing.T) {
 		refusal := captureRefusal(t, "show capture l2tp 5 edge1")
-		assert.Equal(t, `"show capture l2tp 5 edge1" holds words show capture does not take`, refusal.Problem(),
+		assert.Equal(t, `"show capture l2tp 5 edge1" holds the word edge1, which show capture does not take`, refusal.Problem(),
 			"the problem quotes the line as typed, the words the leaves took included")
 		assert.Equal(t, captureLeftoverWhy+"; "+command.KindWhy(ipAddress), refusal.Why(),
 			"the why names what the peer key's kind expected")
@@ -121,7 +121,7 @@ func TestCaptureTailIsJudgedByTheDispatcher(t *testing.T) {
 
 	t.Run("two words after the leaves are refused", func(t *testing.T) {
 		refusal := captureRefusal(t, "show capture l2tp 5 192.0.2.1 192.0.2.2")
-		assert.Equal(t, `"show capture l2tp 5 192.0.2.1 192.0.2.2" holds words show capture does not take`, refusal.Problem(),
+		assert.Equal(t, `"show capture l2tp 5 192.0.2.1 192.0.2.2" holds the words 192.0.2.1 192.0.2.2, which show capture does not take`, refusal.Problem(),
 			"the problem quotes the line as typed, the words the leaves took included")
 		assert.Equal(t, captureLeftoverWhy+"; one word after it is the value of its default selector, never two or more",
 			refusal.Why())

@@ -59,13 +59,13 @@ func TestShowHostDispatcherRefusesRetiredSpellings(t *testing.T) {
 // PREVENTS: an unknown section word passed through to the handler and
 // answered as the overview, or a fix that echoes the refused word.
 func TestShowHostDispatcherRefusesUnknownWords(t *testing.T) {
-	for _, tc := range []struct{ line, typed string }{
-		{"show host not-a-section", "not-a-section"},
-		{"show host all extra", "all extra"},
-		{"show host nic eth0", "nic eth0"},
+	for _, tc := range []struct{ line, typed, named string }{
+		{"show host not-a-section", "not-a-section", "the word not-a-section"},
+		{"show host all extra", "all extra", "the words all extra"},
+		{"show host nic eth0", "nic eth0", "the words nic eth0"},
 	} {
 		refusal := showHostRefusal(t, tc.line)
-		require.Equal(t, `"show host `+tc.typed+`" holds words show host does not take`, refusal.Problem(),
+		require.Equal(t, `"show host `+tc.typed+`" holds `+tc.named+`, which show host does not take`, refusal.Problem(),
 			"problem of %q", tc.line)
 		require.Contains(t, refusal.Why(), "its views, typed after a pipe, are cpu, ", "why of %q", tc.line)
 		require.Equal(t, "show host | cpu", refusal.Fix(), "fix of %q", tc.line)

@@ -102,7 +102,7 @@ expect=stdout:contains=OK:
 
 # AC-9: two words are refused; the fix names the `| limit` pipe form.
 cmd=foreground:seq=9:exec=ze cli -c "show pki certificate dev-1 dev-2":exit=1
-expect=stderr:contains=holds words show pki certificate does not take
+expect=stderr:contains="show pki certificate dev-1 dev-2" holds the words dev-1 dev-2, which show pki certificate does not take
 expect=stderr:contains=never two or more
 expect=stderr:contains=show pki certificate | limit name name1
 reject=stdout:contains=BEGIN CERTIFICATE

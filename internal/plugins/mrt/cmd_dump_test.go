@@ -47,12 +47,20 @@ func TestDumpRIBStrayWordRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, validated.Tokens(), "request mrt dump-rib alone is accepted")
 
-	for _, words := range [][]string{{"bogus"}, {"/tmp/rib.mrt"}, {"bogus", "extra"}} {
+	for _, tc := range []struct {
+		words []string
+		named string
+	}{
+		{[]string{"bogus"}, "the word bogus"},
+		{[]string{"/tmp/rib.mrt"}, "the word /tmp/rib.mrt"},
+		{[]string{"bogus", "extra"}, "the words bogus extra"},
+	} {
+		words := tc.words
 		_, err := command.ValidateModelArgs(cmdDumpRIB, words, nil)
 		refusal, isRefusal := errors.AsType[*opererr.Error](err)
 		require.True(t, isRefusal, "%q: want an operator refusal, got %v", words, err)
 		typed := cmdDumpRIB + " " + strings.Join(words, " ")
-		assert.Equal(t, `"`+typed+`" holds words `+cmdDumpRIB+` does not take`, refusal.Problem(), "problem of %q", words)
+		assert.Equal(t, `"`+typed+`" holds `+tc.named+`, which `+cmdDumpRIB+` does not take`, refusal.Problem(), "problem of %q", words)
 		assert.NotEmpty(t, refusal.Why(), "why of %q", words)
 		assert.True(t, strings.HasPrefix(refusal.Fix(), cmdDumpRIB), "fix of %q starts at the command: %q", words, refusal.Fix())
 		assert.NotContains(t, refusal.Fix(), words[0], "fix of %q copies no refused word", words)

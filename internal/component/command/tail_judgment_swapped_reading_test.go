@@ -46,7 +46,9 @@ func swappedReadingDefs(t *testing.T, selectors []string) []ArgDef {
 // unrefused, as does a line whose selector refuses both words; a selector
 // whose check accepts one word decides the order (`ipv4/unicast edge1` gets
 // `edge1 family ipv4/unicast`); one word typed twice is one reading. With no
-// guarded leaf, position decides, and the first word stays the selector.
+// guarded leaf, position decides, and the first word stays the selector. The
+// problem names the family value as the word refused, even where position
+// left the selector's word over (`ipv4/unicast *` names `ipv4/unicast`).
 // PREVENTS: a fix that writes the first bare word as the selector when the
 // line reads as well the other way (`clear bgp rib out ipv4/unicast
 // ipv6/unicast` answered `clear bgp rib out ipv4/unicast family
@@ -63,20 +65,21 @@ func TestGuardedLineReadsTheKeywordOnlyValueInEitherOrder(t *testing.T) {
 		defs    []ArgDef
 		guarded string
 		line    string
+		refused string
 		why     string
 		fix     string
 	}{
-		{"selector then family", anySelector, "selector", "act demo guarded * ipv4/unicast",
+		{"selector then family", anySelector, "selector", "act demo guarded * ipv4/unicast", "ipv4/unicast",
 			"; ipv4/unicast is a value of family, typed after its keyword", "act demo guarded * family ipv4/unicast"},
-		{"family then selector", anySelector, "selector", "act demo guarded ipv4/unicast *",
+		{"family then selector", anySelector, "selector", "act demo guarded ipv4/unicast *", "ipv4/unicast",
 			"; ipv4/unicast is a value of family, typed after its keyword", "act demo guarded * family ipv4/unicast"},
-		{"one word twice", anySelector, "selector", "act demo guarded ipv4/unicast ipv4/unicast",
+		{"one word twice", anySelector, "selector", "act demo guarded ipv4/unicast ipv4/unicast", "ipv4/unicast",
 			"; ipv4/unicast is a value of family, typed after its keyword", "act demo guarded ipv4/unicast family ipv4/unicast"},
-		{"named selector second", namedSelector, "selector", "act demo guarded ipv4/unicast edge1",
+		{"named selector second", namedSelector, "selector", "act demo guarded ipv4/unicast edge1", "ipv4/unicast",
 			"; ipv4/unicast is a value of family, typed after its keyword", "act demo guarded edge1 family ipv4/unicast"},
-		{"named selector first", namedSelector, "selector", "act demo guarded edge1 ipv6/unicast",
+		{"named selector first", namedSelector, "selector", "act demo guarded edge1 ipv6/unicast", "ipv6/unicast",
 			"; ipv6/unicast is a value of family, typed after its keyword", "act demo guarded edge1 family ipv6/unicast"},
-		{"unguarded, position decides", anySelector, "", "act demo guarded ipv4/unicast ipv6/unicast",
+		{"unguarded, position decides", anySelector, "", "act demo guarded ipv4/unicast ipv6/unicast", "ipv6/unicast",
 			"; ipv6/unicast is a value of family, typed after its keyword", "act demo guarded ipv4/unicast family ipv6/unicast"},
 	}
 	for _, tt := range refused {
@@ -86,7 +89,7 @@ func TestGuardedLineReadsTheKeywordOnlyValueInEitherOrder(t *testing.T) {
 			if !isRefusal {
 				t.Fatalf("want the leftover refusal, got %v", err)
 			}
-			if want := `"` + tt.line + `" holds words act demo guarded does not take`; refusal.Problem() != want {
+			if want := `"` + tt.line + `" holds the word ` + tt.refused + `, which act demo guarded does not take`; refusal.Problem() != want {
 				t.Errorf("problem %q, want %q", refusal.Problem(), want)
 			}
 			if want := "act demo guarded declares no argument, view or retired spelling that takes them" + tt.why; refusal.Why() != want {

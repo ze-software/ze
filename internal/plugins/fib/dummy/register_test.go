@@ -153,7 +153,9 @@ func registerFIBDummyDeclarationsForTest(t *testing.T) {
 // VALIDATES: AC-9 and AC-10 for `show fib dummy`, which declares no argument
 // (its node in ze-fib-dummy-cmd.yang holds no leaf): the lone word `counters`, its view, runs
 // as `| counters`, and any other word is refused by the dispatcher, before
-// handleFIBDummyCommand runs, with a problem echoing the line, a why, and the
+// handleFIBDummyCommand runs, with a problem echoing the line and naming the
+// words left over (`counters extra` names both: `counters` is a view only
+// when typed alone), a why, and the
 // fix `show fib dummy | counters`, which carries no refused word.
 // PREVENTS: a stray word after `show fib dummy` reaching the handler, which no
 // longer reads or refuses one, or the one-word `counters` refused as retired
@@ -165,12 +167,16 @@ func TestShowFIBDummyWordsJudgedByDispatcher(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "show fib dummy | counters", line)
 
-	for _, typed := range []string{"bogus", "counters extra", "10.0.0.0/8"} {
-		input := cmdShowRoutes + " " + typed
+	for _, tc := range []struct{ typed, named string }{
+		{"bogus", "the word bogus"},
+		{"counters extra", "the words counters extra"},
+		{"10.0.0.0/8", "the word 10.0.0.0/8"},
+	} {
+		input := cmdShowRoutes + " " + tc.typed
 		_, err := command.CanonicalLine(input)
 		refusal, isRefusal := errors.AsType[*opererr.Error](err)
 		require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
-		assert.Equal(t, `"`+input+`" holds words `+cmdShowRoutes+` does not take`, refusal.Problem(), "problem of %q", input)
+		assert.Equal(t, `"`+input+`" holds `+tc.named+`, which `+cmdShowRoutes+` does not take`, refusal.Problem(), "problem of %q", input)
 		assert.NotEmpty(t, refusal.Why(), "why of %q", input)
 		assert.Equal(t, cmdShowRoutes+" | "+pipeOpCounters, refusal.Fix(), "fix of %q", input)
 	}

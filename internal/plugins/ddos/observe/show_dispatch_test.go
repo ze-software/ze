@@ -53,6 +53,6 @@ func TestShowDdosWordsJudgedByDispatcher(t *testing.T) {
 	_, err := command.CanonicalLine("show ddos bogus")
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "refusal of show ddos bogus is not an operator error: %v", err)
-	require.Equal(t, `"show ddos bogus" holds words show ddos does not take`, refusal.Problem())
+	require.Equal(t, `"show ddos bogus" holds the word bogus, which show ddos does not take`, refusal.Problem())
 	require.Equal(t, cmdShowDdos+" | "+aliasIncidents, refusal.Fix(), "the fix is the first view of show ddos")
 }

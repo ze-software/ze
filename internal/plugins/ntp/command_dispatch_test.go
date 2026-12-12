@@ -34,21 +34,28 @@ func TestNTPCommandWordsJudgedByDispatcher(t *testing.T) {
 		require.NoError(t, err, "%q must be accepted on the model route", path)
 		require.Empty(t, validated.Tokens(), "%q sends the worker no word", path)
 
-		for _, typed := range [][]string{{"unexpected"}, {"all", "now"}} {
+		for _, tc := range []struct {
+			typed []string
+			named string
+		}{
+			{[]string{"unexpected"}, "the word unexpected"},
+			{[]string{"all", "now"}, "the words all now"},
+		} {
 			input := path
-			for _, word := range typed {
+			for _, word := range tc.typed {
 				input += " " + word
 			}
 			_, err := command.CanonicalLine(input)
 			refusal, isRefusal := errors.AsType[*opererr.Error](err)
 			require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
-			require.Equal(t, `"`+input+`" holds words `+path+` does not take`, refusal.Problem(), "problem of %q", input)
+			require.Equal(t, `"`+input+`" holds `+tc.named+`, which `+path+` does not take`, refusal.Problem(), "problem of %q", input)
 			require.NotEmpty(t, refusal.Why(), "why of %q", input)
 			require.Equal(t, path, refusal.Fix(), "fix of %q", input)
 
-			_, err = command.ValidateModelArgs(path, typed, nil)
+			_, err = command.ValidateModelArgs(path, tc.typed, nil)
 			refusal, isRefusal = errors.AsType[*opererr.Error](err)
 			require.True(t, isRefusal, "%q on the model route: want an operator refusal, got %v", input, err)
+			require.Equal(t, `"`+input+`" holds `+tc.named+`, which `+path+` does not take`, refusal.Problem(), "problem of %q on the model route", input)
 			require.Equal(t, path, refusal.Fix(), "fix of %q on the model route", input)
 		}
 	}

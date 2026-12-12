@@ -99,7 +99,7 @@ func TestRestartCommandLineRefusalsAndCompletion(t *testing.T) {
 		require.Error(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "holds words request plugin restart does not take")
+		assert.Contains(t, resp.Error, `"request plugin restart alpha beta" holds the word beta, which request plugin restart does not take`)
 		assert.Contains(t, resp.Error, "beta")
 		assert.Contains(t, resp.Error, "\nfix: request plugin restart")
 		assert.NotContains(t, resp.Error, "reached its handler without exactly one plugin name", "the handler must not run on a line the dispatcher refuses")

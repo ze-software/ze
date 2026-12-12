@@ -45,7 +45,7 @@ echo '{"peers":[{"peer":"edge1"}]}'`)
 		assert.Contains(t, err.Error(), "answered other bytes")
 	})
 	t.Run("shorthand refused", func(t *testing.T) {
-		installAwaitAnswerZe(t, `if [ "$3" = "show bgp edge1" ]; then echo "holds words show bgp does not take" >&2; exit 1; fi
+		installAwaitAnswerZe(t, `if [ "$3" = "show bgp edge1" ]; then echo "holds the word edge1, which show bgp does not take" >&2; exit 1; fi
 echo '{"peers":[{"peer":"edge1"}]}'`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()

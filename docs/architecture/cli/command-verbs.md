@@ -424,8 +424,8 @@ reading: the first is the selector, and the second follows the keyword of the
 command's one other leaf. A leaf declared `ze:keyword-only` never takes a bare
 value, so a bare value meant for it is left over and the dispatcher's leftover
 refusal answers first: `clear bgp rib out * ipv4/unicast` is refused as a line
-holding a word `clear bgp rib out` does not take, because its `family` is typed
-after its keyword (`clear bgp rib out * family ipv4/unicast`). In a list of faults
+holding the word `ipv4/unicast`, which `clear bgp rib out` does not take, and
+its fix types the `family` after its keyword (`clear bgp rib out * family ipv4/unicast`). In a list of faults
 the missing selector keeps one line,
 `request peer teardown requires a selector: request peer <selector> teardown (* for every peer, ...)`.
 <!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, writeSelectedPath, selectorAnchorIndex -->

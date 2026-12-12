@@ -126,7 +126,7 @@ expect=stdout:contains=OK:
 
 # AC-9: two words after `show metrics` are refused with the `| limit` fix.
 cmd=foreground:seq=8:exec=ze cli -c "show metrics ze_peers_configured ze_peer_fsm_state":exit=1
-expect=stderr:contains=holds words show metrics does not take
+expect=stderr:contains="show metrics ze_peers_configured ze_peer_fsm_state" holds the words ze_peers_configured ze_peer_fsm_state, which show metrics does not take
 expect=stderr:contains=never two or more
 expect=stderr:contains=show metrics | limit name name1
 
