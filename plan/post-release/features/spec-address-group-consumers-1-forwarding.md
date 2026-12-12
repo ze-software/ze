@@ -6,7 +6,7 @@
 | Scope | config |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | Extends a post-release capability: `policy address-group` reaches the firewall terms, policy routes and WireGuard peers. |
+| Release reason | Extends a post-release capability: policy groups reach the firewall terms, policy routes and WireGuard peers, and the firewall's own named sets go. |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
@@ -15,384 +15,575 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-<!-- DESIGN and WRITE (up to, not including, the judge) by a ze-work agent of
-     session 90d63be0, 2026-12-11. Next: the main session runs ze-design-judge,
-     then presents the design. Status stays `design` until Thomas approved. -->
+<!-- Rewritten 2026-12-12 against the tenth ruling and the rewritten foundation
+     (no Go position or local provider). Next: the main session runs
+     ze-design-judge, then presents the design. Status stays `design` until
+     Thomas approved. -->
 
 ## Task
 
-**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md` (the sixth to ninth rulings of `plan/records/ruling-policy-address-group-everywhere.md`). What changes here:
+Thomas's rulings that govern this spec are recorded in `plan/records/ruling-policy-address-group-everywhere.md` (all voice-transcribed). In short:
 
-- Under the eighth ruling ("All types move"), this spec owns three pieces of work. It removes the firewall's `table <t> set <name>` list. It converts every config, `.ci` test and doc in the repository that uses that list to typed policy groups. And it builds the kernel set in each table that references a group, choosing the set flags from what the group holds.
-- Policy routes are a second consumer of firewall sets today. `resolveSetReferences` and `firewallSetCatalog` (`internal/plugins/policyroute/sets.go`) resolve a rule's `@name` against every firewall table's sets, and refuse a name that two tables declare. `referencedSets` (`translate.go`) then copies the resolved set into the `ze_pr` table. After the ruling they resolve through the policy registry instead, and that ambiguity refusal goes.
-- Choice C-1 of the foundation (`@x` naming both a set and a group) is moot, and with it this spec's firewall local-name provider.
-- AC-6 is fixed against the third ruling: a drop term naming an empty group is refused. Under the sixth and seventh rulings, a drop term naming `[ none ]` or a group holding `none` is accepted and drops nothing.
-- Group members are written `cidr [ ... ]` and `dns [ ... ]`.
-- The spec owes `agrees` rows for the 2026-12-11 rows on the literal `[ none ]` and on the superseded `none` clause, and for the two 2026-12-12 rows of `docs/architecture/config/yang-config-design.md`.
+| Ruling | What it settles here |
+|--------|----------------------|
+| First (2026-12-11) | `policy address-group` is the one named address list, and every leaf that matches addresses accepts `@name` |
+| Third, fourth (2026-12-11) | An empty list or a group holding nothing never means anything on its own; `none` is the one spelling for nobody |
+| Sixth, seventh (2026-12-11) | A blocking rule whose list is `[ none ]`, or names a group holding `none`, is accepted and blocks nobody |
+| Eighth (2026-12-12), "All types move" | The firewall's `table <t> set <name>` list leaves the firewall; every set type becomes a typed policy group, and the firewall builds the kernel set itself in each table that references a group, choosing the flags |
+| Ninth (2026-12-12) | An address group's members are written `cidr [ ... ]` (prefixes, hosts, or the lone `none`) and `dns [ ... ]` |
+| Tenth (2026-12-12) | "we allow an empty @name with other things .. having it pre-configured allow to only have to edit it when required": a defined empty group may stand beside other members, contributes nothing, and the operator later edits only the group |
 
-The text below predates these rulings.
+The foundation (`plan/post-release/features/spec-policy-address-group.md`, rewritten 2026-12-12) owns, and this spec does not redo:
 
-Thomas ruled on 2026-12-11 (voice-transcribed, `plan/records/ruling-policy-address-group-everywhere.md`): "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code". The confirmed reading: `policy { address-group <name> }` is Ze's one named address list, and every config leaf where an operator writes addresses or prefixes to match accepts `@name`.
+| Foundation piece | What a consumer here relies on |
+|------------------|--------------------------------|
+| One definition lookup by kind and name | `internal/core/policygroup` sees the same definitions through `policy.Registry.LookupData` in policy compilation or through the delivered `policy` section. Consumers use this lookup without importing a sibling component or keeping a catalog. |
+| The shared `policy:address-member` type and reference mechanism | It judges each address value against its siblings. Unknown names and lists of only empty groups fail. Explicit `none` alone or via a group is valid even on a blocking rule. A group holding `none` contributes nothing beside real members. The same typedef mechanism carries this spec's other kinds. |
+| No Go position provider and no local-name provider | A `@name` in any consumer leaf names a policy group and nothing else |
+| The member-source registry | A group fed at run time (`dns`, `url`) reaches a consumer only from stored data; a consumer leaf that may read such a group is marked by a YANG reader extension, and every other leaf is commit-only: it accepts only groups whose members the commit holds (`cidr`), and refuses the rest at commit |
 
-The foundation (`plan/post-release/features/spec-policy-address-group.md`) owns the group, the shared member type in the core types module, the one member rule and the per-family resolution in `internal/core/addressgroup`, and the `policy-address-group` reference source. This spec makes the forwarding consumers use them:
+This spec owns the following changes under the eighth ruling.
 
-| # | Config path | What it gains |
-|---|-------------|---------------|
-| M1, M2 | `firewall table * chain * term * from source-address` / `destination-address` | `@group` beside literals and other groups; a group lowers to a named interval set per table and family, so the 128-member and one-family limits of a literal list do not apply to it |
-| M1/M2 reader | the container plugin's port-blocked doctor check (`acceptOf`) | judges a group's prefixes instead of skipping every `@` member |
-| M3, M4 | `policy route * rule * from source-address` / `destination-address` | `@group` as well as today's `@set` of a firewall table |
-| M20 | `interface wireguard * peer * allowed-ips` | `@group` members; one prefix reached by two peers of one interface is refused |
+1. **Remove operator-defined sets from firewall tables.** Remove `firewall table <t> set <name>`, its children and its parser. The repository converts its configurations before release. There is no alias or conversion routine.
+2. **Converting every user of that list in the repository**: configs, `.ci` tests, compiled test fixtures, Go test configs, published-site test data and docs (census in Data Flow).
+3. **Build kernel sets in each referencing table.** The firewall selects the flags.
+4. **Define the other four kinds of group.** The policy component adds the lists below and imports no firewall code. Register one member type and one reference source for each kind alongside the address source. The core member rules validate literals, shared by the source and the consuming parser. Move existing literal parsing there where policy and a match need the same rule. A group body holds literals only. No group can name another group.
 
-Not consumers here, each with its reason (census decisions):
+| List and leaf under `policy` | Entry and check | Reader |
+|---|---|---|
+| `port-group web { port [ 80 443 8080-8090 ]; }` | One decimal port or inclusive ordered range per entry, endpoints 1 to 65535. Coalesce overlapping and adjacent entries for lookup. The existing scalar port match still accepts its own comma-list form with the existing overlap, adjacency and count checks. | Firewall and policy-route source and destination ports |
+| `interface-group uplinks { interface [ eth0 eth1 ]; }` | One exact interface name per entry, 1 to 15 bytes, no NUL or wildcard. Keep wildcard support on literal match leaves only. | Input and output interface matches |
+| `mark-group vpn { mark [ 0x10 17 ]; }` | One unsigned 32-bit mark, decimal or 0x hexadecimal, no mask or truncation | Definition only |
+| `mac-group printers { mac [ aa:bb:cc:dd:ee:ff ]; }` | Six colon-separated pairs of hexadecimal digits | Definition only |
+
+Each list is keyed by `name` with the address-group name rule. Reuse the foundation's wildcard definition blocks, scoped validators and generic unknown-name, excluded-definition and empty-reference errors. A name is unique within its kind. In `destination-port @web` only a port group can satisfy the reference, even if an address group also has that name. Each match takes the relevant policy typedef whose reference source completes only names of that kind. A wrong kind names the expected kind and offers the command that creates it. A scalar match needs one nonempty definition. The address keyword `none` carries no special meaning in the other kinds. The definition walk checks unused entries too, including marks and MAC addresses. No unreferenced definition creates kernel state.
+
+And it makes these consumers take groups:
+
+| # | Config path | Group type | What it gains |
+|---|-------------|------------|---------------|
+| M1, M2 | `firewall table * chain * term * when source-address` / `destination-address` | address | `@group` beside literals and other groups, both families in one term, no 128-member cap on group members |
+| M5, M6 | `firewall ... when source-port` / `destination-port` | port | `@group` replaces today's `@set` of type `inet-service` |
+| M7, M8 | `firewall ... when input-interface` / `output-interface` | interface | `@group` replaces today's `@set` of type `ifname` |
+| M3, M4 | `policy route * rule * when source-address` / `destination-address`, and its two port leaves | address, port | Addresses become ordered lists accepting groups and bare hosts. Ports stay scalar and can name a port group. |
+| M20 | `interface wireguard * peer * allowed-ips` | address | `@group` members; one prefix on two peers of one interface is refused |
+| reader | the container plugin's port-blocked doctor check | address | judges a group's prefixes instead of skipping every `@` member |
+
+Not consumers here, each with its reason:
 
 | Item | Decision | Why |
 |------|----------|-----|
-| M24 `firewall table * set * element` | Not a consumer: an element never names a group | A term names the group directly and the firewall lowers it to its own set (D-7). A set is a kernel object of one table with flags (interval, timeout, dynamic) a group does not carry; letting an element name a group would give one group two lowerings |
-| The other parsers that refuse host bits, handed over by the foundation's census | `internal/component/firewall/model.go` set element: keeps its words and takes the core rule's verdict for its prefix and host forms (its range form stays its own). `internal/plugins/container/network/verify.go` network `prefix`, `internal/plugins/firewall/nft/lower_linux.go` `parseIntervalElement`, `internal/component/bgp/policychain/external_intents.go` NLRI, `internal/le/interoplab/rsvpte/zenode.go` lab route: not address members and not consumers | A network definition, a backend's lowering defence, an originated NLRI and a lab fixture are not members of an address match: a bare host standing for its /32 means nothing there |
-| Service `allow-from`/`deny-from` and WireGuard source lists | Owned by `plan/post-release/features/spec-service-source-access-lists.md` | Not duplicated |
-| `plan/post-release/features/spec-firewall-dynamic-address-group.md` | No overlap | It inserts packet sources into a table set at run time; it neither defines nor reads a policy group |
-
-The foundation's Choice C-1 (what `@x` means in a term when table set `x` and group `x` both exist) is decided there. This spec implements it; its ACs are written for the recommended answer (a), refuse the commit naming both.
+| `mark-group`, `mac-group` in the firewall | This spec defines both under `policy`. No match reads them yet. | The firewall Facts row beginning “Only three match fields read a named set” lists the accepted pairings. No kernel set is built for a definition without a reader. |
+| Sourced groups (`dns`, `url`) in the firewall | Every leaf here is commit-only | `spec-firewall-remote-group.md` marks the firewall leaves as readers of stored group data and owns that lowering; this spec builds sets only from the members the commit holds |
+| Service `allow-from`/`deny-from`, WireGuard source lists | `spec-service-source-access-lists.md` | Not duplicated |
+| `spec-firewall-dynamic-address-group.md` | No overlap in code; its open question moves | It plans a packet-filled set; with no named definition left in a table, where that set lives is its own question (R-9) |
+| IRR-provided sets (`source-asn`, `source-as-set`) and contributed tables | Unchanged | They are sets other producers supply, not operator definitions; they keep `ProvidedType` and the IPv6 twin |
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation, its Design presentation and C-1
-  → Constraint: a consumer uses the shared member type and the core resolution; it writes no `@name` parser of its own
-  → Constraint: resolution answers an error for an unknown name, never an empty list; an empty group is a defined empty list whose meaning is each consumer's rule (its AC-10)
-  → Constraint: the shared type refuses host bits at commit (its AC-5), so a leaf that adopts it refuses what it may have masked before
-- [ ] `ai/doors/system.md` - process boundary, registration over enumeration
-  → Constraint: a forked plugin sees a group only in the `policy` section it declares in `ConfigReads`; a call into the policy component from a plugin answers nothing when it runs forked
+- [ ] `plan/records/ruling-policy-address-group-everywhere.md` - the ten rulings
+  → Decision: a defined empty group beside other members contributes zero members; alone it fails; an unknown name always fails; `none` stays explicit nobody (tenth ruling)
+  → Decision: a blocking rule naming `[ none ]` or a group holding `none` is accepted and blocks nobody (sixth, seventh)
+  → Decision: every set type moves; the firewall chooses interval, timeout, dynamic and constant itself (eighth)
+- [ ] `plan/post-release/features/spec-policy-address-group.md`, Scope split and definition lookup
+  → Constraint: every consumer uses the foundation lookup over the delivered policy section. No consumer parses references independently.
+  → Constraint: the shared type, not the consumer, refuses an unknown name and a list made only of empty groups; a consumer meets only resolved lists
+  → Constraint: commit-only is the default; a leaf here carries no reader extension, so a `dns` or `url` group named here is refused at commit by the foundation
+- [ ] `ai/doors/system.md` - process boundary, registration
+  → Constraint: a forked plugin uses only delivered values. No reference crosses a process as a pointer.
 - [ ] `ai/doors/forwarding.md` - firewall producers, exact or refuse
-  → Constraint: "Exact or refuse, at verify": a backend that cannot lower a group set refuses the commit; no approximation
-  → Constraint: "The firewall table registry is process-local"; the firewall's sets for a group are built by the firewall component itself, not registered by another producer
-- [ ] `ai/doors/system-plugins.md` - container and policy-route plugins
+  → Constraint: "Exact or refuse, at verify": a backend that cannot lower a group set refuses the commit; no member is dropped or approximated
+  → Constraint: "The firewall table registry is process-local": the firewall component builds the group sets inside its own parsed tables; no other producer registers them
+- [ ] `ai/doors/config-yang.md` - delivery and validation
+  → Constraint: `ConfigReads` roots are delivered at Stage 2, at commit and at SIGHUP and never auto-load the reader; `ze config validate` runs the in-process verifiers, so every refusal here lives in the parse those verifiers call
+- [ ] `ai/doors/system-plugins.md` - policy-route and container plugins
   → Constraint: "A leaf-list read as one value" and silent skips are the recurring trap; `acceptOf` skips `@` members today
-- [ ] `ai/doors/core.md` - core-leaf registry shape
-  → Constraint: "Never import upward. Where core needs something a component owns, the component registers into core": the local-name providers register into `internal/core/addressgroup`
-- [ ] `docs/architecture/core-design.md`, section 14b and Design decisions
+- [ ] `ai/doors/le-tooling.md` - the converted `.ci` tests and fixtures
+  → Constraint: a `.ci` that programs the kernel carries `option=needs-linux`; a compiled fixture returns an error when its assertion fails
+- [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `## Facts`
+  → Constraint: every apply deletes and re-adds each Ze table with its sets and elements, so a group set is always programmed whole from the configuration (row "At each apply the nftables backend deletes every Ze table")
+  → Constraint: after a three-second timeout expired, the recorded SIGHUP test showed the address again with 2.916 seconds left. A static timeout counts from the most recent apply.
+  → Constraint: `flags-dynamic` and `flags-constant` change nothing else in Ze (row "`flags-dynamic` and `flags-constant` are lowered")
+  → Constraint: only address, port and interface matches read a named set (row "Only three match fields read a named set")
+  → Decision: the firewall already chooses the interval flag for the sets it builds (row "The firewall already chooses the kernel set flags itself")
+- [ ] `docs/architecture/core-design.md`, section 14b, section 19 and Design decisions
   → Decision: a term's address leaves are leaf-lists edited one member at a time (row 2026-12-04); a group is one more member
-  → Constraint: the essential services hold the boot: a firewall config the parse refuses fails the start, so an unresolved group in a term fails it the same way
+  → Constraint: the firewall holds the boot: a firewall config the parse refuses fails the start (rows of 2026-11-26 and 2026-11-29)
+  → Constraint: section 19 permits no new dependency on the policy component here. The core lookup accepts delivered values directly.
 - [ ] `docs/architecture/config/yang-config-design.md`, Design decisions
-  → Decision: row 2026-12-11, the one named list, gained by one shared type carrying the group reference; no consumer resolves `@name` with code of its own
+  → Decision: the tenth row (2026-12-12, "A list may name a defined empty group alongside other members") governs every list here
+  → Decision: the 2026-12-12 row "Every named definition a config references by `@name` lives under `policy`" forbids a `set` list in a firewall table and a consumer registry
 
 **Key insights:**
-- The firewall already materialises a global named list per table and per family: domain groups (`DomainGroupSetNames`, `expandProvidedTermV6`, the domain plugin's `buildTables`). A policy group is static config, so the firewall builds its sets itself at parse time; no second owner and no held-back table are involved.
-- `@x` in a firewall term and in a policy route already names a table set. The shared type's source must also accept those names, so the owner of a local meaning registers its names into the core leaf, and the one source answers both (C-1).
-- `acceptOf`, and `allowed-ips` read as raw strings, are the two places where a `@` member today passes unread.
+- After this spec a `@name` anywhere in the firewall names a policy group. Today it names a set of the same table; that meaning goes with the list.
+- The firewall already builds sets it owns from config (literal lists to anonymous interval sets) and already twins a term for IPv6 (domain groups, IRR). A group is static config, so the firewall builds its sets in its own parse; no second owner and no held-back table are involved.
+- `acceptOf`, and `allowed-ips` read as raw strings, are the two places a `@` member passes unread today.
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/firewall/config.go` - `parseFromBlock` reads `source-address`/`destination-address` with `configvalue.LeafList`; `parseAddressMatch` makes a lone `@name` a `MatchInSet` of the same table and hands any other list to `ParseAddressList`; `domainSetMatch`, `DomainGroupSetNames`, `providedV6Twin`, `expandProvidedTermV6` give a domain-group term an IPv6 twin; `ParseFirewallConfig` reads only the `firewall` section
-- [ ] `internal/component/firewall/address_list.go` - `ParseAddressList`: no member, more than 128 members, `@` beside members, not an address, a zone, mixed families, host bits, a covered member, each refused with a fix
-- [ ] `internal/component/firewall/validate.go` - `validateAddressList` refuses a literal list of the wrong family for an `ip` or `ip6` table; `validateSetFamilyCompat` does the same for a set match
-- [ ] `internal/component/firewall/registry.go` - `mergeSameNameTables` merges every owner's tables by name; `dropTablesMissingAProvidedSet` holds back a table whose term names a provided set nobody registered
-- [ ] `internal/component/firewall/plugins/domain/sets.go` - `buildGroupSets` declares both families' sets of a group, empty ones included; `buildTables` puts them in each table that names the group, once per table
-- [ ] `internal/plugins/policyroute/sets.go` - `parsePolicySections` reads `policy/route` and the `firewall` read root; `resolveSetReferences` resolves `@name` to the one firewall table set of that name and refuses none, several, or a wrong set type
-- [ ] `internal/plugins/policyroute/config.go` - `parsePolicyMatch` keeps each address leaf as one string
-- [ ] `internal/plugins/policyroute/translate.go` - `referencedSets` copies each resolved set into `ze_pr`; `parseAddressMatch` turns `@name` into a `MatchInSet` and any other value into one prefix
-- [ ] `internal/plugins/container/network/policy.go` - `acceptOf` keeps the destination members that parse as a prefix and skips `@` members without a word
-- [ ] `internal/component/iface/config.go` - `parseWireguardPeer` stores `allowed-ips` as the raw strings of the leaf-list
+- [ ] `internal/component/firewall/yang/ze-firewall-conf.yang` - `typedef ip-prefix` (union of prefix, host, `@name` pattern); `typedef port-spec` (ports or `@name`); `input-interface`/`output-interface` plain strings that accept `@name`; `list table` holds `list set` with `type` (six types), the four `flags-*` presence containers and `list element` keyed by `value` with `timeout`
+  → Constraint: removing `list set` removes the only operator path to `flags-timeout`, `flags-constant`, `flags-dynamic` and element timeouts (C-1)
+- [ ] `internal/component/firewall/config.go` - `ParseFirewallConfig` reads only the `firewall` section; `parseTable` reads `set` through `parseSet`/`parseSetElements` (65536-element cap, sorted elements); `parseAddressMatch` makes a lone `@name` a `MatchInSet` of the same table and hands any other list to `ParseAddressList`; `parsePortMatch` and `parseInterfaceMatch` do the same for `@name`; `domainSetMatch`, `DomainGroupSetNames`, `providedV6Twin`, `expandProvidedTermV6` twin a provided-set term for IPv6
+  → Constraint: `expandProvidedTermV6` gates on `ProvidedType`, so a group set the firewall declares in its own table does not pass through it; the group twin is built by the new lowering
+- [ ] `internal/component/firewall/address_list.go` - `ParseAddressList`: no member, more than 128 members, `@` beside members, not an address, zone, mixed families, host bits, a covered member, each refused with a fix
+  → Constraint: a literal-only list keeps this path, its words and its order
+- [ ] `internal/component/firewall/doctor_overlap.go` - the `firewall-set-overlap` doctor check parses the firewall section and warns on overlapping interval elements of each declared set, with a fix that deletes the narrower `firewall table <t> set <s> element <e>`
+  → Constraint: its fix names a node this spec removes; it is retargeted to the group (AC-14), not dropped
+- [ ] `internal/plugins/policyroute/sets.go` - `parsePolicySections` reads `policy/route` and the `firewall` read root; `resolveSetReferences`/`firewallSetCatalog` resolve `@name` to the one firewall table set of that name and refuse none, several (two tables declaring one name), or a wrong type; `undeclaredSetError` names an IRR or domain owner through `firewall.ProvidedSetOwner`
+- [ ] `internal/plugins/policyroute/register.go` - `ConfigReads: firewall`, `Dependencies: firewall`; the read root exists only for set resolution
+- [ ] `internal/plugins/policyroute/translate.go` - `referencedSets` copies each resolved set into `ze_pr`; `parseAddressMatch`/`parsePortMatch` turn the resolved set into a `MatchInSet`
+- [ ] `internal/plugins/container/network/policy.go` - `acceptOf` keeps destination members that parse as a prefix and skips `@` members without a word
+- [ ] `internal/component/iface/config.go` and `yang/ze-iface-conf.yang` - `allowed-ips` is a leaf-list of strings with a pattern that accepts host bits; `parseWireguardPeer` stores the raw strings
+- [ ] `internal/component/policy/registry.go` - `BuildRegistry` records every non-filter list entry under `policy` in `data[list][name]`; `LookupData` and `NamesOf` answer by list type and name
+  → Constraint: the core lookup accepts both the policy registry and the delivered section. The forwarding readers use the latter.
+- [ ] `test/firewall/firewall-set-flags-validate.ci`, `test/firewall/firewall-set-element-timeout.ci` - the operator-facing coverage of flag refusals, element timeouts, and the boot stop when the firewall refuses its config
+  → Constraint: the boot-stop assertion is kept with a group-based refusal; the flag and timeout assertions follow C-1
 
 **Behavior to preserve:**
-- Every literal-list refusal of `ParseAddressList` keeps its words, fix and order (`TestParseAddressListRefusals`, `test/parse/firewall-prefix-host-bits-rejected.ci`, `test/parse/firewall-address-list-rejected.ci`)
-- A lone `@x` naming a set of the same table, with no group `x`, behaves as today; a policy route `@x` naming one firewall table set, with no group `x`, behaves as today
-- Domain groups, IRR sets and contributed tables are unchanged
-- A WireGuard peer written with literal prefixes programs the same allowed IPs; `ze init` and `ze interface scan --config` emit discovered kernel prefixes as today (`EmitConfig` reads kernel state, so no `@name` reaches it)
+- The firewall preserves the order, wording and fixes of its literal-list checks. The old table-set case in `firewall-address-list-rejected.ci` changes under AC-16.
+- Literal port specs, literal interface names and wildcards lower as today
+- IRR-provided sets, contributed tables and the domain-group path (until `spec-firewall-remote-group.md` removes it) are unchanged
+- The kernel-facing model `Set` with its flags and element timeouts stays: CoPP, IRR and policy routes build sets with it, and `TestLowerSetTimeoutFlagAndElementTimeouts`, `TestLowerSetCarriesConstantAndDynamic` and `TestSetValidateFlagsAndElements` keep proving the backend and model behaviour
+- A firewall config the parse refuses still stops the boot (essential service)
+- A WireGuard peer written with literal prefixes programs the same allowed IPs; `ze init` and `ze interface scan --config` emit kernel prefixes as today
 
 **Behavior to change:**
-- The four address leaves of M1 to M4 and `allowed-ips` take the shared member type and accept `@group`
-- A firewall term or policy route naming a group is lowered to named sets; `acceptOf` judges group prefixes
-- `@x` naming both a table set and a group is refused (C-1 (a))
-- `allowed-ips` with host bits (`10.0.0.1/24`) is refused with the fix, where the pattern accepted it before; one prefix on two peers of one interface is refused (today the kernel silently moves it to the last peer programmed)
+- `firewall table <t> set <name>` fails as an unknown node. The conversion guide maps the old type and entries to the replacement and shows the `@name` reference. No removed-node parser stays behind.
+- Each match uses the corresponding policy typedef. This spec supplies the non-address kinds.
+- A term naming a group gets the group's set built in its table; `acceptOf` judges group prefixes
+- `allowed-ips` with host bits is refused with the fix; one prefix on two peers of one interface is refused
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Shared member type and `policy-address-group` source | foundation spec; `internal/component/config/yang/reference_source.go` `RegisterReferenceSource` | Completion and commit judgment of `@group` and literals for any leaf of the type | Extends: owners of a local `@` meaning register their names into the core leaf, and the source offers, accepts and disambiguates them |
-| Per-family resolution | foundation, `internal/core/addressgroup` | A member list resolves to IPv4 and IPv6 prefixes in written order | Extends nothing; every consumer here calls it |
-| Domain-group lowering | `firewall/config.go` `DomainGroupSetNames`, `expandProvidedTermV6`; `plugins/domain/sets.go` | A global list becomes one set per table and family and an IPv6 twin term | Extends its shape: a policy group lowers the same way, built by the firewall's own parse because the members are static config |
-| Literal address list | `firewall/address_list.go` `ParseAddressList` | Anonymous interval set, 128 members, one family | Kept for literal-only lists; a list naming a group lowers to named sets instead |
-| Table-local `@set` | `ze-firewall-conf.yang` `typedef ip-prefix`; `parseAddressMatch` | `@name` names a set of the same table | Kept; its names become local names the shared source accepts |
-| Policy-route set copy | `policyroute/sets.go` `resolveSetReferences`; `translate.go` `referencedSets` | Copies a firewall table set into `ze_pr` | Extends: a group's per-family sets are copied the same way |
-| `ConfigReads` delivery | `registry.Registration.ConfigReads`; `plugin/server/startup.go` `joinConfigReads` | Delivers a read root at Stage 2, commit and SIGHUP | Extends: firewall, policy route, container and iface declare `policy` |
-| WireGuard peer apply | `iface/config_apply.go` equality, `config_apply_held.go` `wireguardAllowedIPsHeld`, the netlink and vpp backends | Read `AllowedIPs` as CIDR strings | Does not change: resolution happens in the parse, so every reader sees prefixes |
+| Firewall named-set list | `ze-firewall-conf.yang` `list set`; `firewall/config.go` `parseSet`, `parseSetElements` | Operator-declared kernel set per table, six types, four flags, element timeouts | Replaced: removed whole by the eighth ruling; its users convert to typed policy groups (no layering, no alias) |
+| Kernel-facing model `Set` | `firewall/model.go` `Set`, `Set.validateFlags`, `Set.validateElements`; `nft/lower_linux.go` `lowerSet` | The value a backend programs, with flags and element timeouts | Extends: the firewall builds a `Set` per referenced group in each table; the model and its validation stay for every producer |
+| Policy data lookup and registered reference sources | `policy/registry.go` `BuildRegistry`, `LookupData`, and the foundation design | The registry indexes data by kind and name. The foundation supplies the lookup and address type. | Register four new kinds in policy. Every consumer uses the same lookup over delivered data. |
+| Literal address list | `firewall/address_list.go` `ParseAddressList` | Anonymous interval set, 128 members, one family | Kept for literal-only lists; a list naming a group lowers through the group path |
+| Provided-set IPv6 twin | `firewall/config.go` `expandProvidedTermV6`, `providedV6Twin` | Twins a term whose match names an IRR or domain set | Extends its shape: a term whose address leaf resolves to both families gets an IPv6 twin built the same way, by the group lowering, named `<term>_v6` |
+| Firewall-chosen flags | `nft/lower_linux.go` `lowerAddrListMatch`; CoPP and IRR set builders | The firewall already picks interval (and constant for anonymous literal sets) | Extends: group sets carry interval where members are prefixes or port ranges, and no timeout, dynamic or constant flag |
+| Policy-route set copy | `policyroute/sets.go` `resolveSetReferences`; `translate.go` `referencedSets` | Copies one firewall table set into `ze_pr` | Replaced: the plugin resolves the group itself and copies its per-family sets; the firewall read root and the two-tables ambiguity refusal go |
+| `ConfigReads` delivery | `registry.Registration.ConfigSectionRoots`, `plugin/server/reload_compensation.go` `reloadConfigSections` | A changed root causes a reader to receive its whole set of requested roots. | Add `policy` to the firewall, policy-route and iface registrations and through `container.RegisterSiblingConfigRead` for the network reader. |
+| Interval overlap doctor check | `firewall/doctor_overlap.go` `checkOverlappingIntervalSets` | Warns on overlapping elements of an operator set | Extends: judges each group set the parse builds, and its fix names the group's `cidr` member |
+| WireGuard peer apply | `iface/config_apply.go`, `config_apply_held.go`, `plugins/iface/netlink/wireguard_linux.go` `buildWireguardConfig` and `buildPeerConfig` | Replaces peers and reads allowed IPs as CIDR strings | Resolve before comparison and verify that replacing an old list with nobody removes all previous prefixes. |
+| Port parser and interval writer | `firewall/config.go` `ParsePortSpec`, `nft/lower_linux.go` `encodeSetElementKey` and `portRangeSetElements` | The named set encoder takes one decimal port. The anonymous port path emits ranges including the upper endpoint 65535. | Share the range emitter with named port groups and keep offline trace and readback consistent. |
+| Container forward policy | `network/verify.go` `unwrapSection`, `network/policy.go` `parseForwardChains`, `acceptOf`, `ForwardChain.accepts` | Reads firewall terms and compares a bridge or addressed target against accept matches. | Add the policy input and resolve both destination address and output interface groups. |
+| Boot behavior | `config/service_blocks.go` `RegisterServiceBlock`, `registry.Registration.HoldsBoot` | The reference walk scopes failures by registration. The firewall already holds boot. | The interface registration declares the essential role if still missing. Policy routes register their service block. |
 
 ## Design documents
 
-The pages are DERIVED: `./le spec design documents spec plan/post-release/features/spec-address-group-consumers-1-forwarding.md` (run 2026-12-11).
+The pages are DERIVED: `./le spec design documents spec plan/post-release/features/spec-address-group-consumers-1-forwarding.md`.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/policy` | "`policy { address-group <name> }` is Ze's one named" | agrees | The four match leaves and `allowed-ips` take the shared type; group names reach them only through the `policy-address-group` source, and the local table-set names through a registry that source reads, so no consumer resolves `@name` with code of its own |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The allow and deny source lists of a service" | agrees | Different subject: no service source list is touched; those are `spec-service-source-access-lists.md`'s |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "WireGuard, whose socket the kernel holds, offers the same" | agrees | Different subject: `allowed-ips` is cryptokey routing written by the interface module today, not the source list that ruling places under the firewall |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The settings a client gives feature X (the BFD" | agrees | No leaf defines a group; each consumer leaf names one, and the group stays the policy module's |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "we should use/store the hash of the yang we" | agrees | Different subject; the changed YANG regenerates as any |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache on" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The interactive CLI and config editor follow shell key" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A session editor (SSH, attached console) offers adoption when" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The adoption offer is by identity (account and origin)" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Adopting requires the `config set` permission, the one typing" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Only the sessions of the same user and the" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The config editor's session verbs are verb first" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "A firewall term's `source-address` and `destination-address` are leaf-lists, so" | agrees | The leaves stay leaf-lists; a group is one more member, added and removed one at a time |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "The two rows of 2026-11-26 above hold for the" | agrees | A term naming an unknown group is a firewall config refusal: it fails the start as the parse's other refusals do, and refuses commit, reload and validate |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | A group's sets are ordinary named interval sets; the VPP firewall verifier judges them as it judges a table set, and refuses what it cannot lower |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "A commit fails when it configures a feature that" | agrees | A group programs nothing itself; the firewall and WireGuard keep their data-plane declarations |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "A configuration that holds such a mismatch is refused" | agrees | Different subject; every refusal here is the same at commit, reload, start and validate |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "A BGP prefix-list entry may name an address group" | agrees | Different consumer (`spec-address-group-consumers-2-bgp-policy.md`); the per-family resolution used here is the same |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Same shape: names reach the config engine only through a registered reference source; the local table-set names reach the source by registration, never by a list in the engine |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Every data-plane selector names the plane it programs, `kernel`" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "BGP egress next-hop rewriting belongs exclusively in the export" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Egress export chains configure next-hop rewriting through one underlying" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Within an export chain, explicit next-hop sets (`self`, `unchanged`" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Explicit next-hop addresses in" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Every automatic filter-chain member Ze inserts" | agrees | Different subject; nothing is inserted |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never" | agrees | The firewall and the interfaces are essential services (row below it); the container check is a doctor finding and stops nothing |
-| `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Different subject; no plugin's mandatory value changes |
-| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour whose" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | Different subject |
-| `docs/architecture/core-design.md` | 14b. Firewall and Traffic Control | `internal/component/firewall` | "The firewall configuration parser refuses a literal `source-address` or" | agrees | The literal rule stays; a group's members are judged by the same core rule when the group is committed |
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/policy` | "The short form at the edge of the tree is a screen display only" | agrees | Different subject; `@group` prints as any member |
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/policy` | "A list the printer groups into one multi-entry block" | agrees | Different subject |
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/policy` | "A validation hint whose line is the line that opens" | agrees | Different subject |
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/policy` | "A deactivated list entry never shares its key with another" | agrees | Different subject; no list keyed by a group is added here |
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/policy` | "`ze config edit -f` refuses a config name the folder's" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "The pipe wins: a command path names the subject" | agrees | No command is added; a group's sets show under `show firewall` as any set |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A pipe operation works on the answer of the" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "When BGP graceful restart is enabled, reserve storage for" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "renders its scalar key-value block above" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "`show bgp peer` and `show bgp family` are retired" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP" | agrees | Different subject; a WireGuard peer's prefixes change through config and commit |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "The shell commands `ze interface up`, `down`, `mtu` and" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "Each operational subject owns one rich, logically nested data" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "are standard pipe commands across subjects" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "fits the terminal horizontally" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "Identity-keyed maps no longer exist in `show bgp*` or" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "field names across all five" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "Uniform route payload shape and pipe lookup" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "declares one default selector" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "When the one word typed after a command names" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A word left over after a command's declared grammar" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "the type of the key's value, and has its default key" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "is a registered BGP address-family name only" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A retired spelling whose word stands for the value" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A command may not register a view (a pipe" | agrees | Different subject |
-| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries or" | agrees | No engine operation is added; the groups arrive as a config section |
-| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Different subject |
-| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "At boot, a plugin that only an optional dependency" | agrees | Reading `policy` is a read root, which loads no plugin |
-| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | Different subject |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "With no daemon running, a command that parses a" | agrees | Offline validation of a group reference runs in the reference walk and the in-process verifiers; no program is started for it |
-| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "`ze init` claims every discovered device by default, including" | agrees | Different subject; `ze init` emits discovered kernel prefixes, never a group |
-| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "`ze init --confirm` takes only an explicit answer" | agrees | Different subject |
-| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP" | agrees | Different subject |
-| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "A reload that changes the certificate a serving hub's" | agrees | Different subject |
-| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "An authorized operator can commit the first or a later version" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze refuses to run VPP unmanaged. When VPP is" | agrees | Different subject; WireGuard on VPP receives resolved prefixes like any |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "or by starting the binary directly" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "forwarding continued, and Ze reconnects and can read the state it configured" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "When VPP could have crashed or stopped forwarding, Ze" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "One timer: the alive test and the loss declaration" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "As soon as a loss is declared, Ze makes" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Inside the single timer Ze reconnects to the same pidfd-proven process" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Blackholing during the restart is accepted. Routes are withdrawn" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "systemd configuration: Ze cannot be sure that an OS" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Two limits. The alive test and the loss declaration" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Form (1) adopts on the presence of data" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "A recovery deadline and a crash-loop limit (N restarts" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "After a withdrawal Ze keeps retrying recovery with a" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "The VPP loss itself triggers no withdrawal: no VPP-backed" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "A process on VPP's API socket whose pidfd does" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "On the appliance the image build places the built VPP bundle" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze starts only its own VPP, the one installed" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every Ze patch is ported to VPP version 26" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every appliance image carries Ze's VPP, test images included" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "nFPM stays the tool that assembles the package" | agrees | Different subject |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "VPP is post-release. The first release ships the Linux" | agrees | No VPP work holds anything here; the VPP backends receive resolved prefixes and sets as they receive literal ones |
-| `docs/architecture/update-building.md` | Design decisions | `internal/component/iface` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an" | agrees | Different subject |
-| `docs/architecture/update-building.md` | Design decisions | `internal/component/iface` | "A condition-flip rebuild of a direct row (`refeed-local`) is" | agrees | Different subject |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that programs" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A configuration that holds such a mismatch is refused at" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every data-plane selector names the plane it programs, `kernel` or" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "BGP egress next-hop rewriting belongs exclusively in the export filter" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets`" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`," | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Explicit next-hop addresses in" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every automatic filter-chain member Ze inserts — both built-in BGP" | agrees | Group expansion leaves BGP export chains, next hops and implied steps unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never makes" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which holds" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails at" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family or" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour whose effective" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A firewall term's `source-address` and `destination-address` are leaf-lists, so the" | agrees | Both match leaves remain leaf-lists. An operator can insert or remove one reference without changing other members. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in" | agrees | The packet mark rules leave MPLS route installation unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze provides the built-in `admin` and `read-only` authorization profiles that" | agrees | The existing authorization profiles still govern configuration edits. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A BGP prefix-list entry may name an address group (" | agrees | The shared address type has no length bounds. The BGP consumer owns prefix-list entry bounds. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The pipe wins: a command path names the subject and" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Every pipe operation has a generic implementation that works on any answer" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "When BGP graceful restart is enabled, reserve storage for its" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "In `\| text` and `\| table` output, a record holding" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`show bgp peer` and `show bgp family` are retired into" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The shell commands `ze interface up`, `down`, `mtu` and `mac`" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Each operational subject owns one rich, logically nested data tree." | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`\| status` and `\| summary` are standard pipe commands across" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Human rendering (`\| text` and `\| table`) fits the terminal" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Identity-keyed maps no longer exist in `show bgp*` or anywhere" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`peer` vs `address` field names across all five `show bgp`" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Uniform route payload shape and pipe lookup: Nest" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Every command that has `\| limit` keys declares one default" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "When the one word typed after a command names a" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A word left over after a command's declared grammar, and" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Every command declares, for each of its `\| limit` keys," | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "On `show bgp` and `show bgp rib`, whose" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A retired spelling whose word stands for the value of" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A command may not register a view (a pipe operation" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "A configured object whose name is the word of a" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The one word typed after `show bgp rib` is an" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`\| limit` is pre-processing: it narrows the command's own data," | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries or `none`" | agrees | ConfigReads adds input to existing registered participants. No new operation, event, optional dependency or bus privilege is introduced. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints" | agrees | ConfigReads adds input to existing registered participants. No new operation, event, optional dependency or bus privilege is introduced. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "At boot, a plugin that only an optional dependency edge" | agrees | ConfigReads adds input to existing registered participants. No new operation, event, optional dependency or bus privilege is introduced. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints" | agrees | ConfigReads adds input to existing registered participants. No new operation, event, optional dependency or bus privilege is introduced. |
+| `docs/architecture/firewall/firewall-domain-group.md` | Design decisions | derived | "Replace `firewall domain-group` with an address group: a list fed" | agrees | The remote-group design owns removal of the DNS plugin and its commands. Its replacement is the policy group's dns source. This change adds no DNS definitions. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "With no daemon running, a command that parses a config" | agrees | The external module query and config validation paths use the shared schema. No query starts a backend. |
+| `docs/features/interfaces.md` | Design decisions | derived | "`ze init` claims every discovered device by default, including the" | agrees | Interface discovery and adoption stay unchanged. WireGuard peer changes go through configuration. |
+| `docs/features/interfaces.md` | Design decisions | derived | "`ze init --confirm` takes only an explicit answer: `yes`, `y`," | agrees | Interface discovery and adoption stay unchanged. WireGuard peer changes go through configuration. |
+| `docs/features/interfaces.md` | Design decisions | derived | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration" | agrees | Interface discovery and adoption stay unchanged. WireGuard peer changes go through configuration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "we should use/store the hash of the yang we pre-compiled" | agrees | The changed modules go through the existing cache generation and hash check. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache on its" | agrees | The changed modules go through the existing cache generation and hash check. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The interactive CLI and config editor follow shell key conventions:" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The settings a client gives feature X (the BFD timers" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A session editor (SSH, attached console) offers adoption when it" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The adoption offer is by identity (account and origin). It" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Adopting requires the `config set` permission, the one typing the" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Only the sessions of the same user and the same" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The config editor's session verbs are verb first: `show sessions`" | agrees | The new definitions belong to policy. No BFD ownership, session adoption, permission or editor command changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The allow and deny source lists of a service are" | agrees | A service checks its own source lists. These matches are forwarding policy. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "whose socket the kernel holds" | agrees | WireGuard allowed-ips selects peers. The firewall-owned service source lists stay in the service design. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "`policy { address-group <name> }` is Ze's one named list" | agrees | Every address match here takes policy:address-member. All consumers resolve through the foundation lookup. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Refuse the commit: a deny, drop or reject rule that" | agrees | The common source refuses a list of only empty groups. Explicit none and mixed lists follow the later decisions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "One keyword, `none`, may stand alone in any address list" | agrees | The walk refuses an empty consumer list or literal none beside another entry. The later rows govern blocking rules and empty groups in mixed lists. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A deny, drop or reject rule whose own address list" | agrees | An explicit none on a drop term keeps the rule and matches no packets. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is superseded where it refuses a blocking rule naming a group" | agrees | A group holding none has the same result as literal none on a blocking rule. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Every named definition a config references by `@name` lives under `policy`" | agrees | All six table set types move to five policy lists. Each referencing table gets kernel sets built from the shared lookup. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group names each source of its members by" | agrees | The firewall consumes cidr. The remote-group design adds dns and url through the foundation registry. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A list may name a defined empty group alongside other" | agrees | A standby group may be empty beside a prefix. Editing just the group rebuilds the referring table. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived | "A reload that changes the certificate a serving hub's managed" | agrees | Group edits use the existing config transaction. Fleet provisioning and listener reload stay unchanged. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived | "Thomas chose “Allow first provisioning and later edits from the" | agrees | Group edits use the existing config transaction. Fleet provisioning and listener reload stay unchanged. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Ze refuses to run VPP unmanaged. When VPP is external," | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Ze knows how to manage and restart an external VPP:" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "After a failure, when the VPP process is alive, forwarding" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "When VPP could have crashed or stopped forwarding, Ze reflects" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "One timer: the alive test and the loss declaration use" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "As soon as a loss is declared, Ze makes sure" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | ""Recovered" has exactly two forms. (1) Inside the single timer" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "systemd configuration: Ze cannot be sure that an OS update" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Two limits. The alive test and the loss declaration use" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Form (1) adopts on the presence of data ("We should" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "A recovery deadline and a crash-loop limit (N restarts inside" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "After a withdrawal Ze keeps retrying recovery with a growing" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "The VPP loss itself triggers no withdrawal: no VPP-backed interface" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "A process on VPP's API socket whose pidfd does not" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Ze's own VPP build is always installed with Ze: no" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Ze starts only its own VPP, the one installed with" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Every Ze patch is ported to VPP version 26, and" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "Every appliance image carries Ze's VPP, test images included, by" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "The DEB "built the usual Debian way" of the row" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived | "VPP is post-release. The first release ships the Linux kernel" | agrees | No change to VPP packaging, process ownership or recovery. VPP remains post-release. |
+| `docs/architecture/update-building.md` | Design decisions | derived | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit" | agrees | The firewall change sends no BGP updates and leaves refeed unchanged. |
+| `docs/architecture/update-building.md` | Design decisions | derived | "A condition-flip rebuild of a direct row (`refeed-local`) is a" | agrees | The firewall change sends no BGP updates and leaves refeed unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "When `\| implied` modifies an existing config line (such as" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Everything on the bus is a participant named by its" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "A `send > to` list written on a participant replaces" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "A `receive > from` list limits who may address a" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "A send and a receive allow-list of message names (" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "What is written on the participant and what is written" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "The bus does not arbitrate between participants: no exclusive-role rule," | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "One display shows every registered default beside what the operator" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only," | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "Route distribution that is not normal BGP distribution is controlled" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "An origin NLRI that carries an explicit `path-information` (Path Identifier" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived | "The dissemination role graph is compiled once per input generation" | agrees | The transaction delivers policy through ConfigReads. There is no new bus participant, filter, route distribution or listener change. |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | derived | "The RIB owes no order between different prefixes it sends" | agrees | No RIB publication, forwarding refusal count or peer state changes. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | derived | "Record the exact count, latest reason and time for each" | agrees | No RIB publication, forwarding refusal count or peer state changes. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "No default: refuse to start Looking Glass unless auth-mode (open," | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Login form + session cookie (matching the web UI), plus" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Gate the JSON API under the same per-user authentication as" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "Enforce each authenticated user's RBAC profile against the underlying show" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "A browser that presents no credential to the web UI," | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The shared-secret authentication mode, and the leaf that holds its" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The looking glass is a public service that needs neither" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | derived | "The RFC 8522 API follows the same rule as the" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "The looking glass may serve plain HTTP, because what it" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "A certificate that cannot be presented never stops ze from" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers" | agrees | Configuration examples in web test data change. Listeners, authentication, certificates and Looking Glass access stay unchanged. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived | "For a declared device that has never connected, Thomas chose" | agrees | No new managed device state or alarms. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel" | agrees | Kernel tests declare their own Linux capability needs. Existing interop scenarios and recovery timing stay unchanged. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison when the first route" | agrees | Kernel tests declare their own Linux capability needs. Existing interop scenarios and recovery timing stay unchanged. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Repair the scoped VPN helper startup race in spec #4." | agrees | Kernel tests declare their own Linux capability needs. Existing interop scenarios and recovery timing stay unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "A peer with `rib from disable` answers a route refresh" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "An ExaBGP script is an ordinary bus endpoint that runs" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "The routes of a migrated ExaBGP script skip the RIB," | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived | "Preserve LLGR_STALE on every further advertisement of a route whose" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived | "Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/route-selection.md` | Design decisions | derived | "The BGP RIB resolves next hops against directly connected networks" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "Interface and neighbor change re-advertisement runs the first flip immediately," | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "The unit of an interface or neighbor change re-advertisement is" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived | "A peer's link scope is published by the watch fan-out," | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/meta/role.md` | Design decisions | derived | "Follow the RFC, BIRD and FRR for a private-ASN OTC" | agrees | Forwarding matches use configuration. The change leaves BGP, ExaBGP, route selection and peer reactions unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "The short form at the edge of the tree is" | agrees | Group names use ordinary keyed lists. The printer, key uniqueness, hints and editor grammar stay unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A list the printer groups into one multi-entry block prints" | agrees | Group names use ordinary keyed lists. The printer, key uniqueness, hints and editor grammar stay unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A validation hint whose line is the line that opens" | agrees | Group names use ordinary keyed lists. The printer, key uniqueness, hints and editor grammar stay unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "A deactivated list entry never shares its key with another" | agrees | Group names use ordinary keyed lists. The printer, key uniqueness, hints and editor grammar stay unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived | "`ze config edit -f` refuses a config name the folder's" | agrees | Group names use ordinary keyed lists. The printer, key uniqueness, hints and editor grammar stay unchanged. |
+| `docs/architecture/config/system-update.md` | Design decisions | derived | "A Ze release is named YY.WW.DR: the two-digit ISO 8601" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "D-1, a VPP API loss with the process alive, is" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "When Ze adopts the VPP, retained owners are read back" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "Adoption happens only inside the single VPP loss timer: a" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "D-1 (a VPP API loss with the process alive) resolves" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/appliance/self-update.md` | Design decisions | derived | "The automatic update is for Linux only. The appliance is" | agrees | Typed groups change neither VPP adoption nor release and appliance updates. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "Configuration restore uses the active saved filter records in an" | agrees | Groups are delivered as configuration. No runtime store, restore or restart marker changes. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "During a live configuration restore, stage the selected configuration with" | agrees | Groups are delivered as configuration. No runtime store, restore or restart marker changes. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived | "Keep the BGP graceful-restart marker beside the database: a private" | agrees | Groups are delivered as configuration. No runtime store, restore or restart marker changes. |
+| `docs/contributing/running-commands.md` | Design decisions | derived | "Every Go command le starts, a test run included, keeps" | agrees | The existing test runner manages scratch space and caches. |
+| `docs/contributing/running-commands.md` | Design decisions | derived | "The age floor below which the store trim and" | agrees | The existing test runner manages scratch space and caches. |
+| `docs/architecture/cli/command-completion.md` | Design decisions | derived | "A keyed `\| limit` key that declares a value check" | agrees | Group names complete through schema references. No command selector changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "The proposed alarm defaults apply together" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "Resource high at reconnect" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "When a critical alarm becomes visible again" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "For Force complete on a staged rollout" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "Add the device Alarms tab" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | `internal/component/web` | "Do not build the fleet interface in ze by default" | agrees | Only the web download fixture changes. Fleet builds, alarms and rollout behavior stay unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "At each apply the nftables backend deletes every Ze table it is about to program that the kernel already holds, and adds it again in the same batch with its sets and their elements, so every named set is programmed whole from the configuration at every firewall apply." | agrees | Each table builds its own sets in the existing apply batch. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "A named set element's configured `timeout` reaches the kernel as that element's timeout only when its set carries `flags-timeout`; on a `flags-interval` address set it rides the interval's start element." | agrees | The backend keeps the model flags and per-element timeout path. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "Because each apply adds a set's elements again, a configured element timeout counts from the last firewall apply rather than from the commit that wrote it, and an element the kernel expired is programmed again at the next apply." | agrees | The measured reload behavior informs the timeout choice. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "`flags-dynamic` and `flags-constant` are lowered to the kernel set's dynamic and constant flags and change nothing else in Ze: no rule the firewall lowers adds or updates a set element from the packet path, so the elements of a dynamic set come only from the configuration, and Ze never changes a constant set's elements after creation because it adds the whole table again at each apply." | agrees | The firewall chooses the flags. Packet-triggered updates belong to the dynamic-group spec. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "Verify refuses `flags-constant` beside `flags-dynamic` or `flags-timeout`, and refuses an element timeout in a set without `flags-timeout`." | agrees | The model retains its flag checks for internal producers. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "Only three match fields read a named set: an address match reads an `ipv4` or `ipv6` set, a port match an `inet-service` set, and an interface match an `ifname` set. No match reads a `mark` or `ether` set." | agrees | Only address, port and interface matches need conversions. MAC and mark groups have no reader yet. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/component/firewall` | "The firewall already chooses the kernel set flags itself for the sets it builds: an address match holding more than one prefix is lowered to an anonymous set with the constant and interval flags, and the CoPP neighbor sets and the IRR sets carry the interval flag." | agrees | The existing anonymous set and producer paths continue to own their flags. |
+| `docs/architecture/core-design.md` | 14b. Firewall and Traffic Control | `internal/component/firewall` | "a `@set` reference beside other members" | departs | The first and eighth rulings replace table sets with policy groups and allow references beside literals. The literal-only path retains its limits. |
+| `docs/architecture/policyroute/policy-routing.md` | A `@set` reference is a copy of a firewall table's set | `internal/plugins/policyroute` | "The firewall section is a read root of the plugin" | departs | Under ruling eight the plugin reads policy definitions and builds its own sets in `ze_pr`. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Config: `policy address-group <name> address <member>`, and a consumer leaf holding `@<name>`, from a file, the editor or an API config session
+- Config: a typed group under `policy` (`address-group noc { cidr [ ... ]; }`, `port-group web { port [ ... ]; }`, `interface-group uplinks { interface [ ... ]; }`), and a consumer leaf holding `@<name>`, from a file, the editor or an API config session
 
 ### Transformation Path
-1. Write path and commit: the leaf's shared type sends every value to the `policy-address-group` source with the leaf's position. The source accepts a literal by the member rule, `@x` naming a group, and `@x` naming a local name a registered provider answers for that position (a set of the same firewall table; a firewall table set for a policy route). It refuses `@x` that is both, naming the group and the set (C-1 (a)), and `@x` that is neither.
-2. Delivery: the firewall component, the policy-route plugin, the container plugin and the iface component declare `ConfigReads: policy`, so the groups reach them at Stage 2 and at each commit or SIGHUP that changes `policy`, in process and forked.
-3. Firewall parse: `ParseFirewallConfig` takes the delivered groups beside the firewall section. A leaf whose members are literals only keeps today's path. A leaf naming a group resolves through the core leaf to per-family prefixes in written order (literals and groups) and lowers to one named interval set per family in that table: named for the group when the leaf is that one group (shared by every term of the table naming it), otherwise named for the term's leaf. Covered members collapse inside the set (same membership). In an `inet` table a leaf holding both families makes the term an IPv4 term and an IPv6 twin, as domain groups do; in an `ip` or `ip6` table only the table's family is taken. The sets are declared in the parsed table itself, so `dropTablesMissingAProvidedSet` never sees them as provided sets.
-4. Policy route: a group reference resolves in the plugin through the core leaf; its per-family sets are copied into `ze_pr` and the rule gets one term per family the group holds.
-5. Container check: `acceptOf` resolves `@group` members to prefixes and judges them; a table `@set` stays unjudged.
-6. WireGuard: `parseWireguardPeer` resolves `allowed-ips` through the core leaf into prefix strings, so the backends, the apply equality and `show mtu` see prefixes; the interface verify refuses one prefix on two peers of the interface.
+1. Write path and commit: the leaf's shared type (foundation) judges every value against its siblings. Unknown names, a list of empty groups only, and a sourced group at a commit-only leaf are refused there. The consumers below meet only lists the foundation accepted.
+2. Delivery: each registration reads `policy` through `ConfigReads`, preserving existing roots except the obsolete policy-route read of `firewall`. The network extension adds the read through `container.RegisterSiblingConfigRead`. `policy/route` stays the sole owning root of policy routing. A policy-only delivery without that owned root never creates a route. Honor an explicit removal of the owned root as deletion. Verify and apply build the same lookup from that transaction, including in forked mode. A group-only edit must recheck all referring rules. Refuse a missing delivery rather than using the previous transaction.
+3. Firewall parse: `ParseFirewallConfig` receives the foundation lookup over the delivered `policy` section. The doctor constructs it from the same candidate tree. Per leaf, use these rules.
+   - Literals only: today's path, unchanged.
+   - A sole `@group` builds one named set per usable family, shared across terms within a table. Use `pg4_`, `pg6_`, `pgp_` and `pgi_` for address families, ports and interfaces. For a name too long for `ValidateName`, use a distinct `pgh_` prefix and the hexadecimal SHA-256 of the kind, family and name. Check generated names for collisions before apply and refuse any conflict with both origins and a rename fix. Keep the group identity for diagnostics.
+   - For a mixed list, enforce the existing limit of 128 written members before expanding references. The literal subset keeps its literal checks, including the single-family check. Resolve and collapse covered prefixes for each family. Pass one prefix to the masked comparison path and several to the existing anonymous constant interval set. A group expansion does not count against the written-member limit. Retain the former set input limit of 65,536 members per generated family and reject excess at verify with the group and a split fix.
+   - A group holding `none` contributes zero members; a defined empty group contributes zero members.
+   - A present address leaf resolving to nobody uses a named empty set for each applicable family. An empty set lookup is always false. Never erase that predicate or pass an empty list to `PrefixListSetType`. A truly absent leaf alone omits its predicate.
+4. Intersect the table family with the families of every address predicate, literals included. An absent predicate imposes no restriction. A nobody predicate keeps the other side's possible families and matches nothing. Refuse disjoint nonempty predicates and an address list with no usable member for its table, naming both sides and a correction. In `inet` emit the applicable IPv4 and IPv6 rules adjacent, retaining their actions and order. If both apply, use the provided twin naming convention and reject a duplicate generated term name. Coordinate with `expandProvidedTermV6` to split each term only once. Verify compatibility with the other matches and actions before apply. A backend that cannot represent a term exactly refuses it at verify.
+5. Use named `inet-service` sets for port groups. Single ports use the scalar encoder. When any entry is a range, apply the interval flag and emit the sorted merged entries with `portRangeSetElements`, including a range ending at 65535. `evalPortSetMatch`, listing and readback must agree on inclusive endpoints. Interface groups use exact `ifname` keys. Static named address sets carry the interval flag. The anonymous literal path keeps its own constant flag.
+6. Policy routes: change the two scalar address leaves to ordered leaf-lists of `policy:address-member`, preserving bare single values. `parsePolicyMatch` takes both delivery shapes through `configvalue.LeafList`. Replace the single-set slots in `PolicyMatch` with the resolved family matches. Use the same firewall builders as the term path, including mixed lists and nobody. `referencedSets` deduplicates each needed set in `ze_pr`. `ruleTerms` preserves adjacent per-interface rules within each family. `rules_diff.go` compares resolved membership so a group edit cannot leave an old rule installed. Run the same translation at verify and apply.
+7. Container check: `acceptOf` resolves destination prefixes and output interface names over the delivered lookup. Preserve the existing bridge-or-target heuristic, but never treat an explicit nobody predicate as an unconstrained accept. Missing or invalid definitions propagate an error.
+8. WireGuard: resolve `allowed-ips` before comparing peer state. Preserve the set of prefixes, including distinct more-specific prefixes. Reject identical prefixes on different peers of the same interface. Literal or referenced `none` replaces the peer's old prefixes with no allowed addresses. Check actual device readback.
+9. At startup preserve the firewall's boot requirement. Make the interface component declare `HoldsBoot` as required by the essential services decision. The policy-route plugin registers `policy/route[*]` as a service block, so a bad reference leaves out only the affected policy route and reports the original cause and fix. Test the reference walk and service-block pairing on these paths. Failed reloads keep the previous tables, routes and peers.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config engine ↔ policy component | the `policy-address-group` source; local names from the core leaf's provider registry | Source read; registry is new |
-| Firewall / policy route ↔ core leaf | provider registration from `init()`; resolution calls | Placement (`ai/doors/core.md`) |
-| Engine ↔ forked policy-route and container plugins | the `policy` section over `ConfigReads` | `joinConfigReads` read by the foundation |
+| Config engine ↔ consumers | the foundation's shared type and reference source | foundation |
+| Firewall, iface ↔ policy definitions | Delivered `policy` section through the core lookup | No new component imports (A-6) |
+| Engine ↔ forked policy-route and container plugins | `policy` over `ConfigReads` | `reloadConfigSections` sends whole input on a read-root change (A-2) |
 
 ### Changed-Wire Census
 
-**Search evidence:** scope `internal`, `test`, `docs/guide`, `docs/architecture` (2026-12-11). Terms: `source-address`, `destination-address`, `allowed-ips`, `ParseFirewallConfig(`, `acceptOf`, `AllowedIPs`. Positive controls: `firewall/config.go` `parseFromBlock` (reader, found), `policyroute/sets.go` `firewallSetCatalog` (reader of the firewall section, found). Callers of `ParseFirewallConfig`: `firewall/engine.go`, `firewall/register_contribution.go`, `firewall/doctor_overlap.go`, `policyroute/sets.go`. Readers of `AllowedIPs`: `iface/config_apply.go`, `iface/config_apply_held.go`, `plugins/iface/netlink/wireguard_linux.go`, `plugins/iface/vpp/wireguard.go`, `mtu/cmd/run.go`, `iface/emit.go` (discovered state). No RPC changes; the nft and VPP rulesets gain sets of the existing kind.
+**Search evidence:** 2026-12-12, scope `internal`, `test`, `docs`, `etc`, `cmd`; terms `type (ipv4|ipv6|inet-service|ifname|ether|mark)`, `flags-(interval|timeout|constant|dynamic)`, `set <name> {`, `"set":`, `firewall table <t> set `, `ParseFirewallConfig(`, `acceptOf`, `AllowedIPs`. Positive controls: `test/firewall/firewall-match-in-set-addr.ci` (writer, found), `policyroute/sets.go` `firewallSetCatalog` (reader, found). False positives excluded by reading: `iface/netlink/rpf_linux.go` (a comment describing its own nft table), `bgp/reactor/policy_reload_test.go` (a Go `type mark` struct).
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| Config leaf `firewall ... term ... from source-address`/`destination-address` holding `@group` | writer | the operator; `test/parse/firewall-address-group-*.ci` | YANG typedef `ip-prefix` | New member kind; literal and `@set` forms preserved |
-| Config leaf `firewall ... term ... from source-address`/`destination-address` holding `@group` | reader | `firewall/config.go` `parseAddressMatch` via `ParseFirewallConfig` from `engine.go`; `doctor_overlap.go`; `register_contribution.go` (a contributed section carries no group and keeps `@` as a table set); `policyroute/sets.go` `firewallSetCatalog`, which parses the whole firewall section to list declared sets and so must pass the groups it reads, or a term naming a group would refuse every policy route that names a set; container `acceptOf` | grep of `ParseFirewallConfig(` | Changed: engine, doctor and the policy-route catalog get the groups (`TestFirewallSetCatalogWithGroupTerm`: a firewall term naming `@noc` beside a literal does not refuse a policy route naming a table set); contribution preserved |
-| nft ruleset sets for a group | writer | the kernel and VPP firewall backends applying the parsed tables | `registry.go` `mergeSameNameTables` read | New sets of the existing named interval kind |
-| nft ruleset sets for a group | reader | the kernel; `show firewall`; the firewall overlap doctor check | `registry.go` read | Preserve: no reader changes shape |
-| Config leaf `policy route ... from source-address`/`destination-address` holding `@group` | writer | the operator; `test/parse/policy-route-address-group.ci` | YANG leaf read by grep | New |
-| Config leaf `policy route ... from source-address`/`destination-address` holding `@group` | reader | `policyroute/sets.go` `resolveSetReferences`; `translate.go` `parseAddressMatch` | read | Changed |
-| Config leaf `interface wireguard ... peer ... allowed-ips` holding `@group` | writer | the operator; `test/parse/wireguard-allowed-ips-group.ci` | YANG leaf-list read by grep | New |
-| Config leaf `interface wireguard ... peer ... allowed-ips` holding `@group` | reader | `iface/config.go` `parseWireguardPeer`, then every `AllowedIPs` reader listed above | read | Changed at the parse only; downstream preserved |
+| `firewall table * set *` config | writer | `test/firewall/firewall-match-in-set-addr.ci`, `firewall-match-in-set-port.ci`, `firewall-set-interval-cidr.ci`, `firewall-vyos-feedback.ci` (ipv4 and ifname sets), `firewall-set-element-timeout.ci`, `firewall-set-flags-validate.ci`; `test/parse/firewall-address-list-rejected.ci`, `firewall-nft-accepts-basic.ci`, `firewall-prefix-canonical-accepted.ci`, `policy-route-set-reference.ci`, `vyos-guide-example.ci`; `test/policy/policy-set-reference.ci` | grep, each listed file holds a `type` line | Converted to typed groups and `@name`, same members, same assertions on traffic; the two flag and timeout tests follow C-1 |
+| Kernel set names in a table | writer | the firewall parse naming each group set (reserved prefix, family, group name); the kernel and VPP backends programming it (`nft/lower_linux.go` `lowerSet`) | `lowerSet` read | New names for sets that were operator-named |
+| Term address leaves holding `@group` | writer | the operator; `test/parse/firewall-address-group-*.ci`, the converted census tests; the port and interface leaves likewise | YANG leaves read | New member kind beside literals; the old table-set meaning of `@name` goes with the list |
+| Policy-route leaves holding `@group` | writer | the operator; `test/firewall/policy-route-address-group.ci`, the converted `policy-route-set-reference.ci` and `policy-set-reference.ci` | YANG leaves read by grep | Changed meaning: `@name` names a group, no longer a firewall table set |
+| `allowed-ips` holding `@group` | writer | the operator; `test/parse/wireguard-allowed-ips-group.ci` | YANG leaf-list read | New member kind; host bits now refused |
+| nft ruleset | reader | `nft/readback_linux.go`, `show firewall`, netfilter fixtures | Kernel set key and interval decoding | Check generated names and the inclusive endpoints of port ranges against offline trace. |
+| `firewall table * set *` config | writer | Go test configs: `firewall/config_test.go`, `doctor_overlap_test.go`, `engine_test.go`, `ifname_hoplimit_test.go`; `policyroute/sets_test.go`, `config_test.go`; `web/handler_golden_input_test.go` with `web/testdata/handler/get-config-download.txt`; any further hit of the census terms at implementation | grep | Converted; a test whose subject was the set list itself is replaced by the group equivalent and judged (`ze-test-judge`) |
+| `firewall table * set *` config | writer | docs: `docs/guide/firewall.md`, `docs/guide/policy-routing.md`, `docs/guide/migrating-from-vyos.md`, `docs/guide/ospf.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/doctor-and-health-checks.md`; published-site test data `internal/le/site/testdata/published-configuration.md`, `published-yang-config-tree.json` (regenerated from YANG) | grep | Converted; `docs/research/bird-bgp-reference.md` is a research note about BIRD, read at implementation and left if it shows no Ze config |
+| `firewall table * set *` config | reader | `firewall/config.go` `parseTable`/`parseSet`; `firewall/doctor_overlap.go`; `policyroute/sets.go` `firewallSetCatalog`; the YANG schema | read | Removed with the list; doctor check retargeted (AC-14); policy routes resolve groups (AC-10) |
+| Kernel set names in a table | reader | `internal/test/fixture/netfilter_fixture_firewall.go` (lists set `transient` of `ze_fw10_009`), the `.ci` fixtures that `nft list set` by name, `show firewall`, the web firewall sets page, `firewall/explain.go` | read | The names change to the generated group names; each fixture is updated to the new name and keeps its assertion |
+| Term address leaves holding `@group` | reader | `firewall/config.go` `parseAddressMatch` via `ParseFirewallConfig` from `engine.go`, `register_contribution.go` (a contributed section names no group), `doctor_overlap.go`; container `acceptOf` | grep of `ParseFirewallConfig(` | Changed: every caller passes the delivered groups; a contributed section keeps its own path |
+| Policy-route leaves holding `@group` | reader | `policyroute/config.go` `parsePolicyMatch`, `sets.go`, `model.go` `PolicyMatch`, `translate.go` `ruleTerms`, `rules_diff.go` | The current match holds a scalar address and one set per field. | Accept one string or several addresses and compare every resolved family before deciding to reinstall. |
+| `allowed-ips` holding `@group` | reader | `iface/config.go` `parseWireguardPeer`, then `config_apply.go`, `config_apply_held.go`, `plugins/iface/netlink/wireguard_linux.go`, `plugins/iface/vpp/wireguard.go`, `mtu/cmd/run.go` | read | Changed at the parse only; downstream preserved |
+| nft ruleset | writer | nft firewall backend | `lowerSet` and `portRangeSetElements` | Named intervals and interface keys remain kernel sets. VPP verifies independently and refuses anything it cannot express. |
+| Typed policy definitions | writer | `ze-policy-conf.yang` group lists, editor and API config sessions, converted repo configs | The policy module owns the augmented root. | Add the four typed definitions with one member list apiece. |
+| Typed policy definitions | reader | policy reference sources, the four consumers above and container `network/verify.go` | `registry.ConfigSectionRoots`, `reloadConfigSections`, `RegisterSiblingConfigRead` | Use the candidate policy section. Reapply when only a definition changes. |
+
+When two tables use the same old name, merge only equal definitions of the same kind. For distinct contents, choose unique policy names and rewrite each old reference according to its table. Keep unrelated policy definitions untouched. Preserve negative fixtures as negative cases with explicit reasons. Convert both source and expected output for generated fixtures. Remove obsolete recommendations to create table sets from diagnostic text, YANG help and tests. A timed set has no equivalent static lifetime under the recommended option. Never convert it silently to a permanent block.
 
 ### Integration Points
-- `addressgroup` local-name provider registry (new, core leaf) - firewall and policy route register from `init()`
-- `policy-address-group` source - reads the providers for the leaf's position
-- `registry.Registration.ConfigReads` - `policy` added on four registrations
-- `firewall.ParseFirewallConfig` - takes the delivered groups
+- `registry.Registration.ConfigReads` - `policy` on four registrations, replacing the policy-route `firewall` read
+- `firewall.ParseFirewallConfig` - takes the delivered groups; every caller passes them
+- `internal/core/policygroup` - one definition lookup over the delivered `policy` section
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
 | No bypassed layers | Yes | Groups reach consumers only as config |
-| No unintended coupling | Yes | Firewall and policy route register into core; neither imports the policy component |
-| No duplicated functionality | Yes | Lowering reuses the domain-group shape; resolution is the core leaf's |
+| No unintended coupling | Yes | Only core value types cross the boundary. No consumer imports the policy component. |
+| No duplicated functionality | Yes | One resolver (the foundation's); the firewall's set list, a second definition kind, is removed |
 | Zero-copy preserved where applicable | Yes | Resolution runs per commit; no per-packet work |
-| Registration over hardcoding, outbound | Yes | Local names are registered by their owners |
-| Registration over hardcoding, inbound | Yes | Searched: the reference source, `parseAddressMatch`, `resolveSetReferences`, `acceptOf`; none gains a name list; the source reads the provider registry |
+| Registration over hardcoding, outbound | Yes | Policy registers each additional kind using the foundation mechanisms. |
+| Registration over hardcoding, inbound | Yes | Searched `parseAddressMatch`, `parsePortMatch`, `parseInterfaceMatch`, `resolveSetReferences`, `acceptOf`: none gains a name list |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The reference walk hands the source the leaf's position, so a provider can find the term's table | `ReferenceSource` takes `root` and `at []string` | Local names cannot be scoped to a table; the source then accepts any table's set and the firewall verifier keeps the table check | `TestLocalNamesScopedToTable` | partly read |
-| A-2 | A commit that changes only `policy` re-verifies and re-applies every consumer that reads it | `ConfigReads` delivery at commit, `joinConfigReads` | A group edit would not reach a running firewall; the delivery would need the reload participants widened | `test/reload/firewall-address-group-edit.ci` | unvalidated |
-| A-3 | The VPP firewall backend lowers a named interval address set of a table as it lowers an operator set | the VPP verifier judges sets | A term naming a group is refused on VPP at commit; permitted by exact or refuse | VPP verifier unit test | unvalidated |
-| A-4 | The kernel moves an allowed IP to the last peer that claims it, so two peers with one prefix lose it silently today | WireGuard cryptokey routing keeps one peer per prefix | The refusal is still correct: the configuration is ambiguous | `TestWireguardPrefixOnTwoPeersRefused`; netlink integration test | unvalidated |
-| A-5 | No repository config writes `allowed-ips` with host bits | not searched | Each found is converted in the same work | grep of `test/`, `docs/`, `etc/` at implementation | unvalidated |
+| A-1 | A read of `policy` alongside ownership of `policy/route` sends both sections without changing auto-load | `registry.go` `ConfigSectionRoots`, `policyroute/register.go` `configRoot` | A policy-only config could incorrectly start a reader | `TestFirewallReadsGroupLists` and forked policy-route fixture | producer read, runtime check owed |
+| A-2 | A group-only commit resends the reader's complete input | `plugin/server/reload_compensation.go` `reloadConfigSections` checks all requested roots for changes when `ConfigReads` is nonempty | Stale kernel state | `test/reload/firewall-address-group-edit.ci` | producer read, runtime check owed |
+| A-3 | The VPP firewall verifier judges a named group set as it judges an operator set today | `docs/architecture/core-design.md` Design decision on the VPP verifier | A group term is refused on VPP at commit, which exact-or-refuse permits | VPP verifier unit test | unvalidated |
+| A-4 | Exact names use the existing ifname encoding | `firewall/model.go` `validateIfnameElements`, `nft/lower_linux.go` `encodeSetElementKey` | An unsupported key would match incorrectly | `TestInterfaceGroupSet` | source read |
+| A-5 | Generated names satisfy `ValidateName` including after hashing | `firewall/model.go` `maxNameLen` is 255 | Reject a collision before applying | `TestGroupSetNameLength` | boundary test owed |
+| A-6 | No new component import is needed | The foundation lookup accepts a delivered policy section | A forbidden import would break a gated build | `./le arch tier check` and forked-reader tests | design checked |
+| A-7 | Existing literal peer configs use network addresses | The old pattern permits host bits, including inputs a direct model equality test uses deliberately | Convert any config offenders, retain direct model tests | Audit `allowed-ips` in configs and check converted examples | config audit owed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A generated set name collides with an operator set | a duplicate set at apply | Generated names use a prefix the firewall reserves; an operator set taking it is refused with a rename fix |
-| R-2 | A twin term changes counters or order the operator reads | `show firewall` output | The twin follows the domain-group naming, right after its term; documented in the firewall guide |
-| R-3 | Both address leaves name groups whose families do not meet, so no term can match | an empty ruleset term | Refused at commit naming both leaves |
-| R-4 | A forked policy-route plugin resolves against a stale `policy` | a rule naming a deleted group | Reference walk refuses the deletion while the rule names it (foundation AC-6) |
-| R-5 | `acceptOf` still silently skips a table `@set` | doctor finding missing | Documented in the check's description as today; groups are judged |
+| R-1 | A generated set name collides with a provided set name (IRR, domain) | a duplicate set at apply | The reserved prefix differs from `irr_` and the domain prefix; a test lists both in one table |
+| R-2 | A twin term changes the counters or order the operator reads | `show firewall` output | The twin follows the provided-set naming, right after its term; documented in the firewall guide |
+| R-3 | Both address leaves name groups whose families do not meet | an empty ruleset term | Refused at commit naming both leaves (AC-7) |
+| R-4 | A forked consumer resolves against a stale group list | a rule naming a deleted group | The foundation refuses deleting a group a leaf names; delivery carries the list on each commit (A-2) |
+| R-5 | Converting a test loses what it proved | the converted test passes against a stub | Each converted test keeps its traffic or kernel assertion; any test whose subject goes with the list is judged by `ze-test-judge` |
+| R-6 | An element timeout an operator relied on disappears | an operator config with `timeout` refused | C-1 puts the choice to Thomas before removal; the migration guide explains the effects of changing a timed rule |
+| R-7 | The container check still has a `@` member it cannot judge once `spec-firewall-remote-group.md` marks firewall leaves as sourced readers | a skipped sourced group | That spec owns reading stored data; until then every group here is commit-only and judged |
+| R-8 | A doc or fixture keeps the old set syntax | `./le doc check all`, the fixture failing on a missing set | The census lists every carrier; the YANG removal makes a stale `.ci` config fail loudly |
+| R-9 | `spec-firewall-dynamic-address-group.md` loses the table set it planned to fill | its design still names `firewall table set` | Its open question is named in its own Task by the foundation's sibling list; nothing here removes a packet-fill feature, because none exists |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | A firewall table refused or a term lowered wrongly; a WireGuard peer losing a prefix |
+| What breaks if this is wrong? | A firewall table refused or a term lowered wrongly; a WireGuard peer losing a prefix; a converted test that no longer proves its case |
 | How is it reverted? | Each phase is its own commit |
-| Who else touches this path? | `spec-service-source-access-lists.md` (WireGuard source table), `spec-firewall-remote-group.md` (URL-fed groups) |
+| Who else touches this path? | `spec-firewall-remote-group.md` (sourced groups in the firewall, domain-group removal), `spec-service-source-access-lists.md`, `spec-firewall-dynamic-address-group.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| A config with a term `source-address @noc` through `ze config validate` | → | the shared source, `ParseFirewallConfig` with groups | `test/parse/firewall-address-group-term.ci` |
+| A config with a term `source-address @noc` through `ze config validate` | → | the shared type, `ParseFirewallConfig` with groups | `test/parse/firewall-address-group-term.ci` |
 | The same config started in the daemon | → | the firewall engine applying the group sets | `test/firewall/address-group-sets.ci` (needs-linux) |
-| A term `@x` where table set `x` and group `x` exist | → | the source's disambiguation | `test/parse/firewall-address-group-ambiguous.ci` |
-| A policy route `source-address @noc` | → | `resolveSetReferences`, `translate` | `test/firewall/policy-route-address-group.ci` (needs-linux) |
-| A WireGuard peer `allowed-ips [ @branch ]` | → | `parseWireguardPeer` resolution | `test/parse/wireguard-allowed-ips-group.ci` |
+| A config holding `firewall table t set x` | → | the schema without the list | `test/parse/firewall-set-list-removed.ci` |
+| A term `@standby` beside a literal, then `standby` gains a member | → | the group lowering and delivery on commit | `test/reload/firewall-address-group-edit.ci` (needs-linux) |
+| A port term `destination-port @web`, an interface term `input-interface @uplinks` | → | the port and interface lowering | `test/firewall/firewall-match-in-set-port.ci` (converted), `test/firewall/firewall-vyos-feedback.ci` (converted) |
+| A policy route `source-address @noc` | → | the plugin's resolution and `translate` | `test/firewall/policy-route-address-group.ci` (needs-linux) |
+| A WireGuard peer `allowed-ips [ @branch 10.9.0.0/24 ]` | → | `parseWireguardPeer` resolution | `test/parse/wireguard-allowed-ips-group.ci` |
 | A published container port behind a drop chain whose accept term names `@containers` | → | `acceptOf` | `test/container/port-blocked-address-group.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Group `noc` = 198.51.100.0/24, 2001:db8:100::/48, 192.0.2.7; an `inet` table term `source-address @noc then accept` | Commit accepted; the kernel table holds an IPv4 set with 198.51.100.0/24 and 192.0.2.7/32 and an IPv6 set with 2001:db8:100::/48; the term and its IPv6 twin match on them; a packet from 192.0.2.7 is accepted | Literal-only terms keep their anonymous set: their lowering is unchanged |
-| AC-2 | A term `source-address [ @noc 203.0.113.0/24 ]`, and one with 300 members through two groups | Both accepted; the members of each family form one set of that term's leaf; no 128-member refusal | The literal-only list keeps its 128-member cap and its fix |
-| AC-3 | Table `t` declares set `x`; group `x` exists; a term of `t` names `@x` | Commit and `ze config validate` refused naming `firewall table t set x` and `policy address-group x`, fix: rename one of them | `@x` naming only a set of `t` keeps today's meaning; `@x` naming only a group resolves to it |
-| AC-4 | Tab after `@` in a term of table `t` | Offers the sets of `t` and every group | Sets of other tables are not offered: a set is table-local |
-| AC-5 | Group `mixed` (IPv4 and IPv6) named in a table of family `ip`; group `v6only` named there | `mixed` lowers its IPv4 members only; `v6only` is refused: no member of family `ip`, fix: name the term from a table of family `ip6` or `inet`, or add IPv4 members | IPv6 members in an `ip` table: no packet of that family reaches the table, so taking only IPv4 is exact |
-| AC-6 | Group `empty` with no address, named by a drop term | Accepted; the term names an empty set and matches no packet | An empty group exists (foundation AC-10); membership in an empty list is false |
-| AC-7 | Group with 10.0.0.0/8 and 10.1.0.0/16 in a term | Accepted; the set holds 10.0.0.0/8 only | The covered member: identical membership, and a kernel interval set refuses overlapping intervals |
-| AC-8 | Source names a v4-only group, destination a v6-only group, in one term | Refused: the term can match no packet, naming both leaves | Terms whose leaves share a family |
-| AC-9 | A policy route rule `source-address @noc` (mixed group) with `then table 100` | Commit accepted; `ze_pr` holds the group's two sets and one term per family; a packet from 198.51.100.9 is marked and routed by table 100 | `@set` naming one firewall table set keeps today's copy |
-| AC-10 | A policy route `@x` where a table set `x` and group `x` exist | Refused as AC-3, naming the table and the group | Distinct names |
-| AC-11 | Container network 10.88.0.0/24, a published port, a forward drop chain whose accept term reads `destination-address @containers` holding 10.88.0.0/24 | No port-blocked finding; with `@containers` holding 10.99.0.0/24 the finding names the container, the chain and the fix | A term naming a table `@set`: the check reads no set, as its description says |
-| AC-12 | WireGuard peer `allowed-ips [ @branch 10.9.0.0/24 ]`, `branch` = 10.1.0.0/24, 2001:db8:1::/48 | The kernel peer holds the three prefixes; `show interface` lists them | Literal-only peers program as today |
-| AC-13 | Two peers of `wg0` reaching 10.1.0.0/24 (one through a group) | Refused naming both peers and the prefix, fix: remove it from one peer | The same prefix on peers of different interfaces: separate cryptokey tables |
-| AC-14 | `allowed-ips 10.0.0.1/24` | Refused with the member rule's fix (`set ... allowed-ips 10.0.0.0/24`) | `10.0.0.1` alone, stored as 10.0.0.1/32 |
-| AC-15 | A term `@missing` | Commit and validate refused naming the leaf and `missing`; at start the firewall's refusal fails the boot as its other refusals do | Defined groups and sets |
-| AC-16 | The literal-list tests of the firewall | `TestParseAddressListRefusals`, `TestParseAddressListRefusesNoMember`, `TestParseAddressListEntryCap`, `firewall-prefix-host-bits-rejected.ci`, `firewall-address-list-rejected.ci` pass as written | Every literal limit stays |
-| AC-17 | A group member changes while a term names it | The commit re-lowers the set; the next packet sees the new membership | Unchanged groups leave the ruleset unchanged |
+| AC-1 | `address-group noc { cidr [ 198.51.100.0/24 192.0.2.7 2001:db8:100::/48 ]; }`; an `inet` table term `source-address @noc; then accept` | Commit accepted; the table holds an IPv4 set with 198.51.100.0/24 and 192.0.2.7/32 and an IPv6 set with 2001:db8:100::/48, both with the interval flag and no timeout, dynamic or constant flag; the term and its twin `<term>_v6` match on them; a packet from 192.0.2.7 is accepted | Literal-only terms keep their anonymous set: their lowering is unchanged |
+| AC-2 | Two terms name `@noc` alone. A third uses `[ @noc 203.0.113.0/24 ]`. A fourth resolves two groups to 300 distinct IPv4 prefixes. | The first two share one named set per family. The third gets one anonymous interval set for IPv4 and a single masked compare for the lone IPv6 prefix. The fourth gets one IPv4 interval set containing all 300 members. | The written list still has a 128-entry limit. |
+| AC-3 | `address-group standby { }` defined empty; a drop term `source-address [ @standby 10.0.0.0/8 ]` | Accepted; the term drops 10.0.0.0/8. A commit that only adds `cidr [ 192.0.2.7 ]` to `standby` changes the kernel set to hold both, and the next packet from 192.0.2.7 is dropped; the term is not edited | A defined empty group beside other members contributes nothing (tenth ruling) |
+| AC-4 | A drop term `source-address @standby` alone, and an accept term `source-address @standby` alone, `standby` empty | Both refused at commit by the shared type, naming the leaf and `standby`, with the fix to add members or write `none` | `@quarantine` holding `none`, alone: AC-5 |
+| AC-5 | `address-group quarantine { cidr [ none ]; }`; a drop term `source-address @quarantine`; a drop term `source-address [ none ]` | Both accepted; each lowers to a rule matching an empty set, so no packet is dropped, and the rule keeps its place and counters | A blocking rule naming explicit nobody is accepted (sixth, seventh rulings) |
+| AC-6 | A drop term `source-address [ @quarantine 10.0.0.0/8 ]` | Accepted; the term drops 10.0.0.0/8 only | The `none` group contributes zero members to a mixed list (foundation) |
+| AC-7 | Group `mixed` (both families) and group `v6only` named in a table of family `ip`; a term with a v4-only source group and a v6-only destination group | `mixed` lowers its IPv4 members only; `[ @v6only 10.0.0.0/8 ]` lowers 10.0.0.0/8 only; `@v6only` alone is refused (no member of family ip, fix: name it from an ip6 or inet table, or add IPv4 members); the term whose leaves share no family is refused naming both leaves | The other family never reaches an `ip` table, so taking one family is exact |
+| AC-8 | `port-group web { port [ 80 443 8080-8090 ]; }`; a term `destination-port @web`; `interface-group uplinks { interface [ eth0 eth1 ]; }`; a term `input-interface @uplinks` | The table holds an `inet-service` interval set with the three entries and an `ifname` set with both names; a TCP packet to 8085 and a packet in on eth1 match | Literal port specs and literal interface names and wildcards lower as today |
+| AC-9 | A config holding `firewall table t set x { type ipv4; element 192.0.2.1 {} }` | `ze config validate` and startup refuse the removed node at its path. The guide replaces the block with `policy address-group x { cidr [ 192.0.2.1 ]; }` and keeps `@x`. | None. The list is removed. |
+| AC-10 | A policy route rule `source-address @noc` (both families) `then table 100`; a rule `destination-port @web` | Accepted; `ze_pr` holds the group's sets and one term per family; a packet from 198.51.100.9 is marked and routed by table 100. The two-tables ambiguity refusal no longer exists; a name that holds no group is refused by the shared type | None of the firewall-set copy survives: policy routes no longer read the firewall section |
+| AC-11 | Container network 10.88.0.0/24, a published port, a forward drop chain whose accept term reads `destination-address @containers` holding 10.88.0.0/24 | No port-blocked finding; with `@containers` holding 10.99.0.0/24 the finding names the container, the chain and the fix | A term naming a sourced group is out of this spec's reach (commit-only, R-7) |
+| AC-12 | WireGuard peer `allowed-ips [ @branch 10.9.0.0/24 ]`, `branch` = 10.1.0.0/24, 2001:db8:1::/48; a second peer with `allowed-ips [ @standby 10.20.0.0/24 ]` | The first kernel peer holds the three resolved prefixes. The second holds only 10.20.0.0/24. Verify by device readback | Literal-only peers program as today |
+| AC-13 | Two peers of `wg0` reaching 10.1.0.0/24 (one through a group); a peer with `allowed-ips 10.0.0.1/24` | The first refused naming both peers and the prefix, fix: remove it from one peer; the second refused with the member rule's fix `set ... allowed-ips 10.0.0.0/24` | The same prefix on peers of different interfaces: separate cryptokey tables; `10.0.0.1` alone stored as /32 |
+| AC-14 | Group `g` with `10.0.0.0/8` and `10.1.0.0/16`, named alone by a term | Accepted; the kernel set holds the coalesced range; `ze doctor` reports `firewall-set-overlap` naming the group and the fix `delete policy address-group g cidr 10.1.0.0/16` | Groups whose members do not overlap: no finding |
+| AC-15 | The boot-stop case of `test/firewall/firewall-set-flags-validate.ci`, written with a term naming an unknown group | `ze -` exits 1 naming the leaf and the name, with the fix; no firewall table is applied | Defined groups boot |
+| AC-16 | Firewall literal-list tests and the old mixed set refusal | `TestParseAddressListRefusals`, `TestParseAddressListRefusesNoMember`, `TestParseAddressListEntryCap` and the existing host-bit and mixed-family checks retain their assertions. In `firewall-address-list-rejected.ci` keep the negative test for an unknown reference beside a literal, add acceptance and membership checks for the defined group beside that literal, and submit the altered third case to `ze-test-judge`. | The old refusal of a valid reference beside a literal contradicts ruling ten. The foundation alone keeps it until this consumer migrates. |
+| AC-17 | The repository carriers in the census, including duplicate names with different contents in two tables | Converted positive configurations match the same packet populations. Each negative test still asserts its failure and fix or has an independently judged replacement. Each kernel-listing fixture checks the new name and members. | Timeout behavior has a separate decision in AC-18. |
+| AC-18 | The approved timeout option applied to `firewall-set-element-timeout.ci` and `firewall-set-flags-validate.ci` | Preserve the model and backend tests and functional kernel readback of a timed element through a fixture using the existing kernel set model. Exercise invalid flag combinations on the same model and retain the startup refusal in AC-15. Submit every changed assertion to `ze-test-judge` with C-1 and the governing ruling. | Only the operator's syntax and explicitly approved behavior may change. |
+| AC-19 | Define all four typed groups, a same-name group of a different kind, malformed marks and MACs, a nested reference and a wrong-kind reference | The editor offers only names in the right kind. Wrong kinds and malformed entries fail with their path and fix. Unused valid definitions do not produce kernel sets. Deleting or emptying a referenced scalar group fails. | No mark or MAC field exists to consume those groups yet. |
+| AC-20 | Change only a group while a forked reader runs, then reference a missing group at startup from the firewall, interface or policy route | Commit, reload and offline validation agree. Reload refuses invalid changes and retains the last installed state. A bad firewall or interface stops startup in service. A bad policy route is excluded with its own diagnostic. | Other valid policy routes remain installed. |
+| AC-21 | A policy route names a group beside a literal, an output interface group contains a container bridge, and a WireGuard peer changes from prefixes to `none` | Packets from either source take the policy route. The bridge check recognizes the interface. Kernel readback shows no allowed addresses left for the peer. | Other peers retain their own prefixes. |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | Allows the NOC prefixes in a firewall term by name | config → source → firewall parse → nft sets | `test/firewall/address-group-sets.ci` |
-| 2 | Routes the NOC by policy | config → policy route → `ze_pr` | `test/firewall/policy-route-address-group.ci` |
-| 3 | Gives a WireGuard branch its prefixes by group | config → iface parse → kernel peer | `test/parse/wireguard-allowed-ips-group.ci` and the netlink integration test |
+| 1 | Allows the NOC prefixes of both families in one firewall term by name | config → shared type → firewall parse → nft sets and twin | `test/firewall/address-group-sets.ci` |
+| 2 | Pre-configures an empty standby group in a drop rule, later fills it | config → firewall parse → commit of the group only → nft set changes | `test/reload/firewall-address-group-edit.ci` |
+| 3 | Routes the NOC by policy | config → policy route → `ze_pr` | `test/firewall/policy-route-address-group.ci` |
+| 4 | Gives a WireGuard branch its prefixes by group | config → iface parse → kernel peer | `test/parse/wireguard-allowed-ips-group.ci` and the netlink integration test |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestLocalNamesScopedToTable`, `TestLocalNameAndGroupRefused` (`internal/component/policy`) | AC-3, AC-4, AC-10 | |
-| `TestParseAddressMatchGroup`, `TestGroupSetsPerFamily`, `TestGroupSetSharedAcrossTerms`, `TestGroupTwinTerm` (`internal/component/firewall`) | AC-1, AC-2 | |
-| `TestGroupFamilyInIPTable`, `TestGroupEmpty`, `TestGroupCoveredCollapse`, `TestGroupFamiliesDoNotMeet` | AC-5 to AC-8 | |
-| `TestPolicyRouteGroupSets` (`internal/plugins/policyroute`) | AC-9, AC-10 | |
+| `TestParseTermGroupSetsPerFamily` (`internal/component/firewall`) | AC-1: per-family named sets and their flags | |
+| `TestGroupSetSharedAcrossTerms`, `TestMixedLeafAnonymousSet` | AC-2 | |
+| `TestStandbyGroupBesideLiteral` | AC-3 | |
+| `TestNoneLowersToEmptySet`, `TestNoneGroupInMixedList` | AC-5, AC-6 | |
+| `TestGroupFamilyInIPTable`, `TestGroupFamiliesDoNotMeet` | AC-7 | |
+| `TestPortGroupSet`, `TestInterfaceGroupSet` | AC-8 | |
+| `TestRemovedSetListRefused` | AC-9 | |
+| `TestGroupSetNameLength` | A-5 | |
+| `TestOverlapNamesGroup` (`firewall/doctor_overlap_test.go`) | AC-14 | |
+| `TestFirewallReadsGroupLists` | A-1 | |
+| `TestPolicyRouteGroupSets` (`internal/plugins/policyroute`) | AC-10 | |
 | `TestAcceptOfGroup` (`internal/plugins/container/network`) | AC-11 | |
-| `TestWireguardAllowedIPsGroup`, `TestWireguardPrefixOnTwoPeersRefused`, `TestWireguardAllowedIPsHostBits` (`internal/component/iface`) | AC-12 to AC-14 | |
+| `TestTypedPolicyGroups`, `TestTypedGroupCompletion`, `TestGroupDefinitionScope` | AC-19, AC-20, including same spelling for two kinds | |
+| `TestGroupPortRangeTraceAndReadback`, `TestGroupMixedWithProvidedTwin` | AC-7, AC-8, including 65535 and generated-name conflicts | |
+| `TestWireguardAllowedIPsGroup`, `TestWireguardPrefixOnTwoPeersRefused`, `TestWireguardAllowedIPsHostBits` (`internal/component/iface`) | AC-12, AC-13 | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| Literal members of one address leaf | 1-128 | 128 | 0 | 129 |
+| Written members of one address leaf | 1-128 | 128 | 0 | 129 |
+| Generated set name | 255 bytes before fallback | 251-byte name plus prefix | empty name rejected | 252 bytes triggers hashing |
+| Expanded family | 0 to 65536 | 65536 | 0 only for explicit nobody | 65537 |
+| Port and range endpoints | 1 to 65535 | 65535 | 0 or reversed | 65536 |
+| Exact interface name | 1 to 15 bytes | 15 | empty | 16 |
+| Mark | 0 to 4294967295 | 0xffffffff | -1 | 0x100000000 |
+| MAC address | 6 hexadecimal bytes | ff:ff:ff:ff:ff:ff | 5 bytes | 7 bytes |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `firewall-address-group-term`, `firewall-address-group-ambiguous`, `firewall-address-group-missing` | `test/parse/` | AC-3, AC-15 | |
-| `address-group-sets`, `policy-route-address-group` | `test/firewall/` (needs-linux) | AC-1, AC-9 | |
-| `firewall-address-group-edit` | `test/reload/` | AC-17 | |
+| `firewall-address-group-term`, `firewall-set-list-removed`, `firewall-address-group-empty-alone`, `firewall-address-group-none` | `test/parse/` | AC-4, AC-5, AC-9 | |
+| `address-group-sets`, `policy-route-address-group` | `test/firewall/` (needs-linux) | AC-1, AC-8, AC-10 | |
+| `firewall-address-group-edit` | `test/reload/` (needs-linux) | AC-3 | |
 | `wireguard-allowed-ips-group`, `wireguard-allowed-ips-duplicate` | `test/parse/` | AC-12, AC-13 | |
 | `port-blocked-address-group` | `test/container/` | AC-11 | |
+| `typed-policy-groups`, `group-definition-start`, `policy-route-mixed-group` | `test/parse/`, `test/reload/`, `test/firewall/` | AC-19 to AC-21, including the forked delivery and refusal checks | |
+| `wireguard-group-replace` | `test/reload/` (needs-linux) | AC-12 and AC-21, read back both families before and after clearing a peer | |
+| The twelve converted `.ci` files of the census | `test/firewall/`, `test/parse/`, `test/policy/` | AC-15 to AC-18 | |
 
 ### Interop Tests (Scope: protocol)
-N-A: no wire protocol changes. The firewall and policy routes program the local kernel; WireGuard peers never see the allowed IPs of the other side.
+N-A: no wire protocol changes. The firewall and policy routes program the local kernel; WireGuard peers never see the other side's allowed IPs.
 
 ## Subsystems changed
-- `internal/component/firewall` - term address leaves resolve `@group`; a group lowers to per-table, per-family sets
-- `internal/plugins/policyroute` - a policy-route address leaf resolves `@group` into sets of the `ze_pr` table
+- `internal/component/policy` - four typed lists, their source registrations, definition blocks, validation and completion
+- `internal/core/policygroup` - shared member rules for typed groups and resolution over the foundation lookup
+- `internal/plugins/firewall/nft` - interval encoding for named port ranges and readback
+- `internal/component/web` - converted config download test and its expected output
+- `internal/le/site/testdata` - regenerate the published schema fixture and convert its examples
+- `internal/component/firewall` - the `set` list removed from the YANG and the parser; address, port and interface leaves take the corresponding shared typed reference; per-table group sets and twins; the overlap doctor check names the group
+- `internal/plugins/policyroute` - resolves groups itself and builds their sets in `ze_pr`; the firewall read root goes
 - `internal/plugins/container/network` - the port-blocked check reads a group's prefixes
-- `internal/component/iface` - WireGuard `allowed-ips` resolves `@group`
-- `internal/core/addressgroup` - a registry of local `@` names (a firewall table's sets) that a leaf of the shared type also accepts
-- `internal/component/policy` - the `policy-address-group` source offers and accepts the registered local names and refuses a name that is both
+- `internal/component/iface` - WireGuard `allowed-ips` takes the typed reference; resolution and the two-peer refusal
+- `test/firewall` - the firewall functional tests that declared a set, converted; the group set and policy-route group tests
+- `test/parse` - the parse tests that declared a set, converted; the group, removal, empty, `none` and WireGuard tests
+- `test/policy` - `policy-set-reference.ci` converted
+- `test/reload` - the group edit test
+- `test/container` - the port-blocked group test
+- `internal/test/fixture` - the netfilter fixtures that list a set by name
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | the firewall `ip-prefix` typedef, the policy-route leaves and `allowed-ips` take the shared member type |
-| YANG validation constraints | Yes | the shared type and its source |
-| YANG custom validators | No | the policy-route `ze:validate` on its leaves is replaced by the type |
+| YANG schema (new RPCs/config) | Yes | `ze-firewall-conf.yang` loses `list set` and its typedef `@` patterns; `ze-iface-conf.yang` `allowed-ips`; the policy-route leaves |
+| YANG validation constraints | Yes | Shared address type and typed port, interface, mark and MAC member rules |
+| YANG custom validators | Yes | Each additional definition registers its reference source and scoped member checks. Policy-route match leaves take the corresponding type. |
 | CLI commands/flags | No | none |
 | CLI grammar (keyword before value) | N-A | no command |
-| Editor autocomplete | Yes | `@` offers groups and the table's sets |
+| Editor autocomplete | Yes | `@` offers the groups of the leaf's type (foundation's source) |
 | Functional test for new RPC/API | N-A | no RPC |
 | Pipe completeness | N-A | no command |
 | Env var registration | No | config only |
 | Doctor check for runtime dependencies | N-A | no runtime dependency |
-| Doctor code per problem class | No | every refusal is a commit-time `opererr`; the container check keeps its code |
+| Doctor code per problem class | Yes | the overlap finding keeps `codeDoctorFirewallSetOverlap` and names the group; every other refusal is a commit-time refusal |
 | Prometheus counters/metrics | No | set counters as today |
 | BGP family surface | N-A | none |
 
@@ -400,86 +591,91 @@ N-A: no wire protocol changes. The firewall and policy routes program the local 
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
 | 1 | New user-facing feature? | Yes | the address-group `features/` entry gains the firewall, policy-route and WireGuard consumers |
-| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md` |
+| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md`; the firewall `set` list removal |
 | 3 | CLI command added/changed? | No | - |
 | 4 | API/RPC added/changed? | No | - |
-| 5 | Plugin added/changed? | No | - |
-| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md`, `docs/guide/policy-routing.md`, `docs/guide/wireguard.md` |
+| 5 | Plugin added/changed? | Yes | `docs/architecture/policyroute/policy-routing.md` and `docs/guide/firewall.md` explain the policy read and the removal of table-local definitions. |
+| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md`, `docs/guide/policy-routing.md`, `docs/guide/wireguard.md`, `docs/guide/ospf.md` |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | - |
 | 9 | RFC behavior changed? | No | - |
-| 10 | Test infrastructure changed? | No | - |
-| 11 | Affects daemon comparison? | Yes | `docs/guide/migrating-from-vyos.md`: a VyOS `address-group` maps to `policy address-group` |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` 14b; `docs/architecture/policyroute/policy-routing.md`; `docs/architecture/container/network.md` |
+| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/runner-architecture.md` describes the compiled fixture proving kernel timeout and flag behavior. |
+| 11 | Affects daemon comparison? | Yes | `docs/guide/migrating-from-vyos.md`: a VyOS `address-group`, `port-group` and `interface-group` map to the typed policy groups |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` 14b; `docs/architecture/policyroute/policy-routing.md`; `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` Facts; `docs/architecture/doctor-and-health-checks.md`; `docs/architecture/cli/command-namespacing.md` |
 | 13 | Route metadata keys? | No | - |
 | 14 | Prometheus counters? | No | - |
-| 15 | Registered inventory changed? | No | - |
+| 15 | Registered inventory changed? | Yes | `docs/architecture/config/yang-config-design.md` lists typed reference sources and scoped definition checks. |
 | 16 | Changed source referenced by doc anchors? | Yes | found per phase with `./le spec citation anchors spec plan/post-release/features/spec-address-group-consumers-1-forwarding.md` |
-| 17 | Existing docs show examples for this area? | Yes | the firewall guide's `@set` examples gain a group example |
+| 17 | Existing docs show examples for this area? | Yes | every `set` example in the guides becomes a group example |
 
 ## Design presentation
 
 ### What changes
 
-A firewall term, a policy route and a WireGuard peer can name an address group with `@name`, beside literal prefixes. In a firewall term a group becomes a named set per address family in that table, so a group can hold thousands of prefixes of both families; a term of an `inet` table gets a twin for IPv6, as a domain group's term does today. `@x` keeps naming a set of the table when no group `x` exists; when both exist the commit is refused, naming both. A WireGuard peer's `allowed-ips` takes the group's prefixes, and the commit refuses one prefix on two peers of one interface, which today the kernel silently gives to the last peer.
+The firewall stops keeping named lists of its own. What an operator wrote as `firewall table filter set blocked { type ipv4; flags-interval; element 192.0.2.0/24 {} }` becomes `policy address-group blocked { cidr [ 192.0.2.0/24 ]; }`, and the term keeps writing `@blocked`. Port and interface sets become `port-group` and `interface-group`. The firewall builds each group's kernel set itself, in every table whose terms name it, choosing the interval flag where the members need it and no other flag.
+
+A firewall term, a policy route and a WireGuard peer can name groups beside literal prefixes. One group may hold both families: an `inet` term naming it gets a twin for IPv6. A pre-configured empty group beside other members contributes nothing, so the operator later edits only the group. An explicit `none`, alone or through a group, is accepted even on a drop rule and matches nobody.
 
 ### Before and after
 
-1. Before: `source-address [ 198.51.100.0/24 192.0.2.7 2001:db8:100::/48 ]` is refused (IPv4 and IPv6 in one match). After: `source-address @noc`, with `policy { address-group noc { address [ 198.51.100.0/24 192.0.2.7 2001:db8:100::/48 ]; } }`, is accepted and matches both families.
-2. Before: `@x` names table set `x`. After: the same, unless group `x` exists: "firewall table t term allow-noc source-address @x names both firewall table t set x and policy address-group x ... Fix: rename one of them".
-3. Before: `policy route pbr rule 1 from source-address @noc-set` copies one table set. After: `@noc` names the group and works on both families.
-4. Before: two peers of wg0 listing 10.1.0.0/24 commit, and the first peer silently loses it. After: refused naming both peers.
-5. Before: `allowed-ips 10.0.0.1/24` commits. After: refused, fix `set ... allowed-ips 10.0.0.0/24`.
+1. Before: `set blocked { type ipv4; flags-interval; element 192.0.2.0/24 {} }` in table `filter`, and `source-address @blocked`. After: `policy { address-group blocked { cidr [ 192.0.2.0/24 ]; } }`, the same term; the kernel table `ze_filter` holds the group's set. The old block is refused with the conversion described in the guide.
+2. Before: `source-address [ 198.51.100.0/24 2001:db8:100::/48 ]` is refused (two families in one term). After: `source-address @noc` with both prefixes in `noc` is accepted and matches both families.
+3. Before, a named set beside a prefix fails. After, `policy { address-group standby { } }` and `when { source-address [ @standby 10.0.0.0/8 ]; } then { drop; }` drop 10.0.0.0/8. Adding `cidr [ 192.0.2.7 ]` to `standby` drops that host too.
+4. Before: `policy route pbr rule 1 when source-address @noc-set` copies one firewall table's set and is refused when two tables declare that name. After: `@noc` names the group and works on both families.
+5. Before, the peer parser stores strings without checking other peers. After, `allowed-ips 10.1.0.0/24` on two peers of `wg0` fails with both peer names and the command to remove one assignment.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| A firewall-owned reference source answering table sets and groups | The 2026-12-11 decision forbids a consumer resolving `@name` with code of its own; the local names registered into the core leaf keep one source |
-| Expanding a group into the literal anonymous set | Keeps the 128-member and one-family limits, the very limits D-3 removes |
-| A group only as the lone member of a term | Loses lists of literals and groups the ruling allows on every leaf; the per-leaf set costs nothing more |
-| A second `@@name` spelling for groups in terms | Foundation C-1 option (c); not recommended there |
+| Keep `firewall table set` beside groups | Forbidden by the 2026-12-12 decision row (no named definition inside a consumer block) |
+| A config conversion that rewrites old `set` blocks | Pre-release: the infrastructure for format conversion stays, but the per-change conversion code is written only after a stable release; the repository's configs are converted instead |
+| Expand every group into the literal anonymous set | Keeps the 128-member and one-family limits the group exists to lift, and loses the shared named set `show firewall` lists |
+| One named set per term leaf even for mixed lists | Generated names from table, chain, term and leaf can exceed the kernel limit; an anonymous set needs no name |
+| Policy routes keep reading the firewall section | Nothing left there to read once the set list goes |
 
 ### Documents departed from
 
-none
+`docs/architecture/core-design.md`, 14b. Firewall and Traffic Control, describes the refusal of a table set beside another member. Before, `source-address [ @noc 192.0.2.7 ]` fails. After, `@noc` names a policy group and the rule takes the union. The first, eighth and tenth rulings require this change. Update section 14b with the removal and conversion.
+
+`docs/architecture/policyroute/policy-routing.md`, A `@set` reference is a copy of a firewall table's set. Before, `source-address @noc` copies a set from a single firewall table. After, it resolves `policy address-group noc` directly. The eighth ruling removes the firewall read and the ambiguity refusal. Replace the section when policy routes migrate.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Foundation C-1, decided in `spec-policy-address-group.md`: `@x` when table set `x` and group `x` both exist | (a) refuse naming both (recommended; AC-3, AC-10 assume it); (b) the table set wins; (c) a separate spelling. (b) turns AC-3 into a precedence; (c) removes the provider registry | follows the foundation |
+| C-1 | Same decision as the foundation's timeout choice. Today `element 10.0.0.1 { timeout 3600; }` expires in the kernel. A verified reload restored the expired entry with a fresh timer. | (a) Recommended, static groups hold values only. Keep kernel timeout and flag coverage through a model-driven fixture and refuse the removed syntax. (b) Preserve per-entry timeout as metadata keyed by an existing `cidr` value. The firewall sets the timeout flag and restarts expiry on apply. Other consumers would ignore that metadata, so this alternative needs explicit approval of differing behavior. Neither alternative exposes kernel flags on policy definitions. | open |
+| C-2 | Reading taken, shown for correction: an address group whose members are all of the other family, beside a literal of the table's family (`[ @v6only 10.0.0.0/8 ]` in an `ip` table), contributes nothing, as an empty group does under the tenth ruling; alone it is refused | (a) as stated (AC-7); (b) refuse a group that holds no member of the table's family wherever it appears | open, (a) recommended because an IPv6 address cannot match traffic in an IPv4 table |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** - `ConfigReads: policy` on the four registrations; `ParseFirewallConfig` and the in-process verifiers take the groups; the wiring `.ci` files written failing.
-2. **Phase: local names** - the provider registry in the core leaf, the firewall and policy-route providers, the source change (AC-3, AC-4, AC-10).
-3. **Phase: firewall lowering** - per-leaf sets, twin terms, family rules, collapse, the generated-name reservation (AC-1, AC-2, AC-5 to AC-8, AC-15 to AC-17).
-4. **Phase: policy route** (AC-9).
-5. **Phase: container check** (AC-11).
-6. **Phase: WireGuard** - type, resolution, duplicate refusal; convert any repository config with host bits (AC-12 to AC-14).
+1. **Phase: wiring and typed definitions** - add the four typed lists and reference sources. Register `policy` reads, preserving existing reads needed before migration. Exercise validation, completion and invalid definition scoping (AC-19, AC-20).
+2. **Phase: forwarding migration** - switch the match types, lower firewall and policy-route groups, update the container check, remove `list set` and its parser, drop the policy-route firewall read and convert all users in one coherent change. Test both named and mixed matches, family splits, overlap checks, forked delivery and every converted fixture (AC-1 to AC-11 and AC-14 to AC-21). Apply C-1 only as approved.
+3. **Phase: WireGuard** - add the shared type, resolution, boot and two-peer checks. Convert config examples with host bits and verify the kernel state after group edits (AC-12, AC-13, AC-20 and AC-21).
 
 Each phase edits the pages its change makes wrong before the next starts.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| One resolution | No parse of `@name` outside the core leaf and the source |
+| One resolution | No independent name lookup outside `internal/core/policygroup` |
 | Exact or refuse | No group member dropped or approximated in any lowering |
-| Preservation | AC-16's tests unchanged |
+| Preservation | The AC-16 literal assertions and model and backend tests remain. Changed acceptance cases have independent judgments. |
+| No layering | No code path accepts the old `set` list |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
 | Firewall groups | `test/firewall/address-group-sets.ci` |
+| Set list removed and repository converted | `test/parse/firewall-set-list-removed.ci`; the converted census tests |
 | Policy-route groups | `test/firewall/policy-route-address-group.ci` |
 | WireGuard groups | `test/parse/wireguard-allowed-ips-*.ci` |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Fail-open | An unknown group refuses; an empty group matches nothing; no member is skipped |
-| Ambiguity | `@x` naming two things is refused |
+| Fail-open | An unknown group refuses; a group of only empty members refuses alone; `none` matches nobody; no member is skipped |
+| Silent loss | A removed set leaf is refused, never ignored |
 
 ### Failure Routing
 
@@ -487,12 +683,12 @@ Each phase edits the pages its change makes wrong before the next starts.
 |---------|----------|
 | Compilation error | Fix in the phase that introduced it |
 | Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| A-1 or A-2 broken | Back to DESIGN with the judge |
+| A-1, A-2 or A-6 broken | Back to DESIGN with the judge |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
 
-- A group in a term is a set the firewall builds from config, which is the domain-group shape without its second owner.
+- A group in a term is a set the firewall builds from config: the provided-set shape without a second owner.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -501,13 +697,13 @@ Each phase edits the pages its change makes wrong before the next starts.
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| A group lowers to named sets | literal expansion | D-3: no 128 cap, both families |
-| Local names registered into the core leaf | a firewall source | One source, per the 2026-12-11 decision |
+| Lone group lowers to a shared named set, mixed list to an anonymous set | one named set per leaf | Names stay short and the shared set is visible |
 | Table family selects members | refuse a mixed group in `ip` | Exact: the other family never reaches the table |
+| Explicit nobody lowers to an empty set | omit the rule | The rule keeps its place and counters, and a later edit fills it |
 | Two peers, one prefix refused | silent last-wins | A silently wrong value must not be reachable |
 
 ## Known Limitations
-- A URL-fed group (`spec-firewall-remote-group.md`) is refused by these consumers until that spec's seam carries refreshed members.
+- Sourced groups (`dns`, `url`) are refused at every leaf here until `spec-firewall-remote-group.md` marks them as readers.
 
 ## Checklist
 
@@ -518,8 +714,8 @@ Each phase edits the pages its change makes wrong before the next starts.
 - [ ] AC-N rows carry testable assertions
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-17 all demonstrated
-- [ ] `./le test unit plugins`, the scoped package tests of each changed package, `./le test firewall`, `./le test functional parse` run by the main thread
+- [ ] AC-1..AC-18 all demonstrated
+- [ ] The scoped package tests of each changed package, `./le test firewall`, `./le test functional parse`, `./le test policy`, run by the main thread
 - [ ] Every A-N confirmed or broken
 
 ### TDD
