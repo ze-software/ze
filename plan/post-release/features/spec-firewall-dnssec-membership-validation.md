@@ -25,6 +25,9 @@ The owner paused DNSSEC implementation on 2026-10-26. This revision defines
 the boundary for the future validator. The shared validator design owns
 trust anchors, proof construction, rollover and protocol coverage. The
 release continues to describe upstream trust only.
+Require the shared validator to identify the effective policy with every
+answer. The owner and firewall must agree on that identity before a
+cached or newly resolved group can be used, including after rollover.
 
 ## Acceptance Criteria
 
@@ -56,6 +59,9 @@ owner before this work starts.
 |---|---|---|---|
 | Stub decision | `internal/component/resolve/dns/resolver.go` `dnssecDecision` | Responds to SERVFAIL according to the selected mode | For opt-in local checking, ask the shared validator before returning usable records. |
 | Membership refresh | `internal/component/firewall/plugins/domain/domain.go` `resolveAtEpoch`, moved by remote-group | Keeps last accepted data on resolver failure | Preserve the failure path in the new owner. |
+| Resolver binding | `cmd/ze/hub/main_system.go` `newResolvers`, `registerPluginDNSResolver` | Construction selects the mode. The watcher changes servers only. The plugin binding retains that resolver. | Require an atomic policy and resolver snapshot in the shared validator prerequisite. |
+| Resolver delivery | `pkg/plugin/rpc/types.go` `ResolveDNSOutput`, `pkg/plugin/sdk/sdk_engine.go` `ResolveDNS`, `internal/component/plugin/server/dispatch_resolve.go` `opResolveDNS` | Records, TTL and status do not identify the validation policy. | Require the shared validator to supply a verdict and effective revision on both transports. |
+| Stored membership | Remote-group steps 8–14 | Source identity guards the pointer, dataset and applied generation | Extend the shared DNS identity with the effective policy revision. |
 | Shared validator | `spec-dns-resolver-dnssec-validation.md`, Task | Planned under `internal/core/dnssec` | Reuse the result. The membership plugin never implements validation. |
 
 ## Design documents
@@ -96,32 +102,61 @@ owner before this work starts.
 
 ## Data Flow
 
-1. The owner asks the resolver for each name and family through the existing
-   DNS RPC. With validation off, preserve current handling.
-2. When selected, the shared validator evaluates the answer before the
-   resolver admits it to the cache or returns it. A secure answer and a
-   proven unsigned delegation can supply members. A bogus result is a
-   resolution failure for membership, even if the upstream answered NOERROR.
-   An indeterminate result must be distinguished from proven unsigned data.
-   Its disposition depends on the shared trust-anchor design.
-3. On failure retain the last accepted name and family, report the failure
-   and retry. Do not advance the dataset generation for that failure. A
-   successful answer for a different name still contributes. On cold start
-   with no accepted data follow the remote-group missing-input behavior.
-4. Bind cached answers to the validation mode and anchor revision. Recheck
-   or invalidate cached and restored answers before use on a policy change.
-   Never promote a previously unchecked answer to validated membership.
+1. Block implementation on a shared validator contract. The hub publishes
+   one immutable snapshot of mode, trust-anchor set digest and validation
+   settings, with a stable revision derived from those values and a separate
+   monotonic activation number. It supplies the candidate snapshot to owner
+   and firewall during verify and the effective snapshot at start and apply
+   via the same configuration delivery in process and forked. Both subscribe
+   to policy-only changes, including anchor rollover without a config edit.
+   On missing delivery fail the operation. Never guess the active mode.
+2. Pin each query and resolver cache entry to that snapshot. Both direct
+   and SDK resolution return the verdict, revision and activation together
+   with records, TTL and status from the same lookup. Check these against
+   the pending request and active view before admitting the reply and again
+   before publication. Discard late replies, including across rollback.
+   With validation enabled, refuse a legacy reply lacking evidence.
+   The shared validator prerequisite owns the hub, SDK and RPC changes.
+3. Off preserves upstream behavior. In permissive mode a bogus result
+   warns and returns a non-authoritative failure to the owner. Strict mode
+   returns an error. Neither can erase or supply membership. Pending C-1,
+   handle indeterminate results as failures when checking is enabled.
+   Accept secure and proven unsigned data. A validated negative response
+   or a legitimate negative from an unsigned zone counts as recorded empty
+   under the remote completeness rule. Timeout, missing evidence and
+   validation failure never count as a negative. On failure retain only
+   previously accepted data under the same revision, report and retry.
+4. Include the revision in each stored name/family answer, dataset pointer
+   and candidate DNS source identity alongside the sorted names. Check it
+   at verify, start, every notice and restore, even if the bytes are
+   unchanged. Treat a missing revision as unchecked and reusable only when
+   off. Stage a changed policy and fresh answers under separate keys before
+   activation. A preliminary update against that candidate can populate
+   them. Verify performs no network I/O. Refuse a live switch without
+   matching enforceable inputs, keeping the old policy and tables active.
+   At cold start hold affected tables back under the remote missing-data
+   rule. Refuse a restore lacking consistent staged inputs.
+5. Serialize activation, including automatic rollover, with the remote
+   restore barrier. Switch the resolver snapshot, pointers and dependent
+   firewall view together. On failure restore the pinned previous snapshot,
+   pointers and rules under a fresh activation number. An invalidated
+   trust anchor cannot be reused after revocation. If the previous policy
+   is no longer valid, withdraw affected tables, report the missing input
+   and retry under the new revision. Never relabel unchecked data.
 
 ### Changed-Wire Census
 
 **Search evidence:** Searched `internal/component/resolve/dns` for
 `dnssecDecision` and the domain plugin for `resolveAtEpoch`. The former
 uses the response code and the latter already handles resolution errors.
-No new DNS RPC field is needed. The resolver returns records or the existing
-error. The validation revision belongs to local state.
+The existing resolver binding and RPC carriers above expose no validation revision. Their extension is a prerequisite.
 
 | Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
 |---|---|---|---|---|
+| Effective validation snapshot | writer | hub resolver binding and config delivery | AC-27 | Deliver candidate and active revision plus activation to both consumers. |
+| Effective validation snapshot | reader | address-group owner and firewall on verify, start, restore and policy change | AC-27 | Enforce the candidate identity even without a group diff. |
+| DNS answer evidence | writer | shared resolver and `opResolveDNS` | AC-27 | Return evidence pinned to the same lookup. |
+| DNS answer evidence | reader | direct lookup and SDK `ResolveDNS` in the group owner | AC-27 | Missing evidence fails when enabled. |
 | Answer validation revision | writer | Resolver cache and address-group owner snapshot | AC-27 | Persist the active policy identity with accepted data. |
 | Answer validation revision | reader | Refresh, restart and restore paths | AC-27 | Missing revision is unchecked. Require fresh validation when selected. |
 
@@ -137,7 +172,10 @@ error. The validation revision belongs to local state.
   A and AAAA, both AD values and validation off. Keep the upstream response
   code identical for the valid and invalid signatures.
 - `TestMembershipValidationRevision` checks a restored unchecked snapshot
-  after enabling validation, and a changed anchor revision.
+  after enabling validation, policy-only reload, rollover, revocation,
+  late replies, failed activation and rollback. Test both transports,
+  all modes, absent metadata, authenticated negative and missing results,
+  unchanged bytes under new settings, and a cold start with stale data.
 - The functional test verifies the addresses actually selected in two
   tables, including a bogus refresh after an accepted one. Assert that the
   invalid answer would change the match with validation off. Check retry,
