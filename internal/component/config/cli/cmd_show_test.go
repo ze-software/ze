@@ -68,6 +68,47 @@ func TestConfigShowAtPath(t *testing.T) {
 	}
 }
 
+// VALIDATES: ze config show reads both firewall action spellings and prints
+// the match and verdict on one line each at the term path.
+// PREVENTS: the firewall schema or editor expanding a lone accept into a block.
+func TestConfigShowFirewallThenAccept(t *testing.T) {
+	const firewall = `firewall {
+	table wan {
+		family inet
+		chain input {
+			type filter
+			hook input
+			priority 0
+			policy drop
+			term allow {
+				from protocol tcp
+				<ACTION>
+			}
+		}
+	}
+}
+`
+	for _, tc := range []struct{ name, action string }{
+		{"inline", "then accept"},
+		{"block", `then {
+					accept
+				}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeTestConfig(t, strings.Replace(firewall, "<ACTION>", tc.action, 1))
+			var buf bytes.Buffer
+			rc := showConfig(&buf, []string{path, "firewall", "table", "wan", "chain", "input", "term", "allow"})
+			if rc != exitOK {
+				t.Fatalf("exit code = %d, want %d", rc, exitOK)
+			}
+			const want = "from protocol tcp\nthen accept\n"
+			if got := buf.String(); got != want {
+				t.Fatalf("term allow = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // TestConfigShowPathNotFound verifies a missing path exits non-zero with no
 // output (not a silent fall-back to the whole tree).
 func TestConfigShowPathNotFound(t *testing.T) {
