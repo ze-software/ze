@@ -2678,6 +2678,24 @@ Announcement and observer process plugins use
 `le test interop-bgp process <scenario> <plugin>`.
 These personalities are compiled into `le`; no interpreter or source mount
 is present in the Ze image.
+
+Ze runs each one as an external plugin, so a helper that serves a command the
+checker types (`request interop paths-limit`, `request interop aigp-cost` and
+`aigp-release`, `request interop srv6-release` and `show interop srv6-policy`,
+`request interop atomic-release`) sends a `-cmd` module of its own at Stage 1.
+Each command is the path of a `ze:command` node of that module, with a leaf
+for each word the helper reads, as Stage 1 requires of every external plugin
+([commands.md](../../plugin-development/commands.md), "Declaring and Handling
+Commands"). A helper that declared a command with no node would be refused at
+Stage 1, and ze would not start in the lab. `TestProcessHelperCommandsAreNodes`
+and, under `ze_bgp`, `TestBGPProcessHelperCommandsAreNodes` judge each helper's
+declaration as the conformance checker does.
+<!-- source: internal/le/interoplab/bgp/helper_commands.go -- interopModuleImports, interopRequestText -->
+<!-- source: internal/le/interoplab/bgp/check_paths_limit.go -- pathsLimitYANG, pathsLimitRegistration -->
+<!-- source: internal/le/interoplab/bgp/helper_aigp_source_cost.go -- aigpYANG, aigpSourceCostRegistration -->
+<!-- source: internal/le/interoplab/bgp/helper_srv6_identity.go -- srv6IdentityYANG, srv6IdentityRegistration -->
+<!-- source: internal/le/interoplab/bgp/helper_atomic_policy.go -- atomicPolicyYANG, atomicPolicyRegistration -->
+<!-- source: internal/le/interoplab/bgp/helper_commands_test.go -- TestProcessHelperCommandsAreNodes, requireHelperCommandsAreNodes -->
 <!-- source: internal/le/interoplab/bgp/prepare.go -- sidecar startup -->
 <!-- source: internal/le/interoplab/bgp/ze_ready.go -- readZeConfig, zeSendsBMP -->
 <!-- source: internal/le/interoplab/bgp/helper.go -- compiled process and BMP helpers -->

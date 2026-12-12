@@ -110,17 +110,81 @@ func (ledger *srv6IdentityPolicyLedger) snapshot() srv6IdentityPolicyReceipt {
 	}
 }
 
-// runSRv6IdentityPolicy lives until the daemon closes its SDK transport. The
-// checker owns teardown, after both independent recipients pass their fences.
-func runSRv6IdentityPolicy(name string) error {
-	registration := sdk.Registration{
+const (
+	srv6IdentityModule    = "ze-interop-srv6-identity-cmd"
+	srv6IdentityNamespace = "urn:ze:interop:srv6-identity:cmd"
+)
+
+// srv6IdentityYANG is the -cmd module whose nodes are srv6IdentityRelease, with
+// the two leaves releaseAIGPSource reads, and srv6IdentityState, which reads
+// no word.
+const srv6IdentityYANG = "module " + srv6IdentityModule + ` {
+    namespace "` + srv6IdentityNamespace + `";
+    prefix interopsrv6identitycmd;
+` + interopModuleImports + `
+    description "The commands the bgp-srv6-next-hop-identity-frr process helper declares
+at Stage 1. The bgp-srv6-next-hop-identity-unchanged-frr scenario runs the same
+helper.";
+
+    container request {
+        config false;
+
+        container interop {
+            config false;
+` + interopRequestText + `
+            container srv6-release {
+                config false;
+                ze:command "interop-srv6-identity:release";
+                description "The helper sends one IPv4 readiness route, 10.255.233.0/24, to the
+source peer alone. The SRv6 subject and control routes originate only on that
+peer's own socket.";
+                ze:help "Release the received SRv6 fixture source.";
+
+` + interopReleaseLeaves + `            }
+        }
+    }
+
+    container show {
+        config false;
+
+        container interop {
+            config false;
+            description "The state an interop lab process helper recorded while its scenario
+runs. Only the helper a scenario starts brings it, so no other daemon holds it.";
+            ze:help "Show interop lab process helper state.";
+
+            container srv6-policy {
+                config false;
+                ze:command "interop-srv6-identity:policy";
+                description "The answer holds the calls of the SRv6 export filter: how many were
+attempted, each call's peer, input, output and action, and the first failure
+with the input that caused it.";
+                ze:help "Read actual SRv6 export callback receipts.";
+            }
+        }
+    }
+}
+`
+
+// srv6IdentityRegistration is the Stage 1 declaration of the SRv6 helper: the
+// export filter, its two commands, the module that makes them nodes, and the
+// UPDATE it sends.
+func srv6IdentityRegistration() sdk.Registration {
+	return sdk.Registration{
 		Filters: []sdk.FilterDecl{{Name: "change-hop", Direction: sdk.FilterExport, Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject}},
+		Schemas: []rpc.SchemaDecl{{Module: srv6IdentityModule, Namespace: srv6IdentityNamespace, YANGText: srv6IdentityYANG}},
 		Commands: []rpc.CommandDecl{
-			{Name: srv6IdentityRelease, ShortHelp: "Release the received SRv6 fixture source"},
-			{Name: srv6IdentityState, ShortHelp: "Read actual SRv6 export callback receipts"},
+			{Name: srv6IdentityRelease},
+			{Name: srv6IdentityState},
 		},
 		Sends: []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
 	}
+}
+
+// runSRv6IdentityPolicy lives until the daemon closes its SDK transport. The
+// checker owns teardown, after both independent recipients pass their fences.
+func runSRv6IdentityPolicy(name string) error {
+	registration := srv6IdentityRegistration()
 	var runErr error
 	code := sdk.RunOrDeclare(&registration, func() int {
 		plugin, err := sdk.NewFromEnv(name)

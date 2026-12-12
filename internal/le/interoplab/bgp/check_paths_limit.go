@@ -16,21 +16,76 @@ import (
 )
 
 const (
-	pathsLimitScenario = "bgp-paths-limit-frr"
-	pathsLimitCommand  = "request interop paths-limit"
+	pathsLimitScenario  = "bgp-paths-limit-frr"
+	pathsLimitCommand   = "request interop paths-limit"
+	pathsLimitModule    = "ze-interop-paths-limit-cmd"
+	pathsLimitNamespace = "urn:ze:interop:paths-limit:cmd"
 )
+
+// pathsLimitYANG is the -cmd module whose one node is pathsLimitCommand. Its
+// leaves are the two words the handler reads, in the order the checker types
+// them: the phase pathsLimitPhaseUpdates knows, then the next hop.
+const pathsLimitYANG = "module " + pathsLimitModule + ` {
+    namespace "` + pathsLimitNamespace + `";
+    prefix interoppathslimitcmd;
+` + interopModuleImports + `
+    description "The command the bgp-paths-limit-frr process helper declares at Stage 1.";
+
+    container request {
+        config false;
+
+        container interop {
+            config false;
+` + interopRequestText + `
+            container paths-limit {
+                config false;
+                ze:command "interop-paths-limit:offer";
+                description "The helper sends the routes of the phase to every peer, then a fresh
+sentinel prefix over the same session. The sentinel reaching FRR proves the
+offered routes passed the sender's queue, even when FRR denied them.";
+                ze:help "Offer a PATHS-LIMIT interop phase and its ordering sentinel.";
+
+                leaf phase {
+                    type uint8 {
+                        range "1..7";
+                    }
+                    mandatory true;
+                    ze:positional-only;
+                    description "The step of the scenario, from 1 to 7. Each step offers its own
+set of paths of the subject prefix.";
+                    ze:help "Scenario phase, 1 to 7.";
+                }
+                leaf next-hop {
+                    type zt:ip-address;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The next hop the offered routes and the sentinel carry, the
+address of Ze on the lab network.";
+                    ze:help "Next hop of the offered routes.";
+                }
+            }
+        }
+    }
+}
+`
+
+// pathsLimitRegistration is the Stage 1 declaration of the paths-limit helper:
+// its one command, the module that makes the command a node, and the UPDATE
+// it sends.
+func pathsLimitRegistration() sdk.Registration {
+	return sdk.Registration{
+		Schemas:  []rpc.SchemaDecl{{Module: pathsLimitModule, Namespace: pathsLimitNamespace, YANGText: pathsLimitYANG}},
+		Commands: []rpc.CommandDecl{{Name: pathsLimitCommand}},
+		Sends:    []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
+	}
+}
 
 // The process is checker-driven, not a timed burst that can finish before the
 // session exists. Each phase makes separate API writes, then sends a fresh
 // sentinel prefix over the same session. Seeing that sentinel at FRR proves the
 // preceding offered update has passed the sender's queue, even when it is denied.
 func runPathsLimitProcess(name string) error {
-	registration := sdk.Registration{
-		Commands: []rpc.CommandDecl{{
-			Name: pathsLimitCommand, ShortHelp: "Offer a PATHS-LIMIT interop phase and its ordering sentinel",
-		}},
-		Sends: []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
-	}
+	registration := pathsLimitRegistration()
 	var runErr error
 	code := sdk.RunOrDeclare(&registration, func() int {
 		plugin, err := sdk.NewFromEnv(name)

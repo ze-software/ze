@@ -21,18 +21,83 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const atomicPolicyExportDirection = "export"
+const (
+	atomicPolicyExportDirection = "export"
+	atomicPolicyModule          = "ze-interop-atomic-policy-cmd"
+	atomicPolicyNamespace       = "urn:ze:interop:atomic-policy:cmd"
+)
+
+// atomicPolicyYANG is the -cmd module whose one node is atomicPolicyRelease.
+// releaseAtomicPolicySource reads each value after its keyword, so each leaf
+// is keyword-only and a bare value is refused before the helper is asked.
+const atomicPolicyYANG = "module " + atomicPolicyModule + ` {
+    namespace "` + atomicPolicyNamespace + `";
+    prefix interopatomicpolicycmd;
+` + interopModuleImports + `
+    description "The command the bgp-atomic-policy-admission-frr process helper declares
+at Stage 1.";
+
+    container request {
+        config false;
+
+        container interop {
+            config false;
+` + interopRequestText + `
+            container atomic-release {
+                config false;
+                ze:command "interop-atomic-policy:release";
+                description "The helper sends the readiness route of one phase to the source peer
+alone. It reads the words in the order source, next-hop, phase.";
+                ze:help "Release one atomic-policy source phase.";
+
+                leaf source {
+                    type zt:ip-address;
+                    mandatory true;
+                    ze:keyword-only;
+                    description "The address of the peer the readiness route is sent to, and only
+to it.";
+                    ze:help "Address of the peer that receives the route.";
+                }
+                leaf next-hop {
+                    type zt:ipv4-address;
+                    mandatory true;
+                    ze:keyword-only;
+                    description "The IPv4 next hop the readiness route carries.";
+                    ze:help "IPv4 next hop of the readiness route.";
+                }
+                leaf phase {
+                    type enumeration {
+                        enum baseline { ze:help "Send the readiness route 10.255.233.1/32."; }
+                        enum mutation { ze:help "Send the readiness route 10.255.233.2/32."; }
+                    }
+                    mandatory true;
+                    ze:keyword-only;
+                    description "The phase of the scenario whose readiness route is sent.";
+                    ze:help "Phase to release, baseline or mutation.";
+                }
+            }
+        }
+    }
+}
+`
+
+// atomicPolicyRegistration is the Stage 1 declaration of the atomic-policy
+// helper: the export filter, its one command, the module that makes the
+// command a node, and the UPDATE it sends.
+func atomicPolicyRegistration() sdk.Registration {
+	return sdk.Registration{
+		Filters: []sdk.FilterDecl{{Name: "rewrite", Direction: sdk.FilterExport,
+			Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject}},
+		Schemas:  []rpc.SchemaDecl{{Module: atomicPolicyModule, Namespace: atomicPolicyNamespace, YANGText: atomicPolicyYANG}},
+		Commands: []rpc.CommandDecl{{Name: atomicPolicyRelease}},
+		Sends:    []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
+	}
+}
 
 // runAtomicPolicy declares without opening a transport in query mode. Its
 // runtime lasts until the owning daemon closes the SDK connection.
 func runAtomicPolicy(name string) error {
-	registration := sdk.Registration{
-		Filters: []sdk.FilterDecl{{Name: "rewrite", Direction: sdk.FilterExport,
-			Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject}},
-		Commands: []rpc.CommandDecl{{Name: atomicPolicyRelease,
-			ShortHelp: "Release one atomic-policy source phase"}},
-		Sends: []rpc.MessageSendDecl{{Message: bgpUpdateMessage}},
-	}
+	registration := atomicPolicyRegistration()
 	var runErr error
 	code := sdk.RunOrDeclare(&registration, func() int {
 		plugin, err := sdk.NewFromEnv(name)

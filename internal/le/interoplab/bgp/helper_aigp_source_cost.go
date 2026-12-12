@@ -18,22 +18,106 @@ const (
 	scenarioAIGPSourceCostFRR = "bgp-nexthop-self-local-auto-frr"
 	aigpCostCommand           = "request interop aigp-cost"
 	aigpReleaseCommand        = "request interop aigp-release"
+	aigpModule                = "ze-interop-aigp-cmd"
+	aigpNamespace             = "urn:ze:interop:aigp:cmd"
 )
 
-// runAIGPSourceCostProcess uses the same route-install RPC as a forked IGP plugin.
-// The helper changes a next-hop distance or releases the synchronized source;
-// it never advertises either AIGP subject NLRI.
-func runAIGPSourceCostProcess(name string) error {
-	registration := sdk.Registration{
+// interopReleaseLeaves are the two leaves of a release command, which
+// releaseAIGPSource serves for the AIGP and the SRv6 helpers alike: the peer
+// the readiness route goes to, then the next hop it carries.
+const interopReleaseLeaves = `                leaf source {
+                    type zt:ip-address;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The address of the peer the readiness route is sent to, and
+only to it.";
+                    ze:help "Address of the peer that receives the route.";
+                }
+                leaf next-hop {
+                    type zt:ip-address;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The next hop the readiness route 10.255.233.0/24 carries.";
+                    ze:help "Next hop of the readiness route.";
+                }
+`
+
+// aigpYANG is the -cmd module whose nodes are aigpCostCommand and
+// aigpReleaseCommand, each with a leaf for every word its handler reads.
+const aigpYANG = "module " + aigpModule + ` {
+    namespace "` + aigpNamespace + `";
+    prefix interopaigpcmd;
+` + interopModuleImports + `
+    description "The commands the bgp-nexthop-self-local-auto-frr process helper declares
+at Stage 1.";
+
+    container request {
+        config false;
+
+        container interop {
+            config false;
+` + interopRequestText + `
+            container aigp-cost {
+                config false;
+                ze:command "interop-aigp:cost";
+                description "The helper installs a /32 OSPF route to the next hop in the system
+RIB with the metric as its distance, through the route-install RPC a forked IGP
+plugin uses. The answer carries the next hop, the metric and the number of
+routes installed.";
+                ze:help "Install an AIGP interop next-hop distance.";
+
+                leaf next-hop {
+                    type zt:ipv4-address;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The IPv4 next hop whose distance the metric sets.";
+                    ze:help "IPv4 next hop to install a distance for.";
+                }
+                leaf metric {
+                    type uint32;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The distance the installed route to the next hop carries, as
+an IGP plugin would install it.";
+                    ze:help "IGP distance of the next hop.";
+                }
+            }
+
+            container aigp-release {
+                config false;
+                ze:command "interop-aigp:release";
+                description "The helper sends one readiness route, 10.255.233.0/24, to the source
+peer alone. It never advertises an AIGP subject prefix.";
+                ze:help "Release the synchronized AIGP source.";
+
+` + interopReleaseLeaves + `            }
+        }
+    }
+}
+`
+
+// aigpSourceCostRegistration is the Stage 1 declaration of the AIGP helper:
+// its two commands, the module that makes them nodes, and the UPDATE and
+// route-install messages it sends.
+func aigpSourceCostRegistration() sdk.Registration {
+	return sdk.Registration{
+		Schemas: []rpc.SchemaDecl{{Module: aigpModule, Namespace: aigpNamespace, YANGText: aigpYANG}},
 		Commands: []rpc.CommandDecl{
-			{Name: aigpCostCommand, ShortHelp: "Install an AIGP interop next-hop distance"},
-			{Name: aigpReleaseCommand, ShortHelp: "Release the synchronized AIGP source"},
+			{Name: aigpCostCommand},
+			{Name: aigpReleaseCommand},
 		},
 		Sends: []rpc.MessageSendDecl{
 			{Message: bgpUpdateMessage},
 			{Message: "system-rib:route-install"},
 		},
 	}
+}
+
+// runAIGPSourceCostProcess uses the same route-install RPC as a forked IGP plugin.
+// The helper changes a next-hop distance or releases the synchronized source;
+// it never advertises either AIGP subject NLRI.
+func runAIGPSourceCostProcess(name string) error {
+	registration := aigpSourceCostRegistration()
 	var runErr error
 	code := sdk.RunOrDeclare(&registration, func() int {
 		plugin, err := sdk.NewFromEnv(name)
