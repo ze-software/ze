@@ -101,7 +101,7 @@ func init() {
 		cmdShowIPv6Database,
 		cmdShowRoute,
 	} {
-		command.RegisterChildBoundary(parent, nil)
+		command.RegisterChildBoundary(parent)
 	}
 
 	pluginserver.RegisterRPCs(

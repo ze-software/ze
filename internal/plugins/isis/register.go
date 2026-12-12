@@ -218,7 +218,7 @@ func registerISIS() {
 	// Isolate `show isis` from its child subjects (`neighbor`, `database`,
 	// `route`, `interface`, `hostname`, `spf-log`) so parent pipes and metadata
 	// never leak downward.
-	command.RegisterChildBoundary(cmdShowISIS, nil)
+	command.RegisterChildBoundary(cmdShowISIS)
 
 	// The type of `show isis route | limit family`, judged by the dispatcher
 	// before the command runs (route_family_kind.go).

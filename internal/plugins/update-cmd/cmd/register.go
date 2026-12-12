@@ -66,7 +66,7 @@ func init() {
 			Handler:    handleUpdateServePause,
 		},
 	)
-	command.RegisterChildBoundary("show system update", nil)
+	command.RegisterChildBoundary("show system update")
 	command.RegisterShape([]string{"show system update"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show system update"}, command.ColumnOrder{
 		"status", fieldBackend, fieldRunningVersion, "remote-version", fieldUpdateAvailable,

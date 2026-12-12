@@ -136,6 +136,7 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 			// The tail is judged before the pipe chain, so the retired spelling
 			// is answered, not the pipe.
 			{"show bgp ipv4 | capabilities", "show bgp | limit family ipv4/unicast"},
+			{"show bgp ipv4 | summary", "show bgp | limit family ipv4/unicast"},
 		}
 		for _, tc := range cases {
 			refusal := dispatchRefused(t, d, ctx, tc.line)

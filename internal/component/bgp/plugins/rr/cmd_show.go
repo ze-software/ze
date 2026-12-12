@@ -20,7 +20,7 @@ const (
 func init() {
 	// Keep `show rr` pipes (`| status`, `| summary`) and shape isolated from
 	// `show rr peers` so child commands keep their own declared surface.
-	command.RegisterChildBoundary(cmdShowRR, nil)
+	command.RegisterChildBoundary(cmdShowRR)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod:    "ze-bgp:show-rr",

@@ -83,7 +83,7 @@ func init() {
 	// Confine `show bfd` pipes, shape, columns, and address-fields so sibling
 	// subcommands (`show bfd profile`) never inherit parent declarations via
 	// longest-prefix lookup.
-	command.RegisterChildBoundary(cmdShowBFD, nil)
+	command.RegisterChildBoundary(cmdShowBFD)
 
 	command.RegisterShape([]string{cmdShowBFD}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowBFD},

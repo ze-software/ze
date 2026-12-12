@@ -159,7 +159,7 @@ const (
 
 func registerShowMetadata() {
 	// Version, uptime, health.
-	command.RegisterChildBoundary(cmdShowVersion, nil)
+	command.RegisterChildBoundary(cmdShowVersion)
 	command.RegisterShape([]string{cmdShowVersion}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowVersion}, command.ColumnOrder{keyVersion, keyVersionBuild})
 	registerShowVersion()
@@ -255,7 +255,7 @@ func registerShowMetadata() {
 	// Metrics. `label` is the ze:modifier "repeat" group of `show metrics`, no
 	// command: the child boundary keeps a line that types it with these
 	// declarations, so none is made on the group.
-	command.RegisterChildBoundary(cmdShowMetrics, nil)
+	command.RegisterChildBoundary(cmdShowMetrics)
 	command.RegisterShape([]string{cmdShowMetrics}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowMetrics}, command.ColumnOrder{keyLine})
 	command.RegisterPipeFilters(

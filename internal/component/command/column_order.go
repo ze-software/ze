@@ -109,10 +109,11 @@ func ResetColumnsForTest() {
 // an equal or longer path declares its own value. Selector tokens inserted
 // farther down the branch therefore cannot expose the parent's declarations.
 //
-// A one-token tail accepted by acceptedArgument remains an argument of the
-// parent and keeps its metadata. Nil accepts no parent arguments. The predicate
-// MUST be bounded, safe for concurrent use and MUST NOT call these registries:
-// lookup calls it with the registry's read lock held.
+// Every word typed after the parent meets that floor, a one-word tail
+// included: no argument of the parent keeps its metadata. The dispatcher judges
+// the words typed after a command by that command's own path before the pipe
+// chain (judgeCommandTail), so a tail is rewritten into the pipe form or
+// refused and never reaches the parent's handler with its pipes.
 //
 // A first word that one of the parent's `ze:modifier` groups claims (a group's
 // keyword or a choice group's word, read from the model through
@@ -124,14 +125,14 @@ func ResetColumnsForTest() {
 // requires a registered command. No child inventory is needed, so commands
 // registered later and withdrawn plugin values follow the same rule.
 // Safe for concurrent use.
-func RegisterChildBoundary(parent string, acceptedArgument func(string) bool) {
-	shapeRegistry.registerChildBoundary(parent, acceptedArgument)
-	columnRegistry.registerChildBoundary(parent, acceptedArgument)
-	tableColumnValues.registerChildBoundary(parent, acceptedArgument)
-	tableColumnLabels.registerChildBoundary(parent, acceptedArgument)
-	addressFieldRegistry.registerChildBoundary(parent, acceptedArgument)
-	aliasRegistry.registerChildBoundary(parent, acceptedArgument)
-	pipeFilterRegistry.registerChildBoundary(parent, acceptedArgument)
+func RegisterChildBoundary(parent string) {
+	shapeRegistry.registerChildBoundary(parent)
+	columnRegistry.registerChildBoundary(parent)
+	tableColumnValues.registerChildBoundary(parent)
+	tableColumnLabels.registerChildBoundary(parent)
+	addressFieldRegistry.registerChildBoundary(parent)
+	aliasRegistry.registerChildBoundary(parent)
+	pipeFilterRegistry.registerChildBoundary(parent)
 }
 
 // commandRegistry maps a command path to one value and resolves a command to
@@ -154,32 +155,29 @@ type commandRegistryEntry[T any] struct {
 	segments []string
 }
 
-type childBoundaryEntry struct {
-	acceptedArgument func(string) bool
-	segments         []string
-}
-
 type commandRegistry[T any] struct {
-	mu              sync.RWMutex
-	byCommand       map[string]commandRegistryEntry[T]
-	childBoundaries map[string]childBoundaryEntry
+	mu        sync.RWMutex
+	byCommand map[string]commandRegistryEntry[T]
+	// childBoundaries maps each parent path that registered a child boundary
+	// to that path's segments.
+	childBoundaries map[string][]string
 }
 
 func newCommandRegistry[T any]() *commandRegistry[T] {
 	return &commandRegistry[T]{
 		byCommand:       make(map[string]commandRegistryEntry[T]),
-		childBoundaries: make(map[string]childBoundaryEntry),
+		childBoundaries: make(map[string][]string),
 	}
 }
 
-func (r *commandRegistry[T]) registerChildBoundary(parent string, acceptedArgument func(string) bool) {
+func (r *commandRegistry[T]) registerChildBoundary(parent string) {
 	parent, segments := normalizeCommandSegments(parent)
 	if parent == "" {
 		panic("BUG: child inheritance boundary has no parent command")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.childBoundaries[parent] = childBoundaryEntry{acceptedArgument: acceptedArgument, segments: segments}
+	r.childBoundaries[parent] = segments
 }
 
 func (r *commandRegistry[T]) register(commands []string, value T) {
@@ -248,9 +246,8 @@ func (r *commandRegistry[T]) lookupWords(words []string) (T, bool) {
 // inherited from a grandparent are both a hit here, and only the path tells
 // them apart (declared.go, DeclaredForCommand).
 // A child boundary supplies a virtual empty declaration at the first keyword
-// below its parent, except for one accepted parent argument and a word one of
-// the parent's modifier groups claims. An equal or longer explicit declaration
-// wins over it.
+// below its parent, except for a word one of the parent's modifier groups
+// claims. An equal or longer explicit declaration wins over it.
 func (r *commandRegistry[T]) lookupPath(command string) (T, string, bool) {
 	words, _, err := ScanExecution(command)
 	if err != nil {
@@ -290,22 +287,15 @@ func (r *commandRegistry[T]) lookupPathWords(words []string) (T, string, bool) {
 		bestLen = len(prefix)
 		found = true
 	}
-	for parent, boundary := range r.childBoundaries {
-		if !invocationMatchesPathPrefixFold(words, boundary.segments) {
+	for parent, segments := range r.childBoundaries {
+		if !invocationMatchesPathPrefixFold(words, segments) {
 			continue
 		}
-		tail := words[len(boundary.segments):]
+		tail := words[len(segments):]
 		if len(tail) == 0 {
 			continue
 		}
 		tailFirst := strings.ToLower(tail[0])
-		if len(tail) == 1 {
-			if boundary.acceptedArgument != nil {
-				if boundary.acceptedArgument(tailFirst) {
-					continue
-				}
-			}
-		}
 		// A word one of the parent's modifier groups claims is the parent's
 		// own grammar, never a child branch: the parent's declarations stay.
 		if claimedByParentGroup(parent, tailFirst) {
@@ -371,7 +361,7 @@ func (r *commandRegistry[T]) reset() {
 	defer r.mu.Unlock()
 
 	r.byCommand = make(map[string]commandRegistryEntry[T])
-	r.childBoundaries = make(map[string]childBoundaryEntry)
+	r.childBoundaries = make(map[string][]string)
 }
 
 // emptyForTest empties the registry for one test and answers the function that
@@ -388,7 +378,7 @@ func (r *commandRegistry[T]) emptyForTest() (restore func()) {
 
 	byCommand, childBoundaries := r.byCommand, r.childBoundaries
 	r.byCommand = make(map[string]commandRegistryEntry[T])
-	r.childBoundaries = make(map[string]childBoundaryEntry)
+	r.childBoundaries = make(map[string][]string)
 	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -443,7 +433,7 @@ func newDeclarationRegistry[T any](name string, isEmpty func(value T) bool) *dec
 		byOwner: make(map[string]map[string]priorDeclaration[T]),
 	}
 	registry.byCommand = make(map[string]commandRegistryEntry[T])
-	registry.childBoundaries = make(map[string]childBoundaryEntry)
+	registry.childBoundaries = make(map[string][]string)
 	return registry
 }
 
@@ -641,7 +631,7 @@ func (r *declarationRegistry[T]) reset() {
 	defer r.mu.Unlock()
 
 	r.byCommand = make(map[string]commandRegistryEntry[T])
-	r.childBoundaries = make(map[string]childBoundaryEntry)
+	r.childBoundaries = make(map[string][]string)
 	r.byOwner = make(map[string]map[string]priorDeclaration[T])
 }
 
@@ -654,7 +644,7 @@ func (r *declarationRegistry[T]) emptyForTest() (restore func()) {
 
 	byCommand, childBoundaries, byOwner := r.byCommand, r.childBoundaries, r.byOwner
 	r.byCommand = make(map[string]commandRegistryEntry[T])
-	r.childBoundaries = make(map[string]childBoundaryEntry)
+	r.childBoundaries = make(map[string][]string)
 	r.byOwner = make(map[string]map[string]priorDeclaration[T])
 	return func() {
 		r.mu.Lock()

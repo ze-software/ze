@@ -45,7 +45,7 @@ const (
 func init() {
 	registerHealth()
 
-	command.RegisterChildBoundary(cmdPKICertificate, nil)
+	command.RegisterChildBoundary(cmdPKICertificate)
 
 	command.RegisterShape([]string{cmdPKICertificates}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdPKICertificates},

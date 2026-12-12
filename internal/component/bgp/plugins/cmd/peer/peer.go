@@ -135,7 +135,7 @@ func init() {
 	// keeps the metadata: the dispatcher judges every word typed after
 	// `show bgp` (a view, a retired spelling, the default `peer` key, or a
 	// refusal) before the pipe chain, so no tail reaches the handler.
-	command.RegisterChildBoundary(cmdBgp, nil)
+	command.RegisterChildBoundary(cmdBgp)
 	registerColumns()
 	registerShapes()
 	registerAliases()

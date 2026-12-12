@@ -66,7 +66,7 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-health", Handler: handleFleetDeviceHealth},
 		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-health", Handler: handleFleetHealth},
 	)
-	command.RegisterChildBoundary(fleetDevicePath, nil)
+	command.RegisterChildBoundary(fleetDevicePath)
 	command.RegisterShape([]string{fleetDevicesPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDevicePath}, command.ShapeDoc)
 	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeDoc)
@@ -139,7 +139,7 @@ func init() {
 		ShortHelp: "Whether this device follows a hub, and how its configuration compares with the hub's last one.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.RegisterChildBoundary(showFleetCommand, nil)
+	command.RegisterChildBoundary(showFleetCommand)
 	// The answer is ONE document, so the row operators are refused over it by name.
 	command.RegisterShape([]string{showFleetCommand}, command.ShapeDoc)
 	command.RegisterColumns([]string{showFleetCommand}, command.ColumnOrder{
@@ -188,7 +188,7 @@ func init() {
 		ShortHelp: "What differs for a managed client that holds.",
 		Mode:      commandModeOffline,
 	}, command.RenderLocalAnswer)
-	command.RegisterChildBoundary(pathDivergenceShow, nil)
+	command.RegisterChildBoundary(pathDivergenceShow)
 	command.RegisterShape([]string{pathDivergenceList}, command.ShapeTab)
 	command.RegisterShape([]string{pathDivergenceShow}, command.ShapeDoc)
 	command.RegisterColumns([]string{pathDivergenceList}, command.ColumnOrder{

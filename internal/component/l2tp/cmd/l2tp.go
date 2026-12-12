@@ -211,8 +211,8 @@ func registerL2TPDisplayMetadata() {
 		Replacement: cmdShowL2TPObserver,
 	})
 
-	command.RegisterChildBoundary(cmdShowL2TP, nil)
-	command.RegisterChildBoundary(cmdShowL2TPTunnel, nil)
+	command.RegisterChildBoundary(cmdShowL2TP)
+	command.RegisterChildBoundary(cmdShowL2TPTunnel)
 
 	// `| statistics` is a view: it replaces the summary with the protocol
 	// counters, so the dispatcher hands the command nothing typed after it.

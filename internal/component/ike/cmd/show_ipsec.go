@@ -57,7 +57,7 @@ const (
 func init() {
 	// Confine `show vpn ipsec` shape, columns, address-fields, and pipes so
 	// child dataplane commands (`show vpn ipsec dataplane *`) never inherit them.
-	command.RegisterChildBoundary(cmdShowVPNIPsec, nil)
+	command.RegisterChildBoundary(cmdShowVPNIPsec)
 
 	command.RegisterShape([]string{cmdShowVPNIPsec}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowVPNIPsec}, command.ColumnOrder{

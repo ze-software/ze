@@ -75,7 +75,7 @@ func registerAlarmCommands() {
 		pluginserver.RPCRegistration{WireMethod: wireFleetAlarmHistory, Handler: handleFleetAlarmHistory},
 	)
 
-	command.RegisterChildBoundary(fleetAlarmPath, nil)
+	command.RegisterChildBoundary(fleetAlarmPath)
 	command.RegisterShape([]string{fleetAlarmPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetAlarmHistoryPath}, command.ShapeTab)
 	command.RegisterAddressFields([]string{fleetAlarmPath, fleetAlarmHistoryPath})

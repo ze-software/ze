@@ -39,27 +39,21 @@ func TestCommandRegistryLookupUsesDecodedPathSegments(t *testing.T) {
 	}
 }
 
-// TestCommandRegistryQuotedChildBoundaryPreservesTokenRules keeps one accepted
-// argument distinct from a child branch, including when that argument has spaces.
+// TestCommandRegistryQuotedChildBoundaryPreservesTokenRules keeps a quoted word
+// after the parent one word at its child floor, including when it has spaces,
+// and distinct from a declared child branch.
 func TestCommandRegistryQuotedChildBoundaryPreservesTokenRules(t *testing.T) {
 	registry := newCommandRegistry[string]()
 	registry.register([]string{"show probe"}, "parent")
-	registry.registerChildBoundary("show probe", func(argument string) bool {
-		switch argument {
-		case "all", "all groups":
-			return true
-		default:
-			return false
-		}
-	})
+	registry.registerChildBoundary("show probe")
 	registry.register([]string{"show probe own"}, "child")
 	for _, test := range []struct {
 		command, value, path string
 		found                bool
 	}{
 		{`show "probe"`, "parent", "show probe", true},
-		{`show "probe" "ALL"`, "parent", "show probe", true},
-		{`show "probe" "ALL GROUPS"`, "parent", "show probe", true},
+		{`show "probe" "ALL"`, "", "show probe all", true},
+		{`show "probe" "ALL GROUPS"`, "", `show probe "all groups"`, true},
 		{`show "probe" all detail`, "", "show probe all", true},
 		{`show "probe" "other thing"`, "", `show probe "other thing"`, true},
 		{`show "probe" "all groups" detail`, "", `show probe "all groups"`, true},

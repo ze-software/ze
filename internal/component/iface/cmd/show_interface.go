@@ -64,7 +64,7 @@ func init() {
 	// Confine `show interface` pipes, shape, columns, and address-fields so
 	// sibling subcommands (`scan`, `rate`, `pppoe-client`, `delegated-prefix`)
 	// never inherit parent declarations via longest-prefix lookup.
-	command.RegisterChildBoundary(cmdShowInterface, nil)
+	command.RegisterChildBoundary(cmdShowInterface)
 
 	command.RegisterShape([]string{cmdShowInterface}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowInterface},

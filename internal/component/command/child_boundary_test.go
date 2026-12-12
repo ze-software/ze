@@ -11,7 +11,7 @@ func TestChildBoundaryResolvesAtTheFirstTypedKeyword(t *testing.T) {
 	registry.register([]string{"show probe"}, "parent")
 	registry.register([]string{"show unrelated"}, "other-parent")
 	registry.register([]string{"show probed"}, "similar-parent")
-	registry.registerChildBoundary("show probe", nil)
+	registry.registerChildBoundary("show probe")
 	registry.register([]string{"show probe own"}, "child")
 	registry.register([]string{"show probe branch detail"}, "leaf")
 
@@ -51,7 +51,7 @@ func TestChildBoundaryResolvesAtTheFirstTypedKeyword(t *testing.T) {
 func TestChildBoundarySurvivesValueRemoval(t *testing.T) {
 	registry := newCommandRegistry[string]()
 	registry.register([]string{"show probe"}, "parent")
-	registry.registerChildBoundary("show probe", nil)
+	registry.registerChildBoundary("show probe")
 	registry.register([]string{"show probe child"}, "runtime")
 	registry.remove("show probe child")
 	value, path, found := registry.lookupPath("show probe child")
@@ -70,14 +70,16 @@ func TestChildBoundarySurvivesValueRemoval(t *testing.T) {
 	}
 }
 
-// TestChildBoundaryPreservesOneOwnerArgument checks that the owner's accepted
-// token inherits only when it is the entire tail, while explicit metadata wins.
-func TestChildBoundaryPreservesOneOwnerArgument(t *testing.T) {
+// TestChildBoundaryFloorsEveryOneWordTail checks that no word typed after the
+// parent keeps the parent's metadata, a one-word tail included, whatever its
+// case, while an explicit declaration on that word's path still wins.
+// VALIDATES: a one-word tail resolves the empty floor at its own path.
+// PREVENTS: a parent argument carrying the parent's pipes and shape past the
+// boundary, the reason `show bgp ipv4 | summary` once reached its handler.
+func TestChildBoundaryFloorsEveryOneWordTail(t *testing.T) {
 	registry := newCommandRegistry[string]()
 	registry.register([]string{"show probe"}, "parent")
-	registry.registerChildBoundary("show probe", func(argument string) bool {
-		return argument == "all"
-	})
+	registry.registerChildBoundary("show probe")
 
 	cases := []struct {
 		command string
@@ -85,8 +87,8 @@ func TestChildBoundaryPreservesOneOwnerArgument(t *testing.T) {
 		path    string
 	}{
 		{"show probe", "parent", "show probe"},
-		{"show probe all", "parent", "show probe"},
-		{"show probe ALL", "parent", "show probe"},
+		{"show probe all", "", "show probe all"},
+		{"show probe ALL", "", "show probe all"},
 		{"show probe all detail", "", "show probe all"},
 		{"show probe all 192.0.2.1 detail", "", "show probe all"},
 		{"show probe other", "", "show probe other"},

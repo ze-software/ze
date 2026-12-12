@@ -44,7 +44,7 @@ func init() {
 // answers hold, matching commandDecls() so offline readers and the running
 // daemon agree.
 func registerIRRShapes() {
-	command.RegisterChildBoundary(cmdShowIRR, nil)
+	command.RegisterChildBoundary(cmdShowIRR)
 	command.RegisterShape([]string{cmdShowIRR}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowIRR}, command.ColumnOrder(irrEntryColumns))
 

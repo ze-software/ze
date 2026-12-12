@@ -39,7 +39,7 @@ const (
 func init() {
 	// Confine `show ddos` shape, columns, aliases, and pipes so child subjects
 	// (`show ddos local`, `show ddos flowspec`) never inherit parent declarations.
-	command.RegisterChildBoundary(cmdShowDdos, nil)
+	command.RegisterChildBoundary(cmdShowDdos)
 
 	command.RegisterShape([]string{cmdShowDdos}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowDdos}, command.ColumnOrder{

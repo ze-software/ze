@@ -434,7 +434,7 @@ func positionalArgs(path string, validated command.ValidatedArgs, leaves []posit
 // and show bgp rib rpf. RegisterChildBoundary isolates show bgp rib so child
 // commands such as show bgp rib rpf never inherit route filters or shapes.
 func registerPipeFilters() {
-	command.RegisterChildBoundary(cmdRibShow, nil)
+	command.RegisterChildBoundary(cmdRibShow)
 
 	command.RegisterPipeFilters([]string{cmdRibShow},
 		command.PipeFilter{

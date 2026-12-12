@@ -80,7 +80,7 @@ func registerVRRP() {
 		panic("BUG: vrrp: sysctl write guard registration failed: " + err.Error())
 	}
 
-	command.RegisterChildBoundary(cmdShowVRRP, nil)
+	command.RegisterChildBoundary(cmdShowVRRP)
 
 	reg := registry.Registration{
 		Name:        pluginName,

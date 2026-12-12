@@ -41,7 +41,7 @@ const defaultRouteLimit = 100_000
 func init() {
 	// Confine `show route` pipes, shape, columns, and address-fields so
 	// `show route lookup` never inherits them via longest-prefix lookup.
-	command.RegisterChildBoundary(cmdShowRoute, nil)
+	command.RegisterChildBoundary(cmdShowRoute)
 
 	command.RegisterShape([]string{cmdShowRoute}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowRoute},

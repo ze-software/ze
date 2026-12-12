@@ -62,7 +62,7 @@ func setShowHostDetectorForTest(det host.SectionDetector) func() {
 }
 
 func registerShowHost() {
-	command.RegisterChildBoundary(cmdShowHost, nil)
+	command.RegisterChildBoundary(cmdShowHost)
 	command.RegisterShape([]string{cmdShowHost}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowHost},
 		command.ColumnOrder{"host", "platform", "kernel", "cpu", "memory"},

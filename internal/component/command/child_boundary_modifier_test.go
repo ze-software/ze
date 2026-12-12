@@ -44,7 +44,7 @@ func probeBoundaryFixture(t *testing.T) {
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(aliasRegistry.emptyForTest())
 
-	RegisterChildBoundary(probeCommand, nil)
+	RegisterChildBoundary(probeCommand)
 	RegisterShape([]string{probeCommand}, ShapeTab)
 	RegisterColumns([]string{probeCommand}, ColumnOrder{"line"})
 	RegisterPipeFilters([]string{probeCommand},

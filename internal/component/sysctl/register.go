@@ -58,7 +58,7 @@ func getEventBusRef() ze.EventBus {
 }
 
 func init() {
-	command.RegisterChildBoundary("show sysctl", nil)
+	command.RegisterChildBoundary("show sysctl")
 
 	_ = events.RegisterNamespace(sysctlevents.Namespace,
 		sysctlevents.EventDefault, sysctlevents.EventSet, sysctlevents.EventApplied,
