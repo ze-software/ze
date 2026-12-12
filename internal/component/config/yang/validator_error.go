@@ -62,6 +62,10 @@ type ValidationError struct {
 	Got        string    // What was provided
 	LineNumber int       // Line number in config file (if available)
 
+	// ExternalEndpoint identifies the declaring owner of a failed external
+	// reference, including an augment below another endpoint's root.
+	ExternalEndpoint string `json:"-"`
+
 	// facts is what the operator error is built from, and that error. nil
 	// for a kind that holds no operator error. Immutable once set: WithFix
 	// and WithPath answer a copy with new facts.

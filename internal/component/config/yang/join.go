@@ -123,6 +123,11 @@ func Join(compiled *Resolved, externals []CompiledExternalModule, validators *Va
 		return nil, err
 	}
 	joined.firstPassPaths = firstPass
+	joined.moduleEndpoints = make(map[string]string, len(compiled.moduleEndpoints)+len(declared))
+	maps.Copy(joined.moduleEndpoints, compiled.moduleEndpoints)
+	for _, module := range declared {
+		joined.moduleEndpoints[module.name] = module.external.Plugin
+	}
 	return joined, nil
 }
 

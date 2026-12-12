@@ -14,6 +14,8 @@ import (
 // zero value is invalid. Callers MUST treat the nodes as immutable. A
 // successfully linked value is safe for concurrent readers.
 type Resolved struct {
+	projections        map[string]*ProjectionPlan
+	moduleEndpoints    map[string]string
 	declarations       []*model.Module // pre-graft declarations in the current selected set
 	participantTargets []string
 	modules            map[string]*model.Module

@@ -235,13 +235,13 @@ func (w *referenceWalk) walkLeaf(path string, entry Cursor, value any, frames []
 				err = answer.EmptyList
 			}
 			if err != nil {
-				w.appendError(path, sourceRefusal(path, source, "", err))
+				w.appendError(path, entry, sourceRefusal(path, source, "", err))
 			}
 		}
 	}
 	for _, item := range items {
 		if err := w.checkValue(path, entry, item, frames); err != nil {
-			w.appendError(path, err)
+			w.appendError(path, entry, err)
 		}
 	}
 }
@@ -269,7 +269,7 @@ func (w *referenceWalk) checkMapKey(path string, list Cursor, keyName, key strin
 		return
 	}
 	if err := w.checkValue(path, keyLeaf, key, frames); err != nil {
-		w.appendError(path, err)
+		w.appendError(path, keyLeaf, err)
 	}
 }
 
@@ -286,13 +286,17 @@ func (w *referenceWalk) walkChildren(path string, node dataNode, frames []dataNo
 	}
 }
 
-// appendError records err found at path.
-func (w *referenceWalk) appendError(path string, err error) {
+// appendError records the owner before the walk discards the leaf cursor.
+// The path alone can end at a map key under a shared parent.
+func (w *referenceWalk) appendError(path string, leaf Cursor, err error) {
+	failure := ValidationError{Path: path, Type: ErrTypeReference}
 	if valErr, ok := errors.AsType[*ValidationError](err); ok {
-		w.errs = append(w.errs, *valErr)
-		return
+		failure = *valErr
+	} else {
+		failure.Message = err.Error()
 	}
-	w.errs = append(w.errs, ValidationError{Path: path, Type: ErrTypeReference, Message: err.Error()})
+	failure.ExternalEndpoint = w.v.schema.moduleEndpoints[leaf.Node().Module]
+	w.errs = append(w.errs, failure)
 }
 
 // checkInstance checks the require-instance constraint of one value.
