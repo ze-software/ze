@@ -1,0 +1,23 @@
+# Test: does a mixed-family group keep both prefixes and store a bare host as /32?
+# A parser unit test cannot prove the CLI reads back the normalised tree.
+# VALIDATES: spec-policy-address-group AC-1.
+# PREVENTS: accepting the host but saving a second spelling for the same prefix.
+
+stdin=config:terminator=EOF_CONF
+policy { address-group noc { cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ]; } }
+EOF_CONF
+
+# The dump resolves BGP first. Keep the validation input policy-only.
+stdin=config-dump:terminator=EOF_DUMP
+bgp { router-id 10.0.0.1; }
+policy { address-group noc { cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ]; } }
+EOF_DUMP
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze cli -c "show config dump - | json":stdin=config-dump:exit=0
+expect=stdout:contains="198.51.100.0/24"
+expect=stdout:contains="2001:db8:100::/48"
+expect=stdout:contains="192.0.2.7/32"
+reject=stdout:contains="192.0.2.7"

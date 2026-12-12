@@ -787,8 +787,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
 		excludedBlocks[excl.Path] = true
-		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr,
-			notStarted(excl.Service, blockUnservable(excl.Service, configBlockDisplay(excl.Path), configPath, excl.Cause)))
+		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr, excludedBlockReport(excl, configPath))
 	}
 	for _, excl := range loadResult.ExcludedDataPlane {
 		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr, dataPlaneExcluded(excl))

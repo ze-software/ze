@@ -1363,6 +1363,39 @@ registries; plugin completion registrations do not add validation functions.
 <!-- source: internal/component/bgp/config/register.go -- init -->
 <!-- source: internal/component/bgp/config/redistribution.go -- validateFilterPolicies -->
 
+At startup, `RegisterScopedTreeValidator` assigns a check to one fixed
+block. `RegisterEntryTreeValidator` checks each entry of a list, including
+an empty entry, and identifies each failure by its concrete key. For example,
+a failure at `policy/address-group[bad]` leaves the other groups in place.
+Validation, commit and reload still refuse the whole configuration.
+<!-- source: internal/component/config/tree_validators.go -- RegisterScopedTreeValidator, RegisterEntryTreeValidator, validateOriginalTreeAll -->
+<!-- source: internal/component/config/loader.go -- LoadConfigForStart, LoadConfig -->
+
+`RegisterServiceBlock` identifies a service that can stay down.
+`RegisterDefinitionBlock` identifies a named entry that other blocks can
+reference. Startup removes the failing blocks from memory and checks the
+remaining tree again. The reference source can ask `ReferenceContext.LeftOut`
+for a definition's original refusal by data path. When a service names that
+definition, its `ExcludedBlock.LeftOut` points to the definition and its fix.
+This distinguishes a bad definition from a name the operator never defined.
+<!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, RegisterServiceBlock, excludeInvalidServiceBlocks, ExcludedBlock -->
+<!-- source: internal/component/config/validate_sections.go -- referenceFailures -->
+<!-- source: internal/component/config/yang/reference_context.go -- ReferenceContext -->
+
+The policy plugin sets `HoldsBoot` for the whole `policy` root. A data-plane
+mismatch that would remove even one policy route stops startup. This check
+is separate from the validation that isolates a malformed group.
+<!-- source: internal/component/policy/register.go -- init -->
+<!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
+
+Two tests walk the linked schema, including augments and unions. For each
+`policy:address-member` leaf, the owning plugin must receive `policy` in
+`ConfigSectionRoots()`. The leaf must also match a registered block through
+`MatchServiceBlock` or fall under a root whose owner sets `HoldsBoot`.
+<!-- source: internal/component/plugin/registry/registry.go -- ConfigSectionRoots -->
+<!-- source: internal/component/config/service_blocks.go -- MatchServiceBlock -->
+<!-- source: internal/component/policy/address_pairing_test.go -- TestAddressMemberLeavesReadPolicy, TestEveryAddressMemberLeafHasBlock, TestPolicyRegistrationHoldsBoot -->
+
 The mandatory check (RFC 7950 Section 7.6.5) is not bound by that list.
 `mandatoryFailures` walks every other top-level section present in the config,
 the set `Validator.Sections` derives from the compiled schema, and keeps only

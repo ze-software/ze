@@ -105,7 +105,7 @@ func TestLoadConfigForStartLongestMatchScoping(t *testing.T) {
 	}))
 
 	// Verify longest-match resolution directly as well.
-	matchedPath, matchedSvc, ok := matchServiceBlock("environment/looking-glass/next-hop-range[192.0.2.0/24]/name")
+	matchedPath, matchedSvc, ok := MatchServiceBlock("environment/looking-glass/next-hop-range[192.0.2.0/24]/name")
 	require.True(t, ok)
 	assert.Equal(t, testBlockLGRange, matchedPath)
 	assert.Equal(t, testServiceLGRange, matchedSvc)
@@ -337,6 +337,6 @@ func TestServiceBlockRegistrationValidation(t *testing.T) {
 	assert.Error(t, RegisterServiceBlock(testBlockWeb, "duplicate"))
 
 	// Boundary check: "environment/web-extra" must NOT match "environment/web".
-	_, _, matched := matchServiceBlock("environment/web-extra/certificate")
+	_, _, matched := MatchServiceBlock("environment/web-extra/certificate")
 	assert.False(t, matched)
 }

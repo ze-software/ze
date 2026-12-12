@@ -213,6 +213,43 @@ binds it exactly as it binds a peer in the same AS.
 
 <!-- source: internal/component/bgp/reactor/session_open_validation.go — validateOpenIdentifier; internal/component/bgp/reactor/peer.go — sessionPeerAS; internal/component/bgp/reactor/session_as_migration.go — isIBGPWith; internal/component/bgp/message/open.go — ValidateBGPIdentifier; internal/component/bgp/reactor/session.go — detectCollision; internal/component/bgp/reactor/config.go — parseRouterID -->
 
+## Address groups
+
+Define a group once under `policy`. An address list that accepts groups
+can then refer to it as `@noc`. For example, this group holds one IPv4
+network, one IPv6 network and a single IPv4 host.
+
+```text
+policy {
+    address-group noc {
+        cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ];
+    }
+    address-group standby { }
+    address-group quarantine { cidr [ none ]; }
+}
+```
+
+Ze stores a bare host with its host prefix length, `/32` for IPv4 and
+`/128` for IPv6. Write the network address when you give a prefix length.
+A group cannot include another group.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group -->
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
+Use `[ @noc @standby ]` to reserve a place for future addresses. Adding
+a member to `standby` changes every list that refers to it. Ze refuses
+`[ @standby ]` while the group is empty. To match nobody on purpose,
+write `[ none ]` or refer to `@quarantine`. The literal `none` must stand
+alone. A group that holds `none` can appear beside other members.
+<!-- source: internal/core/policygroup/resolve.go -- resolveList -->
+
+To match addresses outside a network, write
+`address-group outside { cidr [ 192.0.2.0/24 ]; invert yes; }` under
+`policy`. This group matches all other IPv4 addresses and no IPv6
+addresses. Ze inverts the whole group within each address family present
+in it. You cannot invert an empty group or a group that holds `none`.
+<!-- source: internal/core/policygroup/source.go -- inspect -->
+<!-- source: internal/core/policygroup/resolve.go -- expand -->
+
 ## Loc-RIB Import Filters
 
 `isis`, `ospf`, `static` and `connected` each accept a

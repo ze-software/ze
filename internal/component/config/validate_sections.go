@@ -170,14 +170,14 @@ func ValidateCustomSections(tree *Tree) ([]SectionValidationError, error) {
 	if err := validateOriginalTree(tree); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCustomValidation, err)
 	}
-	return validateCustomSectionsSchema(tree)
+	return validateCustomSectionsSchema(tree, nil)
 }
 
 // validateCustomSectionsSchema runs the schema, mandatory, and reference walks
 // of ValidateCustomSections without running original-tree validators, so
 // ValidateCustomSections (strict) and excludeInvalidServiceBlocks (start mode)
 // share one walk.
-func validateCustomSectionsSchema(tree *Tree) ([]SectionValidationError, error) {
+func validateCustomSectionsSchema(tree *Tree, leftOut func([]string) error) ([]SectionValidationError, error) {
 	validator, err := YANGValidator()
 	if err != nil {
 		return nil, fmt.Errorf("build YANG validator: %w", err)
@@ -195,7 +195,8 @@ func validateCustomSectionsSchema(tree *Tree) ([]SectionValidationError, error) 
 	}
 	found = append(found, mandatoryFailures(validator, tree)...)
 	found = append(found, bgpMandatoryFailures(validator, tree)...)
-	found = append(found, referenceFailures(validator, tree)...)
+	snapshot := tree.ToPluginMap()
+	found = append(found, referenceFailures(validator, snapshot, leftOut)...)
 	if len(found) == 0 {
 		return nil, nil
 	}
@@ -224,8 +225,8 @@ func validateCustomSectionsSchema(tree *Tree) ([]SectionValidationError, error) 
 // may name a node in another section. Each failure is reported under the
 // section holding the referring leaf. The tree is lowered with its list entry
 // order (ToPluginMap), which a positional instance-identifier counts in.
-func referenceFailures(validator *yang.Validator, tree *Tree) []SectionValidationError {
-	references := validator.ValidateReferences(tree.ToPluginMap())
+func referenceFailures(validator *yang.Validator, snapshot map[string]any, leftOut func([]string) error) []SectionValidationError {
+	references := validator.ValidateReferencesWithLeftOut(snapshot, leftOut)
 	found := make([]SectionValidationError, 0, len(references))
 	for _, ve := range references {
 		section, _, _ := strings.Cut(ve.Path, "/")

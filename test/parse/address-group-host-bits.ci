@@ -1,0 +1,28 @@
+# Test: does ze config validate give the operator a usable network correction?
+# A parser unit test cannot see the registered walk or the CLI's rendered fix.
+# VALIDATES: spec-policy-address-group AC-2.
+# PREVENTS: recommending an already covered prefix or silently masking the input.
+
+stdin=bad:refused=config-yang-reference:terminator=EOF_BAD
+policy { address-group noc { cidr [ 10.0.0.1/24 ]; } }
+EOF_BAD
+
+stdin=covered:refused=config-yang-reference:terminator=EOF_COVERED
+policy { address-group noc { cidr [ 10.0.0.0/8 10.0.0.1/24 ]; } }
+EOF_COVERED
+
+stdin=good:terminator=EOF_GOOD
+policy { address-group noc { cidr [ 10.0.0.0/24 ]; } }
+EOF_GOOD
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bad:exit=1
+expect=stdout:contains=policy address-group noc cidr "10.0.0.1/24" has host bits set
+expect=stdout:contains=This prefix matches network 10.0.0.0/24
+expect=stdout:contains=fix: delete policy address-group noc cidr 10.0.0.1/24, then set policy address-group noc cidr 10.0.0.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=covered:exit=1
+expect=stdout:contains=policy address-group noc cidr "10.0.0.1/24" has host bits set
+expect=stdout:pattern=(?m)fix: delete policy address-group noc cidr 10\.0\.0\.1/24$
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=good:exit=0
+expect=stdout:contains=configuration valid

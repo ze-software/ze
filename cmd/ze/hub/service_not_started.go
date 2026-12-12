@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- a service whose configuration cannot be served is not started, and never stops ze
 //
-// Always on. The start path (main.go, runYANGConfig) records here each service
-// it leaves down because its configuration cannot be served, and reports it:
+// Always on. The start path (main.go, runYANGConfig) records each service or
+// definition it leaves out because its configuration cannot be served:
 // one error line on the log under codeDoctorServiceNotStarted, the same text
 // on the terminal, and one finding of the runtime doctor check
 // register_services_not_started.go registers, which `ze doctor` reads from the
@@ -25,6 +25,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
@@ -46,8 +47,8 @@ const (
 // keepsRunning ends every effect: the operator reads that ze itself is up.
 const keepsRunning = "; ze and its other services keep running"
 
-// serviceNotStarted is one service, or one part of a service, that this start
-// left down because its configuration cannot be served.
+// serviceNotStarted records one service, part of a service or named definition
+// that this start left out because its configuration cannot be served.
 type serviceNotStarted struct {
 	// code is the doctor diagnostic code logged and reported for this record.
 	// Empty defaults to codeDoctorServiceNotStarted.
@@ -139,9 +140,7 @@ func reportServiceNotStarted(log *slog.Logger, console io.Writer, down serviceNo
 	}
 }
 
-// checkServicesNotStarted is the runtime doctor check: one error finding per
-// service this daemon's start left down, in the order the start decided them.
-// A daemon that started every service it was asked for answers nothing.
+// checkServicesNotStarted returns one finding for each exclusion, in order.
 func checkServicesNotStarted(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	down := servicesNotStartedSnapshot()
 	if len(down) == 0 {
@@ -216,6 +215,38 @@ func configBlockDisplay(path string) string {
 		}
 	}
 	return tb.String()
+}
+
+// A service can be valid as written yet depend on a rejected definition.
+// Both reports must direct the operator to the definition's repair.
+func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) serviceNotStarted {
+	if block.Definition {
+		return serviceNotStarted{
+			service: block.Service,
+			effect:  "the " + block.Service + " is left out" + keepsRunning,
+			problem: definitionRefusal(block, configPath),
+		}
+	}
+	path := configBlockDisplay(block.Path)
+	if definition := block.LeftOut; definition != nil {
+		refusal := definitionRefusal(*definition, configPath)
+		kind := strings.TrimSuffix(definition.Service, " "+definition.Key)
+		var tb textbuf.Buffer
+		problem := tb.Str("The ").Str(block.Service).Str(" cannot start: `").Str(path).
+			Str("` names @").Str(definition.Key).Str(", the ").Str(kind).Str(" this start left out.").String()
+		return notStarted(block.Service, opererr.New(problem, refusal.Why(), refusal.Fix()))
+	}
+	return notStarted(block.Service, blockUnservable(block.Service, path, configPath, block.Cause))
+}
+
+func definitionRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](block.Cause); ok {
+		return opererr.New(refusal.Problem(), refusal.Why(), refusal.Fix()+", then restart ze")
+	}
+	// An ordinary schema failure, including a redacted value, may carry
+	// only a message. Validation identifies the definition to correct.
+	return opererr.New("The "+block.Service+" cannot be used.", block.Cause.Error(),
+		"Correct `"+configBlockDisplay(block.Path)+"` as `ze config validate "+configPath+"` reports, then restart ze.")
 }
 
 // blockUnservable answers the operator error of a service whose config block

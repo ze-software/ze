@@ -1,0 +1,417 @@
+// Design: docs/architecture/config/yang-config-design.md -- address groups
+// Related: address_group.go -- policy-address-group reference source
+
+package policy
+
+import (
+	"errors"
+	"net/netip"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/test/yangtest"
+)
+
+func init() {
+	err := policygroup.RegisterSource("fixture-src", func(string, map[string]any) ([]netip.Prefix, error) {
+		return nil, errors.New("validation must never read a live address source")
+	})
+	if err != nil {
+		panic("BUG: policy: fixture source registration failed: " + err.Error())
+	}
+}
+
+// Use an external consumer so the walk cannot depend on a Go registration
+// in the component that declares the leaf.
+func groupValidator(t *testing.T) *yang.Validator {
+	t.Helper()
+	modules, err := yangtest.ExternalModules(map[string]string{
+		"ze-address-test-conf.yang": `module ze-address-test-conf {
+			namespace "urn:ze:address-test";
+			prefix at;
+			import ze-policy-conf { prefix policy; }
+			container fixture {
+				leaf-list allow { type policy:address-member; }
+				leaf-list deny { type policy:address-member; }
+				leaf-list choice {
+					type union {
+						type enumeration { enum any; }
+						type policy:address-member;
+					}
+				}
+				list entry {
+					key "member";
+					leaf member { type policy:address-member; }
+					leaf label { type string; }
+				}
+				list paired {
+					key "label member";
+					leaf label { type string; }
+					leaf member { type policy:address-member; }
+				}
+			}
+		}`,
+	})
+	require.NoError(t, err)
+	resolved, err := config.JoinExternalModules(modules)
+	require.NoError(t, err)
+	return yang.NewValidator(resolved)
+}
+
+const groupConfig = `policy {
+	address-group standby { }
+	address-group spare { cidr [ ]; }
+	address-group noc-1_a { cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ]; }
+	address-group quarantine { cidr [ none ]; }
+}`
+
+func groupRoot(t *testing.T, fixture map[string]any) map[string]any {
+	t.Helper()
+	tree, err := config.ParseTreeWithYANG(groupConfig, nil)
+	require.NoError(t, err)
+	root := tree.ToPluginMap()
+	root["fixture"] = fixture
+	return root
+}
+
+// VALIDATES: The real registry and the delivered section preserve mixed families.
+// PREVENTS: Treating an address group as an executable route filter.
+func TestAddressGroupRegistry(t *testing.T) {
+	tree, err := config.ParseTreeWithYANG(groupConfig, nil)
+	require.NoError(t, err)
+	section := tree.GetContainer(RootName)
+	registry, err := BuildRegistry(section, policySchema(t))
+	require.NoError(t, err)
+	require.False(t, registry.IsFilterType("address-group"))
+	require.Equal(t, []string{"noc-1_a", "quarantine", "spare", "standby"}, registry.NamesOf("address-group"))
+	for _, lookup := range []policygroup.Lookup{
+		policygroup.FromLookupData(registry.LookupData), policygroup.FromSection(section.ToPluginMap()),
+	} {
+		group, ok := lookup.Group("address-group", "noc-1_a")
+		require.True(t, ok)
+		require.Contains(t, group["cidr"], "192.0.2.7/32")
+		result, err := policygroup.ResolveStatic("fixture allow", []string{"@noc-1_a"}, lookup)
+		require.NoError(t, err)
+		require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("192.0.2.7/32")}, result.IPv4)
+		require.Equal(t, []netip.Prefix{netip.MustParsePrefix("2001:db8:100::/48")}, result.IPv6)
+	}
+}
+
+// VALIDATES: Both lists accept explicit nobody in the same positions.
+// PREVENTS: Mistaking a group that holds none for an empty definition.
+func TestNoneAcceptedAtEveryLeaf(t *testing.T) {
+	v := groupValidator(t)
+	for _, values := range [][]string{{"none"}, {"@quarantine"}, {"@quarantine", "10.0.0.0/8"}} {
+		root := groupRoot(t, map[string]any{"allow": values, "deny": values})
+		require.Empty(t, v.ValidateReferences(root))
+	}
+}
+
+// VALIDATES: A literal none must stand alone wherever it appears.
+// PREVENTS: Accepting a group with contradictory membership.
+func TestNoneStandsAlone(t *testing.T) {
+	v := groupValidator(t)
+	for _, root := range []map[string]any{
+		groupRoot(t, map[string]any{"deny": []string{"10.0.0.0/8", "none"}}),
+		{RootName: map[string]any{"address-group": map[string]any{"bad": map[string]any{"cidr": []string{"none", "10.0.0.0/8"}}}}},
+	} {
+		errs := v.ValidateReferences(root)
+		require.Len(t, errs, 1)
+		require.Contains(t, errs[0].Message, "none stands alone")
+	}
+}
+
+// VALIDATES: Completion knows both the current list and the definition path.
+// PREVENTS: Offering a nested group or none beside a member.
+func TestNoneOfferedOnlyInEmptyList(t *testing.T) {
+	v := groupValidator(t)
+	fixture := map[string]any{}
+	root := groupRoot(t, fixture)
+	at := []string{"fixture", "allow"}
+	require.Equal(t, []string{"@noc-1_a", "@quarantine", "@spare", "@standby", "none"}, v.ReferenceInstances(root, at))
+	require.Equal(t, []string{"none"}, v.ReferenceInstances(root, []string{RootName, "address-group", "standby", "cidr"}))
+	fixture["allow"] = []string{"10.0.0.0/8"}
+	require.NotContains(t, v.ReferenceInstances(root, at), "none")
+}
+
+// VALIDATES: none stands alone even beside a different union branch.
+// PREVENTS: Completing none next to any or accepting both on commit.
+func TestAddressGroupUnionCompletion(t *testing.T) {
+	v := groupValidator(t)
+	fixture := map[string]any{}
+	root := groupRoot(t, fixture)
+	at := []string{"fixture", "choice"}
+	require.Equal(t, []string{"@noc-1_a", "@quarantine", "@spare", "@standby", "any", "none"}, v.ReferenceInstances(root, at))
+	fixture["choice"] = []string{"any"}
+	require.Empty(t, v.ValidateReferences(root))
+	require.NotContains(t, v.ReferenceInstances(root, at), "none")
+	fixture["choice"] = []string{"any", "none"}
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "none stands alone")
+}
+
+// VALIDATES: The walk preserves the refusal of a definition omitted at boot.
+// PREVENTS: Replacing a bad group's repair with an unknown-name suggestion.
+func TestAddressGroupLeftOut(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"allow": []string{"@lost"}})
+	cause := errors.New("the address group lost has an invalid member")
+	errs := v.ValidateReferencesWithLeftOut(root, func(path []string) error {
+		require.Equal(t, []string{"policy", "address-group", "lost"}, path)
+		return cause
+	})
+	require.Len(t, errs, 1)
+	require.ErrorIs(t, &errs[0], cause)
+}
+
+// VALIDATES: A key must name an address or a group.
+// PREVENTS: Creating an entry that cannot match.
+func TestNoneRefusedAsKey(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"entry": map[string]any{"none": map[string]any{"label": "keep"}}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "delete fixture entry none")
+	require.NotContains(t, v.ReferenceInstances(root, []string{"fixture", "entry", "none", "member"}), "none")
+}
+
+// VALIDATES: A covered key still needs a new key for its child settings.
+// PREVENTS: Suggesting deletion alone, which loses the entry.
+func TestAddressGroupCoveredKey(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"entry": map[string]any{
+		"10.0.0.1/24": map[string]any{"label": "keep"}, "10.0.0.0/8": map[string]any{},
+	}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "rename fixture entry 10.0.0.1/24")
+	require.Contains(t, errs[0].Message, "10.0.0.0/24")
+}
+
+// VALIDATES: A placeholder adds nothing when another member exists.
+// PREVENTS: Refusing a reserved name before it has members.
+func TestEmptyGroupBesideMembers(t *testing.T) {
+	v := groupValidator(t)
+	for _, token := range []string{"10.0.0.0/8", "@noc-1_a", "@quarantine"} {
+		root := groupRoot(t, map[string]any{"allow": []string{"@standby", token}})
+		require.Empty(t, v.ValidateReferences(root))
+	}
+}
+
+// VALIDATES: The list, not its definition, needs a member.
+// PREVENTS: Treating a missing address restriction as explicit nobody.
+func TestSoleEmptyReferenceRefused(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"allow": []string{"@standby"}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture allow names only empty address groups: @standby")
+}
+
+// VALIDATES: Multiple empty groups produce one list refusal.
+// PREVENTS: Repeating a list problem for every entry.
+func TestEmptyGroupsOnlyRefusedOnce(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"deny": []string{"@standby", "@spare"}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "@standby, @spare")
+}
+
+// VALIDATES: The other entries' map keys are siblings.
+// PREVENTS: Checking a keyed list as isolated references.
+func TestEmptyGroupKeyedList(t *testing.T) {
+	v := groupValidator(t)
+	entries := map[string]any{"@standby": map[string]any{"label": "future"}}
+	root := groupRoot(t, map[string]any{"entry": entries})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "only empty address groups: @standby")
+	entries["10.0.0.0/8"] = map[string]any{"label": "now"}
+	require.Empty(t, v.ValidateReferences(root))
+}
+
+// VALIDATES: One list refusal even if two composite keys reference the same group.
+// PREVENTS: Checking a list once per entry that holds the first value.
+func TestEmptyGroupCompositeKeys(t *testing.T) {
+	v := groupValidator(t)
+	entries := map[string]any{
+		"a @standby": map[string]any{"label": "a", "member": "@standby"},
+		"b @standby": map[string]any{"label": "b", "member": "@standby"},
+	}
+	root := groupRoot(t, map[string]any{"paired": entries})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "only empty address groups: @standby")
+	entries["c 10.0.0.0/8"] = map[string]any{"label": "c", "member": "10.0.0.0/8"}
+	require.Empty(t, v.ValidateReferences(root))
+}
+
+// VALIDATES: A definition can be empty even when cidr is present.
+// PREVENTS: Giving an empty consumer the same exemption.
+func TestGroupOwnEmptyListAccepted(t *testing.T) {
+	v := groupValidator(t)
+	fixture := map[string]any{}
+	root := groupRoot(t, fixture)
+	require.Empty(t, v.ValidateReferences(root))
+	fixture["allow"] = []string{}
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture allow is an empty list")
+}
+
+// VALIDATES: The same consumer is checked again after a definition edit.
+// PREVENTS: Keeping a stale answer after emptying or deleting a group.
+func TestEmptyingReferencedGroupRefusedAtLeaf(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"allow": []string{"@noc-1_a"}})
+	groups := root[RootName].(map[string]any)["address-group"].(map[string]any)
+	delete(groups, "spare")
+	require.Empty(t, v.ValidateReferences(root))
+	groups["noc-1_a"] = map[string]any{}
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture allow names only empty address groups: @noc-1_a")
+	delete(groups, "noc-1_a")
+	errs = v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "set policy address-group noc-1_a cidr <prefix>, or delete fixture allow @noc-1_a")
+}
+
+// VALIDATES: Reference errors name the exact leaf and the repair.
+// PREVENTS: An unknown name passing next to a valid literal or placeholder.
+func TestAddressGroupReferenceSource(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"allow": []string{"@standby", "@nco", "10.0.0.0/8"}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "no address group nco is defined")
+	require.Contains(t, errs[0].Message, "set policy address-group nco cidr <prefix>, or delete fixture allow @nco")
+
+	root = groupRoot(t, nil)
+	group := root[RootName].(map[string]any)["address-group"].(map[string]any)["standby"].(map[string]any)
+	group["cidr"] = "@quarantine"
+	errs = v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "copy the members of quarantine into policy address-group standby cidr")
+}
+
+// VALIDATES: The core rule judges definitions and consumers identically.
+// PREVENTS: Losing the covered-prefix correction or accepting malformed tokens.
+func TestAddressGroupMemberRule(t *testing.T) {
+	v := groupValidator(t)
+	for _, tc := range []struct {
+		values []string
+		want   string
+	}{
+		{[]string{"10.0.0.0/24"}, ""},
+		{[]string{"192.0.2.7"}, ""},
+		{[]string{"2001:db8::1"}, ""},
+		{[]string{"10.0.0.1/24"}, "then set "},
+		{[]string{"10.0.0.0/8", "10.0.0.1/24"}, "has host bits set"},
+		{[]string{"fe80::1%eth0"}, "fe80::1/128"},
+		{[]string{"not-an-address"}, "is not an IPv4 or IPv6 address or prefix"},
+		{[]string{"@-invalid"}, "@group"},
+		{[]string{""}, `member ""`},
+	} {
+		for _, root := range []map[string]any{
+			groupRoot(t, map[string]any{"allow": tc.values}),
+			{RootName: map[string]any{"address-group": map[string]any{"test": map[string]any{"cidr": tc.values}}}},
+		} {
+			errs := v.ValidateReferences(root)
+			if tc.want == "" {
+				require.Empty(t, errs)
+				continue
+			}
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Message, tc.want)
+			if len(tc.values) == 2 {
+				require.NotContains(t, errs[0].Message, "then set ")
+			}
+		}
+	}
+}
+
+// VALIDATES: A malformed member survives parsing as one token in the repair.
+// PREVENTS: Deleting a whole list when the offending member was blank.
+func TestAddressGroupQuotedMember(t *testing.T) {
+	for _, token := range []string{`""`, `"10.0.0.0 /8"`} {
+		tree, err := config.ParseTreeWithYANG("policy { address-group bad { cidr [ "+token+" ]; } }", nil)
+		require.NoError(t, err)
+		errs, err := config.ValidateCustomSections(tree)
+		require.NoError(t, err)
+		require.Len(t, errs, 1)
+		require.Contains(t, errs[0].Message(), "delete policy address-group bad cidr "+token)
+	}
+}
+
+// VALIDATES: A name always needs to be usable after @.
+// PREVENTS: Empty groups evading the name check because they have no leaves.
+func TestAddressGroupNamePattern(t *testing.T) {
+	for _, text := range []string{"-x { cidr [ none ]; }", "-y { }", "a.b { cidr [ 192.0.2.1 ]; }"} {
+		tree, err := config.ParseTreeWithYANG("policy { address-group "+text+" }", nil)
+		require.NoError(t, err)
+		_, err = config.ValidateCustomSections(tree)
+		require.ErrorContains(t, err, "@")
+		require.ErrorContains(t, err, "rename policy address-group")
+	}
+	tree, err := config.ParseTreeWithYANG(groupConfig, nil)
+	require.NoError(t, err)
+	errs, err := config.ValidateCustomSections(tree)
+	require.NoError(t, err)
+	require.Empty(t, errs)
+}
+
+// VALIDATES: Inversion requires a source even for unreferenced groups.
+// PREVENTS: Interpreting an empty group as permission to match everyone.
+func TestAddressGroupInvertRequiresMembers(t *testing.T) {
+	for _, members := range []string{"", "cidr [ ];", "cidr [ none ];"} {
+		tree, err := config.ParseTreeWithYANG("policy { address-group outside { invert yes; "+members+" } }", nil)
+		require.NoError(t, err)
+		_, err = config.ValidateCustomSections(tree)
+		require.ErrorContains(t, err, "delete policy address-group outside invert")
+	}
+	tree, err := config.ParseTreeWithYANG("policy { address-group outside { invert yes; cidr [ 0.0.0.0/0 ]; } }", nil)
+	require.NoError(t, err)
+	errs, err := config.ValidateCustomSections(tree)
+	require.NoError(t, err)
+	require.Empty(t, errs)
+	registry, err := BuildRegistry(tree.GetContainer(RootName), policySchema(t))
+	require.NoError(t, err)
+	result, err := policygroup.ResolveStatic("fixture deny", []string{"@outside"}, policygroup.FromLookupData(registry.LookupData))
+	require.NoError(t, err)
+	require.Equal(t, []string{"outside"}, result.EmptyComplements)
+}
+
+// VALIDATES: A registered source provides members without a live read.
+// PREVENTS: Refusing a sourced group as empty before its reader starts.
+func TestAddressGroupSourcedMember(t *testing.T) {
+	root := groupRoot(t, map[string]any{"allow": []string{"@remote"}})
+	groups := root[RootName].(map[string]any)["address-group"].(map[string]any)
+	groups["remote"] = map[string]any{"fixture-src": "source"}
+	require.Empty(t, groupValidator(t).ValidateReferences(root))
+}
+
+// VALIDATES: A linked source never bypasses name or source-count checks.
+// PREVENTS: Deferring unused invalid groups until their first expansion.
+func TestAddressGroupSourcedDefinition(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"-z", "rename policy address-group"},
+		{"both", "has both cidr and fixture-src"},
+	} {
+		tree := config.NewTree()
+		entry := config.NewTree()
+		entry.Set("fixture-src", "source")
+		if tc.name == "both" {
+			entry.Set("cidr", "192.0.2.0/24")
+		}
+		tree.GetOrCreateContainer(RootName).AddListEntry("address-group", tc.name, entry)
+		_, err := config.ValidateCustomSections(tree)
+		require.ErrorContains(t, err, tc.want)
+	}
+}

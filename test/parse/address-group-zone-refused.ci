@@ -1,0 +1,19 @@
+# Test: does a zoned IPv6 member reach the address group's zone refusal?
+# Only the loaded schema and CLI together show whether a type error hides the fix.
+# VALIDATES: spec-policy-address-group AC-13.
+# PREVENTS: silently stripping an interface zone or refusing all link-local hosts.
+
+stdin=zoned:refused=config-yang-reference:terminator=EOF_BAD
+policy { address-group noc { cidr [ fe80::1%eth0 ]; } }
+EOF_BAD
+
+stdin=host:terminator=EOF_HOST
+policy { address-group noc { cidr [ fe80::1/128 ]; } }
+EOF_HOST
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=zoned:exit=1
+expect=stdout:contains=policy address-group noc cidr member "fe80::1%eth0" has a zone identifier, which is not allowed
+expect=stdout:contains=fix: delete policy address-group noc cidr fe80::1%eth0, then set policy address-group noc cidr fe80::1/128
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=host:exit=0
+expect=stdout:contains=configuration valid

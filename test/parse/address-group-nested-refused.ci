@@ -1,0 +1,26 @@
+# Test: can a group name another group that exists?
+# A member parser cannot tell whether the schema walk supplied the defining leaf.
+# VALIDATES: spec-policy-address-group AC-3.
+# PREVENTS: allowing recursive definitions or diagnosing a missing group instead.
+
+stdin=nested:refused=config-yang-reference:terminator=EOF_NESTED
+policy {
+	address-group other { cidr [ 192.0.2.7 ]; }
+	address-group noc { cidr [ @other ]; }
+}
+EOF_NESTED
+
+stdin=copied:terminator=EOF_COPIED
+policy {
+	address-group other { cidr [ 192.0.2.7 ]; }
+	address-group noc { cidr [ 192.0.2.7 ]; }
+}
+EOF_COPIED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=nested:exit=1
+expect=stdout:contains=policy address-group noc cidr
+expect=stdout:contains=@other
+expect=stdout:pattern=(?i)fix: .*copy.*member.*both
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=copied:exit=0
+expect=stdout:contains=configuration valid

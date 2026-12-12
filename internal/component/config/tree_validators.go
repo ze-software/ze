@@ -15,9 +15,8 @@ var treeValidators struct {
 }
 
 type treeValidator struct {
-	name      string
-	blockPath string
-	validate  func(*Tree) error
+	name     string
+	validate func(*Tree) []treeValidatorFailure
 }
 
 type treeValidatorFailure struct {
@@ -49,11 +48,51 @@ func RegisterScopedTreeValidator(name, blockPath string, validate func(*Tree) er
 }
 
 func registerTreeValidator(name, blockPath string, validate func(*Tree) error) error {
-	if name == "" {
-		return fmt.Errorf("tree validator registration requires a name")
-	}
 	if validate == nil {
 		return fmt.Errorf("tree validator %q has no validation function", name)
+	}
+	return registerTreeCheck(name, func(tree *Tree) []treeValidatorFailure {
+		if err := validate(tree); err != nil {
+			return []treeValidatorFailure{{name: name, blockPath: blockPath, err: err}}
+		}
+		return nil
+	})
+}
+
+// RegisterEntryTreeValidator checks each entry beneath a list path ending
+// in "[*]". Callers MUST register during init. The callback receives the
+// entry and its key, MUST be safe for concurrent use and MUST NOT edit it.
+// Startup can exclude each failed entry separately, including an empty one.
+func RegisterEntryTreeValidator(name, blockPath string, validate func(*Tree, string) error) error {
+	if validate == nil {
+		return fmt.Errorf("tree validator %q has no validation function", name)
+	}
+	prefix, err := entryBlockPrefix(strings.TrimLeft(blockPath, PathSep))
+	if err != nil {
+		return err
+	}
+	return registerTreeCheck(name, func(tree *Tree) []treeValidatorFailure {
+		parent, list := entryBlockList(tree, prefix)
+		if parent == nil {
+			return nil
+		}
+		var failures []treeValidatorFailure
+		for _, entry := range parent.GetListOrdered(list) {
+			if err := validate(entry.Value, parent.ListEntryKey(list, entry.Key)); err != nil {
+				failures = append(failures, treeValidatorFailure{
+					name:      name,
+					blockPath: prefix + "[" + entry.Key + "]",
+					err:       err,
+				})
+			}
+		}
+		return failures
+	})
+}
+
+func registerTreeCheck(name string, validate func(*Tree) []treeValidatorFailure) error {
+	if name == "" {
+		return fmt.Errorf("tree validator registration requires a name")
 	}
 	treeValidators.Lock()
 	defer treeValidators.Unlock()
@@ -63,9 +102,8 @@ func registerTreeValidator(name, blockPath string, validate func(*Tree) error) e
 		}
 	}
 	treeValidators.functions = append(treeValidators.functions, treeValidator{
-		name:      name,
-		blockPath: blockPath,
-		validate:  validate,
+		name:     name,
+		validate: validate,
 	})
 	return nil
 }
@@ -76,8 +114,8 @@ func validateOriginalTree(tree *Tree) error {
 	treeValidators.RLock()
 	defer treeValidators.RUnlock()
 	for _, registered := range treeValidators.functions {
-		if err := registered.validate(tree); err != nil {
-			return err
+		if failures := registered.validate(tree); len(failures) != 0 {
+			return failures[0].err
 		}
 	}
 	return nil
@@ -92,13 +130,7 @@ func validateOriginalTreeAll(tree *Tree) []treeValidatorFailure {
 	defer treeValidators.RUnlock()
 	var failures []treeValidatorFailure
 	for _, registered := range treeValidators.functions {
-		if err := registered.validate(tree); err != nil {
-			failures = append(failures, treeValidatorFailure{
-				name:      registered.name,
-				blockPath: registered.blockPath,
-				err:       err,
-			})
-		}
+		failures = append(failures, registered.validate(tree)...)
 	}
 	return failures
 }

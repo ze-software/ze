@@ -2089,6 +2089,23 @@ redistributing.
 
 ---
 
+## Address groups
+
+Under `policy`, write `address-group <name> { cidr [ <member> ... ]; }`.
+Start the name with an ASCII letter or digit. Later characters may also
+be hyphens or underscores. A member is a bare host or a network prefix
+without a zone. Write `cidr [ none ];` to match nobody. Omit `cidr` to
+reserve an empty group. The optional `invert yes;` complements the
+addresses within each family present in the group.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group -->
+<!-- source: internal/component/policy/address_group.go -- validateAddressGroup -->
+
+A leaf of type `policy:address-member` outside the group may also name
+it with `@<name>`. A list may include an empty group only beside an
+address or a group with members. The literal `none` must stand alone
+and cannot be a list key.
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
 ## Filter Block
 
 Route filtering via named filter instances. Appears in `peer-fields` grouping

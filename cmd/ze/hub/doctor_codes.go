@@ -9,9 +9,8 @@ const (
 	codeDoctorWebNetworkCleanup     = "doctor-web-network-cleanup"
 	codeDoctorWebCleanupOverdue     = "doctor-web-cleanup-overdue"
 	codeDoctorConfigEvolved         = "doctor-config-evolved"
-	// codeDoctorServiceNotStarted: the start left one service down because its
-	// configuration cannot be served, and ze runs without it
-	// (service_not_started.go).
+	// codeDoctorServiceNotStarted reports services and definitions that the
+	// daemon left out at startup (service_not_started.go).
 	codeDoctorServiceNotStarted = "doctor-service-not-started"
 	// codeDoctorMonitorSessionFailed: an interactive monitor session failed
 	// in a way it could not show its operator (ssh_monitor_session.go).
@@ -48,10 +47,10 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorServiceNotStarted,
-		Title: "A service was not started because its configuration cannot be served",
-		Description: "When ze started, the configuration of one service could not be served: an environment variable that names its addresses does not parse, its config block is inconsistent, or its listener could not be built. " +
-			"ze started without that service and runs its other services, so that the box stays reachable. A reload that carries the same configuration is refused. " +
-			"The finding names the service, what is wrong and the fix. Apply the fix, then restart ze.",
+		Title: "Ze left out a service or a named definition at startup",
+		Description: "Ze could not use a definition or start a service. A listener can fail to start if its address is invalid. " +
+			"A service can also name a definition that Ze left out. In that case, both findings give the same fix. " +
+			"A reload with the same error is refused. Apply the fix, then restart ze.",
 		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
 	{

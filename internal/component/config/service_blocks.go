@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- service block registration for start-time isolation
-// Related: loader.go -- LoadConfigForStart drops invalid registered service blocks
-// Related: tree_validators.go -- scoped tree validators attach to a service block
+// Related: loader.go -- LoadConfigForStart drops invalid registered blocks
+// Related: tree_validators.go -- validators attach to a block or list entry
 
 package config
 
@@ -16,20 +16,23 @@ import (
 
 const serviceBlockWildcardSuffix = "[*]"
 
-// ExcludedBlock records one service config block that LoadConfigForStart
-// dropped from the in-memory tree because its configuration could not be
-// served, so the daemon starts without that service and reports it.
+// ExcludedBlock records one block LoadConfigForStart dropped from memory.
+// A service that names an excluded definition retains the original refusal.
 type ExcludedBlock struct {
-	Path    string // concrete tree path removed, e.g. "environment/web" or "bus/hub/server[main]"
-	Service string // human service name, e.g. "web server"
-	Cause   error  // the validation refusal that excluded the block
+	Path       string         // concrete tree path removed, e.g. "environment/web" or "bus/hub/server[main]"
+	Service    string         // human name, including the key for a list entry
+	Cause      error          // the validation refusal that excluded the block
+	Definition bool           // this block defines a name for other blocks
+	Key        string         // the definition's entry key
+	LeftOut    *ExcludedBlock // the definition whose exclusion caused this one
 }
 
 type serviceBlock struct {
-	path     string
-	prefix   string
-	wildcard bool
-	service  string
+	path       string
+	prefix     string
+	wildcard   bool
+	service    string
+	definition bool
 }
 
 var serviceBlocks struct {
@@ -46,6 +49,41 @@ var serviceBlocks struct {
 // stripped before storing. service is the human-readable service name reported
 // in ExcludedBlock.Service. Safe for concurrent use.
 func RegisterServiceBlock(path, service string) error {
+	return registerBlock(path, service, false)
+}
+
+// RegisterDefinitionBlock declares a list entry that other blocks can name.
+// Callers MUST register during init with a list path ending in "[*]".
+// Safe for concurrent use.
+func RegisterDefinitionBlock(path, service string) error {
+	return registerBlock(path, service, true)
+}
+
+func entryBlockPrefix(path string) (string, error) {
+	prefix, wildcard := strings.CutSuffix(path, serviceBlockWildcardSuffix)
+	if !wildcard {
+		return "", fmt.Errorf("block %q requires a list path ending in [*]", path)
+	}
+	for segment := range strings.SplitSeq(prefix, PathSep) {
+		if segment == "" {
+			return "", fmt.Errorf("block %q requires a list name below its parent", path)
+		}
+		if strings.ContainsAny(segment, "[]*") {
+			return "", fmt.Errorf("block %q allows only one terminal wildcard", path)
+		}
+	}
+	return prefix, nil
+}
+
+func entryBlockList(tree *Tree, prefix string) (*Tree, string) {
+	parent, name, nested := strings.CutLast(prefix, PathSep)
+	if !nested {
+		return tree, prefix
+	}
+	return tree.GetContainerPath(parent), name
+}
+
+func registerBlock(path, service string, definition bool) error {
 	normalized := strings.TrimLeft(path, PathSep)
 	if normalized == "" {
 		return errors.New("service block registration requires a non-empty path")
@@ -56,13 +94,11 @@ func RegisterServiceBlock(path, service string) error {
 
 	wildcard := strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
 	prefix := normalized
-	if wildcard {
-		prefix = strings.TrimSuffix(normalized, serviceBlockWildcardSuffix)
-		if prefix == "" {
-			return fmt.Errorf("service block %q wildcard requires a list path prefix", normalized)
-		}
-		if strings.HasSuffix(prefix, PathSep) {
-			return fmt.Errorf("service block %q wildcard must attach to a list name", normalized)
+	if needsList := wildcard || definition; needsList {
+		var err error
+		prefix, err = entryBlockPrefix(normalized)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -74,22 +110,23 @@ func RegisterServiceBlock(path, service string) error {
 		}
 	}
 	serviceBlocks.entries = append(serviceBlocks.entries, serviceBlock{
-		path:     normalized,
-		prefix:   prefix,
-		wildcard: wildcard,
-		service:  service,
+		path:       normalized,
+		prefix:     prefix,
+		wildcard:   wildcard,
+		service:    service,
+		definition: definition,
 	})
 	return nil
 }
 
-// matchServiceBlock resolves errPath against all registered service blocks and
+// MatchServiceBlock resolves errPath against all service and definition blocks and
 // returns the longest matching concrete tree path and service name.
 //
 // A fixed registration matches errPath exactly or at a "/" or "[" boundary.
 // A wildcard registration "prefix[*]" matches "prefix[key]" or
 // "prefix[key]/..." and returns concretePath "prefix[key]" with service
 // "<reg.service> <key>".
-func matchServiceBlock(errPath string) (concretePath, service string, matched bool) {
+func MatchServiceBlock(errPath string) (concretePath, service string, matched bool) {
 	normalized := strings.TrimLeft(errPath, PathSep)
 	if normalized == "" {
 		return "", "", false
@@ -195,18 +232,107 @@ type pendingExclusion struct {
 	causes  []error
 }
 
+// Keep the identity beside the error. Two definitions can have the same
+// refusal, and a source can look up more than one definition for a leaf.
+type leftOutDefinition struct {
+	block *ExcludedBlock
+}
+
+func (e *leftOutDefinition) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("this start left out the ").Str(e.block.Service).Str(": ").Str(e.block.Cause.Error()).String()
+}
+
+func (e *leftOutDefinition) Unwrap() error { return e.block.Cause }
+
+type definitionID struct {
+	list string
+	key  string
+}
+
+type excludedDefinitions map[definitionID]*ExcludedBlock
+
+func (defs excludedDefinitions) lookup(path []string) error {
+	if len(path) < 2 {
+		return nil
+	}
+	last := len(path) - 1
+	id := definitionID{list: JoinPath(path[:last]...), key: path[last]}
+	if block := defs[id]; block != nil {
+		return &leftOutDefinition{block: block}
+	}
+	return nil
+}
+
+// A definition key can itself contain brackets or slashes, especially
+// when the refusal is about that key. Remove it as data, never as a path.
+func (defs excludedDefinitions) remove(tree *Tree, block *ExcludedBlock) bool {
+	prefix, rest, entry := strings.Cut(block.Path, "[")
+	if !entry {
+		return tree.RemovePath(block.Path)
+	}
+	reg, ok := definitionBlock(prefix)
+	if !ok {
+		return tree.RemovePath(block.Path)
+	}
+	parent, list := entryBlockList(tree, prefix)
+	if parent == nil {
+		return false
+	}
+	key, closed := strings.CutSuffix(rest, "]")
+	if !closed {
+		return false
+	}
+	if parent.RemoveListEntry(list, key) == nil {
+		return false
+	}
+	block.Definition = true
+	block.Key = key
+	block.Service = reg.service + " " + key
+	defs[definitionID{list: prefix, key: key}] = block
+	return true
+}
+
+func definitionBlock(prefix string) (serviceBlock, bool) {
+	serviceBlocks.RLock()
+	defer serviceBlocks.RUnlock()
+	for _, reg := range serviceBlocks.entries {
+		if !reg.definition {
+			continue
+		}
+		if reg.prefix == prefix {
+			return reg, true
+		}
+	}
+	return serviceBlock{}, false
+}
+
+// A refused definition key can contain path delimiters. Exclude those entries
+// by the concrete keys the tree validator saw before the schema walk builds
+// paths for their members. The next pass checks all remaining sections.
+func validateStartSections(tree *Tree, failures []treeValidatorFailure, definitions excludedDefinitions) ([]SectionValidationError, error) {
+	for _, failure := range failures {
+		prefix, _, _ := strings.Cut(failure.blockPath, "[")
+		if _, ok := definitionBlock(prefix); ok {
+			return nil, nil
+		}
+	}
+	return validateCustomSectionsSchema(tree, definitions.lookup)
+}
+
 // excludeInvalidServiceBlocks validates tree for daemon startup. Every failure
-// scoped to a registered service block (or a scoped original-tree validator)
+// scoped to a registered block (or a scoped original-tree validator)
 // removes only that concrete block from tree and records it in ExcludedBlock.
 // Any unscoped failure, a block whose path cannot be removed, or a tree that
 // still fails after maxPrunePasses returns the original strict validation error.
 func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 	var excluded []ExcludedBlock
 	var originalErr error
+	definitions := make(excludedDefinitions)
 
-	for range maxPrunePasses {
+	for pass := 0; pass <= maxPrunePasses; pass++ {
 		treeFailures := validateOriginalTreeAll(tree)
-		sectionFailures, err := validateCustomSectionsSchema(tree)
+		sectionFailures, err := validateStartSections(tree, treeFailures, definitions)
 		if err != nil {
 			return nil, err
 		}
@@ -218,6 +344,9 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 		if originalErr == nil {
 			originalErr = strictValidationError(treeFailures, sectionFailures)
 		}
+		if pass == maxPrunePasses {
+			return nil, originalErr
+		}
 
 		pending, scoped := groupScopedFailures(treeFailures, sectionFailures)
 		if !scoped {
@@ -225,25 +354,18 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 		}
 
 		for _, entry := range pending {
-			if !tree.RemovePath(entry.path) {
-				return nil, originalErr
-			}
-			excluded = append(excluded, ExcludedBlock{
+			block := ExcludedBlock{
 				Path:    entry.path,
 				Service: entry.service,
 				Cause:   joinExclusionCauses(entry.causes),
-			})
-		}
-	}
-
-	treeFailures := validateOriginalTreeAll(tree)
-	sectionFailures, err := validateCustomSectionsSchema(tree)
-	if err != nil {
-		return nil, err
-	}
-	if len(treeFailures) == 0 {
-		if len(sectionFailures) == 0 {
-			return excluded, nil
+			}
+			if cause, ok := errors.AsType[*leftOutDefinition](block.Cause); ok {
+				block.LeftOut = cause.block
+			}
+			if !definitions.remove(tree, &block) {
+				return nil, originalErr
+			}
+			excluded = append(excluded, block)
 		}
 	}
 	return nil, originalErr
@@ -275,19 +397,20 @@ func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []
 			return nil, false
 		}
 		service := f.name
-		if _, matchedService, matched := matchServiceBlock(f.blockPath); matched {
+		if _, matchedService, matched := MatchServiceBlock(f.blockPath); matched {
 			service = matchedService
 		}
 		add(f.blockPath, service, f.err)
 	}
 
 	for _, ve := range sectionFailures {
-		concretePath, service, matched := matchServiceBlock(ve.Err.Path)
+		concretePath, service, matched := MatchServiceBlock(ve.Err.Path)
 		if !matched {
 			return nil, false
 		}
-		// Use SectionValidationError.Message so sensitive leaf values stay redacted.
-		add(concretePath, service, errors.New(ve.Message()))
+		// A sensitive error can contain the raw value even when its message
+		// has been redacted. Never retain the original cause in that case.
+		add(concretePath, service, exclusionCause(concretePath, ve))
 	}
 
 	paths := make([]string, 0, len(byPath))
@@ -297,32 +420,49 @@ func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []
 	slices.Sort(paths)
 
 	kept := make([]*pendingExclusion, 0, len(paths))
-	for _, p := range paths {
-		entry := byPath[p]
-		merged := false
-		for _, parent := range kept {
-			if isAncestorPath(parent.path, p) {
-				parent.causes = append(parent.causes, entry.causes...)
-				merged = true
-				break
-			}
+	for _, path := range paths {
+		entry := byPath[path]
+		if parent := excludedAncestor(path, byPath); parent != nil {
+			parent.causes = append(parent.causes, entry.causes...)
+			continue
 		}
-		if !merged {
-			kept = append(kept, entry)
-		}
+		kept = append(kept, entry)
 	}
 	return kept, true
 }
 
-func isAncestorPath(parent, child string) bool {
-	if len(child) <= len(parent) {
-		return false
+func exclusionCause(path string, ve SectionValidationError) error {
+	if !ve.Sensitive {
+		if cause := ve.Err.Unwrap(); cause != nil {
+			if _, ok := errors.AsType[*leftOutDefinition](cause); ok {
+				return fmt.Errorf("%s names %s: %w", ve.Err.Path, ve.Err.Got, cause)
+			}
+			prefix, _, _ := strings.Cut(path, "[")
+			if _, ok := definitionBlock(prefix); ok {
+				return cause
+			}
+		}
 	}
-	if !strings.HasPrefix(child, parent) {
-		return false
+	return errors.New(ve.Message())
+}
+
+// The shortest matching prefix subsumes all deeper failures. A definition
+// is one entry, so no part of its key can identify a second block.
+func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendingExclusion {
+	for i, ch := range path {
+		if ch != '/' && ch != '[' {
+			continue
+		}
+		if parent := pending[path[:i]]; parent != nil {
+			return parent
+		}
+		if ch == '[' {
+			if _, ok := definitionBlock(path[:i]); ok {
+				break
+			}
+		}
 	}
-	next := child[len(parent)]
-	return next == '/' || next == '['
+	return nil
 }
 
 func joinExclusionCauses(causes []error) error {

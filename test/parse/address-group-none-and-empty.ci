@@ -1,0 +1,42 @@
+# Test: can an operator reserve a name and declare nobody explicitly?
+# The CLI must reach both the member walk and the name check on an empty block.
+# VALIDATES: spec-policy-address-group AC-11, AC-14, AC-19 and AC-20.
+# PREVENTS: rejecting placeholders or letting a missing member bypass name checks.
+
+stdin=valid:terminator=EOF_VALID
+policy {
+	address-group standby { }
+	address-group spare { cidr [ ]; }
+	address-group noc-1_a { cidr [ none ]; }
+}
+EOF_VALID
+
+stdin=mixed:refused=config-yang-reference:terminator=EOF_MIXED
+policy { address-group noc { cidr [ none 10.0.0.0/8 ]; } }
+EOF_MIXED
+
+stdin=badname:terminator=EOF_NAME
+policy { address-group -x { cidr [ none ]; } }
+EOF_NAME
+
+stdin=empty:terminator=EOF_EMPTY
+policy { address-group -y { } }
+EOF_EMPTY
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=mixed:exit=1
+expect=stdout:contains=policy address-group noc cidr
+expect=stdout:pattern=none.*alone
+expect=stdout:pattern=fix: .*delete.*none.*or.*member
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=badname:exit=1
+expect=stdout:contains=-x
+expect=stdout:contains=@
+expect=stdout:pattern=(?i)fix: .*rename
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=empty:exit=1
+expect=stdout:contains=-y
+expect=stdout:contains=@
+expect=stdout:pattern=(?i)fix: .*rename

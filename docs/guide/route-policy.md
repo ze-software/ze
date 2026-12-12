@@ -13,6 +13,12 @@ instance. A chain names instances. One name belongs to one filter type only.
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- container policy -->
 <!-- source: internal/component/policy/rib_compile.go -- registryFromPolicy -->
 
+The same root holds [address groups](configuration.md#address-groups).
+An address group supplies data to an address match. Its name cannot
+serve as a filter in a chain.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group -->
+<!-- source: internal/component/policy/registry.go -- collect, ValidateName -->
+
 Two filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:
 
 | Filter type | What it does to a route |

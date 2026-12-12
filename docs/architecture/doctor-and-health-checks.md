@@ -143,10 +143,9 @@ only), because in its process that state is empty and the check would report
 a box it never looked at as healthy. It asks the daemon instead (next section).
 
 The hub's `hub-services-not-started` check reports each service the daemon
-left down when it started because the configuration of that service cannot be
-served, and each data-plane-mismatched feature left off at start. Ze always
-starts (`core-design.md`, "Design decisions"), so such a service or feature is
-not started and ze runs with its other services. The start path records the
+left down because it could not serve its configuration. It also reports
+invalid definitions and features left off because the data plane cannot
+serve them. The start path records the
 entry, logs one error line under `doctor-service-not-started` (or
 `doctor-dataplane-mismatch` for a data-plane mismatch) and prints the same text
 on the terminal. The check answers one error finding per recorded entry, with
@@ -162,6 +161,8 @@ environment and command line as well as its config.
 | The `environment mcp` block is inconsistent for a listener that would bind | MCP is not started |
 | The REST or gRPC listener cannot be built | That transport is not started, and the other one serves |
 | The looking-glass next-hop range list cannot be used | The looking glass serves without the range names |
+| A definition such as `policy address-group bad` fails validation | Ze leaves out that entry. The report gives the definition's problem and fix. Other entries remain available. |
+| A service block names a definition left out at startup | The service stays down. Its report names the block and the reference, such as `@bad`, and gives the same fix as the definition's report. |
 | The `l2tp` or `pppoe` block cannot be served, or its subsystem cannot be registered | That subsystem is not started, and the other BNG subsystem and ze keep running |
 | A management listener (web in insecure mode, MCP, gNMI, or REST/gRPC API) binds a non-loopback address without authentication, or gNMI/MCP binds non-loopback without TLS | Only the exposed listener address is not started; safe (loopback or protected) addresses and other services keep running |
 | A registered service block fails validation or a `ze:reference` check (for example, `environment web certificate` naming an undefined PKI certificate) | Only that service block is dropped from the in-memory tree for this start; the stored config file stays untouched (schema evolution does not write back), other services keep running, and `ze config validate` and reload still refuse the file |
@@ -170,6 +171,10 @@ environment and command line as well as its config.
 
 A reload that carries the same configuration is refused as a whole.
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, checkServicesNotStarted, serviceNotStartedDiagnostic, dataPlaneExcluded, listenUnreadable, configBlockDisplay, blockUnservable, buildFailed, lgRangesUnused -->
+<!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport -->
+<!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, ExcludedBlock -->
+<!-- test: cmd/ze/hub/definition_report_test.go TestDefinitionBlockReport -->
+<!-- test: cmd/ze/hub/definition_report_test.go TestDefinitionCausedBlockReport -->
 <!-- source: cmd/ze/hub/register_services_not_started.go -- init -->
 <!-- source: cmd/ze/hub/register_l2tp.go -- registerBNGSubsystems -->
 <!-- source: cmd/ze/hub/api_infra.go -- planAPIListeners, resolveAPIListeners -->

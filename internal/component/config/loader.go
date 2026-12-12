@@ -44,7 +44,7 @@ type LoadConfigResult struct {
 	// publishes a recovered rollback re-stamped with this binary's release, so
 	// only this field still says which release saved the rollback.
 	StampRelease string
-	// ExcludedBlocks records every registered service block LoadConfigForStart
+	// ExcludedBlocks records each service or definition block LoadConfigForStart
 	// dropped from the in-memory Tree because its configuration failed
 	// validation. Always nil for LoadConfig and ReadConfig.
 	ExcludedBlocks []ExcludedBlock
@@ -77,7 +77,7 @@ func LoadReloadConfig(input, configPath string, cliPlugins []string, running map
 }
 
 // LoadConfigForStart parses and validates config for daemon startup. Unlike
-// LoadConfig, a validation failure scoped to a registered service block drops
+// LoadConfig, a validation failure scoped to a service or definition block drops
 // only that block from the returned in-memory tree and records it in
 // LoadConfigResult.ExcludedBlocks, and a data-plane-mismatched feature is left
 // off in memory and recorded in LoadConfigResult.ExcludedDataPlane, so the
@@ -155,7 +155,7 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	// daemon keeps serving the config it already has (Thomas, 2026-08-11).
 	//
 	// When startMode is true (LoadConfigForStart), failures scoped to a
-	// registered service block drop only that block from the in-memory tree and
+	// service or definition block drop only that block from the in-memory tree and
 	// record it in ExcludedBlocks; unscoped failures still refuse identically.
 	var excluded []ExcludedBlock
 	if startMode {

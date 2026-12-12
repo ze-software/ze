@@ -103,8 +103,11 @@ func init() {
 		Description: "Route policy library: the policy root, named filter instances and the route field vocabulary",
 		YANG:        policyyang.ZePolicyConf,
 		ConfigRoots: []string{RootName},
-		RunEngine:   runPolicy,
-		CLIHandler:  func(_ []string) int { return 0 },
+		// A data-plane mismatch must never remove a child of policy.
+		// Definition blocks handle invalid groups separately.
+		HoldsBoot:  true,
+		RunEngine:  runPolicy,
+		CLIHandler: func(_ []string) int { return 0 },
 		// The policy plugin publishes the Loc-RIB import chains, so it owns
 		// the metrics of what they hide (locrib/policy_metrics.go).
 		ConfigureMetrics: locrib.SetPolicyMetricsRegistry,

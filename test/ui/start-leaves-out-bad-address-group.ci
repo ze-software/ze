@@ -1,0 +1,84 @@
+# Test: does ze start around bad address groups and explain each omitted definition?
+# Only a running daemon can feed those exclusions to the operator's ze doctor.
+# VALIDATES: spec-policy-address-group AC-18 and AC-24 (definition reports).
+# PREVENTS: aborting startup on a bad token or dropping the whole policy section.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=groups.conf:refused=config-yang-reference:terminator=EOF_CONF
+policy {
+	address-group bad { cidr [ 10.0.0.1/24 ]; }
+	address-group good { cidr [ 192.0.2.7 ]; }
+	address-group typo { cidr [ banana ]; }
+	address-group long { cidr [ 10.0.0.0/33 ]; }
+	address-group sp { cidr [ "10.0.0.0 /8" ]; }
+	address-group blank { cidr [ "" ]; }
+}
+system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1
+			port $PORT
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+cmd=background:seq=2:exec=ze start groups.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=the address group bad is left out; ze and its other services keep running
+expect=stderr:contains=policy address-group bad cidr "10.0.0.1/24" has host bits set
+expect=stderr:contains=This prefix matches network 10.0.0.0/24; write its network address explicitly.
+expect=stderr:contains=delete policy address-group bad cidr 10.0.0.1/24, then set policy address-group bad cidr 10.0.0.0/24, then restart ze
+expect=stderr:contains=the address group typo is left out
+expect=stderr:contains=the address group long is left out
+expect=stderr:contains=the address group sp is left out
+expect=stderr:contains=the address group blank is left out
+reject=stderr:contains=the address group good is left out
+reject=stderr:contains=no address group bad is defined
+reject=stderr:contains=as ze config validate reports
+
+# The doctor command signs in over SSH. The stored config alone has no runtime findings.
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started] policy address-group bad cidr "10.0.0.1/24" has host bits set
+expect=stdout:contains=the address group bad is left out; ze and its other services keep running
+expect=stdout:contains=fix: delete policy address-group bad cidr 10.0.0.1/24, then set policy address-group bad cidr 10.0.0.0/24, then restart ze
+expect=stdout:pattern=policy address-group typo cidr.*"banana"
+expect=stdout:pattern=policy address-group long cidr.*"10\.0\.0\.0/33"
+expect=stdout:pattern=policy address-group sp cidr.*"10\.0\.0\.0 /8"
+expect=stdout:pattern=policy address-group blank cidr.*""
+expect=stdout:pattern=prefix.*address.*@group.*none
+expect=stdout:pattern=fix: .*policy address-group typo cidr.*restart ze
+reject=stdout:contains=doctor-runtime-not-checked
+reject=stdout:contains=the address group good is left out
+
+cmd=stop:seq=4:name=daemon:signal=term
+
+# Exclusion is in memory only. The file is still refused by strict validation.
+cmd=foreground:seq=5:exec=ze config validate groups.conf:exit=1
+expect=stdout:contains=policy address-group bad cidr "10.0.0.1/24" has host bits set
+expect=stdout:pattern=policy address-group typo cidr.*"banana"
+expect=stdout:pattern=policy address-group long cidr.*"10\.0\.0\.0/33"
+expect=stdout:pattern=policy address-group sp cidr.*"10\.0\.0\.0 /8"
+expect=stdout:pattern=policy address-group blank cidr.*""

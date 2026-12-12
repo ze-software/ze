@@ -17,7 +17,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Monitor only (no route export) | No optional plugin required | BGP loads `bgp-rib`; peer bindings determine which events it stores and whether it may send updates |
 | Interface-aware BGP | `iface` + `bgp-rib` | React to OS interface changes -- start/stop BGP listeners when addresses appear/disappear |
 | Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A main-table route competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](static-routes.md) |
-| Route policy library | `policy` (auto-loaded) | Owns the top-level `policy {}` root, discovers its filter types from the `ze:filter` YANG marker, and holds the route field vocabulary filter chains are checked against. A `policy {}` section loads it, and so does every protocol with a filter attachment, because each lists it in `Dependencies` |
+| Policy library | `policy` (auto-loaded) | Owns `policy {}`, including address groups. It discovers filter types from the `ze:filter` YANG marker and defines the route fields filter chains can use. A `policy {}` section loads it, as does every protocol with a filter attachment through `Dependencies`. Ze refuses to start if the selected data plane would drop any part of `policy {}` |
 | OSPFv2 edge plugin | (auto-loaded) | `ospf {}` starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding |
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- commitAdvertise -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
@@ -40,7 +40,9 @@ The config tree reports the path of every non-empty list beside its
 containers, which is what lets a list path match.
 <!-- source: internal/component/config/tree.go -- collectPaths -->
 <!-- source: internal/plugins/policyroute/register.go -- configRoot -->
-<!-- source: internal/component/policy/register.go -- init, PluginName, RootName -->
+<!-- source: internal/component/policy/register.go -- init, PluginName -->
+<!-- source: internal/component/policy/registry.go -- RootName -->
+<!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
 <!-- source: internal/plugins/ospf/neighbor/table.go -- Table, Hello -->
 <!-- source: internal/plugins/ospf/neighbor/dd.go -- HandleDBDesc -->
 <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
