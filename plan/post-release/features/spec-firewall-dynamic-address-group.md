@@ -25,7 +25,19 @@ are required. The proposed ranges are 1 through 86400 seconds and 1 through
 65536 entries per table. The source is exclusive with every other source,
 including `cidr [ none ]`. A group with no source is a placeholder, never
 an insertion target. A dynamic source with zero learned entries is valid.
-It matches nobody until the first insertion.
+It matches nobody until the first insertion, including with `invert yes`.
+Inversion affects reads only. For the configured family the match requires
+at least one unexpired key and the tested address must be absent. Insertion
+always writes the actual selected address. The last expiry or a rebuild
+immediately returns the inverted match to nobody. Never invert the whole
+mixed list. Check the declared family before merging alternatives.
+
+Require proof that a backend can test nonempty membership and absence
+against the same live set for that packet, including concurrent expiry.
+An inverted lookup alone cannot distinguish an empty set. A userspace poll
+can be stale. Until the backend demonstrates exact semantics, refuse that
+combination at verify with the group, backend and fix to remove inversion.
+Kernel feasibility remains an implementation prerequisite.
 
 The firewall module augments the policy group with the `dynamic` container
 and owns its source registration. Extend remote-group's schema capability
@@ -33,7 +45,11 @@ with a distinct packet-set capability for matches and a target-only mode
 for insertion. A stored-feed reader gets neither implicitly. Extend the
 shared lookup with a typed result for capable readers containing the
 ordinary prefix union, stored dependencies and deduplicated packet-set
-descriptors (name, family, size, timeout). The prefixes-only API refuses
+descriptors (name, family, size, timeout, invert). Include polarity in
+descriptor equality and dependency tracking. A polarity-only edit rebuilds
+every reading table without changing the insertion key. Verify the new
+descriptor before switching. Retain the previous descriptor for compensation.
+Rollback restores the previous polarity even when a rebuild lost the keys. The prefixes-only API refuses
 packet sets. Never serialize a kernel handle into plugin configuration.
 
 Only firewall address matches and the insertion action can use the dynamic
@@ -77,7 +93,19 @@ action today. The historical claim that the flags are ignored is obsolete.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "Static policy groups hold values without per-entry expiry." | agrees | The timeout applies only to learned packet keys. Static alternatives in the same match retain their configured lifetime. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for dynamic. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`" | agrees | The shared address type and forwarding group types retain the selected names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups" | agrees | Forwarding checks each group against the table before merging alternatives. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | Service lookup preserves the original prefix lengths until it selects the winner. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Equal-length matches on both service lists deny access" | agrees | The same service decision resolves equal matches for sockets and WireGuard. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback" | agrees | The management commit guard checks its own source before publication. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | The policy owner holds boot for its full root. Definition errors retain their narrower scope. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | The protocol consumer must compare enforcement paths before proposing a local bound. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The source registry enforces exclusivity. Consumers union list members and intersect distinct conditions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The shared check rejects inverted placeholders and nobody. Live sources guard empty results before complementing. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list of only empty definitions is still refused. A configured source is a definition even before it yields an address. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The keyword remains a standalone literal. Source failure never synthesizes it. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Literal nobody on a blocking rule is still valid. |
@@ -230,9 +258,11 @@ durability must use a configured group instead.
 | AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Only pre-apply refusal or confirmed batch rejection guarantees retention. Test post-apply rollback and ambiguous receive overflow separately. | A pre-apply refusal changes no keys. Every table actually rebuilt loses its learned entries. |
 | AC-10 | Overlapping literals, placeholders, stored feeds and multiple live groups on both sides | Either alternative per side suffices. Require both sides, one counter increment and one action. A miss continues. | Verify both families and a source-only hit. |
 | AC-11 | Insertion with `limit-rate` | Refuse before apply with the preceding-chain fix. | Rate limits on matches without insertion still run once. |
+| AC-12 | Inverted learned group alone and beside a literal, before learning, after insertion and after last expiry | Require an empty group to match nobody, the learned host to miss and another host to match only during the live interval. Reject an incapable backend at verification. | The independent literal still matches. |
 
 ## TDD Test Plan
 
+- `TestDynamicInversion` and the kernel fixture check AC-12, including expiry racing a packet, an inversion-only reload, rejected verify, successful rebuild and rollback to the previous polarity. Relearn a key after rebuilding and verify packet behavior in both directions.
 - `TestDynamicGroupValidation` exercises all refusals, zero, one, maximum
   and maximum plus one for both bounds, and the missing insertion term.
 - `TestLowerActionDynset` checks both field offsets, family guards, set
