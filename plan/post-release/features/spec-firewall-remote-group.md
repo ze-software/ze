@@ -87,7 +87,7 @@ does not mean `none`.
 
 ### Not in scope
 
-- `plan/post-release/features/spec-firewall-dynamic-address-group.md`: packet-triggered set population through nftables `dynset`, and the inert `flags-dynamic` and `flags-timeout` lowering.
+- `plan/post-release/features/spec-firewall-dynamic-address-group.md`: packet-triggered set population through nftables `dynset`.
 - GeoIP (`plan/post-release/features/spec-firewall-geoip-set.md`) is a candidate third member source; that spec designs it against the foundation’s member-source registry and the stored dataset reader built here.
 - IRR references (`source-as-set` and the rest) stay the IRR owner's: an AS-SET is a registry object resolved by `irr`, not a list the operator names under `policy`.
 - Consumers other than the firewall terms (policy routes, WireGuard `allowed-ips`, service `allow-from`, BGP prefix-list entries) refuse a sourced group (G-4) until their own spec makes them readers.
@@ -104,7 +104,7 @@ does not mean `none`.
   → Constraint: `internal/core/policygroup` imports the standard library and core only; the dataset codec, the bound, the notice and the reader live there because the owner, the firewall and the IRR store all import it
   → Constraint: a plugin's state goes through the SDK state RPCs with grants registered by its own package (`statestore.RegisterPluginKeys`); a read-only grant lets a consumer read the owner's keys while the owner is stopped
 - [ ] `ai/doors/config-yang.md` - reference walk, delivery, `ze config validate`
-  → Constraint: `ze config validate` never calls a live `OnConfigVerify`; the G-4 refusal lives in the reference walk, the one-source rule in an `InProcessConfigVerifier` as well as `OnConfigVerify`
+  → Constraint: `ze config validate` never calls a live `OnConfigVerify`; the G-4 refusal lives in the reference walk, the one-source rule in the scoped group validator
 - [ ] `ai/doors/system-plugins.md` - edge plugin placement
   → Decision: the owner is an edge plugin under `internal/plugins/addressgroup`, like the IRR owner `internal/plugins/irr`: nothing imports it
 - [ ] `docs/architecture/irr-owner.md` - "Where it sits", "Stored keys and notices", "What a consumer reads"
@@ -189,6 +189,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/firewall/firewall-domain-group.md` | A group that never resolved is refused at commit | `internal/component/firewall/plugins/domain` | "So `OnConfigVerify` reads the cache" | agrees | The firewall's verify reads the stored pointer of each sourced group a term names, with no network I/O, and refuses one with nothing stored naming `update policy address-group <name>` (AC-12) |
 | `docs/architecture/firewall/firewall-domain-group.md` | Facts | `internal/component/firewall/plugins/domain` | "Two published address blocklists each answer a request with one HTTP validator and not the other: the Spamhaus DROP list (`drop/drop_v4.json`) sends `Last-Modified` and no `ETag`, and the FireHOL level 1 list on GitHub (`firehol_level1.netset`) sends `ETag` and no `Last-Modified`" | agrees | The fetch stores and sends whichever validator the server sent (AC-8) |
 | `standards/rfc/short/rfc9111.md` | Compliance Checklist | the URL source's conditional GET | "[RFC9111-4.3.1-1] [MUST] MUST send the relevant entity tags (using If-Match, If-None-Match," | agrees | A stored entity tag is sent in `If-None-Match` (AC-8) |
+| `standards/rfc/short/rfc9111.md` | Compliance Checklist | the URL source’s conditional GET | "[RFC9111-4.3.4-1] [MUST NOT] If none of the initial set contains at least one of the same strong validators" | agrees | AC-7 preserves stored data and response headers on mismatch. |
 | `standards/rfc/short/rfc9111.md` | Compliance Checklist | the URL source's conditional GET | "[RFC9111-4.3.4-2] [MUST] For each stored response identified, the cache MUST update its header" | agrees | A 304 whose strong validator matches the stored one refreshes the stored header fields; one whose strong validator matches none updates nothing (RFC9111-4.3.4-1) and the owner fetches unconditionally (AC-7) |
 | `standards/rfc/short/rfc9111.md` | Compliance Checklist | the URL source's conditional GET | "[RFC9111-4.3.1-2] [SHOULD] SHOULD send the Last-Modified value (using If-Modified-Since) if" | agrees | A stored `Last-Modified` is sent in `If-Modified-Since` (AC-8) |
 | `standards/rfc/short/rfc9110.md` | Compliance Checklist | the URL source's conditional GET | "[RFC9110-13.1.2-2] [SHOULD] When a client desires to update one or more" | agrees | Same as RFC9111-4.3.1-1, for the one stored response a group keeps |
@@ -307,12 +308,12 @@ Owner (`internal/plugins/addressgroup`, plugin `address-group`):
 1. Load. The owner registers `ConfigRoots` `policy/address-group` and `system/address-group` (nested roots, as the firewall's `system/conntrack`), so a written group loads it. It registers its member sources, `url` and `dns`, in the core leaf's member-source registry from `init()`.
 2. Validate the definition. Extend the foundation's scoped group validator to count the literal source and each registered source present. Refuse more than one, including `cidr [ none ]` with `dns` or `url` (C-1). Zero sources is a placeholder. The reference walk checks its uses. Run the same check at commit, reload, start and in `ze config validate`. At start exclude an invalid definition and propagate its cause to every dependent block under the foundation's start rules. The YANG refuses a URL that is not `https://` (C-2), and intervals out of range.
 3. Start. `OnStarted` binds the state RPCs, reads every stored pointer and the DNS answers, and arms the schedule: a URL group at its stored next refresh, due now when nothing is stored; a DNS name and family at its stored expiry (the domain plugin's `schedule.reset`, moved). No fetch runs before the stored copies were read.
-4. Fetch (URL). One GET built with the worker's cancelable context and a client timeout of 30 seconds, carrying the stored entity tag in `If-None-Match` and the stored `Last-Modified` in `If-Modified-Since`, whichever exist (RFC9111-4.3.1-1, -4.3.1-2). The body is read through a cap of 64 MiB; the body is closed on every path.
-5. Classify. 304 whose strong validator equals the stored one, or that carries no strong validator: nothing is parsed or stored, the header fields the 304 carries refresh the stored ones (RFC9111-4.3.4-2), and `validated-at` moves. 304 carrying a strong validator that matches none stored: nothing stored is updated (RFC9111-4.3.4-1); the owner drops the stored validators and fetches again at once with no precondition, outcome `revalidate-mismatch`. 2xx: parse. A transport error, a timeout, any other status, or a body that reaches the cap is a failed fetch.
+4. Fetch (URL). Require an absolute HTTPS URL with a host. Disable redirects to prevent a downgrade or forwarding validators to another host. Use validators only with a usable dataset from this source. One GET built with the worker's cancelable context and a client timeout of 30 seconds, carrying the stored entity tag in `If-None-Match` and the stored `Last-Modified` in `If-Modified-Since`, whichever exist (RFC9111-4.3.1-1, -4.3.1-2). The body is read through a cap of 64 MiB; the body is closed on every path.
+5. Classify. Only a complete 200 enters the parser. Reject partial responses, redirects, transport errors, timeouts, unexpected statuses and bodies reaching the cap. Follow RFC 9111 section 4.3.4 for a conditional 304. Require a matching strong validator if any strong validator is present. Otherwise require a matching weak validator. A validator-free 304 cannot identify a stored response that has a validator. On a match refresh the headers and validation time only. On mismatch preserve the stored response, record `revalidate-mismatch` and retry once without preconditions. A 304 to that unconditional GET fails without another immediate retry.
 6. Parse. Line by line: blank lines and lines starting with `#` are skipped; the first field, up to whitespace or `;`, is the member; it passes the foundation's member rule (a prefix with no host bits, or a bare host as its /32 or /128). A line whose first field fails is skipped and counted. The members are split by family, deduplicated and sorted.
 7. Bound. A family over the core leaf's family bound (500,000) fails the fetch, naming both counts and the bound. Zero usable members fails the fetch. Nothing is ever shortened.
 8. Resolve (DNS). Moved unchanged from the domain plugin: `resolve:dns` to the hub per name and family, the TTL floor, 64 addresses per name and family, NXDOMAIN empties that name only, a failure keeps the name's last answer; the group's members are the union of its names' addresses.
-9. Store. When the members or source identity change, discard results from superseded workers and write the dataset (`meta/address-group/data/{group}/{digest}`), then the pointer (`meta/address-group/set/{group}`, carrying the dataset's digest and the source identity: the source kind plus the exact URL or the sorted unique configured DNS names), raise the generation (`meta/address-group/generation`), emit `address-group/dataset-stored` (group, generation, digest, removed), then delete the replaced dataset. A reader that loses a dataset between reads rechecks the pointer and retries on a newer generation. A missing dataset behind an unchanged pointer is a read failure. Unchanged members from the same source update the pointer's times only, raise nothing and emit nothing.
+9. Store. When the members or source identity change, discard results from superseded workers and write the dataset (`meta/address-group/data/{group}/{digest}`), then the pointer (`meta/address-group/set/{group}`, carrying the dataset's digest and the source identity: the source kind plus the exact URL or the sorted unique configured DNS names), raise the generation (`meta/address-group/generation`), emit `address-group/dataset-stored` (group, generation, digest, removed), then delete the replaced dataset only if its key differs from the current one. A reader that loses a dataset between reads rechecks the pointer and retries on a newer generation. A missing dataset behind an unchanged pointer is a read failure. Unchanged members from the same source update validation times and response headers only, raise nothing and emit nothing.
 10. Schedule. Success: next refresh at the group's `refresh-interval`, else `system address-group refresh-interval`, else 3600 seconds. Failure: the last good copy stays stored and enforced; the next attempt is at `retry-interval` (group, else system, else 60 seconds), doubling with up to 20% jitter on each consecutive failure and never later than the refresh interval.
 
 Consumer (`internal/component/firewall`):
@@ -452,7 +453,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | AC-4 | A list with one more IPv4 entry than the family bound (bound lowered in the test) | The fetch fails naming the IPv4 count and the bound; the previous copy stays stored and enforced; nothing is truncated | The previous members |
 | AC-5 | A body that reaches the byte cap before the list ends | The fetch fails (`failed-truncated`); the previous copy stays | The previous members: a body cut short is an error, not a shorter list |
 | AC-6 | Three consecutive failures, then a success | Attempts at the retry interval, then about twice, then about four times it, each within 20% jitter and never later than the refresh interval; after the success the next attempt is at the refresh interval | None beyond the schedule shown |
-| AC-7 | A stored copy with `ETag` "a"; the server answers 304 with `ETag` "a" and a new `Last-Modified`; later it answers 304 with `ETag` "b" | First: nothing is parsed; no dataset, pointer or generation write and no notice; the stored `Last-Modified` becomes the new one; `validated-at` moves; outcome `unchanged`. Second: nothing stored is updated, the stored validators are dropped, and an unconditional GET follows at once; outcome `revalidate-mismatch` | The stored members, which stay enforced through both |
+| AC-7 | A stored copy with `ETag` "a"; the server answers 304 with `ETag` "a" and a new `Last-Modified`; later it answers 304 with `ETag` "b" | First: nothing is parsed; only pointer metadata changes, with no dataset or generation change and no notice; the stored `Last-Modified` becomes the new one; `validated-at` moves; outcome `unchanged`. Second: retain the stored response and omit validators on one immediate GET; outcome `revalidate-mismatch` | The stored members, which stay enforced through both |
 | AC-8 | A 200 with `ETag` only; another group's 200 with `Last-Modified` only; a third with both | The next request of the first carries `If-None-Match` with the tag byte for byte; of the second `If-Modified-Since` with the date byte for byte; of the third both | A request with no stored validator carries neither header |
 | AC-9 | A group with its own `refresh-interval 600`; one without, under `system address-group refresh-interval 86400`; one with neither | Refreshes at 600 s, 86400 s and 3600 s | None |
 | AC-10 | `policy address-group partners dns [ api.partner.example ]` named by a term; the DNS answer changes at its TTL | The owner resolves through the hub, stores the union of addresses, and the term's set follows the change without a commit; every behavior listed for `firewall-domain-group.md` holds under the new names (per-name and family schedule, `ttl-floor`, 64 addresses per name and family, NXDOMAIN empties only that name, a failure keeps the last answer, a start asks only for expired answers) | The other names' addresses, which are untouched by one name's change |
@@ -497,7 +498,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | `TestResolveSourcedGroupFromDataset`, `TestResolveSourcedGroupNothingStoredIsError` | `internal/core/policygroup` | resolution of a sourced group | |
 | `TestDatasetFamilyMaxReadsCoreBound` | `internal/component/resolve/irr/store` | AC-16 | |
 | `TestParseListSkipsAndCounts`, `TestParseListFirstFieldOnly`, `TestParseListEmptyFails` | `internal/plugins/addressgroup` | AC-14, AC-15 | |
-| `TestFetchSendsStoredValidators`, `TestNotModifiedRefreshesMatchingOnly`, `TestNotModifiedMismatchFetchesUnconditionally`, `TestBodyAtCapFails` | `internal/plugins/addressgroup` | AC-5, AC-7, AC-8 | |
+| `TestFetchSendsStoredValidators`, `TestNotModifiedRefreshesMatchingOnly`, `TestWeakAndMissingValidators`, `TestRejectPartialAndRedirect`, `TestSameDigestNewSource`, `TestNotModifiedMismatchFetchesUnconditionally`, `TestBodyAtCapFails` | `internal/plugins/addressgroup` | AC-5, AC-7, AC-8 | |
 | `TestReaderSourceMismatchIsNotStored`, `TestSetNamesDeclaredOnce` | `internal/core/policygroup` | AC-27, AC-25 | |
 | `TestFirewallFirstBootHoldsBackThenPrograms` | `internal/component/firewall` | AC-26 | |
 | `TestFetchFailureArmsRetry`, `TestRetryBackoffJitterCapped`, `TestIntervalPrecedence` | `internal/plugins/addressgroup` | AC-3, AC-6, AC-9 | |
@@ -573,7 +574,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | 6 | Has a user guide page? | Yes | `docs/guide/route-policy.md` (`policy` gains sourced groups); `docs/guide/policy-routing.md` (the refusal) |
 | 7 | Wire format changed? | No | no protocol wire |
 | 8 | Plugin SDK/protocol changed? | No | existing state RPCs and events |
-| 9 | RFC behavior implemented? | Yes | `standards/rfc/short/rfc9110.md` and `rfc9111.md` rows lose `{gap}` as each is met, with tagged tests |
+| 9 | RFC behavior implemented? | No | The standard library implements HTTP. Use the reference summaries to test the conditional requests. |
 | 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (the HTTP fixture server) |
 | 11 | Affects daemon comparison? | Yes | `docs/guide/migrating-from-vyos.md`: VyOS `remote-group` and `domain-group` map to `policy address-group` |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/firewall/firewall-domain-group.md` becomes the owner's page (renamed with its sections, Facts kept); `docs/architecture/irr-owner.md` names the group seam beside it; `table-ownership-and-shutdown-flush.md` and `policyroute/policy-routing.md` drop the domain owner |
@@ -635,7 +636,7 @@ none
 4. **Phase: reference refusal and one-source rule** - AC-19, AC-20, AC-21
 5. **Phase: DNS source moved** - the domain machinery into the owner, keys and change log renamed, the domain plugin, its YANG, its firewall arm and its commands deleted, every repository user converted (AC-10, AC-11, AC-25)
 6. **Phase: commands, completion, restore, doctor, metrics** - AC-17, AC-18, AC-23, AC-24
-7. **Phase: bound move and RFC tags** - AC-16; the RFC 9110 and 9111 rows tagged and recorded
+7. **Phase: bound and HTTP fixtures** - AC-16 and conditional requests under AC-7 and AC-8.
 
 Each phase edits the pages its change makes wrong before the next phase starts.
 
@@ -655,7 +656,7 @@ Each phase edits the pages its change makes wrong before the next phase starts.
 | Owner plugin | `test/plugin/address-group-*.ci` |
 | Firewall consumer | `TestFirewallFollowsNotice`, `address-group-url-refresh-followed.ci` |
 | Domain removal | `git grep -I domain-group` empty outside history records |
-| RFC rows | `./le rfc check` |
+| Conditional requests | AC-7 and AC-8 against the fixture server |
 
 ### Security Review Checklist
 | Check | What to look for |
@@ -700,7 +701,7 @@ Each phase edits the pages its change makes wrong before the next phase starts.
 
 ## RFC Documentation
 
-Add `// RFC 9111 Section 4.3.1: "<quoted requirement>"` and `// RFC 9110 Section 13.1.2: "<quoted requirement>"` above the code that sends the preconditions, and `// RFC 9111 Section 4.3.4: ...` above the code that updates validators from a 304. Each row of `standards/rfc/short/rfc9110.md` and `rfc9111.md` this spec meets loses its `{gap}` in the change that meets it, with a tagged test and its discrimination record.
+The RFC 9110 and 9111 summaries are references under the 2026-12-11 owner decision. Exercise the conditional requests and responses without changing conformance claims.
 
 ## Checklist
 
