@@ -42,9 +42,11 @@ func TestWorkerPoolCapturedConnectionsStayIndependent(t *testing.T) {
 	require.NoError(t, err)
 	entered, release := make(chan struct{}), make(chan struct{})
 	processed := make(chan workerKey, 8)
+	drained := make(chan workerKey, 8)
 	var releaseOnce sync.Once
 	cfg := testPoolConfig()
 	cfg.idleTimeout = time.Hour
+	cfg.onDrained = func(key workerKey) { drained <- key }
 	pool := newWorkerPool(func(key workerKey, item workItem) {
 		if key == old {
 			close(entered)
@@ -72,6 +74,21 @@ func TestWorkerPoolCapturedConnectionsStayIndependent(t *testing.T) {
 	}
 	require.True(t, got[fresh])
 	require.True(t, got[sibling])
+	// The handler's send happens before its worker's post-handle low-water
+	// check, which consumes inBackpressure. onDrained runs after that check, so
+	// it is the settle point: marking pressure earlier lets the survivor's own
+	// worker erase the mark and blames PeerDown for it.
+	settled := make(map[workerKey]bool)
+	for range 2 {
+		select {
+		case key := <-drained:
+			settled[key] = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("useful lane did not settle its handled batch")
+		}
+	}
+	require.True(t, settled[fresh])
+	require.True(t, settled[sibling])
 	pool.inBackpressure.Store(fresh, true)
 	pool.inBackpressure.Store(sibling, true)
 	releaseOnce.Do(func() { close(release) })
