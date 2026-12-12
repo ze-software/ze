@@ -84,7 +84,19 @@ runs in, the tree le's root handler already selected, so a refused activation
 names its cause. It disables persisted Go settings, ambient `GOFLAGS`, and
 enclosing workspaces. Selected JSON fields avoid unrelated
 VCS/build-info and embed-file scans without dropping import edges.
+
+`go list ./...` also reports a directory git ignores as a package of the
+module whenever it holds no `go.mod` of its own, such as a copy of the sources
+kept under `backups/`. Before the walk, the selector asks `git check-ignore`
+which package directories git ignores and removes them from the graph, as
+packages and as importers. A copy that imports a changed package is therefore
+never selected: no commit can carry it, `le go lint run changed` would refuse
+it as an input from a tree its fingerprint excludes, and a scoped verify would
+test code the product never compiles. A root with no `.git` of its own, as in
+a test fixture, has no ignore rules and keeps every package. A failed query
+widens like any other graph failure.
 <!-- source: internal/le/repo/changed/selector.go -- loadPackageGraphContext, parsePackageGraph, resolveSelector -->
+<!-- source: internal/le/repo/changed/ignored.go -- dropIgnoredPackages, ignoredPackageDirs -->
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- New -->
 
 ### What each changed path selects

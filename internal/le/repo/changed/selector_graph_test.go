@@ -133,3 +133,40 @@ func TestPackageGraphReportsDeadline(t *testing.T) {
 		t.Fatal("deadline returned a partial graph")
 	}
 }
+
+// TestSelectorSelectsNoPackageGitIgnores keeps a backup copy of the sources
+// out of the scoped answer.
+//
+// VALIDATES: a package directory git ignores, which go list ./... reports and
+// which imports the changed package, is not selected, while its tracked twin
+// at the same depth still is.
+// PREVENTS: `le go lint run changed` refusing the copy as a lint input from a
+// tree its fingerprint excludes, and a scoped verify testing a copy no commit
+// can carry.
+func TestSelectorSelectsNoPackageGitIgnores(t *testing.T) {
+	goToolchain(t)
+	root := writeScopeFixture(t)
+	gitIn(t, root, "init", "-q", ".")
+	writeFile(t, root, ".gitignore", "/backups/\n")
+	writeFile(t, root, "backups/copy/mid/mid.go", "package mid\n\nimport \"example.com/fixture/core\"\n\n"+
+		"// Value is the backup's copy of the middle.\nfunc Value() int { return core.Value() }\n")
+	paths := scopePathsFile(t, "core/core.go")
+
+	stdout, stderr, code := runScopeSelector(t, scopeSelectorAction(t), root, "--print=both", "--paths-from="+paths)
+	if code != 0 {
+		t.Fatalf("selector exited %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	packages, _, err := splitScopeSections(stdout)
+	if err != nil {
+		t.Fatalf("%v\nstdout:\n%s", err, stdout)
+	}
+	if slices.Contains(packages, everyPackage) {
+		t.Fatalf("the selector widened instead of narrowing\nstderr:\n%s", stderr)
+	}
+	if !slices.Contains(packages, "./mid") {
+		t.Fatalf("the tracked importer ./mid is missing: %v", packages)
+	}
+	if slices.Contains(packages, "./backups/copy/mid") {
+		t.Fatalf("the git-ignored copy ./backups/copy/mid was selected: %v", packages)
+	}
+}

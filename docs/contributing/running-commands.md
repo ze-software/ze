@@ -629,13 +629,18 @@ lines only. Package-wide analysis is what finds the rest:
 - constants and vars that became unreferenced
 
 `./le go lint run` lints the full tree through each selected build. An explicit
-`scope "<packages>"` limits the same matrix to those package patterns.
+`scope "<packages>"` limits the same matrix to those package patterns, and
+`changed` limits it to the packages the changed-set selector answers (below).
+That answer never holds a package whose directory git ignores, such as a copy
+of the sources under `backups/`, so such a copy never reaches the input check
+that refuses a tree excluded from the lint fingerprint.
 golangci-lint analyzes one GOOS, one GOARCH and one tag set per invocation, so a
 file outside that build is unchecked. The flavor matrix that closes that hole
 is `testing.md`, "The builds the linter reads"; its rows are `flavorMatrix` in
 `internal/le/go/lint/matrix.go`.
 <!-- source: internal/le/go/lint/verifylint.go -- Plan, planScope, plan -->
-<!-- source: internal/le/go/lint/actions.go -- runRunner -->
+<!-- source: internal/le/go/lint/actions.go -- runRunner, changedScope -->
+<!-- source: internal/le/repo/changed/ignored.go -- dropIgnoredPackages -->
 
 Before querying the matrix, the runner checks or prepares the local compiled
 YANG cache. The planner snapshots the commit, the content of changed paths

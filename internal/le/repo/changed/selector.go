@@ -303,6 +303,9 @@ func (s Scope) resolveSelector(args []string) (ScopeReport, int) {
 	if err != nil {
 		return emitReport(opts, failOpen(everyTag), fmt.Errorf("the import graph could not be built (%w)", err))
 	}
+	if dropErr := dropIgnoredPackages(root, graph); dropErr != nil {
+		return emitReport(opts, failOpen(everyTag), fmt.Errorf("the packages git ignores could not be found (%w)", dropErr))
+	}
 
 	selected, widen := seedPackages(graph, seeds)
 	if widen != nil {
