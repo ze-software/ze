@@ -13,6 +13,12 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 <!-- source: internal/component/firewall/registry.go -- ApplyAll, FlushAllTables -->
 <!-- source: internal/component/firewall/backend.go -- LoadBackend, loadBackendLocked -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Static policy groups hold values without per-entry expiry. This applies when policy groups replace firewall table sets. | Adding a firewall-only timeout to a static member or silently converting a timed entry to permanent membership | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-12 |
+
 ## Facts
 
 | Fact | Source | Status | Date |

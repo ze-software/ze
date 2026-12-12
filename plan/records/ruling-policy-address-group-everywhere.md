@@ -75,3 +75,18 @@ Thomas wrote:
 An operator can define `policy { address-group standby { } }` and write `deny-from [ @standby 10.0.0.0/8 ]`. The rule blocks 10.0.0.0/8. Adding `cidr [ 192.0.2.7 ]` to `standby` makes the same rule block that host too. The operator edits only the group.
 
 This qualifies the third and fourth rulings. A defined empty group can contribute zero members to a mixed list. The earlier refusal still applies when the empty group stands alone. A missing definition remains an error. The sixth and seventh rulings still apply to explicit `none`.
+
+## Eleventh ruling, 2026-12-12, static group membership
+
+The question put to Thomas was
+
+> Should static policy groups contain addresses only, as recommended, or retain firewall-only expiry metadata?
+
+Thomas replied
+
+> go
+
+This records the recommended option for decision 1. Static policy groups
+carry values without per-entry expiry. A timed firewall entry cannot be
+converted automatically to a permanent entry. Packet-learned membership
+has a separate lifetime decision.
