@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports an IPsec config the host's kernel cannot carry
+# Test: ze doctor | json reports an IPsec config the host's kernel cannot carry
 # VALIDATES: the ike engine's kernel capability enrolment is reachable from the
 # USER entry point -- registration, phase filtering, platform filtering and the
 # diagnostic code all have to line up for this to emit anything. The verdict is
@@ -61,7 +61,7 @@ vpn {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config ipsec-xfrm.conf
+cmd=foreground:seq=1:exec=ze doctor config ipsec-xfrm.conf | json
 # Exit 1: an absent capability makes the host not ready, and the daemon refuses.
 expect=exit:code=1
 expect=stdout:contains=doctor-ipsec-xfrm-unavailable

@@ -1,0 +1,82 @@
+# Question: does the CLI accept the two orders of the volume arguments its
+# help describes, including names that look like keywords, and tell the
+# operator where to put a missing instance keyword?
+# A binder unit test cannot see the help the binary publishes or prove which
+# words the SSH route gives the daemon's proxy.
+#
+# VALIDATES: AC-39, AC-44 and AC-97 of spec-cli-command-rationalization-families.
+# The command module is linked, but this isolated daemon has no container root
+# and no endpoint for the plugin. A read checks that boundary first. Only
+# a line that passed the grammar and reached the proxy can name the absent
+# provider of that exact command. With no plugin processes, forwardRefusal
+# names the plugin itself in the restart command. No volume store runs.
+# PREVENTS: the path matcher consuming a keyword as the volume name, or
+# accepting a bare second value as the container.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=volume.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze delete container volume name help:exit=0
+expect=stderr:contains=ze delete container volume name <name> instance <instance>
+
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start volume.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=4:exec=ze cli -c "show container volume list":exit=1
+expect=stderr:contains=the command "show container volume list" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=5:exec=ze cli -c "delete container volume name data instance web":exit=1
+expect=stderr:contains=the command "delete container volume name" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=6:exec=ze cli -c "delete container volume name instance web data":exit=1
+expect=stderr:contains=the command "delete container volume name" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=7:exec=ze cli -c "delete container volume name instance instance web":exit=1
+expect=stderr:contains=the command "delete container volume name" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=8:exec=ze cli -c "delete container volume name instance web instance":exit=1
+expect=stderr:contains=the command "delete container volume name" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=9:exec=ze cli -c "delete container volume name name instance name":exit=1
+expect=stderr:contains=the command "delete container volume name" is not available: plugin "container" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=fix: ze request plugin restart container
+
+cmd=foreground:seq=10:exec=ze cli -c "delete container volume name data web":exit=1
+expect=stderr:contains=web is a value of instance, typed after its keyword
+expect=stderr:contains=fix: delete container volume name data instance web
+reject=stderr:contains=plugin "container" serves it
+
+cmd=stop:seq=11:name=daemon:signal=term

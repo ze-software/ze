@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports an L2TP config the host's kernel cannot carry
+# Test: ze doctor | json reports an L2TP config the host's kernel cannot carry
 # VALIDATES: the l2tp component's two kernel capability enrolments (l2tp, the
 # CONFIG_L2TP control family; l2tp-ppp, the CONFIG_PPPOL2TP session socket) are
 # reachable from the USER entry point. A forced absent l2tp is an ERROR, so
@@ -24,7 +24,7 @@ l2tp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config l2tp.conf
+cmd=foreground:seq=1:exec=ze doctor config l2tp.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-l2tp-unavailable
 expect=stdout:contains=CONFIG_L2TP

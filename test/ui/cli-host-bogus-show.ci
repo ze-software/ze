@@ -1,0 +1,55 @@
+# Question: does an unknown host view get the same refusal and usable
+# correction before a daemon starts and over its SSH command route?
+# A unit cannot observe the exit status and streams of both CLI processes.
+# VALIDATES: spec-cli-command-rationalization-families AC-14 and
+# spec-host-0-inventory AC-19. Both answers name the available sections.
+# PREVENTS: an unknown section silently returning a host overview.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=host.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze show host bogus:exit=1
+expect=stderr:contains="show host bogus" holds the word bogus, which show host does not take
+expect=stderr:contains=show host declares no argument, view or retired spelling that takes them
+expect=stderr:pattern=its views, typed after a pipe, are cpu, .*kernel
+expect=stderr:contains=fix: show host | cpu
+expect=stdout:pattern=^$
+
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start host.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "show host bogus":exit=1
+expect=stderr:contains="show host bogus" holds the word bogus, which show host does not take
+expect=stderr:contains=show host declares no argument, view or retired spelling that takes them
+expect=stderr:pattern=its views, typed after a pipe, are cpu, .*kernel
+expect=stderr:contains=fix: show host | cpu
+expect=stdout:pattern=^$
+
+cmd=stop:seq=5:name=daemon:signal=term

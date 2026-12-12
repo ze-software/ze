@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports SRv6 kernel capability warnings on the kernel FIB
+# Test: ze doctor | json reports SRv6 kernel capability warnings on the kernel FIB
 # Spec: spec-srv6-headend-decrements-inner-ttl AC-8, AC-9; spec-srv6-df-clear-fragmentation AC-6
 # VALIDATES: the fib-kernel plugin's three SRv6 kernel capability enrolments
 # (srv6-encap for CONFIG_IPV6_SEG6_LWTUNNEL; srv6-forward-ttl for
@@ -85,7 +85,7 @@ environment {
 }
 EOF_NO_BGP
 
-cmd=foreground:seq=1:exec=ze doctor --json config srv6.conf
+cmd=foreground:seq=1:exec=ze doctor config srv6.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-srv6-forward-ttl-not-decremented
 expect=stdout:contains=CONFIG_IPV6_SEG6_FORWARD_TTL
@@ -98,7 +98,7 @@ expect=stdout:contains=CONFIG_IPV6_SEG6_LWTUNNEL
 expect=stdout:contains=ze.test.kernelcap.force
 reject=stdout:contains=doctor-srv6-encap-unavailable
 
-cmd=foreground:seq=2:exec=ze doctor --json config no-bgp.conf
+cmd=foreground:seq=2:exec=ze doctor config no-bgp.conf | json
 expect=exit:code=0
 expect=stdout:contains="ready": true
 reject=stdout:contains=doctor-srv6-

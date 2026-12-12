@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports a PPPoE config the host's kernel cannot carry
+# Test: ze doctor | json reports a PPPoE config the host's kernel cannot carry
 # VALIDATES: the pppoe kernel capability enrolment (CONFIG_PPPOE, the PPPoX
 # discovery socket) is reachable from the USER entry point. A forced absent
 # answer is an ERROR, so `ze doctor` exits 1 and the message names the kernel
@@ -21,7 +21,7 @@ pppoe {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config pppoe.conf
+cmd=foreground:seq=1:exec=ze doctor config pppoe.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-pppoe-unavailable
 expect=stdout:contains=CONFIG_PPPOE

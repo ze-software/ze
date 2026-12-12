@@ -1,0 +1,10 @@
+# Question: does Tab offer the values registered for the key being typed,
+# filtered by the prefix, and no candidates for a kind without an enumeration?
+# Only an interactive SSH session exercises the real registrations, their
+# transfer to the client and the menu drawn in the operator's terminal.
+# VALIDATES: spec-cli-command-rationalization-families AC-12.
+# PREVENTS: offering ipv4 as a family or leaking positional family values.
+
+option=timeout:value=90s
+cmd=foreground:seq=1:exec=le test fixture ui/limit-completes-family-value:exit=0
+expect=stdout:contains=OK: | limit family, | limit protocol and the neighbor family complete their kinds' values

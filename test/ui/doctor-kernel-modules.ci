@@ -1,5 +1,5 @@
-# Test: `ze doctor --json` reports vendor-kernel module readiness and is silent on -ze
-# Question: Through the real `ze doctor --json config <file>` command, does the
+# Test: `ze doctor | json` reports vendor-kernel module readiness and is silent on -ze
+# Question: Through the real `ze doctor config <file> | json` command, does the
 #           registered `kernel-modules` check report kernel identity, vendor
 #           family, modprobe path, all four per-module readiness states (loaded,
 #           built-in, loadable, not-shipped), loader faults (modprobe missing,
@@ -88,7 +88,7 @@ MODS
 EOF_SWITCH2
 
 # Step 1: Debian vendor kernel with all four module states + missing modprobe.
-cmd=foreground:seq=1:exec=ze doctor --json config doctor-modules.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config doctor-modules.conf | json:exit=1
 expect=stdout:contains=doctor-kernel-module-status
 expect=stdout:contains=kernel-identity=vendor
 expect=stdout:contains=vendor-family=debian
@@ -106,14 +106,14 @@ expect=stdout:contains=sudo apt install kmod
 
 # Step 2: modules_disabled=1 and unrecognised distribution ID.
 cmd=foreground:seq=2:exec=sh switch-disabled-unknown.sh:exit=0
-cmd=foreground:seq=3:exec=ze doctor --json config doctor-modules.conf:exit=1
+cmd=foreground:seq=3:exec=ze doctor config doctor-modules.conf | json:exit=1
 expect=stdout:contains=doctor-kernel-modules-disabled
 expect=stdout:contains=doctor-kernel-unrecognised-distribution
 expect=stdout:contains=customos
 
 # Step 3: -ze kernel emits zero kernel-modules rows.
 cmd=foreground:seq=4:exec=sh switch-ze-kernel.sh:exit=0
-cmd=foreground:seq=5:exec=ze doctor --json config doctor-modules.conf:exit=0
+cmd=foreground:seq=5:exec=ze doctor config doctor-modules.conf | json:exit=0
 reject=stdout:contains=doctor-kernel-module-status
 reject=stdout:contains=doctor-kernel-module-not-shipped
 reject=stdout:contains=doctor-kernel-modules-disabled

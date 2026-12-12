@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports on the VPP linux_cp plugin when vpp.lcp is on.
+# Test: ze doctor | json reports on the VPP linux_cp plugin when vpp.lcp is on.
 # VALIDATES: fixit-vpp-lcp-reachability AC-6 and AC-7 -- the check is reachable
 # from the USER entry point (registration, phase, platform filtering and the
 # diagnostic code all have to line up), and a FAILED probe degrades to a
@@ -29,6 +29,6 @@ vpp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config vpp-lcp.conf
+cmd=foreground:seq=1:exec=ze doctor config vpp-lcp.conf | json
 expect=stdout:contains=doctor-vpp-lcp-plugin
 expect=stdout:contains=could not be probed
