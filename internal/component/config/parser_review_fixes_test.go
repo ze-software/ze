@@ -13,22 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
-func prefixOrIPUnion() []UnionMember {
-	return []UnionMember{
-		{TypeName: "zt:ip-prefix", Leaf: Leaf(TypePrefix)},
-		{TypeName: "zt:ip-address", Leaf: Leaf(TypeIP)},
-	}
-}
-
-func reviewHostPrefixSchema() *Schema {
-	schema := NewSchema()
-	voa := valueOrArray(TypeString)
-	voa.Union = prefixOrIPUnion()
-	bll := bracketLeafList(TypeString)
-	bll.Union = prefixOrIPUnion()
-	schema.Define("sources", voa)
-	schema.Define("bracket-sources", bll)
-	return schema
+func reviewHostPrefixSchema(t *testing.T) *Schema {
+	t.Helper()
+	return AddressWriteSchemaForTest(t, `
+		leaf-list sources { type zt:address; }
+		leaf-list bracket-sources { type zt:address; ze:syntax "bracket"; }`)
 }
 
 func reviewMultiLeafKeySchema() *Schema {
@@ -236,7 +225,7 @@ func TestTreeDeleteClearsInactiveSecretAndComments(t *testing.T) {
 // VALIDATES: Leaf-list member deactivation and deletion normalize bare host IP addresses identically in Parser and SetParser.
 // PREVENTS: `nop`, `inactive`, `delete`, or `inactive:` with a bare host IP failing to match the stored `/32` member.
 func TestNormalizeLeafListMemberDeactivateAndDelete(t *testing.T) {
-	schema := reviewHostPrefixSchema()
+	schema := reviewHostPrefixSchema(t)
 
 	// SetParser: nop, inactive, and delete normalize bare host IPs on both leaf-list kinds.
 	setInput := "" +

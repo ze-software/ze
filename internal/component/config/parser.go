@@ -408,6 +408,9 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 		if refusal != nil {
 			member = raw
 		}
+		if node.rejectsEmpty {
+			tree.KeepEmptyList(name)
+		}
 		tree.AddMultiValueMember(name, member)
 	}
 	if err := tree.DeactivateMultiValue(name, member); err != nil {

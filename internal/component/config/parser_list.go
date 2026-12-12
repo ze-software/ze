@@ -202,6 +202,7 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 	lastIdx := len(children) - 1
 	childIdx := 0
 	var lastParts []string
+	var wroteList bool
 	var endTok token
 
 	lastIsLeafList := lastIdx >= 0 && isInlineLeafListChild(node.Get(children[lastIdx]))
@@ -229,6 +230,7 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 				continue
 			}
 			if lastIsLeafList {
+				wroteList = true
 				lastParts = append(lastParts, arrayVals...)
 			} else {
 				var tb textbuf.Buffer
@@ -284,8 +286,9 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 		p.tok.next()
 	}
 
-	// Store collected values in the last child
-	if lastIdx >= 0 && len(lastParts) > 0 {
+	// Brackets write the last child even when they enclose no members.
+	wroteChild := wroteList || len(lastParts) > 0
+	if wroteChild {
 		if err := p.setInlineLastChild(entry, name, node, children[lastIdx], lastParts, endTok); err != nil {
 			return prependSyntaxPath(err, key)
 		}
@@ -531,6 +534,9 @@ func (p *Parser) storeBracketLeafList(tree *Tree, name string, node *BracketLeaf
 		items = normalizeLeafListMembers(node, items)
 	}
 
+	if node.rejectsEmpty {
+		tree.KeepEmptyList(name)
+	}
 	if node.Ordered {
 		tree.AppendSequence(name, items)
 	} else {
@@ -632,6 +638,9 @@ func (p *Parser) storeValueOrArray(tree *Tree, name string, node *ValueOrArrayNo
 	// this statement's inactive: members, each re-syncing again. An ordered
 	// SEQUENCE (ze:ordered: AS_PATH, MPLS labels) preserves duplicates -- collapsing
 	// `as-path [ 65001 65001 ]` to one AS drops a load-bearing prepend.
+	if node.rejectsEmpty {
+		tree.KeepEmptyList(name)
+	}
 	if node.Ordered {
 		tree.AppendSequence(name, clean)
 	} else {

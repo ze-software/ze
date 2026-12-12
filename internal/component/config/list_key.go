@@ -28,7 +28,7 @@ import (
 // value of a multi-leaf-key list holding whitespace, or empty, is refused
 // here, so splitting a stored key on spaces is exact.
 
-// ListKeyPair is one non-first key leaf of an address, as written.
+// ListKeyPair is one non-first key leaf of an address in stored form.
 type ListKeyPair struct {
 	Leaf  string
 	Value string
@@ -38,7 +38,7 @@ type ListKeyPair struct {
 type ListAddress struct {
 	Key    string        // canonical map key the entry is stored under
 	First  string        // first key leaf value
-	Pairs  []ListKeyPair // non-first key leaves the tokens named, as written
+	Pairs  []ListKeyPair // non-first key leaves the tokens named, in stored form
 	Tokens int           // path tokens the address consumed
 }
 
@@ -128,6 +128,15 @@ func BuildListKey(listName string, node *ListNode, first string, valueOf func(le
 	return b.String(), nil
 }
 
+// normalizeFirstKey applies only the address branch rule. Other keys keep
+// their spelling, including keys whose scalar leaf normalizes differently.
+func (n *ListNode) normalizeFirstKey(value string) string {
+	if n.KeyLeaf == nil {
+		return value
+	}
+	return n.KeyLeaf.address.normalize(value)
+}
+
 // ParseListAddress reads an entry address from the front of path tokens.
 // The first token is the first key value. A `name value` pair is then
 // consumed while the next token names a non-first key leaf of the list AND
@@ -161,9 +170,9 @@ func parseListAddress(listName string, node *ListNode, tokens []string, validate
 	if len(tokens) == 0 {
 		return ListAddress{}, errors.New("missing key for " + listName)
 	}
-	addr := ListAddress{First: tokens[0], Tokens: 1}
+	addr := ListAddress{First: node.normalizeFirstKey(tokens[0]), Tokens: 1}
 	if !node.HasMultiLeafKey() {
-		addr.Key = tokens[0]
+		addr.Key = addr.First
 		return addr, nil
 	}
 	for addr.Tokens+1 < len(tokens) && node.isNonFirstKeyLeaf(tokens[addr.Tokens]) {
@@ -175,8 +184,8 @@ func parseListAddress(listName string, node *ListNode, tokens []string, validate
 					" is given twice; a key leaf is set once, when the entry is created")
 			}
 		}
-		if validateLeaves {
-			if leaf, ok := node.Get(leafName).(*LeafNode); ok {
+		if leaf, ok := node.Get(leafName).(*LeafNode); ok {
+			if validateLeaves {
 				// The refusal names the list and the address consumed before
 				// this key leaf; its caller adds the path before the list.
 				if err := ValidateLeafValue(leaf, []string{listName, addr.First, leafName}, value); err != nil {
@@ -187,6 +196,7 @@ func parseListAddress(listName string, node *ListNode, tokens []string, validate
 					return ListAddress{}, errors.New("invalid " + leafName + " for " + listName + ": " + err.Error())
 				}
 			}
+			value = leaf.address.normalize(value)
 		}
 		addr.Pairs = append(addr.Pairs, ListKeyPair{Leaf: leafName, Value: value})
 		addr.Tokens += 2
@@ -353,6 +363,7 @@ func writeListAddress(b *textbuf.Buffer, tokens []string) {
 // than the first word is refused, because the entry would then name two
 // first values.
 func canonicalParsedListKey(listName string, node *ListNode, first string, entry *Tree) (string, error) {
+	first = node.normalizeFirstKey(first)
 	if !node.HasMultiLeafKey() {
 		return first, nil
 	}

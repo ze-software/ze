@@ -261,7 +261,7 @@ func serializeBlameTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 
 	case *ValueOrArrayNode:
 		// Direct access: caller holds tree.mu.RLock via serializeBlameTree.
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
 			// Same form as the plain hierarchical serializer: bare members
 			// plus one `inactive: <leaf> <member>` line per deactivated
 			// member, never the internal "inactive:" prefix.

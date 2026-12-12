@@ -194,7 +194,7 @@ func serializeSetChild(b *textbuf.Buffer, tree *Tree, name string, node Node, pr
 		}
 
 	case *ValueOrArrayNode:
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
 			leafPath := prefix + name
 			writeSetLeafLeading(b, tree, name, leafPath)
 			bare, inactive := splitInactiveMembers(items, tree.inactiveMembers[name])
@@ -276,6 +276,9 @@ func writeBracketMemberDeleteLines(b *textbuf.Buffer, name, prefix string, entri
 // JoinLeafListMembers spells them, inside brackets. A metadata entry holds
 // that spelling, so a contested entry's line reads back as members too.
 func bracketValue(members string) string {
+	if members == EmptyLeafList {
+		return members
+	}
 	var b textbuf.Buffer
 	return b.Str("[ ").Str(members).Str(" ]").String()
 }
@@ -815,7 +818,7 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 	case *ValueOrArrayNode:
 		// Direct access: caller holds tree.mu.RLock (and meta.mu.RLock when
 		// meta is non-nil; see serializeSetMetaNode).
-		items := tree.multiValues[name]
+		items, present := tree.multiValues[name]
 		leafPath := tb.Reset().Str(prefix).Str(name).String()
 		var entries []MetaEntry
 		if meta != nil {
@@ -849,7 +852,7 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 			writeSetLeafTrailing(b, tree, name, leafPath)
 			return
 		}
-		if len(items) > 0 {
+		if present {
 			writeSetLeafLeading(b, tree, name, leafPath)
 			bare, inactive := splitInactiveMembers(items, tree.inactiveMembers[name])
 			if len(inactive) > 0 || tree.inactiveValues[name] {

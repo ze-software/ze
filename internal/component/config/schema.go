@@ -179,6 +179,7 @@ type LeafNode struct {
 	Patterns       []string       // Valid string patterns from YANG pattern statements
 	PatternInverts []bool         // True for patterns with YANG modifier invert-match; nil means none inverted
 	Union          []UnionMember  // Member types of a YANG union, in declared order; nil for any other type
+	address        *addressType   // Compiled branch selector when a value may derive from zt:address
 	// FractionDigits is the fraction-digits of a TypeDecimal64 leaf, the
 	// digits a value may hold after the point; 0 for every other type.
 	FractionDigits int
@@ -643,6 +644,7 @@ type MultiLeafNode struct {
 	Ranges         []NumericRange
 	Lengths        []NumericRange
 	Union          []UnionMember
+	address        *addressType
 	FractionDigits int
 	// Constraint holds the error-messages of the native restrictions.
 	Constraint configyang.ConstraintMessages
@@ -673,6 +675,7 @@ type BracketLeafListNode struct {
 	Ranges         []NumericRange
 	Lengths        []NumericRange
 	Union          []UnionMember
+	address        *addressType
 	FractionDigits int
 	// Constraint holds the error-messages of the native restrictions.
 	Constraint configyang.ConstraintMessages
@@ -680,7 +683,8 @@ type BracketLeafListNode struct {
 	// are meaningful rather than a set. Set from the ze:ordered YANG extension;
 	// the parser preserves duplicates instead of deduplicating. See
 	// Tree.AppendSequence.
-	Ordered bool
+	Ordered      bool
+	rejectsEmpty bool // The reference source must see an explicit empty list.
 	// ReplaceWhole marks this leaf-list as replacing an inherited value whole.
 	ReplaceWhole bool
 }
@@ -707,6 +711,7 @@ type ValueOrArrayNode struct {
 	Ranges         []NumericRange
 	Lengths        []NumericRange
 	Union          []UnionMember
+	address        *addressType
 	FractionDigits int
 	// Constraint holds the error-messages of the native restrictions.
 	Constraint configyang.ConstraintMessages
@@ -714,9 +719,22 @@ type ValueOrArrayNode struct {
 	// are meaningful (AS_PATH prepends, MPLS label stacks) rather than a set. Set
 	// from the ze:ordered YANG extension; the parser preserves duplicates instead
 	// of deduplicating. See Tree.AppendSequence.
-	Ordered bool
+	Ordered      bool
+	rejectsEmpty bool // The reference source must see an explicit empty list.
 	// ReplaceWhole marks this leaf-list as replacing an inherited value whole.
 	ReplaceWhole bool
+}
+
+// RejectsEmptyList reports whether a leaf-list must stay present for the
+// reference walk when its last member is removed.
+func RejectsEmptyList(node Node) bool {
+	switch n := node.(type) {
+	case *ValueOrArrayNode:
+		return n.rejectsEmpty
+	case *BracketLeafListNode:
+		return n.rejectsEmpty
+	}
+	return false
 }
 
 // IsReplaceWhole reports whether n carries the ze:replace-whole marker.

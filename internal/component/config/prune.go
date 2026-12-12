@@ -334,7 +334,9 @@ func pruneScalarEqual(tree, baseline *Tree, name string, node Node) bool {
 		base, basePresent = bracketBody(baseline, name)
 		return present == basePresent && value == base
 	case *ValueOrArrayNode:
-		return slices.Equal(tree.multiValues[name], baseline.multiValues[name])
+		members, held := tree.multiValues[name]
+		baseMembers, baseHeld := baseline.multiValues[name]
+		return held == baseHeld && slices.Equal(members, baseMembers)
 	case *FlexNode:
 		return pruneFlexValuesEqual(tree, baseline, name)
 	case *ContainerNode:

@@ -70,6 +70,11 @@ func consumeOneField(tree *Tree, parent Node, tokens []string) (int, error) {
 		if leaf, ok := child.(*LeafNode); ok {
 			value = NormalizeLeafNodeValue(leaf, value)
 		}
+		if RejectsEmptyList(child) {
+			tree.KeepEmptyList(name)
+			tree.AddMultiValueMember(name, NormalizeLeafListMember(child, value))
+			return 2, nil
+		}
 		if _, multi := child.(*MultiLeafNode); multi {
 			tree.SetSlice(name, []string{value})
 			return 2, nil
@@ -94,6 +99,9 @@ func consumeOneField(tree *Tree, parent Node, tokens []string) (int, error) {
 			return 0, fmt.Errorf("%s requires key and field", name)
 		}
 		key := tokens[1]
+		if list, ok := child.(*ListNode); ok {
+			key = list.normalizeFirstKey(key)
+		}
 		entries := tree.GetList(name)
 		if entries == nil {
 			entries = make(map[string]*Tree)

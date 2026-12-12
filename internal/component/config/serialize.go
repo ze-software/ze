@@ -140,7 +140,8 @@ func (f Form) canInlineContainer(tree *Tree, node *ContainerNode) bool {
 		_, held := bracketBody(tree, name)
 		return held
 	case *ValueOrArrayNode:
-		return len(tree.multiValues[name]) > 0
+		_, present := tree.multiValues[name]
+		return present
 	case *ListNode:
 		// A list entry leaves its block on a screen only (FormScreen).
 		if !f.folds() {
@@ -242,7 +243,7 @@ func printedChildrenLocked(tree *Tree, node ChildProvider) (name string, count i
 		childNode := node.Get(child)
 		// A mirrored leaf-list or multi-leaf value is already counted once in
 		// the multiValues loop below when declared in the schema.
-		if tree.mirrored[child] {
+		if _, mirrored := tree.mirrored[child]; mirrored {
 			if childNode != nil {
 				continue
 			}
@@ -259,17 +260,14 @@ func printedChildrenLocked(tree *Tree, node ChildProvider) (name string, count i
 			name, count = child, count+1
 		}
 	}
-	for child, values := range tree.multiValues {
-		if len(values) == 0 {
-			continue
-		}
+	for child := range tree.multiValues {
 		childNode := node.Get(child)
 		// serializeNode for *LeafNode only reads tree.values, never multiValues.
 		if _, isLeaf := childNode.(*LeafNode); isLeaf {
 			continue
 		}
 		if _, isMultiLeaf := childNode.(*MultiLeafNode); isMultiLeaf {
-			if !tree.mirrored[child] {
+			if _, mirrored := tree.mirrored[child]; !mirrored {
 				if _, hasVal := tree.values[child]; hasVal {
 					continue
 				}
@@ -466,7 +464,7 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			return true
 		}
 	case *ValueOrArrayNode:
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
 			b.Str(" ")
 			b.Str(name)
 			if len(items) == 1 {
@@ -686,7 +684,7 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 	case *ValueOrArrayNode:
 		// Direct access: caller holds tree.mu.RLock, calling GetSlice
 		// would recursively RLock the same mutex (unsafe per Go docs).
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
 			// Deactivated members render as the bare member in the leaf
 			// line plus an `inactive: <leaf> <member>` statement (the
 			// hierarchical analog of the set-format `nop <path> <member>`
@@ -1595,7 +1593,7 @@ func writeInactiveMemberLine(b *textbuf.Buffer, tree *Tree, name, member, prefix
 // A value with no members (Tree.Set on a name no parser or editor stored as a
 // leaf-list) is answered as it stands. Caller holds tree.mu.RLock.
 func bracketBody(tree *Tree, name string) (string, bool) {
-	if items := tree.multiValues[name]; len(items) > 0 {
+	if items, present := tree.multiValues[name]; present {
 		return JoinLeafListMembers(items), true
 	}
 	v, ok := tree.values[name]

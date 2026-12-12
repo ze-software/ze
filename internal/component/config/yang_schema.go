@@ -197,8 +197,18 @@ func JoinExternalModules(externals []yang.ExternalModule) (*yang.Resolved, error
 // plugin server, the gNMI server): a publish that comes after one of those is
 // refused. Safe for concurrent use.
 func PublishExternalModules(externals []yang.ExternalModule) error {
+	return PublishExternalDeclarations(externals, nil)
+}
+
+// PublishExternalDeclarations checks each endpoint's explicit wants-config
+// against the joined schema before publishing either the schema or its plans.
+func PublishExternalDeclarations(externals []yang.ExternalModule, wants map[string][]string) error {
 	return yang.PublishExternalModules(externals, func(base *yang.Resolved) (*yang.Resolved, error) {
-		return prepareExternalModules(base, externals)
+		joined, err := prepareExternalModules(base, externals)
+		if err != nil {
+			return nil, err
+		}
+		return joined.WithProjections(wants)
 	})
 }
 
@@ -345,12 +355,12 @@ func CheckYANGSchema(resolved *yang.Resolved) error {
 // Its zero value builds for this process and reports errors by config path.
 // A builder belongs to one call and is NOT safe for concurrent use.
 type schemaBuilder struct {
-	resolved         *yang.Resolved
-	defaultValidator *yang.Validator
-	errors           []error
-	otherOSNodes     []otherOSNode
-	includeSource    bool
-	includeAllOS     bool
+	resolved       *yang.Resolved
+	valueValidator *yang.Validator
+	errors         []error
+	otherOSNodes   []otherOSNode
+	includeSource  bool
+	includeAllOS   bool
 }
 
 func (b *schemaBuilder) buildResolved(loader *yang.Resolved) (*Schema, error) {
@@ -796,10 +806,15 @@ func (b *schemaBuilder) enumFacts(entry *model.Node, typ *model.Type, path strin
 // checkModuleDefault checks a value in module notation against its compiled
 // type, including the exact resolved interval and compiled regex rules.
 func (b *schemaBuilder) checkModuleDefault(path string, leaf yang.Cursor, typ *model.Type, def string) error {
-	if b.defaultValidator == nil {
-		b.defaultValidator = yang.NewValidator(b.resolved)
+	return b.typeValidator().ValidateDefault(path, leaf, typ, def)
+}
+
+// typeValidator serves defaults and branch selection over the same module set.
+func (b *schemaBuilder) typeValidator() *yang.Validator {
+	if b.valueValidator == nil {
+		b.valueValidator = yang.NewValidator(b.resolved)
 	}
-	return b.defaultValidator.ValidateDefault(path, leaf, typ, def)
+	return b.valueValidator
 }
 
 // validateLeafDefaults records a schema build error for a default statement
@@ -881,7 +896,7 @@ func (b *schemaBuilder) validateDefaultNotIfFeature(cursor yang.Cursor, path, de
 	for typ != nil && typ.Kind == model.TypeUnion {
 		var selected *model.Type
 		for _, member := range typ.Union {
-			if b.defaultValidator.ValidateType(path, member, def) == nil {
+			if b.typeValidator().ValidateType(path, member, def) == nil {
 				selected = member
 				break
 			}

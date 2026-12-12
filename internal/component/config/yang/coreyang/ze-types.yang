@@ -6,7 +6,7 @@ module ze-types {
     description "Common types for ZeBGP configuration";
 
     revision 2026-12-12 {
-        description "Match command-info to the rows of system command list.";
+        description "Add address for prefixes and bare hosts. Match command-info to the rows of system command list.";
     }
 
     revision 2026-12-03 {
@@ -313,6 +313,15 @@ module ze-types {
             fraction-digits 2;
         }
         description "Decimal number with two fractional digits (for example 3.00).";
+    }
+
+    typedef address {
+        type union {
+            type ip-prefix;
+            type ip-address;
+        }
+        description "An IPv4 or IPv6 prefix or a bare host address. Ze stores a bare
+                     host as a prefix of length 32 for IPv4 or 128 for IPv6.";
     }
 
     typedef ip-prefix {

@@ -18,6 +18,19 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// EmptyLeafList spells a present list with no members in a scalar mirror or
+// a draft assignment. The empty string in a draft means delete the leaf.
+const EmptyLeafList = "[ ]"
+
+// leafListMirror records how the scalar follows the member store.
+// Zero means the leaf has no mirror.
+type leafListMirror uint8
+
+const (
+	mirrorMembers leafListMirror = iota + 1
+	mirrorKeepEmpty
+)
+
 // Tree represents parsed configuration data.
 //
 // Safe for concurrent use: mu protects every map and slice below. Every
@@ -46,7 +59,8 @@ type Tree struct {
 	inactiveMembers map[string]map[string]bool
 	// mirrored names every leaf-list whose values[name] is the derived mirror
 	// of its multiValues members, written by syncMultiValueToValueLocked: the
-	// ACTIVE members, spelled by JoinLeafListMembers. It covers every leaf-list
+	// ACTIVE members, spelled by JoinLeafListMembers, or EmptyLeafList when
+	// the source requires a present list with no members. It covers every leaf-list
 	// stored as members, bracket (BracketLeafListNode) or not
 	// (ValueOrArrayNode). The members are authoritative; the mirror exists for
 	// Get(). A leaf-list held in both stores MUST change both on every write,
@@ -55,7 +69,7 @@ type Tree struct {
 	// A name with members but no mirror (AppendValue: freeform entries, the
 	// plugin-map singleton view) is not in this set, because its values are not
 	// space-joined members and splitting them would corrupt them.
-	mirrored map[string]bool
+	mirrored map[string]leafListMirror
 	// storedSecrets keeps, for a ze:sensitive leaf the parser read in the $9$
 	// form, the exact text it read; values holds the decoded key. A printer
 	// writes this text back while it still decodes to the value held
@@ -90,7 +104,7 @@ func NewTree() *Tree {
 		multiValues:     make(map[string][]string),
 		inactiveValues:  make(map[string]bool),
 		inactiveMembers: make(map[string]map[string]bool),
-		mirrored:        make(map[string]bool),
+		mirrored:        make(map[string]leafListMirror),
 		storedSecrets:   make(map[string]string),
 		containers:      make(map[string]*Tree),
 		lists:           make(map[string]map[string]*Tree),
@@ -261,7 +275,7 @@ func (t *Tree) Set(name, value string) {
 // deactivated member, which the mirror never names, is kept. Without this the
 // member store keeps the old list and ToMap and GetSlice answer it.
 func (t *Tree) setLocked(name, value string) {
-	if t.mirrored[name] {
+	if _, mirrored := t.mirrored[name]; mirrored {
 		t.setActiveMembersLocked(name, SplitLeafListMembers(value))
 		return
 	}
@@ -305,7 +319,7 @@ func (t *Tree) setActiveMembersLocked(name string, items []string) {
 
 // SetMemberStates replaces a leaf-list with exactly states, members and
 // deactivation markers both, as GetMultiValuesState answered them on another
-// tree. An empty states removes the leaf-list.
+// tree. Empty states remove the leaf-list unless marked by KeepEmptyList.
 func (t *Tree) SetMemberStates(name string, states []MemberState) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -371,7 +385,8 @@ func (t *Tree) ReplaceFlexValue(name, value string) {
 // SetSlice replaces a whole leaf-list with items, preserving token
 // boundaries, and re-syncs the scalar mirror so Get and the serializers agree
 // with GetSlice. Replacing the whole leaf-list clears any stale per-member
-// deactivation markers for the name. An empty items removes the leaf-list.
+// deactivation markers for the name. An empty slice removes the leaf-list
+// unless KeepEmptyList marks it for validation.
 func (t *Tree) SetSlice(name string, items []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -448,12 +463,14 @@ type MemberState struct {
 
 // GetMultiValuesState returns every member of a leaf-list in order, each tagged
 // with whether it is deactivated. Unlike GetSlice/GetMultiValues it does NOT
-// drop deactivated members -- it is the structural view.
+// drop deactivated members -- it is the structural view. An absent list
+// returns nil. A retained empty list returns a non-nil slice of length zero.
 func (t *Tree) GetMultiValuesState(name string) []MemberState {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	items := t.multiValues[name]
-	if len(items) == 0 {
+	items, held := t.multiValues[name]
+	// refuse-by-default: guards setBracketLine -- an absent list has no prior member state to preserve
+	if !held {
 		return nil
 	}
 	im := t.inactiveMembers[name]
@@ -469,7 +486,7 @@ func (t *Tree) GetMultiValuesState(name string) []MemberState {
 func (t *Tree) activeMembersLocked(name string) []string {
 	items := t.multiValues[name]
 	if len(items) == 0 {
-		return nil
+		return slices.Clone(items)
 	}
 	im := t.inactiveMembers[name]
 	if len(im) == 0 {
@@ -764,9 +781,7 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 	}
 	// A mirrored leaf-list on either side now holds the appended members, and
 	// the copied value is other's mirror alone: re-derive it from the members.
-	for k := range other.mirrored {
-		t.mirrored[k] = true
-	}
+	maps.Copy(t.mirrored, other.mirrored)
 	for k := range t.mirrored {
 		t.syncMultiValueToValueLocked(k)
 	}
@@ -1687,15 +1702,32 @@ const (
 	InsertAfter  = "after"
 )
 
+// KeepEmptyList marks a leaf-list whose reference source refuses an empty
+// list. A writer MUST call it only for such a leaf and only when writing the
+// leaf or editing a member that exists. Delete still removes the entire leaf.
+func (t *Tree) KeepEmptyList(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.mirrored[name] = mirrorKeepEmpty
+	if len(t.multiValues[name]) == 0 {
+		t.syncMultiValueToValueLocked(name)
+	}
+}
+
 // syncMultiValueToValueLocked updates the values map to match multiValues for
 // a key, mirroring only the ACTIVE members (deactivated members are excluded,
 // consistent with the effective-config accessors). Caller MUST hold t.mu.Lock().
 func (t *Tree) syncMultiValueToValueLocked(name string) {
 	if len(t.multiValues[name]) == 0 {
+		if t.mirrored[name] == mirrorKeepEmpty {
+			t.multiValues[name] = []string{}
+			t.storeValueLocked(name, EmptyLeafList)
+			return
+		}
 		delete(t.multiValues, name)
 		delete(t.mirrored, name)
-	} else {
-		t.mirrored[name] = true
+	} else if t.mirrored[name] == 0 {
+		t.mirrored[name] = mirrorMembers
 	}
 	active := t.activeMembersLocked(name)
 	if len(active) == 0 {
@@ -1784,7 +1816,7 @@ func (t *Tree) MultiValueMemberState(name, value string) (present, inactive bool
 
 // RemoveMultiValueMember removes one member from a leaf-list. Returns false if
 // the member is not present. Also clears any deactivation marker for it. Keeps
-// the scalar values map in sync; removing the last member clears the maps.
+// the scalar mirror in sync. KeepEmptyList retains a list with no members.
 func (t *Tree) RemoveMultiValueMember(name, value string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -1802,12 +1834,11 @@ func (t *Tree) RemoveMultiValueMember(name, value string) bool {
 		}
 	}
 	delete(t.leafComments, leafCommentKey{name: name, member: value})
-	if len(t.multiValues[name]) == 0 {
-		delete(t.multiValues, name)
+	t.syncMultiValueToValueLocked(name)
+	if _, held := t.multiValues[name]; !held {
 		// The last member took the leaf statement with it.
 		t.dropLeafCommentsLocked(name)
 	}
-	t.syncMultiValueToValueLocked(name)
 	return true
 }
 
@@ -1957,10 +1988,16 @@ func (t *Tree) toMap(withListOrder, withInactiveIntent bool) map[string]any {
 		active := t.activeMembersLocked(k)
 		switch len(active) {
 		case 0:
-			// wholly deactivated leaf-list: omit
+			// A wholly deactivated leaf-list stays absent. A written
+			// empty list has no stored members, active or inactive.
+			if len(t.multiValues[k]) == 0 {
+				result[k] = []string{}
+			}
 		case 1:
 			_, hasScalar := t.values[k]
-			if (t.mirrored[k] || !hasScalar) && strings.ContainsAny(active[0], " \t\n\r") {
+			useMembers := t.mirrored[k] != 0 || !hasScalar
+			preserveBoundary := useMembers && strings.ContainsAny(active[0], " \t\n\r")
+			if preserveBoundary {
 				result[k] = active
 			} else {
 				result[k] = active[0]

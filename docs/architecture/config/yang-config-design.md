@@ -1658,6 +1658,21 @@ synchronized by the multi-value API for `Get()` callers.
 <!-- source: internal/component/config/tree.go -- AddMultiValueMember, RemoveMultiValueMember -->
 <!-- source: internal/component/config/setparser.go -- walkAndSet ValueOrArrayNode member merge -->
 
+When a leaf-list's reference source returns an `EmptyList` error, writing
+`[ ]` or deleting the last member keeps the list present for validation.
+Deleting the whole leaf removes it. For example, an absent address restriction
+allows all addresses. An empty restriction fails validation. A group's own
+`cidr` allows an empty list, so removing its last member leaves an empty
+group. Lists whose sources allow an empty list keep the usual behavior of
+dropping the leaf when the last member goes.
+
+The schema records that rule through `yang.RejectsEmptyLeafList`. Writers
+use `Tree.KeepEmptyList` for those leaves. The scalar mirror and a whole-list
+draft assignment spell the empty list `[ ]`, since an empty assignment string
+means deletion. `Tree.ToMap` carries the empty list as `[]string{}`. A quoted
+empty string in `[ "" ]` remains one member for the source to check.
+<!-- source: internal/component/config/tree.go -- KeepEmptyList, syncMultiValueToValueLocked, toMap -->
+
 Session change tracking is per-member: each add or remove records one
 metadata entry with `MetaEntry.Member` set, so concurrent sessions adding
 different members never conflict, and commit applies each member operation
@@ -1944,10 +1959,26 @@ Use the shared typedef. Do not re-express the same constraint a second way.
 |---------|-----|------------|
 | IPv4, IPv6, or either address | `zt:ipv4-address`, `zt:ipv6-address`, `zt:ip-address` | raw `type string`; `type string; ze:validate "ipv4-address"` |
 | IPv4, IPv6, or either prefix | `zt:prefix-ipv4`, `zt:prefix-ipv6`, `zt:ip-prefix` | `type string; ze:validate "ipv4-prefix\|ipv6-prefix"` |
+| A prefix or a bare host, stored as a prefix | `zt:address` | guessing the type from the leaf name or the shape of a union |
+| An address, `none` or an address group | `policy:address-member` from `ze-policy-conf.yang` | a local copy of the union or a check tied to one plugin |
 | ASN, port | `zt:asn`, `zt:asn2`, `zt:port`, `zt:listener-port` | an inline `uint32` or `uint16` with a copied range |
 | Community, route distinguisher, address family | `zt:community`, `zt:route-distinguisher`, `zt:address-family` | a per-module pattern for the same shape |
 | MAC address | `zt:mac-address`, which `ze-types.yang` does not declare yet and which is added there | a per-plugin `ze:validate "mac-address"` |
 | Duration or other dimensioned value | an unsigned integer leaf with a `units` statement | `type string` for a duration; the unit implied only in the description |
+
+`zt:address` accepts `zt:ip-prefix` and `zt:ip-address`. The file parser and
+`set` store bare hosts as `/32` or `/128` in leaves, leaf-list members and list
+keys. For example, when the key has type `zt:address`, the paths naming
+`192.0.2.7` and `192.0.2.7/32` reach the same entry.
+
+At each level of a nested union the first accepting branch wins. If a
+`string` branch accepts `192.0.2.7` before the `zt:address` branch, Ze keeps
+the spelling `192.0.2.7`. A prefix with host bits set also keeps its spelling
+so the validator can report the value the operator wrote.
+
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue, NormalizeLeafListMember -->
+<!-- source: internal/component/config/list_key.go -- ParseListAddress, canonicalParsedListKey -->
+<!-- source: internal/component/config/yang/reference_typedef.go -- ValueDerivesFrom -->
 
 `ze:validate` is for runtime-determined valid sets: registered address families,
 plugin names, IRR set references, or a union with a literal keyword

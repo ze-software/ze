@@ -344,7 +344,7 @@ func (n *MultiLeafNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.Enums, EnumHelp: n.EnumHelp, Format: n.Format,
 		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
-		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
+		Union: n.Union, address: n.address, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }
 
@@ -354,7 +354,7 @@ func (n *BracketLeafListNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.Enums, EnumHelp: n.EnumHelp, Format: n.Format,
 		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
-		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
+		Union: n.Union, address: n.address, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }
 
@@ -364,6 +364,6 @@ func (n *ValueOrArrayNode) memberLeaf() *LeafNode {
 	return &LeafNode{
 		Type: n.Type, Enums: n.ValidValues, EnumHelp: n.EnumHelp, Format: n.Format,
 		Patterns: n.Patterns, PatternInverts: n.PatternInverts, Ranges: n.Ranges, Lengths: n.Lengths,
-		Union: n.Union, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
+		Union: n.Union, address: n.address, FractionDigits: n.FractionDigits, Constraint: n.Constraint,
 	}
 }

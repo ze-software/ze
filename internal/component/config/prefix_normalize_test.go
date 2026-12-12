@@ -6,6 +6,8 @@ package config_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/config"
 )
 
@@ -32,19 +34,17 @@ func TestNormalizeLeafValuePrefix(t *testing.T) {
 	}
 }
 
-// TestNormalizeLeafNodeValueUnionPrefix checks that a union leaf declaring both
-// a prefix member and an IP-address member normalizes bare hosts to /32 or /128,
+// TestNormalizeLeafNodeValueUnionPrefix checks that a union leaf declaring
+// zt:address normalizes bare hosts to /32 or /128,
 // while leaving non-prefix leaves unchanged.
 //
-// VALIDATES: NormalizeLeafNodeValue on union prefix+address leaves and plain address leaves.
+// VALIDATES: NormalizeLeafNodeValue on union leaves with zt:address and plain address leaves.
 // PREVENTS: bare host addresses staying unnormalized, or plain IP leaves gaining /32.
 func TestNormalizeLeafNodeValueUnionPrefix(t *testing.T) {
-	prefixUnion := config.Leaf(config.TypeString)
-	prefixUnion.Union = []config.UnionMember{
-		{TypeName: "zt:ip-prefix", Leaf: config.Leaf(config.TypeString)},
-		{TypeName: "zt:ip-address", Leaf: config.Leaf(config.TypeIP)},
-		{TypeName: "string", Leaf: config.Leaf(config.TypeString)},
-	}
+	schema := config.AddressWriteSchemaForTest(t, `
+		leaf acme-prefix { type union { type zt:address; type string; } }`)
+	prefixUnion, ok := schema.Get("acme-prefix").(*config.LeafNode)
+	require.True(t, ok)
 
 	if got := config.NormalizeLeafNodeValue(prefixUnion, "10.44.0.15"); got != "10.44.0.15/32" {
 		t.Errorf("bare IPv4 = %q, want 10.44.0.15/32", got)
@@ -66,7 +66,7 @@ func TestNormalizeLeafNodeValueUnionPrefix(t *testing.T) {
 }
 
 // TestNormalizeLeafListMemberUnionPrefix checks that a member of a leaf-list
-// whose type is a prefix+address union stores a bare host as /32 or /128, on
+// whose union contains zt:address stores a bare host as /32 or /128, on
 // a plain and on a bracket leaf-list, and that every other member, every
 // other member type and a node that is no leaf-list keep the value as typed.
 //
@@ -74,13 +74,15 @@ func TestNormalizeLeafNodeValueUnionPrefix(t *testing.T) {
 // PREVENTS: a bare host member of an address leaf-list stored without /32 or
 // /128, so a delete naming it misses, or a member of another type rewritten.
 func TestNormalizeLeafListMemberUnionPrefix(t *testing.T) {
-	prefixUnion := []config.UnionMember{
-		{TypeName: "zt:ip-prefix", Leaf: config.Leaf(config.TypeString)},
-		{TypeName: "zt:ip-address", Leaf: config.Leaf(config.TypeIP)},
-		{TypeName: "string", Leaf: config.Leaf(config.TypeString)},
-	}
-	plain := &config.ValueOrArrayNode{Type: config.TypeString, Union: prefixUnion}
-	bracket := &config.BracketLeafListNode{Type: config.TypeString, Union: prefixUnion}
+	schema := config.AddressWriteSchemaForTest(t, `
+		typedef member { type union { type zt:address; type string; } }
+		leaf-list acme-plain { type member; }
+		leaf-list acme-bracket { type member; ze:syntax "bracket"; }
+		leaf acme-single { type member; }`)
+	plain := schema.Get("acme-plain")
+	bracket := schema.Get("acme-bracket")
+	require.IsType(t, &config.ValueOrArrayNode{}, plain)
+	require.IsType(t, &config.BracketLeafListNode{}, bracket)
 	cases := []struct {
 		in   string
 		want string
@@ -103,8 +105,8 @@ func TestNormalizeLeafListMemberUnionPrefix(t *testing.T) {
 	if got := config.NormalizeLeafListMember(addressOnly, "10.0.0.1"); got != "10.0.0.1" {
 		t.Errorf("address leaf-list member = %q, want 10.0.0.1 unchanged", got)
 	}
-	leaf := config.Leaf(config.TypeString)
-	leaf.Union = prefixUnion
+	leaf := schema.Get("acme-single")
+	require.IsType(t, &config.LeafNode{}, leaf)
 	if got := config.NormalizeLeafListMember(leaf, "10.0.0.1"); got != "10.0.0.1" {
 		t.Errorf("leaf that is no leaf-list = %q, want 10.0.0.1 unchanged", got)
 	}

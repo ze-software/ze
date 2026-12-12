@@ -79,7 +79,7 @@ type savedLeaf struct {
 	value           string
 	hasValue        bool
 	members         []string
-	mirrored        bool
+	mirrored        leafListMirror
 	hasMirrored     bool
 	inactive        bool
 	hasInactive     bool

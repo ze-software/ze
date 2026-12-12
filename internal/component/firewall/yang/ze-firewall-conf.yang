@@ -10,6 +10,10 @@ module ze-firewall-conf {
                  priority, policy, set, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-12 {
+        description "Use the shared address type for literal address matches.";
+    }
+
     revision 2026-04-13 {
         description "Initial revision";
     }
@@ -127,8 +131,7 @@ module ze-firewall-conf {
 
     typedef ip-prefix {
         type union {
-            type zt:ip-prefix;
-            type zt:ip-address;
+            type zt:address;
             type string {
                 pattern '@[a-zA-Z0-9][a-zA-Z0-9_-]*';
             }

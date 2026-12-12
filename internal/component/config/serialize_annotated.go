@@ -262,7 +262,7 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 
 	case *ValueOrArrayNode:
 		// Direct access: caller holds tree.mu.RLock via serializeAnnotatedTree.
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
 			// Same form as the plain hierarchical serializer: bare members
 			// plus one `inactive: <leaf> <member>` line per deactivated
 			// member, never the internal "inactive:" prefix.
@@ -797,7 +797,12 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 		}
 
 	case *ValueOrArrayNode:
-		if items := tree.multiValues[name]; len(items) > 0 {
+		if items, present := tree.multiValues[name]; present {
+			if len(items) == 0 {
+				writeAnnotatedLeafGutter(b, meta, name, columns)
+				b.Str(setOrNop(tree, name)).Str(path).Byte(' ').Str(EmptyLeafList).Byte('\n')
+				return
+			}
 			bare, inactive := splitInactiveMembers(items, tree.inactiveMembers[name])
 			if len(inactive) > 0 || tree.inactiveValues[name] {
 				inactiveSet := make(map[string]bool, len(inactive))

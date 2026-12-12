@@ -5,11 +5,30 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// A per-member draft cannot express no members or the empty token. Its
+// empty Member field denotes the whole leaf and an empty Value deletes it.
+func needsWholeAssignment(node *ValueOrArrayNode, members []string) bool {
+	if !node.rejectsEmpty {
+		return false
+	}
+	return len(members) == 0 || slices.Contains(members, "")
+}
+
+func leafListAssignment(node Node, members []string) string {
+	if len(members) == 0 {
+		if RejectsEmptyList(node) {
+			return EmptyLeafList
+		}
+	}
+	return JoinLeafListMembers(members)
+}
 
 // ParseWithMeta parses set-format input with optional metadata prefixes.
 // Returns both the config Tree and a MetaTree with authorship information.
@@ -397,6 +416,9 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			return nil // structural-only: no value to set
 		}
 		// A member deactivation is not a value of the leaf: no metadata.
+		if bracket.rejectsEmpty {
+			tree.KeepEmptyList(name)
+		}
 		if handled, err := p.nopBracketMember(tree, bracket, name, tokens); handled {
 			return err
 		}
@@ -431,7 +453,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			return lineErrorf(lineNum, "%s: %w", name, err)
 		}
 		if hasMetadata {
-			entry.Value = JoinLeafListMembers(items)
+			entry.Value = leafListAssignment(bracket, items)
 			meta.SetEntry(name, entry)
 		}
 		return nil
@@ -464,6 +486,9 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				return err
 			}
 		}
+		if valueOrArray.rejectsEmpty {
+			tree.KeepEmptyList(name)
+		}
 		clean = normalizeLeafListMembers(valueOrArray, clean)
 		deactivated = normalizeLeafListMembers(valueOrArray, deactivated)
 		whole := p.replaceMembersLine
@@ -489,8 +514,8 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				// joined Value would be re-emitted as one quoted token by the
 				// contested-leaf serializer when annotations accumulate.
 				meta.SetEntry(name, entry)
-			case whole:
-				entry.Value = JoinLeafListMembers(clean)
+			case whole, needsWholeAssignment(valueOrArray, clean):
+				entry.Value = leafListAssignment(valueOrArray, clean)
 				meta.SetEntry(name, entry)
 			default:
 				// Session line: one entry per member so concurrent sessions

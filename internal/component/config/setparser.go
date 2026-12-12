@@ -9,12 +9,12 @@
 package config
 
 import (
-	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -352,6 +352,9 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		if len(tokens) == 0 {
 			return nil // structural-only: no value to set
 		}
+		if bracket.rejectsEmpty {
+			tree.KeepEmptyList(name)
+		}
 		if handled, err := p.nopBracketMember(tree, bracket, name, tokens); handled {
 			return err
 		}
@@ -386,6 +389,9 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		}
 		// Each member in its stored spelling (a bare host as its prefix), so
 		// the dedup below and the deactivations match the stored members.
+		if valueOrArray.rejectsEmpty {
+			tree.KeepEmptyList(name)
+		}
 		clean = normalizeLeafListMembers(valueOrArray, clean)
 		deactivated = normalizeLeafListMembers(valueOrArray, deactivated)
 		// Add-member merge: each line appends missing members (JunOS set
@@ -1368,8 +1374,7 @@ func NormalizeLeafValue(typ ValueType, value string) string {
 
 // NormalizeLeafNodeValue rewrites an accepted leaf value into the one spelling
 // the tree stores. It applies NormalizeLeafValue for the leaf's scalar type,
-// and also normalizes bare host IP addresses to /32 or /128 for union leaves
-// whose schema declares both a prefix member and an IP-address member.
+// and stores a bare host as /32 or /128 on the zt:address branch.
 func NormalizeLeafNodeValue(leaf *LeafNode, value string) string {
 	if leaf == nil {
 		return value
@@ -1378,15 +1383,12 @@ func NormalizeLeafNodeValue(leaf *LeafNode, value string) string {
 	if normalized != value {
 		return normalized
 	}
-	if leafNormalizesHostToPrefix(leaf) {
-		return normalizeHostIPToPrefix(value)
-	}
-	return value
+	return leaf.address.normalize(value)
 }
 
 // NormalizeLeafListMember rewrites one member of the leaf-list node into the
-// one spelling the tree stores. A member type that is a union of a prefix and
-// an IP address stores a bare host as its /32 or /128 prefix, as
+// one spelling the tree stores. The zt:address branch stores a bare host
+// as its /32 or /128 prefix, as
 // NormalizeLeafNodeValue does for such a leaf, so `set ... source-address
 // 10.0.0.1` stores 10.0.0.1/32, and a delete, an insert or a deactivation
 // that names 10.0.0.1 finds that member. Every other member type, and a node
@@ -1398,10 +1400,7 @@ func NormalizeLeafListMember(node Node, member string) string {
 	if !ok {
 		return member
 	}
-	if !leafNormalizesHostToPrefix(leaf) {
-		return member
-	}
-	return normalizeHostIPToPrefix(member)
+	return leaf.address.normalize(member)
 }
 
 // normalizeLeafListMembers answers items with NormalizeLeafListMember applied
@@ -1411,12 +1410,12 @@ func normalizeLeafListMembers(node Node, items []string) []string {
 	if !ok {
 		return items
 	}
-	if !leafNormalizesHostToPrefix(leaf) {
+	if leaf.address == nil {
 		return items
 	}
 	out := make([]string, len(items))
 	for i, item := range items {
-		out[i] = normalizeHostIPToPrefix(item)
+		out[i] = leaf.address.normalize(item)
 	}
 	return out
 }
@@ -1434,44 +1433,31 @@ func leafListMemberLeaf(node Node) (*LeafNode, bool) {
 	return nil, false
 }
 
+// normalize preserves the operator's spelling on other branches and for
+// explicit prefixes. Host-bit errors must reach validation as written.
+func (a *addressType) normalize(value string) string {
+	if a == nil {
+		return value
+	}
+	if strings.Contains(value, "/") {
+		return value
+	}
+	if !a.validator.ValueDerivesFrom(a.leaf, a.leaf.Node().Type, value, addressModule, addressName) {
+		return value
+	}
+	return normalizeHostIPToPrefix(value)
+}
+
 func normalizeHostIPToPrefix(value string) string {
 	if strings.Contains(value, "/") {
 		return value
 	}
-	addr, err := netip.ParseAddr(value)
+	host, _, err := policygroup.Classify(addressName, value)
 	if err != nil {
+		// Candidate writes retain malformed values for a later refusal.
 		return value
 	}
-	if addr.Zone() != "" {
-		return value
-	}
-	return netip.PrefixFrom(addr, addr.BitLen()).String()
-}
-
-func leafNormalizesHostToPrefix(leaf *LeafNode) bool {
-	if len(leaf.Union) == 0 {
-		return false
-	}
-	hasPrefix := false
-	hasAddr := false
-	for _, member := range leaf.Union {
-		switch {
-		case isPrefixTypeName(member.TypeName):
-			hasPrefix = true
-		case isIPType(member.TypeName), isIPv4Type(member.TypeName), isIPv6Type(member.TypeName):
-			hasAddr = true
-		}
-	}
-	return hasPrefix && hasAddr
-}
-
-func isPrefixTypeName(name string) bool {
-	switch name {
-	case "ip-prefix", "zt:ip-prefix", "prefix-ipv4", "zt:prefix-ipv4", "prefix-ipv6", "zt:prefix-ipv6":
-		return true
-	default:
-		return false
-	}
+	return host.String()
 }
 
 func bracketItems(tokens []string) []string {

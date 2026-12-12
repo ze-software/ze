@@ -131,10 +131,16 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 					}
 				}
 			case []string:
+				if len(v) == 0 {
+					item.target.KeepEmptyList(key)
+				}
 				for _, entry := range v {
 					item.target.AppendValue(key, entry)
 				}
 			case []any:
+				if len(v) == 0 {
+					item.target.KeepEmptyList(key)
+				}
 				for index, entry := range v {
 					text, ok := entry.(string)
 					if !ok {
