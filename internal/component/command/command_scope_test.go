@@ -29,11 +29,11 @@ func digitsKind() ValueKind {
 	return ValueKind{
 		Name: "test-digits", Noun: "number", Plural: "numbers", Example: "7",
 		Form: "A number is decimal digits",
-		Check: func(value string) (string, ValueVerdict) {
+		Check: func(value string) (string, ValueVerdict, string) {
 			if value == "" || strings.Trim(value, "0123456789") != "" {
-				return "", ValueMalformed
+				return "", ValueMalformed, ""
 			}
-			return value, ValueAccepted
+			return value, ValueAccepted, ""
 		},
 	}
 }
@@ -41,11 +41,11 @@ func digitsKind() ValueKind {
 func evenKind() ValueKind {
 	kind := digitsKind()
 	kind.Name, kind.Noun, kind.Plural, kind.Form = "test-even", "even number", "even numbers", "An even number ends in 0, 2, 4, 6 or 8"
-	kind.Check = func(value string) (string, ValueVerdict) {
+	kind.Check = func(value string) (string, ValueVerdict, string) {
 		if value == "" || strings.Trim(value, "0123456789") != "" || strings.IndexByte("02468", value[len(value)-1]) < 0 {
-			return "", ValueMalformed
+			return "", ValueMalformed, ""
 		}
-		return value, ValueAccepted
+		return value, ValueAccepted, ""
 	}
 	return kind
 }
@@ -137,8 +137,8 @@ func TestMatchRetiredSpellingUntypedKey(t *testing.T) {
 		t.Fatalf("untyped key: %+v", outcome)
 	}
 	refused := MatchRetiredSpelling("show roa-like", []string{"tie", "x"})
-	if len(refused.RefusedKinds) != 2 || refused.RefusedKinds[0] != "test-digits" || refused.RefusedKinds[1] != "test-even" {
-		t.Fatalf("RefusedKinds = %v, want test-digits and test-even", refused.RefusedKinds)
+	if len(refused.Refused) != 2 || refused.Refused[0].Kind != "test-digits" || refused.Refused[1].Kind != "test-even" {
+		t.Fatalf("Refused = %v, want test-digits and test-even", refused.Refused)
 	}
 	refusal := RetiredRefusal("show roa-like", []string{"roa"}, MatchRetiredSpelling("show roa-like", []string{"roa"}))
 	if refusal.Fix() != "show roa-like | roas" || !strings.Contains(refusal.Problem(), "show roa-like roa") {

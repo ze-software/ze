@@ -22,12 +22,12 @@ func registerValueKindForTest(t *testing.T, kind ValueKind) {
 func testColorKind() ValueKind {
 	return ValueKind{
 		Name: "test-color", Noun: "color", Plural: "colors", Example: "red",
-		Check: func(value string) (string, ValueVerdict) {
+		Check: func(value string) (string, ValueVerdict, string) {
 			lowered := strings.ToLower(value)
 			if lowered == "red" || lowered == "green" {
-				return lowered, ValueAccepted
+				return lowered, ValueAccepted, ""
 			}
-			return "", ValueUnknown
+			return "", ValueUnknown, ""
 		},
 		Enumerate: func() []string { return []string{"red", "green"} },
 	}
@@ -136,15 +136,15 @@ func TestKindWhyEmptyEnumeration(t *testing.T) {
 func TestKindRefusalWhyMalformedGivesTheForm(t *testing.T) {
 	both := testColorKind()
 	both.Form = "A color selection is a comma-separated list of colors"
-	malformed := kindRefusal(both, ValueMalformed, "show widget", "limit", "color", "red,,green")
+	malformed := kindRefusal(both, ValueMalformed, "", "show widget", "limit", "color", "red,,green")
 	if malformed.Why() != both.Form {
 		t.Errorf("malformed why %q, want the form", malformed.Why())
 	}
-	unknown := kindRefusal(both, ValueUnknown, "show widget", "limit", "color", "blue")
+	unknown := kindRefusal(both, ValueUnknown, "", "show widget", "limit", "color", "blue")
 	if unknown.Why() != "Registered colors are green, red" {
 		t.Errorf("unknown why %q, want the enumeration", unknown.Why())
 	}
-	enumerated := kindRefusal(testColorKind(), ValueMalformed, "show widget", "limit", "color", "red,,green")
+	enumerated := kindRefusal(testColorKind(), ValueMalformed, "", "show widget", "limit", "color", "red,,green")
 	if enumerated.Why() != "Registered colors are green, red" {
 		t.Errorf("malformed why with no form %q, want the enumeration", enumerated.Why())
 	}
@@ -259,17 +259,17 @@ func TestGenericValueKinds(t *testing.T) {
 			if !found {
 				t.Fatalf("kind %s is not registered", tc.kind)
 			}
-			if _, verdict := kind.Check(kind.Example); verdict != ValueAccepted {
+			if _, verdict, _ := kind.Check(kind.Example); verdict != ValueAccepted {
 				t.Errorf("kind refuses its own example %q", kind.Example)
 			}
 			for value, want := range tc.accepted {
-				canonical, verdict := kind.Check(value)
+				canonical, verdict, _ := kind.Check(value)
 				if verdict != ValueAccepted || canonical != want {
 					t.Errorf("Check(%q) = %q, %v; want %q, accepted", value, canonical, verdict, want)
 				}
 			}
 			for _, value := range tc.refused {
-				if _, verdict := kind.Check(value); verdict == ValueAccepted {
+				if _, verdict, _ := kind.Check(value); verdict == ValueAccepted {
 					t.Errorf("Check(%q) accepted", value)
 				}
 			}
@@ -300,11 +300,11 @@ func TestKindExampleArms(t *testing.T) {
 	present := []string{"veth", "bridge", "loopback"}
 	runtime := ValueKind{
 		Name: "test-iftype", Noun: "interface type", Plural: "interface types", Example: "device",
-		Check: func(value string) (string, ValueVerdict) {
+		Check: func(value string) (string, ValueVerdict, string) {
 			if slices.Contains(present, value) {
-				return value, ValueAccepted
+				return value, ValueAccepted, ""
 			}
-			return "", ValueUnknown
+			return "", ValueUnknown, ""
 		},
 		Enumerate: func() []string { return slices.Clone(present) },
 	}
@@ -332,7 +332,7 @@ func TestKindExampleArms(t *testing.T) {
 	form := ValueKind{
 		Name: "test-form-example", Noun: "pair", Plural: "pairs", Example: "a/b",
 		Form:  "A pair is two words joined by a slash",
-		Check: func(string) (string, ValueVerdict) { return "", ValueMalformed },
+		Check: func(string) (string, ValueVerdict, string) { return "", ValueMalformed, "" },
 	}
 	if got := KindExample(form); got != "a/b" {
 		t.Errorf("form kind: KindExample = %q, want the declared a/b", got)

@@ -25,11 +25,11 @@ func testPairKind() ValueKind {
 	return ValueKind{
 		Name: "test-pair", Noun: "pair", Plural: "pairs", Example: "a/b",
 		Form: "A pair is two words joined by a slash",
-		Check: func(value string) (string, ValueVerdict) {
+		Check: func(value string) (string, ValueVerdict, string) {
 			if !strings.Contains(value, "/") {
-				return "", ValueMalformed
+				return "", ValueMalformed, ""
 			}
-			return strings.ToLower(value), ValueAccepted
+			return strings.ToLower(value), ValueAccepted, ""
 		},
 	}
 }

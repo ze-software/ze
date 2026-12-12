@@ -48,16 +48,20 @@ func registerLimitKinds() {
 		Enumerate: addressFamilyNames,
 	})
 	command.RegisterValueKind(command.ValueKind{
-		Name:      valueKindLSAType,
-		Check:     func(value string) (string, command.ValueVerdict) { return checkMapped(value, ospfDatabaseTypeMap) },
+		Name: valueKindLSAType,
+		Check: func(value string) (string, command.ValueVerdict, string) {
+			return checkMapped(value, ospfDatabaseTypeMap)
+		},
 		Noun:      "OSPFv2 LSA type",
 		Plural:    "OSPFv2 LSA types",
 		Example:   dbTypeRouter,
 		Enumerate: func() []string { return sortedKeys(ospfDatabaseTypeMap) },
 	})
 	command.RegisterValueKind(command.ValueKind{
-		Name:      valueKindV3LSAType,
-		Check:     func(value string) (string, command.ValueVerdict) { return checkMapped(value, ospfV3DatabaseTypeMap) },
+		Name: valueKindV3LSAType,
+		Check: func(value string) (string, command.ValueVerdict, string) {
+			return checkMapped(value, ospfV3DatabaseTypeMap)
+		},
 		Noun:      "OSPFv3 LSA type",
 		Plural:    "OSPFv3 LSA types",
 		Example:   dbTypeRouter,
@@ -88,15 +92,15 @@ func lowerLimitValue(value string) (string, bool) {
 // checkAddressFamily accepts an OSPFv3 address-family name, without regard to
 // case, as afFromCanonicalName reads it. Whether that family runs is the
 // view's own answer (afNotRunningError), not the kind's.
-func checkAddressFamily(value string) (string, command.ValueVerdict) {
+func checkAddressFamily(value string) (string, command.ValueVerdict, string) {
 	lowered, formed := lowerLimitValue(value)
 	if !formed {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if _, known := afFromCanonicalName(lowered); !known {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return lowered, command.ValueAccepted
+	return lowered, command.ValueAccepted, ""
 }
 
 // addressFamilyNames answers every OSPFv3 address-family name, in RFC 5838
@@ -112,27 +116,27 @@ func addressFamilyNames() []string {
 // checkMapped accepts a key of table, without regard to case, and answers it
 // lowered. The tables are read-only after package initialization, so the check
 // is safe for concurrent use.
-func checkMapped(value string, table map[string]string) (string, command.ValueVerdict) {
+func checkMapped(value string, table map[string]string) (string, command.ValueVerdict, string) {
 	lowered, formed := lowerLimitValue(value)
 	if !formed {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if _, known := table[lowered]; !known {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return lowered, command.ValueAccepted
+	return lowered, command.ValueAccepted, ""
 }
 
 // checkLSAScope accepts a value of v3ScopeValues, without regard to case.
-func checkLSAScope(value string) (string, command.ValueVerdict) {
+func checkLSAScope(value string) (string, command.ValueVerdict, string) {
 	lowered, formed := lowerLimitValue(value)
 	if !formed {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if !slices.Contains(v3ScopeValues, lowered) {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return lowered, command.ValueAccepted
+	return lowered, command.ValueAccepted, ""
 }
 
 // sortedKeys answers the keys of table, sorted.

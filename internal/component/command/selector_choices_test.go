@@ -17,12 +17,12 @@ func testNarrowPairKind() ValueKind {
 	return ValueKind{
 		Name: "test-narrow-pair", Noun: "x pair", Plural: "x pairs", Example: "x/b",
 		Form: "An x pair is a pair whose first word is x",
-		Check: func(value string) (string, ValueVerdict) {
+		Check: func(value string) (string, ValueVerdict, string) {
 			lowered := strings.ToLower(value)
 			if !strings.HasPrefix(lowered, "x/") {
-				return "", ValueMalformed
+				return "", ValueMalformed, ""
 			}
-			return lowered, ValueAccepted
+			return lowered, ValueAccepted, ""
 		},
 		Belongs: func(value string) (string, string) {
 			if strings.Contains(value, "/") {

@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/aspathmatch"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The names of the value kinds of `show bgp rib`'s `| limit` keys that no
@@ -142,24 +143,24 @@ func init() {
 // IPv6 prefix, and is also a peer name or an AS number, so it is refused
 // rather than read as prefix text that answers no rows; typed with its colon
 // (`fe80:`) it is taken.
-func checkIPPrefixFragment(value string) (string, command.ValueVerdict) {
+func checkIPPrefixFragment(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > ipPrefixFragmentBytesMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	text := strings.ToLower(value)
 	address, mask, masked := strings.Cut(text, "/")
 	if !addressFragment(address) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if masked {
 		if !maskFragment(address, mask) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return text, command.ValueAccepted
+	return text, command.ValueAccepted, ""
 }
 
 // addressFragment reports whether address begins an address as netip prints
@@ -298,13 +299,13 @@ func maskFragment(address, mask string) bool {
 // peer selector reads, a name, a glob or `as<N>`, `peer`. Each check is
 // bounded by the word's length, and the dispatcher bounds that.
 func ribWordBelongs(value string) (key, why string) {
-	if _, verdict := checkASNumber(value); verdict == command.ValueAccepted {
+	if _, verdict, _ := checkASNumber(value); verdict == command.ValueAccepted {
 		return ribKeyASN, whyWordIsASN
 	}
-	if _, verdict := checkAddressFamily(value); verdict == command.ValueAccepted {
+	if _, verdict, _ := checkAddressFamily(value); verdict == command.ValueAccepted {
 		return ribKeyFamily, whyWordIsFamily
 	}
-	if _, verdict := checkCommunity(value); verdict == command.ValueAccepted {
+	if _, verdict, _ := checkCommunity(value); verdict == command.ValueAccepted {
 		return ribKeyCommunity, whyWordIsCommunity
 	}
 	// A mistyped IP form (`256.`, `10.0.0.1/8`) is a peer name to the
@@ -313,7 +314,7 @@ func ribWordBelongs(value string) (key, why string) {
 	if mistypedIPForm(value) {
 		return "", ""
 	}
-	if _, verdict := checkPeerSelection(value); verdict == command.ValueAccepted {
+	if _, verdict, _ := checkPeerSelection(value); verdict == command.ValueAccepted {
 		return ribKeyPeer, whyWordIsPeer
 	}
 	return "", ""
@@ -342,63 +343,83 @@ func mistypedIPForm(value string) bool {
 // any one word, as typed, bounded by routePrefixTextBytesMax. A word that
 // begins no route's prefix is accepted and answers no rows, because the key
 // is a text filter and the operator chose the text.
-func checkRoutePrefixText(value string) (string, command.ValueVerdict) {
+func checkRoutePrefixText(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > routePrefixTextBytesMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for _, r := range value {
 		if unicode.IsSpace(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 		if unicode.IsControl(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkExactPrefix accepts what the RIB's `exact` key accepted: a prefix
 // netip.ParsePrefix reads (which refuses a zone) whose host bits are clear.
 // A prefix with host bits is refused rather than masked, because masking it
 // would answer a prefix the operator did not write. The answer is the prefix
-// as netip prints it.
-func checkExactPrefix(value string) (string, command.ValueVerdict) {
+// as netip prints it. Two refusals give a reason of their own: an address
+// typed with no length, and a prefix with host bits set, whose reason names
+// the network that holds it, parsed from the value and never the value itself.
+func checkExactPrefix(value string) (string, command.ValueVerdict, string) {
 	pfx, err := netip.ParsePrefix(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		if _, addrErr := netip.ParseAddr(value); addrErr == nil {
+			return "", command.ValueMalformed, reasonExactPrefixNoLength
+		}
+		return "", command.ValueMalformed, ""
 	}
 	if pfx != pfx.Masked() {
-		return "", command.ValueMalformed
+		var reason textbuf.Buffer
+		reason.Str("The prefix has host bits set, so no route has it: the network that holds it is ").
+			Str(pfx.Masked().String()).Str("; ").Str(whyAddressLookups)
+		return "", command.ValueMalformed, reason.String()
 	}
-	return pfx.String(), command.ValueAccepted
+	return pfx.String(), command.ValueAccepted, ""
 }
 
+// The sentences checkExactPrefix gives a refusal's why.
+const (
+	// whyAddressLookups names the keys that look up an address, for a value
+	// that is an address or holds one.
+	whyAddressLookups = "for the paths of the most specific prefix containing an address, use | limit longest-match <address>, " +
+		"and for every prefix containing it, | limit covering <address>"
+	// reasonExactPrefixNoLength is the reason for an address typed with no length.
+	reasonExactPrefixNoLength = "The value is an address with no prefix length, and an exact prefix carries its length after a slash, " +
+		"such as 192.0.2.0/24; " + whyAddressLookups
+)
+
 // checkRIBPathPattern accepts what aspathmatch.ParsePattern accepts, as
-// typed: the RIB parses the same text with the same reader.
-func checkRIBPathPattern(value string) (string, command.ValueVerdict) {
+// typed: the RIB parses the same text with the same reader. The problem
+// ParsePattern answers names no part of the pattern, so it is the reason.
+func checkRIBPathPattern(value string) (string, command.ValueVerdict, string) {
 	if _, problem := aspathmatch.ParsePattern(value); problem != "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, problem
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkASPathRegexp accepts what aspathmatch.CompileRegexp compiles, as typed.
 // CompileRegexp refuses a value past RegexpBytesMax before compiling it, so
 // the check is bounded.
-func checkASPathRegexp(value string) (string, command.ValueVerdict) {
+func checkASPathRegexp(value string) (string, command.ValueVerdict, string) {
 	if _, err := aspathmatch.CompileRegexp(value); err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkCommunity accepts what attribute.ParseCommunity reads, as typed.
-func checkCommunity(value string) (string, command.ValueVerdict) {
+func checkCommunity(value string) (string, command.ValueVerdict, string) {
 	if _, err := attribute.ParseCommunity(value); err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

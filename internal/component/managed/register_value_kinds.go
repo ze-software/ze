@@ -90,60 +90,60 @@ func init() {
 // checkPageToken accepts one non-empty word with no space or control
 // character, as typed: the handlers took any non-empty cursor, and the hub's
 // cursor decoder judges what it holds.
-func checkPageToken(value string) (string, command.ValueVerdict) {
+func checkPageToken(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for _, r := range value {
 		if unicode.IsSpace(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 		if unicode.IsControl(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkSampleTime accepts an RFC 3339 timestamp whose offset is zero, answered
 // in UTC as time.RFC3339Nano prints it.
-func checkSampleTime(value string) (string, command.ValueVerdict) {
+func checkSampleTime(value string) (string, command.ValueVerdict, string) {
 	ts, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if _, offset := ts.Zone(); offset != 0 {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return ts.UTC().Format(time.RFC3339Nano), command.ValueAccepted
+	return ts.UTC().Format(time.RFC3339Nano), command.ValueAccepted, ""
 }
 
 // checkFleetAuditTime accepts an RFC 3339 timestamp at any offset, answered in
 // UTC as time.RFC3339Nano prints it.
-func checkFleetAuditTime(value string) (string, command.ValueVerdict) {
+func checkFleetAuditTime(value string) (string, command.ValueVerdict, string) {
 	ts, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return ts.UTC().Format(time.RFC3339Nano), command.ValueAccepted
+	return ts.UTC().Format(time.RFC3339Nano), command.ValueAccepted, ""
 }
 
 // checkAuditType accepts what pluginserver.ValidFleetAuditEventType accepts.
 // The audit log records any well-formed type, so the kind is judged by form
 // and enumerates nothing.
-func checkAuditType(value string) (string, command.ValueVerdict) {
+func checkAuditType(value string) (string, command.ValueVerdict, string) {
 	if !pluginserver.ValidFleetAuditEventType(value) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkAlarmKind accepts a kind the hub's alarm kind registry holds.
-func checkAlarmKind(value string) (string, command.ValueVerdict) {
+func checkAlarmKind(value string) (string, command.ValueVerdict, string) {
 	if _, registered := pluginserver.LookupAlarmKind(value); !registered {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // alarmKindNames enumerates the alarm kind registry checkAlarmKind reads.
@@ -157,11 +157,11 @@ func alarmKindNames() []string {
 }
 
 // checkAlarmSeverity accepts what pluginserver.ParseAlarmSeverity accepts.
-func checkAlarmSeverity(value string) (string, command.ValueVerdict) {
+func checkAlarmSeverity(value string) (string, command.ValueVerdict, string) {
 	if _, err := pluginserver.ParseAlarmSeverity(value); err != nil {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // alarmSeverityNames enumerates the severities ParseAlarmSeverity accepts.
@@ -174,11 +174,11 @@ func alarmSeverityNames() []string {
 }
 
 // checkSampleFigure accepts a figure of the fleet sample vocabulary.
-func checkSampleFigure(value string) (string, command.ValueVerdict) {
+func checkSampleFigure(value string) (string, command.ValueVerdict, string) {
 	if _, registered := fleet.LookupSampleFigure(value); !registered {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // sampleFigureNames enumerates the vocabulary checkSampleFigure reads.
@@ -192,9 +192,9 @@ func sampleFigureNames() []string {
 }
 
 // checkFleetLabel accepts what splitFleetLabel accepts, as typed.
-func checkFleetLabel(value string) (string, command.ValueVerdict) {
+func checkFleetLabel(value string) (string, command.ValueVerdict, string) {
 	if _, _, valid := splitFleetLabel(value); !valid {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

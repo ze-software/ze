@@ -221,13 +221,13 @@ func dataplaneSPISelector(ops []command.PipeOperation) (uint32, *plugin.Response
 // checkIPsecSPI is the ipsec-spi kind's check: a decimal SPI from 1 to
 // 4294967295, answered without leading zeros. Bounded and safe for concurrent
 // use.
-func checkIPsecSPI(value string) (string, command.ValueVerdict) {
+func checkIPsecSPI(value string) (string, command.ValueVerdict, string) {
 	spi, valid := parseIPsecSPI(value)
 	if !valid {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	var tb textbuf.Buffer
-	return tb.Uint32(spi).String(), command.ValueAccepted
+	return tb.Uint32(spi).String(), command.ValueAccepted, ""
 }
 
 // parseIPsecSPI is the one parse of a `| limit spi` value, shared by the

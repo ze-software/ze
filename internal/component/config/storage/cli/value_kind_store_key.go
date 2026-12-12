@@ -32,9 +32,9 @@ var storeKeyKind = command.ValueKind{
 
 // checkStoreKey accepts a key storage.ValidKey accepts, answered as typed.
 // Bounded by the value's length; safe for concurrent use.
-func checkStoreKey(value string) (string, command.ValueVerdict) {
+func checkStoreKey(value string) (string, command.ValueVerdict, string) {
 	if err := storage.ValidKey(value); err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

@@ -37,7 +37,9 @@ type Pattern struct {
 }
 
 // ParsePattern reads a `path` filter value. It returns the pattern and an
-// empty problem, or the problem as text and no pattern.
+// empty problem, or the problem as text and no pattern. The problem names no
+// part of the pattern, so a refusal that never echoes a malformed value (the
+// `rib-path-pattern` value kind's) can give it as its reason.
 //
 // The grammar is `[^] <asn>[,<asn>...] [$]`:
 //   - "64501": the AS is anywhere in the path
@@ -65,7 +67,7 @@ func ParsePattern(pattern string) (Pattern, string) {
 		text = text[:len(text)-1]
 	}
 	if strings.Contains(text, "$") {
-		return Pattern{}, endAnchorProblem(pattern)
+		return Pattern{}, problemEndAnchor
 	}
 
 	parsed.run = make([]uint32, 0, strings.Count(text, ",")+1)
@@ -78,8 +80,7 @@ func ParsePattern(pattern string) (Pattern, string) {
 		}
 		number, err := asn.Parse(element)
 		if err != nil {
-			var problem textbuf.Buffer
-			return Pattern{}, problem.Str("invalid ASN in path pattern: ").Str(element).String()
+			return Pattern{}, problemInvalidASN
 		}
 		parsed.run = append(parsed.run, number)
 	}
@@ -90,21 +91,26 @@ func ParsePattern(pattern string) (Pattern, string) {
 	// Every element above parsed, so the $ follows an AS number unless the
 	// last element is empty or a space separates the two.
 	if strings.TrimSpace(elementLast) == "" {
-		return Pattern{}, endAnchorProblem(pattern)
+		return Pattern{}, problemEndAnchor
 	}
 	if strings.TrimRightFunc(elementLast, unicode.IsSpace) != elementLast {
-		return Pattern{}, endAnchorProblem(pattern)
+		return Pattern{}, problemEndAnchor
 	}
 	return parsed, ""
 }
 
-// endAnchorProblem is the refusal of a path pattern whose $ is not directly
-// after its last AS number.
-func endAnchorProblem(pattern string) string {
-	var problem textbuf.Buffer
-	return problem.Str("invalid end anchor in path pattern: ").Str(pattern).
-		Str(" ($ is read only directly after the last AS number, as in 64501,64502$)").String()
-}
+// The problems ParsePattern answers. Neither names the pattern or a part of
+// it: a refusal of a malformed value never echoes it.
+const (
+	// problemEndAnchor refuses a pattern whose $ is not directly after its
+	// last AS number.
+	problemEndAnchor = "The path pattern has an invalid end anchor: $ is read only directly after the last AS number, " +
+		"as in 64501,64502$"
+	// problemInvalidASN refuses a pattern an element of which is not an AS
+	// number.
+	problemInvalidASN = "The path pattern holds an invalid ASN: each element between commas is an AS number, " +
+		"in plain decimal such as 64501 or in asdot such as 1.10"
+)
 
 // Matches reports whether asPath holds the pattern's run where the anchors
 // tie it. asPath is the flat list of every AS number of every segment in wire

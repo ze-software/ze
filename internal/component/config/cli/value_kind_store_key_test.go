@@ -65,7 +65,7 @@ func TestConfigStoreKeyKindAcceptsWhatTheStoreReads(t *testing.T) {
 		"\xff.conf",
 	}
 	for _, value := range accepted {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueAccepted || canonical != value {
 			t.Errorf("Check(%q) = %q, %v; want accepted as typed", value, canonical, verdict)
 		}
@@ -74,7 +74,7 @@ func TestConfigStoreKeyKindAcceptsWhatTheStoreReads(t *testing.T) {
 		}
 	}
 	for _, value := range refused {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueMalformed || canonical != "" {
 			t.Errorf("Check(%q) = %q, %v; want malformed", value, canonical, verdict)
 		}
@@ -122,6 +122,6 @@ func TestShowConfigCatJudgesTheKeyByItsKind(t *testing.T) {
 }
 
 // verdictOf answers the verdict of a check's answer.
-func verdictOf(_ string, verdict command.ValueVerdict) command.ValueVerdict {
+func verdictOf(_ string, verdict command.ValueVerdict, _ string) command.ValueVerdict {
 	return verdict
 }

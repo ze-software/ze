@@ -28,7 +28,7 @@ func judgeKindCases(t *testing.T, kindName string, cases []kindCase) {
 		t.Fatalf("value kind %s is not registered", kindName)
 	}
 	for _, tc := range cases {
-		canonical, verdict := kind.Check(tc.value)
+		canonical, verdict, _ := kind.Check(tc.value)
 		if verdict != tc.verdict {
 			t.Errorf("%s(%q): verdict %d, want %d", kindName, tc.value, verdict, tc.verdict)
 			continue
@@ -208,7 +208,7 @@ func TestRouteProtocolKind(t *testing.T) {
 		if name == testRouteProtocol {
 			found = true
 		}
-		if _, verdict := kind.Check(name); verdict != command.ValueAccepted {
+		if _, verdict, _ := kind.Check(name); verdict != command.ValueAccepted {
 			t.Errorf("enumerated protocol %q is refused by the check", name)
 		}
 	}
@@ -243,8 +243,8 @@ func TestIPPrefixAndASNumberDisjointByForm(t *testing.T) {
 	}
 	acceptedEither := 0
 	for _, value := range corpus {
-		_, prefixVerdict := prefixKind.Check(value)
-		_, asnVerdict := asnKind.Check(value)
+		_, prefixVerdict, _ := prefixKind.Check(value)
+		_, asnVerdict, _ := asnKind.Check(value)
 		prefixAccepted := prefixVerdict == command.ValueAccepted
 		asnAccepted := asnVerdict == command.ValueAccepted
 		if prefixAccepted && asnAccepted {

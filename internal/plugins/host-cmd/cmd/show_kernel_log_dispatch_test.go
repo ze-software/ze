@@ -39,16 +39,16 @@ func TestKernelLogLevelKind(t *testing.T) {
 		{"emerg", "emerg"}, {"err", "err"}, {"warning", "warning"}, {"debug", "debug"},
 		{"0", "emerg"}, {"5", "notice"}, {"7", "debug"},
 	} {
-		got, verdict := checkKernelLogLevel(tc.in)
+		got, verdict, _ := checkKernelLogLevel(tc.in)
 		require.Equal(t, command.ValueAccepted, verdict, "checkKernelLogLevel(%q)", tc.in)
 		require.Equal(t, tc.want, got, "checkKernelLogLevel(%q)", tc.in)
 	}
 	for _, in := range []string{"8", "-1", "bogus", "warn", "ERR"} {
-		_, verdict := checkKernelLogLevel(in)
+		_, verdict, _ := checkKernelLogLevel(in)
 		require.Equal(t, command.ValueUnknown, verdict, "checkKernelLogLevel(%q)", in)
 	}
 	for _, in := range []string{"", "two words"} {
-		_, verdict := checkKernelLogLevel(in)
+		_, verdict, _ := checkKernelLogLevel(in)
 		require.Equal(t, command.ValueMalformed, verdict, "checkKernelLogLevel(%q)", in)
 	}
 }

@@ -269,13 +269,13 @@ func sessionJSON(s *pppoe.SessionSnapshot) map[string]any {
 // checkSessionID is the pppoe-session-id kind's check: a decimal number from 1
 // to 65535, answered without leading zeros. Bounded and safe for concurrent
 // use.
-func checkSessionID(value string) (string, command.ValueVerdict) {
+func checkSessionID(value string) (string, command.ValueVerdict, string) {
 	sid, valid := parseSessionID(value)
 	if !valid {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	var tb textbuf.Buffer
-	return tb.Uint16(sid).String(), command.ValueAccepted
+	return tb.Uint16(sid).String(), command.ValueAccepted, ""
 }
 
 // parseSessionID is the one parse of a PPPoE session ID, shared by the kind's

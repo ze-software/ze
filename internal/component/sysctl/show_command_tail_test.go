@@ -140,7 +140,7 @@ func TestSysctlKeyAcceptsWhatTheHandlerAccepted(t *testing.T) {
 		"nosuch",
 		strings.Repeat("a", maxKeyLen),
 	} {
-		got, verdict := checkSysctlKey(value)
+		got, verdict, _ := checkSysctlKey(value)
 		if verdict != command.ValueAccepted {
 			t.Errorf("checkSysctlKey(%q) refused a key the detail view read", value)
 			continue
@@ -153,7 +153,7 @@ func TestSysctlKeyAcceptsWhatTheHandlerAccepted(t *testing.T) {
 		"", "net..ipv4", "../etc/passwd", "a b", "a\tb", "a\x7fb",
 		strings.Repeat("a", maxKeyLen+1),
 	} {
-		if _, verdict := checkSysctlKey(value); verdict != command.ValueMalformed {
+		if _, verdict, _ := checkSysctlKey(value); verdict != command.ValueMalformed {
 			t.Errorf("checkSysctlKey(%q) = %v, want malformed", value, verdict)
 		}
 	}

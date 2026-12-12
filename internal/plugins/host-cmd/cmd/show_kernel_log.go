@@ -120,18 +120,18 @@ func kernelLogLevelIndex(level string) (int, bool) {
 // checkKernelLogLevel accepts what the kernel-log level filter accepted before
 // the kind (an exact level name, or its priority number 0..7), answered as the
 // level name, so `| limit level 3` and `| limit level err` are one line.
-func checkKernelLogLevel(value string) (string, command.ValueVerdict) {
+func checkKernelLogLevel(value string) (string, command.ValueVerdict, string) {
 	if index, known := kernelLogLevelIndex(value); known {
-		return kmsgLevelNames[index], command.ValueAccepted
+		return kmsgLevelNames[index], command.ValueAccepted, ""
 	}
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > kernelLogLevelLenMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if strings.ContainsFunc(value, unicode.IsSpace) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return "", command.ValueUnknown
+	return "", command.ValueUnknown, ""
 }

@@ -146,11 +146,11 @@ func TestFleetValueKindChecksMatchHandlers(t *testing.T) {
 		{checkFleetLabel, []string{"site=lon", "a=b=c"}, []string{"missing-equals", "=west", "site="}},
 	} {
 		for _, value := range tc.accepted {
-			_, verdict := tc.check(value)
+			_, verdict, _ := tc.check(value)
 			assert.Equal(t, command.ValueAccepted, verdict, "accepted before: %q", value)
 		}
 		for _, value := range tc.refused {
-			_, verdict := tc.check(value)
+			_, verdict, _ := tc.check(value)
 			assert.NotEqual(t, command.ValueAccepted, verdict, "refused before: %q", value)
 		}
 	}

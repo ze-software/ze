@@ -53,8 +53,8 @@ func TestRetiredRefusalOmitsKindsAtTheAnswersSpecificity(t *testing.T) {
 	if !outcome.Matched || outcome.Fix != "show roa-like | limit num 7" {
 		t.Fatalf("tie 7: %+v; want the digits fix", outcome)
 	}
-	if len(outcome.RefusedKinds) != 0 {
-		t.Errorf("RefusedKinds of tie 7 = %v, want none", outcome.RefusedKinds)
+	if len(outcome.Refused) != 0 {
+		t.Errorf("Refused of tie 7 = %v, want none", outcome.Refused)
 	}
 	if refusal := RetiredRefusal("show roa-like", tail, outcome); refusal.Why() != "tie" {
 		t.Errorf("why of tie 7 = %q, want the declared why alone", refusal.Why())

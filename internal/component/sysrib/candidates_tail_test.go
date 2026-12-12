@@ -105,13 +105,13 @@ func TestNetworkPrefixAcceptsWhatTheHandlerAccepted(t *testing.T) {
 		"10.0.0.1/24":   "10.0.0.0/24",
 		"2001:db8::/32": "2001:db8::/32",
 	} {
-		got, verdict := checkNetworkPrefix(value)
+		got, verdict, _ := checkNetworkPrefix(value)
 		if verdict != command.ValueAccepted || got != want {
 			t.Errorf("checkNetworkPrefix(%q) = %q, %v; want %q accepted", value, got, verdict, want)
 		}
 	}
 	for _, value := range []string{"10.0.0.1", "10.0.0.0/33", "foo", ""} {
-		if _, verdict := checkNetworkPrefix(value); verdict == command.ValueAccepted {
+		if _, verdict, _ := checkNetworkPrefix(value); verdict == command.ValueAccepted {
 			t.Errorf("checkNetworkPrefix(%q) accepted a value the handler refused", value)
 		}
 	}

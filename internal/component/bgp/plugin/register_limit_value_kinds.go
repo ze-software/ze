@@ -4,7 +4,9 @@
 package plugin
 
 import (
+	"errors"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -102,23 +104,23 @@ func init() {
 // byte outside the family notation (lowercase letters, digits, `/`, `_`, `-`
 // once lowered) is malformed and never echoed; a well-formed name the registry
 // does not hold, a short form such as `ipv4` included, is unknown.
-func checkAddressFamily(value string) (string, command.ValueVerdict) {
+func checkAddressFamily(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > familyNameLenMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	lowered := strings.ToLower(value)
 	for i := range len(lowered) {
 		if !familyNameByte(lowered[i]) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
 	if _, registered := family.LookupFamily(lowered); !registered {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return lowered, command.ValueAccepted
+	return lowered, command.ValueAccepted, ""
 }
 
 // familyNameByte reports whether b may appear in a lowered family name.
@@ -138,37 +140,54 @@ func familyNameByte(b byte) bool {
 
 // checkIPPrefix accepts what net.ParseCIDR accepts, the parse the RPKI handler
 // made, and answers the network it names (`192.0.2.1/24` as `192.0.2.0/24`).
-func checkIPPrefix(value string) (string, command.ValueVerdict) {
+func checkIPPrefix(value string) (string, command.ValueVerdict, string) {
 	_, network, err := net.ParseCIDR(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return network.String(), command.ValueAccepted
+	return network.String(), command.ValueAccepted, ""
 }
 
+// reasonASNumberTooLarge is the reason an AS number kind gives a decimal number
+// past 32 bits, which its form sentence would only restate as a range.
+const reasonASNumberTooLarge = "The number is larger than 4294967295, the largest AS number"
+
 // checkASNumber accepts what asn.Parse accepts, plain decimal from 0 to
-// 4294967295 or asdot `X.Y`, and answers the decimal number.
-func checkASNumber(value string) (string, command.ValueVerdict) {
+// 4294967295 or asdot `X.Y`, and answers the decimal number. asn.Parse's error
+// echoes the value, so the refusal gives its own reason (asNumberRefusal).
+func checkASNumber(value string) (string, command.ValueVerdict, string) {
 	number, err := asn.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, asNumberRefusal(value)
 	}
 	var tb textbuf.Buffer
-	return tb.Uint32(number).String(), command.ValueAccepted
+	return tb.Uint32(number).String(), command.ValueAccepted, ""
+}
+
+// asNumberRefusal answers the reason for a value asn.Parse refused: a value
+// strconv reads as a decimal number too large for 32 bits gets
+// reasonASNumberTooLarge, and any other value "", because the kind's form
+// sentence already says what an AS number is.
+func asNumberRefusal(value string) string {
+	if _, err := strconv.ParseUint(value, 10, 32); errors.Is(err, strconv.ErrRange) {
+		return reasonASNumberTooLarge
+	}
+	return ""
 }
 
 // checkNonzeroASNumber accepts what checkASNumber accepts except AS 0, which
-// RFC 7607 reserves and the IRR handler refused.
-func checkNonzeroASNumber(value string) (string, command.ValueVerdict) {
+// RFC 7607 reserves and the IRR handler refused. Its form sentence names that
+// reservation, so AS 0 is refused with no reason of its own.
+func checkNonzeroASNumber(value string) (string, command.ValueVerdict, string) {
 	number, err := asn.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, asNumberRefusal(value)
 	}
 	if number == 0 {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	var tb textbuf.Buffer
-	return tb.Uint32(number).String(), command.ValueAccepted
+	return tb.Uint32(number).String(), command.ValueAccepted, ""
 }
 
 // checkPeerSelector accepts a selector naming one peer, an address or a peer
@@ -177,42 +196,42 @@ func checkNonzeroASNumber(value string) (string, command.ValueVerdict) {
 // an exclusion, a list, `as<N>` and a glob select more than one peer, so each
 // is malformed here, as is a value selector.Parse refuses and a name longer
 // than any configured peer's (peerNameTooLong).
-func checkPeerSelector(value string) (string, command.ValueVerdict) {
+func checkPeerSelector(value string) (string, command.ValueVerdict, string) {
 	parsed, err := selector.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if parsed.IsExclude() {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	switch parsed.SelectorKind() {
 	case selector.KindAddr:
-		return parsed.IP().String(), command.ValueAccepted
+		return parsed.IP().String(), command.ValueAccepted, ""
 	case selector.KindName:
 		if peerNameTooLong(parsed) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
-		return parsed.NameValue(), command.ValueAccepted
+		return parsed.NameValue(), command.ValueAccepted, ""
 	case selector.KindAll, selector.KindAddrs, selector.KindASN, selector.KindGlob:
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	// The selector kinds are open to a later addition; one this check does not
 	// name selects no single peer it can vouch for.
-	return "", command.ValueMalformed
+	return "", command.ValueMalformed, ""
 }
 
 // checkPeerSelection accepts every selector selector.Parse accepts, except a
 // peer name longer than any configured peer's, and answers it as typed: the
 // handler that reads it parses it again into the peers it selects.
-func checkPeerSelection(value string) (string, command.ValueVerdict) {
+func checkPeerSelection(value string) (string, command.ValueVerdict, string) {
 	parsed, err := selector.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if peerNameTooLong(parsed) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // peerNameTooLong reports whether parsed names a peer, excluded or not, by a
@@ -231,9 +250,9 @@ func peerNameTooLong(parsed *selector.Selector) bool {
 // checkRouteProtocol accepts a protocol name the redistribution protocol
 // registry holds, the lookup the RIB made (redistevents.ProtocolIDOf), and
 // answers it as registered.
-func checkRouteProtocol(value string) (string, command.ValueVerdict) {
+func checkRouteProtocol(value string) (string, command.ValueVerdict, string) {
 	if _, registered := redistevents.ProtocolIDOf(value); !registered {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

@@ -846,7 +846,7 @@ func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
 	if !registered {
 		t.Fatalf("%s: value kind %q is registered by no package", at, row.kind)
 	}
-	if _, verdict := kind.Check(kind.Example); verdict != command.ValueAccepted {
+	if _, verdict, _ := kind.Check(kind.Example); verdict != command.ValueAccepted {
 		t.Errorf("%s: kind %s refuses its own example %q", at, row.kind, kind.Example)
 	}
 	accepts := row.accepts
@@ -857,7 +857,7 @@ func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
 		accepts = kind.Enumerate()
 	}
 	for _, value := range accepts {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueAccepted {
 			t.Errorf("%s: kind %s refuses %q, which %s accepted", at, row.kind, value, row.handler)
 			continue
@@ -867,17 +867,17 @@ func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
 		}
 	}
 	for _, value := range row.refuses {
-		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+		if _, verdict, _ := kind.Check(value); verdict == command.ValueAccepted {
 			t.Errorf("%s: kind %s accepts %q, which %s refused", at, row.kind, value, row.handler)
 		}
 	}
 	for _, value := range row.nowRefused {
-		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+		if _, verdict, _ := kind.Check(value); verdict == command.ValueAccepted {
 			t.Errorf("%s: kind %s accepts %q, an AC-13 exception it must refuse", at, row.kind, value)
 		}
 	}
 	for _, value := range row.widened {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueAccepted {
 			t.Errorf("%s: kind %s refuses %q, an AC-46 widening it must accept", at, row.kind, value)
 			continue

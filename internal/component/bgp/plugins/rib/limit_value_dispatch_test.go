@@ -35,10 +35,26 @@ func dispatcherCanonical(t *testing.T, line string) string {
 	return canonical
 }
 
-// ribPathPatternWhy answers the why the dispatcher gives for every `| limit
-// path` value the rib-path-pattern kind refuses: the kind's one sentence on
-// the grammar, read from the registry rather than copied. The kind answers a
-// verdict only, so the why is the same for every refused value.
+// The reasons aspathmatch.ParsePattern gives a refused `| limit path` value.
+// The rib-path-pattern kind's check answers them, and the dispatcher's
+// refusal carries them as its why in place of the kind's own sentence. They
+// name no part of the pattern, because that refusal never echoes a
+// malformed value.
+const (
+	// pathEndAnchorReason refuses a $ that is not directly after the last AS
+	// number.
+	pathEndAnchorReason = "The path pattern has an invalid end anchor: $ is read only directly after the last AS number, " +
+		"as in 64501,64502$"
+	// pathInvalidASNReason refuses an element that is not an AS number.
+	pathInvalidASNReason = "The path pattern holds an invalid ASN: each element between commas is an AS number, " +
+		"in plain decimal such as 64501 or in asdot such as 1.10"
+)
+
+// ribPathPatternWhy answers the rib-path-pattern kind's own sentence on the
+// grammar (command.KindWhy), read from the registry rather than copied. A
+// refusal of a malformed `| limit path` value carries the reason the kind's
+// check gave instead (pathEndAnchorReason, pathInvalidASNReason), so this is
+// the kind's description of a value, never the why of such a refusal.
 func ribPathPatternWhy(t *testing.T) string {
 	t.Helper()
 	kind, registered := command.LookupValueKind(bgpplugin.ValueKindRIBPathPattern)

@@ -423,13 +423,13 @@ func optionalSingleLimitLogin(validated command.ValidatedArgs, fix string) (stri
 
 // checkL2TPID is the l2tp-id kind's check: a decimal number from 1 to 65535,
 // answered without leading zeros. Bounded and safe for concurrent use.
-func checkL2TPID(value string) (string, command.ValueVerdict) {
+func checkL2TPID(value string) (string, command.ValueVerdict, string) {
 	id, valid := parseL2TPID(value)
 	if !valid {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	var tb textbuf.Buffer
-	return tb.Uint16(id).String(), command.ValueAccepted
+	return tb.Uint16(id).String(), command.ValueAccepted, ""
 }
 
 // checkSubscriberLogin is the subscriber-login kind's check: text of 1 to
@@ -437,19 +437,19 @@ func checkL2TPID(value string) (string, command.ValueVerdict) {
 // A space is accepted, because a PPP peer may send a login holding one and the
 // handlers look a login up as given. The loop is bounded by the length check
 // before it. Safe for concurrent use.
-func checkSubscriberLogin(value string) (string, command.ValueVerdict) {
+func checkSubscriberLogin(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > subscriberLoginOctetsMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for _, r := range value {
 		if unicode.IsControl(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // parseL2TPID is the one parse of a `| limit id` value, shared by the kind's

@@ -129,44 +129,44 @@ var pluginNameKinds = map[string]string{limitKeyPlugin: pluginserver.ValueKindPl
 
 // checkWord accepts one word of at most wordLenMax bytes with no space and no
 // control character, as typed: the form of a value its owner matches exactly.
-func checkWord(value string) (string, command.ValueVerdict) {
+func checkWord(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > wordLenMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for _, r := range value {
 		if unicode.IsSpace(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 		if unicode.IsControl(r) {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkBadPacketProtocol accepts one word, answered lowered: the bad-packet
 // ring matches the protocol without regard to case.
-func checkBadPacketProtocol(value string) (string, command.ValueVerdict) {
-	word, verdict := checkWord(value)
+func checkBadPacketProtocol(value string) (string, command.ValueVerdict, string) {
+	word, verdict, reason := checkWord(value)
 	if verdict != command.ValueAccepted {
-		return "", verdict
+		return "", verdict, reason
 	}
-	return strings.ToLower(word), command.ValueAccepted
+	return strings.ToLower(word), command.ValueAccepted, ""
 }
 
 // checkEventNamespace accepts a namespace the event registry holds, as the
 // event ring records only events of a registered namespace.
-func checkEventNamespace(value string) (string, command.ValueVerdict) {
-	if _, verdict := checkWord(value); verdict != command.ValueAccepted {
-		return "", verdict
+func checkEventNamespace(value string) (string, command.ValueVerdict, string) {
+	if _, verdict, reason := checkWord(value); verdict != command.ValueAccepted {
+		return "", verdict, reason
 	}
 	if !events.IsValidNamespace(value) {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // eventNamespaces answers every namespace the event registry holds, sorted.
@@ -181,46 +181,46 @@ func eventNamespaces() []string {
 }
 
 // checkGoroutineMode accepts one of goroutineModes.
-func checkGoroutineMode(value string) (string, command.ValueVerdict) {
+func checkGoroutineMode(value string) (string, command.ValueVerdict, string) {
 	if slices.Contains(goroutineModes, value) {
-		return value, command.ValueAccepted
+		return value, command.ValueAccepted, ""
 	}
-	if _, verdict := checkWord(value); verdict != command.ValueAccepted {
-		return "", verdict
+	if _, verdict, reason := checkWord(value); verdict != command.ValueAccepted {
+		return "", verdict, reason
 	}
-	return "", command.ValueUnknown
+	return "", command.ValueUnknown, ""
 }
 
 // checkAuditTime accepts what show audit's parse accepts, an RFC 3339
 // instant, as typed.
-func checkAuditTime(value string) (string, command.ValueVerdict) {
+func checkAuditTime(value string) (string, command.ValueVerdict, string) {
 	if _, err := time.Parse(time.RFC3339, value); err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkTraceSnapshotID accepts trace- followed by a decimal number, the form
 // flightrec gives a snapshot identifier, as typed. The handler refuses an
 // identifier no captured snapshot carries.
-func checkTraceSnapshotID(value string) (string, command.ValueVerdict) {
+func checkTraceSnapshotID(value string) (string, command.ValueVerdict, string) {
 	digits, found := strings.CutPrefix(value, traceIDPrefix)
 	if !found {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if digits == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(digits) > traceIDDigitsMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for i := range len(digits) {
 		if digits[i] < '0' {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 		if digits[i] > '9' {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

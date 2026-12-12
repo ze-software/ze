@@ -35,9 +35,9 @@ func init() {
 }
 
 // checkPluginName accepts a name a plugin endpoint may carry, as typed.
-func checkPluginName(value string) (string, command.ValueVerdict) {
+func checkPluginName(value string) (string, command.ValueVerdict, string) {
 	if !ipc.ValidPluginName(value) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

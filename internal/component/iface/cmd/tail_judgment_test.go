@@ -291,19 +291,19 @@ func TestIfaceUnknownInterfaceNameRefused(t *testing.T) {
 // PREVENTS: a kind that drifts from the handler it replaced.
 func TestIfaceValueKindsAcceptWhatTheHandlersAccepted(t *testing.T) {
 	for _, value := range []string{"default", "10.0.0.0/8", "10.0.0.1/8", "::/0", "2001:db8::/32"} {
-		_, verdict := checkRoutePrefix(value)
+		_, verdict, _ := checkRoutePrefix(value)
 		assert.Equal(t, command.ValueAccepted, verdict, "route-prefix %q", value)
 	}
 	for _, value := range []string{"10.0.0.0", "10.0.0.0/33", "::/129", "not-a-cidr", "Default", ""} {
-		_, verdict := checkRoutePrefix(value)
+		_, verdict, _ := checkRoutePrefix(value)
 		assert.NotEqual(t, command.ValueAccepted, verdict, "route-prefix %q", value)
 	}
 	for _, value := range iface.NeighborFamilyTokens() {
-		_, verdict := checkNeighborFamily(value)
+		_, verdict, _ := checkNeighborFamily(value)
 		assert.Equal(t, command.ValueAccepted, verdict, "neighbor-family %q", value)
 	}
 	for _, value := range []string{"IPV4", "ipv5", "inet", ""} {
-		_, verdict := checkNeighborFamily(value)
+		_, verdict, _ := checkNeighborFamily(value)
 		assert.NotEqual(t, command.ValueAccepted, verdict, "neighbor-family %q", value)
 	}
 }

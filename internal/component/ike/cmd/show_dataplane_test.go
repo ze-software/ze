@@ -375,12 +375,12 @@ func TestIPsecSPIKindCheck(t *testing.T) {
 	for value, want := range map[string]string{
 		"1": "1", "200": "200", "0200": "200", "4294967295": "4294967295",
 	} {
-		got, verdict := checkIPsecSPI(value)
+		got, verdict, _ := checkIPsecSPI(value)
 		require.Equal(t, command.ValueAccepted, verdict, "%q", value)
 		require.Equal(t, want, got, "%q", value)
 	}
 	for _, value := range []string{"", "0", "00", "4294967296", "-1", "+1", " 1", "1 ", "0x10", "abc"} {
-		got, verdict := checkIPsecSPI(value)
+		got, verdict, _ := checkIPsecSPI(value)
 		require.Equal(t, command.ValueMalformed, verdict, "%q", value)
 		require.Empty(t, got, "%q", value)
 	}

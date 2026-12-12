@@ -243,22 +243,22 @@ func unknownWorkWhy(source creditsSource) string {
 // is the handler's answer (unknownWorkWhy). A work name is a Go module path or
 // a declared work's title, never empty, never longer than creditedWorkOctetsMax
 // octets, and never holding a control character.
-func checkCreditedWork(value string) (string, command.ValueVerdict) {
+func checkCreditedWork(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > creditedWorkOctetsMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for i := range len(value) {
 		if value[i] < ' ' {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 		if value[i] == 0x7f {
-			return "", command.ValueMalformed
+			return "", command.ValueMalformed, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // withUnrecorded makes answer exit non-zero, naming every module this binary

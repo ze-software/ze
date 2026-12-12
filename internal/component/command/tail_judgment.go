@@ -719,19 +719,19 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	if guardAnswers(line, hasSelector) {
 		return tailJudgment{kept: tail}, nil
 	}
-	refusedKinds := outcome.RefusedKinds
+	refused := outcome.Refused
 	if hasSelector && len(leftover) == 1 {
-		stage, refusedByKinds, accepted := selectorStage(path, selector, leftover[0])
+		stage, refusedBySelector, accepted := selectorStage(path, selector, leftover[0])
 		if accepted {
 			return tailJudgment{kept: kept, stages: [][]string{stage}}, nil
 		}
-		for _, refusedKind := range refusedByKinds {
-			if refusedKind != "" && !slices.Contains(refusedKinds, refusedKind) {
-				refusedKinds = append(refusedKinds, refusedKind)
+		for _, refusal := range refusedBySelector {
+			if refusal.Kind != "" && !slices.Contains(refused, refusal) {
+				refused = append(refused, refusal)
 			}
 		}
 	}
-	return tailJudgment{}, leftoverRefusal(path, line, selector, hasSelector, refusedKinds)
+	return tailJudgment{}, leftoverRefusal(path, line, selector, hasSelector, refused)
 }
 
 // leftoverLine is the line a leftover refusal answers: the command as typed
@@ -1043,10 +1043,10 @@ func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[strin
 }
 
 // selectorStage judges word as the value of path's default selector and
-// answers the pipe stage it becomes. refusedKinds names the value kinds that
-// refused it, in the order they judged it, for the refusal's why; it is empty
-// when no kind judged it.
-func selectorStage(path string, selector DefaultSelector, word string) (stage, refusedKinds []string, accepted bool) {
+// answers the pipe stage it becomes. refused holds each value kind that
+// refused it, with the reason its check gave, in the order they judged it,
+// for the refusal's why; it is empty when no kind judged it.
+func selectorStage(path string, selector DefaultSelector, word string) (stage []string, refused []KindRefusal, accepted bool) {
 	if selector.IsFirst() {
 		count, err := strconv.Atoi(word)
 		if err != nil {
@@ -1073,7 +1073,7 @@ func selectorStage(path string, selector DefaultSelector, word string) (stage, r
 		// the registry walk test refuses every untyped key.
 		return []string{pipeNameLimit, key, word}, nil, true
 	case KeyValueRefused:
-		return nil, []string{limitKeyKinds(path)[key]}, false
+		return nil, []KindRefusal{refuseByKind(limitKeyKinds(path)[key], word)}, false
 	case KeyValueUndeclared, KeyValueUnspecified:
 		// The selector names a key the command's `| limit` does not declare
 		// (the registry walk test refuses that declaration), so no word is
@@ -1088,8 +1088,9 @@ func selectorStage(path string, selector DefaultSelector, word string) (stage, r
 // that takes it. A choice takes the word when its own kind, if it names one,
 // accepts the word, and the key's own type then accepts what that kind
 // answered, so the rewritten line passes the same judgment as the pipe form
-// typed in full. refusedKinds names each kind that refused the word.
-func choiceStage(path string, choices []SelectorChoice, word string) (stage, refusedKinds []string, accepted bool) {
+// typed in full. refused holds each kind that refused the word, with the
+// reason its check gave.
+func choiceStage(path string, choices []SelectorChoice, word string) (stage []string, refused []KindRefusal, accepted bool) {
 	for _, choice := range choices {
 		value := word
 		if choice.Kind != "" {
@@ -1098,9 +1099,9 @@ func choiceStage(path string, choices []SelectorChoice, word string) (stage, ref
 			if !registered {
 				continue
 			}
-			canonical, verdict := kind.Check(word)
+			canonical, verdict, reason := kind.Check(word)
 			if verdict != ValueAccepted {
-				refusedKinds = append(refusedKinds, choice.Kind)
+				refused = append(refused, KindRefusal{Kind: choice.Kind, Reason: reason})
 				continue
 			}
 			value = canonical
@@ -1110,14 +1111,14 @@ func choiceStage(path string, choices []SelectorChoice, word string) (stage, ref
 		case KeyValueAccepted:
 			return []string{pipeNameLimit, choice.Key, canonical}, nil, true
 		case KeyValueRefused:
-			refusedKinds = append(refusedKinds, limitKeyKinds(path)[choice.Key])
+			refused = append(refused, refuseByKind(limitKeyKinds(path)[choice.Key], value))
 		case KeyValueUntyped, KeyValueUndeclared, KeyValueUnspecified:
 			// An untyped key would take every word and leave the choices after
 			// it unjudged, and an undeclared one takes none; the registry walk
 			// test refuses both declarations, so the choice takes no word.
 		}
 	}
-	return nil, refusedKinds, false
+	return nil, refused, false
 }
 
 // choiceRedirect answers the `| limit` key a word no choice took was most
@@ -1148,7 +1149,7 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 		if !slices.Contains(keys, other) {
 			continue
 		}
-		value, accepted := judgeByKind(keyKinds, other, word)
+		value, _, accepted := judgeByKind(keyKinds, other, word)
 		if !accepted {
 			continue
 		}
@@ -1165,7 +1166,8 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 // keyword-only leaf reads where one does (loneKeywordValue), so the operator
 // reads which of the words typed path refused: `"show host bogus extra" holds
 // the words bogus extra, which show host does not take`. The why
-// says what each value kind that refused a word expected and, for a command
+// says why each value kind that refused a word refused it (KindRefusal.Why:
+// the reason its check gave, else what the kind expects) and, for a command
 // with no default selector, names its views (commandViews), so the operator
 // who typed a section as a word learns the ones that exist; the fix is the
 // command as typed (head, as pipeOperationRefusal writes it, so a selector
@@ -1177,7 +1179,7 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 // a lone word a SelectByFirstAccepting selector refused, which the fix types
 // for the key a choice kind says it belongs to, after that key's type accepted
 // it (writeChoiceFix).
-func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, hasSelector bool, refusedKinds []string) *opererr.Error {
+func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, hasSelector bool, refused []KindRefusal) *opererr.Error {
 	var typed textbuf.Buffer
 	for _, word := range slices.Concat(line.head, line.tail) {
 		if typed.Len() > 0 {
@@ -1216,9 +1218,9 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	if hasSelector && len(line.leftover) > 1 {
 		why.Str("; one word after it is the value of its default selector, never two or more")
 	}
-	for _, name := range refusedKinds {
-		if kind, registered := LookupValueKind(name); registered {
-			why.Str("; ").Str(KindWhy(kind))
+	for _, refusal := range refused {
+		if sentence := refusal.Why(); sentence != "" {
+			why.Str("; ").Str(sentence)
 		}
 	}
 	var views []string

@@ -119,11 +119,11 @@ func TestPPPoERetiredSessionsPathIsRefused(t *testing.T) {
 // PREVENTS: the move of the judgment to the dispatcher widening or narrowing it.
 func TestPPPoESessionIDKindMatchesFormerHandler(t *testing.T) {
 	for _, accepted := range []string{"1", "65535", "007"} {
-		_, verdict := checkSessionID(accepted)
+		_, verdict, _ := checkSessionID(accepted)
 		require.Equal(t, command.ValueAccepted, verdict, "%q", accepted)
 	}
 	for _, refused := range []string{"", "0", "65536", "70000", "abc", "-1", "+1", " 1"} {
-		_, verdict := checkSessionID(refused)
+		_, verdict, _ := checkSessionID(refused)
 		require.Equal(t, command.ValueMalformed, verdict, "%q", refused)
 	}
 }

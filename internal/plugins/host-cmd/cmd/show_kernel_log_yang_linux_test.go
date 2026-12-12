@@ -80,7 +80,7 @@ func TestKernelLogLevelsMatchTheModel(t *testing.T) {
 	// so a typo never widens the filter to debug. The refusal text is held by
 	// TestKernelLogDispatcherRefusesLevelOutsideKind.
 	for _, typed := range []string{"warn", "8"} {
-		if _, verdict := checkKernelLogLevel(typed); verdict == command.ValueAccepted {
+		if _, verdict, _ := checkKernelLogLevel(typed); verdict == command.ValueAccepted {
 			t.Errorf("checkKernelLogLevel(%q) accepted, want a refusal naming the kernel levels", typed)
 		}
 	}

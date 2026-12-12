@@ -32,9 +32,9 @@ var configStoreKeyKind = command.ValueKind{
 
 // checkConfigStoreKey accepts a name storage.ValidConfigName accepts, answered
 // as typed. Bounded by the value's length; safe for concurrent use.
-func checkConfigStoreKey(value string) (string, command.ValueVerdict) {
+func checkConfigStoreKey(value string) (string, command.ValueVerdict, string) {
 	if err := storage.ValidConfigName(value); err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }

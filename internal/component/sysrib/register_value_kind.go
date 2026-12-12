@@ -31,10 +31,10 @@ func init() {
 // checkNetworkPrefix accepts what netip.ParsePrefix accepts and answers the
 // network it names (`10.0.0.1/24` is answered `10.0.0.0/24`), the prefix
 // `show rib candidates` narrows to.
-func checkNetworkPrefix(value string) (string, command.ValueVerdict) {
+func checkNetworkPrefix(value string) (string, command.ValueVerdict, string) {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return prefix.Masked().String(), command.ValueAccepted
+	return prefix.Masked().String(), command.ValueAccepted, ""
 }

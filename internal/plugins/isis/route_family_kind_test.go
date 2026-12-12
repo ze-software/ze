@@ -32,7 +32,7 @@ func TestISISRouteFamilyKindAcceptsHandlerSet(t *testing.T) {
 		{"ipv6", "ipv6"}, {" ipv6 ", "ipv6"}, {"IPV6/UNICAST", "ipv6/unicast"}, {"ipv6-unicast", "ipv6-unicast"},
 	}
 	for _, tc := range accepted {
-		got, verdict := kind.Check(tc.value)
+		got, verdict, _ := kind.Check(tc.value)
 		if verdict != command.ValueAccepted {
 			t.Errorf("Check(%q) verdict = %v, want accepted", tc.value, verdict)
 			continue
@@ -42,7 +42,7 @@ func TestISISRouteFamilyKindAcceptsHandlerSet(t *testing.T) {
 		}
 	}
 	for _, value := range []string{"ipv99", "ipv4/multicast", "l2vpn/evpn", "any", "", strings.Repeat("x", 300)} {
-		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+		if _, verdict, _ := kind.Check(value); verdict == command.ValueAccepted {
 			t.Errorf("Check(%q) accepted, want refused", value)
 		}
 	}
@@ -51,7 +51,7 @@ func TestISISRouteFamilyKindAcceptsHandlerSet(t *testing.T) {
 		t.Fatalf("Enumerate() = %v, want the %d spellings of routeFamilySpellings", names, len(routeFamilySpellings))
 	}
 	for _, name := range names {
-		if _, verdict := kind.Check(name); verdict != command.ValueAccepted {
+		if _, verdict, _ := kind.Check(name); verdict != command.ValueAccepted {
 			t.Errorf("enumerated %q is refused by the check", name)
 		}
 	}

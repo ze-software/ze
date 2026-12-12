@@ -350,13 +350,13 @@ func TestThanksRefusesWithoutCredits(t *testing.T) {
 // Method: the check directly, then the registered key kind read back.
 func TestCreditedWorkKindJudgesTheForm(t *testing.T) {
 	for _, accepted := range []string{"github.com/miekg/dns", "Go standard library and runtime", "golang.org/x/sys"} {
-		canonical, verdict := checkCreditedWork(accepted)
+		canonical, verdict, _ := checkCreditedWork(accepted)
 		if verdict != command.ValueAccepted || canonical != accepted {
 			t.Errorf("checkCreditedWork(%q) = %q, %v, want it accepted unchanged", accepted, canonical, verdict)
 		}
 	}
 	for _, malformed := range []string{"", "a\tb", "a\x7fb", "a\nb", strings.Repeat("x", creditedWorkOctetsMax+1)} {
-		if canonical, verdict := checkCreditedWork(malformed); verdict != command.ValueMalformed || canonical != "" {
+		if canonical, verdict, _ := checkCreditedWork(malformed); verdict != command.ValueMalformed || canonical != "" {
 			t.Errorf("checkCreditedWork(%q) = %q, %v, want malformed", malformed, canonical, verdict)
 		}
 	}
@@ -364,7 +364,7 @@ func TestCreditedWorkKindJudgesTheForm(t *testing.T) {
 	if !found {
 		t.Fatalf("value kind %q is not registered", kindCreditedWork)
 	}
-	if canonical, verdict := kind.Check(kind.Example); verdict != command.ValueAccepted || canonical != kind.Example {
+	if canonical, verdict, _ := kind.Check(kind.Example); verdict != command.ValueAccepted || canonical != kind.Example {
 		t.Fatalf("the kind's example %q is refused by its own check", kind.Example)
 	}
 }

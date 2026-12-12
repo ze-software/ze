@@ -30,7 +30,7 @@ func TestStoreKeyKindAcceptsWhatTheStoreReads(t *testing.T) {
 	if !registered {
 		t.Fatalf("value kind %q is not registered", valueKindStoreKey)
 	}
-	if _, verdict := kind.Check(kind.Example); verdict != command.ValueAccepted {
+	if _, verdict, _ := kind.Check(kind.Example); verdict != command.ValueAccepted {
 		t.Fatalf("kind %q refuses its own example %q", kind.Name, kind.Example)
 	}
 
@@ -68,7 +68,7 @@ func TestStoreKeyKindAcceptsWhatTheStoreReads(t *testing.T) {
 		"\xff",
 	}
 	for _, value := range accepted {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueAccepted || canonical != value {
 			t.Errorf("Check(%q) = %q, %v; want accepted as typed", value, canonical, verdict)
 		}
@@ -77,7 +77,7 @@ func TestStoreKeyKindAcceptsWhatTheStoreReads(t *testing.T) {
 		}
 	}
 	for _, value := range refused {
-		canonical, verdict := kind.Check(value)
+		canonical, verdict, _ := kind.Check(value)
 		if verdict != command.ValueMalformed || canonical != "" {
 			t.Errorf("Check(%q) = %q, %v; want malformed", value, canonical, verdict)
 		}

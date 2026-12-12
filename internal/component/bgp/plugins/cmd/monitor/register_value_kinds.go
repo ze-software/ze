@@ -52,7 +52,7 @@ func init() {
 
 // checkBGPEventSelection accepts an event selection whose every type is a BGP
 // event type.
-func checkBGPEventSelection(value string) (string, command.ValueVerdict) {
+func checkBGPEventSelection(value string) (string, command.ValueVerdict, string) {
 	return checkSelection(value, func(eventType string) bool {
 		return events.IsValidEvent(bgpevents.Namespace, eventType)
 	})
@@ -60,24 +60,24 @@ func checkBGPEventSelection(value string) (string, command.ValueVerdict) {
 
 // checkEventSelection accepts an event selection whose every type is an event
 // type of some namespace.
-func checkEventSelection(value string) (string, command.ValueVerdict) {
+func checkEventSelection(value string) (string, command.ValueVerdict, string) {
 	return checkSelection(value, events.IsValidEventAnyNamespace)
 }
 
 // checkSelection judges the form of an event selection, then each of its
 // types with valid. A value of another form is malformed; a well-formed value
 // naming a type valid refuses is unknown.
-func checkSelection(value string, valid func(string) bool) (string, command.ValueVerdict) {
+func checkSelection(value string, valid func(string) bool) (string, command.ValueVerdict, string) {
 	selection, formed := pluginserver.SplitEventSelection(value)
 	if !formed {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	for _, eventType := range selection.Types {
 		if !valid(eventType) {
-			return "", command.ValueUnknown
+			return "", command.ValueUnknown, ""
 		}
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // directionTypedAsEvent answers, for a refused event selection that is one
@@ -106,15 +106,15 @@ func directionTypedAsEvent(value string) (key, why string) {
 
 // checkEventDirection accepts received or sent, without regard to case, and
 // answers it lowered.
-func checkEventDirection(value string) (string, command.ValueVerdict) {
+func checkEventDirection(value string) (string, command.ValueVerdict, string) {
 	lowered := strings.ToLower(value)
 	if lowered == events.DirectionReceived {
-		return lowered, command.ValueAccepted
+		return lowered, command.ValueAccepted, ""
 	}
 	if lowered == events.DirectionSent {
-		return lowered, command.ValueAccepted
+		return lowered, command.ValueAccepted, ""
 	}
-	return "", command.ValueUnknown
+	return "", command.ValueUnknown, ""
 }
 
 // bgpEventTypes answers the BGP event types, sorted.

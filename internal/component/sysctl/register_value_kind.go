@@ -42,14 +42,14 @@ func init() {
 // filepath.Join cleans the path, so `net/ipv4/ip_forward`,
 // `net.ipv4.ip_forward.` and `.net.ipv4.ip_forward` read the same file, and
 // the handler refuses a key that reads none. Safe for concurrent use.
-func checkSysctlKey(value string) (string, command.ValueVerdict) {
+func checkSysctlKey(value string) (string, command.ValueVerdict, string) {
 	if _, registered := sysctlreg.Lookup(value); registered {
-		return value, command.ValueAccepted
+		return value, command.ValueAccepted, ""
 	}
 	if !wellFormedSysctlKey(value) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // wellFormedSysctlKey answers whether key has the form checkSysctlKey states.

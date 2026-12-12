@@ -66,18 +66,18 @@ const logLevelLenMax = 64
 // checkLogLevel accepts what the log ring's level filter accepts
 // (slogutil.ValidateLevel, any case), answered lower-case as LevelNames
 // spells it.
-func checkLogLevel(value string) (string, command.ValueVerdict) {
+func checkLogLevel(value string) (string, command.ValueVerdict, string) {
 	if slogutil.ValidateLevel(value) {
-		return strings.ToLower(value), command.ValueAccepted
+		return strings.ToLower(value), command.ValueAccepted, ""
 	}
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if len(value) > logLevelLenMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if strings.ContainsFunc(value, unicode.IsSpace) {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return "", command.ValueUnknown
+	return "", command.ValueUnknown, ""
 }

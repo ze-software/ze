@@ -34,10 +34,24 @@ const (
 )
 
 // ValueCheck judges one value typed for a key of this kind. It answers the
-// canonical spelling with ValueAccepted, and "" with any other verdict. It MUST
-// be bounded and safe for concurrent use, and MUST NOT call the declaration
-// registries.
-type ValueCheck func(value string) (canonical string, verdict ValueVerdict)
+// canonical spelling with ValueAccepted, and "" with any other verdict. With a
+// verdict that refuses the value it answers the reason its producer gave, a
+// sentence the refusal's why carries in place of the kind's own (KindWhy, or
+// the Form for a malformed value): a number past the range its notation
+// allows, a prefix whose host bits are set, an end anchor out of place. It
+// answers "" as the reason when the kind's own sentence already says all the
+// producer knows, and always with ValueAccepted. A reason given with
+// ValueMalformed MUST NOT hold the value as typed or any part of it, because
+// the refusal does not echo a malformed value (it may hold a credential typed
+// in the wrong place); it may hold what the check parsed from the value, such
+// as the network of a prefix whose host bits are set, which names an address
+// and nothing else. A check MUST be bounded and safe for concurrent use, and
+// MUST NOT call the declaration registries.
+//
+// The reason is a third result rather than a field of a result struct: every
+// check answers all three at once, each in one return statement, and every
+// caller that needs only the verdict discards the rest with _.
+type ValueCheck func(value string) (canonical string, verdict ValueVerdict, reason string)
 
 // ValueKind is the type of a keyed pipe operation's key: the check the
 // dispatcher runs on `| <operation> <key> <value>` before the command runs, and
@@ -179,8 +193,10 @@ const (
 // operator error, worded from the kind's declared data alone: `unknown <noun>
 // <value>` for a value of the right form the kind does not hold, `invalid
 // <noun> in | <operation> <key>` for a value of the wrong form, which is not
-// echoed, and for an empty value whatever the verdict; the why is the kind's sorted enumeration, or its form sentence; the
-// fix is fixHead, then the operation, the key and the kind's example.
+// echoed, and for an empty value whatever the verdict; the why is the reason
+// the kind's check gave, else the kind's sorted enumeration or its form
+// sentence; the fix is fixHead, then the operation, the key and the kind's
+// example.
 //
 // Safe for concurrent use.
 func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
@@ -204,11 +220,11 @@ func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyV
 	if !registered {
 		return "", KeyValueRefused, missingKindRefusal(command, fixHead, filter.Name, key, kindName)
 	}
-	canonical, verdict := kind.Check(value)
+	canonical, verdict, reason := kind.Check(value)
 	if verdict == ValueAccepted {
 		return canonical, KeyValueAccepted, nil
 	}
-	refusal := kindRefusal(kind, verdict, fixHead, filter.Name, key, value)
+	refusal := kindRefusal(kind, verdict, reason, fixHead, filter.Name, key, value)
 	if moved := misplacedRefusal(kind, &filter, fixHead, key, value, refusal); moved != nil {
 		return "", KeyValueRefused, moved
 	}
@@ -247,7 +263,7 @@ func misplacedRefusal(kind ValueKind, filter *PipeFilter, fixHead, key, value st
 	if !registered {
 		return nil
 	}
-	canonical, verdict := otherKind.Check(value)
+	canonical, verdict, _ := otherKind.Check(value)
 	if verdict != ValueAccepted {
 		return nil
 	}
@@ -267,8 +283,9 @@ func missingKindRefusal(command, fixHead, operation, key, kindName string) *oper
 	return opererr.New(problem.String(), why.String(), redact.Command(fixHead))
 }
 
-// kindRefusal words the refusal of a value its kind's check did not accept.
-func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, value string) *opererr.Error {
+// kindRefusal words the refusal of a value its kind's check did not accept,
+// with the reason the check gave for it, or "".
+func kindRefusal(kind ValueKind, verdict ValueVerdict, reason, fixHead, operation, key, value string) *opererr.Error {
 	var problem textbuf.Buffer
 	switch verdict {
 	case ValueUnknown:
@@ -290,16 +307,21 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, 
 	}
 	var fix textbuf.Buffer
 	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(KindExample(kind))
-	return opererr.New(problem.String(), kindRefusalWhy(kind, verdict), redact.Command(fix.String()))
+	return opererr.New(problem.String(), kindRefusalWhy(kind, verdict, reason), redact.Command(fix.String()))
 }
 
-// kindRefusalWhy answers the why of a refusal kindRefusal words. A malformed
-// value of a kind that declares its Form beside an enumeration (an event
-// selection: a list of registered types after an optional !) is wrong in its
-// form, so its why is the Form: the enumeration would list the values while
-// the operator's mistake is the shape around them. Any other refusal's why is
-// KindWhy.
-func kindRefusalWhy(kind ValueKind, verdict ValueVerdict) string {
+// kindRefusalWhy answers the why of a refusal kindRefusal words. The reason
+// the kind's check gave wins when there is one: it says what is wrong with
+// this value, where the kind's own sentence says only what a value of the kind
+// looks like. Else a malformed value of a kind that declares its Form beside
+// an enumeration (an event selection: a list of registered types after an
+// optional !) is wrong in its form, so its why is the Form: the enumeration
+// would list the values while the operator's mistake is the shape around
+// them. Any other refusal's why is KindWhy.
+func kindRefusalWhy(kind ValueKind, verdict ValueVerdict, reason string) string {
+	if reason != "" {
+		return reason
+	}
 	if verdict != ValueMalformed {
 		return KindWhy(kind)
 	}
@@ -319,7 +341,7 @@ func kindRefusalWhy(kind ValueKind, verdict ValueVerdict) string {
 // an example the host does not hold (`device` on a host with no such
 // interface) is never offered as the fix.
 func KindExample(kind ValueKind) string {
-	if _, verdict := kind.Check(kind.Example); verdict == ValueAccepted {
+	if _, verdict, _ := kind.Check(kind.Example); verdict == ValueAccepted {
 		return kind.Example
 	}
 	// A kind judged by form has no enumeration, so its declared Example is
@@ -357,23 +379,63 @@ func KindWhy(kind ValueKind) string {
 	return why.String()
 }
 
+// KindRefusal is one value kind's refusal of a word, kept so a refusal that
+// names what several kinds expected (the leftover-word refusal,
+// RetiredRefusal) can give, for each, the reason its check gave.
+type KindRefusal struct {
+	// Kind is the name of the value kind that refused the word.
+	Kind string
+	// Reason is the reason the kind's check answered, or "" when it gave none.
+	Reason string
+}
+
+// Why answers the sentence a refusal's why gives for r: the reason the check
+// gave, else the kind's own why (KindWhy). It answers "" for a kind no package
+// in this build registered, which has no sentence to give.
+func (r KindRefusal) Why() string {
+	if r.Reason != "" {
+		return r.Reason
+	}
+	kind, registered := LookupValueKind(r.Kind)
+	// refuse-by-default: guards leftoverRefusal -- "" adds no sentence for a kind this build does not register; the registry walk test refuses a key that names one.
+	if !registered {
+		return ""
+	}
+	return KindWhy(kind)
+}
+
+// refuseByKind answers the refusal the kind named kindName gives value: its
+// name and the reason its check gave. The leftover-word refusal reads it for a
+// word the `| limit` judgment refused, which worded that reason into an
+// operator error rather than answering it. A kind no package registered gives
+// no reason.
+func refuseByKind(kindName, value string) KindRefusal {
+	kind, registered := LookupValueKind(kindName)
+	if !registered {
+		return KindRefusal{Kind: kindName}
+	}
+	_, _, reason := kind.Check(value)
+	return KindRefusal{Kind: kindName, Reason: reason}
+}
+
 // judgeByKind runs the check of the kind key names on command's keyed operation
 // over value, answering the canonical value and true only when that kind is
-// registered and accepts it. The retired-spelling matcher reads it: a
-// placeholder whose key names no kind, or a kind no package registered,
-// matches no word, so no word is copied into a fix unchecked.
-func judgeByKind(keyKinds map[string]string, key, value string) (canonical string, accepted bool) {
+// registered and accepts it, and the reason the check gave when it refused.
+// The retired-spelling matcher reads it: a placeholder whose key names no
+// kind, or a kind no package registered, matches no word, so no word is copied
+// into a fix unchecked.
+func judgeByKind(keyKinds map[string]string, key, value string) (canonical, reason string, accepted bool) {
 	kindName := keyKinds[key]
 	if kindName == "" {
-		return "", false
+		return "", "", false
 	}
 	kind, registered := LookupValueKind(kindName)
 	if !registered {
-		return "", false
+		return "", "", false
 	}
-	canonical, verdict := kind.Check(value)
+	canonical, verdict, reason := kind.Check(value)
 	if verdict != ValueAccepted {
-		return "", false
+		return "", reason, false
 	}
-	return canonical, true
+	return canonical, "", true
 }

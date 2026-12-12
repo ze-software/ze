@@ -57,24 +57,24 @@ func init() {
 // netip.ParsePrefix accepts, answered as it prints. The prefix is not masked:
 // the backends compare the filter with each route's destination as text, and
 // the handler passed the parsed prefix through unmasked.
-func checkRoutePrefix(value string) (string, command.ValueVerdict) {
+func checkRoutePrefix(value string) (string, command.ValueVerdict, string) {
 	if value == routePrefixDefault {
-		return value, command.ValueAccepted
+		return value, command.ValueAccepted, ""
 	}
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
-	return prefix.String(), command.ValueAccepted
+	return prefix.String(), command.ValueAccepted, ""
 }
 
 // checkNeighborFamily accepts a word iface.ParseNeighborFamily accepts, the
 // one reader of those words, so the kind and the handler cannot disagree.
-func checkNeighborFamily(value string) (string, command.ValueVerdict) {
+func checkNeighborFamily(value string) (string, command.ValueVerdict, string) {
 	if _, known := iface.ParseNeighborFamily(value); !known {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return value, command.ValueAccepted
+	return value, command.ValueAccepted, ""
 }
 
 // checkInterfaceType accepts, without regard to case, the link type of an
@@ -87,23 +87,23 @@ func checkNeighborFamily(value string) (string, command.ValueVerdict) {
 // cannot answer and the value goes on as typed: the daemon judges it again,
 // and its handler reads the same backend and reports that fault by name, so an
 // unreadable list is never answered as an unknown type.
-func checkInterfaceType(value string) (string, command.ValueVerdict) {
+func checkInterfaceType(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	ifaces, err := iface.ListInterfaces()
 	if err != nil {
-		return value, command.ValueAccepted
+		return value, command.ValueAccepted, ""
 	}
 	for i := range ifaces {
 		if ifaces[i].Type == "" {
 			continue
 		}
 		if strings.EqualFold(ifaces[i].Type, value) {
-			return strings.ToLower(ifaces[i].Type), command.ValueAccepted
+			return strings.ToLower(ifaces[i].Type), command.ValueAccepted, ""
 		}
 	}
-	return "", command.ValueUnknown
+	return "", command.ValueUnknown, ""
 }
 
 // presentInterfaceTypes answers the link type of every interface the backend

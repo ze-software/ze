@@ -65,7 +65,7 @@ func TestOSPFLimitKindsAcceptHandlerSets(t *testing.T) {
 			t.Fatalf("value kind %s is not registered", tc.kind)
 		}
 		for _, value := range tc.accepted {
-			got, verdict := kind.Check(value)
+			got, verdict, _ := kind.Check(value)
 			if verdict != command.ValueAccepted {
 				t.Errorf("%s Check(%q) verdict = %v, want accepted", tc.kind, value, verdict)
 				continue
@@ -76,12 +76,12 @@ func TestOSPFLimitKindsAcceptHandlerSets(t *testing.T) {
 			}
 		}
 		for _, value := range append(tc.refused, strings.Repeat("x", 100)) {
-			if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
+			if _, verdict, _ := kind.Check(value); verdict == command.ValueAccepted {
 				t.Errorf("%s Check(%q) accepted, want refused", tc.kind, value)
 			}
 		}
 		for _, name := range kind.Enumerate() {
-			if _, verdict := kind.Check(name); verdict != command.ValueAccepted {
+			if _, verdict, _ := kind.Check(name); verdict != command.ValueAccepted {
 				t.Errorf("%s enumerates %q, which its check refuses", tc.kind, name)
 			}
 		}

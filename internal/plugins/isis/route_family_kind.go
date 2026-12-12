@@ -50,18 +50,18 @@ func registerRouteFamilyKind() {
 // checkRouteFamily accepts a spelling routeFamilySpellings holds, without
 // regard to case or surrounding space, and answers it lowered. Safe for
 // concurrent use: it only reads the table.
-func checkRouteFamily(value string) (string, command.ValueVerdict) {
+func checkRouteFamily(value string) (string, command.ValueVerdict, string) {
 	if len(value) > routeFamilyValueLenMax {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	lowered := strings.ToLower(strings.TrimSpace(value))
 	if lowered == "" {
-		return "", command.ValueMalformed
+		return "", command.ValueMalformed, ""
 	}
 	if _, known := routeFamilySpellings[lowered]; !known {
-		return "", command.ValueUnknown
+		return "", command.ValueUnknown, ""
 	}
-	return lowered, command.ValueAccepted
+	return lowered, command.ValueAccepted, ""
 }
 
 // routeFamilyNames answers every spelling the kind accepts, sorted.

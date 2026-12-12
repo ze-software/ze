@@ -1942,9 +1942,10 @@ func TestMatchASPathEndAnchor(t *testing.T) {
 // must match nothing, even a path it would match with the $ ignored.
 //
 // VALIDATES: validatePathPattern and matchASPath accept exactly the same
-// patterns that carry a $; the dispatcher refuses a misplaced $ on
-// `show bgp rib` and `show bgp rib | best` with the kind's sentence on where $
-// goes, and both pipeline parsers refuse it as an internal fault.
+// patterns that carry a $; the grammar's reason names the end anchor and no
+// part of the pattern; the dispatcher refuses a misplaced $ on
+// `show bgp rib` and `show bgp rib | best` with that reason as its why, and
+// both pipeline parsers refuse it as an internal fault that names the pattern.
 // PREVENTS: a pattern that validates and then matches nothing, which reads
 // as "no route has that path", and a refused pattern that matches everything.
 func TestValidatePathPatternEndAnchor(t *testing.T) {
@@ -1983,9 +1984,14 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	}
 	paths := [][]uint32{{65001}, {65001, 65002}}
 	for _, pattern := range refusedAnchors {
+		// The grammar's reason is the operator refusal's why, which never
+		// echoes a malformed value, so it is the same sentence for every
+		// pattern; the RIB's own refusal of the value names the pattern.
 		problem := validatePathPattern(pattern)
-		assert.Contains(t, problem, "end anchor", "validatePathPattern(%q) must refuse the anchor", pattern)
-		assert.Contains(t, problem, pattern, "the refusal of %q must name the pattern", pattern)
+		assert.Equal(t, pathEndAnchorReason, problem, "validatePathPattern(%q) must refuse the anchor", pattern)
+		_, _, _, _, ribProblem := parsePipelineOperations(ribPipe("limit", filterPath, pattern))
+		assert.Equal(t, limitValueFault(filterPath, pattern), ribProblem, "show bgp rib | limit path %q", pattern)
+		assert.Contains(t, ribProblem, pattern, "the RIB's refusal of %q must name the pattern", pattern)
 		for _, asPath := range paths {
 			assert.False(t, matchASPath(asPath, pattern), "matchASPath(%v, %q) must match nothing", asPath, pattern)
 		}
@@ -2010,16 +2016,15 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	assert.Contains(t, validatePathPattern("65001$,65002"), "end anchor")
 
 	// The operator meets a misplaced anchor at the dispatcher: the key's
-	// rib-path-pattern kind refuses it, and the why is the kind's sentence on
-	// the grammar, which states where $ goes.
-	why := ribPathPatternWhy(t)
+	// rib-path-pattern kind refuses it, and the why is the reason its check
+	// gave, which states where $ goes.
 	for _, tc := range []struct{ line, fix string }{
 		{"show bgp rib | limit path 65001$,65002", "show bgp rib | limit path 64501,64502"},
 		{"show bgp rib | best | limit path 65001$,65002", "show bgp rib | best | limit path 64501,64502"},
 	} {
 		refusal := dispatcherRefusal(t, tc.line)
 		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
-		assert.Equal(t, why, refusal.Why(), "%q", tc.line)
+		assert.Equal(t, pathEndAnchorReason, refusal.Why(), "%q", tc.line)
 		assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
 	}
 
@@ -2048,19 +2053,20 @@ func TestParsePipelineValidatesASPathAlias(t *testing.T) {
 
 	// `| limit path` is judged by its rib-path-pattern kind at the dispatcher,
 	// on the route list and under `| best` alike: a word that is no AS number
-	// and a doubled end anchor are refused, the why the kind's sentence on
-	// the grammar (the kind answers a verdict, so the why is one sentence).
+	// and a doubled end anchor are refused, each why the reason the kind's
+	// check gave for that value, in place of the kind's own sentence on the
+	// grammar.
 	why := ribPathPatternWhy(t)
-	assert.Contains(t, why, "AS numbers separated by commas", "the why states what the elements are")
-	for _, tc := range []struct{ line, fix string }{
-		{"show bgp rib | limit path peer", "show bgp rib | limit path 64501,64502"},
-		{"show bgp rib | best | limit path peer", "show bgp rib | best | limit path 64501,64502"},
-		{"show bgp rib | limit path 65001$$", "show bgp rib | limit path 64501,64502"},
-		{"show bgp rib | best | limit path 65001$$", "show bgp rib | best | limit path 64501,64502"},
+	assert.Contains(t, why, "AS numbers separated by commas", "the kind's sentence states what the elements are")
+	for _, tc := range []struct{ line, why, fix string }{
+		{"show bgp rib | limit path peer", pathInvalidASNReason, "show bgp rib | limit path 64501,64502"},
+		{"show bgp rib | best | limit path peer", pathInvalidASNReason, "show bgp rib | best | limit path 64501,64502"},
+		{"show bgp rib | limit path 65001$$", pathEndAnchorReason, "show bgp rib | limit path 64501,64502"},
+		{"show bgp rib | best | limit path 65001$$", pathEndAnchorReason, "show bgp rib | best | limit path 64501,64502"},
 	} {
 		refusal := dispatcherRefusal(t, tc.line)
 		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
-		assert.Equal(t, why, refusal.Why(), "%q", tc.line)
+		assert.Equal(t, tc.why, refusal.Why(), "%q", tc.line)
 		assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
 	}
 	assert.Equal(t, "show bgp rib | limit path 65001$", dispatcherCanonical(t, "show bgp rib | limit path 65001$"))
@@ -2128,10 +2134,10 @@ func TestShowPipelinePathEndAnchor(t *testing.T) {
 	}
 
 	// The operator's line is refused by the key's kind before it reaches the
-	// RIB, with the kind's sentence on where $ goes.
+	// RIB, with the reason its check gave: the end anchor out of place.
 	operatorRefusal := dispatcherRefusal(t, "show bgp rib | received | limit path 65001$$ | count")
 	assert.Equal(t, "invalid AS-path pattern in | limit path", operatorRefusal.Problem())
-	assert.Equal(t, ribPathPatternWhy(t), operatorRefusal.Why())
+	assert.Equal(t, pathEndAnchorReason, operatorRefusal.Why())
 	assert.Equal(t, "show bgp rib | received | limit path 64501,64502", operatorRefusal.Fix())
 
 	// Handed past the dispatcher, the stored routes are still not read: the

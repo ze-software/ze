@@ -384,12 +384,13 @@ type RetiredOutcome struct {
 	// Fix is the matched spelling's replacement, its typed placeholders filled
 	// with the canonical values their kinds answered.
 	Fix string
-	// RefusedKinds names the value kinds that refused a word of a pattern
-	// whose literal words matched, sorted, so a refusal can say what the type
-	// expected (KindWhy): the leftover-word refusal when no pattern matched,
-	// and RetiredRefusal when one did, which then names only the kinds of
-	// patterns more specific than the one that answered.
-	RefusedKinds []string
+	// Refused holds each value kind that refused a word of a pattern whose
+	// literal words matched, with the reason its check gave, sorted by kind,
+	// so a refusal can say why the word is not of that kind (KindRefusal.Why):
+	// the leftover-word refusal when no pattern matched, and RetiredRefusal
+	// when one did, which then names only the kinds of patterns more specific
+	// than the one that answered.
+	Refused []KindRefusal
 }
 
 // MatchRetiredSpelling matches the words left over after command (tail) with
@@ -422,8 +423,12 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 		return RetiredOutcome{}
 	}
 	keyKinds := limitKeyKinds(command)
+	// Fill stops at the first placeholder value its judge refuses, so after a
+	// Fill that failed, reason holds the reason that refusal's check gave.
+	var reason string
 	judge := func(key, value string) (string, bool) {
-		canonical, accepted := judgeByKind(keyKinds, key, value)
+		canonical, refusedBecause, accepted := judgeByKind(keyKinds, key, value)
+		reason = refusedBecause
 		return canonical, accepted
 	}
 	type candidate struct {
@@ -441,7 +446,9 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 		fix, refusedKey, ok := entry.form.Fill(tail, judge)
 		if !ok {
 			if kind := keyKinds[refusedKey]; kind != "" {
-				refused = append(refused, refusedPattern{rank: patternRank(entry.form), kind: kind})
+				refused = append(refused, refusedPattern{
+					rank: patternRank(entry.form), refusal: KindRefusal{Kind: kind, Reason: reason},
+				})
 			}
 			continue
 		}
@@ -456,44 +463,54 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 		if j-i == 1 {
 			return RetiredOutcome{
 				Matched: true, Why: candidates[i].why, Fix: candidates[i].fix,
-				RefusedKinds: refusedKindsAbove(refused, candidates[i].rank),
+				Refused: refusedKindsAbove(refused, candidates[i].rank),
 			}
 		}
 		i = j
 	}
-	return RetiredOutcome{RefusedKinds: refusedKindsAbove(refused, nil)}
+	return RetiredOutcome{Refused: refusedKindsAbove(refused, nil)}
 }
 
 // refusedPattern is a pattern whose literal words matched a tail and whose
-// typed placeholder's kind refused its word.
+// typed placeholder's kind refused its word, for the reason it gave.
 type refusedPattern struct {
-	rank []int
-	kind string
+	rank    []int
+	refusal KindRefusal
 }
 
-// refusedKindsAbove answers, sorted and each once, the kinds of the refused
-// patterns more specific than the pattern that answered (rank answered). Only
+// refusedKindsAbove answers, sorted by kind and each once, the refusals of the
+// refused patterns more specific than the pattern that answered (rank
+// answered). Only
 // such a refusal explains why the answer is not a more specific spelling: a
 // kind refused at the answering pattern's own specificity, such as `roa
 // <prefix>` refusing the 64500 that `roa <asn>` accepted, says nothing about
 // the line. A nil answered means no pattern answered, and every refused kind
 // is named. The ranks compared all have the tail's length, since a pattern
 // matches only the whole tail.
-func refusedKindsAbove(refused []refusedPattern, answered []int) []string {
-	var kinds []string
+func refusedKindsAbove(refused []refusedPattern, answered []int) []KindRefusal {
+	var refusals []KindRefusal
 	for i := range refused {
 		if answered != nil {
 			if slices.Compare(refused[i].rank, answered) <= 0 {
 				continue
 			}
 		}
-		if slices.Contains(kinds, refused[i].kind) {
+		if slices.Contains(refusals, refused[i].refusal) {
 			continue
 		}
-		kinds = append(kinds, refused[i].kind)
+		refusals = append(refusals, refused[i].refusal)
 	}
-	slices.Sort(kinds)
-	return kinds
+	slices.SortFunc(refusals, compareKindRefusals)
+	return refusals
+}
+
+// compareKindRefusals orders refusals by kind, then by reason, so a refusal
+// that names several reads them in the same order on every run.
+func compareKindRefusals(a, b KindRefusal) int {
+	if order := strings.Compare(a.Kind, b.Kind); order != 0 {
+		return order
+	}
+	return strings.Compare(a.Reason, b.Reason)
 }
 
 // patternRank is the specificity of each word of a pattern, left to right.
@@ -517,7 +534,8 @@ func limitKeyKinds(command string) map[string]string {
 
 // RetiredRefusal is the operator error of a matched retired spelling: the
 // command and the whole tail, each word bounded, the declared why followed by
-// what each value kind that refused a word expected (as the leftover-word
+// why each value kind that refused a word refused it, the reason its check
+// gave or else what the kind expects (KindRefusal.Why, as the leftover-word
 // refusal says it), and the filled replacement as the fix. `show bgp rpki roa
 // foo` is answered by `roa *`, whose fix carries usage text, so the why says
 // what a prefix is, the form `roa <prefix>` refused.
@@ -531,9 +549,9 @@ func RetiredRefusal(command string, tail []string, outcome RetiredOutcome) *oper
 	problem.Quoted(redact.Command(typed.String())).Str(" is a retired spelling")
 	var why textbuf.Buffer
 	why.Str(outcome.Why)
-	for _, name := range outcome.RefusedKinds {
-		if kind, registered := LookupValueKind(name); registered {
-			why.Str("; ").Str(KindWhy(kind))
+	for _, refused := range outcome.Refused {
+		if sentence := refused.Why(); sentence != "" {
+			why.Str("; ").Str(sentence)
 		}
 	}
 	return opererr.New(problem.String(), why.String(), redact.Command(outcome.Fix))

@@ -40,7 +40,7 @@ func TestIPPrefixFragmentEdges(t *testing.T) {
 		{"1:2:3:4:5:6:7:", "1:2:3:4:5:6:7:"},
 		{"1:2:3:4:5:6::", "1:2:3:4:5:6::"},
 	} {
-		canonical, verdict := checkIPPrefixFragment(tc.value)
+		canonical, verdict, _ := checkIPPrefixFragment(tc.value)
 		assert.Equal(t, command.ValueAccepted, verdict, "%q", tc.value)
 		assert.Equal(t, tc.canonical, canonical, "%q", tc.value)
 	}
@@ -69,7 +69,7 @@ func TestIPPrefixFragmentEdges(t *testing.T) {
 		"::ffff:1.2.3.4",   // a dotted IPv4 tail
 		"12345:",           // a group of five digits
 	} {
-		_, verdict := checkIPPrefixFragment(value)
+		_, verdict, _ := checkIPPrefixFragment(value)
 		assert.NotEqual(t, command.ValueAccepted, verdict, "%q", value)
 	}
 }

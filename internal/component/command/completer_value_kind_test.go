@@ -23,7 +23,7 @@ func TestCompleteLimitValueFromTheKeyKind(t *testing.T) {
 	registerValueKindForTest(t, ValueKind{
 		Name: "test-form-pair", Noun: "pair", Plural: "pairs", Example: "a/b",
 		Form:  "A pair is two words joined by a slash",
-		Check: func(value string) (string, ValueVerdict) { return value, ValueAccepted },
+		Check: func(value string) (string, ValueVerdict, string) { return value, ValueAccepted, "" },
 	})
 
 	const cmdPath = "show stage2 kinds"

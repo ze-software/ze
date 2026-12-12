@@ -243,12 +243,12 @@ func TestL2TPCQMRetiredWordsAreUnknownLogins(t *testing.T) {
 // PREVENTS: the generic name kind refusing a tracked login holding a space.
 func TestL2TPSubscriberLoginKindKeepsHandlerSet(t *testing.T) {
 	for _, accepted := range []string{"alice", "alice@example.net", "first last", strings.Repeat("a", 253)} {
-		canonical, verdict := checkSubscriberLogin(accepted)
+		canonical, verdict, _ := checkSubscriberLogin(accepted)
 		require.Equal(t, command.ValueAccepted, verdict, "%q", accepted)
 		require.Equal(t, accepted, canonical)
 	}
 	for _, refused := range []string{"", "a\x00b", "tab\there", strings.Repeat("a", 254)} {
-		_, verdict := checkSubscriberLogin(refused)
+		_, verdict, _ := checkSubscriberLogin(refused)
 		require.Equal(t, command.ValueMalformed, verdict, "%q", refused)
 	}
 
@@ -267,13 +267,13 @@ func TestL2TPSubscriberLoginKindKeepsHandlerSet(t *testing.T) {
 // PREVENTS: the move of the judgment to the dispatcher widening or narrowing it.
 func TestL2TPIDKindMatchesFormerHandlers(t *testing.T) {
 	for _, accepted := range []string{"1", "65535", "007"} {
-		_, verdict := checkL2TPID(accepted)
+		_, verdict, _ := checkL2TPID(accepted)
 		require.Equal(t, command.ValueAccepted, verdict, "%q", accepted)
 		_, err := parseTeardownID(accepted, argSessionID)
 		require.NoError(t, err, "parseTeardownID accepts %q", accepted)
 	}
 	for _, refused := range []string{"", "0", "65536", "abc", "-1", "+1", " 1"} {
-		_, verdict := checkL2TPID(refused)
+		_, verdict, _ := checkL2TPID(refused)
 		require.Equal(t, command.ValueMalformed, verdict, "%q", refused)
 		_, err := parseTeardownID(refused, argSessionID)
 		require.Error(t, err, "parseTeardownID refuses %q", refused)
