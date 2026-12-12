@@ -400,6 +400,36 @@ func rfc8522Data(t *testing.T, body map[string]any) map[string]any {
 	return data
 }
 
+// rfc8522String answers the string field key of a decoded RFC 8522 object,
+// and fails the test when the key is absent or does not hold a string.
+func rfc8522String(t *testing.T, object map[string]any, key string) string {
+	t.Helper()
+	value, present := object[key]
+	if !present {
+		t.Fatalf("JSend field %q is absent: %v", key, object)
+	}
+	text, isString := value.(string)
+	if !isString {
+		t.Fatalf("JSend field %q is %T, want a string", key, value)
+	}
+	return text
+}
+
+// rfc8522Number answers the numeric field key of a decoded RFC 8522 object,
+// and fails the test when the key is absent or does not hold a JSON number.
+func rfc8522Number(t *testing.T, object map[string]any, key string) float64 {
+	t.Helper()
+	value, present := object[key]
+	if !present {
+		t.Fatalf("JSend field %q is absent: %v", key, object)
+	}
+	number, isNumber := value.(float64)
+	if !isNumber {
+		t.Fatalf("JSend field %q is %T, want a number", key, value)
+	}
+	return number
+}
+
 // TestRFC8522JSendEnvelopeAndTiming proves JSend compliance across success,
 // fail, and error responses including mandatory performed_at, runtime,
 // extra-data placement inside "data", HTTP status codes, and 401 auth errors.
@@ -538,9 +568,9 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	if recBoundary.Code != http.StatusOK {
 		t.Fatalf("boundary ping status = %d, want 200", recBoundary.Code)
 	}
-	boundaryData := decodeJSend(t, recBoundary)["data"].(map[string]any)
+	boundaryData := rfc8522Data(t, decodeJSend(t, recBoundary))
 	assertRequiredDataFields(t, boundaryData, beforeBoundary, afterBoundary)
-	performedTS, parseErr := time.Parse(time.RFC3339, boundaryData["performed_at"].(string))
+	performedTS, parseErr := time.Parse(time.RFC3339, rfc8522String(t, boundaryData, "performed_at"))
 	if parseErr != nil {
 		t.Fatalf("parse boundary performed_at: %v", parseErr)
 	}
@@ -557,7 +587,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyFail := decodeJSend(t, recFail)
 	assertJSendKeys(t, bodyFail, jsendFail)
-	dataFail := bodyFail["data"].(map[string]any)
+	dataFail := rfc8522Data(t, bodyFail)
 	assertRequiredDataFields(t, dataFail, beforeFail, afterFail)
 	if dataFail["rate"] != float64(0) {
 		t.Fatalf("fail data.rate = %v, want 0", dataFail["rate"])
@@ -577,7 +607,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyMiss := decodeJSend(t, recMiss)
 	assertJSendKeys(t, bodyMiss, jsendFail)
-	dataMiss := bodyMiss["data"].(map[string]any)
+	dataMiss := rfc8522Data(t, bodyMiss)
 	assertRequiredDataFields(t, dataMiss, beforeMiss, afterMiss)
 	if dataMiss["format"] != rfc8522FormatText {
 		t.Fatalf("missing route data.format = %v, want %q", dataMiss["format"], rfc8522FormatText)
@@ -593,7 +623,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyClient := decodeJSend(t, recClient)
 	assertJSendKeys(t, bodyClient, jsendError)
-	if msg := strings.ToLower(bodyClient["message"].(string)); !strings.Contains(msg, "host") {
+	if msg := strings.ToLower(rfc8522String(t, bodyClient, "message")); !strings.Contains(msg, "host") {
 		t.Fatalf("client error message = %q, want meaningful explanation naming host", bodyClient["message"])
 	}
 
@@ -614,7 +644,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyAuth := decodeJSend(t, recAuth)
 	assertJSendKeys(t, bodyAuth, jsendError)
-	if !strings.Contains(strings.ToLower(bodyAuth["message"].(string)), "unauthorized") {
+	if !strings.Contains(strings.ToLower(rfc8522String(t, bodyAuth, "message")), "unauthorized") {
 		t.Fatalf("401 message = %q, want unauthorized", bodyAuth["message"])
 	}
 
@@ -640,13 +670,13 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyRouter := decodeJSend(t, recRouter)
 	assertJSendKeys(t, bodyRouter, jsendError)
-	if strings.Contains(bodyRouter["message"].(string), errRFC8522TestEngineFailed.Error()) {
+	if strings.Contains(rfc8522String(t, bodyRouter, "message"), errRFC8522TestEngineFailed.Error()) {
 		t.Fatalf("router error leaked raw backend error: %v", bodyRouter["message"])
 	}
-	if !strings.Contains(strings.ToLower(bodyRouter["message"].(string)), "engine error") {
+	if !strings.Contains(strings.ToLower(rfc8522String(t, bodyRouter, "message")), "engine error") {
 		t.Fatalf("router error message = %q, want meaningful engine error explanation", bodyRouter["message"])
 	}
-	assertRequiredDataFields(t, bodyRouter["data"].(map[string]any), beforeRouter, afterRouter)
+	assertRequiredDataFields(t, rfc8522Data(t, bodyRouter), beforeRouter, afterRouter)
 
 	// 8. Timeout error (HTTP 504) + optional data timing object with real elapsed runtime.
 	timeoutDispatch := func(ctx context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
@@ -662,13 +692,13 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyTimeout := decodeJSend(t, recTimeout)
 	assertJSendKeys(t, bodyTimeout, jsendError)
-	if !strings.Contains(strings.ToLower(bodyTimeout["message"].(string)), "timed out") {
+	if !strings.Contains(strings.ToLower(rfc8522String(t, bodyTimeout, "message")), "timed out") {
 		t.Fatalf("timeout message = %q, want timeout explanation", bodyTimeout["message"])
 	}
-	timeoutData := bodyTimeout["data"].(map[string]any)
+	timeoutData := rfc8522Data(t, bodyTimeout)
 	assertRequiredDataFields(t, timeoutData, beforeTimeout, afterTimeout)
 	maxTimeoutRuntime := afterTimeout.Sub(beforeTimeout).Seconds() + 0.001
-	if rt := timeoutData["runtime"].(float64); rt < 0.015 || rt > maxTimeoutRuntime {
+	if rt := rfc8522Number(t, timeoutData, "runtime"); rt < 0.015 || rt > maxTimeoutRuntime {
 		t.Fatalf("timeout data.runtime = %v, want in [0.015, %.6f]", rt, maxTimeoutRuntime)
 	}
 }
@@ -719,7 +749,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		}
 		body := decodeJSend(t, rec)
 		assertJSendKeys(t, body, jsendSuccess)
-		data := body["data"].(map[string]any)
+		data := rfc8522Data(t, body)
 		assertRequiredDataFields(t, data, before, after)
 		if data["min"] != tc.wantMin || data["avg"] != tc.wantAvg || data["max"] != tc.wantMax {
 			t.Fatalf("ping %s rtt = (%v,%v,%v), want (%v,%v,%v)", tc.name, data["min"], data["avg"], data["max"], tc.wantMin, tc.wantAvg, tc.wantMax)
@@ -753,7 +783,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyRoute4 := decodeJSend(t, recRoute4)
 	assertJSendKeys(t, bodyRoute4, jsendSuccess)
-	dataRoute4 := bodyRoute4["data"].(map[string]any)
+	dataRoute4 := rfc8522Data(t, bodyRoute4)
 	assertRequiredDataFields(t, dataRoute4, beforeR4, afterR4)
 	if out := rfc8522OutputText(t, dataRoute4); !strings.Contains(out, "192.0.2.0/24") || !strings.Contains(out, "198.51.100.1") {
 		t.Fatalf("show route v4 data.output = %q, want prefix and gateway", out)
@@ -765,7 +795,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyRoute6 := decodeJSend(t, recRoute6)
 	assertJSendKeys(t, bodyRoute6, jsendSuccess)
-	if out := rfc8522OutputText(t, bodyRoute6["data"].(map[string]any)); !strings.Contains(out, "2001:db8::/48") {
+	if out := rfc8522OutputText(t, rfc8522Data(t, bodyRoute6)); !strings.Contains(out, "2001:db8::/48") {
 		t.Fatalf("show route v6 data.output = %q, want 2001:db8::/48", out)
 	}
 
@@ -775,7 +805,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyLookup := decodeJSend(t, recLookup)
 	assertJSendKeys(t, bodyLookup, jsendSuccess)
-	if out := rfc8522OutputText(t, bodyLookup["data"].(map[string]any)); !strings.Contains(out, "192.0.2.0/24") {
+	if out := rfc8522OutputText(t, rfc8522Data(t, bodyLookup)); !strings.Contains(out, "192.0.2.0/24") {
 		t.Fatalf("show route lookup data.output = %q, want 192.0.2.0/24", out)
 	}
 
@@ -812,7 +842,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyRouters := decodeJSend(t, recRouters)
 	assertJSendKeys(t, bodyRouters, jsendSuccess)
-	routersData := bodyRouters["data"].(map[string]any)
+	routersData := rfc8522Data(t, bodyRouters)
 	assertRequiredDataFields(t, routersData, beforeRouters, afterRouters)
 	routersList, ok := routersData["routers"].([]any)
 	if !ok || len(routersList) != 1 || routersList[0] != testRFC8522Hostname {
@@ -828,7 +858,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyDetails := decodeJSend(t, recDetails)
 	assertJSendKeys(t, bodyDetails, jsendSuccess)
-	detailsData := bodyDetails["data"].(map[string]any)
+	detailsData := rfc8522Data(t, bodyDetails)
 	assertRequiredDataFields(t, detailsData, beforeDet, afterDet)
 	if detailsData["name"] != testRFC8522Hostname {
 		t.Fatalf("routers/0 name = %v, want %q", detailsData["name"], testRFC8522Hostname)
@@ -863,7 +893,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	bodyCmd := decodeJSend(t, recCmd)
 	assertJSendKeys(t, bodyCmd, jsendSuccess)
-	cmdData := bodyCmd["data"].(map[string]any)
+	cmdData := rfc8522Data(t, bodyCmd)
 	assertRequiredDataFields(t, cmdData, beforeCmd, afterCmd)
 	cmdList, ok := cmdData["commands"].([]any)
 	if !ok || len(cmdList) < 5 {
@@ -1110,7 +1140,7 @@ func TestRFC8522RateLimiting(t *testing.T) {
 	}
 	rateBody := decodeJSend(t, rec3)
 	assertJSendKeys(t, rateBody, jsendError)
-	if !strings.Contains(strings.ToLower(rateBody["message"].(string)), "rate limit") {
+	if !strings.Contains(strings.ToLower(rfc8522String(t, rateBody, "message")), "rate limit") {
 		t.Fatalf("rate-limit message = %q, want message naming rate limit", rateBody["message"])
 	}
 

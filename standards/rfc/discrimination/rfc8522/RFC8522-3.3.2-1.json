@@ -1,10 +1,10 @@
 [
   {
     "rid": "RFC8522-3.3.2-1",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
-    "unit-sha": "4ad6addeb42acaa8",
-    "claim-sha": "22ffb4449d7313c1",
+    "unit-sha": "03daf01b6f44c2c9",
+    "claim-sha": "1a935de35013bec8",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522RouterDetails",
     "producer-sha": "1eb968bd536a5f56",
@@ -12,10 +12,10 @@
   },
   {
     "rid": "RFC8522-3.3.2-1",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
-    "unit-sha": "4ad6addeb42acaa8",
-    "claim-sha": "1a935de35013bec8",
+    "unit-sha": "03daf01b6f44c2c9",
+    "claim-sha": "22ffb4449d7313c1",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522RouterDetails",
     "producer-sha": "1eb968bd536a5f56",

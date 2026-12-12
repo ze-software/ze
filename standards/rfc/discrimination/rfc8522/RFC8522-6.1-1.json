@@ -1,10 +1,10 @@
 [
   {
     "rid": "RFC8522-6.1-1",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting",
-    "unit-sha": "1775293313e6e0fc",
-    "claim-sha": "85c9753578d0de51",
+    "unit-sha": "bf7468adf95ddc60",
+    "claim-sha": "7a70f0c040a366de",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::rfc8522RateLimiter.allow",
     "producer-sha": "46e3c28cf563b723",
@@ -12,10 +12,10 @@
   },
   {
     "rid": "RFC8522-6.1-1",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting",
-    "unit-sha": "1775293313e6e0fc",
-    "claim-sha": "7a70f0c040a366de",
+    "unit-sha": "bf7468adf95ddc60",
+    "claim-sha": "85c9753578d0de51",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::rfc8522RateLimiter.allow",
     "producer-sha": "46e3c28cf563b723",
