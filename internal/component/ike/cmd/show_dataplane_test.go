@@ -334,8 +334,8 @@ const fixDataplaneSAKindExample = "show vpn ipsec dataplane sa | limit spi 256"
 
 // requireSPIKindRefusal asserts that the dispatcher refuses line with the
 // ipsec-spi kind's form as the why (RFC 4303 Section 2.1 and the valid range)
-// and fix as the pasteable correction.
-func requireSPIKindRefusal(t *testing.T, line, fix string) {
+// and fixDataplaneSAKindExample as the pasteable correction.
+func requireSPIKindRefusal(t *testing.T, line string) {
 	t.Helper()
 	_, err := command.CanonicalLine(line)
 	require.Error(t, err, "%q must be refused", line)
@@ -343,7 +343,7 @@ func requireSPIKindRefusal(t *testing.T, line, fix string) {
 	require.True(t, ok, "refusal of %q is not an operator error: %v", line, err)
 	require.Contains(t, refusal.Why(), "RFC 4303", "why of %q", line)
 	require.Contains(t, refusal.Why(), "1..4294967295", "why of %q", line)
-	require.Equal(t, fix, refusal.Fix(), "fix of %q", line)
+	require.Equal(t, fixDataplaneSAKindExample, refusal.Fix(), "fix of %q", line)
 }
 
 // TestShowDataplaneSARejectsSPIZero pins RFC 4303 Section 2.1: SPI 0 is reserved
@@ -353,8 +353,8 @@ func requireSPIKindRefusal(t *testing.T, line, fix string) {
 // handler never runs and no row is answered (AC-11; the handler refused it
 // before the change).
 func TestShowDataplaneSARejectsSPIZero(t *testing.T) {
-	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi 0", fixDataplaneSAKindExample)
-	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 0", fixDataplaneSAKindExample)
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi 0")
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 0")
 }
 
 // TestShowDataplaneSARejectsSPIAboveRange pins the rest of the ipsec-spi form:
@@ -362,9 +362,9 @@ func TestShowDataplaneSARejectsSPIZero(t *testing.T) {
 // refused by the dispatcher with the form and a pasteable fix.
 func TestShowDataplaneSARejectsSPIAboveRange(t *testing.T) {
 	for _, raw := range []string{"4294967296", "-1", "+1", "not-a-number"} {
-		requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi "+raw, fixDataplaneSAKindExample)
+		requireSPIKindRefusal(t, "show vpn ipsec dataplane sa | limit spi "+raw)
 	}
-	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 4294967296", fixDataplaneSAKindExample)
+	requireSPIKindRefusal(t, "show vpn ipsec dataplane sa 4294967296")
 }
 
 // VALIDATES: the ipsec-spi kind's check accepts exactly what the handler's
