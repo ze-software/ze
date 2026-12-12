@@ -601,10 +601,12 @@ rule: it goes in the spec or commit it applies to.
   Thomas authorized on the strongest tier, whose call passes
   `model: "fable"`. The definitions in `ai/agents/` carry Opus as their
   default because most agents do legwork.
-- The split by kind of work holds only on a harness that runs Anthropic's
-  models. A harness that runs another vendor's models, OpenAI's or any
-  other, ignores it, and a spec's tier rows and the authorization with it:
-  its agents run on the model that harness was started with.
+- The tier split, its authorization requirements and any instruction to
+  use only Opus apply only to sessions running Anthropic models. This
+  includes an Opus restriction in a task, spec or handoff. Codex and other
+  sessions running another vendor's models use the model the session
+  started with for every agent. They continue when Anthropic usage limits
+  are reached and do not launch Claude to satisfy an Opus restriction.
 - A design is never written into a spec by transcription. The main thread
   does not hand an agent its own framing of a design as fixed requirements:
   a brief carries Thomas's words and the existing mechanisms, and the agent
