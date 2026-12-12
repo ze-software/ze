@@ -186,8 +186,8 @@ row on that page names. A `silent` row and a page with no row owe no read. Each 
 the Read `offset` and `limit` that clear it, in the parts a large section
 needs. These are the lines the judge action prints when it refuses a section
 unread, in the same read tool's terms (`StartLine` and `EndLine` under
-Antigravity), so a judge reads them first and never submits a verdict to
-learn them. The JSON answer carries them as `reads`, each with its
+Antigravity, shell commands under Codex). A judge reads them first and never
+submits a verdict to learn them. The JSON answer carries them as `reads`, each with its
 `document`, its `section` and its `parts` of `offset` and `limit`, or `whole`
 for a door; `table` is false while the spec has no `## Design documents`
 section, so an empty list is not read as nothing owed.
@@ -304,10 +304,21 @@ harness it runs under:
   are stitched before hashing, so sections exceeding `read_file`'s 46,080-byte
   per-call limit can be verified without gaps.
 
-Under either harness, the action refuses while the door or section of any
+<!-- source: internal/le/spec/design/codex.go -- codexTranscriptPath, loadCodexReads -->
+- **Codex** runs the judge from a fresh subagent without a `ZE_AGENT_ID`
+  prefix. The judge looks up `CODEX_THREAD_ID` under `$CODEX_HOME/sessions`
+  (default `~/.codex/sessions`) and records `codex+<thread-id>`. The rollout
+  must identify a spawned thread in this checkout. Inherited reads do not
+  count. Run each listed `cat` or `sed -n` command separately and return its
+  output verbatim. The judge checks successful command results against the
+  text shown to the reviewer and the current file. It refuses a reviewer
+  that patched the spec or whose shell commands show a write to it.
+
+Under each harness, the action refuses while the door or section of any
 `agrees` or `departs` row, or the `## Design decisions` section of a derived
 page with a decision row, is unread, and prints the range that clears each one (`offset` and `limit` for
-Claude Code, `StartLine` and `EndLine` for Antigravity), the same lines
+Claude Code, `StartLine` and `EndLine` for Antigravity, shell commands for
+Codex), the same lines
 `./le spec design documents` printed before any verdict. A read that covers
 the range counts however much more it returned: one that starts earlier or
 ends later, or several whose union covers it. A read that stops short of the

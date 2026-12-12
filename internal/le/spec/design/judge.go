@@ -159,10 +159,11 @@ const (
 	judgeHarnessUnspecified judgeHarness = iota
 	judgeHarnessClaude
 	judgeHarnessAntigravity
+	judgeHarnessCodex
 )
 
 // judgeCaller is the resolved identity of the agent invoking `le spec design
-// judge`, together with the transcript path when running inside Antigravity.
+// judge`, together with the transcript path for transcript-backed harnesses.
 type judgeCaller struct {
 	harness        judgeHarness
 	fingerprint    string
@@ -183,6 +184,19 @@ type judgedSection struct {
 // parts readrecord.Section.ReadParts names, each under the read tool's cap,
 // which the coverage combines.
 func (j judgedSection) line(harness judgeHarness) string {
+	if harness == judgeHarnessCodex {
+		if j.door {
+			return "  - " + j.document + ": cat " + j.document
+		}
+		var advice textbuf.Buffer
+		for index, part := range j.section.ReadParts() {
+			if index > 0 {
+				advice.Str(", then ")
+			}
+			advice.Str("sed -n '").Int(int64(part.Offset)).Byte(',').Int(int64(part.Last())).Str("p' ").Str(j.document)
+		}
+		return "  - " + j.document + ", " + j.section.Heading + ": " + advice.String()
+	}
 	if j.door {
 		return "  - " + j.document + ": Read the whole door"
 	}
@@ -222,7 +236,7 @@ func antigravityReadAdvice(section readrecord.Section) string {
 
 // readCoverage abstracts the per-harness lookup of whole-door and section-read
 // proof: Claude Code reads tmp/session markers written by its PostToolUse Read
-// hook, and Antigravity reads its own conversation transcript.
+// hook, and Antigravity and Codex check their own transcripts.
 type readCoverage interface {
 	doorRead(door string) (bool, error)
 	sectionRead(page string, section readrecord.Section) (bool, error)
@@ -430,8 +444,7 @@ func documentsReads(root string, spec specFile, derived derivation) (documentsAn
 // adviceHarness answers the harness whose read tool the documents action
 // advises in, in the order resolveJudgeCaller takes but never refusing, since
 // a report needs no identity: Claude Code for a process with ZE_AGENT_ID,
-// else Antigravity for one with an Antigravity conversation id, else Claude
-// Code, the harness of a main thread, whose Read offset and limit it prints.
+// else Antigravity for one with an Antigravity conversation id, then Codex by thread id.
 func adviceHarness() judgeHarness {
 	agent, err := lepath.ExplicitAgent()
 	if err != nil {
@@ -442,6 +455,9 @@ func adviceHarness() judgeHarness {
 	}
 	if os.Getenv(agyConversationIDEnv) != "" {
 		return judgeHarnessAntigravity
+	}
+	if os.Getenv(codexThreadEnv) != "" {
+		return judgeHarnessCodex
 	}
 	return judgeHarnessClaude
 }
@@ -491,7 +507,7 @@ func (a judgeAnswer) Text() string {
 // explicit ZE_AGENT_ID selects Claude Code subagent identity; otherwise an
 // Antigravity conversation is resolved from ANTIGRAVITY_CONVERSATION_ID and
 // ANTIGRAVITY_APP_DATA_DIR (even when an outer shell inherited
-// CLAUDE_CODE_SESSION_ID); a process with neither is refused.
+// CLAUDE_CODE_SESSION_ID); Codex uses its own thread id.
 func resolveJudgeCaller(root string) (judgeCaller, []string) {
 	agent, err := lepath.ExplicitAgent()
 	if err != nil {
@@ -514,10 +530,17 @@ func resolveJudgeCaller(root string) (judgeCaller, []string) {
 	if caller, refusal, isAgy := resolveAntigravityCaller(); isAgy {
 		return caller, refusal
 	}
+	if thread := os.Getenv(codexThreadEnv); thread != "" {
+		path, err := codexTranscriptPath(thread)
+		if err != nil {
+			return judgeCaller{}, []string{"refused: " + err.Error(), "  fix: run ze-design-judge from a fresh Codex subagent with local session history enabled"}
+		}
+		return judgeCaller{harness: judgeHarnessCodex, fingerprint: codexPrefix + thread, transcriptPath: path}, nil
+	}
 	return judgeCaller{}, []string{
 		"refused: this process has no agent identity, so no judge's read records can be named",
 		"  why: the judge is an independent agent that did not write the spec, and the main thread is the author's",
-		"  fix: have a ze-design-judge agent run the command with its identity line (ZE_AGENT_ID) in front, or from an Antigravity agent session",
+		"  fix: have a ze-design-judge agent run the command with its identity line (ZE_AGENT_ID) in front, or from an Antigravity or Codex subagent",
 	}
 }
 
@@ -551,6 +574,11 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 		return nil, refuseAction("refused: unknown judge harness")
 	case judgeHarnessClaude:
 		coverage = claudeReadCoverage{stores: readrecord.Stores(root), fingerprint: caller.fingerprint}
+	case judgeHarnessCodex:
+		coverage, err = loadCodexReads(root, caller, spec.relative)
+		if err != nil {
+			return nil, refuseAction("refused: "+err.Error(), "  fix: spawn a fresh Codex subagent in this checkout to run ze-design-judge on "+spec.relative)
+		}
 	case judgeHarnessAntigravity:
 		reads, err := loadAntigravityReads(root, caller.transcriptPath, spec.relative)
 		if err != nil {
@@ -583,6 +611,9 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 		fixLine := "  fix: read each listed range with the Read tool, then run the judge again"
 		if caller.harness == judgeHarnessAntigravity {
 			fixLine = "  fix: read each listed range with read_file, then run the judge again"
+		}
+		if caller.harness == judgeHarnessCodex {
+			fixLine = "  fix: run each listed command separately and return its full output, then run the judge again"
 		}
 		refusal = append(refusal,
 			"  why: a judge vouches only for what it read, so the section of each agrees or departs row, and the Design"+

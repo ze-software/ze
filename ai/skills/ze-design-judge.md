@@ -47,6 +47,12 @@ In Antigravity (`agy`), run `./le` directly with no `ZE_AGENT_ID` prefix. The
 judge uses `ANTIGRAVITY_CONVERSATION_ID` to check `read_file` calls in this
 conversation's transcript, and refuses if this conversation edited the spec.
 
+In Codex, use a fresh subagent. Run `./le` directly with no `ZE_AGENT_ID`
+prefix. For each read, run the listed shell command alone from the checkout
+root and return all its output. In code mode use
+`text((await tools.exec_command({cmd:"cat ai/doors/system.md",max_output_tokens:20000})).output)`
+with the command from the list. The judge checks this thread's own rollout.
+
 1. Run `./le spec design documents spec <path>`. It lists every derived page,
    saying which owe a row, and every decision row the spec owes a verdict. A
    page that owes a row and that the table lacks is a REFUSE; a page that
@@ -54,15 +60,15 @@ conversation's transcript, and refuses if this conversation edited the spec.
    requires: each door and section an `agrees` or `departs` row names, and
    the `## Design decisions` section of each listed page that carries a
    decision row whatever section the table's row on it names, with the exact
-   `offset` and `limit` (`StartLine` and `EndLine` in Antigravity) that clear
-   it. A `silent` row and a page with no row owe no read. Read from that list
+   `offset` and `limit` (`StartLine` and `EndLine` in Antigravity, shell
+   commands in Codex) that clear it. A `silent` row and a page with no row owe no read. Read from that list
    in step 3, and nothing more is owed.
 2. Run `./le spec design check spec <path>`. Every problem it prints except
    the missing judge approval is a REFUSE: the table or the presentation is
    incomplete.
 3. For every read step 1 listed, read that range with the Read tool
-   (`read_file` in Antigravity): the section from its heading through the
-   heading that ends it, a section too large for one read in the parts
+   (`read_file` in Antigravity, the listed command in Codex). Read the section
+   from its heading through the heading that ends it, a section too large for one read in the parts
    listed, a door whole. Reads of one page count together, and a read wider
    than the range counts; one that stops before the closing heading does
    not. Never run the judge action to learn the ranges: it records whatever

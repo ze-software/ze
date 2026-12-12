@@ -27,6 +27,7 @@ const judgeSession = "judge-session"
 // an Antigravity shell.
 func useJudge(t *testing.T, agent string) {
 	t.Helper()
+	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", judgeSession)
 	t.Setenv("ZE_AGENT_ID", agent)
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
