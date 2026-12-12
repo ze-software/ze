@@ -1,0 +1,51 @@
+# Does the daemon forward a complete volume delete to the image store?
+# VALIDATES: a normal volume and a volume named instance both reach the
+# store. The dispatcher refuses a missing instance before the proxy runs.
+# PREVENTS: a second argument check on the plugin route rejecting the
+# words the proxy sends, a path the binder unit tests cannot exercise.
+# The store refuses this operation in this build, so its exact refusal
+# proves dispatch. The forwarding unit tests check the bound values.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+option=env:var=ze.data.dir:value=/run/ze-volume-delete-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "delete container volume name data instance web":exit=1
+expect=stderr:contains=delete container volume was not run: this operation of the image store is not implemented in this build
+expect=stderr:contains=fix: ze show doctor
+
+cmd=foreground:seq=3:exec=ze cli -c "delete container volume name instance instance web":exit=1
+expect=stderr:contains=delete container volume was not run: this operation of the image store is not implemented in this build
+expect=stderr:contains=fix: ze show doctor
+
+cmd=foreground:seq=4:exec=ze cli -c "delete container volume name data":exit=1
+expect=stderr:contains=required argument missing: instance
+expect=stderr:contains=This command needs instance:
+reject=stderr:contains=no value was bound
+reject=stderr:contains=this operation of the image store
+
+cmd=stop:seq=5:name=daemon:signal=term

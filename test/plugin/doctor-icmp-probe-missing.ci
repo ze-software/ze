@@ -16,18 +16,25 @@
 # set before `ze doctor` starts. So the test reaches the diagnostic on a
 # healthy host and on the QEMU guest as root, where the ordinary run would
 # open the raw socket and report nothing (the vacuity trap in
-# ai/rules/interop-and-goal-validation.md). Needs CAP_NET_ADMIN for the
-# namespace.
+# ai/rules/interop-and-goal-validation.md). The fixture needs guest root
+# with CAP_SYS_ADMIN to create the namespace and CAP_NET_ADMIN to bring
+# loopback up. It runs a private copy of ze without file capabilities so
+# exec succeeds after CAP_NET_RAW leaves the bounding set.
 
-option=needs-linux:caps=net-admin
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+# le consumes a standalone pipe even when quoted. The fixture expands this
+# argument after le has parsed its own line, so ze receives the pipe.
+option=env:var=DOCTOR_PIPE:value=|
 
+# The gokrazy guest requires configured clock synchronization for readiness.
 tmpfs=probe.conf:terminator=EOF_CONF
+environment { ntp { enabled true; } }
 EOF_CONF
 
 # A missing probe socket is a WARNING: the daemon still routes, so readiness
 # stays true and doctor exits 0. The diagnostic, not the exit code, is the
 # answer here.
-cmd=foreground:seq=1:exec=le test fixture plugin/isolated-netns netns zedfd$PORT without-net-raw run ze doctor --json config probe.conf:timeout=20s
+cmd=foreground:seq=1:exec=le test fixture plugin/isolated-netns netns zedfd$PORT without-net-raw run ze doctor config probe.conf $DOCTOR_PIPE json:timeout=20s
 expect=exit:code=0
 # The JSON row, quotes and comma included: a bare `doctor-icmp-probe` is also a
 # prefix of the unprivileged code and of the `ze show diagnostic` line below.

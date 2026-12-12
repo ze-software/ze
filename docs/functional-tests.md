@@ -1774,22 +1774,32 @@ error when the daemon exits non-zero, and it removes the namespaces on every
 exit. It is the last `cmd=` line under `expect=exit:code=0`, so the runner
 waits for it, and the fixture plugin inside the daemon (`le test fixture
 plugin/ping-do-not-fragment`) dispatches `show ping` and reads the payload.
-`without-net-raw` is how the unprivileged variant loses `CAP_NET_RAW` while
-staying root: the fixture drops the bit from its thread's bounding set
-(`PR_CAPBSET_DROP`, which root re-derives its permitted set from at exec),
-widens the sender namespace's `ping_group_range`, and after the start reads
-the daemon's own `CapEff` from `/proc`, printing `DROPPED:` or refusing with
-`GUARD:` when the bit is still held. The doctor variant runs
-`le test fixture plugin/isolated-netns netns <name> without-net-raw run ze
-doctor config <conf> '|' json`: one fresh namespace whose `ping_group_range` is the
-kernel default. No shell, `ip` or `capsh` is involved, which is what the
+`without-net-raw` drops `CAP_NET_RAW` from the fixture thread's bounding
+set with `PR_CAPBSET_DROP` while keeping uid 0. The fixture first copies the
+selected executable's bytes into a private directory. The guest's original
+binary requests `CAP_NET_RAW` through its file capabilities, so Linux would
+refuse to execute it after the drop. The copy has no file capabilities and
+stays available until namespace teardown. The fixture reads the child's
+`CapEff` from `/proc`, printing `DROPPED:` or refusing with `GUARD:` when the
+bit is still held.
+
+The clamped path widens the sender namespace's `ping_group_range`. The doctor
+test uses `plugin/isolated-netns` to keep the kernel default in a fresh
+namespace. It sets `option=env:var=DOCTOR_PIPE:value=|` and passes
+`run ze doctor config probe.conf $DOCTOR_PIPE json` to the fixture. The
+fixture expands the variable after le parses its own pipe chain, so ze
+receives the literal pipe. No shell, `ip` or `capsh` is involved, which is what the
 repository contract `TestNoPythonLeRemains` (`internal/le/contract_test.go`)
 requires of a tracked `.ci`. The three tests are
 `test/plugin/ping-do-not-fragment-reports-mtu.ci`,
 `ping-do-not-fragment-unprivileged.ci` and `doctor-icmp-probe-missing.ci`,
-marked `option=needs-linux:caps=net-admin,net-raw` (the doctor one
-`caps=net-admin`), so their home is the QEMU guest.
-<!-- source: internal/test/fixture/plugin_fixture_clamped_path_linux.go -- clampedPathDriver, isolatedNetnsDriver, runInNetns, confirmNetRawDropped -->
+which run in the QEMU guest. The ping tests declare
+`option=needs-linux:caps=net-admin,net-raw`. The doctor test declares
+`option=needs-linux:caps=net-admin,sys-admin:daemon=root` so its helper can
+create the namespace and bring loopback up.
+<!-- source: internal/test/fixture/plugin_fixture_clamped_path_linux.go -- clampedPathDriver, isolatedNetnsDriver, withoutFileCaps, runInNetns, confirmNetRawDropped -->
+<!-- source: internal/le/le/root/leroot.go -- splitChain -->
+<!-- source: internal/test/fixture/fixture.go -- Run -->
 <!-- source: internal/test/fixture/plugin_fixture_ping_df.go -- pingDoNotFragment -->
 
 The same fixture carries a BGP relay over a real routed hop. `ipv6` adds an

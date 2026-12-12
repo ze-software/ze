@@ -37,6 +37,9 @@
 # Requires CAP_NET_ADMIN (veth, addresses) and CAP_NET_RAW (AF_PACKET).
 
 option=needs-linux:caps=net-admin,net-raw
+# Stress workers share the guest network namespace. A second dhcp/link would
+# delete the first worker's live zedhnoa/zedhnoap pair as stale.
+option=exclusive:group=dhcp-veth-zedhnoa
 option=timeout:value=40s
 option=env:var=ze.log.dhcpserver:value=info
 
@@ -60,7 +63,7 @@ service {
 EOF_CONF
 
 cmd=foreground:seq=1:exec=le test fixture dhcp/link zedhnoa 172.31.255.1/24:exit=0
-cmd=foreground:seq=2:exec=ze doctor --json config dhcp.conf
+cmd=foreground:seq=2:exec=ze doctor config dhcp.conf | json
 expect=stdout:contains=doctor-dhcp-segment-address
 expect=stdout:contains=DHCP server listen interface zedhnoa holds no IPv4 address in any configured subnet (addresses: 172.31.255.1), so it answers only relayed clients
 expect=stdout:contains=add an address in a configured subnet to interface zedhnoa, or remove zedhnoa from service dhcp-server listen-interface

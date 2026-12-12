@@ -1,0 +1,81 @@
+# Does a RADIUS CoA change the live PPPoE subscriber's VLAN maps before
+# the server acknowledges the request?
+# VALIDATES: the fixture starts a session without a profile, requests
+# cos:gold and reads the kernel maps at CoA-ACK time. It checks the same
+# maps in show interface, then requests undefined cos:bronze and requires
+# CoA-NAK 506 with the gold maps unchanged in both places.
+# PREVENTS: losing request class-of-service session in the command registry.
+# A unit test cannot join the RADIUS listener to the live PPPoE session,
+# the command dispatcher and the kernel's maps on the access VLAN.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub:vlan=100
+option=timeout:value=180s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-coa-cos-change {
+        external {
+            run "le test fixture pppoe/coa-cos-change veth-sub.100 $PORT2 testing123 $PORT3";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    backend kernel;
+    ethernet veth-bng.100 {
+    }
+}
+
+class-of-service {
+    ieee-802.1p gold {
+        ingress {
+            pcp 5 { priority 5; }
+        }
+        egress {
+            priority 3 { pcp 6; }
+            priority 5 { pcp 5; }
+        }
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng.100 {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            nas-identifier bng1
+            coa-port $PORT3
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.25.1
+            start 10.99.25.100
+            end 10.99.25.110
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: a CoA-Request naming the PPPoE session's Acct-Session-Id with cos:gold installed the gold 802.1p maps on its access VLAN before the CoA-ACK, and one naming an undefined profile drew CoA-NAK 506 and left them in place
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

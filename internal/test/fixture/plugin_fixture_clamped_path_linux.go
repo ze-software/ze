@@ -289,9 +289,10 @@ func netnsSay(parts ...string) {
 // testNetns is one named network namespace and the netlink handle that
 // programs it without entering it.
 type testNetns struct {
-	name   string
-	ns     netns.NsHandle
-	handle *netlink.Handle
+	name       string
+	ns         netns.NsHandle
+	handle     *netlink.Handle
+	commandDir string
 }
 
 // createTestNetns creates a named namespace and returns with the calling
@@ -329,6 +330,11 @@ func createTestNetns(name string, orig netns.NsHandle) (*testNetns, error) {
 
 // remove deletes the namespace. Every link inside it goes with it.
 func (n *testNetns) remove() {
+	if n.commandDir != "" {
+		if err := os.RemoveAll(n.commandDir); err != nil {
+			netnsSay("remove command directory ", n.commandDir, ": ", err.Error())
+		}
+	}
 	n.handle.Close()
 	n.ns.Close() //nolint:errcheck // best-effort close at teardown
 	if err := netns.DeleteNamed(n.name); err != nil {
@@ -724,11 +730,39 @@ func startInNetns(ctx context.Context, argv []string, ns *testNetns, orig netns.
 	return command, nil
 }
 
+// withoutFileCaps copies the selected executable's bytes to a fresh inode.
+// Linux refuses exec when the file requests effective capabilities the
+// bounding set excludes, as the guest's ze does after we drop CAP_NET_RAW.
+// The namespace keeps the copy until teardown so ze can re-exec itself.
+func (n *testNetns) withoutFileCaps(argv []string) ([]string, error) {
+	source, err := exec.LookPath(argv[0])
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "ze-netns-command-")
+	if err != nil {
+		return nil, fmt.Errorf("create private command directory: %w", err)
+	}
+	n.commandDir = dir
+	command := slices.Clone(argv)
+	command[0] = filepath.Join(dir, filepath.Base(source))
+	if err := copyExecutable(source, command[0]); err != nil {
+		return nil, fmt.Errorf("copy %s without file capabilities: %w", source, err)
+	}
+	return command, nil
+}
+
 // startCommand starts the plan's command in `ns`. With withoutNetRaw the
 // bounding set loses CAP_NET_RAW first, and the child's CapEff is read back
 // before the run is allowed to count.
 func startCommand(ctx context.Context, plan *netnsRunPlan, ns *testNetns, orig netns.NsHandle) (*exec.Cmd, error) {
+	argv := plan.command
 	if plan.withoutNetRaw {
+		private, err := ns.withoutFileCaps(argv)
+		if err != nil {
+			return nil, err
+		}
+		argv = private
 		// PR_CAPBSET_DROP is per thread and irreversible; the command below is
 		// forked from this thread and inherits the reduced bounding set, and so
 		// does every `peer-after` started after it.
@@ -736,7 +770,7 @@ func startCommand(ctx context.Context, plan *netnsRunPlan, ns *testNetns, orig n
 			return nil, fmt.Errorf("drop CAP_NET_RAW from the bounding set: %w", err)
 		}
 	}
-	command, err := startInNetns(ctx, plan.command, ns, orig)
+	command, err := startInNetns(ctx, argv, ns, orig)
 	if err != nil {
 		return nil, err
 	}
