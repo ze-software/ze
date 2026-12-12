@@ -40,8 +40,7 @@ const (
 // exist yet, so the rows carry neither.
 func listCommandDecl() sdk.CommandDecl {
 	return sdk.CommandDecl{
-		Name:      cmdShowList,
-		ShortHelp: "Show every configured container, its state and the image it runs.",
+		Name: cmdShowList,
 		// The rows are under "containers" (answerContainerList).
 		Shape:   shapeTable,
 		Columns: []string{keyName, keyState, "reason", "image", "digest", "since"},

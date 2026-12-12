@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -277,7 +278,16 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 	if len(showDecls) != 25 {
 		t.Fatalf("show ospf* CommandDecl count = %d, want exactly 25", len(showDecls))
 	}
+	// Whether a command is hidden is its node's ze:hidden, on the node or an
+	// ancestor, so each surviving command is judged on the registered tree.
+	tree := configyang.BuildCommandTree(loadOSPFModel(t))
 	for _, want := range stage4SurvivingOSPFCommands {
+		path := strings.Fields(want)
+		if command.FindNode(tree, path) == nil {
+			t.Errorf("surviving command %q has no node in the registered command schema", want)
+		} else if command.HiddenAtPath(tree, path) {
+			t.Errorf("surviving command %q must not be hidden", want)
+		}
 		d, ok := showDecls[want]
 		if !ok {
 			t.Errorf("surviving command %q missing from commandDecls()", want)
@@ -288,9 +298,6 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 		}
 		if d.Shape == rpc.AnswerTypeTable && len(d.Columns) == 0 {
 			t.Errorf("surviving tab command %q declares empty Columns", want)
-		}
-		if d.Hidden {
-			t.Errorf("surviving command %q must not be Hidden", want)
 		}
 	}
 	for _, retired := range stage4RetiredOSPFCommands {

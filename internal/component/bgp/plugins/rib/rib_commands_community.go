@@ -36,20 +36,19 @@ var (
 func registerCommunityCommands() {
 	cmds := []struct {
 		name    string
-		help    string
 		handler CommandHandler
 	}{
-		{"request bgp rib attach-community", "Attach a community to stale routes for a peer family",
+		{"request bgp rib attach-community",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.attachCommunityCommand(args)
 			}},
-		{"request bgp rib delete-with-community", "Delete stale routes that have a specific community",
+		{"request bgp rib delete-with-community",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.deleteWithCommunityCommand(args)
 			}},
 	}
 	for _, c := range cmds {
-		if err := registerCommand(c.name, c.help, c.handler); err != nil {
+		if err := registerCommand(c.name, c.handler); err != nil {
 			panic("BUG: rib command " + c.name + " registered twice: " + err.Error())
 		}
 	}

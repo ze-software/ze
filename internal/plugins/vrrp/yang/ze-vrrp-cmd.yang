@@ -13,6 +13,9 @@ module ze-vrrp-cmd {
          together (ai/rules/plugin-self-containment.md). The wire methods these
          nodes bind are registered in cmd_show.go as plugin proxies.";
 
+    revision 2026-12-12 {
+        description "The description of show vrrp names the instances array its answer is wrapped in, as the vrrp plugin declared it before the command node became the one source of a command's help.";
+    }
     revision 2026-12-09 {
         description "Retire show vrrp interface and show vrrp statistics onto show vrrp pipes (| limit name, | statistics, | status, | summary).";
     }
@@ -29,7 +32,8 @@ module ze-vrrp-cmd {
             ze:command "ze-vrrp:show-vrrp";
             description "Per virtual router: its group name, VRID, address family, state (initialize,
 backup, master), configured and effective priority, virtual addresses, and the
-macvlan device that carries the virtual MAC. Narrow by parent interface with
+macvlan device that carries the virtual MAC. The answer wraps the virtual routers in an
+instances array. Narrow by parent interface with
 '| limit name <interface>', or view counters, health, or compact totals with
 '| statistics', '| status', or '| summary'.";
             ze:help "Show VRRP virtual routers and counters.";

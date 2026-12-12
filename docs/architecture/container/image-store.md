@@ -320,8 +320,33 @@ A command whose node declares leaves has a proxy that forwards the values the
 dispatcher bound to them, never the words as typed (`forwardLeaves`,
 `forwardedArgs`): the one value of a one-leaf command, and for the volume
 delete the volume, the `instance` keyword and the container, whatever order
-the operator typed the two leaves in. A command with no leaf forwards its
+the operator typed the two leaves in. Each proxy reads the first value from
+the leaf named after the last keyword in the command path. The fetch reads
+`reference`, the image delete reads `digest` and the other commands with
+arguments read `name`.
+The volume delete's `instance` leaf is `ze:keyword-only`: the container is
+typed after the `instance` keyword and never by position, so the daemon
+refuses `delete container volume name data web` as missing that keyword,
+where two spare words open to either leaf once passed its judgment and reached
+the proxy unbound. A command with no leaf forwards its
 judged words, which are none (`forwardToPlugin`).
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- leaf name, leaf reference, leaf digest, leaf instance -->
+<!-- source: internal/plugins/container/image_cmd.go -- imageCommandRPCs, forwardedArgs -->
+
+The table identifies the object each value names. Help uses the leaf names
+from the command node. For example, `delete container volume name <name>
+instance <instance>` takes the volume name first and the container name
+after `instance`.
+<!-- test: internal/plugins/container/image_forward_test.go TestImageCommandUsageFollowsItsKeyword, TestVolumeDeleteTakesTheContainerOnlyAfterItsKeyword -->
+
+The dispatcher also accepts `delete container volume name instance web data`.
+It leaves `instance web` for the argument binder and reads `data` as the
+volume. A volume called `name` works in either order. When the daemon checks
+the forwarded words, the command path already ends in `name`, so the next
+`name` is the volume.
+<!-- source: internal/component/command/invocation_match.go -- MatchInvocationPathFields -->
+<!-- source: internal/component/command/argbind.go -- keywordIsValueAt, startsKeywordOnlyPair -->
+<!-- test: internal/plugins/container/image_forward_test.go TestLeafCommandLinesPassTheForwardJudgment, TestLeafCommandsReachTheStoreThroughTheForward -->
 
 In the plugin's process, `handleCommand` looks the command up in
 `imageCommandHandlers`. A handler reads each value at its place

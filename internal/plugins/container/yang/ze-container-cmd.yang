@@ -11,6 +11,15 @@ module ze-container-cmd {
          plugin's package as proxies to the plugin's process. Every package of
          the plugin adds the commands it realizes to this module.";
 
+    revision 2026-12-12 {
+        description "Each command names the leaf that takes the word after its last keyword
+after that keyword: digest, reference, and name for the restart, the update, the
+rollback, the layer clear and the volume delete, so the usage line derived from
+the node writes the value after its keyword. The instance leaf of
+delete container volume name is ze:keyword-only: it is typed after its keyword,
+as its usage line writes it, and a bare word is never taken for it.";
+    }
+
     revision 2026-11-16 {
         description "Initial revision: request container restart name, show container
 list, and the image store's commands: the image, store and volume listings, the fetch, the
@@ -41,14 +50,14 @@ stopped or failed state is started. A disabled container and one that waits for
 its image are refused, with the statement or command that lets it run.";
                     ze:help "Stop the named container, then start it again.";
 
-                    leaf value {
+                    leaf name {
                         type string {
                             length "1..63";
                             pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                         }
                         mandatory true;
                         description "The name of a configured container, as its instance entry spells it.
-The word after the name keyword is the value.";
+It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the container.";
                     }
                 }
@@ -145,13 +154,13 @@ listing shows the fetch meanwhile. Every container that waited for the image
 then starts.";
                     ze:help "Fetch the named image into the store.";
 
-                    leaf value {
+                    leaf reference {
                         type string {
                             length "1..255";
                         }
                         mandatory true;
                         description "The image reference: a name, optionally with a registry host first and
-a tag or a digest last. The word after the reference keyword is the value.";
+a tag or a digest last. It is typed after the reference keyword, which the leaf repeats.";
                         ze:help "Image reference.";
                     }
                 }
@@ -183,14 +192,14 @@ writable layer, and the image it ran stays as its previous generation. When
 the digest is the same, nothing changes.";
                     ze:help "Fetch the named container's image again and move it to a new digest.";
 
-                    leaf value {
+                    leaf name {
                         type string {
                             length "1..63";
                             pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                         }
                         mandatory true;
                         description "The name of a configured container, as its instance entry spells it.
-The word after the name keyword is the value.";
+It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the container.";
                     }
                 }
@@ -209,14 +218,14 @@ restarts on the image it ran before, with the writes it had. Ze never rolls
 back on its own. A container with no previous generation is refused.";
                         ze:help "Return the named container to its previous image and its writes.";
 
-                        leaf value {
+                        leaf name {
                             type string {
                                 length "1..63";
                                 pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                             }
                             mandatory true;
                             description "The name of a configured container, as its instance entry spells it.
-The word after the name keyword is the value.";
+It is typed after the name keyword, which the leaf repeats.";
                             ze:help "Name of the container.";
                         }
                     }
@@ -247,13 +256,14 @@ container holds as its current or its previous generation is kept, and the
 refusal names the container and the generation.";
                     ze:help "Delete the stored image a digest names.";
 
-                    leaf value {
+                    leaf digest {
                         type string {
                             pattern "(sha256:)?[0-9a-f]{12,64}";
                         }
                         mandatory true;
                         description "A digest, or a prefix of at least 12 hexadecimal digits that names one
-image. The word after the digest keyword is the value.";
+image, typed after the digest keyword. The leaf repeats the command's last
+keyword, so the usage line writes delete container image digest <digest>.";
                         ze:help "Digest of the image.";
                     }
                 }
@@ -283,14 +293,14 @@ A volume the configuration still declares is refused, and the refusal names
 the statement to remove.";
                     ze:help "Delete a stored volume the configuration no longer declares.";
 
-                    leaf value {
+                    leaf name {
                         type string {
                             length "1..63";
                             pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                         }
                         mandatory true;
                         description "The name of the volume, as the container's volume entry spelled it.
-The word after the name keyword is the value.";
+It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the volume.";
                     }
 
@@ -300,8 +310,11 @@ The word after the name keyword is the value.";
                             pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                         }
                         mandatory true;
+                        ze:keyword-only;
                         description "The container the volume belongs to: two containers may each hold a
-volume of the same name.";
+volume of the same name. It is typed after the instance keyword and never by
+position, so a word typed after the volume with no keyword in front of it is
+refused rather than taken for the container.";
                         ze:help "Name of the container.";
                     }
                 }
@@ -331,14 +344,14 @@ first and started again on the empty layer. The name of a container the
 configuration no longer holds is accepted, and its stored layer is removed.";
                     ze:help "Empty the named container's writable layer.";
 
-                    leaf value {
+                    leaf name {
                         type string {
                             length "1..63";
                             pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
                         }
                         mandatory true;
                         description "The name of a container, configured or not.
-The word after the name keyword is the value.";
+It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the container.";
                     }
                 }

@@ -27,7 +27,8 @@ const (
 )
 
 // argumentlessAdjRIBInCommands answers each bgp-adj-rib-in command whose
-// handler reads no word, and whether bgp-adj-rib-in declares it hidden.
+// handler reads no word, and whether it is plugin-to-plugin plumbing, which
+// its node hides with ze:hidden.
 func argumentlessAdjRIBInCommands() map[string]bool {
 	return map[string]bool{
 		pathDisableValidation:     false,
@@ -42,8 +43,9 @@ func argumentlessAdjRIBInCommands() map[string]bool {
 // command whose handler reads no word has its node in the registered YANG
 // command tree (ze-rib-cmd.yang), under the wire method of the proxy that
 // forwards it, whose plugin command is the node's path; that the node
-// declares no leaf; and that it is hidden exactly when the plugin declares the
-// command hidden.
+// declares no leaf; and that it is hidden exactly when the command is
+// plugin-to-plugin plumbing. The node is the one source of that flag: the
+// plugin's Stage 1 declaration carries none.
 //
 // VALIDATES: request bgp adj-rib-in disable-validation, claim-replay,
 // query-routes, query-pre-policy and query-status each have a node and a
@@ -66,7 +68,7 @@ func TestArgumentlessAdjRIBInCommandsHaveNodes(t *testing.T) {
 		require.NotNil(t, node, "the registered command schema has no %s node", path)
 		assert.Equal(t, positional.wireMethod, node.WireMethod, "the proxy of %s serves its node's wire method", path)
 		assert.Empty(t, node.ArgDefs, "%s takes no argument", path)
-		assert.Equal(t, hidden, node.Hidden, "%s is hidden exactly when bgp-adj-rib-in declares it hidden", path)
+		assert.Equal(t, hidden, node.Hidden, "%s is hidden exactly when it is plugin-to-plugin plumbing", path)
 	}
 }
 

@@ -366,11 +366,7 @@ type routeServer struct {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowBGPRS,
-			ShortHelp: "Show route server status and peer states",
-			Description: "Shows route server running state, lifecycle diagnostics, and tracked " +
-				"peer rows holding both configured peer name and IP address. Narrow peers with " +
-				"| limit peer <sel>, or view | status or | summary.",
+			Name:          cmdShowBGPRS,
 			Shape:         "tab",
 			Columns:       []string{tokenPeer, tokenAddress, tokenRemote, "up"},
 			AddressFields: []string{tokenAddress},

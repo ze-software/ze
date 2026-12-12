@@ -78,12 +78,19 @@ func TestCommandDeclsOneSource(t *testing.T) {
 	assert.Equal(t, decls, engineRegistration().Commands, "sdk.Registration.Commands must come from commandDecls()")
 	require.Len(t, decls, 1)
 
+	// The one-line summary is the ze:help of the command's node
+	// (ze-fib-dummy-cmd.yang), the only place a command states it.
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	tree := configyang.BuildCommandTree(resolved)
 	names := make([]string, 0, len(decls))
 	for _, d := range decls {
 		names = append(names, d.Name)
-		lower := strings.ToLower(d.ShortHelp)
-		assert.Contains(t, lower, "holds", "command %q ShortHelp must say it holds routes/counters", d.Name)
-		assert.Contains(t, lower, "programs nowhere", "command %q ShortHelp must say it programs nowhere", d.Name)
+		node := command.FindNode(tree, strings.Fields(d.Name))
+		require.NotNil(t, node, "command %q has no node in the registered command schema", d.Name)
+		lower := strings.ToLower(node.ShortHelp)
+		assert.Contains(t, lower, "holds", "command %q ze:help must say it holds routes/counters", d.Name)
+		assert.Contains(t, lower, "programs nowhere", "command %q ze:help must say it programs nowhere", d.Name)
 	}
 	assert.True(t, slices.Contains(names, cmdShowRoutes))
 	assert.False(t, slices.Contains(names, "show fib dummy counters"))

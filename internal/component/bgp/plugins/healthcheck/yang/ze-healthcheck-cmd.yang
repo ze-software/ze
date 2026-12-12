@@ -11,7 +11,8 @@ module ze-healthcheck-cmd {
     revision 2026-12-12 {
         description "Add show bgp healthcheck, declared in YANG so every command the plugin serves
 has a node and the dispatcher judges the words typed after it against a node that declares
-no leaf.";
+no leaf. Its description names the probes array the answer is wrapped in, as the plugin
+declared it before the command node became the one source of a command's help.";
     }
 
     revision 2026-12-11 {
@@ -29,7 +30,7 @@ the probe name its handler reads and refuses a word typed after it.";
                 config false;
                 ze:command "ze-bgp:show-healthcheck";
                 description "Shows each configured probe with its watchdog group, its FSM state, its
-command and its timing and metric parameters. One word typed after the command is the
+command and its timing and metric parameters, wrapped in a probes array. One word typed after the command is the
 probe it narrows to, run as | limit name <name>, or one of its views, | status or
 | summary; any other word is refused.";
                 ze:help "Show healthcheck probe status.";

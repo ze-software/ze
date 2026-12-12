@@ -944,11 +944,7 @@ func oversizedListError(family string, pl irr.PrefixList) error {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowIRR,
-			ShortHelp: "Show IRR filter status and prefix lists",
-			Description: "Shows enrolled IRR ASNs, enforcement status, and prefix counts. " +
-				"Materialize prefix lists lazily with | prefixes or | get prefixes, " +
-				"and narrow with | limit asn <asn> or | limit peer <sel>.",
+			Name:    cmdShowIRR,
 			Shape:   "tab",
 			Columns: irrEntryColumns,
 			// One word after the command is a peer: `show bgp irr 192.0.2.1`
@@ -964,11 +960,9 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowIRRCheck,
-			ShortHelp: "Check if a prefix is accepted by IRR filter",
-			Args:      []string{"<peer>", "<prefix>"},
-			Shape:     "doc",
-			Columns:   irrCheckColumns,
+			Name:    cmdShowIRRCheck,
+			Shape:   "doc",
+			Columns: irrCheckColumns,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowIRRCheck + " peer 192.0.2.1 prefix 198.51.100.0/24", Summary: "Check whether a peer's IRR filter accepts a prefix"},
 			},

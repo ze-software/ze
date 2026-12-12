@@ -30,7 +30,8 @@ import (
 // unrecorded entries, and safe empty/unknown/invalid-argument handling.
 //
 // VALIDATES: AC-4 — commandDecls() declares ReconcileExportLocalCommand with
-// Hidden: true and Shape: shapeMap matching registeredCommands; the command
+// Shape: shapeMap matching registeredCommands, and its node in ze-rib-cmd.yang
+// carries ze:hidden and a ze:help summary; the command
 // replays ONLY LocalOrigin && !ConfigStatic entries matching the requested
 // session ID that are not owned by selectedDispatch; replayed requests carry
 // pre-policy export input via stampReplayInput + replayRequestMeta,
@@ -49,12 +50,11 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	for _, decl := range commandDecls() {
 		if decl.Name == ribevents.ReconcileExportLocalCommand {
 			foundDecl = true
-			assert.True(t, decl.Hidden, "reconcile-export-local must be declared Hidden: true")
 			assert.Equal(t, shapeMap, decl.Shape)
-			assert.NotEmpty(t, decl.ShortHelp, "declared command must carry its dispatch table summary")
 		}
 	}
 	require.True(t, foundDecl, "reconcile-export-local must appear in commandDecls()")
+	assertHiddenCommandNode(t, ribCommandTree(t), ribevents.ReconcileExportLocalCommand)
 	require.NotNil(t, registeredCommands[ribevents.ReconcileExportLocalCommand],
 		"reconcile-export-local must be registered in registeredCommands")
 

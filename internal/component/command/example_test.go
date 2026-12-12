@@ -380,7 +380,7 @@ func TestPluginExamplesRegisterWithdrawAndRollback(t *testing.T) {
 	decls := []rpc.CommandDecl{
 		{Name: "show undeclared"},
 		{Name: alphaCmd, Examples: []rpc.CommandExampleDecl{e1}},
-		{Name: betaCmd, Hidden: true, Examples: []rpc.CommandExampleDecl{e2}},
+		{Name: betaCmd, Examples: []rpc.CommandExampleDecl{e2}},
 	}
 	converted, err := PluginExamplesFromDecls(decls)
 	if err != nil {

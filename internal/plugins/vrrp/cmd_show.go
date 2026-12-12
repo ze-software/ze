@@ -183,11 +183,7 @@ func forward(ctx *pluginserver.CommandContext, cmdName string, args []string) (*
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowVRRP,
-			ShortHelp: "Show every virtual router this system runs, with the state of each.",
-			Description: "Lists VRRP virtual routers wrapped in an instances array. Narrow by " +
-				"parent interface with | limit name <interface>, or view counters, health, or " +
-				"compact totals with | statistics, | status, or | summary.",
+			Name:  cmdShowVRRP,
 			Shape: shapeTab,
 			Columns: []string{
 				columnInterface, columnUnit, columnGroup, columnVRID, columnFamily, columnState,
@@ -214,10 +210,7 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: cmdShowVRRP + " | summary", Summary: "Show compact VRRP virtual-router totals"},
 			},
 		},
-		{
-			Name:      cmdClearVRRPStats,
-			ShortHelp: "Set the counters of every virtual router back to zero.",
-		},
+		{Name: cmdClearVRRPStats},
 	}
 }
 

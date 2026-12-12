@@ -138,10 +138,7 @@ func installRejectASN(cfg *rejectASNConfig) error {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowRejectASN, ShortHelp: "Show reject-asn lists with their ASNs, positions and attached peers"},
-		// The description says "well-known" rather than naming the table
-		// this command reads: TestCuratedTableDecidesNothing asserts that
-		// no file deciding anything mentions it, and this file decides.
-		{Name: cmdShowRejectASNTransitFree, ShortHelp: "Print the well-known transit-free ASNs as a config block"},
+		{Name: cmdShowRejectASN},
+		{Name: cmdShowRejectASNTransitFree},
 	}
 }

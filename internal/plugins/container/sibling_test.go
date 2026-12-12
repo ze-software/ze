@@ -282,7 +282,7 @@ func TestSiblingCommandIsDeclaredAndDispatched(t *testing.T) {
 	set := &siblingRegistry{}
 	var handed []string
 	set.addCommand(&SiblingCommand{
-		Decl:       sdk.CommandDecl{Name: "show container network list", ShortHelp: "Show the container networks."},
+		Decl:       sdk.CommandDecl{Name: "show container network list"},
 		WireMethod: "ze-container:show-network-list",
 		Handle: func(_ context.Context, args []string) (any, error) {
 			handed = args
@@ -349,7 +349,6 @@ func TestSiblingCommandShapeIsDeclaredInCore(t *testing.T) {
 	set.addCommand(&SiblingCommand{
 		Decl: sdk.CommandDecl{
 			Name:          name,
-			ShortHelp:     "Show the container networks.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"name", "bridge", "subnet", "gateway"},
 			AddressFields: []string{"gateway"},

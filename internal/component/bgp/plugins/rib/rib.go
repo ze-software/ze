@@ -2248,15 +2248,17 @@ const (
 // without starting an engine, and the runner sends it in the Stage 1
 // registration message, which a running daemon reads.
 //
-// Each summary is READ from the dispatch table rather than written again here.
-// doRegisterBuiltinCommands (rib_commands.go) already states one for every
-// command it registers, so a second copy on this list would be a future
-// disagreement with nothing to arbitrate it (ai/rules/principles.md).
-// registerBuiltinCommands is idempotent, so calling it here costs one sync.Once check.
+// A command's summary, explanation and hidden flag are not declared here: its
+// node in the bgp-rib command modules (ze-rib-cmd.yang, ze-bgp-replay-cmd.yang)
+// carries them as ze:help, description and ze:hidden, and every surface reads
+// the node. The dispatch table is built first, so every declared command is in
+// it when the declaration is read; TestEveryDeclaredCommandIsInTheDispatchTable
+// holds the two to one set of names. registerBuiltinCommands is idempotent, so
+// calling it here costs one sync.Once check.
 func commandDecls() []sdk.CommandDecl {
 	registerBuiltinCommands()
 
-	decls := slices.Concat([]sdk.CommandDecl{
+	return slices.Concat([]sdk.CommandDecl{
 		// Unified RIB show with keyed | limit filters and view pipes.
 		{
 			Name:          cmdShowRIB,
@@ -2267,26 +2269,28 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "clear bgp rib in"},
 		{Name: "clear bgp rib out"},
 		{Name: ownerExcludedResendCommand, Shape: shapeMap, Failures: ownerExcludedResendFailureDecls()},
-		{Name: boundReplayCommand, Hidden: true, Shape: shapeMap},
+		// The plumbing commands below are hidden by the ze:hidden of their
+		// nodes, never by this list.
+		{Name: boundReplayCommand, Shape: shapeMap},
 		// GR support: route retention and stale tracking (RFC 4724)
 		{Name: "request bgp rib retain-routes"},
 		{Name: "request bgp rib release-routes"},
 		{Name: "request bgp rib mark-stale"},
 		{Name: "request bgp rib purge-stale"},
 		// Source-owned DOWN selection; the engine provides causal sent ordering.
-		{Name: "request bgp rib recovery", Hidden: true, Shape: shapeMap},
+		{Name: "request bgp rib recovery", Shape: shapeMap},
 		// BGP stop-drain Adj-RIB-Out replay; the BGP plugin orders it with DrainEventsApplied.
-		{Name: cmdDrainReplay, Hidden: true, Shape: shapeMap},
+		{Name: cmdDrainReplay, Shape: shapeMap},
 		// Committed export-policy reconciliation of non-selected local Adj-RIB-Out entries.
-		{Name: ribevents.ReconcileExportLocalCommand, Hidden: true, Shape: shapeMap},
+		{Name: ribevents.ReconcileExportLocalCommand, Shape: shapeMap},
 		// Condition-flip local direct-row rebuild (unbracketed) and settled ordinary family refresh.
-		{Name: ribevents.RefeedLocalCommand, Hidden: true, Shape: shapeMap, Failures: refeedLocalFailureDecls()},
-		{Name: ribevents.RefreshSelectedCommand, Hidden: true, Shape: shapeMap, Failures: refreshSelectedFailureDecls()},
+		{Name: ribevents.RefeedLocalCommand, Shape: shapeMap, Failures: refeedLocalFailureDecls()},
+		{Name: ribevents.RefreshSelectedCommand, Shape: shapeMap, Failures: refreshSelectedFailureDecls()},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
-		{Name: flowSpecGateCommand, Hidden: true, Shape: shapeMap},
-		// Hidden device-local read-only source for managed fleet metric sampling.
-		{Name: cmdFleetSourceBGPRIB, Hidden: true, Shape: shapeDoc},
+		{Name: flowSpecGateCommand, Shape: shapeMap},
+		// Device-local read-only source for managed fleet metric sampling.
+		{Name: cmdFleetSourceBGPRIB, Shape: shapeDoc},
 		// LLGR uses these through the engine dispatcher, not private handlers.
 		{Name: "request bgp rib attach-community"},
 		{Name: "request bgp rib delete-with-community"},
@@ -2306,10 +2310,6 @@ func commandDecls() []sdk.CommandDecl {
 		// Zero-copy forward-handle fast path (rib-arch-6)
 		{Name: "request bgp rib fastpath"},
 	}, sourceCommandDecls())
-	for index := range decls {
-		decls[index].ShortHelp = commandSummary(decls[index].Name)
-	}
-	return decls
 }
 
 func ribShowExamples() []rpc.CommandExampleDecl {
@@ -2344,18 +2344,4 @@ func ribRPFExamples() []rpc.CommandExampleDecl {
 			Summary: "Run a reverse-path forwarding lookup in the Loc-RIB",
 		},
 	}
-}
-
-// commandSummary answers the one-line summary the dispatch table holds for a
-// command, and the empty string for a command it does not name.
-//
-// The caller MUST have called registerBuiltinCommands first. An empty answer
-// means the name on the declaration list and the name in the table disagree,
-// which TestEveryDeclaredCommandCarriesItsTableSummary catches.
-func commandSummary(name string) string {
-	entry, found := registeredCommands[name]
-	if !found {
-		return ""
-	}
-	return entry.Description
 }

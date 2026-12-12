@@ -458,9 +458,6 @@ func parseOptInt(raw any) (int, error) {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{
-			Name:      cmdDumpRIB,
-			ShortHelp: "Write the current RIB to the MRT table dump file.",
-		},
+		{Name: cmdDumpRIB},
 	}
 }

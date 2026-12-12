@@ -652,11 +652,7 @@ type clearResult struct {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowISIS,
-			ShortHelp: "Show IS-IS speaker overview and status",
-			Description: "Shows IS-IS speaker identity, configured NETs, level, metric style, " +
-				"overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs. " +
-				"Use | status or | summary for compact views.",
+			Name:  cmdShowISIS,
 			Shape: shapeDoc,
 			Columns: []string{
 				"configured", colSystemID, "hostname", colLevel, "metric-style",
@@ -672,10 +668,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowNeighbor,
-			ShortHelp: "Show IS-IS adjacencies",
-			Description: "Lists IS-IS neighbor adjacencies across all live circuits wrapped in " +
-				"a neighbors array. Use | status or | summary for adjacency rollups.",
+			Name:  cmdShowNeighbor,
 			Shape: shapeTab,
 			Columns: []string{
 				colSystemID, colInterface, colLevel, "state",
@@ -689,10 +682,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowDatabase,
-			ShortHelp: "Show the IS-IS link-state database",
-			Description: "Lists Level-1 and Level-2 LSP headers wrapped in an lsps array. " +
-				"Use | depth 2 or | recursive to lazily decode and expand each LSP's TLVs.",
+			Name:  cmdShowDatabase,
 			Shape: shapeTab,
 			Columns: []string{
 				"lsp-id", colLevel, "sequence", "lifetime", "checksum", "overload", "own",
@@ -710,11 +700,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowRoute,
-			ShortHelp: "Show IS-IS-computed routes",
-			Description: "Lists IPv4 and IPv6 routes installed by IS-IS SPF wrapped in a routes array. " +
-				"Narrow by address family with | limit family ipv4 or | limit family ipv6; " +
-				"one word after the command is that family (show isis route ipv6).",
+			Name:  cmdShowRoute,
 			Shape: shapeTab,
 			// One word typed after the command is the value of `| limit family`.
 			DefaultSelector: limitKeyFamily,
@@ -730,10 +716,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowInterface,
-			ShortHelp: "Show IS-IS-enabled circuits",
-			Description: "Lists configured IS-IS interfaces with level, circuit type, metric, timers, " +
-				"passive flag, and Up adjacency count wrapped in an interfaces array.",
+			Name:  cmdShowInterface,
 			Shape: shapeTab,
 			Columns: []string{
 				"name", colLevel, "circuit-type", "metric",
@@ -745,10 +728,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowHostname,
-			ShortHelp: "Show the IS-IS dynamic-hostname mapping (RFC 5301)",
-			Description: "Maps each System ID to the dynamic hostname advertised in TLV 137 " +
-				"wrapped in a hostnames array.",
+			Name:    cmdShowHostname,
 			Shape:   shapeTab,
 			Columns: []string{colSystemID, "hostname", colLevel},
 			Examples: []sdk.CommandExampleDecl{
@@ -757,10 +737,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdShowSPFLog,
-			ShortHelp: "Show recent IS-IS SPF runs",
-			Description: "Lists the bounded history of recent IS-IS SPF computations newest-first " +
-				"wrapped in an entries array.",
+			Name:    cmdShowSPFLog,
 			Shape:   shapeTab,
 			Columns: []string{"time-unix", colLevel, "trigger", "nodes", "duration-seconds"},
 			Examples: []sdk.CommandExampleDecl{
@@ -768,8 +745,8 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: cmdShowSPFLog + " | summary", Summary: "Show SPF run totals by level"},
 			},
 		},
-		{Name: cmdClearAdjacency, ShortHelp: "Tear down every IS-IS adjacency so neighbors re-form"},
-		{Name: cmdClearCounters, ShortHelp: "Reset IS-IS observational counters and the SPF log"},
+		{Name: cmdClearAdjacency},
+		{Name: cmdClearCounters},
 	}
 }
 

@@ -213,10 +213,9 @@ func runPlugin(conn net.Conn) int {
 func commandDecls() []sdk.CommandDecl {
 	return slices.Concat([]sdk.CommandDecl{
 		{
-			Name:      showCommand,
-			ShortHelp: "Show each class-of-service profile with its ingress and egress marking maps.",
-			Shape:     "tab",
-			Columns:   []string{"name", "ingress", "egress"},
+			Name:    showCommand,
+			Shape:   "tab",
+			Columns: []string{"name", "ingress", "egress"},
 		},
 	}, sessionCommandDecls(), cleanupCommandDecls())
 }
@@ -265,6 +264,5 @@ type sharedCoSCleanupResult struct {
 }
 
 func cleanupCommandDecls() []sdk.CommandDecl {
-	return []sdk.CommandDecl{{Name: cleanupCommand, Shape: "doc",
-		ShortHelp: "Retry failed class-of-service cleanup using each original access owner."}}
+	return []sdk.CommandDecl{{Name: cleanupCommand, Shape: "doc"}}
 }

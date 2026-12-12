@@ -62,7 +62,8 @@ func makeDrainTestAttrs(localPref uint32) []byte {
 // epoch snapshot checks, cut M filtering, replay:drain metadata, answer shape,
 // and absence of follow-up writes from handleSent.
 //
-// VALIDATES: request bgp rib drain-replay is declared Hidden: true and handled;
+// VALIDATES: request bgp rib drain-replay is declared, hidden by the ze:hidden
+// of its node, and handled;
 // older epochs are refused naming the command, carried epoch, and stored epoch;
 // equal and newer epochs (generation first, then counter) are accepted; entries
 // with MsgID > cut are skipped; both ordinary and non-ordinary up peers are
@@ -71,17 +72,16 @@ func makeDrainTestAttrs(localPref uint32) []byte {
 // PREVENTS: Reordered drain walks running out of order, duplicate re-sends of
 // routes written above cut M, or BoRR/EoRR purging withheld paths during drain.
 func TestRIBDrainReplayCommand(t *testing.T) {
-	// 1. Verify hidden declaration and dispatch registration.
+	// 1. Verify the declaration, the hidden node and dispatch registration.
 	foundDecl := false
 	for _, decl := range commandDecls() {
 		if decl.Name == cmdDrainReplay {
 			foundDecl = true
-			assert.True(t, decl.Hidden, "request bgp rib drain-replay must be hidden")
 			assert.Equal(t, shapeMap, decl.Shape)
-			assert.NotEmpty(t, decl.ShortHelp, "declared command must carry its dispatch table summary")
 		}
 	}
 	require.True(t, foundDecl, "request bgp rib drain-replay must be in commandDecls()")
+	assertHiddenCommandNode(t, ribCommandTree(t), cmdDrainReplay)
 	require.NotNil(t, registeredCommands[cmdDrainReplay], "request bgp rib drain-replay must be registered")
 
 	r := newTestRIBManager(t)

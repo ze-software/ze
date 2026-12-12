@@ -602,45 +602,35 @@ func answerSetSysctl(s *store, args []string) (json.RawMessage, error) {
 // without starting an engine, and the runner sends it in the Stage 1
 // registration message, which a running daemon reads.
 //
-// An argument is spelled in ANGLE BRACKETS, because both readers publish the
-// tokens verbatim as the command's invocation form (pluginUsage,
-// cmd/ze/help_command.go and internal/le/cli/catalog/catalog.go). A bare
-// identifier reads as a keyword an operator types, so a declared `key` was
-// published as a keyword, not a placeholder (`set sysctl <key> <value>`).
+// A command's help and arguments are its ze-sysctl-cmd node's: the usage
+// `set sysctl <key> <value>` is derived from that node's leaves.
 func commandDecls() []sdk.CommandDecl {
 	const (
 		shapeTab = "tab"
 	)
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowSysctl,
-			ShortHelp: "Show all active sysctl keys with source and persistence",
-			Shape:     shapeTab,
-			Columns:   []string{"key", "value", "source", "persistent"},
+			Name:    cmdShowSysctl,
+			Shape:   shapeTab,
+			Columns: []string{"key", "value", "source", "persistent"},
 			// `show sysctl` has no `| limit` key, so it declares no default
 			// selector: the dispatcher answers the retired `key` and
 			// `profile` words with their pipe form and refuses any other.
 			RetiredSpellings: showSysctlRetiredSpellings(),
 		},
 		{
-			Name:      cmdShowSysctlKeys,
-			ShortHelp: "List all known sysctl keys with descriptions (one key's detail: | limit key <key>)",
-			Shape:     shapeTab,
-			Columns:   []string{"key", "type", "description"},
+			Name:    cmdShowSysctlKeys,
+			Shape:   shapeTab,
+			Columns: []string{"key", "type", "description"},
 			// One word after the command is the key it narrows to; the
 			// dispatcher rewrites it into `| limit key`.
 			DefaultSelector: limitKeyKey,
 		},
+		{Name: "set sysctl"},
 		{
-			Name:      "set sysctl",
-			ShortHelp: "Set a transient sysctl value",
-			Args:      []string{"<key>", "<value>"},
-		},
-		{
-			Name:      cmdShowSysctlProfiles,
-			ShortHelp: "List all registered sysctl profiles (one profile's detail: | limit profile <name>)",
-			Shape:     shapeTab,
-			Columns:   []string{"name", "keys", "builtin", "description"},
+			Name:    cmdShowSysctlProfiles,
+			Shape:   shapeTab,
+			Columns: []string{"name", "keys", "builtin", "description"},
 			// One word after the command is the profile it narrows to; the
 			// dispatcher rewrites it into `| limit profile`.
 			DefaultSelector: limitKeyProfile,

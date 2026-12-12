@@ -326,7 +326,6 @@ func TestDeclaredForCommandMergesFailuresWithoutInheritance(t *testing.T) {
 		},
 		rpc.CommandDecl{
 			Name:     demoHiddenCmd,
-			Hidden:   true,
 			Failures: []rpc.CommandFailureDecl{pluginHiddenFailure},
 		},
 		rpc.CommandDecl{
@@ -362,7 +361,8 @@ func TestDeclaredForCommandMergesFailuresWithoutInheritance(t *testing.T) {
 		t.Errorf("child command inherited plugin parent failures: %+v", pluginChild.Failures)
 	}
 
-	// Hidden plugin command returns its failures on exact lookup.
+	// A command whose node is hidden (ze:hidden) returns its failures on exact
+	// lookup: the lookup is keyed by path and never reads the node.
 	hiddenDeclared := DeclaredForCommand(demoHiddenCmd)
 	wantHidden := []CommandFailure{{
 		Message: pluginHiddenFailure.Message,
@@ -456,7 +456,6 @@ func TestDeclaredForCommandJoinsExamplesAcrossChannels(t *testing.T) {
 		},
 		rpc.CommandDecl{
 			Name:     demoHiddenCmd,
-			Hidden:   true,
 			Examples: []rpc.CommandExampleDecl{pluginHiddenExample},
 		},
 		rpc.CommandDecl{
@@ -488,7 +487,8 @@ func TestDeclaredForCommandJoinsExamplesAcrossChannels(t *testing.T) {
 		t.Errorf("child inherited plugin parent examples: %+v", child)
 	}
 
-	// Hidden plugin command resolves on exact lookup.
+	// A command whose node is hidden (ze:hidden) resolves on exact lookup: the
+	// lookup is keyed by path and never reads the node.
 	wantHidden := []CommandExample{{Command: pluginHiddenExample.Command, Summary: pluginHiddenExample.Summary}}
 	if got := decls.ForCommand(demoHiddenCmd).Examples; !slices.Equal(got, wantHidden) {
 		t.Errorf("hidden plugin examples = %+v, want %+v", got, wantHidden)

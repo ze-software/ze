@@ -325,7 +325,7 @@ func (e *MissingArgumentError) UnplacedTokens() []string {
 // ValidateArgs holds no modifier group, so it binds no group's leaf; a route
 // that knows the command's path calls ValidateCommandArgs, which does.
 func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (ValidatedArgs, error) {
-	return validateArgs(args, defs, ModifierClaims{}, preMatched)
+	return validateArgs("", args, defs, ModifierClaims{}, preMatched)
 }
 
 // ValidateCommandArgs is ValidateArgs for the command at path, whose modifier
@@ -341,13 +341,13 @@ func ValidateCommandArgs(path string, args []string, defs []ArgDef, preMatched m
 	if err != nil {
 		return ValidatedArgs{}, err
 	}
-	return validateArgs(args, defs, groups, preMatched)
+	return validateArgs(path, args, defs, groups, preMatched)
 }
 
 // validateArgs is ValidateArgs binding the words groups claims too. A command
 // whose leaves are typed in a fixed order (bindOrderedArgs) refuses every word
 // past them, so groups bind nothing there.
-func validateArgs(args []string, defs []ArgDef, groups ModifierClaims, preMatched map[string]string) (ValidatedArgs, error) {
+func validateArgs(path string, args []string, defs []ArgDef, groups ModifierClaims, preMatched map[string]string) (ValidatedArgs, error) {
 	var rest *ArgDef
 	var ordered bool
 	for i := range defs {
@@ -461,7 +461,7 @@ func validateArgs(args []string, defs []ArgDef, groups ModifierClaims, preMatche
 		if !ok {
 			continue
 		}
-		if keywordIsValueAt(args, i, def, defs, matched) {
+		if keywordIsValueAt(path, args, i, def, defs, matched) {
 			continue
 		}
 		consumed[i] = true
@@ -961,13 +961,15 @@ func awaitsPositional(def *ArgDef) bool {
 // swap two values with no refusal: `delete container volume name instance
 // instance web` gave the volume `web` to the container `instance`.
 //
-// Two positions hold a value spelled like a keyword, each only when a leaf
+// When a path ends in a leaf's own keyword, that keyword already introduces
+// its value. A literal repetition can fill that leaf (`reference reference`).
+// Two other positions hold a value spelled like a keyword, each only when a leaf
 // other than def that a spare word may fill (awaitsPositional) is still open
 // and accepts the word:
 //   - the keyword typed twice in a row with a word after the second (`instance
 //     instance web`): the first is in the value position the leaf trailing the
-//     command's words reads, as the usage line writes it (`name <volume>
-//     instance <container>`), and the second is the keyword with its value;
+//     command's words reads, as the usage line writes it (`name <name>
+//     instance <instance>`), and the second is the keyword with its value;
 //   - the keyword of a leaf already bound, typed last with no word after it
 //     (`instance web instance`): it cannot be a keyword, which needs a value,
 //     so it is the open leaf's value rather than a duplicate keyword.
@@ -975,7 +977,7 @@ func awaitsPositional(def *ArgDef) bool {
 // A flag's keyword is never a value: a bare `force` never fills a value leaf
 // beside it. A keyword typed twice with a value after each stays the duplicate
 // keyword ValidateArgs refuses.
-func keywordIsValueAt(args []string, at int, def *ArgDef, defs []ArgDef, bound map[string]bool) bool {
+func keywordIsValueAt(path string, args []string, at int, def *ArgDef, defs []ArgDef, bound map[string]bool) bool {
 	if def.kind == ArgFlag {
 		return false
 	}
@@ -988,6 +990,16 @@ func keywordIsValueAt(args []string, at int, def *ArgDef, defs []ArgDef, bound m
 		}
 		return openLeafAccepts(args[at], defs, bound, def.name)
 	}
+	// The model route receives the words after the path. The value can
+	// come before a keyword-only pair or last, after that pair.
+	if awaitsPositional(def) && strings.EqualFold(path[strings.LastIndexByte(path, ' ')+1:], def.name) {
+		if at+1 == len(args) {
+			return true
+		}
+		if startsKeywordOnlyPair(args[at+1:], defs) {
+			return true
+		}
+	}
 	if at+2 >= len(args) {
 		return false
 	}
@@ -995,6 +1007,16 @@ func keywordIsValueAt(args []string, at int, def *ArgDef, defs []ArgDef, bound m
 		return false
 	}
 	return openLeafAccepts(args[at], defs, bound, def.name)
+}
+
+// startsKeywordOnlyPair reports whether words start with a keyword that
+// must introduce its own value, as in `instance web` on a volume delete.
+func startsKeywordOnlyPair(words []string, defs []ArgDef) bool {
+	if len(words) < 2 {
+		return false
+	}
+	def := argDefNamed(defs, words[0])
+	return def != nil && def.keywordOnly && def.kind != ArgFlag
 }
 
 // openLeafAccepts reports whether a leaf other than except, not yet bound,

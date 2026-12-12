@@ -4,7 +4,7 @@
 // container plugin declares the restart under the path of its YANG command
 // node, `request container restart name`, so the catalog publishes it once,
 // from that node, with the model's authored long help and a usage line that
-// names its argument.
+// repeats the last keyword as the leaf name (`name <name>`).
 // PREVENTS: three regressions. The first version of this enumeration published
 // the plugin's one-line summary over the model's authored help, and it set the
 // usage line from command.Usage, which answers nil for a node with no wire
@@ -49,7 +49,7 @@ func TestHelpCommandKeepsTheModelHelpOfAPluginCommand(t *testing.T) {
 		}
 		found = true
 		assert.NotEmpty(t, entry.Description, "%q lost the long help its node declares", path)
-		assert.Equal(t, "request container restart name <value>", entry.Usage,
+		assert.Equal(t, "request container restart name <name>", entry.Usage,
 			"%q published a usage line the command does not answer to", path)
 	}
 	if !found {

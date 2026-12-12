@@ -4,12 +4,18 @@ package adj_rib_in
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	ribcmdyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -17,14 +23,16 @@ import (
 )
 
 // TestAdjRIBInHiddenPlumbingCommandDecls verifies that bgp-adj-rib-in removes
-// retired show bgp adj-rib-in* declarations and registers the three Hidden
-// internal plumbing commands.
+// retired show bgp adj-rib-in* declarations and registers the three internal
+// plumbing commands, each hidden by the ze:hidden of its node in
+// ze-rib-cmd.yang, which also carries its summary.
 func TestAdjRIBInHiddenPlumbingCommandDecls(t *testing.T) {
 	decls := commandDecls()
 	byName := make(map[string]sdk.CommandDecl, len(decls))
 	for _, d := range decls {
 		byName[d.Name] = d
 	}
+	tree := adjRIBInCommandTree(t)
 
 	for _, retired := range []string{
 		"show bgp adj-rib-in",
@@ -44,9 +52,27 @@ func TestAdjRIBInHiddenPlumbingCommandDecls(t *testing.T) {
 	} {
 		decl, ok := byName[want.name]
 		require.True(t, ok, "missing hidden plumbing command %q", want.name)
-		assert.True(t, decl.Hidden, "plumbing command %q must be Hidden", want.name)
+		path := strings.Fields(want.name)
+		node := command.FindNode(tree, path)
+		require.NotNil(t, node, "plumbing command %q has no node in ze-rib-cmd.yang", want.name)
+		assert.True(t, command.HiddenAtPath(tree, path), "plumbing command %q must be hidden by ze:hidden on its node", want.name)
+		assert.NotEmpty(t, node.ShortHelp, "plumbing command %q must carry its ze:help summary on its node", want.name)
 		assert.Equal(t, want.shape, decl.Shape, "plumbing command %q shape", want.name)
 	}
+}
+
+// adjRIBInCommandTree builds the command tree of ze-rib-cmd.yang, the module
+// that holds the nodes of the bgp-adj-rib-in commands. A command's summary
+// and hidden flag are statements of its node, and the command registry reads
+// them from that node alone (command.FindNode, command.HiddenAtPath).
+func adjRIBInCommandTree(t *testing.T) *command.Node {
+	t.Helper()
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions), "load the embedded modules")
+	require.NoError(t, loader.AddModuleFromText("ze-rib-cmd.yang", ribcmdyang.ZeRibCmd.SourceText()), "load ze-rib-cmd")
+	schema, err := loader.Resolve()
+	require.NoError(t, err, "resolve ze-rib-cmd")
+	return configyang.BuildCommandTree(schema)
 }
 
 func stage3NamedPeerUpdate(t *testing.T, peerIP, peerName, prefix, nlriHex, nextHop string) *bgp.Event {

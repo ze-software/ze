@@ -47,11 +47,20 @@ const (
 	wireDeleteImageAll      = "ze-container:delete-image-all"
 	wireDeleteVolume        = "ze-container:delete-volume"
 	wireClearLayer          = "ze-container:clear-layer"
-	// leafValue is the leaf of every image command node that takes the
-	// word after the node's keyword, and of the restart's.
-	leafValue = "value"
+	// Each command node names the leaf that takes the word after its last
+	// keyword after that keyword, so the usage line derived from the node
+	// writes the value there (`name <name>`). A leaf named after any other
+	// keyword of the path would be placed after that keyword instead.
+	//
+	// leafName is the leaf of the update, the rollback, the volume delete
+	// (its volume), the layer clear and the restart.
+	leafName = "name"
+	// leafReference is the fetch's leaf.
+	leafReference = "reference"
+	// leafDigest is the image delete's leaf.
+	leafDigest = "digest"
 	// instanceKeyword is the volume delete's second leaf, and the keyword
-	// an operator types before it.
+	// an operator types before it: the leaf is ze:keyword-only.
 	instanceKeyword        = "instance"
 	shapeDocument          = "doc"
 	shapeTable             = "tab"
@@ -82,86 +91,48 @@ const fetchCommandTimeoutSeconds = rpc.CommandTimeoutCeilingSeconds
 func imageCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowImageList,
-			ShortHelp: "Show the images in the store, the fetches in flight and the fetches that failed.",
+			Name: cmdShowImageList,
 			// The rows are under "images" (handleShowImageList).
 			Shape:   shapeTable,
 			Columns: []string{"reference", "digest", "size", "fetched", keyState, "received", "used-by", "error", "code"},
 		},
 		{
-			Name:      cmdShowStore,
-			ShortHelp: "Show the image store's place, its space and its writable layers.",
+			Name: cmdShowStore,
 			// One document; its layers are a row set inside it.
 			Shape: shapeDocument,
 		},
 		{
-			Name:      cmdShowVolumeList,
-			ShortHelp: "Show the stored volumes, their size and their use.",
+			Name: cmdShowVolumeList,
 			// The rows are under "volumes" (handleShowVolumeList).
 			Shape:   shapeTable,
 			Columns: []string{"instance", keyName, "size", "used", keyState},
 		},
-		{
-			Name:      cmdCreateImage,
-			ShortHelp: "Fetch an image into the store and start the containers that wait for it.",
-			Args:      []string{"<image>"},
-			Shape:     shapeDocument,
-			Timeout:   fetchCommandTimeoutSeconds,
-		},
-		{
-			Name:      cmdUpdateImage,
-			ShortHelp: "Fetch the named container's image again and move it to a new digest.",
-			Args:      []string{containerPlaceholder},
-			Shape:     shapeDocument,
-			Timeout:   fetchCommandTimeoutSeconds,
-		},
-		{
-			Name:      cmdUpdateImageRollback,
-			ShortHelp: "Return the named container to its previous image and its writes.",
-			Args:      []string{containerPlaceholder},
-			Shape:     shapeDocument,
-		},
-		{
-			Name:      cmdDeleteImage,
-			ShortHelp: "Delete the stored image a digest names, unless a container holds it.",
-			Args:      []string{"<digest>"},
-			Shape:     shapeDocument,
-		},
-		{
-			Name:      cmdDeleteImageAll,
-			ShortHelp: "Delete every stored image no configured container holds.",
-			Shape:     shapeDocument,
-		},
-		{
-			Name:      cmdDeleteVolume,
-			ShortHelp: "Delete a stored volume the configuration no longer declares.",
-			Args:      []string{"<volume>", instanceKeyword, containerPlaceholder},
-			Shape:     shapeDocument,
-		},
-		{
-			Name:      cmdClearLayer,
-			ShortHelp: "Empty the named container's writable layer.",
-			Args:      []string{containerPlaceholder},
-			Shape:     shapeDocument,
-		},
+		{Name: cmdCreateImage, Shape: shapeDocument, Timeout: fetchCommandTimeoutSeconds},
+		{Name: cmdUpdateImage, Shape: shapeDocument, Timeout: fetchCommandTimeoutSeconds},
+		{Name: cmdUpdateImageRollback, Shape: shapeDocument},
+		{Name: cmdDeleteImage, Shape: shapeDocument},
+		{Name: cmdDeleteImageAll, Shape: shapeDocument},
+		{Name: cmdDeleteVolume, Shape: shapeDocument},
+		{Name: cmdClearLayer, Shape: shapeDocument},
 	}
 }
 
 // imageCommandRPCs are the proxies the YANG command nodes bind: each forwards
 // its command to this plugin's process, internal or forked. A command whose
-// node declares leaves forwards the values bound to them (forwardLeaves).
+// node declares leaves forwards the values bound to them (forwardLeaves), and
+// names the leaf its node declares for the word after its keyword.
 func imageCommandRPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
 		{WireMethod: wireShowImageList, Handler: forwardToPlugin(cmdShowImageList), PluginCommand: cmdShowImageList},
 		{WireMethod: wireShowStore, Handler: forwardToPlugin(cmdShowStore), PluginCommand: cmdShowStore},
 		{WireMethod: wireShowVolumeList, Handler: forwardToPlugin(cmdShowVolumeList), PluginCommand: cmdShowVolumeList},
-		{WireMethod: wireCreateImage, Handler: forwardLeaves(cmdCreateImage), PluginCommand: cmdCreateImage},
-		{WireMethod: wireUpdateImage, Handler: forwardLeaves(cmdUpdateImage), PluginCommand: cmdUpdateImage},
-		{WireMethod: wireUpdateImageRollback, Handler: forwardLeaves(cmdUpdateImageRollback), PluginCommand: cmdUpdateImageRollback},
-		{WireMethod: wireDeleteImage, Handler: forwardLeaves(cmdDeleteImage), PluginCommand: cmdDeleteImage},
+		{WireMethod: wireCreateImage, Handler: forwardLeaves(cmdCreateImage, leafReference), PluginCommand: cmdCreateImage},
+		{WireMethod: wireUpdateImage, Handler: forwardLeaves(cmdUpdateImage, leafName), PluginCommand: cmdUpdateImage},
+		{WireMethod: wireUpdateImageRollback, Handler: forwardLeaves(cmdUpdateImageRollback, leafName), PluginCommand: cmdUpdateImageRollback},
+		{WireMethod: wireDeleteImage, Handler: forwardLeaves(cmdDeleteImage, leafDigest), PluginCommand: cmdDeleteImage},
 		{WireMethod: wireDeleteImageAll, Handler: forwardToPlugin(cmdDeleteImageAll), PluginCommand: cmdDeleteImageAll},
-		{WireMethod: wireDeleteVolume, Handler: forwardLeaves(cmdDeleteVolume), PluginCommand: cmdDeleteVolume},
-		{WireMethod: wireClearLayer, Handler: forwardLeaves(cmdClearLayer), PluginCommand: cmdClearLayer},
+		{WireMethod: wireDeleteVolume, Handler: forwardLeaves(cmdDeleteVolume, leafName), PluginCommand: cmdDeleteVolume},
+		{WireMethod: wireClearLayer, Handler: forwardLeaves(cmdClearLayer, leafName), PluginCommand: cmdClearLayer},
 	}
 }
 
@@ -174,13 +145,14 @@ func forwardToPlugin(pluginCommand string) pluginserver.Handler {
 	}
 }
 
-// forwardLeaves answers the proxy of pluginCommand, whose node declares the
-// leaves forwardedArgs reads: it forwards the values the dispatcher bound to
-// them, never the words as typed, so the plugin's process reads each value at
-// a fixed place whatever order the operator typed the leaves in.
-func forwardLeaves(pluginCommand string) pluginserver.Handler {
+// forwardLeaves answers the proxy of pluginCommand, whose node declares leaf
+// and the other leaves forwardedArgs reads: it forwards the values the
+// dispatcher bound to them, never the words as typed, so the plugin's process
+// reads each value at a fixed place whatever order the operator typed the
+// leaves in.
+func forwardLeaves(pluginCommand, leaf string) pluginserver.Handler {
 	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-		args, refusal := forwardedArgs(pluginCommand, validated)
+		args, refusal := forwardedArgs(pluginCommand, leaf, validated)
 		if refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), nil
 		}
@@ -205,17 +177,18 @@ func forwardArgs(ctx *pluginserver.CommandContext, pluginCommand string, args []
 }
 
 // forwardedArgs answers the words the proxy of pluginCommand forwards: the
-// value bound to the leaf value and, for the volume delete, the instance
-// keyword and the value bound to that leaf. The keyword travels with the
-// second value because the daemon judges the forwarded words again against
-// the node's leaves (routeToProcess), as it judged the operator's line.
+// value bound to leaf and, for the volume delete, the instance keyword and the
+// value bound to that leaf. The keyword travels with the second value because
+// the daemon judges the forwarded words again against the node's leaves
+// (routeToProcess), as it judged the operator's line, and the instance leaf
+// is ze:keyword-only there too.
 //
 // The dispatcher refuses a line that leaves a mandatory leaf unbound before
 // any proxy runs, so a refusal here is a Ze defect, named as one.
-func forwardedArgs(pluginCommand string, validated command.ValidatedArgs) ([]string, *opererr.Error) {
-	value, found := validated.Value(leafValue)
+func forwardedArgs(pluginCommand, leaf string, validated command.ValidatedArgs) ([]string, *opererr.Error) {
+	value, found := validated.Value(leaf)
 	if !found {
-		return nil, unboundLeaf(pluginCommand, leafValue)
+		return nil, unboundLeaf(pluginCommand, leaf)
 	}
 	if pluginCommand != cmdDeleteVolume {
 		return []string{value}, nil

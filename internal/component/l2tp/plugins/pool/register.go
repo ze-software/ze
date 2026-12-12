@@ -636,9 +636,8 @@ const (
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowPool,
-			ShortHelp: "Show the IPv4 and IPv6 subscriber address pools and what each has allocated.",
-			Shape:     rpc.AnswerTypeDocument,
+			Name:  cmdShowPool,
+			Shape: rpc.AnswerTypeDocument,
 			Columns: []string{
 				showFieldGateway, "range-start", "range-end", "total", "allocated", "available",
 				showFieldDNSPrimary, showFieldDNSSecondary, "sessions", "ipv6-pd", "named-pools",

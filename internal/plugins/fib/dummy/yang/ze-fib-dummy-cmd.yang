@@ -8,6 +8,12 @@ module ze-fib-dummy-cmd {
     // with the handler that forwards it (cmd_show.go).
     description "The show fib dummy command of the fib-dummy plugin.";
 
+    revision 2026-12-12 {
+        description "The description of show fib dummy carries the sentence the plugin declared for
+the command before the command node became the one source of its help: the routes outside
+the system RIB, which fib-dummy leaves untouched.";
+    }
+
     revision 2026-12-11 {
         description "Initial revision: show fib dummy, declared in YANG so every RPC has a node and
 the dispatcher judges the words typed after it against a node that declares no leaf.";
@@ -28,8 +34,10 @@ command that lists its own table below this node.";
                 description "Lists every best route the system RIB selected and handed to fib-dummy. Each
 row is held in memory only and written to no forwarding table, so every row carries
 programmed=no. The counters view (| counters) reads the held-route and label-refusal
-counters. The command takes no argument: a word typed after it is refused, except
-counters, which runs that view.";
+counters. Named-table static routes, policy routing, the IPsec tunnel-source guard and
+interface addresses are outside the system RIB, and fib-dummy leaves them untouched. The
+command takes no argument: a word typed after it is refused, except counters, which runs
+that view.";
                 ze:help "Show the routes fib-dummy holds and programs nowhere.";
             }
         }

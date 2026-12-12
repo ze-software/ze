@@ -63,12 +63,11 @@ func TestRIBRefreshSelectedCommand(t *testing.T) {
 	for _, decl := range commandDecls() {
 		if decl.Name == ribevents.RefreshSelectedCommand {
 			foundDecl = true
-			assert.True(t, decl.Hidden)
 			assert.Equal(t, shapeMap, decl.Shape)
-			assert.NotEmpty(t, decl.ShortHelp)
 		}
 	}
 	require.True(t, foundDecl, "refresh-selected must be declared in commandDecls()")
+	assertHiddenCommandNode(t, ribCommandTree(t), ribevents.RefreshSelectedCommand)
 	require.NotNil(t, registeredCommands[ribevents.RefreshSelectedCommand])
 
 	peer := netip.MustParseAddr("192.0.2.250")
@@ -697,7 +696,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 	// Visible command clear bgp rib out-excluding-owner exposes its failures in BuildCommandHelp.
 	helpResp := pluginserver.BuildCommandHelp(pluginserver.CommandHelpText{
 		Name:      ownerExcludedResendCommand,
-		ShortHelp: commandSummary(ownerExcludedResendCommand),
+		ShortHelp: commandNodeSummary(t, ribCommandTree(t), ownerExcludedResendCommand),
 		Source:    pluginName,
 	})
 	require.NotNil(t, helpResp)

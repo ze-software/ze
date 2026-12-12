@@ -12,6 +12,9 @@ module ze-isis-cmd {
     description "The show isis and clear isis command tree, owned by the isis component.";
     // show isis [neighbor | database | route | interface | hostname | spf-log]
     // and clear isis adjacency all and counters.
+    revision 2026-12-12 {
+        description "The descriptions of show isis and its neighbor, database, route, interface, hostname and spf-log commands carry what the isis plugin declared for them before the command node became the one source of a command's help: the metric style in the overview, the array each answer is wrapped in, the neighbor rollup views, the family typed alone after show isis route, and the newest-first order of the bounded SPF history.";
+    }
     revision 2026-12-09 {
         description "Add bare show isis; retire show isis database detail onto | depth 2 / | recursive and show isis route ipv6 onto | limit family ipv6.";
     }
@@ -29,8 +32,8 @@ module ze-isis-cmd {
         container isis {
             config false;
             ze:command "ze-isis:show-isis";
-            description "Returns an IS-IS speaker overview (System ID, level, NETs, overload state,
-and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use | status
+            description "Returns an IS-IS speaker overview (System ID, level, NETs, metric style,
+overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use | status
 or | summary for focused views, or the subcommands for neighbors, database,
 routes, interfaces, hostnames, and SPF history.";
             ze:help "Show IS-IS speaker overview and status.";
@@ -39,7 +42,8 @@ routes, interfaces, hostnames, and SPF history.";
                 config false;
                 ze:command "ze-isis:show-neighbor";
                 description "Returns the neighbor System ID, interface, level, adjacency state, and hold
-time for each IS-IS neighbor.";
+time for each IS-IS neighbor across every live circuit, wrapped in a neighbors array. Use
+| status or | summary for adjacency rollups.";
                 ze:help "Show IS-IS adjacencies.";
             }
 
@@ -47,7 +51,7 @@ time for each IS-IS neighbor.";
                 config false;
                 ze:command "ze-isis:show-database";
                 description "Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,
-and overload bit, across Level-1 and Level-2. The own field is true on the
+and overload bit, across Level-1 and Level-2, wrapped in an lsps array. The own field is true on the
 LSPs this node originated and false on the LSPs it learned from a neighbor.
 Use | depth 2 or | recursive to expand decoded TLVs.";
                 ze:help "Show the IS-IS link-state database.";
@@ -57,8 +61,9 @@ Use | depth 2 or | recursive to expand decoded TLVs.";
                 config false;
                 ze:command "ze-isis:show-route";
                 description "Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
-level, up/down bit, and next-hops (address and outgoing interface). Narrow by
-address family with | limit family ipv4 or | limit family ipv6.";
+level, up/down bit, and next-hops (address and outgoing interface), wrapped in a routes
+array. Narrow by address family with | limit family ipv4 or | limit family ipv6; one word
+typed after the command is that family (show isis route ipv6).";
                 ze:help "Show IS-IS-computed routes.";
             }
 
@@ -66,14 +71,16 @@ address family with | limit family ipv4 or | limit family ipv6.";
                 config false;
                 ze:command "ze-isis:show-interface";
                 description "Returns level, circuit type, metric, hello interval, hold multiplier, passive
-flag, DIS state, and the count of Up adjacencies per circuit.";
+flag, DIS state, and the count of Up adjacencies per configured circuit, wrapped in an
+interfaces array.";
                 ze:help "Show IS-IS-enabled circuits.";
             }
 
             container hostname {
                 config false;
                 ze:command "ze-isis:show-hostname";
-                description "Maps each System ID to the hostname it advertises in TLV 137.";
+                description "Maps each System ID to the hostname it advertises in TLV 137, wrapped in a
+hostnames array.";
                 ze:help "Show the IS-IS dynamic-hostname mapping (RFC 5301).";
             }
 
@@ -81,7 +88,8 @@ flag, DIS state, and the count of Up adjacencies per circuit.";
                 config false;
                 ze:command "ze-isis:show-spf-log";
                 description "Returns the most recent SPF runs with their timestamp, level, trigger,
-duration, and node count.";
+duration, and node count, newest first, from a bounded history, wrapped in an entries
+array.";
                 ze:help "Show recent IS-IS SPF runs.";
             }
         }

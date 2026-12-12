@@ -240,11 +240,7 @@ func boundedBMPWord(word string) string {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowBMP,
-			ShortHelp: "Show BMP receiver sessions, monitored peers and collectors, with their totals.",
-			Description: "Lists BMP receiver sessions, the peers they report and the collectors this " +
-				"router feeds, beside their totals. Select one branch with | sessions, | peers, " +
-				"| collectors or | rib (the BMP-monitored routes), or a view with | status or | summary.",
+			Name:  cmdShowBMP,
 			Shape: "tab",
 			Columns: []string{
 				"remote", "router", "name", "rib-peer", "address", "sys-name", "peer-as", "port",

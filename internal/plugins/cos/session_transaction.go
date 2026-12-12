@@ -100,8 +100,8 @@ type completedCoSChange struct {
 }
 
 func sessionCommandDecls() []sdk.CommandDecl {
-	return []sdk.CommandDecl{{Name: sessionCommand, Hidden: true, Args: []string{"transaction"},
-		ShortHelp: "Apply or restore one subscriber's class-of-service maps.", Shape: "doc"}}
+	// Hidden by the ze:hidden its node carries (ze-cos-cmd.yang).
+	return []sdk.CommandDecl{{Name: sessionCommand, Shape: "doc"}}
 }
 
 func registerSessionCommand(handlers map[string]func([]string, string) (string, any, error)) {

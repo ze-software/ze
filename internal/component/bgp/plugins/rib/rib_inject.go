@@ -274,10 +274,9 @@ func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.Wir
 func registerInjectCommands() {
 	cmds := []struct {
 		name    string
-		help    string
 		handler CommandHandler
 	}{
-		{"request bgp rib withdraw protocol", "Withdraw all routes for a peer under a protocol",
+		{"request bgp rib withdraw protocol",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) < 2 {
 					return statusError, "", errWithdrawProtocolRequiresProtocolPeerKey
@@ -285,7 +284,7 @@ func registerInjectCommands() {
 				r.withdrawAllForPeer(args[0], args[1])
 				return statusDone, map[string]any{jsonKeyWithdrawn: true}, nil
 			}},
-		{"request bgp rib withdraw router", "Withdraw all routes for a router under a protocol",
+		{"request bgp rib withdraw router",
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) < 2 {
 					return statusError, "", errWithdrawRouterRequiresProtocolRouterPrefix
@@ -295,7 +294,7 @@ func registerInjectCommands() {
 			}},
 	}
 	for _, c := range cmds {
-		if err := registerCommand(c.name, c.help, c.handler); err != nil {
+		if err := registerCommand(c.name, c.handler); err != nil {
 			panic("BUG: rib command " + c.name + " registered twice: " + err.Error())
 		}
 	}

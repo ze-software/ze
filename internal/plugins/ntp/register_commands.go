@@ -24,8 +24,8 @@ const (
 // commandDecls is the one declaration read by the catalog and the runtime.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: commandNTPStatus, ShortHelp: "Show the NTP client's current synchronization state", Shape: "doc"},
-		{Name: commandNTPPeers, ShortHelp: "Show the NTP client's current server measurements", Shape: "doc"},
+		{Name: commandNTPStatus, Shape: "doc"},
+		{Name: commandNTPPeers, Shape: "doc"},
 	}
 }
 

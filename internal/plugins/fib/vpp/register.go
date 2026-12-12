@@ -474,7 +474,6 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowVPP,
-			ShortHelp:     "Show the routes this backend programmed into the VPP forwarding table.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop", "table-id", "mpls"},
 			AddressFields: []string{"prefix", "next-hop"},

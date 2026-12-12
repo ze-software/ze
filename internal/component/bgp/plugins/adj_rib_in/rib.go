@@ -363,92 +363,41 @@ func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
 // what it did rather than a data set, and they are outside the population this
 // spec measured, so they keep the derived-at-apply-time behavior every
 // undeclared command has.
+//
+// A command's summary, explanation, hidden flag and arguments are statements
+// of its node in ze-rib-cmd.yang (ze:help, description, ze:hidden and the
+// node's leaves), never of this list. The plugin-to-plugin plumbing below is
+// hidden there.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		// Plugin-to-plugin plumbing for `show bgp rib | adj-rib-in`,
 		// `show bgp rib | pre-policy`, and `show bgp rib | adj-rib-in | status`.
-		{
-			Name:      cmdAdjRIBInQueryRoutes,
-			ShortHelp: "Query stored Adj-RIB-In routes for show bgp rib | adj-rib-in.",
-			Shape:     "tab",
-			Hidden:    true,
-		},
-		{
-			Name:        cmdAdjRIBInQueryPrePolicy,
-			ShortHelp:   "Query original received routes retained before import policies for show bgp rib | pre-policy.",
-			Description: "Returns paths retained before import policies accept, edit, or reject them. Configure bgp pre-policy-rib to retain a peer and family.",
-			Shape:       "tab",
-			Hidden:      true,
-		},
-		{
-			Name:      cmdAdjRIBInQueryStatus,
-			ShortHelp: "Query Adj-RIB-In status and per-peer route counts for show bgp rib | adj-rib-in | status.",
-			Shape:     "doc",
-			Hidden:    true,
-		},
-		{
-			Name:      "request bgp adj-rib-in replay peer",
-			ShortHelp: "Replay the stored routes of every other peer to one target peer.",
-		},
+		{Name: cmdAdjRIBInQueryRoutes, Shape: "tab"},
+		{Name: cmdAdjRIBInQueryPrePolicy, Shape: "tab"},
+		{Name: cmdAdjRIBInQueryStatus, Shape: "doc"},
+		{Name: "request bgp adj-rib-in replay peer"},
 		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) or the
 		// reactor reads the routes a replay owes, page by page, and relays them
 		// under the caller's send grant (ribevents.ReplayRoutesCommand).
-		{
-			Name:        ribevents.ReplayRoutesCommand,
-			ShortHelp:   "Answer one page of stored routes for one target peer, optionally scoped to one address family.",
-			Description: "Returns one bounded ReplayPage for a target peer: legacy sequence pages (<peer> <from-index> [<max-msg-id>]), the source-progress projection (<peer> 0 source-progress <json>), or family-scoped tuple pages (<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>).",
-			Args:        []string{"<peer>", "<cursor>", "[<max-msg-id>]", "[family <afi/safi>]"},
-			Hidden:      true,
-			Failures:    replayRoutesFailureDecls(),
-		},
+		{Name: ribevents.ReplayRoutesCommand, Failures: replayRoutesFailureDecls()},
 		// Plugin-to-plugin plumbing: bgp-rr and bgp-rs read one source path's
 		// state after its validation changed and relay it under their own send
 		// grant (ribevents.ReplayPathCommand).
-		{
-			Name:      ribevents.ReplayPathCommand,
-			ShortHelp: "Answer one source path's current state for one target after validation changes.",
-			Hidden:    true,
-		},
+		{Name: ribevents.ReplayPathCommand},
 		// Plugin-to-plugin plumbing: a process that cannot read this
 		// store's eligibility lookup in memory (the daemon's forward path and
 		// a RIB, while this store runs forked) asks it here, the command the
 		// validation-gate announcement names (ribevents.EligibilityRequest).
-		{
-			Name:      eligibilityCommand,
-			ShortHelp: "Answer whether each named received path is eligible for selection and advertisement.",
-			Hidden:    true,
-		},
+		{Name: eligibilityCommand},
 		// Plugin-to-plugin plumbing, not an operator verb: bgp-rs claims
 		// peer-up replay ownership with this at startup.
-		{
-			Name:      "request bgp adj-rib-in claim-replay",
-			ShortHelp: "Take peer-up replay ownership, which stands the Adj-RIB-In's own replay down.",
-			Hidden:    true,
-		},
-		{
-			Name:      "request bgp adj-rib-in enable-validation",
-			ShortHelp: "Turn the validation gate on, so each new route waits in the pending state.",
-		},
-		{
-			Name:      "request bgp adj-rib-in disable-validation",
-			ShortHelp: "Remove RPKI gating without changing independent route authorization.",
-		},
-		{
-			Name:      "request bgp adj-rib-in accept-routes",
-			ShortHelp: "Install one pending route under the validation state given.",
-		},
-		{
-			Name:      "request bgp adj-rib-in reject-routes",
-			ShortHelp: "Discard one pending route and do not install it.",
-		},
-		{
-			Name:      rpc.BatchValidateCommand,
-			ShortHelp: "Apply up to 256 validation decisions in one call.",
-		},
-		{
-			Name:      "request bgp adj-rib-in revalidate",
-			ShortHelp: "Answer the installed routes of one prefix, so a validator can validate them again.",
-		},
+		{Name: "request bgp adj-rib-in claim-replay"},
+		{Name: "request bgp adj-rib-in enable-validation"},
+		{Name: "request bgp adj-rib-in disable-validation"},
+		{Name: "request bgp adj-rib-in accept-routes"},
+		{Name: "request bgp adj-rib-in reject-routes"},
+		{Name: rpc.BatchValidateCommand},
+		{Name: "request bgp adj-rib-in revalidate"},
 	}
 }
 

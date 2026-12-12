@@ -173,16 +173,11 @@ func runPlugin(conn net.Conn) int {
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
+		// Hidden by the ze:hidden its node carries (ze-l2tp-shaper-cmd.yang).
+		{Name: rateCommand},
 		{
-			Name:      rateCommand,
-			ShortHelp: "Prepare, apply or restore a subscriber rate transaction.",
-			Args:      []string{"transaction"},
-			Hidden:    true,
-		},
-		{
-			Name:      cmdShowShaper,
-			ShortHelp: "Show each shaped subscriber session with its download and upload rate.",
-			Shape:     rpc.AnswerTypeTable,
+			Name:  cmdShowShaper,
+			Shape: rpc.AnswerTypeTable,
 			Columns: []string{
 				"subscriber-id", "access-type", "interface", "download-rate-bps", "upload-rate-bps",
 				"tunnel-id", "session-id", "applied-at",

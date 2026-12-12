@@ -47,7 +47,7 @@ func TestShaperCommandsAreInRegisteredYANG(t *testing.T) {
 	rate := command.FindNode(tree, strings.Fields(rateCommand))
 	require.NotNil(t, rate)
 	require.Len(t, rate.ArgDefs, 1, "request l2tp shaper rate takes one argument")
-	assert.True(t, rate.Hidden, "the plugin declares request l2tp shaper rate hidden, so its node is")
+	assert.True(t, rate.Hidden, "the node of request l2tp shaper rate carries ze:hidden, its only hidden flag")
 }
 
 // VALIDATES: the words l2tp-auth-radius hands request l2tp shaper rate through

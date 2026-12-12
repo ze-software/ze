@@ -8,6 +8,7 @@ package cos
 import (
 	"testing"
 
+	commandpkg "github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -38,12 +39,12 @@ func TestCoSLegacySharedReportedCleanupCommandRepairsOriginalOwner(t *testing.T)
 			continue
 		}
 		declarations++
-		if declaration.Hidden {
-			t.Fatal("the diagnostic repair command is hidden from the operator")
-		}
 	}
 	if declarations != 1 {
-		t.Fatalf("visible cleanup declarations=%d, want one", declarations)
+		t.Fatalf("cleanup declarations=%d, want one", declarations)
+	}
+	if tree, path := cleanupCommandTree(t); commandpkg.HiddenAtPath(tree, path) {
+		t.Fatal("the diagnostic repair command is hidden from the operator")
 	}
 	writes := f.writes
 	status, _, err := executeCommand("diagnostic-recovery", command, nil, "127.0.0.1", nil)

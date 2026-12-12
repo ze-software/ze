@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -87,19 +89,28 @@ func TestLeafCommandsReachTheStoreThroughTheForward(t *testing.T) {
 	sup := newSupervisor(slogutil.DiscardLogger(), nil, storeFactoryOf(store), nil)
 	for _, c := range []struct {
 		command string
+		leaf    string
 		typed   []string
 		want    string
 	}{
-		{cmdCreateImage, []string{"redis"}, "fetch redis"},
-		{cmdUpdateImage, []string{"web"}, "update web"},
-		{cmdUpdateImageRollback, []string{"web"}, "rollback web"},
-		{cmdDeleteImage, []string{"0123456789ab"}, "delete 0123456789ab"},
-		{cmdDeleteVolume, []string{"data", instanceKeyword, "web"}, "delete volume data of web"},
-		{cmdDeleteVolume, []string{instanceKeyword, "web", "data"}, "delete volume data of web"},
-		{cmdClearLayer, []string{"web"}, "clear web"},
+		{cmdCreateImage, leafReference, []string{"redis"}, "fetch redis"},
+		{cmdCreateImage, leafReference, []string{"reference"}, "fetch reference"},
+		{cmdUpdateImage, leafName, []string{"web"}, "update web"},
+		{cmdUpdateImage, leafName, []string{"name"}, "update name"},
+		{cmdUpdateImageRollback, leafName, []string{"web"}, "rollback web"},
+		{cmdDeleteImage, leafDigest, []string{"0123456789ab"}, "delete 0123456789ab"},
+		{cmdDeleteVolume, leafName, []string{"data", instanceKeyword, "web"}, "delete volume data of web"},
+		{cmdDeleteVolume, leafName, []string{instanceKeyword, "web", "data"}, "delete volume data of web"},
+		{cmdDeleteVolume, leafName, []string{"name", instanceKeyword, "web"}, "delete volume name of web"},
+		{cmdDeleteVolume, leafName, []string{instanceKeyword, "web", "name"}, "delete volume name of web"},
+		// A volume spelled like the keyword of the keyword-only instance
+		// leaf, in either position docs/architecture/api/commands.md names.
+		{cmdDeleteVolume, leafName, []string{instanceKeyword, instanceKeyword, "web"}, "delete volume instance of web"},
+		{cmdDeleteVolume, leafName, []string{instanceKeyword, "web", instanceKeyword}, "delete volume instance of web"},
+		{cmdClearLayer, leafName, []string{"web"}, "clear web"},
 	} {
 		store.calls = nil
-		forwarded := forwardThroughDaemon(t, c.command, c.typed)
+		forwarded := forwardThroughDaemon(t, c.command, c.leaf, c.typed)
 		status, _, err := handleCommand(context.Background(), sup, c.command, forwarded)
 		if err != nil {
 			t.Errorf("%s %v: forwarded %v, refused: %v", c.command, c.typed, forwarded, err)
@@ -121,23 +132,83 @@ func TestLeafCommandsReachTheStoreThroughTheForward(t *testing.T) {
 // METHOD: as TestLeafCommandsReachTheStoreThroughTheForward, up to the
 // forwarded words; the restart itself needs a running container.
 func TestRestartForwardsTheBoundName(t *testing.T) {
-	forwarded := forwardThroughDaemon(t, cmdRequestRestart, []string{"web"})
+	forwarded := forwardThroughDaemon(t, cmdRequestRestart, leafName, []string{"web"})
 	if !slices.Equal(forwarded, []string{"web"}) {
 		t.Errorf("the restart forwards %v, want [web]", forwarded)
+	}
+}
+
+// TestVolumeDeleteTakesTheContainerOnlyAfterItsKeyword proves the instance
+// leaf of the volume delete is bound only after its keyword, as the usage line
+// derived from the node writes it.
+//
+// VALIDATES: `delete container volume name data web`, with no instance
+// keyword, is refused by the daemon's judgment of the line, and never reaches
+// the proxy.
+// PREVENTS: the line passing the daemon's judgment with both words spare and
+// open to either leaf, then refused by the proxy as a Ze defect (no value
+// bound to its leaf) instead of as a missing instance keyword the operator
+// can type.
+func TestVolumeDeleteTakesTheContainerOnlyAfterItsKeyword(t *testing.T) {
+	if _, err := command.ValidateModelArgs(cmdDeleteVolume, []string{"data", "web"}, nil); err == nil {
+		t.Fatalf("%s [data web]: accepted with no instance keyword, want a refusal", cmdDeleteVolume)
+	}
+}
+
+// TestImageCommandUsageFollowsItsKeyword proves the usage line every help
+// surface derives from a container command's node (command.Usage) writes each
+// value after the keyword an operator types it after.
+//
+// VALIDATES: the first leaf repeats the command's last keyword. The volume
+// delete also requires the instance keyword before the container name.
+// PREVENTS: help printing a generic <value> or omitting the instance keyword.
+func TestImageCommandUsageFollowsItsKeyword(t *testing.T) {
+	resolved, err := configyang.DefaultLoader()
+	if err != nil {
+		t.Fatalf("DefaultLoader: %v", err)
+	}
+	tree := configyang.BuildCommandTree(resolved)
+	for _, c := range []struct {
+		path string
+		want string
+	}{
+		{cmdRequestRestart, "request container restart name <name>"},
+		{cmdShowList, "show container list"},
+		{cmdShowImageList, "show container image list"},
+		{cmdShowStore, "show container store"},
+		{cmdShowVolumeList, "show container volume list"},
+		{cmdCreateImage, "create container image reference <reference>"},
+		{cmdUpdateImage, "update container image name <name>"},
+		{cmdUpdateImageRollback, "update container image rollback name <name>"},
+		{cmdDeleteImage, "delete container image digest <digest>"},
+		{cmdDeleteImageAll, "delete container image all"},
+		{cmdDeleteVolume, "delete container volume name <name> instance <instance>"},
+		{cmdClearLayer, "clear container layer name <name>"},
+	} {
+		path := strings.Fields(c.path)
+		node := command.FindNode(tree, path)
+		if node == nil {
+			t.Errorf("the command tree holds no node at %q", c.path)
+			continue
+		}
+		if got := command.UsageLine(command.Usage(path, node)); got != c.want {
+			t.Errorf("usage of %q = %q, want %q", c.path, got, c.want)
+		}
 	}
 }
 
 // forwardThroughDaemon answers the words the proxy of pluginCommand forwards
 // for typed, the words after the node's path, after the two judgments the
 // daemon runs: the line's, then the forwarded words' against the plugin
-// command. A refusal by either fails the test.
-func forwardThroughDaemon(t *testing.T, pluginCommand string, typed []string) []string {
+// command. leaf is the node's leaf for the word after its keyword. A refusal
+// by either judgment fails the test.
+func forwardThroughDaemon(t *testing.T, pluginCommand, leaf string, typed []string) []string {
 	t.Helper()
 	validated, err := command.ValidateModelArgs(pluginCommand, typed, nil)
 	if err != nil {
 		t.Fatalf("%s %v: the dispatcher refused the line: %v", pluginCommand, typed, err)
 	}
-	forwarded, refusal := forwardedArgs(pluginCommand, validated)
+	forwarded, refusal := forwardedArgs(pluginCommand, leaf, validated)
 	if refusal != nil {
 		t.Fatalf("%s %v: the proxy refused: %v", pluginCommand, typed, refusal)
 	}

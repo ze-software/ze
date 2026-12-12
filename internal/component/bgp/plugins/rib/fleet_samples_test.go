@@ -7,11 +7,13 @@ package rib
 import (
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -82,9 +84,10 @@ func TestFleetSourceBGPRIBBuiltinCounts(t *testing.T) {
 	require.Equal(t, 3, statusMap["routes-in"])
 }
 
-// VALIDATES: forked bgp-rib declares show fleet source bgp-rib as hidden in
-// Stage 1 and answers execute-command over the external SDK transport with a
-// validated fleet.SourceSnapshot.
+// VALIDATES: forked bgp-rib declares show fleet source bgp-rib in Stage 1,
+// its node in ze-rib-cmd.yang hides it and carries its summary, and the plugin
+// answers execute-command over the external SDK transport with a validated
+// fleet.SourceSnapshot.
 // PREVENTS: bgp-rib source sampling working only in-process and breaking when
 // bgp-rib runs in a separate process.
 func TestFleetSourceBGPRIBForkedExecution(t *testing.T) {
@@ -96,12 +99,14 @@ func TestFleetSourceBGPRIBForkedExecution(t *testing.T) {
 			continue
 		}
 		found = true
-		require.True(t, decl.Hidden)
 		require.Equal(t, shapeDoc, decl.Shape)
-		require.NotEmpty(t, decl.ShortHelp)
 		break
 	}
 	require.True(t, found, "Stage 1 declaration must include %s", cmdFleetSourceBGPRIB)
+	tree := ribCommandTree(t)
+	require.True(t, command.HiddenAtPath(tree, strings.Fields(cmdFleetSourceBGPRIB)),
+		"%s must be hidden by ze:hidden on its node or an ancestor", cmdFleetSourceBGPRIB)
+	commandNodeSummary(t, tree, cmdFleetSourceBGPRIB)
 
 	peerRIB, err := storage.NewAddressPeerRIB(netip.MustParseAddr("192.0.2.10"))
 	require.NoError(t, err)

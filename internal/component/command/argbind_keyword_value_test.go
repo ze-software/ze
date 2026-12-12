@@ -8,14 +8,13 @@ import (
 )
 
 // volumeDefs answers the leaves of `delete container volume name`: the
-// volume (`value`, trailing the command's words) and its container
-// (`instance`), both mandatory and neither keyword-only, as the model declares
-// them.
+// volume (`name`, trailing the command's words) and its container
+// (`instance`, after its keyword). Both are mandatory.
 func volumeDefs(t *testing.T) []ArgDef {
 	t.Helper()
 	return []ArgDef{
-		mustArgDef(NewStringArg("value", nil, nil, ArgOptions{Mandatory: true})),
-		mustArgDef(NewStringArg("instance", nil, nil, ArgOptions{Mandatory: true})),
+		mustArgDef(NewStringArg("name", nil, nil, ArgOptions{Mandatory: true})),
+		mustArgDef(NewStringArg("instance", nil, nil, ArgOptions{Mandatory: true, KeywordOnly: true})),
 	}
 }
 
@@ -46,14 +45,16 @@ func TestValueSpelledLikeAKeywordBindsWhereItIsTyped(t *testing.T) {
 		{"container spelled instance, volume first", []string{"data", "instance", "instance"}, "data", "instance"},
 		{"container spelled value, volume first", []string{"data", "instance", "value"}, "data", "value"},
 		{"container spelled value, instance first", []string{"instance", "value", "data"}, "data", "value"},
+		{"container spelled name, volume first", []string{"data", "instance", "name"}, "data", "name"},
+		{"container spelled name, instance first", []string{"instance", "name", "data"}, "data", "name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			validated, err := ValidateArgs(tc.args, defs, nil)
 			if err != nil {
 				t.Fatalf("ValidateArgs(%q) refused: %v", tc.args, err)
 			}
-			if got, found := validated.Value("value"); !found || got != tc.volume {
-				t.Errorf("ValidateArgs(%q): value = %q (%v), want %q", tc.args, got, found, tc.volume)
+			if got, found := validated.Value("name"); !found || got != tc.volume {
+				t.Errorf("ValidateArgs(%q): name = %q (%v), want %q", tc.args, got, found, tc.volume)
 			}
 			if got, found := validated.Value("instance"); !found || got != tc.holder {
 				t.Errorf("ValidateArgs(%q): instance = %q (%v), want %q", tc.args, got, found, tc.holder)
@@ -115,8 +116,8 @@ func TestTailJudgmentReadsAValueSpelledLikeAKeywordAsTheBinderDoes(t *testing.T)
 		if err != nil {
 			t.Fatalf("model route refused %q: %v", words, err)
 		}
-		if got, _ := validated.Value("value"); got != "instance" {
-			t.Errorf("model route %q: value = %q, want instance", words, got)
+		if got, _ := validated.Value("name"); got != "instance" {
+			t.Errorf("model route %q: name = %q, want instance", words, got)
 		}
 		if got, _ := validated.Value("instance"); got != "web" {
 			t.Errorf("model route %q: instance = %q, want web", words, got)

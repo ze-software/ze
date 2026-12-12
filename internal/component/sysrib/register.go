@@ -276,19 +276,12 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowRIB,
-			ShortHelp:     "Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnPrefix, columnNextHop, "protocol", "priority", columnFamily, "route-type", "ecmp-paths"},
 			AddressFields: []string{columnPrefix, columnNextHop},
 		},
 		{
-			Name:      "show rib candidates",
-			ShortHelp: "Show every path each protocol offered the Loc-RIB, hidden ones included, with the import chain that hid each.",
-			Description: "Lists, per prefix, every path a protocol offered: the selected one, the ones standing by, and the ones an import chain " +
-				"hid. Each path shows its source, next hop, distance and metric, its tag, IS-IS level or OSPF route type when it carries " +
-				"one, and for a hidden path the chain that hid it: `source` (the protocol's own `filter import`) or `central` " +
-				"(`rib filter import`). `| limit prefix <prefix>` narrows the answer to one prefix, and so does the prefix " +
-				"typed alone after the command (`show rib candidates 10.0.0.0/24`).",
+			Name:          "show rib candidates",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnPrefix, columnFamily, "paths"},
 			AddressFields: []string{columnPrefix, columnNextHop},
@@ -299,14 +292,12 @@ func commandDecls() []sdk.CommandDecl {
 		},
 		{
 			Name:          cmdShowNexthopTable,
-			ShortHelp:     "Show each next hop the resolver tracks and the direct next hop it resolves to.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
 			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
 		},
 		{
 			Name:          cmdShowECMPGroups,
-			ShortHelp:     "Show each prefix the system RIB holds equal-cost paths for, whether or not Ze programs them.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnPrefix, columnFamily, "paths"},
 			AddressFields: []string{columnPrefix, columnNextHop},

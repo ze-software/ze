@@ -4,6 +4,7 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-12 { description "The descriptions of request bgp adj-rib-in query-pre-policy, eligibility and batch-validate, and of request bgp rib refresh-selected, carry the facts the bgp-adj-rib-in and bgp-rib plugins declared for these commands, now that the command node is the one source of a command's help: which paths pre-policy holds and the bgp pre-policy-rib config that retains them, what eligibility is judged for, the 256 decisions a batch holds at most, and that the refreshed session is an ordinary one."; }
     revision 2026-12-11 { description "request bgp rib inject, withdraw, withdraw protocol, withdraw router, mark-stale, purge-stale, retain-routes, release-routes, attach-community, delete-with-community, the six source commands, recovery, drain-replay, reconcile-export-local, refeed-local, refresh-selected and flowspec-gate, and request bgp adj-rib-in replay, replay routes, replay path, accept-routes, reject-routes, revalidate, enable-validation, eligibility and batch-validate, declare the words their handlers read, in the order the handlers read them, so the dispatcher judges every word and refuses one left over. The plugin commands withdraw-protocol, withdraw-router, replay-routes and replay-path are renamed to their node paths withdraw protocol, withdraw router, replay routes and replay path, because their left word is a sibling command. clear bgp rib out declares its family ze:keyword-only, as its handler reads it only after the keyword family, so a bare family after the selector is refused as a word the command does not take. The plugin commands withdraw and replay are renamed withdraw peer and replay peer, so the keyword peer types the address in the position where their sibling commands put an action keyword (CLI grammar R6 and R11), and eligibility names its JSON word query, as a leaf named after the verb request would be read as the value typed after that verb. The nodes of the plugin-to-plugin commands request bgp rib source, request bgp adj-rib-in replay routes, replay path and eligibility carry ze:hidden, as their plugins declare those commands hidden, so no operator help, completion or catalog lists them. request bgp adj-rib-in disable-validation, and the hidden claim-replay, query-routes, query-pre-policy and query-status, gain the nodes they lacked, each declaring no leaf, so every command bgp-adj-rib-in serves has its node and a word typed after one of them is refused."; }
 
     grouping physical-source {
@@ -805,8 +806,8 @@ come in that order.";
                     ze:hidden true;
                     ze:command "ze-bgp:rib-refresh-selected";
                     ze:task-support forbidden;
-                    description "Runs a settled selected-output refresh for one captured session and family,
-or, after the prefix keyword, for the keys listed only.";
+                    description "Runs a settled selected-output refresh for one captured ordinary session and
+family, or, after the prefix keyword, for the keys listed only.";
                     ze:help "Refresh the selected output of one session and family.";
 
                     uses bound-session;
@@ -1177,8 +1178,10 @@ it is refused.";
                     ze:command "ze-bgp:adj-rib-in-query-pre-policy";
                     ze:task-support forbidden;
                     description "Answers the received routes retained before import policy for show bgp rib |
-pre-policy. The peer comes with the request's peer selector; the command takes no
-argument: a word typed after it is refused.";
+pre-policy: each path as it arrived, before an import policy accepted, changed or
+rejected it. Configure bgp pre-policy-rib to retain a peer and family. The peer comes
+with the request's peer selector; the command takes no argument: a word typed after it
+is refused.";
                     ze:help "Query routes retained before import policy for show bgp rib | pre-policy.";
                 }
 
@@ -1198,8 +1201,9 @@ argument: a word typed after it is refused.";
                     ze:hidden true;
                     ze:command "ze-bgp:adj-rib-in-eligibility";
                     ze:task-support forbidden;
-                    description "Answers whether stored paths are eligible, for a route reflector or route
-server that relays them. The query is one JSON word.";
+                    description "Answers whether each named stored path is eligible for selection and
+advertisement, for a route reflector or route server that relays them. The query is one
+JSON word.";
                     ze:help "Answer the eligibility of stored paths.";
 
                     leaf query {
@@ -1214,9 +1218,9 @@ server that relays them. The query is one JSON word.";
                     config false;
                     ze:command "ze-bgp:adj-rib-in-batch-validate";
                     ze:task-support forbidden;
-                    description "Applies several validation decisions at once. Each decision is nine words: the
-action, the peer, the family, the prefix, the path ID, the state, the message ID, the peer
-owner and the connection ID.";
+                    description "Applies several validation decisions at once, at most 256 in one call; a
+larger batch is refused. Each decision is nine words: the action, the peer, the family,
+the prefix, the path ID, the state, the message ID, the peer owner and the connection ID.";
                     ze:help "Apply a batch of validation decisions.";
 
                     leaf decision {

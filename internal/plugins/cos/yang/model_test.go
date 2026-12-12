@@ -1,12 +1,13 @@
 // Design: docs/architecture/config/yang-config-design.md -- separate configuration and runtime commands.
-// Related: ../session_transaction.go -- the hidden subscriber transaction declaration.
+// Related: ../session_transaction.go -- the subscriber transaction declaration.
+// Related: ze-cos-cmd.yang -- the hidden subscriber transaction node.
 
 //go:build ze_l2tp
 
 package yang_test
 
 import (
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -16,10 +17,14 @@ import (
 	"github.com/ze-software/ze/internal/plugins/cos"
 )
 
+// sessionCommandPath is the hidden subscriber transaction command of the
+// class-of-service plugin.
+const sessionCommandPath = "request class-of-service session"
+
 // TestCoSSessionCommandStaysOutsideConfiguration loads the real configuration
-// schema and plugin declaration. Profiles remain configurable, while the
-// subscriber transaction retains its argument and hidden status outside the
-// configuration navigation tree.
+// schema, plugin declaration and command node. Profiles remain configurable,
+// while the subscriber transaction retains its argument and hidden status,
+// both read from its node, outside the configuration navigation tree.
 func TestCoSSessionCommandStaysOutsideConfiguration(t *testing.T) {
 	resolved, err := configyang.DefaultLoader()
 	if err != nil {
@@ -45,30 +50,41 @@ func TestCoSSessionCommandStaysOutsideConfiguration(t *testing.T) {
 	}
 	found := false
 	for _, declaration := range registered.Commands {
-		if declaration.Name != "request class-of-service session" {
+		if declaration.Name != sessionCommandPath {
 			continue
 		}
 		if found {
 			t.Fatal("subscriber class-of-service transaction is declared more than once")
 		}
 		found = true
-		if !slices.Equal(declaration.Args, []string{"transaction"}) {
-			t.Errorf("session command arguments = %v, want [transaction]", declaration.Args)
-		}
-		if !declaration.Hidden {
-			t.Error("internal subscriber transaction command is no longer hidden")
-		}
-		listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
-			Path: declaration.Name, Kind: command.KindPlugin, Hidden: declaration.Hidden,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if listed {
-			t.Error("internal subscriber transaction command is offered on a daemon surface")
-		}
 	}
 	if !found {
 		t.Fatal("plugin declaration lost request class-of-service session")
+	}
+
+	// The argument and the hidden flag are the node's: its leaves and its
+	// ze:hidden in ze-cos-cmd.yang are their only declaration.
+	tree := configyang.BuildCommandTree(resolved)
+	path := strings.Fields(sessionCommandPath)
+	node := command.FindNode(tree, path)
+	if node == nil {
+		t.Fatal("registered command tree lost the request class-of-service session node")
+	}
+	wantUsage := sessionCommandPath + " transaction <transaction>"
+	if usage := command.UsageLine(command.Usage(path, node)); usage != wantUsage {
+		t.Errorf("session command usage = %q, want %q", usage, wantUsage)
+	}
+	hidden := command.HiddenAtPath(tree, path)
+	if !hidden {
+		t.Error("internal subscriber transaction command is no longer hidden")
+	}
+	listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
+		Path: sessionCommandPath, Kind: command.KindPlugin, Hidden: hidden,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed {
+		t.Error("internal subscriber transaction command is offered on a daemon surface")
 	}
 }

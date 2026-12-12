@@ -1444,10 +1444,9 @@ func rrEORCmd(fam string) string {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowRR,
-			ShortHelp: "Show route reflector status and peer counts",
-			Shape:     "doc",
-			Columns:   []string{"running", keyPeers, "peers-up"},
+			Name:    cmdShowRR,
+			Shape:   "doc",
+			Columns: []string{"running", keyPeers, "peers-up"},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRR, Summary: "Show route reflector running state and peer counts"},
 				{Command: cmdShowRR + " | status", Summary: "Show route reflector operational state"},
@@ -1456,7 +1455,6 @@ func commandDecls() []sdk.CommandDecl {
 		},
 		{
 			Name:          cmdShowRRPeers,
-			ShortHelp:     "Show route reflector client peer states",
 			Shape:         "tab",
 			Columns:       []string{keyAddress, keyRemote, "up"},
 			AddressFields: []string{keyAddress},

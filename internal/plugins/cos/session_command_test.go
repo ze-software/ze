@@ -33,7 +33,7 @@ func TestSessionCommandIsInRegisteredYANG(t *testing.T) {
 	assert.Equal(t, wireSessionCommand, sessionCommandRPC().WireMethod, "the proxy serves the node's wire method")
 	assert.Equal(t, sessionCommand, sessionCommandRPC().PluginCommand, "the proxy forwards to the plugin's command")
 	require.Len(t, node.ArgDefs, 1, "the command takes one argument")
-	assert.True(t, node.Hidden, "the plugin declares the command hidden, so its node is")
+	assert.True(t, node.Hidden, "the node carries ze:hidden, the command's only hidden flag")
 }
 
 // VALIDATES: the words l2tp-auth-radius hands request class-of-service session

@@ -3,6 +3,7 @@ module ze-rsvp-te-cmd {
     prefix rsvptecmd;
     import ze-extensions { prefix ze; }
     description "show rsvp-te ... command tree. Owned by the rsvp-te component so that removing it removes these command nodes together with the handlers. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-12 { description "The description of show rsvp-te tunnel names the fields its answer carries: the endpoint, the tunnel ID, the state, the bandwidth and the explicit route hop count of each ingress LSP. The rsvp-te plugin declared the bandwidth and the hop count before the command node became the one source of a command's help, and the answer carries no tunnel name and no active LSP field."; }
     revision 2026-06-03 { description "Relocated show rsvp-te ... out of the central show schema (plugin self-containment)."; }
     revision 2026-06-19 { description "Add show rsvp-te fast-reroute (RFC 4090 protection state)."; }
 
@@ -35,7 +36,8 @@ interface.";
             container tunnel {
                 config false;
                 ze:command "ze-rsvpte:show-rsvp-te-tunnel";
-                description "Returns tunnel name, endpoints, signaling state, and active LSP.";
+                description "Returns, for each LSP this router signals as ingress, the tunnel endpoint,
+the tunnel ID, the signaling state, the bandwidth and the explicit route hop count.";
                 ze:help "Show configured RSVP-TE tunnels and their current state.";
             }
 

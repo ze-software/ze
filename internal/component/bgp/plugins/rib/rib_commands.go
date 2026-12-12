@@ -128,21 +128,22 @@ type PipelineHandler func(r *RIBManager, selector string, args []string, pipe []
 // driven by declared pipe operations.
 const cmdShowRIB = "show bgp rib"
 
-// ribCommandEntry holds a registered command handler and its help text. run
-// takes the declared list for every command: a command registered through
-// registerCommand refuses a non-empty one rather than ignore it.
+// ribCommandEntry holds a registered command handler. run takes the declared
+// list for every command: a command registered through registerCommand
+// refuses a non-empty one rather than ignore it. A command's summary,
+// explanation and hidden flag are statements of its node in the bgp-rib
+// command modules (ze-rib-cmd.yang, ze-bgp-replay-cmd.yang), never entries
+// of this table.
 type ribCommandEntry struct {
-	run         PipelineHandler
-	Description string
+	run PipelineHandler
 }
 
 // registeredCommands is the command dispatch table. It is built once, by
 // registerBuiltinCommands, and read-only after that, so it needs no mutex.
 //
 // The build happens at init() in every process linking the composition root:
-// this plugin's init() calls commandDecls() (rib.go) to put the declaration on
-// its registry.Registration, and commandDecls() reads the table for each
-// command's summary rather than restating it.
+// this plugin's init() calls commandDecls() (rib.go), which builds the table
+// first, to put the declaration on its registry.Registration.
 var registeredCommands = map[string]*ribCommandEntry{}
 
 // builtinsOnce guards against concurrent/double-registration of builtin commands.
@@ -154,8 +155,8 @@ var builtinsOnce sync.Once
 // The engine hands a command only the operations it declared, so a non-empty
 // list here means a declaration and this table disagree. The entry refuses it,
 // naming the first operation, rather than answer as if it had not been typed.
-func registerCommand(name, help string, handler CommandHandler) error {
-	return registerPipelineCommand(name, help, func(r *RIBManager, selector string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+func registerCommand(name string, handler CommandHandler) error {
+	return registerPipelineCommand(name, func(r *RIBManager, selector string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 		if len(pipe) > 0 {
 			return statusError, "", refuseUndeclaredOperation(name, pipe[0].Name)
 		}
@@ -166,11 +167,11 @@ func registerCommand(name, help string, handler CommandHandler) error {
 // registerPipelineCommand adds a command that reads the declared pipe
 // operations to the dispatch table. Returns an error if the command name is
 // already registered.
-func registerPipelineCommand(name, help string, handler PipelineHandler) error {
+func registerPipelineCommand(name string, handler PipelineHandler) error {
 	if _, exists := registeredCommands[name]; exists {
 		return fmt.Errorf("RIB command %q already registered", name)
 	}
-	registeredCommands[name] = &ribCommandEntry{run: handler, Description: help}
+	registeredCommands[name] = &ribCommandEntry{run: handler}
 	return nil
 }
 
@@ -217,24 +218,23 @@ func registerBuiltinCommands() {
 func doRegisterBuiltinCommands() {
 	builtins := []struct {
 		names   []string
-		help    string
 		handler CommandHandler
 	}{
-		{[]string{"request bgp rib recovery"}, "Read source-owned DOWN recovery", (*RIBManager).recoveryCommand},
-		{[]string{cmdDrainReplay}, "Replay Adj-RIB-Out for BGP graceful shutdown drain", (*RIBManager).drainReplayCommand},
-		{[]string{ribevents.ReconcileExportLocalCommand}, "Reconcile non-selected local Adj-RIB-Out entries after export policy change", (*RIBManager).reconcileExportLocalCommand},
-		{[]string{ribevents.RefeedLocalCommand}, "Rebuild direct local Adj-RIB-Out rows for one captured session and family", (*RIBManager).refeedLocalCommand},
-		{[]string{ribevents.RefreshSelectedCommand}, "Run a settled selected-output refresh for one captured ordinary session and family", (*RIBManager).refreshSelectedCommand},
-		{[]string{flowSpecGateCommand}, "Answer the FlowSpec lookup for another process", (*RIBManager).flowSpecGateAnswerCommand},
-		{[]string{cmdFleetSourceBGPRIB}, "Read BGP RIB route count for fleet sampling", (*RIBManager).fleetSourceCommand},
-		{[]string{"clear bgp rib in"}, "Clear Adj-RIB-In routes",
+		{[]string{"request bgp rib recovery"}, (*RIBManager).recoveryCommand},
+		{[]string{cmdDrainReplay}, (*RIBManager).drainReplayCommand},
+		{[]string{ribevents.ReconcileExportLocalCommand}, (*RIBManager).reconcileExportLocalCommand},
+		{[]string{ribevents.RefeedLocalCommand}, (*RIBManager).refeedLocalCommand},
+		{[]string{ribevents.RefreshSelectedCommand}, (*RIBManager).refreshSelectedCommand},
+		{[]string{flowSpecGateCommand}, (*RIBManager).flowSpecGateAnswerCommand},
+		{[]string{cmdFleetSourceBGPRIB}, (*RIBManager).fleetSourceCommand},
+		{[]string{"clear bgp rib in"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibClearInRequiresA
 				}
 				return statusDone, r.inboundEmpty(args[0]), nil
 			}},
-		{[]string{"clear bgp rib out"}, "Resend Adj-RIB-Out routes",
+		{[]string{"clear bgp rib out"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibClearOutRequiresA
@@ -245,9 +245,9 @@ func doRegisterBuiltinCommands() {
 				}
 				return statusDone, r.outboundResend(args[0], family), nil
 			}},
-		{[]string{ownerExcludedResendCommand}, "Replay to captured destinations except one original owner", (*RIBManager).ownerExcludedResendCommand},
-		{[]string{boundReplayCommand}, "Replay routes to an already captured BGP session", (*RIBManager).boundReplayCommand},
-		{[]string{"request bgp rib retain-routes"}, "Retain peer routes: <selector> [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner",
+		{[]string{ownerExcludedResendCommand}, (*RIBManager).ownerExcludedResendCommand},
+		{[]string{boundReplayCommand}, (*RIBManager).boundReplayCommand},
+		{[]string{"request bgp rib retain-routes"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibRetainRoutesRequiresA
@@ -271,36 +271,34 @@ func doRegisterBuiltinCommands() {
 				}
 				return statusDone, result, nil
 			}},
-		{[]string{"request bgp rib release-routes"}, "Release retained peer RIB",
+		{[]string{"request bgp rib release-routes"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibReleaseRoutesRequiresA
 				}
 				return statusDone, r.releaseRoutes(args[0]), nil
 			}},
-		{[]string{"request bgp rib mark-stale"}, "Mark peer routes at stale level",
+		{[]string{"request bgp rib mark-stale"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.markStaleCommand(args)
 			}},
-		{[]string{"request bgp rib purge-stale"}, "Purge stale routes for peer",
+		{[]string{"request bgp rib purge-stale"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.purgeStaleCommand(args)
 			}},
-		{[]string{"request bgp rib inject"}, "Inject route into adj-rib-in: <peer> <family> <prefix> [origin <igp|egp|incomplete>] [nhop|nexthop <ip>] [aspath <asn,asn,...>] [localpref <n>] [med <n>]",
+		{[]string{"request bgp rib inject"},
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.injectRoute(sel, args)
 			}},
-		{[]string{"request bgp rib withdraw peer"}, "Withdraw route from adj-rib-in: <peer> <family> <prefix>",
+		{[]string{"request bgp rib withdraw peer"},
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.withdrawRoute(sel, args)
 			}},
-		{[]string{"show bgp rib rpf"}, "Reverse-path forwarding lookup in the Loc-RIB",
+		{[]string{"show bgp rib rpf"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.rpfLookup(args)
 			}},
-		// The three words are the model's (ze-rib-cmd.yang), not this
-		// sentence's.
-		{[]string{"request bgp rib fastpath"}, "Switch or report the zero-copy forward-handle fast path (rib-arch-6)",
+		{[]string{"request bgp rib fastpath"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.fastpathCommand(args)
 			}},
@@ -308,7 +306,7 @@ func doRegisterBuiltinCommands() {
 
 	for _, b := range builtins {
 		for _, name := range b.names {
-			if err := registerCommand(name, b.help, b.handler); err != nil {
+			if err := registerCommand(name, b.handler); err != nil {
 				panic("BUG: rib command " + name + " registered twice: " + err.Error())
 			}
 		}
@@ -317,7 +315,6 @@ func doRegisterBuiltinCommands() {
 	// The unified RIB inspection command builds its view and filter stages from
 	// the declared pipe operations alone (showPipeline).
 	if err := registerPipelineCommand(cmdShowRIB,
-		"Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB",
 		func(r *RIBManager, sel string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 			if refusal, refused := refuseRouteReadArguments(cmdShowRIB, args); refused {
 				return commandAnswer(refusal)

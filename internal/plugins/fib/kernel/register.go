@@ -453,7 +453,6 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowKernel,
-			ShortHelp:     "Show the routes this backend programmed into the Linux forwarding table.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop"},
 			AddressFields: []string{"prefix", "next-hop"},

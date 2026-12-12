@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -217,11 +218,18 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		cmdShowSPFLog:    {shape: shapeTab},
 	}
 
+	// Whether a command is hidden is its node's ze:hidden, on the node or an
+	// ancestor, so each declared command is judged on the registered tree.
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	tree := configyang.BuildCommandTree(resolved)
 	decls := commandDecls()
 	showFound := make(map[string]sdk.CommandDecl)
 	for i := range decls {
 		d := decls[i]
-		require.False(t, d.Hidden, "command %q must not be hidden", d.Name)
+		path := strings.Fields(d.Name)
+		require.NotNil(t, command.FindNode(tree, path), "command %q has no node in the registered command schema", d.Name)
+		require.False(t, command.HiddenAtPath(tree, path), "command %q must not be hidden", d.Name)
 		if strings.HasPrefix(d.Name, "show ") {
 			showFound[d.Name] = d
 		}

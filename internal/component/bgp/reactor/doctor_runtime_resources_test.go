@@ -240,7 +240,7 @@ func TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations(t *testing.T) {
 					Description: "Test provider of the source recovery command",
 					RunEngine:   func(net.Conn) int { return 0 },
 					CLIHandler:  func([]string) int { return 0 },
-					Commands:    []rpc.CommandDecl{{Name: recoveryCommandName, Hidden: true}},
+					Commands:    []rpc.CommandDecl{{Name: recoveryCommandName}},
 				}))
 			}
 			r := &Reactor{config: &Config{Plugins: tt.endpoints}, peers: make(map[netip.AddrPort]*Peer)}

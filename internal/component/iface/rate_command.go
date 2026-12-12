@@ -65,23 +65,11 @@ var ErrRatePluginAbsent = errors.New("the interface plugin, which measures inter
 // (docs/architecture/plugin/plugin-system.md, "The process boundary").
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{
-			Name:      RateCommand,
-			ShortHelp: "Show per-second traffic rates on your interfaces.",
-		},
-		{
-			Name:      PPPoEClientCommand,
-			ShortHelp: "Show each PPPoE client: session, addresses, learned DNS servers and delegated prefixes.",
-		},
-		{
-			Name:      DelegatedPrefixCommand,
-			ShortHelp: "Show the /64 each LAN unit takes from a delegated prefix, and its source.",
-		},
-		{
-			Name:      FleetSourceCommand,
-			ShortHelp: "Return local physical interface metric readings for fleet sampling.",
-			Hidden:    true,
-		},
+		{Name: RateCommand},
+		{Name: PPPoEClientCommand},
+		{Name: DelegatedPrefixCommand},
+		// Hidden by the ze:hidden its node carries (ze-iface-show-cmd.yang).
+		{Name: FleetSourceCommand},
 	}
 }
 

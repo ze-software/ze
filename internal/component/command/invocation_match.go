@@ -40,6 +40,12 @@ func MatchInvocationPathFields(tokens, pathFields []string, defs []ArgDef) ([]st
 		}
 		if len(defs) > 0 && inIdx+1 < len(tokens) {
 			if def := findDefByNameFold(defs, keyTok); def != nil && def.Kind() != ArgFlag && !def.positionalOnly {
+				// A keyword-only pair can precede the last leaf's value.
+				// Leave both leaves to the binder so it can read either
+				// order and recognize a value spelled like the keyword.
+				if keyIdx+1 == len(pathFields) && startsKeywordOnlyPair(tokens[inIdx+1:], defs) {
+					return tokens[inIdx+1:], selectors, true
+				}
 				nextMatchesPath := keyIdx+1 < len(pathFields) && strings.EqualFold(tokens[inIdx+1], pathFields[keyIdx+1])
 				if !nextMatchesPath {
 					// The keyword declares the slot. ValidateArgs later names any

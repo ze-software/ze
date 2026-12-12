@@ -682,7 +682,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	if len(tail) == 0 {
 		return tailJudgment{kept: tail}, nil
 	}
-	claimed, typed := keywordClaims(tail, defs, groups)
+	claimed, typed := keywordClaims(path, tail, defs, groups)
 	if len(tail) == 1 && !claimed[0] && isViewOf(path, head, tail[0]) {
 		return tailJudgment{stages: [][]string{{strings.ToLower(tail[0])}}}, nil
 	}
@@ -831,7 +831,7 @@ func openToBareWord(def *ArgDef, typed map[string]bool, bound []string) bool {
 // A word spelled like a leaf's keyword is claimed as that keyword unless it is
 // typed where it is a value (keywordIsValueAt), as ValidateArgs binds it, so
 // the judgment and the binder agree on which word is which leaf's value.
-func keywordClaims(tail []string, defs []ArgDef, groups ModifierClaims) (claimed []bool, typed map[string]bool) {
+func keywordClaims(path string, tail []string, defs []ArgDef, groups ModifierClaims) (claimed []bool, typed map[string]bool) {
 	claimed = make([]bool, len(tail))
 	if len(defs) == 0 && groups.IsEmpty() {
 		return claimed, nil
@@ -847,7 +847,7 @@ func keywordClaims(tail []string, defs []ArgDef, groups ModifierClaims) (claimed
 			}
 			continue
 		}
-		if keywordIsValueAt(tail, i, def, defs, typed) {
+		if keywordIsValueAt(path, tail, i, def, defs, typed) {
 			continue
 		}
 		claimed[i] = true

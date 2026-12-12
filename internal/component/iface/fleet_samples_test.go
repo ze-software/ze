@@ -5,11 +5,32 @@ package iface
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	ifaceyang "github.com/ze-software/ze/internal/component/iface/yang"
 	"github.com/ze-software/ze/pkg/fleet"
 )
+
+// ifaceShowCommandTree builds the command tree of ze-iface-show-cmd.yang, the
+// module that declares the fleet source command's node.
+func ifaceShowCommandTree(t *testing.T) *command.Node {
+	t.Helper()
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions, ifaceyang.ZeIfaceShowCmd); err != nil {
+		t.Fatalf("load ze-iface-show-cmd.yang: %v", err)
+	}
+	schema, err := loader.Resolve()
+	if err != nil {
+		t.Fatalf("resolve ze-iface-show-cmd.yang: %v", err)
+	}
+	return configyang.BuildCommandTree(schema)
+}
 
 func ifaceReadingMap(t *testing.T, snap *fleet.SourceSnapshot) map[string]fleet.SourceReading {
 	t.Helper()
@@ -206,8 +227,8 @@ func TestFleetSampleTrackerResetsOnDiscontinuity(t *testing.T) {
 
 // VALIDATES: zero physical interfaces up reports real zeros, nil Stats omits
 // traffic rates without failing interface counts, and backend errors return an
-// error instead of synthetic zeros. Also checks executeCommand dispatch and
-// Hidden declaration in commandDecls.
+// error instead of synthetic zeros. Also checks executeCommand dispatch, the
+// fleet source command in commandDecls, and the ze:hidden of its node.
 // PREVENTS: absent/zero confusion or hidden command leaking into visible decls.
 func TestFleetSampleTrackerEdgeCasesAndCommandWiring(t *testing.T) {
 	t.Run("zero-physical-interfaces-up-reports-real-zero", func(t *testing.T) {
@@ -247,14 +268,27 @@ func TestFleetSampleTrackerEdgeCasesAndCommandWiring(t *testing.T) {
 	})
 
 	t.Run("command-decl-hidden-and-executeCommand", func(t *testing.T) {
-		foundHidden := false
+		declared := false
 		for _, decl := range commandDecls() {
 			if decl.Name == FleetSourceCommand {
-				foundHidden = decl.Hidden
+				declared = true
 			}
 		}
-		if !foundHidden {
-			t.Fatal("commandDecls missing hidden FleetSourceCommand")
+		if !declared {
+			t.Fatal("commandDecls missing FleetSourceCommand")
+		}
+		// The hidden flag is the node's ze:hidden, the only place it is declared.
+		tree := ifaceShowCommandTree(t)
+		path := strings.Fields(FleetSourceCommand)
+		node := command.FindNode(tree, path)
+		if node == nil {
+			t.Fatalf("ze-iface-show-cmd.yang has no node for %q", FleetSourceCommand)
+		}
+		if !node.Hidden {
+			t.Fatalf("the node of %q carries no ze:hidden", FleetSourceCommand)
+		}
+		if !command.HiddenAtPath(tree, path) {
+			t.Fatalf("%q is not hidden at its path", FleetSourceCommand)
 		}
 
 		_, cleanup := withStubBackend(t, []InterfaceInfo{

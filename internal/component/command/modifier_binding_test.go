@@ -15,7 +15,7 @@ import (
 // the groups of node.
 func bindLine(t *testing.T, node *Node, line string) (ValidatedArgs, error) {
 	t.Helper()
-	return validateArgs(strings.Fields(line), nil, ModifierClaimsOf(node), nil)
+	return validateArgs("", strings.Fields(line), nil, ModifierClaimsOf(node), nil)
 }
 
 // TestValidateCommandArgsBindsModifierGroups asks whether the leaves of a

@@ -67,12 +67,12 @@ var errUnknownCommand = errors.New("irr: unknown command")
 // running daemon agree (./le plugin declarations check).
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdShowIRR, ShortHelp: "Show the stored IRR datasets and their refresh schedule"},
-		{Name: cmdUpdateIRRAll, ShortHelp: "Fetch every referenced IRR dataset now"},
-		{Name: cmdUpdateIRRAsn, ShortHelp: "Fetch the IRR dataset of an AS number now", Args: []string{"<asn>"}},
-		{Name: cmdUpdateIRRAsSet, ShortHelp: "Fetch the IRR dataset of an AS-SET now", Args: []string{"<as-set>"}},
-		{Name: cmdClearIRRAsn, ShortHelp: "Remove the stored IRR dataset of an AS number", Args: []string{"<asn>"}},
-		{Name: cmdClearIRRAsSet, ShortHelp: "Remove the stored IRR dataset of an AS-SET", Args: []string{"<as-set>"}},
+		{Name: cmdShowIRR},
+		{Name: cmdUpdateIRRAll},
+		{Name: cmdUpdateIRRAsn},
+		{Name: cmdUpdateIRRAsSet},
+		{Name: cmdClearIRRAsn},
+		{Name: cmdClearIRRAsSet},
 	}
 }
 

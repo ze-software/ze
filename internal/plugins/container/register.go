@@ -40,7 +40,7 @@ func registerContainer() {
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.
 	pluginserver.RegisterRPCs(append([]pluginserver.RPCRegistration{
-		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart), PluginCommand: cmdRequestRestart},
+		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart, leafName), PluginCommand: cmdRequestRestart},
 		listCommandRPC(),
 	}, imageCommandRPCs()...)...)
 

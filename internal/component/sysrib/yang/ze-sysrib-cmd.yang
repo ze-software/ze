@@ -8,6 +8,12 @@ module ze-sysrib-cmd {
     // nodes with the handlers that forward them (cmd_show.go).
     description "The show commands of the system RIB plugin.";
 
+    revision 2026-12-12 {
+        description "The description of show rib candidates carries what the plugin declared for the
+command before the command node became the one source of its help: the three kinds of
+path it lists, the fields each path shows, and the two chains that can hide one.";
+    }
+
     revision 2026-12-11 {
         description "Initial revision: show rib, show rib candidates, show nexthop-table and show
 ecmp-groups, declared in YANG so every RPC has a node and the dispatcher judges the words
@@ -29,9 +35,12 @@ equal-cost paths. The command takes no argument: a word typed after it is refuse
             container candidates {
                 config false;
                 ze:command "ze-sysrib:show-rib-candidates";
-                description "Lists, per prefix, every path a protocol offered the Loc-RIB, hidden ones
-included, with the import chain that hid each. One word typed after the command is the
-prefix it narrows to, run as | limit prefix <prefix>; any other word is refused.";
+                description "Lists, per prefix, every path a protocol offered the Loc-RIB: the selected
+path, the paths standing by and the paths an import chain hid. Each path shows its source, next hop, distance and
+metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path
+the chain that hid it: source (the protocol's own filter import) or central (rib filter
+import). One word typed after the command is the prefix it narrows to, run as | limit
+prefix <prefix>; any other word is refused.";
                 ze:help "Show every path each protocol offered the Loc-RIB.";
             }
         }

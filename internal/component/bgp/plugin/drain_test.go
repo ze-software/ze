@@ -94,10 +94,8 @@ func startStubRIBDrainServer(t *testing.T, handlers stubRIBHandlers) (*reactor.R
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	results := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{
-		Name:      "request bgp rib drain-replay",
-		ShortHelp: "Replay Adj-RIB-Out during graceful-shutdown drain",
-		Hidden:    true,
-		Timeout:   5 * time.Second,
+		Name:    "request bgp rib drain-replay",
+		Timeout: 5 * time.Second,
 	}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "drain-replay command must register: %s", results[0].Error)

@@ -122,7 +122,7 @@ func TestPluginFailuresRegisterWithdrawAndRollback(t *testing.T) {
 	decls := []rpc.CommandDecl{
 		{Name: "show undeclared"},
 		{Name: alphaCmd, Failures: []rpc.CommandFailureDecl{f1}},
-		{Name: replayCmd, Hidden: true, Failures: []rpc.CommandFailureDecl{f2}},
+		{Name: replayCmd, Failures: []rpc.CommandFailureDecl{f2}},
 	}
 
 	converted, err := PluginFailuresFromDecls(decls)

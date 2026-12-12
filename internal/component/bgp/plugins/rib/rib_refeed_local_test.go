@@ -78,12 +78,11 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 	for _, decl := range commandDecls() {
 		if decl.Name == ribevents.RefeedLocalCommand {
 			foundDecl = true
-			assert.True(t, decl.Hidden)
 			assert.Equal(t, shapeMap, decl.Shape)
-			assert.NotEmpty(t, decl.ShortHelp)
 		}
 	}
 	require.True(t, foundDecl, "refeed-local must be declared in commandDecls()")
+	assertHiddenCommandNode(t, ribCommandTree(t), ribevents.RefeedLocalCommand)
 	require.NotNil(t, registeredCommands[ribevents.RefeedLocalCommand])
 
 	r := newTestRIBManager(t)

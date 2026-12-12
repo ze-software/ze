@@ -151,7 +151,6 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowP4,
-			ShortHelp:     "Show the routes this backend programmed into the P4 forwarding pipeline.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop"},
 			AddressFields: []string{"prefix", "next-hop"},

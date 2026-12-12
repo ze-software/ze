@@ -234,11 +234,7 @@ type rPKIPlugin struct {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      commandShowRPKI,
-			ShortHelp: "Show RPKI validation counters, actions, and RTR cache servers",
-			Description: "Shows RPKI validation counters, effective origin and ASPA actions, " +
-				"RTR cache server sessions, and lazy ROA/ASPA counts. Narrow or materialize " +
-				"branches with | status, | summary, | cache, | roas, | aspas, and | limit.",
+			Name:  commandShowRPKI,
 			Shape: shapeTab,
 			Columns: []string{
 				columnAddress, "port", "preference", columnState, "synced", "version",
@@ -259,11 +255,7 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: "show bgp rpki | aspas | limit asn 65001", Summary: "Show ASPA providers for a customer ASN"},
 			},
 		},
-		{
-			Name:      "request bgp rpki validate",
-			ShortHelp: "Validate a prefix against the ROA cache",
-			Args:      []string{"<prefix>", "<origin-asn>"},
-		},
+		{Name: "request bgp rpki validate"},
 	}
 }
 

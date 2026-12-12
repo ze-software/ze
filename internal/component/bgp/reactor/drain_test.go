@@ -2909,10 +2909,8 @@ func TestBGPDrainOrderingNoLockHeld(t *testing.T) {
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	res := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{
-		Name:      drainReplayCommand,
-		ShortHelp: "test drain replay",
-		Hidden:    true,
-		Timeout:   5 * time.Second,
+		Name:    drainReplayCommand,
+		Timeout: 5 * time.Second,
 	}})
 	require.Len(t, res, 1)
 	require.True(t, res[0].OK)

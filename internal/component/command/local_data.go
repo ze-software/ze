@@ -694,7 +694,7 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	// The same claims bind the words of each group to its leaves, so the
 	// handler reads a group's leaf with ValidatedArgs.Value, as on the
 	// dispatcher's route (ValidateCommandArgs).
-	validated, err := validateArgs(judged.kept, defs, groups, preMatched)
+	validated, err := validateArgs(path, judged.kept, defs, groups, preMatched)
 	faults, listed := errors.AsType[*ArgumentFaults](err)
 	if !listed {
 		if err == nil && len(operations) > 0 {

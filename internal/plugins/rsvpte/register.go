@@ -1315,27 +1315,23 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowLSP,
-			ShortHelp:     "Show each signaling session with its LSP state, role, bandwidth and labels.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "sender-address", "state", "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
 			AddressFields: []string{"tunnel-endpoint", "sender-address"},
 		},
 		{
-			Name:      "show rsvp-te interface",
-			ShortHelp: "Show the bandwidth each interface reserves and the amount still available.",
-			Shape:     rpc.AnswerTypeTable,
-			Columns:   []string{"name", "available-bandwidth", "reserved-bandwidth", "max-reservable", "max-bandwidth"},
+			Name:    "show rsvp-te interface",
+			Shape:   rpc.AnswerTypeTable,
+			Columns: []string{"name", "available-bandwidth", "reserved-bandwidth", "max-reservable", "max-bandwidth"},
 		},
 		{
 			Name:          "show rsvp-te tunnel",
-			ShortHelp:     "Show each tunnel with its state, bandwidth and explicit route hop count.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"tunnel-endpoint", "tunnel-id", "state", fieldBandwidth, "ero-hops"},
 			AddressFields: []string{"tunnel-endpoint"},
 		},
 		{
 			Name:          "show rsvp-te fast-reroute",
-			ShortHelp:     "Show each bypass LSP and each protected LSP, with the protection state of each.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "kind", "state", "mode", "node-protection", "protection-available", "protection-in-use", "bypass"},
 			AddressFields: []string{"tunnel-endpoint"},

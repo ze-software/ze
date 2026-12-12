@@ -86,11 +86,7 @@ func SetLogger(l *slog.Logger) {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      cmdShowHealthcheck,
-			ShortHelp: "Show healthcheck probe status",
-			Description: "Shows configured healthcheck probes, watchdog groups, FSM state, and " +
-				"probe timing parameters wrapped in a probes array. Narrow by probe name with " +
-				"| limit name <name>, or view | status or | summary.",
+			Name:            cmdShowHealthcheck,
 			Shape:           "tab",
 			DefaultSelector: limitKeyName,
 			Columns: []string{
@@ -106,8 +102,7 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:      cmdClearHealthcheck,
-			ShortHelp: "Reset healthcheck probe to INIT",
+			Name: cmdClearHealthcheck,
 			// handleReset answers a report of what it did rather than a data
 			// set, so it keeps the derived-at-apply-time behavior every
 			// undeclared action command has.

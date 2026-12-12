@@ -65,49 +65,44 @@ const (
 	cmdRIBSourcePurgeStale          = "request bgp rib source purge-stale"
 	cmdRIBSourceAttachCommunity     = "request bgp rib source attach-community"
 	cmdRIBSourceDeleteWithCommunity = "request bgp rib source delete-with-community"
-
-	helpRIBSourceRetainRoutes        = "Retain one original received connection"
-	helpRIBSourceReleaseRoutes       = "Release one original retained connection"
-	helpRIBSourceMarkStale           = "Mark one original connection stale"
-	helpRIBSourcePurgeStale          = "Purge stale routes of one original connection"
-	helpRIBSourceAttachCommunity     = "Decorate stale routes of one original connection"
-	helpRIBSourceDeleteWithCommunity = "Remove matching stale routes of one original connection"
 )
 
 type ribSourceCommandDefinition struct {
 	name    string
-	help    string
 	handler CommandHandler
 }
 
 // This one declaration feeds both actual dispatch and both startup inventories.
 func ribSourceCommands() []ribSourceCommandDefinition {
 	return []ribSourceCommandDefinition{
-		{cmdRIBSourceRetainRoutes, helpRIBSourceRetainRoutes, (*RIBManager).retainPhysicalSourceCommand},
-		{cmdRIBSourceReleaseRoutes, helpRIBSourceReleaseRoutes, (*RIBManager).releasePhysicalSourceCommand},
-		{cmdRIBSourceMarkStale, helpRIBSourceMarkStale, (*RIBManager).markPhysicalSourceCommand},
-		{cmdRIBSourcePurgeStale, helpRIBSourcePurgeStale, (*RIBManager).purgePhysicalSourceCommand},
-		{cmdRIBSourceAttachCommunity, helpRIBSourceAttachCommunity, (*RIBManager).attachPhysicalSourceCommunityCommand},
-		{cmdRIBSourceDeleteWithCommunity, helpRIBSourceDeleteWithCommunity, (*RIBManager).deletePhysicalSourceCommunityCommand},
+		{cmdRIBSourceRetainRoutes, (*RIBManager).retainPhysicalSourceCommand},
+		{cmdRIBSourceReleaseRoutes, (*RIBManager).releasePhysicalSourceCommand},
+		{cmdRIBSourceMarkStale, (*RIBManager).markPhysicalSourceCommand},
+		{cmdRIBSourcePurgeStale, (*RIBManager).purgePhysicalSourceCommand},
+		{cmdRIBSourceAttachCommunity, (*RIBManager).attachPhysicalSourceCommunityCommand},
+		{cmdRIBSourceDeleteWithCommunity, (*RIBManager).deletePhysicalSourceCommunityCommand},
 	}
 }
 
 func registerSourceCommands() {
 	for _, definition := range ribSourceCommands() {
-		if err := registerCommand(definition.name, definition.help, definition.handler); err != nil {
+		if err := registerCommand(definition.name, definition.handler); err != nil {
 			panic("BUG: original-source RIB command registered twice: " + err.Error())
 		}
 	}
 }
 
+// sourceCommandDecls declares the six source commands. The ze:hidden of their
+// request bgp rib source container (ze-rib-cmd.yang) hides them, and each
+// one's node carries its summary.
 func sourceCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdRIBSourceRetainRoutes, ShortHelp: helpRIBSourceRetainRoutes, Hidden: true, Shape: shapeMap},
-		{Name: cmdRIBSourceReleaseRoutes, ShortHelp: helpRIBSourceReleaseRoutes, Hidden: true, Shape: shapeMap},
-		{Name: cmdRIBSourceMarkStale, ShortHelp: helpRIBSourceMarkStale, Hidden: true, Shape: shapeMap},
-		{Name: cmdRIBSourcePurgeStale, ShortHelp: helpRIBSourcePurgeStale, Hidden: true, Shape: shapeMap},
-		{Name: cmdRIBSourceAttachCommunity, ShortHelp: helpRIBSourceAttachCommunity, Hidden: true, Shape: shapeMap},
-		{Name: cmdRIBSourceDeleteWithCommunity, ShortHelp: helpRIBSourceDeleteWithCommunity, Hidden: true, Shape: shapeMap},
+		{Name: cmdRIBSourceRetainRoutes, Shape: shapeMap},
+		{Name: cmdRIBSourceReleaseRoutes, Shape: shapeMap},
+		{Name: cmdRIBSourceMarkStale, Shape: shapeMap},
+		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap},
+		{Name: cmdRIBSourceAttachCommunity, Shape: shapeMap},
+		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap},
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
@@ -121,25 +122,45 @@ func TestCoSLegacySharedCleanupCommandIsVisible(t *testing.T) {
 			t.Fatal("the operator cleanup command is declared more than once")
 		}
 		found = true
-		if declaration.Hidden {
-			t.Fatal("the operator cleanup command is hidden")
-		}
-		if len(declaration.Args) != 0 {
-			t.Fatalf("cleanup command arguments=%v, want none", declaration.Args)
-		}
-		listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
-			Path: declaration.Name, Kind: command.KindPlugin, Hidden: declaration.Hidden,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !listed {
-			t.Fatal("the operator cleanup command is absent from daemon surfaces")
-		}
 	}
 	if !found {
 		t.Fatal("the registered owner does not declare the operator cleanup command")
 	}
+	tree, path := cleanupCommandTree(t)
+	hidden := command.HiddenAtPath(tree, path)
+	if hidden {
+		t.Fatal("the operator cleanup command is hidden")
+	}
+	if usage := command.UsageLine(command.Usage(path, command.FindNode(tree, path))); usage != cleanupCommandForReview {
+		t.Fatalf("cleanup command usage=%q, want %q with no argument", usage, cleanupCommandForReview)
+	}
+	listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
+		Path: cleanupCommandForReview, Kind: command.KindPlugin, Hidden: hidden,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !listed {
+		t.Fatal("the operator cleanup command is absent from daemon surfaces")
+	}
+}
+
+// cleanupCommandTree answers the registered command tree and the path of the
+// operator cleanup command, whose node in ze-cos-cmd.yang is the only
+// declaration of its hidden flag and its arguments. It fails the test when the
+// tree has no node at that path.
+func cleanupCommandTree(t *testing.T) (*command.Node, []string) {
+	t.Helper()
+	resolved, err := configyang.DefaultLoader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := configyang.BuildCommandTree(resolved)
+	path := strings.Fields(cleanupCommandForReview)
+	if command.FindNode(tree, path) == nil {
+		t.Fatalf("the registered command tree has no %q node", cleanupCommandForReview)
+	}
+	return tree, path
 }
 
 // A real command callback must retry an original failed final restoration,

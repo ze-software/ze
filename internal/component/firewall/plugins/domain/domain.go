@@ -910,7 +910,6 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
 			Name:          cmdShowDomainGroup,
-			ShortHelp:     "Show what each configured domain group's DNS names resolve to",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"name", "ipv4-count", "ipv6-count", "ttl-floor-seconds", "ipv4-set", "ipv6-set", "names"},
 			AddressFields: []string{"addresses"},
@@ -918,8 +917,8 @@ func commandDecls() []sdk.CommandDecl {
 			// domain-group cdn` runs as `| limit name cdn`).
 			DefaultSelector: leafName,
 		},
-		{Name: cmdUpdateDomainGroup, ShortHelp: "Resolve a domain group's DNS names now and program its set", Args: []string{"<name>"}},
-		{Name: cmdClearDomainGroup, ShortHelp: "Remove the addresses cached for a domain group", Args: []string{"<name>"}},
+		{Name: cmdUpdateDomainGroup},
+		{Name: cmdClearDomainGroup},
 	}
 }
 

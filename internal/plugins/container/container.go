@@ -41,12 +41,9 @@ const (
 	wireRequestRestart = "ze-container:request-restart"
 )
 
-// containerPlaceholder is the invocation-form token of a container name in a
-// command's declared arguments, and keyState is the JSON key of a state in
-// an answer.
+// keyState is the JSON key of a state in an answer.
 const (
-	containerPlaceholder = "<container>"
-	keyState             = "state"
+	keyState = "state"
 	// keyName is the key and the column of a container's or a volume's name
 	// in an answer. It is not the name keyword of a command line, which
 	// ends the path of a command such as cmdRequestRestart, though both
@@ -257,13 +254,7 @@ func engineRegistration() *sdk.Registration {
 // command: a sibling command reaches the daemon at Stage 1 only.
 func commandDecls() []sdk.CommandDecl {
 	decls := append([]sdk.CommandDecl{
-		{
-			Name:      cmdRequestRestart,
-			ShortHelp: "Stop the named container, then start it again.",
-			// The container is mandatory, and both catalogs publish the
-			// path and this token as the invocation form.
-			Args: []string{containerPlaceholder},
-		},
+		{Name: cmdRequestRestart},
 		listCommandDecl(),
 	}, imageCommandDecls()...)
 	return append(decls, registeredSiblings.commandDecls()...)

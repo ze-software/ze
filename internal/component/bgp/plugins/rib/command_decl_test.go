@@ -1,25 +1,40 @@
 //go:build ze_bgp
 
-// VALIDATES: every command commandDecls names is also in the dispatch table, so
-// the summary it publishes is the one the table states.
-// PREVENTS: a declaration whose name and table key disagree. commandSummary
-// answers "" for a name the table does not hold, and an empty description is
-// indistinguishable from a command that states no summary, so the catalog would
-// publish a blank line and nothing would go red (ai/rules/principles.md).
+// VALIDATES: every command commandDecls names is also a key of the dispatch
+// table, so each command the plugin declares has a handler that answers it.
+// PREVENTS: a declaration whose name and table key disagree: the engine would
+// publish and forward a command the plugin answers with "unknown command",
+// and nothing would go red (ai/rules/principles.md).
 
 package rib
 
 import "testing"
 
-func TestEveryDeclaredCommandCarriesItsTableSummary(t *testing.T) {
+func TestEveryDeclaredCommandIsInTheDispatchTable(t *testing.T) {
 	decls := commandDecls()
 	if len(decls) == 0 {
 		t.Fatal("the plugin declares no command")
 	}
 	for _, decl := range decls {
-		if decl.ShortHelp != "" {
+		if _, found := registeredCommands[decl.Name]; found {
 			continue
 		}
-		t.Errorf("%q publishes no summary, so the dispatch table does not name it", decl.Name)
+		t.Errorf("%q is declared, and the dispatch table does not name it", decl.Name)
+	}
+}
+
+// VALIDATES: every command commandDecls names has its node in the bgp-rib
+// command modules, and the node carries the ze:help summary every surface
+// publishes for it.
+// PREVENTS: a declared command the catalog lists with a blank summary, now
+// that the declaration carries no summary and the node is its one source.
+func TestEveryDeclaredCommandCarriesItsNodeSummary(t *testing.T) {
+	decls := commandDecls()
+	if len(decls) == 0 {
+		t.Fatal("the plugin declares no command")
+	}
+	tree := ribCommandTree(t)
+	for _, decl := range decls {
+		commandNodeSummary(t, tree, decl.Name)
 	}
 }
