@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Adds a capability absent from the supported release: one named list of addresses and prefixes, defined once under `policy` and referenced as `@name` from every address match. |
 | RFC gaps | - |
 | Depends | spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | - |
+| Phase | 2/6 |
 | Handoff | - |
 | Updated | 2026-12-12 |
 
@@ -556,20 +556,29 @@ The derived pages and their decision rows are checked against the affected direc
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | An external plugin's module joined at start is compiled through the same `emitTypedefChain`, so its `address-member` leaves carry the reference | `CompileExternal` -> `compileExternalAttempt` -> `emitRaw` -> `emitSchemaDeclarations` (`compiler/external.go`, `emit.go` read 2026-12-11), and `emitType` in `emit_type.go` is the only non-recursive caller of `emitResolvedType` | An external leaf would carry no reference and accept any `@name` | read; the external fixture of AC-26 keeps it | validated |
-| A-2 | The reference walk runs at the editor commit, reload, start and `ze config validate` | `ValidateCustomSections` callers read: `cli/validator.go` `sectionErrors`, `config/cli/cmd_validate.go`, `loader.go` via `refuseInvalidCustomSections` and `excludeInvalidServiceBlocks` | - | read | validated |
-| A-3 | No registered service block holds `policy` today, so `policy/address-group[*]` is the only block over a group, and the exclusion's re-walk fails a referrer of a left-out group on the next pass | `git grep RegisterServiceBlock` (2026-12-11): `service/*`, `environment/*`, `bgp/rpki/cache-server`, `bus/hub`, `isis/key-chains`, `system/*`, `vpn/ipsec`; `excludeInvalidServiceBlocks` re-walks up to `maxPrunePasses` | A parent block over `policy` would leave out more than the group | the grep; `service_blocks.go` read | validated |
-| A-4 | The source sees the whole root and the leaf's data path, so it reads the groups and the leaf's sibling values, the other entries' keys included | `ReferenceSource` signature (`root`, `at`) read | - | read | validated |
-| A-5 | A leaf-list keeps one copy of each member, so a group never holds an exact duplicate | `core-design.md` 14b ("A set leaf-list keeps one copy of each member") | Resolution drops exact duplicates itself | a parse test | observed on the page |
+| A-1 | An external plugin's module joined at start is compiled through the same `emitTypedefChain`, so its `address-member` leaves carry the reference | `CompileExternal` -> `compileExternalAttempt` -> `emitRaw` -> `emitSchemaDeclarations` (`compiler/external.go`, `emit.go` read 2026-12-11), and `emitType` in `emit_type.go` is the only non-recursive caller of `emitResolvedType` | An external leaf would carry no reference and accept any `@name` | read; the external fixture of AC-26 keeps it | confirmed |
+| A-2 | The reference walk runs at the editor commit, reload, start and `ze config validate` | `ValidateCustomSections` callers read: `cli/validator.go` `sectionErrors`, `config/cli/cmd_validate.go`, `loader.go` via `refuseInvalidCustomSections` and `excludeInvalidServiceBlocks` | - | read | confirmed |
+| A-3 | No registered service block holds `policy` today, so `policy/address-group[*]` is the only block over a group, and the exclusion's re-walk fails a referrer of a left-out group on the next pass | `git grep RegisterServiceBlock` (2026-12-11): `service/*`, `environment/*`, `bgp/rpki/cache-server`, `bus/hub`, `isis/key-chains`, `system/*`, `vpn/ipsec`; `excludeInvalidServiceBlocks` re-walks up to `maxPrunePasses` | A parent block over `policy` would leave out more than the group | the grep; `service_blocks.go` read | confirmed |
+| A-4 | The source sees the whole root and the leaf's data path, so it reads the groups and the leaf's sibling values, the other entries' keys included | `ReferenceSource` signature (`root`, `at`) read | - | read | confirmed |
+| A-5 | A leaf-list keeps one copy of each member, so a group never holds an exact duplicate | `core-design.md` 14b ("A set leaf-list keeps one copy of each member") | Resolution drops exact duplicates itself | `TestParserLeafListRepeatedStatements` and `TestParserOrderedLeafListPreservesDuplicates` | confirmed |
 | A-6 | No member of the shared type is refused at parse: the token branch accepts every value the tokenizer yields, including `""` and a quoted space, so a zone or a non-address reaches the source | `parser_list.go` `storeBracketLeafList` judges each member by the member type and a refusal ends `loadConfig` before the scoped walk (read 2026-12-12); an unrestricted string including the quoted empty value accepts every token | A value the token branch refuses would end the start | AC-13, AC-24 at start | read |
-| A-7 | The schema builder can record, per union member, whether its typedef chain holds `zt:address` | `unionMembersFromType` holds each member's compiled `model.Type`, whose `TypedefChain` the compiler fills for union members | - | read | validated |
-| A-8 | The validator `ValidateCustomSections` builds holds every compiled-in module and every joined external module, so the walk sees their `address-member` leaves | `PublishExternalModules` (`yang_schema.go`) joins the compiled externals into the resolved set and publishes it (read 2026-12-12); `YANGValidator` builds its validator once per module set, over that joined set (read 2026-12-11) | - | read | validated |
-| A-9 | List keys are not normalised today | `parser_list.go` `parseList` and the inline block validate a key with `ValidateListKey` and store it as written; `NormalizeLeafNodeValue` is called for child values only (read 2026-12-11) | - | read; AC-17, AC-23 test the added normalisation | validated |
-| A-10 | Every verb that names an entry by key reads the key through `config.ParseListAddress`, so one normalisation there reaches them all | `cli/editor_commands.go` reads the address with `config.ParseListAddress` after `ValidateListKey` (read 2026-12-12); the set parser's own key reads call `ValidateListKey` (grep); the delete, deactivate and activate paths were not traced to the reader | A verb that reads the key elsewhere would miss a `/32` entry; that site then calls the same normalisation | trace each verb's key read before phase 3; AC-23 drives each verb | partly read |
-| A-11 | The member delete of the editor and API config sessions goes through the config write path, where the last member's deletion can keep the present-empty leaf | `Tree.syncMultiValueToValueLocked` is the one place a leaf-list loses its last member (read 2026-12-12); the delete verb's caller was not traced | A delete path that removes the leaf directly would read as absent; that path then takes the same rule | trace the member delete; AC-20 deletes the last member through the editor | partly read |
-| A-12 | An inferred read must stay separate from Stage 1 ownership | `registryConfigReads`, `recordExternalConfigRoots` and `buildTxInputs` read 2026-12-12. External requests lack registry reads | An implicit policy request would claim the root | AC-26 ownership and transaction checks | validated |
+| A-7 | The schema builder can record, per union member, whether its typedef chain holds `zt:address` | `unionMembersFromType` holds each member's compiled `model.Type`, whose `TypedefChain` the compiler fills for union members | - | read | confirmed |
+| A-8 | The validator `ValidateCustomSections` builds holds every compiled-in module and every joined external module, so the walk sees their `address-member` leaves | `PublishExternalModules` (`yang_schema.go`) joins the compiled externals into the resolved set and publishes it (read 2026-12-12); `YANGValidator` builds its validator once per module set, over that joined set (read 2026-12-11) | - | read | confirmed |
+| A-9 | List keys are not normalised today | `parser_list.go` `parseList` and the inline block validate a key with `ValidateListKey` and store it as written; `NormalizeLeafNodeValue` is called for child values only (read 2026-12-11) | - | read; AC-17, AC-23 test the added normalisation | confirmed |
+| A-10 | Editor entry verbs use the typed key reader | `Editor.WalkPath` and `walkSchemaNode` for edit and activation, `DeleteByPath` and `WalkListEntryPath` for deletion, all through `ListPathStep` to `ParseListAddress` | File parsing still needs separate coverage | Traced the four verbs. AC-23 must prove canonical lookup. | confirmed |
+| A-11 | A tree-only fix can preserve the last member deletion on every path | `Editor.deleteLeafListValue` can also call `rewriteWholeLeaf` | A whole-list draft loses the written list | Read `editor_leaflist.go` and both API delete paths | broken |
+| A-12 | An inferred read must stay separate from Stage 1 ownership | `registryConfigReads`, `recordExternalConfigRoots` and `buildTxInputs` read 2026-12-12. External requests lack registry reads | An implicit policy request would claim the root | AC-26 ownership and transaction checks | confirmed |
 | A-13 | The walk can tell the source that a value is a list key | `checkMapKey` calls `checkValue` for a key kept only as the entry's map key (read 2026-12-12); a key also stored as data is walked as a leaf | The source could not refuse `none` as a key or read the other entries' keys; the context then gains the flag at both call sites | AC-17 | read |
-| A-14 | External compilation follows imports and includes from the base | `compileExternalAttempt` and `loadExternalClosure` read, `./le test unit pkg path ./internal/component/config/yang/compiler/ run '^TestCompileExternalUsesImportAndIncludeClosure$'` passed 2026-12-12 | An external leaf could not use the shared type | Import closure proven. AC-26 must still prove this new typedef, join and delivery | validated |
+| A-14 | External compilation follows imports and includes from the base | `compileExternalAttempt` and `loadExternalClosure` read, `./le test unit pkg path ./internal/component/config/yang/compiler/ run '^TestCompileExternalUsesImportAndIncludeClosure$'` passed 2026-12-12 | An external leaf could not use the shared type | Import closure proven. AC-26 must still prove this new typedef, join and delivery | confirmed |
+
+### Mistake Log
+
+#### Wrong Assumptions
+
+| ID | Finding | Correction |
+|----|---------|------------|
+| A-11 | An editor member deletion on a whole-list draft reaches `Editor.rewriteWholeLeaf`. With no members left it writes a whole-leaf deletion, so the tree alone cannot preserve presence. | Cover the CLI draft and replay paths in phase 6 with the service spec's editor scope, along with ordinary member deletion and explicit removal of the list. |
+| A-6 | A single empty token can become a scalar empty string. `leafListItems` interprets it as no values. | Preserve an empty token separately from a written empty list through conversion and validation in AC-24. |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
