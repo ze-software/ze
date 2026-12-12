@@ -33,7 +33,10 @@ const (
 	keyCatalog = "command-catalog"
 	// cmdHelpCommand is the local command path of `ze help command`.
 	cmdHelpCommand = "help command"
-	// cmdShowCommandCatalog is the daemon path that serves `help command`.
+	// cmdShowCommandCatalog is the daemon path that serves `help command`,
+	// for the shape and column registrations. The registration's DaemonPath
+	// spells the same path as a literal, because the yang contract reads it
+	// from source (`./le doc yang-contract command-contract`).
 	cmdShowCommandCatalog = "show command catalog"
 	// keyReference is the envelope key of the `help ai` answer.
 	keyReference = "command-reference"
@@ -54,7 +57,7 @@ func init() {
 		Description: "A filter word keeps the commands whose path holds it, and the answer renders as " +
 			"JSON for a program to read.",
 		Mode:       modeOffline,
-		DaemonPath: cmdShowCommandCatalog,
+		DaemonPath: "show command catalog",
 	}, render)
 	command.MustRegisterLocalData(cmdHelpAI, answerAIHelp, registry.Meta{
 		ShortHelp: "Print the agent reference this binary builds from its own registries.",
