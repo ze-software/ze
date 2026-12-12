@@ -136,7 +136,7 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:os` | Restricts a node to one operating system. The schema drops the node elsewhere, and records its name on the parent, so the parser refuses it as a node of that OS (`NodeOfAnotherOSError`, reported by `ze config validate` under the host-verdict code `config-node-other-os`) rather than as an unknown field. The build still converts the pruned node and keeps it on the parent, so `Schema.LookupDeclared` answers what the module declares about it, such as its defaults, on every host; `Lookup` and the parsers never reach it | GOOS value |
 | `ze:rest-of-line` | Marks a command's string leaf as taking every word left on the line, with no word in it read as a keyword. At most one leaf per command, declared last. Every command whose handler takes free text, or a line in a grammar of its own, declares it, because the dispatcher refuses a word left past the declared grammar; the handler reads the leaf, never the raw tokens. Where the command names an rpc (`ze:rpc`) whose input declares the same argument, as the help and complete commands of `system command`, `plugin command` and `show command` do, that input leaf carries the rest-of-line leaf's name, so the command parameters REST and MCP publish (`buildParamMeta`, from the command's leaves) and the rpc documentation `ze help ai` and `ze yang doc` print (from the rpc's input) name one parameter (`docs/architecture/api/commands.md`, "Every route validates") | (none) |
 | `ze:related` | workbench: declares an operator tool descriptor on a config node | descriptor string |
-| `ze:reference` | Leaf or leaf-list names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource`; the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position and, optionally, a `Check` that judges a value. Editor completion offers exactly those names (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers every value held by a leaf declaring the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
+| `ze:reference` | Leaf or leaf-list names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource`; the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position and, optionally, a `Check` that judges a value. Editor completion offers those names beside the choices of other union branches (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers each value that selects the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
 | `ze:required` | Field must hold a value after config inheritance resolves | path |
 | `ze:route-attributes` | Node accepts standard BGP route attributes | (none) |
 | `ze:sensitive` | Leaf holds sensitive data. Display obfuscates it with JunOS-compatible `$9$` encoding, which `ze secret decode` reverses offline (`docs/guide/command-reference.md`, "ze secret"). Every parser (hierarchical, set, set-meta, inline list entries) decodes a `$9$` value and keeps the text it read (`decodeSecretLeaf`, `Tree.SetStoredSecret`). Every printer (`Serialize`, `SerializeSet`, `SerializeSetWithMeta`, so `ze config fmt`, `ze config migrate` and the editor) prints that text back while it decodes to the value held, and encodes a key given in clear once, keeping that encoding as the stored text (`EncodeSecrets` in `config/secret_text.go`). `SerializeSetWithMeta` also writes every session entry of such a leaf in the `$9$` form, the `^previous` key included and a value one session set that another deleted (`encodeSecretMeta`), and the set-meta parser decodes both fields back. gNMI Get, Subscribe and the Set echo answer it in the `$9$` form too (`EncodeSecrets`, `SecretValueAtPath`), and `Editor.SetValue` decodes a `$9$` value a client sends and keeps its text. A mask placeholder prints as itself | (none) |
@@ -1123,6 +1123,48 @@ lines and the shared YANG default fix all use this distinction.
 <!-- source: internal/core/suggest/valuelist.go -- Value, ValueLines, Alternation -->
 <!-- source: internal/component/config/yang_schema.go -- schemaBuilder.enumFacts, yangToLeaf, unionMembersFromType -->
 <!-- test: internal/component/config/yang/refusal_test.go TestValidationErrorOperatorError -->
+
+### References on shared types
+
+A leaf can declare `ze:reference` directly. The source then checks every
+value. A typedef can also declare it. The compiler records each declaration
+on the type that owns it, including declarations in an external module.
+At schema load a leaf that names one source directly and another through any
+part of its type fails with the leaf path and both names. The registration
+check covers every branch, even when the configuration uses none of them.
+
+For each value, follow the first accepting union member at each level in
+declaration order (RFC 7950 section 9.12). On that path the first reference
+wins, starting at the leaf and checking each type's nearest typedef before
+its base. A source refusal ends the check. The walk never retries the
+value against another member. For example, in a union of the keyword
+`any` followed by `policy:address-member`, the keyword belongs to the first
+branch. Tab offers `any` beside the policy source's choices. Neither commit
+nor `ReferenceSourceValues` sends `any` to that source.
+
+A source that needs the leaf's own extensions or its other values registers
+with `RegisterContextReferenceSource`. The context identifies a key and
+supplies the values that selected this source, including the current value.
+For a key these are the values of that key across the list. `FirstKey`
+identifies the first entry that selected this source, even when two
+composite keys contain the same value. `LeafListSize` counts every member
+of a leaf-list, including other union branches. A source with a `Check`
+function needs to list names only when `Completion` is set.
+
+During schema construction, `RejectsEmptyLeafList` asks a contextual source
+for its `EmptyList` error with `SchemaOnly` set, a nil root and an empty
+key at each list in the path. If the source refuses an empty list, keep
+the list present after its last member is removed. An absent leaf-list
+gets no check. For example, `policy-address-group` refuses a present empty
+list at a consumer and accepts one under a group's own `cidr`.
+<!-- source: internal/component/config/yang/reference_context.go -- ReferenceContext, RejectsEmptyLeafList -->
+<!-- test: internal/component/config/yang/reference_typedef_test.go TestReferenceEmptyListSchema -->
+
+<!-- source: internal/component/config/yang/compiler/emit_type.go -- emitTypedefChain -->
+<!-- source: internal/component/config/yang/reference_typedef.go -- ReferenceForValue, ReferenceSources, ValueDerivesFrom -->
+<!-- source: internal/component/config/yang/reference_source.go -- ReferenceSourceValues -->
+<!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceWalk -->
+<!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceConflict -->
 
 ### Layer 2: Custom Validators (`ze:validate`)
 

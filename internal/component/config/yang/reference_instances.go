@@ -29,6 +29,7 @@ import (
 // component registered answer nil: commit names the unregistered source.
 func (v *Validator) ReferenceInstances(root map[string]any, leafPath []string) []string {
 	w := newReferenceWalk(v)
+	w.completion = true
 	leaf, frames := w.leafFrames(root, leafPath)
 	if !leaf.Valid() {
 		return nil
@@ -36,10 +37,18 @@ func (v *Validator) ReferenceInstances(root map[string]any, leafPath []string) [
 	found := make(map[string]string)
 	w.typeInstances(leaf, leaf.Node().Type, frames, found)
 	values := slices.Collect(maps.Values(found))
-	if source := GetReferenceExtension(leaf.Node()); source != "" {
+	sources := ReferenceSources(leaf.Node())
+	if len(sources) > 0 {
+		values = v.branchChoices(leaf, leaf.Node().Type, values)
+	}
+	for _, source := range sources {
 		answer, err := w.sourceInstances(leaf, source, frames)
 		if err == nil {
-			values = append(values, answer.Names...)
+			for _, name := range answer.Names {
+				if v.ReferenceForValue(leaf, name) == source {
+					values = append(values, name)
+				}
+			}
 		}
 	}
 	if len(values) == 0 {
@@ -49,15 +58,49 @@ func (v *Validator) ReferenceInstances(root map[string]any, leafPath []string) [
 	return slices.Compact(values)
 }
 
+// branchChoices adds the finite choices of branches that have no source.
+// A source supplies its own names, including any keywords it allows at
+// this position. The compiler bounds union nesting.
+func (v *Validator) branchChoices(leaf Cursor, typ *model.Type, values []string) []string {
+	if typ == nil {
+		return values
+	}
+	for i := range typ.Enums {
+		name := typ.Enums[i].Name
+		if v.ReferenceForValue(leaf, name) == "" {
+			values = append(values, name)
+		}
+	}
+	if typ.Kind == model.TypeBoolean {
+		for _, name := range []string{yangBooleanFalse, yangBooleanTrue} {
+			if v.ReferenceForValue(leaf, name) == "" {
+				values = append(values, name)
+			}
+		}
+	}
+	for _, member := range typ.Union {
+		values = v.branchChoices(leaf, member, values)
+	}
+	return values
+}
+
 // leafFrames answers the schema node of the leaf at leafPath and the data
 // nodes from the root down to its parent, numbered as the walk numbers the
 // nodes it descends through. It answers a nil leaf for a path the schema does
 // not describe or that names no leaf.
 func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (Cursor, []dataNode) {
-	if len(leafPath) < 2 {
+	if len(leafPath) == 0 {
 		return Cursor{}, nil
 	}
 	frames := []dataNode{{data: root, id: w.nodeID()}}
+	if len(leafPath) == 1 {
+		for _, entry := range w.v.topLevel(Cursor{}, leafPath[0]) {
+			if isLeafNode(entry) {
+				return entry, frames
+			}
+		}
+		return Cursor{}, nil
+	}
 	var entries []Cursor
 	data := root
 	last := len(leafPath) - 1
@@ -141,5 +184,5 @@ func (w *referenceWalk) typeInstances(leaf Cursor, yangType *model.Type, frames 
 // instance-identifier, or it carries a ze:reference source. Completion asks it
 // before lowering the tree for ReferenceInstances.
 func IsReferenceLeaf(node *model.Node) bool {
-	return node != nil && (GetReferenceExtension(node) != "" || typeHoldsReference(node.Type))
+	return node != nil && (len(ReferenceSources(node)) > 0 || typeHoldsReference(node.Type))
 }

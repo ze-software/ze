@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -28,6 +29,9 @@ type ReferenceSource func(root map[string]any, at []string) ReferenceAnswer
 
 // ReferenceAnswer is a source's answer for one leaf position.
 type ReferenceAnswer struct {
+	// EmptyList refuses a present leaf-list with no values. A nil error
+	// allows the empty list. An absent leaf-list is never checked.
+	EmptyList error
 	// Names are the values completion offers. Their order does not matter,
 	// and duplicates are dropped. With no Check, commit accepts exactly these.
 	Names []string
@@ -42,7 +46,7 @@ type ReferenceAnswer struct {
 
 // referenceSources holds the sources RegisterReferenceSource added, by name.
 // Written during init(), read-only after -- no mutex needed.
-var referenceSources = map[string]ReferenceSource{}
+var referenceSources = map[string]ContextReferenceSource{}
 
 // RegisterReferenceSource adds the source a `ze:reference "<name>"` leaf
 // reads. Called during init() by the component that owns the names, so the
@@ -50,6 +54,20 @@ var referenceSources = map[string]ReferenceSource{}
 // source answers, and commit (Validator.ValidateReferences) refuses any value
 // the answer does not accept, so one source decides both.
 func RegisterReferenceSource(name string, source ReferenceSource) {
+	if source == nil {
+		panic("BUG: ze:reference source " + name + " was registered as nil")
+	}
+	RegisterContextReferenceSource(name, func(root map[string]any, at []string, ctx ReferenceContext) ReferenceAnswer {
+		if ctx.SchemaOnly {
+			return ReferenceAnswer{}
+		}
+		return source(root, at)
+	})
+}
+
+// RegisterContextReferenceSource registers a source that needs the leaf's
+// own metadata, its other values or the definitions left out at start.
+func RegisterContextReferenceSource(name string, source ContextReferenceSource) {
 	if name == "" {
 		panic("BUG: a ze:reference source was registered with an empty name")
 	}
@@ -69,12 +87,11 @@ func GetReferenceExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Extensions {
-		if ext.Name.Local == "reference" {
-			return ext.Argument
-		}
-	}
-	return ""
+	return referenceExtension(entry.Extensions)
+}
+
+func referenceExtension(extensions []model.Extension) string {
+	return extensionArgument(extensions, "reference")
 }
 
 // CheckAllReferenceSourcesRegistered reports every ze:reference argument in
@@ -100,7 +117,7 @@ func CheckAllReferenceSourcesRegistered(schema *Resolved) error {
 // sources under entry. The recursion is bounded by the schema depth, which Ze
 // builds from its own modules.
 func collectMissingReferenceSources(entry Cursor, missing map[string]bool) {
-	if name := GetReferenceExtension(entry.Node()); name != "" {
+	for _, name := range ReferenceSources(entry.Node()) {
 		if _, ok := referenceSources[name]; !ok {
 			missing[name] = true
 		}
@@ -123,7 +140,7 @@ func (v *Validator) ReferenceSourceValues(root map[string]any, source string) []
 	found := make(map[string]bool)
 	for section, value := range root {
 		for _, entry := range v.topLevel(Cursor{}, section) {
-			collectSourceValues(entry, value, source, found)
+			v.collectSourceValues(entry, value, source, found)
 		}
 	}
 	values := make([]string, 0, len(found))
@@ -138,13 +155,15 @@ func (v *Validator) ReferenceSourceValues(root map[string]any, source string) []
 // which entry describes, held by a leaf whose ze:reference names source. The
 // recursion is bounded by the schema depth: a data node is descended only
 // where its schema node exists.
-func collectSourceValues(entry Cursor, value any, source string, found map[string]bool) {
+func (v *Validator) collectSourceValues(entry Cursor, value any, source string, found map[string]bool) {
 	if isLeafNode(entry) {
-		if GetReferenceExtension(entry.Node()) != source {
+		if !slices.Contains(ReferenceSources(entry.Node()), source) {
 			return
 		}
 		for _, item := range leafValuesOf(entry, value) {
-			found[item] = true
+			if v.ReferenceForValue(entry, item) == source {
+				found[item] = true
+			}
 		}
 		return
 	}
@@ -153,7 +172,7 @@ func collectSourceValues(entry Cursor, value any, source string, found map[strin
 		return
 	}
 	if !entry.Node().IsList() {
-		collectSourceChildren(entry, children, source, found)
+		v.collectSourceChildren(entry, children, source, found)
 		return
 	}
 	keys := listKeys(entry)
@@ -163,15 +182,15 @@ func collectSourceValues(entry Cursor, value any, source string, found map[strin
 			continue // not a list entry, so it holds no leaf to read
 		}
 		if len(keys) == 1 {
-			collectSourceMapKey(entry, keys[0], key, entryData, source, found)
+			v.collectSourceMapKey(entry, keys[0], key, entryData, source, found)
 		}
-		collectSourceChildren(entry, entryData, source, found)
+		v.collectSourceChildren(entry, entryData, source, found)
 	}
 }
 
 // collectSourceMapKey adds the key of a single-key list entry that the tree
 // keeps only as the entry's map key, when that key leaf names source.
-func collectSourceMapKey(list Cursor, keyName, key string, entryData map[string]any, source string, found map[string]bool) {
+func (v *Validator) collectSourceMapKey(list Cursor, keyName, key string, entryData map[string]any, source string, found map[string]bool) {
 	if _, stored := entryData[keyName]; stored {
 		return // the key leaf is a child, which collectSourceChildren reads
 	}
@@ -179,34 +198,36 @@ func collectSourceMapKey(list Cursor, keyName, key string, entryData map[string]
 	if !keyLeaf.Valid() {
 		return
 	}
-	if GetReferenceExtension(keyLeaf.Node()) == source {
+	if v.ReferenceForValue(keyLeaf, key) == source {
 		found[key] = true
 	}
 }
 
 // collectSourceChildren walks each child of a container or list entry that
 // the schema below entry describes.
-func collectSourceChildren(entry Cursor, children map[string]any, source string, found map[string]bool) {
+func (v *Validator) collectSourceChildren(entry Cursor, children map[string]any, source string, found map[string]bool) {
 	for name, child := range children {
 		childEntry := childOf([]Cursor{entry}, name)
 		if !childEntry.Valid() {
 			continue // a node the schema does not describe is the parser's to refuse
 		}
-		collectSourceValues(childEntry, child, source, found)
+		v.collectSourceValues(childEntry, child, source, found)
 	}
 }
 
 // leafValuesOf answers the values a leaf or leaf-list holds in the data tree.
 func leafValuesOf(leaf Cursor, value any) []string {
 	if leaf.Node().IsLeafList() {
-		return leafListItems(value)
+		// A present scalar is one value even when it is the empty
+		// string. A present slice of length zero holds no values.
+		if scalar, ok := value.(string); ok {
+			return []string{scalar}
+		}
+		return configvalue.LeafList(value)
 	}
 	str, ok := value.(string)
 	// refuse-by-default: guards collectSourceValues -- a leaf whose data value is not a string holds no reference name, so the source offers no name for it.
 	if !ok {
-		return nil
-	}
-	if str == "" {
 		return nil
 	}
 	return []string{str}
@@ -215,6 +236,7 @@ func leafValuesOf(leaf Cursor, value any) []string {
 // sourceKey names the names one source answers for one leaf read under one
 // data node, the parent of the leaf, by its number in the walk.
 type sourceKey struct {
+	name   string
 	parent int
 	leaf   *model.Node
 }
@@ -223,7 +245,7 @@ type sourceKey struct {
 // for leaf, whose parent closes frames, asked once per parent. Its Names are
 // sorted and hold each name once.
 func (w *referenceWalk) sourceInstances(leaf Cursor, name string, frames []dataNode) (ReferenceAnswer, error) {
-	key := sourceKey{parent: frames[len(frames)-1].id, leaf: leaf.Node()}
+	key := sourceKey{name: name, parent: frames[len(frames)-1].id, leaf: leaf.Node()}
 	if answer, ok := w.sources[key]; ok {
 		return answer, nil
 	}
@@ -233,7 +255,11 @@ func (w *referenceWalk) sourceInstances(leaf Cursor, name string, frames []dataN
 			"so no value can be accepted: build ze with the component that owns those names, or remove the leaf",
 			leaf.Node().Name, name)
 	}
-	answer := source(frames[0].data, referenceDataPath(frames, leaf))
+	ctx, err := w.sourceContext(leaf, name, frames)
+	if err != nil {
+		return ReferenceAnswer{}, err
+	}
+	answer := source(frames[0].data, referenceDataPath(frames, leaf), ctx)
 	answer.Names = slices.Compact(slices.Sorted(slices.Values(answer.Names)))
 	w.sources[key] = answer
 	return answer, nil
@@ -244,11 +270,11 @@ func (w *referenceWalk) sourceInstances(leaf Cursor, name string, frames []dataN
 func (w *referenceWalk) checkSourceInstance(path string, leaf Cursor, name, value string, frames []dataNode) error {
 	answer, err := w.sourceInstances(leaf, name, frames)
 	if err != nil {
-		return &ValidationError{Path: path, Type: ErrTypeReference, Message: err.Error(), Expected: name, Got: value}
+		return sourceRefusal(path, name, value, err)
 	}
 	if answer.Check != nil {
 		if err := answer.Check(value); err != nil {
-			return &ValidationError{Path: path, Type: ErrTypeReference, Message: err.Error(), Expected: name, Got: value}
+			return sourceRefusal(path, name, value, err)
 		}
 		return nil
 	}
@@ -256,6 +282,11 @@ func (w *referenceWalk) checkSourceInstance(path string, leaf Cursor, name, valu
 		return nil
 	}
 	return &ValidationError{Path: path, Type: ErrTypeReference, Message: absentSourceMessage(leaf, value, answer.Names), Expected: name, Got: value}
+}
+
+// sourceRefusal preserves a source's cause for callers that scope failures.
+func sourceRefusal(path, name, value string, err error) *ValidationError {
+	return &ValidationError{Path: path, Type: ErrTypeReference, Message: err.Error(), Expected: name, Got: value, sourceCause: err}
 }
 
 // absentSourceMessage says which value names nothing, and what it may name:

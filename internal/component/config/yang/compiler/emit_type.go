@@ -31,8 +31,7 @@ func emitType(declared *gyang.Type, namespace string, module *model.Module) (*mo
 	return compiled, nil
 }
 
-// emitResolvedType recurses through union members. The same depth limit bounds
-// the text reader that pairs a resolved union member with its source statement.
+// emitResolvedType recurses through declared union members up to typeDepthMax.
 func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *[]model.Pattern, depth int, includeDefaultBase bool) (*model.Type, error) {
 	if declared == nil {
 		return nil, fmt.Errorf("compile YANG type: no type statement")
@@ -48,11 +47,15 @@ func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", gyang.Source(declared), err)
 	}
+	chain, err := emitTypedefChain(declared)
+	if err != nil {
+		return nil, err
+	}
 	messages := typeConstraintMessages(declared)
 	compiled := &model.Type{
 		Name:           typ.Name,
 		Kind:           kind,
-		TypedefChain:   emitTypedefChain(declared),
+		TypedefChain:   chain,
 		Ranges:         emitIntervals(typ.Range),
 		Lengths:        emitIntervals(typ.Length),
 		RangeMessage:   messages.Range(),
@@ -86,11 +89,11 @@ func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *
 	if err != nil {
 		return nil, err
 	}
-	for _, member := range typ.Type {
-		statement := typeStatementOf(declared, member, 0)
-		if statement == nil {
-			return nil, fmt.Errorf("%s: no statement for resolved member of union %q", gyang.Source(declared), declared.Name)
-		}
+	members := unionStatements(declared)
+	if len(typ.Type) != 0 && len(members) == 0 {
+		return nil, fmt.Errorf("%s: no statements for resolved members of union %q", gyang.Source(declared), declared.Name)
+	}
+	for _, statement := range members {
 		emitted, emitErr := emitResolvedType(statement, namespace, module, patterns, depth+1, includeDefaultBase)
 		if emitErr != nil {
 			return nil, emitErr
@@ -111,6 +114,18 @@ func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *
 		})
 	}
 	return compiled, nil
+}
+
+// unionStatements reads the declared members, since goyang merges members
+// with equal lexical constraints even if their typedefs name different
+// reference sources. Each statement still holds its own resolved type.
+func unionStatements(declared *gyang.Type) []*gyang.Type {
+	for typ := declared; typ != nil; typ = typedefStatement(typ) {
+		if len(typ.Type) != 0 {
+			return typ.Type
+		}
+	}
+	return nil
 }
 
 func emitTypeKind(kind gyang.TypeKind) (model.TypeKind, error) {
@@ -161,20 +176,27 @@ func emitTypeKind(kind gyang.TypeKind) (model.TypeKind, error) {
 	}
 }
 
-func emitTypedefChain(declared *gyang.Type) []model.Typedef {
+func emitTypedefChain(declared *gyang.Type) ([]model.Typedef, error) {
 	var chain []model.Typedef
 	for base := typedefStatement(declared); base != nil; base = typedefStatement(base) {
 		if definition, ok := base.ParentNode().(*gyang.Typedef); ok {
+			extensions, err := emitExtensions(definition.Extensions, func(*gyang.Statement) *gyang.Module {
+				return gyang.RootNode(definition)
+			})
+			if err != nil {
+				return nil, err
+			}
 			origin := emitOrigin(definition)
 			chain = append(chain, model.Typedef{
 				Name:        model.QualifiedName{Module: origin.Module, Local: definition.Name},
 				Origin:      origin,
+				Extensions:  extensions,
 				Help:        textHelpExtension(definition),
 				Description: valueText(definition.Description),
 			})
 		}
 	}
-	return chain
+	return chain, nil
 }
 
 func emitIntervals(intervals gyang.YangRange) []model.Interval {

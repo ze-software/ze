@@ -98,8 +98,9 @@ A leaf rename breaks every saved config and every script that writes it.
   Configuration, invariants.
 - **A `ze:validate` can be declared and never run.** The walk checks only the
   sections in `validatedSections` (`yang-config-design.md`, "Where a validator
-  actually runs"), and an extension on a typedef does not reach the leaves that
-  use it. Source: `DESIGN-HISTORY.md`, Configuration, invariant 356.
+  actually runs"). Declare `ze:validate` on the leaf. A typedef carries
+  `ze:reference` to values of its branch, but a `ze:validate` on that typedef
+  runs no check. Source: `DESIGN-HISTORY.md`, Configuration, invariant 356.
 - **A removed root arrives as `{}`, and `(nil, nil)` hides it.** A parser that
   returns nothing for an empty body treats deletion as no change, so kernel
   state stays. Source: `plan/journal/component-rebuilt-during-reload.md`, copp

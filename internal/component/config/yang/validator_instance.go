@@ -76,25 +76,29 @@ type referenceTarget struct {
 // node, and, for a list a key predicate selects in, its entries by key value.
 // It is used by one goroutine for one call.
 type referenceWalk struct {
-	v         *Validator
-	errs      []ValidationError
-	holds     map[*model.Node]bool
-	targets   map[referenceKey]referenceTarget
-	instances map[instancesKey]map[string]string   // canonical value -> value as configured
-	lists     map[listIndexKey]map[string][]string // key value -> map keys of the entries holding it
-	sources   map[sourceKey]ReferenceAnswer        // what a ze:reference source accepts, its names sorted
-	nodes     int                                  // the data nodes the walk has numbered
+	completion bool // only completion needs Names when a source supplies Check
+	leftOut    func([]string) error
+	v          *Validator
+	errs       []ValidationError
+	holds      map[*model.Node]bool
+	targets    map[referenceKey]referenceTarget
+	instances  map[instancesKey]map[string]string   // canonical value -> value as configured
+	lists      map[listIndexKey]map[string][]string // key value -> map keys of the entries holding it
+	sourceKeys map[sourceKey]referenceKeys          // sibling keys selected once per source and list
+	sources    map[sourceKey]ReferenceAnswer        // what a ze:reference source accepts, its names sorted
+	nodes      int                                  // the data nodes the walk has numbered
 }
 
 // newReferenceWalk answers an empty walk over v's schema.
 func newReferenceWalk(v *Validator) *referenceWalk {
 	return &referenceWalk{
-		v:         v,
-		holds:     make(map[*model.Node]bool),
-		targets:   make(map[referenceKey]referenceTarget),
-		instances: make(map[instancesKey]map[string]string),
-		lists:     make(map[listIndexKey]map[string][]string),
-		sources:   make(map[sourceKey]ReferenceAnswer),
+		v:          v,
+		holds:      make(map[*model.Node]bool),
+		targets:    make(map[referenceKey]referenceTarget),
+		instances:  make(map[instancesKey]map[string]string),
+		lists:      make(map[listIndexKey]map[string][]string),
+		sources:    make(map[sourceKey]ReferenceAnswer),
+		sourceKeys: make(map[sourceKey]referenceKeys),
 	}
 }
 
@@ -122,7 +126,14 @@ func (w *referenceWalk) nodeID() int {
 // maps, whose order changes from run to run. The sort is stable, so the
 // values of one leaf-list keep their configured order.
 func (v *Validator) ValidateReferences(root map[string]any) []ValidationError {
+	return v.ValidateReferencesWithLeftOut(root, nil)
+}
+
+// ValidateReferencesWithLeftOut passes definitions excluded during earlier
+// start passes to each source. A nil lookup means no definitions were excluded.
+func (v *Validator) ValidateReferencesWithLeftOut(root map[string]any, leftOut func([]string) error) []ValidationError {
 	w := newReferenceWalk(v)
+	w.leftOut = leftOut
 	frames := []dataNode{{data: root, id: w.nodeID()}}
 	for section, value := range root {
 		for _, entry := range v.topLevel(Cursor{}, section) {
@@ -146,7 +157,7 @@ func (w *referenceWalk) holdsReference(e Cursor) bool {
 	}
 	held := false
 	if isLeafNode(e) {
-		held = typeHoldsReference(e.Node().Type) || GetReferenceExtension(e.Node()) != ""
+		held = IsReferenceLeaf(e.Node())
 	} else {
 		for child := range e.Children() {
 			if w.holdsReference(child) {
@@ -216,11 +227,17 @@ func (w *referenceWalk) walk(path string, entry Cursor, value any, frames []data
 
 // walkLeaf checks every value a leaf or leaf-list holds.
 func (w *referenceWalk) walkLeaf(path string, entry Cursor, value any, frames []dataNode) {
-	items := []string{}
-	if entry.Node().IsLeafList() {
-		items = leafListItems(value)
-	} else if str, ok := value.(string); ok {
-		items = append(items, str)
+	items := leafValuesOf(entry, value)
+	if entry.Node().IsLeafList() && len(items) == 0 {
+		for _, source := range ReferenceSources(entry.Node()) {
+			answer, err := w.sourceInstances(entry, source, frames)
+			if err == nil {
+				err = answer.EmptyList
+			}
+			if err != nil {
+				w.appendError(path, sourceRefusal(path, source, "", err))
+			}
+		}
 	}
 	for _, item := range items {
 		if err := w.checkValue(path, entry, item, frames); err != nil {
@@ -233,7 +250,7 @@ func (w *referenceWalk) walkLeaf(path string, entry Cursor, value any, frames []
 // ze:reference source lists, when it carries one, and against the instance
 // rule of its type.
 func (w *referenceWalk) checkValue(path string, leaf Cursor, value string, frames []dataNode) error {
-	if source := GetReferenceExtension(leaf.Node()); source != "" {
+	if source := w.v.ReferenceForValue(leaf, value); source != "" {
 		if err := w.checkSourceInstance(path, leaf, source, value, frames); err != nil {
 			return err
 		}
@@ -293,10 +310,8 @@ func (w *referenceWalk) checkInstance(path string, leaf Cursor, yangType *model.
 	case model.TypeInstanceIdentifier:
 		return w.checkInstanceIdentifierInstance(path, leaf, yangType, value, frames)
 	case model.TypeUnion:
-		for _, member := range yangType.Union {
-			if w.v.validateLeafValue(path, leaf, member, value) == nil {
-				return w.checkInstance(path, leaf, member, value, frames)
-			}
+		if member := w.v.MatchingType(leaf, yangType, value); member != nil {
+			return w.checkInstance(path, leaf, member, value, frames)
 		}
 	}
 	return nil

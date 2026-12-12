@@ -12,7 +12,7 @@ const registrationHeldSource = "registration-held-probe"
 // test's duration.
 func registrationHeldSet(t *testing.T, text string) *Resolved {
 	t.Helper()
-	referenceSources[registrationHeldSource] = func(map[string]any, []string) ReferenceAnswer { return ReferenceAnswer{} }
+	RegisterReferenceSource(registrationHeldSource, func(map[string]any, []string) ReferenceAnswer { return ReferenceAnswer{} })
 	t.Cleanup(func() { delete(referenceSources, registrationHeldSource) })
 	loader := newFixtureCompiler()
 	if err := loader.AddCoreSources(); err != nil {

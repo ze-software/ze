@@ -596,7 +596,7 @@ func (v *Validator) validateBoolean(path string, value any) error {
 		if val == yangBooleanTrue {
 			return nil
 		}
-		if val == "false" {
+		if val == yangBooleanFalse {
 			return nil
 		}
 	}

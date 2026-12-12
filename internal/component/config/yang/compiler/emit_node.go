@@ -245,10 +245,18 @@ func extraArguments(entry *gyang.Entry, keyword string) []string {
 }
 
 func (e *schemaEmitter) extensions(statements []*gyang.Statement) ([]model.Extension, error) {
+	return emitExtensions(statements, func(statement *gyang.Statement) *gyang.Module {
+		return e.extensionSources[statement]
+	})
+}
+
+// emitExtensions resolves each extension in the module that declared it.
+// A node may combine statements from several modules through an augment.
+func emitExtensions(statements []*gyang.Statement, declaredIn func(*gyang.Statement) *gyang.Module) ([]model.Extension, error) {
 	var extensions []model.Extension
 	for _, statement := range statements {
 		prefix, keyword, qualified := strings.Cut(statement.Keyword, ":")
-		source := e.extensionSources[statement]
+		source := declaredIn(statement)
 		switch {
 		case source == nil, !qualified:
 			return nil, fmt.Errorf("%s: no source for extension %q", statement.Location(), statement.Keyword)

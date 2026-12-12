@@ -22,8 +22,11 @@ import (
 // a bare "name;" and for its round-trip form "name true;".
 const emptyPresence = "true"
 
-// yangBooleanTrue is the lexical form of the YANG boolean value true.
-const yangBooleanTrue = "true"
+// Lexical forms of YANG boolean values.
+const (
+	yangBooleanTrue  = "true"
+	yangBooleanFalse = "false"
+)
 
 // validateEmpty validates a type-empty leaf value. RFC 7950 Section 9.11.2
 // gives the type no lexical representation ("Not applicable"), so the only

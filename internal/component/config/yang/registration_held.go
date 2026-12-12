@@ -32,14 +32,12 @@ func unheldName(entry *model.Node, validators *ValidatorRegistry) (extension, na
 			return extensionValidate, validator
 		}
 	}
-	source := GetReferenceExtension(entry)
-	if source == "" {
-		return "", ""
+	for _, source := range ReferenceSources(entry) {
+		if _, held := referenceSources[source]; !held {
+			return extensionReference, source
+		}
 	}
-	if _, held := referenceSources[source]; held {
-		return "", ""
-	}
-	return extensionReference, source
+	return "", ""
 }
 
 // RefuseUnheldCompiledRegistrations refuses a module set in which a module

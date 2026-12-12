@@ -71,6 +71,9 @@ type ValidationError struct {
 	// ErrTypeType refusal declared RedactsSecret and passed the
 	// non-disclosure guard in applyCustomValidators.
 	secretRedacted bool
+
+	// sourceCause holds the original error returned by a ze:reference source.
+	sourceCause error
 }
 
 func (e *ValidationError) Error() string {
@@ -84,11 +87,10 @@ func (e *ValidationError) Error() string {
 	return b.Str(e.Type.String()).Str(" error at ").Str(e.Path).Str(": ").Str(e.Message).String()
 }
 
-// Unwrap answers the operator error the refusal holds, or nil for a kind that
-// holds none.
+// Unwrap answers the source refusal or the operator error, when present.
 func (e *ValidationError) Unwrap() error {
 	if e.facts == nil {
-		return nil
+		return e.sourceCause
 	}
 	return e.facts.refusal
 }

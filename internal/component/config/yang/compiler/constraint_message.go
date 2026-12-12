@@ -78,30 +78,3 @@ func typeConstraintMessages(declared *gyang.Type) ConstraintMessages {
 	}
 	return messages
 }
-
-// typeStatementOf answers the type statement under declared that goyang
-// resolved yt from: declared itself, or a union member at any depth, along
-// each typedef chain. It answers nil when no statement under declared did.
-//
-// The recursion follows the type nesting a loaded module declares, never
-// input from outside Ze, and depth stops it at typeDepthMax.
-func typeStatementOf(declared *gyang.Type, yt *gyang.YangType, depth int) *gyang.Type {
-	if declared == nil {
-		return nil
-	}
-	if depth > typeDepthMax {
-		return nil
-	}
-	if declared.YangType == yt {
-		return declared
-	}
-	for node := declared; node != nil && depth <= typeDepthMax; node = resolvedBase(node) {
-		for _, member := range node.Type {
-			if found := typeStatementOf(member, yt, depth+1); found != nil {
-				return found
-			}
-		}
-		depth++
-	}
-	return nil
-}

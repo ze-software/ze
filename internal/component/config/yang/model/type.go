@@ -60,6 +60,7 @@ const (
 
 // Typedef identifies a declaration in a type's derivation chain.
 type Typedef struct {
+	Extensions  []Extension
 	Name        QualifiedName
 	Origin      Origin
 	Help        string

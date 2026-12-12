@@ -49,6 +49,14 @@ func (r *Resolved) checkExternalReferences(owners map[string]bool) error {
 func (r *Resolved) checkReferencesAt(pos Cursor, owners map[string]bool, errs *[]error) {
 	node := pos.Node()
 	if isLeafNode(pos) && (owners == nil || owners[node.Module]) {
+		if own := GetReferenceExtension(node); own != "" {
+			for _, source := range appendTypeSources(nil, node.Type) {
+				if own != source {
+					*errs = append(*errs, fmt.Errorf("%s: leaf %s names ze:reference %q but its type names %q: remove the leaf's reference or make both sources agree",
+						sourceLocation(node.Origin.Location), pos.Path(), own, source))
+				}
+			}
+		}
 		for _, typ := range leafrefMembers(node.Type) {
 			if err := r.checkLeafref(pos, typ); err != nil {
 				*errs = append(*errs, RefuseLeafref(pos.Module().Name, node.Origin, pos.Path(), err))

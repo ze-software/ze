@@ -683,7 +683,7 @@ func (schema *Resolved) yangTypeToArgDef(name string, leaf *model.Node, typ *mod
 		def, err = command.NewFlagArg(name, opts)
 	case model.TypeBoolean:
 		// A boolean holds an explicit true or false, unlike a flag.
-		def, err = command.NewEnumArg(name, []string{"false", "true"}, opts)
+		def, err = command.NewEnumArg(name, []string{yangBooleanFalse, yangBooleanTrue}, opts)
 	case model.TypeUint8:
 		opts.RangeMessage = typ.RangeMessage
 		def, err = command.NewUintArg(name, 8, uintRanges(typ.Ranges), opts)
