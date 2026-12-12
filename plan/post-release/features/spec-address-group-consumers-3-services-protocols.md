@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 The foundation, `plan/post-release/features/spec-policy-address-group.md`, owns
 the policy registry, the shared YANG type `address-member`, the reference
-walk and the member checks. This design applies the ten rulings in
+walk and the member checks. This design applies the rulings in
 `plan/records/ruling-policy-address-group-everywhere.md` to these matches.
 The operator can define `policy { address-group branches { cidr [ 10.1.0.0/24 10.3.0.0/24 ]; } }`
 once and use `@branches` in an IPsec traffic selector and a DDoS rule. The
@@ -145,6 +145,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/anomaly` | "Static policy groups hold values without per-entry expiry." | agrees | Protocol consumers use the same static membership as the firewall. No timer is attached to a selector. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "Ze always starts. The configuration of one service never" | agrees | A group refusal at start in DDoS, GeoDNS, anomaly, RSVP-TE or IPsec leaves that service off with its doctor code, through the scoped blocks below. Commit and reload refuse |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "The two rows of 2026-11-26 above hold for the" | agrees | None of these consumers is an essential service |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "A configuration that holds such a mismatch is refused" | agrees | Different subject; group refusals are the same at commit, reload, start and validate |
@@ -189,6 +190,17 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/ike/engine` | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged" | agrees | Different subject |
 
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "is Ze's one named list of addresses and prefixes" | agrees | Every address match in the consumer table takes the shared type |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`" | agrees | The shared address type and forwarding group types retain the selected names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups" | agrees | Forwarding checks each group against the table before merging alternatives. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | Service lookup preserves the original prefix lengths until it selects the winner. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Equal-length matches on both service lists deny access" | agrees | The same service decision resolves equal matches for sockets and WireGuard. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback" | agrees | The management commit guard checks its own source before publication. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | The policy owner holds boot for its full root. Definition errors retain their narrower scope. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | The protocol consumer must compare enforcement paths before proposing a local bound. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The source registry enforces exclusivity. Consumers union list members and intersect distinct conditions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The shared check rejects inverted placeholders and nobody. Live sources guard empty results before complementing. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | Only an all-empty list fails. A reserved group alongside other members contributes nothing |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The source checks literal none alone, rejects it as a key and keeps absence distinct |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | A deny rule with a literal nobody matches nothing |
@@ -236,7 +248,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-2.9-2] [MUST] If the responder's policy allows it to accept the first selector of TSi and TSr, then the responder MUST narrow the Traffic Selectors to a subset that includes the initiator's first choices (§2.9)" | agrees | Preserve order and narrow through the existing subset selection |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-3.13.1-1] [MUST] For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be zero. (§3.13.1)" | agrees | The existing port encoder handles every expanded pair |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-3.13.1-2] [MUST] For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be 65535. (§3.13.1)" | agrees | The existing port encoder handles every expanded pair |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike/engine` | "Each IKEv2 TS payload has a one-octet count and carries one or more selectors (1 to 255). A packet matches one selector on each side, allowing every combination of TSi and TSr." | agrees | Check both payload counts and combination closure separately from the local pair limit. |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike/engine` | "Each IKEv2 TS payload has a one-octet count and carries one or more selectors (1 to 255). A packet matches one selector on each side, allowing every combination of TSi and TSr." | agrees | Check both payload counts and combination closure separately from the negotiated peer pair limit. |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-2.23.1-1] [MUST] For transport mode, it MUST use exactly one IP address in the TSi and TSr payloads" | agrees | Preserve the single host on each side after expansion. |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-3.13.1-3] [MUST] Systems working with [IPSECARCH] that wish to indicate "OPAQUE" ports, but not "ANY" ports, MUST set the start port to 65535 and the end port to 0. (§3.13.1)" | agrees | The codec recognizes OPAQUE on the wire. Configuration still refuses OPAQUE through `checkPortProgrammable` in `internal/component/ike/ipsec/traffic_selector.go` for every expanded pair. |
 | `docs/guide/ipsec.md` | Security Policy Database entries | `internal/component/ike/ipsec` | "An entry installs one selector" | departs | A group can yield multiple same-family prefix pairs. Each projected selector retains the current port restrictions |
@@ -318,7 +330,9 @@ match either rule. At fast emit a source-only rule still cannot match.
 A group holding nobody beside real members adds nothing. A defined empty
 group behaves the same in a mixed list, but an all-empty list is refused
 before consumer expansion. A bare `none` cannot appear beside another
-literal or name. Only a group holding `none` may stand for nobody in a key.
+literal or name. In a key, a group holding `none` or a valid empty complement can
+represent nobody. The explicit nobody column also governs empty complements
+in all rows. Preserve provenance so a missing reference still fails.
 Validate the other fields even on a dormant entry, including actions,
 host-set references, protocols, port forms and explicit order.
 
@@ -364,10 +378,20 @@ Preflight body and header sizes against remaining capacity and the
 16-bit payload length before encoding the protected chain. A failed
 proposal never falls through to the absent-policy branch.
 
-For an operator SPD policy, reuse the same bounded enumeration with a
-proposed maximum of 64 prefix pairs **per named policy** to bound
-configuration work before projecting a product. This is a local resource
-limit, independent of the IKE count. Keep one entry in the name map.
+For a local bypass or discard policy, investigate two independent set
+lookups before choosing a backend or setting any local pair limit. Use
+eight sites and nine branches as a comparison against the 72-pair reference.
+Match the local side, jump to a regular chain for the remote side and
+evaluate the joint decision once. Test whether a reserved mark can carry
+that result into XFRM in both directions and for forwarded traffic.
+Verify hook order, conflicting marks, masks, priorities, IPv4 and IPv6,
+unmatched traffic, replacement and rollback. Demonstrate actual bypass
+or discard and unchanged protected traffic. An nftables accept alone
+does not establish bypass. Record the evidence and bring any required
+capacity limit back for a decision. Keep the peer bound independent.
+
+The following pair projection is the reference for that experiment and
+a fallback subject to the investigation. Keep one entry in the name map.
 The original `SPDPolicy.validate` applies to each concrete pair after
 checking required sides and shared settings on the written entry.
 `spdEntryPolicies` projects each pair through the existing direction,
@@ -441,7 +465,7 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A large selector set exceeds local capacity or wraps its count | Pair 65 or selector 256 | Refuse at configuration and guard encoding. Test both limits independently |
+| R-1 | A negotiated selector set exceeds peer capacity or wraps its count | Pair 65 or selector 256 | Refuse at configuration and guard encoding. Test both limits independently |
 | R-2 | An SPD pair set partly installed | a reconcile error | The set is installed and rolled back together, as one policy is today |
 | R-3 | DDoS rules from two groups collide | refusal at commit | The refusal names both entries and the prefix |
 | R-4 | GeoDNS answers change for a client inside two groups | wrong host-set | Longest prefix decides as today; equal prefixes with different host-sets are refused |
@@ -487,7 +511,8 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | AC-15 | For each of five blocks, a missing name, an invalid member of a referenced group and a consumer-specific failure where applicable | At start exclude only that service and report the real cause and fix through log and doctor. Commit, validate and reload refuse the same input. Compare in-process and forked sections, reversed order, missing policy, root removal and group-only rollback after later apply failure | An unrelated service stays up. A policy-only file starts no consumer |
 | AC-16 | Configured peers with 8 × 8, 5 × 13 and 9 × 8 pairs, two entries totaling 65 distinct pairs, 64 plus a duplicate, two families totaling 64, a literal-only excess, and an oversized product | Accept exactly the closed sets at or below 64, preserve first choice, reject past 64 before materializing the product. Reject an incomplete same-family cross product even below capacity. Disjoint families do not create holes | The responder still narrows a received proposal within its existing limit |
 | AC-17 | Direct TSi and TSr writer tests at counts 0, 1, 255, 256 and a protected message too large for the remaining buffer | Decode both valid counts unchanged. Invalid inputs return a failure without writing or sending a partial message. No wrap or panic | Unrelated payload formats |
-| AC-18 | SPD expansion of 64 and 65 pairs, overlapping entries, split ICMP masks, and failure installing a later projection | Reject over capacity and conflicts before mutation. Check all physical policies for accepted pairs. A failed commit restores the old set. A startup installation failure removes that name's partial writes and reports it. A failed undo records divergence | Successful unrelated policies stay installed |
+| AC-18 | Compare 8 × 9 local combinations with chained lookups and XFRM marks. Include overlap, ICMP masks, mark contention and injected failure. | Require equivalent policy behavior, bidirectional packet evidence, conflict checks before mutation and clean rollback. Report divergence on failed undo. No numeric local limit follows from the peer cap. | Preserve unrelated policies. |
+| AC-19 | `address-group empty-cover { cidr [ 0.0.0.0/0 ]; invert yes; }` in DDoS and GeoDNS keys, RSVP conditions and IPsec selectors | Produce no key matches. RSVP falls through. An SPD entry withdraws its projections. A peer entry adds no pairs and a written peer list with zero total pairs is refused. | Unrelated entries remain active. |
 
 ## End-to-End User Stories
 
@@ -515,14 +540,15 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | `TestScopedStartGroupFailure`, `TestGroupSectionsBothOrders` | AC-15 including activation after exclusion | |
 | `TestPeerPairBudget`, `TestConfiguredSelectorClosure` | AC-16 including large inputs and duplicates across entries | |
 | `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity` | AC-17, including sentinels around the output buffer | |
-| `TestSPDPairBudget`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | AC-18 using the backend fault fixture | |
+| `TestEmptyComplementConsumers` | AC-19 including reload from nonempty values | |
+| `TestSPDChainedLookupEquivalence`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | AC-18 using the backend fault fixture | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
 | Configured transport pairs | 1 | 1 | 0 | 2 |
 | Configured tunnel pairs per peer | 1-64 | 1 and 64 | 0 | 65 |
-| Active pairs per named SPD policy | 1-64 | 1 and 64 | 0 from incompatible families | 65 |
+| Local SPD comparison | Investigation pending | 8 × 9 | No compatible pair | No approved numeric ceiling |
 | TSi and TSr count separately | 1-255 | 1 and 255 | 0 | 256 |
 | Remaining buffer for a valid protected payload requiring N bytes | N or more | N and N+1 | N-1 | no upper threshold |
 
@@ -581,7 +607,7 @@ Its existing ResvErr encoding stays in place.
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 7296 Section 3.13 | A peer proposes every permitted same-family combination within the local pair budget. Each payload encodes 1 to 255 selectors | Literal selector lists, wire OPAQUE and refusal of configured `opaque` ports, transport mode's one pair | `TestTrafficSelectorGroupPairs`, `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity`, the two scenarios | `TestTransportModeGroupRefused`, the existing selector tests |
+| RFC 7296 Section 3.13 | A peer proposes every permitted same-family combination within the negotiated peer budget. Each payload encodes 1 to 255 selectors | Literal selector lists, wire OPAQUE and refusal of configured `opaque` ports, transport mode's one pair | `TestTrafficSelectorGroupPairs`, `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity`, the two scenarios | `TestTransportModeGroupRefused`, the existing selector tests |
 | RFC 7296 Section 2.9 | Narrowing of a group selector set by the responder | The existing narrowing | `responder-address-group-subnets` | the existing narrowing scenarios |
 
 ## Subsystems changed
@@ -688,7 +714,7 @@ refused. Amend that paragraph with the implementation.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | How many local and remote combinations should one named bypass or discard policy install? | Use 64 pairs per name, or choose a separate higher budget for local kernel policies. With eight IPv4 sites and nine IPv4 branches, `policy offices { action bypass; direction both; local { prefix @sites; } remote { prefix @branches; } }` would need 72 pairs before direction expansion | Propose 64 so an accidental group edit cannot create an unbounded number of kernel writes. The operator can split that example into two named policies. The negotiated peer cap remains 64 independently |
+| C-1 | Local bypass and discard expansion | Investigate chained set lookups and XFRM marks before selecting a local limit. | Investigation approved 2026-12-12, decision 7. Backend and capacity remain open. |
 
 ## Implementation Steps
 
@@ -755,7 +781,7 @@ Each phase edits the pages its change makes wrong before the next starts.
 
 ## Known Limitations
 - These consumers read committed prefixes. They decline groups with `dns` or `url` sources because they have no live membership reader.
-- A previously unbounded literal peer configuration above 64 distinct pairs now fails explicitly at validation. A single named operator policy also has the proposed C-1 budget.
+- A previously unbounded literal peer configuration above 64 distinct pairs now fails explicitly at validation. Decision 7 leaves the local SPD budget open.
 
 ## Checklist
 
