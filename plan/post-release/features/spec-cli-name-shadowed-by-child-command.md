@@ -89,7 +89,7 @@ Partial (State above): only the rows the design rests on.
 - The configuration `ze doctor` judges, offline or through the daemon.
 
 ### Transformation Path
-1. Each owner states, beside its default selector, every configured list its default key's objects live in (for `show bgp`, `show bgp rib` and `show bgp irr`, the BGP peers under `bgp peer` and under `bgp group <name> peer`).
+1. Each owner states, beside its default selector, every configured list its default key's objects live in (for `show bgp` and `show bgp irr`, the BGP peers under `bgp peer` and under `bgp group <name> peer`; `show bgp rib` states none, because its default word is an IP form, never a configured object).
 2. The check collects, for each such list, the child words of every command whose default key names it, from the command tree.
 3. It reads the keys of that list in the configuration and reports each key equal to a collected word, as a warning naming the object, the child command and the pipe form.
 
@@ -156,7 +156,7 @@ Partial (State above): only the rows the design rests on.
 | AC-2 | Every command that has a default `\| limit` key and child commands | Its owner states the configured list the key names, or that it names no configured object; a test over the registry finds every such command and fails on one that states neither | A key that names no configured object (a metric name) states so and gets no warning, listed in Design presentation |
 | AC-3 | A child command registered after the configuration was written | The next `ze doctor` run warns about an object named like it, with no edit outside the child's owner | None: the names are read from the command tree |
 | AC-4 | An external plugin whose default key names its configured list, stated at Stage 1 | Its objects are checked as a compiled-in owner's are | None |
-| AC-5 | A BGP peer named like a child of `show bgp rib` (whose default key is `peer`) | The warning names `show bgp rib \| limit peer <name>`; a name that is a child of both `show bgp` and `show bgp rib` gets one warning naming both forms | None |
+| AC-5 | A BGP peer named like a child of `show bgp rib` | No warning names `show bgp rib`: its default word is an IP form only, never a peer name (`spec-cli-command-rationalization-families` AC-63, the 2026-12-12 row of `docs/architecture/api/commands.md` `## Design decisions`), so no child of `show bgp rib` hides a peer; a name that is a child of `show bgp` still gets the `show bgp` warning | None |
 | AC-6 | An interface named like a child of `show interface` | Still refused by `ValidateIfaceName`, unchanged | Interfaces are the one family the 2026-12-11 row keeps refused |
 
 ## End-to-End User Stories
@@ -191,7 +191,7 @@ Partial (State above): only the rows the design rests on.
 - `pkg/plugin/rpc` - the optional Stage 1 member
 - `internal/component/plugin/server` - Stage 1 validation of that member
 - `internal/component/doctor` - the `post-config` check
-- `internal/component/bgp/plugins/cmd` - `show bgp` and `show bgp rib` state the BGP peer list
+- `internal/component/bgp/plugins/cmd` - `show bgp` states the BGP peer list (`show bgp rib` states none: its default word is an IP form)
 - `internal/component/bgp/plugins/filter_irr` - `show bgp irr` states the BGP peer list
 - `internal/component/bgp/plugins/filter_path_asn` - `show bgp reject-asn` states its list
 - `internal/component/pki` - `show pki certificate` states the certificate list
@@ -247,7 +247,7 @@ An operator who names a configured object like a child command of the command th
 1. Peer named `rib`. Before: `show bgp rib` runs the RIB command, and nothing says the peer `rib` is reached otherwise. After: `ze doctor` prints a warning naming the peer `rib`, the child command `show bgp rib`, and the fix `show bgp | limit peer rib`.
 2. Certificate named `pem`. After: the warning names `show pki certificate pem` and the fix `show pki certificate | limit name pem`.
 
-The commands with a default key and children, from the main session's survey of 2026-12-11 (a reading that the AC-2 registry test replaces): `show bgp` (peer), `show bgp rib` (peer, its default from `spec-cli-command-rationalization-families`), `show bgp irr` (peer), `show bgp reject-asn`, `show pki certificate`, `show vpn ipsec`, `show fleet device`, `show fleet alarm` and `show fleet divergence` (device), and `show metrics`, whose default key names a metric, not a configured object. `show interface` stays refused by `ValidateIfaceName`. Commands whose default key's kind refuses every child word (`show l2tp tunnel`, `show bfd`, `show route`) need no warning, and the AC-2 test finds them.
+The commands with a default key and children, from the main session's survey of 2026-12-11 (a reading that the AC-2 registry test replaces): `show bgp` (peer), `show bgp irr` (peer), `show bgp reject-asn`, `show pki certificate`, `show vpn ipsec`, `show fleet device`, `show fleet alarm` and `show fleet divergence` (device), and `show metrics`, whose default key names a metric, not a configured object. `show interface` stays refused by `ValidateIfaceName`. Commands whose default key's kind refuses every child word (`show l2tp tunnel`, `show bfd`, `show route`) need no warning, and the AC-2 test finds them. `show bgp rib` is one of them since 2026-12-12: its default word is an IP form only (`spec-cli-command-rationalization-families` AC-63), so it selects no configured object.
 
 ### Alternatives set aside
 
