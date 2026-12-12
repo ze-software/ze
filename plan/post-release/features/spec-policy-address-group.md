@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-11 |
+| Updated | 2026-12-12 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,11 +22,78 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
      group's referrer, the covered-member predicate declared twice, and the
      non-blocking findings), with Thomas's rulings on an empty group in a
      blocking rule, the keyword `none` and the replacement of
-     `firewall domain-group`. Next step: the main session runs the
-     ze-design-judge agent, then presents the design with the choice under
-     "Choices for Thomas". Status stays `design` until he approved. -->
+     `firewall domain-group`. On 2026-12-12 a ze-work agent of the same
+     session added the high-level draft "Revision owed" at the start of
+     ## Task, carrying the sixth to ninth rulings. Next step: rewrite the
+     sections below it to that draft (its "Order for the next session"), then
+     the main session runs the ze-design-judge agent, then presents the
+     design. Status stays `design` until he approved. -->
 
 ## Task
+
+### Revision owed: rulings of 2026-12-11 and 2026-12-12 (high-level draft; the sections below do not carry it yet)
+
+Thomas allowed a high-level draft here (voice-transcribed: "if you need to write high level draft it is ok"). The sections below this one still carry the text written before these rulings, and the next session rewrites them to match this draft before the design judge runs. Records: `plan/records/ruling-policy-address-group-everywhere.md`, the sixth to ninth rulings; in `docs/architecture/config/yang-config-design.md`, `## Design decisions`, the rows of 2026-12-11 that begin "A deny, drop or reject rule whose own address list is the literal `[ none ]`" and "The row above that begins "One keyword, `none`" is superseded", and the rows of 2026-12-12 that begin "Every named definition a config references by `@name` lives under `policy`" and "An address group names each source of its members by the form of its entries".
+
+The shape after the rulings (the typed group names and their leaves are the main session's naming, see item 2):
+
+```
+policy {
+    address-group noc        { cidr [ 198.51.100.0/24 192.0.2.7 ]; }
+    address-group partners   { dns [ api.partner.example ]; }
+    address-group drop-list  { url https://lists.example.net/drop.txt; }
+    address-group quarantine { cidr [ none ]; }
+    port-group      web      { port [ 80 443 ]; }
+    interface-group uplinks  { interface [ eth0 eth1 ]; }
+    mark-group      vpn      { mark [ 0x10 ]; }
+    mac-group       printers { mac [ aa:bb:cc:dd:ee:ff ]; }
+}
+firewall table filter chain input term t1 {
+    when { source-address @noc; destination-port @web; }
+    then accept
+}
+```
+
+1. **Every named definition lives under `policy` (eighth ruling; Thomas chose "All types move").** The firewall's `table <t> set <name>` list is removed. Its six set types today (`ipv4`, `ipv6`, `inet-service`, `ifname`, `mark`, `ether`; `setTypeFromString` in the firewall's `config.go`) become typed policy groups: the two address types fold into `address-group`, which may hold both families. A group is referenced by `@name` from any firewall table, service or protocol and is never scoped to one table. One registry in the policy component holds every named definition, and each consumer resolves names through it and keeps none of its own. The policy component already has a namespace of its named entries (`policy.Registry`: `BuildRegistry`, `LookupData`, `NamesOf`), which holds every pure-data list under `policy` (prefix-list, as-path-list, community-match). Extending it to the typed groups, rather than building a second registry, is this draft's reading, to be judged in the rewrite. The firewall builds the kernel set itself, in each table that references a group, and chooses the kernel set flags (interval, timeout, dynamic, constant) from what the group holds. The firewall's model `Set`, which the backend programs, stays the kernel-facing value (CoPP builds its neighbor sets with it today); only the config `list set` goes (this draft's reading).
+   Open before design: what per-element `timeout`, `flags-dynamic` and `flags-constant` give today, and whether per-element timeouts survive in a group. Facts read for this draft, from `ze-firewall-conf.yang` `list set`: an element's `timeout` makes the kernel delete the element on expiry and needs `flags-timeout`; the `flags-dynamic` and `flags-constant` descriptions both say the elements come from config and that Ze writes no rule that adds one at runtime; the `type` description says no match keyword reads an `ether` or `mark` set today, so `mark-group` and `mac-group` would have no consumer yet. Decide from the code, and record the result in the `## Facts` of the firewall's design page.
+2. **Member sources are named by the form of their entries (ninth ruling).** `cidr [ ... ]` holds prefixes, bare hosts (stored as /32 or /128) or the lone `none`; `dns [ ... ]` holds host names Ze resolves, and replaces `firewall domain-group`'s `domain-names`; `url <url>` is owned by `spec-firewall-remote-group.md`. The group's own value leaf, called `address` in the sections below, becomes `cidr`, and so do its position provider, its emptiness check and the fix "`set policy address-group <name> cidr none`". Every `address [` and `domain-names [` written for a group in this spec and its siblings becomes `cidr [` and `dns [`. The typed groups use the leaves `port`, `interface`, `mark` and `mac`. That naming, and the group names `port-group`, `interface-group`, `mark-group` and `mac-group`, are the main session's, not Thomas's ruling, and he may correct them when the design is presented. The ruling forbids naming a member source `address`, `member`, `domain-names` or `hostname`.
+3. **`none` in blocking rules (sixth and seventh rulings).** A deny, drop or reject rule whose list is the literal `[ none ]`, or that names a group holding `none`, is accepted and blocks nobody. Only a group holding nothing at all is refused in a blocking rule (third ruling), and an empty group is refused everywhere in any case (fourth ruling). Consequences for the sections below:
+   - Choice C-3 is decided by the sixth ruling (its option (b)) and leaves "Choices for Thomas".
+   - In "Nobody, empty and absent", the rows that refuse `[ none ]`, or a group holding `none`, at a blocking position become accepted, and the reference source loses that refusal. The position provider's "blocks traffic" answer then has to justify itself by another use, or go.
+   - AC-21 flips to accepted at the deny leaf for `@quarantine` and for `[ none ]`.
+   - `[ @quarantine 10.0.0.0/8 ]` at a blocking position: this draft reads the seventh ruling as accepting it too, blocking 10.0.0.0/8 only, because the group says nobody on purpose. That is a reading, not a ruling. The rewrite says so, and Thomas is shown it when the design is presented.
+   - The `agrees` verdicts on the "One keyword, `none`" row and on the "Refuse the commit" row are rewritten, and the spec gains rows for the two 2026-12-11 rows and the two 2026-12-12 rows named above.
+4. **Choice C-1 is moot.** It decided what `@x` means when it names both a firewall set and a group, and firewall sets no longer exist, so it is dropped. With it go R-3, AC-14's local-name half, the local-name answer of the position provider registry, the "names both" refusal of the reference source, and the Current Behavior line that a firewall `@name` names a set of its own table. Whether a position provider is still needed at all, once local names and the blocking answer are gone, is decided in the rewrite.
+5. **Scope split (decide by size, and amend an existing spec before creating one).** Either this spec widens from address groups to typed groups and the one definitions registry, or a child spec takes the non-address group types. `spec-address-group-consumers-1-forwarding.md` owns three things: removing the firewall `set` list; converting every config, `.ci` test and doc in the repository that uses it; and the per-table kernel set build. It also fixes its AC-6 against the third ruling.
+6. **Siblings to repoint.** Each owes `agrees` rows for the new rows named above:
+   - `spec-service-source-access-lists.md`
+   - `spec-firewall-remote-group.md` (`dns` replaces `domain-names`)
+   - `spec-address-group-consumers-1-forwarding.md`
+   - `spec-address-group-consumers-2-bgp-policy.md`
+   - `spec-address-group-consumers-3-services-protocols.md`
+   - `spec-firewall-geoip-set.md` (a GeoIP-fed list becomes a member source of a policy group, not a firewall set or a plugin of its own)
+   - `spec-firewall-dnssec-membership-validation.md` (it validates the `dns` member source, not `firewall domain-group`)
+   - `spec-firewall-dynamic-address-group.md` (found by this draft, not in the brief): it plans a packet-triggered add-to-set action on a firewall named set with `flags-dynamic`. With no named definition left in a firewall table, where a set that packets fill lives, and how a policy group declares it, is that spec's open question.
+
+Order for the next session (claim with `./le spec claim plan/post-release/features/spec-service-source-access-lists.md`; every agent on the development tier):
+
+1. Rewrite this spec's sections to this draft, then the siblings in item 6.
+2. Finish this spec's four open items from the last revision:
+   - (a) BLOCKING: a position provider registered from Go `init()` cannot serve an out-of-repo plugin's leaf, so every value there would be refused. Check a static answer declared on the leaf in YANG, with a Go provider only where the answer depends on data. Item 4 may remove the need.
+   - (b) Drop `member-token`'s "no white space" restriction, since quoted tokens may hold a space.
+   - (c) Say the member-source registry is built here, and repoint remote-group's Subsystems bullet.
+   - (d) Refresh the stale Checklist rows (a doctor code per problem class, and Documentation rows 2 and 12).
+3. Run the independent design judge on this spec and loop to approval, then revise and judge each sibling against it.
+4. Present the whole design to Thomas with the open choices:
+   - service lists C-1 (a source in both lists: deny wins)
+   - service lists C-3 (a commit that locks the operator out: refuse unless confirmed)
+   - service lists C-5 (the unverified fact that `lo` answers all of 127.0.0.0/8: run `test/plugin/dns-resolver-acl-refused.ci`)
+   - remote-group C-1 (one source per group) and C-2 (HTTPS only)
+   - possibly consumers-2 R1 (a mixed-family group under `ge`/`le`)
+   - the typed-group naming of item 2
+   - the mixed-list reading of item 3
+
+### Rulings of 2026-12-11 as the first text carried them
 
 Five owner rulings of 2026-12-11 (`plan/records/ruling-policy-address-group-everywhere.md`); the first two shaped the first text, the last three this revision:
 

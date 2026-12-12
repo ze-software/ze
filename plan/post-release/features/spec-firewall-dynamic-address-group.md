@@ -18,6 +18,8 @@ re-verified -- `applySet` sets only `Interval`, misleading comment at
 
 ## Task
 
+**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md`. Under the eighth ruling of `plan/records/ruling-policy-address-group-everywhere.md` ("All types move"), every named definition lives under `policy`. The firewall's `table <t> set <name>` list, with its `flags-dynamic` and `flags-timeout` containers, is removed, and the firewall builds the kernel set itself, choosing its flags from what the group holds. This spec planned an add-to-set action whose target is such a firewall named set. It must now decide where a set that packets fill lives, and how a policy group declares it, before its design stands. The spec owes `agrees` rows for the 2026-12-12 row of `docs/architecture/config/yang-config-design.md` that begins "Every named definition a config references by `@name` lives under `policy`". The text below predates that ruling.
+
 Implement packet-triggered source and destination insertion into named nftables sets, retaining the original dynamic-action ACs. Existing set-level dynamic/timeout/constant lowering is a release repair owned separately. AC-3 here proves expiry of entries inserted by the new action, not ownership of the shared lowering fix.
 
 ## Acceptance Criteria

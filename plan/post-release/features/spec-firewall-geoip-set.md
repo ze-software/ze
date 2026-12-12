@@ -17,6 +17,8 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
+**Revision owed (2026-12-12).** This skeleton owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md`. The eighth ruling of `plan/records/ruling-policy-address-group-everywhere.md` puts every named definition under `policy`, and the firewall keeps no named set of its own. A list fed by country data therefore becomes a member source of `policy address-group`, registered through the foundation's member-source registry beside `cidr`, `dns` and `url`, never a firewall set or a plugin with a set kind of its own. A rule then reaches it by `@name` like any group. The spec owes `agrees` rows for the 2026-12-12 rows of `docs/architecture/config/yang-config-design.md` that begin "Every named definition a config references by `@name` lives under `policy`" and "An address group names each source of its members". The text below predates these rulings.
+
 An operator wants to match traffic by the country of its source or destination
 address: allow management access only from home countries, drop inbound traffic
 from a list of countries, steer traffic for one country through a policy route.

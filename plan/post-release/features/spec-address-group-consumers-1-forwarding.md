@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-11 |
+| Updated | 2026-12-12 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -20,6 +20,17 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
      then presents the design. Status stays `design` until Thomas approved. -->
 
 ## Task
+
+**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md` (the sixth to ninth rulings of `plan/records/ruling-policy-address-group-everywhere.md`). What changes here:
+
+- Under the eighth ruling ("All types move"), this spec owns three pieces of work. It removes the firewall's `table <t> set <name>` list. It converts every config, `.ci` test and doc in the repository that uses that list to typed policy groups. And it builds the kernel set in each table that references a group, choosing the set flags from what the group holds.
+- Policy routes are a second consumer of firewall sets today. `resolveSetReferences` and `firewallSetCatalog` (`internal/plugins/policyroute/sets.go`) resolve a rule's `@name` against every firewall table's sets, and refuse a name that two tables declare. `referencedSets` (`translate.go`) then copies the resolved set into the `ze_pr` table. After the ruling they resolve through the policy registry instead, and that ambiguity refusal goes.
+- Choice C-1 of the foundation (`@x` naming both a set and a group) is moot, and with it this spec's firewall local-name provider.
+- AC-6 is fixed against the third ruling: a drop term naming an empty group is refused. Under the sixth and seventh rulings, a drop term naming `[ none ]` or a group holding `none` is accepted and drops nothing.
+- Group members are written `cidr [ ... ]` and `dns [ ... ]`.
+- The spec owes `agrees` rows for the 2026-12-11 rows on the literal `[ none ]` and on the superseded `none` clause, and for the two 2026-12-12 rows of `docs/architecture/config/yang-config-design.md`.
+
+The text below predates these rulings.
 
 Thomas ruled on 2026-12-11 (voice-transcribed, `plan/records/ruling-policy-address-group-everywhere.md`): "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code". The confirmed reading: `policy { address-group <name> }` is Ze's one named address list, and every config leaf where an operator writes addresses or prefixes to match accepts `@name`.
 

@@ -9,7 +9,7 @@
 | Scope | config |
 | Depends | `plan/post-release/features/spec-policy-address-group.md`, `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/release/fixes/spec-config-restore-filter-inputs.md` |
 | Phase | - |
-| Updated | 2026-12-11 |
+| Updated | 2026-12-12 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -20,6 +20,15 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
      then presents the design. Status stays `design` until Thomas approved. -->
 
 ## Task
+
+**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md` (the sixth to ninth rulings of `plan/records/ruling-policy-address-group-everywhere.md`). What changes here:
+
+- Under the ninth ruling, the DNS-fed member source is written `dns [ ... ]`, never `domain-names [ ... ]` (the leaf-list name `firewall domain-group` uses today, in `ze-firewall-domain-group.yang`). A group's literal members are written `cidr [ ... ]`.
+- Under the eighth ruling, every named definition lives under `policy`, and a firewall table holds no set of its own, so no URL or DNS source attaches to a firewall set.
+- Under the sixth and seventh rulings, a blocking rule naming a group that holds `none` is accepted.
+- The spec owes `agrees` rows for the two 2026-12-12 rows of `docs/architecture/config/yang-config-design.md`, and for the two 2026-12-11 rows on `none` in a blocking rule.
+
+The text below predates these rulings.
 
 Operators publish blocklists, bogon lists and threat feeds as plain address or
 prefix lists over HTTPS. Ze can use one today only by regenerating config out
