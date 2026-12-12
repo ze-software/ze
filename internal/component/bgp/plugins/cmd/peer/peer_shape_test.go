@@ -23,8 +23,10 @@ import (
 
 // The children of `show bgp` that another in-tree package declares for itself.
 const (
-	cmdBgpRib = "show bgp rib"
-	cmdBgpIRR = "show bgp irr"
+	cmdBgpRib  = "show bgp rib"
+	cmdBgpIRR  = "show bgp irr"
+	cmdBgpRS   = "show bgp rs"
+	cmdBgpRPKI = "show bgp rpki"
 )
 
 // showBGPBranchCases preserves the original branch regression cases independently
@@ -63,6 +65,17 @@ var childOwnDeclarations = map[string]struct {
 	// addresses only inside an array, which neither transform decorates, so it
 	// declares a shape and no address field.
 	cmdBgpIRR: {command.ShapeTab, nil, "the IRR filter plugin"},
+	// internal/component/bgp/plugins/rs/register.go. The daemon serves the
+	// command through a builtin proxy, so the plugin declares the shape its
+	// Stage 1 message sends in-core too: rows of tracked peers, each holding
+	// the peer's IP under address.
+	cmdBgpRS: {command.ShapeTab, []string{fieldAddress}, "the route server plugin"},
+	// internal/component/bgp/plugins/rpki/register.go, for the same reason:
+	// rows of RTR cache servers, each holding the server's IP under address.
+	cmdBgpRPKI: {command.ShapeTab, []string{fieldAddress}, "the RPKI plugin"},
+	// internal/component/bgp/plugins/healthcheck/register_shapes.go, for the
+	// same reason: rows of probes, none of whose fields holds an address.
+	"show bgp healthcheck": {command.ShapeTab, nil, "the healthcheck plugin"},
 	// update_delay.go, in this package: `show bgp update-delay` answers ONE
 	// record of nine scalars and no rows, so it declares `doc` rather than the
 	// nothing every plugin-answered branch declares. No field of it holds an
@@ -175,13 +188,15 @@ func TestPeerListRefusesResolveAndAnswersCount(t *testing.T) {
 // Two kinds of `show bgp` command are outside the derived set, and neither is
 // dropped by accident:
 //
-//   - The eleven commands under `show bgp rpki`, `show bgp rs`,
-//     `show bgp adj-rib-in` and `show bgp healthcheck`. A plugin PROCESS
-//     registers those at runtime as plugin names, so no RPCRegistration carries
-//     them and no in-core package declares for them. Each declares for itself
-//     in its Stage 1 message, through CommandDecl.Shape (pkg/plugin/rpc/types.go)
-//     and RegisterPluginShapes (internal/component/command/answer_shape.go). A
-//     path that later gains an in-core shim enters this set on its own.
+//   - The commands under `show bgp adj-rib-in`. A plugin PROCESS registers
+//     those at runtime as plugin names, so no RPCRegistration carries them and
+//     no in-core package declares for them. Each declares for itself in its
+//     Stage 1 message, through CommandDecl.Shape (pkg/plugin/rpc/types.go) and
+//     RegisterPluginShapes (internal/component/command/answer_shape.go). A path
+//     that gains an in-core proxy enters this set on its own, and its plugin
+//     then declares the same shape from init() through
+//     command.RegisterDeclaredShapes, as `show bgp rs`, `show bgp rpki` and
+//     `show bgp healthcheck` do.
 //   - `show bgp decode` and `show bgp encode`. internal/component/bgp/cli
 //     registers those with command.MustRegisterLocalData, not as an
 //     RPCRegistration, so AllBuiltinRPCs does not carry them; the daemon

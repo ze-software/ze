@@ -101,12 +101,65 @@ func assertSameNames(t *testing.T, path, subject string, want, got []string) {
 // plugin command reaching one and not the other is a gate failure with a
 // confusing message; this states the requirement where a reader of this package
 // meets it.
+//
+// The probe plugin registered here is the subject. Its command has no YANG
+// node and no in-tree declaration, which the test checks before it reads the
+// catalog, so its row reaches the catalog through appendPluginCommands alone
+// and its shape, column order and address field through
+// registry.Registration.Commands alone. `show bgp rpki` was the subject until
+// it gained a YANG node with a builtin RPC (ze-bgp:show-rpki) and declared its
+// shape in-tree at init (command.RegisterDeclaredShapes in its register.go):
+// its row now comes from the YANG loop and its declaration from the in-tree
+// registry, which wins over the plugin entry, so it no longer reaches either
+// plugin route. It stays asserted after the probe, because the catalog must
+// still publish what it declares, whichever channel carries it.
 // PREVENTS: the wiki and the website publishing a command list that omits every
-// purely plugin-provided command.
+// purely plugin-provided command, or publishes one without its shape, column
+// order and address fields.
 func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
-	const path = "show bgp rpki"
+	const (
+		probePath    = "show zz-catalog-plugin probe"
+		probeSummary = "Probe command declared only on its plugin registration."
+	)
+	// Neither alphabetical nor any order a reader could build, so a match can
+	// only come from the declaration.
+	probeColumns := []string{"state", "address", "uptime"}
+	registerDeclarationProbe(t, "zz-catalog-plugin-probe", rpc.CommandDecl{
+		Name:          probePath,
+		ShortHelp:     probeSummary,
+		Shape:         "tab",
+		Columns:       probeColumns,
+		AddressFields: []string{"address"},
+	})
 
-	for _, entry := range collectForTest(t) {
+	entries := collectForTest(t)
+	probeFound := false
+	for _, entry := range entries {
+		if entry.Path != probePath {
+			continue
+		}
+		probeFound = true
+		if entry.WireMethod != "" {
+			t.Errorf("%q publishes wire method %q, and only its plugin registration names it",
+				probePath, entry.WireMethod)
+		}
+		if entry.AnswerShape != "tab" {
+			t.Errorf("%q publishes shape %q, and its plugin registration declares tab", probePath, entry.AnswerShape)
+		}
+		assertSameOrders(t, probePath, [][]string{probeColumns}, entry.ColumnOrders)
+		assertSameNames(t, probePath, "address field", []string{"address"}, entry.AddressFields)
+		if entry.ShortHelp != probeSummary {
+			t.Errorf("%q publishes summary %q, and its plugin registration declares %q",
+				probePath, entry.ShortHelp, probeSummary)
+		}
+		break
+	}
+	if !probeFound {
+		t.Fatalf("the catalog names no %q, so the plugin's Registration.Commands did not reach it", probePath)
+	}
+
+	const path = "show bgp rpki"
+	for _, entry := range entries {
 		if entry.Path != path {
 			continue
 		}
@@ -124,7 +177,42 @@ func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 		}
 		return
 	}
-	t.Fatalf("the catalog names no %q, so no plugin command reached it", path)
+	t.Fatalf("the catalog names no %q", path)
+}
+
+// registerDeclarationProbe registers, for the rest of the test, a plugin whose
+// only command is decl, and refuses to go on while an in-tree registry
+// declares a shape, a column order or address fields for decl's path or an
+// ancestor of it. That refusal is what keeps the probe on the plugin route:
+// command.DeclaredForCommand answers a path from whichever channel declares
+// it, so an in-tree declaration would answer the probe with the plugin route
+// broken, as it came to answer `show bgp rpki`.
+func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
+	t.Helper()
+	if shape, declared := command.ShapeForCommand(decl.Name); declared {
+		t.Fatalf("an in-tree package declares shape %s for %q, so the probe would not reach Registration.Commands",
+			shape, decl.Name)
+	}
+	if orders := command.ColumnsForCommand(decl.Name); len(orders) != 0 {
+		t.Fatalf("an in-tree package declares column orders %v for %q, so the probe would not reach Registration.Commands",
+			orders, decl.Name)
+	}
+	if fields := command.AddressFieldsForCommand(decl.Name); len(fields) != 0 {
+		t.Fatalf("an in-tree package declares address fields %v for %q, so the probe would not reach Registration.Commands",
+			fields, decl.Name)
+	}
+
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+	if err := pluginregistry.Register(pluginregistry.Registration{
+		Name:        name,
+		Description: "Probe for a command declared only on its plugin registration",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		Commands:    []rpc.CommandDecl{decl},
+	}); err != nil {
+		t.Fatalf("register probe plugin %s: %v", name, err)
+	}
 }
 
 // VALIDATES: AC-2 at the wiki producer. A plugin's declared pipe override

@@ -125,6 +125,23 @@ func ResetAddressFieldsForTest() {
 	addressFieldRegistry.reset()
 }
 
+// EmptyShapesForTest empties the three registries an answer-shape declaration
+// writes (shapes, column orders and address fields) for one test, and answers
+// the function that restores what they held, which the test MUST call when it
+// ends, typically through t.Cleanup. The declarations init() made come back
+// with it, so a later test of the same binary still reads them. Not safe for
+// concurrent use with another test that empties or resets these registries.
+func EmptyShapesForTest() (restore func()) {
+	restoreShapes := shapeRegistry.emptyForTest()
+	restoreColumns := columnRegistry.emptyForTest()
+	restoreAddressFields := addressFieldRegistry.emptyForTest()
+	return func() {
+		restoreAddressFields()
+		restoreColumns()
+		restoreShapes()
+	}
+}
+
 // PluginShape is what one command's answer holds, as a caller outside this
 // repository declares it.
 //
@@ -234,6 +251,48 @@ func RegisterPluginShapes(owner string, declared []PluginShape) error {
 			UnregisterPluginShapes(owner)
 			return err
 		}
+	}
+	return nil
+}
+
+// RegisterDeclaredShapes declares, from init(), the answer shapes a compiled-in
+// plugin's own command declarations name: the commandDecls() list the plugin
+// also sends at Stage 1, so the two channels carry one declaration and never two
+// copies.
+//
+// A plugin whose command the daemon also serves through a builtin proxy (an
+// RPCRegistration naming the command as its PluginCommand) calls it beside that
+// registration. Without it, a process that never receives the plugin's Stage 1
+// message resolves the command to no shape: a unit-test binary, a client
+// reading the registries, a daemon whose plugin is not running. The pipe layer
+// then refuses no row operator before dispatch, and nothing publishes what the
+// answer holds.
+//
+// It writes what RegisterPluginShapes writes, names normalized the same way,
+// through declare rather than declareFor. The plugin's Stage 1 restatement is
+// therefore the equal value declareFor accepts with no record under the
+// plugin's name, so UnregisterPluginShapes on plugin stop leaves this
+// declaration in place. Another in-tree package declaring a different value for
+// the same path panics, as RegisterShape does.
+//
+// A shape spelling ParseAnswerShape does not know is refused through
+// PluginShapesFromDecls. Only a Ze defect reaches that error, so the caller
+// panics on it.
+func RegisterDeclaredShapes(commands []rpc.CommandDecl) error {
+	declared, err := PluginShapesFromDecls(commands)
+	if err != nil {
+		return err
+	}
+	for _, declaration := range declared {
+		paths := []string{declaration.Command}
+		shapeRegistry.declare(paths, []AnswerShape{declaration.Shape})
+
+		var orders []ColumnOrder
+		if order := normalizedNames(declaration.Columns); len(order) > 0 {
+			orders = []ColumnOrder{order}
+		}
+		columnRegistry.declare(paths, orders)
+		addressFieldRegistry.declare(paths, normalizedNames(declaration.AddressFields))
 	}
 	return nil
 }
@@ -408,6 +467,7 @@ func rowsInKeyed(v any) (rows []any, keys []string, key string, ok bool) {
 // name the candidates it refused to choose between.
 func rowKeys(v any) []string {
 	typed, isMap := v.(map[string]any)
+	// refuse-by-default: guards rowOperatorRefusal -- an answer that is not a map holds no named lists, so the refusal offers no '| get <list-key>' and names the one document instead
 	if !isMap {
 		return nil
 	}

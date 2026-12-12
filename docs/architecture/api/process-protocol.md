@@ -1839,6 +1839,13 @@ address-field registries under `startupRegistrationMu`, beside the alias write.
 startup is rolled back. A path that an in-core package declared EMPTY returns to
 that empty declaration rather than to nothing.
 
+A compiled-in plugin whose command the daemon also serves through a builtin
+proxy declares the same `commandDecls()` list in-core from `init()`, through
+`command.RegisterDeclaredShapes`, so the command has its shape before the plugin
+runs and in a process that never receives the Stage 1 message. Its Stage 1
+restatement is equal, so it is accepted and recorded under no owner, and the
+plugin stopping leaves the in-core declaration in place.
+
 A declared shape decides which pipe operators the command publishes, and which
 it refuses by name before dispatch. A declared address-field list admits
 `| resolve` and `| origin` and limits both transforms to those fields. The full

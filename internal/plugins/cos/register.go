@@ -79,6 +79,7 @@ func init() {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
 	pluginserver.RegisterRPCs(
+		showCommandRPC(),
 		pluginserver.RPCRegistration{WireMethod: wireCleanupCommand, Handler: forwardCleanupCommand, PluginCommand: cleanupCommand},
 		sessionCommandRPC(),
 	)
@@ -212,7 +213,7 @@ func runPlugin(conn net.Conn) int {
 func commandDecls() []sdk.CommandDecl {
 	return slices.Concat([]sdk.CommandDecl{
 		{
-			Name:      "show class-of-service",
+			Name:      showCommand,
 			ShortHelp: "Show each class-of-service profile with its ingress and egress marking maps.",
 			Shape:     "tab",
 			Columns:   []string{"name", "ingress", "egress"},
@@ -224,7 +225,7 @@ func commandDecls() []sdk.CommandDecl {
 // route uses the same handler for DirectBridge and socket command callbacks.
 func executeCommand(_, command string, args []string, peer string, _ []sdk.PipeOperation) (string, any, error) {
 	handlers := map[string]func([]string, string) (string, any, error){
-		"show class-of-service": func([]string, string) (string, any, error) {
+		showCommand: func([]string, string) (string, any, error) {
 			return rpc.StatusDone, showProfiles(), nil
 		},
 	}

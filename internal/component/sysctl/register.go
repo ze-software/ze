@@ -108,6 +108,14 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: sysctl: registration failed: " + err.Error())
 	}
+	// The daemon serves this component's commands through builtin proxies
+	// whether or not its plugin has run (register_commands.go), so their answer
+	// shapes are declared here too, from the same commandDecls() Stage 1 sends:
+	// the Stage 1 restatement is equal and changes nothing, and the plugin
+	// stopping leaves them in place.
+	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
+		panic("BUG: sysctl: answer shapes: " + err.Error())
+	}
 
 	// Every sysctl is applied through /proc/sys, so this component owns the
 	// readiness check that asks whether the daemon will be able to write it

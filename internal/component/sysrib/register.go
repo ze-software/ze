@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -121,6 +122,13 @@ func init() {
 	// The show commands are declared in YANG, so the dispatcher judges the words
 	// typed after each against its node (cmd_show.go).
 	pluginserver.RegisterRPCs(showCommandRPCs()...)
+	// The daemon serves this plugin's commands through builtin proxies whether
+	// or not the plugin has run, so their answer shapes are declared here too,
+	// from the same commandDecls() Stage 1 sends: the Stage 1 restatement is
+	// equal and changes nothing, and the plugin stopping leaves them in place.
+	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
+		panic("BUG: sysrib: answer shapes: " + err.Error())
+	}
 }
 
 // publishDistances installs the resolved table on the shared seam

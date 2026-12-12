@@ -33,18 +33,15 @@ const (
 	cmdShowTunnel      = "show rsvp-te tunnel"
 	cmdShowFastReroute = "show rsvp-te fast-reroute"
 
-	// LSP and tunnel columns the display metadata declares.
+	// Columns several of the tables commandDecls declares share.
 	fieldBandwidth = "bandwidth"
 	fieldLSPID     = "lsp-id"
 )
 
+// The answer shape, column order and address fields of each command these
+// proxies serve are declared once, in commandDecls, and register_shapes.go
+// declares them in-core from there.
 func init() {
-	command.RegisterShape([]string{cmdShowLSP}, command.ShapeTab)
-	command.RegisterColumns([]string{cmdShowLSP},
-		command.ColumnOrder{"tunnel-endpoint", "tunnel-id", fieldLSPID, "sender-address", "state", "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
-	)
-	command.RegisterAddressFields([]string{cmdShowLSP}, "tunnel-endpoint", "sender-address")
-
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-lsp", Handler: forwardShowLSP, PluginCommand: cmdShowLSP},
 		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},

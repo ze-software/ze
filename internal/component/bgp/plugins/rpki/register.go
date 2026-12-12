@@ -3,6 +3,7 @@ package rpki
 import (
 	rpkiyang "github.com/ze-software/ze/internal/component/bgp/plugins/rpki/yang"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -92,6 +93,14 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-rpki: registration failed: " + err.Error())
+	}
+	// The daemon serves show bgp rpki through a builtin proxy whether or not
+	// this plugin has run (register_commands.go), so its answer shape is
+	// declared here too, from the same commandDecls() Stage 1 sends: the
+	// Stage 1 restatement is equal and changes nothing, and the plugin stopping
+	// leaves it in place.
+	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
+		panic("BUG: bgp-rpki: answer shapes: " + err.Error())
 	}
 
 	// This plugin connects to the caches the config names, so it owns the

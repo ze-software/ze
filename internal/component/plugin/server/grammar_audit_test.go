@@ -31,6 +31,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	// Trigger every builtin RPC init() registration, matching the composition
@@ -98,41 +99,71 @@ func TestRuntimeBuiltinSurfaceGrammar(t *testing.T) {
 	t.Logf("audited %d builtin command paths; exempt: %v", checked, exempt)
 }
 
-// TestEveryPluginCommandIsItsNodePath validates that every builtin RPC proxying
-// to a plugin command names that command by the path of the YANG node whose
-// ze:command is the RPC's wire method, across every module the daemon links.
+// TestEveryPluginCommandIsItsNodePath validates that every command a
+// compiled-in plugin serves is the path of a YANG node holding ze:command,
+// across every module the daemon links: each builtin RPC proxying to a plugin
+// command, and each command a plugin registration declares.
 //
-// VALIDATES: for each RPCRegistration with a PluginCommand whose wire method a
-// ze:command node declares, PluginCommand is one of the CLI paths
-// yang.WireMethodToPaths answers for that wire method.
+// VALIDATES: for each RPCRegistration with a PluginCommand, a ze:command node
+// declares its wire method and PluginCommand is one of the CLI paths
+// yang.WireMethodToPaths answers for that wire method; for each
+// registry.Registration, every name in Commands is one of those node paths.
 // PREVENTS: a plugin command name that is no node path (`replay-routes` behind
-// `replay routes`): the plugin registers and its senders dispatch a spelling
-// the model does not declare, so the dispatcher judges the forwarded words
-// against no node and refuses every one.
+// `replay routes`), and a plugin command with no node at all (`show fib vpp`
+// declared at Stage 1 alone): the dispatcher judges the words typed after a
+// plugin command against the leaves of its node, so a command with no node
+// has no grammar, every word typed after it is refused, a handler that reads
+// one breaks, and help, completion and the catalog have no node to read.
 func TestEveryPluginCommandIsItsNodePath(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load YANG")
 	wireToPaths := yang.WireMethodToPaths(loader)
+	nodePaths := make(map[string]bool)
+	for _, paths := range wireToPaths {
+		for _, path := range paths {
+			nodePaths[path] = true
+		}
+	}
 
 	checked := 0
 	for _, reg := range pluginserver.AllBuiltinRPCs() {
 		if reg.PluginCommand == "" {
 			continue // a builtin that answers without a plugin
 		}
+		checked++
 		paths, declared := wireToPaths[reg.WireMethod]
 		if !declared {
-			continue // no ze:command node: not CLI-dispatchable, so no path to name
+			t.Errorf("%s: the builtin proxying plugin command %q has no ze:command node; "+
+				"declare the node %q with ze:command %q in the owning plugin's -cmd YANG module",
+				reg.WireMethod, reg.PluginCommand, reg.PluginCommand, reg.WireMethod)
+			continue
 		}
-		checked++
 		assert.True(t, slices.Contains(paths, reg.PluginCommand),
 			"%s: plugin command %q is not its node path (%v)", reg.WireMethod, reg.PluginCommand, paths)
 	}
 
-	// Non-vacuous: the plugin proxies of the RIB, the routing protocols and
-	// the system plugins number well above this floor; fewer means the
-	// composition root or the YANG map stopped feeding this test.
+	declared := 0
+	for _, reg := range registry.AllWithoutYANG() {
+		for _, decl := range reg.Commands {
+			declared++
+			if !nodePaths[decl.Name] {
+				t.Errorf("plugin %q declares command %q, and no ze:command node has that path; "+
+					"declare the node in the plugin's -cmd YANG module, with a leaf for each word "+
+					"its handler reads, and register the builtin proxy whose PluginCommand is %q",
+					reg.Name, decl.Name, decl.Name)
+			}
+		}
+	}
+
+	// Non-vacuous: the plugin proxies and the declarations of the RIB, the
+	// routing protocols and the system plugins number well above these
+	// floors; fewer means the composition root or the YANG map stopped
+	// feeding this test.
 	if checked < 20 {
 		t.Fatalf("checked too few plugin commands (%d); builtin registration or YANG map is broken", checked)
 	}
-	t.Logf("checked %d plugin commands against their node paths", checked)
+	if declared < 20 {
+		t.Fatalf("checked too few declared plugin commands (%d); plugin registration is broken", declared)
+	}
+	t.Logf("checked %d proxied and %d declared plugin commands against their node paths", checked, declared)
 }

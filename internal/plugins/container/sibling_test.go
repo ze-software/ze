@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -322,6 +324,41 @@ func TestSiblingCommandIsDeclaredAndDispatched(t *testing.T) {
 	assertPanics(t, "a sibling taking an image command", func() {
 		set.addCommand(&SiblingCommand{Decl: sdk.CommandDecl{Name: cmdShowImageList}, WireMethod: "w", Handle: func(context.Context, []string) (any, error) { return struct{}{}, nil }})
 	})
+}
+
+// TestSiblingCommandShapeIsDeclaredInCore proves a sibling command's answer
+// shape, column order and address fields are in the command registries once
+// the sibling registers it, before any Stage 1 runs, as the plugin's own
+// commands' are (register_shapes.go); that the Stage 1 restatement is
+// accepted; and that withdrawing it leaves the declaration in place.
+//
+// PREVENTS: a sibling command the daemon serves through its builtin proxy
+// resolving no shape in a process that never ran the plugin's Stage 1, so the
+// pipe layer refuses no row operator before dispatch.
+//
+// Method: the shape registries emptied for the test, so nothing but the
+// registration can declare the command, and a test registry with one command.
+func TestSiblingCommandShapeIsDeclaredInCore(t *testing.T) {
+	t.Cleanup(command.EmptyShapesForTest())
+	const name = "show container network list"
+	if shape, declared := command.ShapeForCommand(name); declared {
+		t.Fatalf("%q resolves shape %v before the sibling registered it, so the test cannot tell who declared it", name, shape)
+	}
+
+	set := &siblingRegistry{}
+	set.addCommand(&SiblingCommand{
+		Decl: sdk.CommandDecl{
+			Name:          name,
+			ShortHelp:     "Show the container networks.",
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"name", "bridge", "subnet", "gateway"},
+			AddressFields: []string{"gateway"},
+		},
+		WireMethod: "ze-container:show-network-list",
+		Handle:     func(context.Context, []string) (any, error) { return struct{}{}, nil },
+	})
+
+	commandtest.RequireDeclaredShapesInCore(t, set.commandDecls())
 }
 
 // TestSiblingDoctorCheckIsDeclaredAndAnswered proves a sibling's doctor check

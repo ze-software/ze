@@ -4,7 +4,19 @@ module ze-cos-cmd {
 
     import ze-extensions { prefix ze; }
 
-    description "Runtime operations owned by the class-of-service plugin.";
+    description "Runtime commands owned by the class-of-service plugin.";
+
+    container show {
+        config false;
+
+        container class-of-service {
+            config false;
+            ze:command "ze-cos:show-class-of-service";
+            description "Lists each class-of-service profile with its ingress and egress marking maps.
+The command takes no argument: a word typed after it is refused.";
+            ze:help "Show each class-of-service profile with its marking maps.";
+        }
+    }
 
     container request {
         config false;

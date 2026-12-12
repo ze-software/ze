@@ -4,6 +4,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rs/yang"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -160,4 +161,11 @@ func init() {
 	// show bgp rs is declared in YANG (ze-rs-cmd.yang), so the dispatcher
 	// judges the words typed after it against its node (cmd_show.go).
 	pluginserver.RegisterRPCs(showBGPRSRPC())
+	// The daemon serves show bgp rs through that proxy whether or not this
+	// plugin has run, so its answer shape is declared here too, from the same
+	// commandDecls() Stage 1 sends: the Stage 1 restatement is equal and
+	// changes nothing, and the plugin stopping leaves it in place.
+	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
+		panic("BUG: rs: answer shapes: " + err.Error())
+	}
 }

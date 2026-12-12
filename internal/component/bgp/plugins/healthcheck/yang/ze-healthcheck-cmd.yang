@@ -4,13 +4,37 @@ module ze-healthcheck-cmd {
 
     import ze-extensions { prefix ze; }
 
-    // Owned by the bgp-healthcheck plugin, so removing it removes this command
-    // node with the handler that forwards it (clear_command.go).
-    description "The clear bgp healthcheck command of the bgp-healthcheck plugin.";
+    // Owned by the bgp-healthcheck plugin, so removing it removes these command
+    // nodes with the handlers that forward them (show_command.go, clear_command.go).
+    description "The show and clear bgp healthcheck commands of the bgp-healthcheck plugin.";
+
+    revision 2026-12-12 {
+        description "Add show bgp healthcheck, declared in YANG so every command the plugin serves
+has a node and the dispatcher judges the words typed after it against a node that declares
+no leaf.";
+    }
 
     revision 2026-12-11 {
         description "Initial revision: clear bgp healthcheck, declared in YANG so the dispatcher binds
 the probe name its handler reads and refuses a word typed after it.";
+    }
+
+    container show {
+        config false;
+
+        container bgp {
+            config false;
+
+            container healthcheck {
+                config false;
+                ze:command "ze-bgp:show-healthcheck";
+                description "Shows each configured probe with its watchdog group, its FSM state, its
+command and its timing and metric parameters. One word typed after the command is the
+probe it narrows to, run as | limit name <name>, or one of its views, | status or
+| summary; any other word is refused.";
+                ze:help "Show healthcheck probe status.";
+            }
+        }
     }
 
     container clear {

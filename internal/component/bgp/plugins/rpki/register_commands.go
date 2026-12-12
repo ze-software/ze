@@ -1,12 +1,14 @@
-// Design: docs/architecture/api/commands.md -- request bgp rpki validate dispatched through its YANG tree
-// Related: yang/ze-rpki-cmd.yang -- the command node this handler serves
-// Related: rpki.go -- commandDecls still names the command, so the engine knows which process answers it
+// Design: docs/architecture/api/commands.md -- show bgp rpki and request bgp rpki validate dispatched through their YANG tree
+// Related: yang/ze-rpki-cmd.yang -- the command nodes these handlers serve
+// Related: rpki.go -- commandDecls still names the commands, so the engine knows which process answers them
 //
 // The YANG node states the grammar of `request bgp rpki validate <prefix>
 // <origin-asn>`, so the dispatcher judges both words and refuses a word typed
 // after them, the catalog, help and completion derive the arguments from it,
 // and the handler below hands the plugin's process the two values the
-// dispatcher bound.
+// dispatcher bound. The `show bgp rpki` node declares no leaf, so the
+// dispatcher judges every word typed after it against the command's default
+// selector, views and retired spellings.
 
 package rpki
 
@@ -31,12 +33,40 @@ const (
 	whyValidateNoForwarder  = "the command is answered by the bgp-rpki plugin's process, and nothing can forward it there while the daemon starts or stops"
 )
 
+// wireShowRPKI is the wire method of the `show bgp rpki` YANG node, which
+// declares no leaf.
+const wireShowRPKI = "ze-bgp:show-rpki"
+
 func init() {
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
-		WireMethod:    wireRequestRPKIValidate,
-		Handler:       forwardRequestRPKIValidate,
-		PluginCommand: cmdRequestRPKIValidate,
-	})
+	pluginserver.RegisterRPCs(
+		pluginserver.RPCRegistration{
+			WireMethod:    wireShowRPKI,
+			Handler:       forwardShowRPKI,
+			PluginCommand: commandShowRPKI,
+		},
+		pluginserver.RPCRegistration{
+			WireMethod:    wireRequestRPKIValidate,
+			Handler:       forwardRequestRPKIValidate,
+			PluginCommand: cmdRequestRPKIValidate,
+		},
+	)
+}
+
+// forwardShowRPKI forwards `show bgp rpki` to the bgp-rpki plugin's process.
+// It reads no word typed after the command: the YANG node declares no leaf, so
+// the dispatcher rewrites a lone prefix into `| limit prefix <prefix>`, a lone
+// view word into its pipe and a retired spelling into its refusal, and refuses
+// every other word before this runs. The declared operations travel with the
+// context (CommandContext.PipeOperations). It MUST forward, never dispatch:
+// dispatching the same command string would route it straight back here.
+func forwardShowRPKI(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := ctx.Dispatcher()
+	if dispatcher == nil {
+		return plugin.OperatorErrorResponse(opererr.New(
+			commandShowRPKI+" was not run: the daemon's command dispatcher is not available",
+			whyValidateNoForwarder, "ze show doctor")), nil
+	}
+	return dispatcher.ForwardToPlugin(ctx, commandShowRPKI, nil, ctx.PeerSelector())
 }
 
 // forwardRequestRPKIValidate forwards `request bgp rpki validate <prefix>

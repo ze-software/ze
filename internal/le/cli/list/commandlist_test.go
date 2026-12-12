@@ -223,11 +223,40 @@ func TestAnswerAnswersRows(t *testing.T) {
 
 // TestCommandListReportsAPluginDeclaredShape is the wiring test: the inventory
 // must report the answer shape a PLUGIN declared, not only the shape of what
-// the reader's own process compiled in. `show bgp rs` declares `tab`
-// (internal/component/bgp/plugins/rs/server.go, commandDecls), and that
-// declaration reaches the daemon in the plugin's Stage 1 message, which no
-// reader of the compiled tree ever sees.
+// the reader's own process compiled in. A plugin's declaration reaches the
+// daemon in its Stage 1 message, which no reader of the compiled tree ever
+// sees, so outside a daemon registry.Registration.Commands is the only place it
+// exists (command.DeclaredForCommand).
+//
+// The probe plugin registered here is the subject of that route. Its command
+// has no YANG node, no builtin RPC, no streaming prefix and no in-tree
+// declaration, which the test checks before it reads the inventory, so its
+// row, its shape and its column order can only have come from
+// Registration.Commands. `show bgp rs` and `show bgp rpki` were the subject
+// until both declared their shapes in-tree at init
+// (command.RegisterDeclaredShapes in their register.go): DeclaredForCommand
+// answers them from the in-tree registry, which wins over the plugin entry,
+// so they no longer reach this route. They stay asserted after the probe,
+// because the inventory must still report what each declares, whichever
+// channel carries it.
+//
+// VALIDATES: a shape and a column order declared only on a plugin's
+// Registration.Commands reach `./le cli list`.
+// PREVENTS: the inventory reporting plugin commands with no shape or column
+// order once the reader stops consulting the registrations.
 func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
+	const probePath = "show zz-list-shape probe"
+	// Neither alphabetical nor any order a reader could build, so a match can
+	// only come from the declaration.
+	probeColumns := []string{"state", "address", "uptime"}
+	registerDeclarationProbe(t, "zz-list-shape-probe", rpc.CommandDecl{
+		Name:          probePath,
+		ShortHelp:     "Probe command declared only on its plugin registration.",
+		Shape:         "tab",
+		Columns:       probeColumns,
+		AddressFields: []string{"address"},
+	}, func(net.Conn) int { return 0 })
+
 	commands, err := Collect()
 	if err != nil {
 		t.Fatalf("collect: %v", err)
@@ -238,10 +267,27 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
+	probe, found := byPath[probePath]
+	if !found {
+		t.Fatalf("the inventory names no %q, so the plugin's Registration.Commands did not reach it", probePath)
+	}
+	if probe.Source != "plugin" {
+		t.Errorf("%q is listed from %s, and only its plugin registration names it", probePath, probe.Source)
+	}
+	if probe.Shape != "tab" {
+		t.Errorf("%q reports shape %q, and its plugin registration declares tab", probePath, probe.Shape)
+	}
+	if !slices.EqualFunc(probe.ColumnOrders, [][]string{probeColumns}, slices.Equal) {
+		t.Errorf("%q reports column orders %v, and its plugin registration declares %v",
+			probePath, probe.ColumnOrders, [][]string{probeColumns})
+	}
+
+	// The real commands. Each is answered by its in-tree declaration now, so
+	// these checks hold the published values, not the plugin route.
 	const shapePath = "show bgp rs"
 	entry, found := byPath[shapePath]
 	if !found {
-		t.Fatalf("the inventory names no %q, so no plugin declaration reached it", shapePath)
+		t.Fatalf("the inventory names no %q", shapePath)
 	}
 	if entry.Shape != "tab" {
 		t.Errorf("%q reports shape %q, and the plugin declares tab", shapePath, entry.Shape)
@@ -250,11 +296,12 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 	// The column order is the other half of AC-5, and this reader is the
 	// fourth to publish one. The order below is neither alphabetical nor the
 	// order the rows are built in, so it can only have come from the
-	// declaration (internal/component/bgp/plugins/rpki/rpki.go, commandDecls).
+	// declaration (internal/component/bgp/plugins/rpki/rpki.go, commandDecls,
+	// which register.go declares in-tree at init).
 	const orderPath = "show bgp rpki"
 	entry, found = byPath[orderPath]
 	if !found {
-		t.Fatalf("the inventory names no %q, so no plugin declaration reached it", orderPath)
+		t.Fatalf("the inventory names no %q", orderPath)
 	}
 	want := [][]string{{
 		"address", "port", "preference", "state", "synced", "version",
@@ -267,6 +314,44 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 	}
 }
 
+// registerDeclarationProbe registers, for the rest of the test, a plugin whose
+// only command is decl, and refuses to go on while an in-tree registry
+// declares a shape, a column order or address fields for decl's path or an
+// ancestor of it. That refusal is what keeps the probe on the plugin route:
+// command.DeclaredForCommand answers a path from whichever channel declares
+// it, so an in-tree declaration would answer the probe with the plugin route
+// broken, as it came to answer `show bgp rs` and `show bgp rpki`.
+//
+// runEngine is the probe's engine. The registry stores it as given, unlike a
+// field set on a registration registry.All handed out, which is a copy.
+func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl, runEngine func(net.Conn) int) {
+	t.Helper()
+	if shape, declared := command.ShapeForCommand(decl.Name); declared {
+		t.Fatalf("an in-tree package declares shape %s for %q, so the probe would not reach Registration.Commands",
+			shape, decl.Name)
+	}
+	if orders := command.ColumnsForCommand(decl.Name); len(orders) != 0 {
+		t.Fatalf("an in-tree package declares column orders %v for %q, so the probe would not reach Registration.Commands",
+			orders, decl.Name)
+	}
+	if fields := command.AddressFieldsForCommand(decl.Name); len(fields) != 0 {
+		t.Fatalf("an in-tree package declares address fields %v for %q, so the probe would not reach Registration.Commands",
+			fields, decl.Name)
+	}
+
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+	if err := pluginregistry.Register(pluginregistry.Registration{
+		Name:        name,
+		Description: "Probe for a command declared only on its plugin registration",
+		RunEngine:   runEngine,
+		CLIHandler:  func([]string) int { return 0 },
+		Commands:    []rpc.CommandDecl{decl},
+	}); err != nil {
+		t.Fatalf("register probe plugin %s: %v", name, err)
+	}
+}
+
 // TestRegistrationCarriesTheDeclaredCommands is AC-4 of
 // spec-daemon-backed-command-catalog: a reader answers a plugin's
 // command declarations, and answers them with NO engine started.
@@ -276,31 +361,30 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 // after its runner sent them in the Stage 1 registration message, so the
 // rejected way to read them was to RUN the plugin -- which, for two of the 97
 // runners, programs nftables or writes XFRM policy before it declares anything.
-// Every runner in this process is replaced by one that records its own call,
-// so a reader that goes back to that route fails here by name rather than by
-// the host state it changed.
 //
-// registry.All answers POINTERS into the registry, so the stubs are shared with
-// every other test in this binary until the cleanup restores them. This test
-// therefore MUST NOT call t.Parallel, and neither may anything that reads
-// RunEngine.
+// The subject is a probe plugin registered for the test, whose engine records
+// its own call into started and whose command is declared on its
+// Registration.Commands and nowhere else. Collect reads every registration in
+// one loop, so a reader that went back to running plugins to learn their
+// declarations would run the probe's engine with the rest, and fail here by
+// name. The test used to replace the RunEngine of every registration
+// pluginregistry.All answered, but All answers detached copies
+// (registration_clone.go), so those replacements reached no stored
+// registration and could not see an engine start.
+//
+// The probe sits in the shared registry until the cleanup restores it, so this
+// test MUST NOT call t.Parallel.
 func TestRegistrationCarriesTheDeclaredCommands(t *testing.T) {
 	var started []string
 
-	registrations := pluginregistry.All()
-	engines := make([]func(net.Conn) int, len(registrations))
-	for index, reg := range registrations {
-		engines[index] = reg.RunEngine
-		name := reg.Name
-		reg.RunEngine = func(net.Conn) int {
-			started = append(started, name)
-			return 1
-		}
-	}
-	t.Cleanup(func() {
-		for index, reg := range registrations {
-			reg.RunEngine = engines[index]
-		}
+	const probePath = "show zz-list-declared probe"
+	const probePlugin = "zz-list-declared-probe"
+	registerDeclarationProbe(t, probePlugin, rpc.CommandDecl{
+		Name:      probePath,
+		ShortHelp: "Probe command declared only on its plugin registration.",
+	}, func(net.Conn) int {
+		started = append(started, probePlugin)
+		return 1
 	})
 
 	commands, err := Collect()
@@ -308,23 +392,34 @@ func TestRegistrationCarriesTheDeclaredCommands(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 
-	reported := make(map[string]bool, len(commands))
+	reported := make(map[string]string, len(commands))
 	for _, entry := range commands {
-		reported[entry.Path] = true
+		reported[entry.Path] = entry.Source
+	}
+
+	// The probe has no YANG node, no builtin RPC and no streaming prefix, so
+	// only the reader's loop over the plugin registrations can name it.
+	// A missing row reads as source "", so one comparison covers both failures.
+	if source := reported[probePath]; source != "plugin" {
+		t.Errorf("%q is listed from source %q, want plugin: only its plugin registration names it, "+
+			"and no source at all means Registration.Commands did not reach the reader", probePath, source)
 	}
 
 	// One plugin for each way a declaration reaches the registration:
 	// bgp-rpki carries a commandDecls function, mrt's runner carried
-	// a one-line literal, and sysctl's carried a six-entry block. Each is
-	// asserted through the reader's own answer, so a declaration the reader
-	// drops is a failure here and not only a missing field.
+	// a one-line literal, and sysctl's carried a six-entry block. Each also
+	// owns a YANG node served by a builtin RPC now (ze-bgp:show-rpki,
+	// ze-mrt:dump-rib, ze-sysctl:show-sysctl), so the reader names each from
+	// its builtin-RPC loop before it reads the registrations: these checks hold
+	// that the inventory keeps the commands, and the probe above holds the
+	// registration route.
 	for _, path := range []string{
 		"show bgp rpki",
 		"request mrt dump-rib",
 		"show sysctl",
 	} {
-		if !reported[path] {
-			t.Errorf("the inventory names no %q, so a plugin's declaration did not reach the reader", path)
+		if _, found := reported[path]; !found {
+			t.Errorf("the inventory names no %q", path)
 		}
 	}
 

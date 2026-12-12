@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/events"
@@ -80,6 +81,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-vpp: registration failed: " + err.Error())
 	}
+	// The command is declared in YANG, so the dispatcher judges the words typed
+	// after it against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showVPPRPC())
 }
 
 func runFibVPPPlugin(conn net.Conn) int {
@@ -249,7 +253,7 @@ func runFibVPPPlugin(conn net.Conn) int {
 	})
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		if command == "show fib vpp" {
+		if command == cmdShowVPP {
 			fibMu.Lock()
 			f, cause := fib, unreachable
 			fibMu.Unlock()
@@ -469,7 +473,7 @@ func noLabelWriterError(unreachable error) error {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          "show fib vpp",
+			Name:          cmdShowVPP,
 			ShortHelp:     "Show the routes this backend programmed into the VPP forwarding table.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop", "table-id", "mpls"},

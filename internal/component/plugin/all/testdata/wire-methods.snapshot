@@ -91,12 +91,14 @@ ze-bgp:rib-withdraw-router
 ze-bgp:rpki-validate
 ze-bgp:show-announcements
 ze-bgp:show-bmp
+ze-bgp:show-healthcheck
 ze-bgp:show-irr-check
 ze-bgp:show-irr-status
 ze-bgp:show-policy-chain
 ze-bgp:show-policy-test
 ze-bgp:show-reject-asn
 ze-bgp:show-reject-asn-known-transit-free
+ze-bgp:show-rpki
 ze-bgp:show-rr
 ze-bgp:show-rr-peers
 ze-bgp:show-rs
@@ -214,6 +216,7 @@ ze-container:update-image
 ze-container:update-image-rollback
 ze-cos:cleanup
 ze-cos:session
+ze-cos:show-class-of-service
 ze-crashes:show-crashes
 ze-ddos:show-ddos
 ze-ddos:show-flowspec
@@ -229,6 +232,7 @@ ze-doctor:show-doctor
 ze-fib:show-fib-dummy
 ze-fib:show-fib-kernel
 ze-fib:show-fib-p4
+ze-fib:show-fib-vpp
 ze-firewall:clear-domain-group
 ze-firewall:show-domain-group-status
 ze-firewall:show-group
@@ -457,6 +461,9 @@ ze-skills:show-agent-skill
 ze-static:show-static
 ze-storage:show-smart
 ze-sysctl:set-sysctl
+ze-sysctl:show-sysctl
+ze-sysctl:show-sysctl-keys
+ze-sysctl:show-sysctl-profiles
 ze-sysrib:show-ecmp-groups
 ze-sysrib:show-nexthop-table
 ze-sysrib:show-rib

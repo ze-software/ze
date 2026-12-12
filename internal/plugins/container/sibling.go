@@ -12,6 +12,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -31,8 +32,12 @@ import (
 
 // siblingRegistry holds what the siblings registered. The engine entry uses
 // registeredSiblings; a test builds one of its own, so a fake sibling never
-// reaches another test. It is written only from package init functions,
-// before any reader runs, and only read after: it needs no lock.
+// reaches another test. The answer shape a sibling command declares is the
+// exception: addCommand writes it to the command package's registries, which
+// are the process's, so a test that adds a command declaring a shape empties
+// them for its run (command.EmptyShapesForTest). It is written only from
+// package init functions, before any reader runs, and only read after: it
+// needs no lock.
 type siblingRegistry struct {
 	configs   []configSibling
 	commands  []SiblingCommand
@@ -148,7 +153,11 @@ func (sibling *configSibling) valueIn(cfg containerConfig) any {
 
 // SiblingCommand is one command a sibling answers in the plugin's process.
 type SiblingCommand struct {
-	// Decl is the command's declaration, sent at Stage 1 with the plugin's own.
+	// Decl is the command's declaration, sent at Stage 1 with the plugin's
+	// own. The answer shape, column order and address fields it names are
+	// declared in-core when the command is registered, as the plugin's own
+	// commands' are (register_shapes.go), so the daemon's proxy resolves them
+	// in a process that never received the plugin's Stage 1.
 	Decl sdk.CommandDecl
 	// WireMethod is the method the command's YANG node binds with
 	// ze:command. The plugin registers its proxy, which forwards the command
@@ -161,28 +170,32 @@ type SiblingCommand struct {
 }
 
 // RegisterSiblingCommand adds a command to the plugin's declarations and
-// dispatch, and registers its proxy. It MUST be called from a package init
-// function. A field left empty and a command another registration already
+// dispatch, declares its answer shape in-core, and registers its proxy. It
+// MUST be called from a package init function. A field left empty, a shape
+// spelling Stage 1 refuses, and a command another registration already
 // answers are Ze defects and panic. The registry keeps its own copy of
-// command.
-func RegisterSiblingCommand(command *SiblingCommand) {
-	registeredSiblings.addCommand(command)
+// sibling.
+func RegisterSiblingCommand(sibling *SiblingCommand) {
+	registeredSiblings.addCommand(sibling)
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
-		WireMethod:    command.WireMethod,
-		Handler:       forwardToPlugin(command.Decl.Name),
-		PluginCommand: command.Decl.Name,
+		WireMethod:    sibling.WireMethod,
+		Handler:       forwardToPlugin(sibling.Decl.Name),
+		PluginCommand: sibling.Decl.Name,
 	})
 }
 
-func (set *siblingRegistry) addCommand(command *SiblingCommand) {
-	name := command.Decl.Name
+// addCommand checks sibling, declares in-core the answer shape its
+// declaration names, from the same declaration Stage 1 sends
+// (command.RegisterDeclaredShapes), and adds it to set.
+func (set *siblingRegistry) addCommand(sibling *SiblingCommand) {
+	name := sibling.Decl.Name
 	if name == "" {
 		panic("BUG: container sibling command registered with an empty name")
 	}
-	if command.WireMethod == "" {
+	if sibling.WireMethod == "" {
 		panic("BUG: container sibling command " + name + " registered with no wire method")
 	}
-	if command.Handle == nil {
+	if sibling.Handle == nil {
 		panic("BUG: container sibling command " + name + " registered with no handler")
 	}
 	if name == cmdRequestRestart {
@@ -194,7 +207,10 @@ func (set *siblingRegistry) addCommand(command *SiblingCommand) {
 	if _, known := set.commandHandler(name); known {
 		panic("BUG: container sibling command " + name + " registered twice")
 	}
-	set.commands = append(set.commands, *command)
+	if err := command.RegisterDeclaredShapes([]rpc.CommandDecl{sibling.Decl}); err != nil {
+		panic("BUG: container sibling command " + name + ": answer shape: " + err.Error())
+	}
+	set.commands = append(set.commands, *sibling)
 }
 
 // commandHandler answers the handler of the sibling command name.

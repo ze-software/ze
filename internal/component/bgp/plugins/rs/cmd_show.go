@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- show bgp rs proxy handler
-// Related: register.go -- registers this proxy beside the plugin's command declaration
+// Related: register.go -- registers this proxy, and declares in-core the answer shape commandDecls names for it
 // Related: server.go -- commandDecls and pipeDecls, the Stage 1 declaration of the command this proxy forwards
 //
 // Owned by the bgp-rs plugin, so removing it removes the `show bgp rs`

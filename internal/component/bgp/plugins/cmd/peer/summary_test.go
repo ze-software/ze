@@ -1207,6 +1207,22 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		"asn", "as-set", "status", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
 	}
+	// The orders the route server, RPKI and healthcheck plugins declare in-core
+	// from their own init(), out of the commandDecls their Stage 1 sends
+	// (command.RegisterDeclaredShapes in rs/register.go, rpki/register.go and
+	// healthcheck/register_shapes.go), because the daemon serves each through a
+	// builtin proxy.
+	rsOrders := []command.ColumnOrder{{"peer", "address", "remote", "up"}}
+	rpkiOrders := []command.ColumnOrder{{
+		"address", "port", "preference", "state", "synced", "version",
+		"session-id", "serial", "refresh-interval", "retry-interval",
+		"expire-interval",
+	}}
+	healthcheckOrders := []command.ColumnOrder{{
+		"name", "group", "state", "command",
+		"interval", "rise", "fall",
+		"up-metric", "down-metric", "disabled-metric",
+	}}
 
 	// Original branch regression cases, each at its shallowest path.
 	branches := []commandOrder{
@@ -1214,12 +1230,12 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		{command: "show bgp decode"},
 		{command: "show bgp encode"},
 		{command: "show bgp health"},
-		{command: "show bgp healthcheck"},
+		{command: "show bgp healthcheck", orders: healthcheckOrders},
 		{command: "show bgp irr", orders: []command.ColumnOrder{irrEntries}},
 		{command: "show bgp peer"},
 		{command: "show bgp rib", orders: ribOrders},
-		{command: "show bgp rpki"},
-		{command: "show bgp rs"},
+		{command: "show bgp rpki", orders: rpkiOrders},
+		{command: "show bgp rs", orders: rsOrders},
 		// The one branch this package ANSWERS. It declares an order of its own
 		// rather than the nothing the plugin-answered branches declare, so the
 		// row carries that order (cmdBgpUpdateDelayColumns, peer.go).
@@ -1244,13 +1260,20 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		}}},
 		{command: "show bgp rib status"},
 		{command: "show bgp adj-rib-in status"},
-		{command: "show bgp rpki aspa"},
-		{command: "show bgp rpki cache"},
-		{command: "show bgp rpki roa"},
-		{command: "show bgp rpki status"},
-		{command: "show bgp rpki summary"},
-		{command: "show bgp rs peers"},
-		{command: "show bgp rs status"},
+		// None of these words is a child command. `status`, `summary` and
+		// `cache` are views `show bgp rpki` runs, and `status` one `show bgp rs`
+		// runs; `aspa`, `roa` and `show bgp rs peers` are retired spellings the
+		// dispatcher refuses with their fix (rpkiRetiredSpellings in
+		// rpki/rpki_command.go, the rs commandDecls in rs/server.go). Each line
+		// is its command's, so it resolves that command's own order, never
+		// `show bgp`'s.
+		{command: "show bgp rpki aspa", orders: rpkiOrders},
+		{command: "show bgp rpki cache", orders: rpkiOrders},
+		{command: "show bgp rpki roa", orders: rpkiOrders},
+		{command: "show bgp rpki status", orders: rpkiOrders},
+		{command: "show bgp rpki summary", orders: rpkiOrders},
+		{command: "show bgp rs peers", orders: rsOrders},
+		{command: "show bgp rs status", orders: rsOrders},
 	}
 
 	// A branch resolves an order the same way a command under it does, so one

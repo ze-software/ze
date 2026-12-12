@@ -4,13 +4,50 @@ module ze-sysctl-cmd {
 
     import ze-extensions { prefix ze; }
 
-    // Owned by the sysctl component, so removing it removes this command node
-    // with the handler that forwards it (register_commands.go).
-    description "The set sysctl command of the sysctl component.";
+    // Owned by the sysctl component, so removing it removes these command nodes
+    // with the handlers that forward them (register_commands.go).
+    description "The show sysctl and set sysctl commands of the sysctl component.";
+
+    revision 2026-12-12 {
+        description "Add show sysctl, show sysctl keys and show sysctl profiles, declared in YANG so
+every command the component serves has a node and the dispatcher judges the words typed
+after each against a node that declares no leaf.";
+    }
 
     revision 2026-12-11 {
         description "Initial revision: set sysctl, declared in YANG so the dispatcher judges its
 key and value and refuses a word typed after them.";
+    }
+
+    container show {
+        config false;
+
+        container sysctl {
+            config false;
+            ze:command "ze-sysctl:show-sysctl";
+            description "Lists every active sysctl key with its value, the source that set it and
+whether it persists. The command takes no argument: the retired key and profile words are
+refused with their pipe form, and any other word typed after it is refused.";
+            ze:help "Show all active sysctl keys with source and persistence.";
+
+            container keys {
+                config false;
+                ze:command "ze-sysctl:show-sysctl-keys";
+                description "Lists every sysctl key Ze knows, with its type and description. One word
+typed after the command is the key it narrows to, run as | limit key <key>; any other
+word is refused.";
+                ze:help "List all known sysctl keys with descriptions.";
+            }
+
+            container profiles {
+                config false;
+                ze:command "ze-sysctl:show-sysctl-profiles";
+                description "Lists every registered sysctl profile with its keys, whether it is built in
+and its description. One word typed after the command is the profile it narrows to, run as
+| limit profile <name>; any other word is refused.";
+                ze:help "List all registered sysctl profiles.";
+            }
+        }
     }
 
     container set {

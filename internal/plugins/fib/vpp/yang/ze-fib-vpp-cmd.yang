@@ -1,0 +1,32 @@
+module ze-fib-vpp-cmd {
+    namespace "urn:ze:fib:vpp:cmd";
+    prefix fibvppcmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the fib-vpp plugin, so removing it removes this command node
+    // with the handler that forwards it (cmd_show.go).
+    description "The show fib vpp command of the fib-vpp plugin.";
+
+    revision 2026-12-12 {
+        description "Initial revision: show fib vpp, declared in YANG so every RPC has a node and
+the dispatcher judges the words typed after it against a node that declares no leaf.";
+    }
+
+    container show {
+        config false;
+
+        container fib {
+            config false;
+
+            container vpp {
+                config false;
+                ze:command "ze-fib:show-fib-vpp";
+                description "Lists the routes fib-vpp programmed into the VPP forwarding table, each with
+its prefix, next hop, VRF table and MPLS labels. The command takes no argument: a word
+typed after it is refused.";
+                ze:help "Show the routes this backend programmed into the VPP forwarding table.";
+            }
+        }
+    }
+}

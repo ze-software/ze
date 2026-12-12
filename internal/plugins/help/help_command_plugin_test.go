@@ -2,8 +2,10 @@
 
 // VALIDATES: AC-3. `ze help command '|' json` names a command only a PLUGIN
 // provides, and reports the shape, the column order and the address fields that
-// plugin declares. The path reaches no YANG command tree and no local command
+// plugin declares. Such a path reaches no YANG command tree and no local command
 // registry, so before this the catalog answered that the command did not exist.
+// The subject is a probe plugin registered for the test, whose command is
+// declared on its registry.Registration.Commands and nowhere else.
 // PREVENTS: a published catalog that silently omits every purely
 // plugin-provided command. It answered 270 commands at ze_core,ze_bgp and named
 // no `show bgp rpki` path, while the plugin declared a shape and a column order
@@ -18,15 +20,69 @@ package help_test
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// registerDeclarationProbe registers, for the rest of the test, a plugin whose
+// only command is decl, and refuses to go on while an in-tree registry
+// declares a shape, a column order or address fields for decl's path or an
+// ancestor of it. That refusal is what keeps the probe on the plugin route:
+// command.DeclaredForCommand answers a path from whichever channel declares
+// it, so an in-tree declaration would answer the probe with the plugin route
+// broken, as it came to answer `show bgp rpki`.
+func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
+	t.Helper()
+	if shape, declared := command.ShapeForCommand(decl.Name); declared {
+		t.Fatalf("an in-tree package declares shape %s for %q, so the probe would not reach Registration.Commands",
+			shape, decl.Name)
+	}
+	if orders := command.ColumnsForCommand(decl.Name); len(orders) != 0 {
+		t.Fatalf("an in-tree package declares column orders %v for %q, so the probe would not reach Registration.Commands",
+			orders, decl.Name)
+	}
+	if fields := command.AddressFieldsForCommand(decl.Name); len(fields) != 0 {
+		t.Fatalf("an in-tree package declares address fields %v for %q, so the probe would not reach Registration.Commands",
+			fields, decl.Name)
+	}
+
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+	if err := pluginregistry.Register(pluginregistry.Registration{
+		Name:        name,
+		Description: "Probe for a command declared only on its plugin registration",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		Commands:    []rpc.CommandDecl{decl},
+	}); err != nil {
+		t.Fatalf("register probe plugin %s: %v", name, err)
+	}
+}
+
 func TestHelpCommandNamesAPluginCommand(t *testing.T) {
+	const (
+		probePath    = "show zz-help-plugin probe"
+		probeSummary = "Probe command declared only on its plugin registration."
+	)
+	// Neither alphabetical nor any order a reader could build, so a match can
+	// only come from the declaration.
+	probeColumns := []string{"state", "address", "uptime"}
+	registerDeclarationProbe(t, "zz-help-plugin-probe", rpc.CommandDecl{
+		Name:          probePath,
+		ShortHelp:     probeSummary,
+		Shape:         "tab",
+		Columns:       probeColumns,
+		AddressFields: []string{"address"},
+	})
+
 	var out bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))
 
@@ -38,10 +94,25 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
+	// The probe's command has no YANG node and no in-tree declaration
+	// (registerDeclarationProbe checks the second), so its entry can only have
+	// come from registry.Registration.Commands.
+	probe, found := byPath[probePath]
+	require.True(t, found, "the catalog names no %q, so the plugin's Registration.Commands did not reach it", probePath)
+	assert.Empty(t, probe.WireMethod, "%q publishes a wire method, and only its plugin registration names it", probePath)
+	assert.Equal(t, "tab", probe.AnswerShape)
+	assert.Equal(t, [][]string{probeColumns}, probe.ColumnOrders)
+	assert.Equal(t, []string{"address"}, probe.AddressFields)
+	assert.Equal(t, probeSummary, probe.ShortHelp)
+	assert.NotEmpty(t, probe.PipeOperations, "%q publishes no operator", probePath)
+
 	// bgp-rpki declares show bgp rpki in commandDecls()
-	// (internal/component/bgp/plugins/rpki/rpki.go). No YANG node carries the
-	// path and no builtin RPC answers it, so the entry can only have come from
-	// registry.Registration.Commands.
+	// (internal/component/bgp/plugins/rpki/rpki.go). It was the subject until
+	// it gained a YANG node with a builtin RPC (ze-bgp:show-rpki) and declared
+	// its shape in-tree at init (command.RegisterDeclaredShapes in its
+	// register.go), so its entry no longer comes from Registration.Commands.
+	// It stays asserted, because the catalog must still publish what it
+	// declares, whichever channel carries it.
 	const path = "show bgp rpki"
 	entry, found := byPath[path]
 	require.True(t, found, "the catalog names no %q", path)

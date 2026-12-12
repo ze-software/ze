@@ -54,9 +54,10 @@ func pluginSetup() {
 		cfg.RunEngine = runHealthcheckPlugin
 		return cli.RunPlugin(cfg, args)
 	}
-	// clear bgp healthcheck is declared in ze-healthcheck-cmd.yang, so the
-	// dispatcher binds the probe name to its leaf and refuses a word after it.
-	pluginserver.RegisterRPCs(clearCommandRPC())
+	// show and clear bgp healthcheck are declared in ze-healthcheck-cmd.yang,
+	// so the dispatcher judges the words typed after each against its node:
+	// it binds clear's probe name to its leaf and refuses a word after it.
+	pluginserver.RegisterRPCs(showCommandRPC(), clearCommandRPC())
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-healthcheck: registration failed: " + err.Error())
 	}

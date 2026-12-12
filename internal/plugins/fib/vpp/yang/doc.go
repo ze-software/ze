@@ -1,2 +1,3 @@
-// Package yang embeds and registers the ze-fib-vpp-conf YANG configuration schema for the VPP FIB plugin.
+// Package yang embeds and registers the fib-vpp YANG modules: the
+// configuration augment of /fib and the show fib vpp command node.
 package yang
