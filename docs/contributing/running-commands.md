@@ -397,6 +397,12 @@ the export in it and the failure log alone. The heartbeat ends with its
 builder, within five seconds when the builder alone is killed.
 <!-- source: le -- lock_held, lock_heartbeat, take_lock, lock_claimed, lock_mine -->
 
+The smoke test runs `help`, `spec wip`, `spec current` and one hook action,
+`ai hooks pretool-bash` with no payload, against the checkout: every agent
+tool call runs through the hook dispatcher, so a build that refuses a hook
+verb would block every session until an owner rolled it back by hand.
+<!-- source: le -- smoke_test -->
+
 A build that fails to compile or fails its smoke test is never published. Its
 log becomes `bin/builds/.failed-<commit>.log`, the next caller reads one line
 naming the commit and the log, and that commit is not built again. A build

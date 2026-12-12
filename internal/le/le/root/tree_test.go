@@ -153,6 +153,12 @@ func TestEveryCompletedWordIsAcceptedByDispatch(t *testing.T) {
 			if !offered {
 				t.Errorf("the completer does not offer %q at %q", name, strings.Join(path, " "))
 			}
+			// A verbless area's own node carries its sole action's keywords
+			// (D-P4-areaword), so the line is the area's, at the empty verb.
+			if isVerblessAreaNode(words, areas) {
+				checkLine(t, strings.Join(words, " "), "", child)
+				continue
+			}
 			if len(child.ArgDefs) > 0 || isActionNode(words, areas) {
 				checkActionLine(t, words, child)
 				continue
@@ -191,12 +197,33 @@ func isActionNode(words []string, areas map[string]bool) bool {
 	return held
 }
 
-// checkActionLine builds the line that types every keyword the action node
-// carries, with a value its kind accepts, and asks the area's own parser.
+// isVerblessAreaNode reports whether words name a registered area whose one
+// action is verbless, so the area word alone names that action and its node,
+// not a child, carries the action's keywords (treeFrom).
+func isVerblessAreaNode(words []string, areas map[string]bool) bool {
+	area := strings.Join(words, " ")
+	if !areas[area] {
+		return false
+	}
+	list, declared := ActionsOf(area)
+	if !declared {
+		return false
+	}
+	return list.Verbless()
+}
+
+// checkActionLine checks the action node words name as the last word's verb of
+// the area the words before it name.
 func checkActionLine(t *testing.T, words []string, node *command.Node) {
 	t.Helper()
-	area := strings.Join(words[:len(words)-1], " ")
-	verb := words[len(words)-1]
+	checkLine(t, strings.Join(words[:len(words)-1], " "), words[len(words)-1], node)
+}
+
+// checkLine builds the line that types every keyword the action node carries,
+// with a value its kind accepts, and asks the parser of area's action verb ("" for
+// a verbless area's sole action).
+func checkLine(t *testing.T, area, verb string, node *command.Node) {
+	t.Helper()
 	list, declared := ActionsOf(area)
 	if !declared {
 		t.Errorf("%q is completed as an action of %q, which registers no table", verb, area)

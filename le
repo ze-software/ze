@@ -434,10 +434,17 @@ choose_build() {
 # renderer, which is where a HEAD that compiles but cannot start fails. The
 # checkout is named, because the build sits outside any tree its own walk would
 # find.
+#
+# The last line is a hook action as .claude/settings.json calls it, with no
+# payload: every tool call of every agent session in the checkout runs through
+# the hook dispatcher, so a build that refuses an action verb blocks them all,
+# and only an owner at a terminal could then roll it back. An absent payload
+# checks nothing and answers 0, so the line proves the verb is read.
 smoke_test() {
 	ZE_REPO_ROOT=$root "$1" help >>"$2" 2>&1 || return 1
 	ZE_REPO_ROOT=$root "$1" spec wip >>"$2" 2>&1 || return 1
-	ZE_REPO_ROOT=$root "$1" spec current >>"$2" 2>&1
+	ZE_REPO_ROOT=$root "$1" spec current >>"$2" 2>&1 || return 1
+	ZE_REPO_ROOT=$root "$1" ai hooks pretool-bash </dev/null >>"$2" 2>&1
 }
 
 # True when the build in $1 starts here. A build this launcher promoted carries
@@ -702,7 +709,7 @@ build_staging() {
 	build_le "$lock/src" "$staging/le" || return 1
 	printf '%s\n' "$head_key" >"$staging/inputs" || return 1
 	smoke_test "$staging/le" "$staging/smoke.log" || {
-		echo "le: the build of HEAD $head_sha compiled and then failed its smoke test (help, spec wip, spec current):" >&2
+		echo "le: the build of HEAD $head_sha compiled and then failed its smoke test (help, spec wip, spec current, ai hooks pretool-bash):" >&2
 		cat "$staging/smoke.log" >&2
 		return 1
 	}

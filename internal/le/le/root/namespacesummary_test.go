@@ -15,7 +15,7 @@ import (
 // with no summary would stop the test binary there.
 func init() {
 	for _, namespace := range []string{
-		"action-shape", "help-namespace-probe", "probe-renamed", "treeprobe",
+		"action-shape", "verb-path", "help-namespace-probe", "probe-renamed", "treeprobe",
 		"probe-ns", "probe-deep", "probe-bare", "probe-members", "probe-lookup",
 	} {
 		RegisterNamespace(namespace, "a probe namespace", "what the probe namespace holds, at length.")

@@ -199,6 +199,10 @@ var actionTables struct {
 // The manifest renders it, the help guard reads one action's grammar out of it,
 // and the composition root asks it of every registered area, so the question
 // "what did this area publish" is answered in one place.
+//
+// The first read also records each verb of the table as a command path of the
+// shared engine (recordActionPaths), before any reader holds the table, so Run
+// never reads a line whose verb the engine does not know.
 func ActionsOf(name string) (leaction.List, bool) {
 	actionTables.RLock()
 	entry, declared := actionTables.byName[name]
@@ -208,8 +212,37 @@ func ActionsOf(name string) (leaction.List, bool) {
 	}
 	entry.once.Do(func() {
 		entry.list = entry.provider()
+		recordActionPaths(name, entry.list)
 	})
 	return entry.list, true
+}
+
+// recordActionPaths records `le <name> <verb>` for every verb of an area's
+// action table in the engine's command paths (command.RegisterCommandPath).
+// Run puts the verb on the line it reads (runWithStartup), and the engine
+// judges every word typed after a command against what that command declares:
+// a verb it did not know as part of the command would be a leftover word and
+// the line refused. Recorded, the verb is part of the command the line names,
+// so the line holds no word after it. The action's own words never join that
+// line: they stay argv, judged by the table's parser.
+//
+// The table is the one declaration of an area's verbs, so they are recorded
+// from it, when it is first read, after every init. A verb named like a view
+// of its area (a pipe operation or a pipe alias) is a Ze defect only the area's
+// author can fix, so it panics, as the other registration checks do.
+func recordActionPaths(name string, list leaction.List) {
+	for i := range list.Actions {
+		verb := list.Actions[i].Verb
+		// refuse-by-default: guards runWithStartup -- an area's sole verbless action puts no verb on the line, so it has no path beyond the area's own.
+		if verb == "" {
+			continue
+		}
+		var tb textbuf.Buffer
+		path := tb.Str(pathPrefix).Str(name).Byte(' ').Str(verb).String()
+		if err := command.RegisterCommandPath(path); err != nil {
+			panic("BUG: leroot: le " + name + " declares action " + verb + " named like a view of the area: " + err.Error())
+		}
+	}
 }
 
 // setActions records one area's action table. RegisterActions calls it after it
@@ -378,7 +411,9 @@ func runWithStartup(name string, handler command.LocalDataHandler, args []string
 
 	// The action can declare a different answer from its area. Only a verb
 	// in the area's grammar joins the metadata path: argument values stay
-	// opaque argv, even when they contain spaces or pipe characters.
+	// opaque argv, even when they contain spaces or pipe characters. ActionsOf
+	// recorded each such verb as a command path (recordActionPaths), so the
+	// line's reading takes it as part of the command, never as a word after it.
 	var actionVerb string
 	if len(toolArgs) != 0 {
 		if declared {

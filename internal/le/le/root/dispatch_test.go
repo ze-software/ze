@@ -88,8 +88,11 @@ func TestDispatchUsesTheDeclaredActionShapeWithoutReparsingArguments(t *testing.
 	RegisterActions(name, area.Actions)
 	RegisterShape(name, command.ShapeDoc)
 	RegisterShape(name+" selftest", command.ShapeMap)
+	// An override of a generic operator keeps the generic's argument contract
+	// (RegisterPipeFilters refuses any other), and the generic select takes
+	// fields.
 	command.RegisterPipeFilters([]string{CommandPath(name + " selftest")},
-		command.PipeFilter{Name: "select", Description: "owned selector", Argument: command.ArgText})
+		command.PipeFilter{Name: "select", Description: "owned selector", Argument: command.ArgFields})
 
 	for _, tc := range []struct {
 		name string
