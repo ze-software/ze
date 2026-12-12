@@ -294,7 +294,12 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
+
+func refuseTyped(refusal *opererr.Error) command.LocalAnswer {
+	return command.LocalRefusal(1, refusal) // writer:typedLocalRefusal
+}
 
 func refuse(err error) command.LocalAnswer {
 	fmt.Fprintf(os.Stderr, "error: %v\n", err) // writer:Fprintf
@@ -442,6 +447,7 @@ func TestErrorInventoryFindsEachWriter(t *testing.T) {
 		{"internal/component/config/cmd.go", "writer:Fprintln", "fmt.Fprintln(os.Stderr)", SurfaceLocalCLI, PreRankOperatorError, StatusPlain},
 		{"internal/component/config/cmd.go", "writer:Fprint", "fmt.Fprint(os.Stderr)", SurfaceLocalCLI, PreRankOperatorError, StatusPlain},
 		{"internal/component/config/cmd.go", "writer:WriteString", "os.Stderr.WriteString", SurfaceLocalCLI, PreRankOperatorError, StatusPlain},
+		{"internal/component/config/cmd.go", "writer:typedLocalRefusal", "command.LocalRefusal", SurfaceLocalCLI, PreRankOperatorError, StatusTyped},
 		{"internal/component/config/cmd.go", "writer:LocalRefusal", "command.LocalRefusal", SurfaceLocalCLI, PreRankOperatorError, StatusPlain},
 		{"internal/component/mcp/tools.go", "writer:refusalResult", "refusalResult", SurfaceMCP, PreRankOperatorError, StatusPlain},
 		{"internal/component/mcp/tools.go", "writer:ErrResult", "mcp.ErrResult", SurfaceMCP, PreRankOperatorError, StatusPlain},

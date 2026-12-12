@@ -4,9 +4,9 @@
 // Related: scan.go -- the index names are resolved against
 //
 // classify.go reads, from the syntax, how the message a writer is handed was
-// built. The writers take a string or a plain error, so the operator error
+// built. For writers that take text or a plain error the operator error
 // type is found where the argument was made: an opererr.New or opererr.Wrap
-// call, a name bound to one, a parameter or variable declared
+// call, a name bound to one, a parameter, variable or field declared
 // *opererr.Error, or a function of the tree that answers only operator
 // errors. Its text reaches the writer through .Error(), a format, a
 // concatenation or a textbuf chain; .Problem(), .Why() and .Fix() each drop
@@ -136,6 +136,8 @@ func (sc scope) isOperatorError(expr ast.Expr, depth int) bool {
 	switch node := ast.Unparen(expr).(type) {
 	case *ast.CallExpr:
 		return sc.callIsOperatorError(node, depth)
+	case *ast.SelectorExpr:
+		return sc.operatorErrorField(node)
 	case *ast.Ident:
 		bound, found := sc.binding(node)
 		if !found {
@@ -258,7 +260,11 @@ func (sc scope) function(fun ast.Expr) (funcRef, bool) {
 		}
 		path, imported := sc.file.imports[ident.Name]
 		if !imported {
-			return sc.receiverMethod(ident, node.Sel.Name)
+			receiver, known := sc.receiverType(ident)
+			if !known {
+				return funcRef{}, false
+			}
+			return sc.index.uniqueMethod(methodName{typeName: receiver, name: node.Sel.Name})
 		}
 		dir, inTree := cutModule(path)
 		if !inTree {
@@ -271,12 +277,41 @@ func (sc scope) function(fun ast.Expr) (funcRef, bool) {
 	}
 }
 
-// receiverMethod never guesses an implementation of an interface. Only a
-// method declared on the exact named receiver type can supply its contract.
-func (sc scope) receiverMethod(receiver *ast.Ident, name string) (funcRef, bool) {
+// operatorErrorField needs one unambiguous struct declaration across build
+// variants. Only a direct field can supply its type, using that file's imports.
+func (sc scope) operatorErrorField(selector *ast.SelectorExpr) bool {
+	receiver, ok := ast.Unparen(selector.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	key, known := sc.receiverType(receiver)
+	if !known {
+		return false
+	}
+	refs := sc.index.types[key]
+	if len(refs) != 1 {
+		return false
+	}
+	record, ok := refs[0].decl.(*ast.StructType)
+	if !ok {
+		return false
+	}
+	for _, field := range record.Fields.List {
+		for _, name := range field.Names {
+			if name.Name == selector.Sel.Name {
+				return refs[0].file.isOperatorErrorType(field.Type)
+			}
+		}
+	}
+	return false
+}
+
+// receiverType identifies the declared type for both method and field
+// selectors. An inferred receiver provides no proof.
+func (sc scope) receiverType(receiver *ast.Ident) (typeName, bool) {
 	bound, found := sc.binding(receiver)
 	if !found {
-		return funcRef{}, false
+		return typeName{}, false
 	}
 	typ := bound.typ
 	if pointer, ok := typ.(*ast.StarExpr); ok {
@@ -285,19 +320,19 @@ func (sc scope) receiverMethod(receiver *ast.Ident, name string) (funcRef, bool)
 	dir := bound.scope.file.dir
 	switch node := typ.(type) {
 	case *ast.Ident:
-		return sc.index.uniqueMethod(methodName{dir: dir, receiver: node.Name, name: name})
+		return typeName{dir: dir, receiver: node.Name}, true
 	case *ast.SelectorExpr:
 		qualifier, ok := node.X.(*ast.Ident)
 		if !ok {
-			return funcRef{}, false
+			return typeName{}, false
 		}
 		dir, inTree := cutModule(bound.scope.file.imports[qualifier.Name])
 		if !inTree {
-			return funcRef{}, false
+			return typeName{}, false
 		}
-		return sc.index.uniqueMethod(methodName{dir: dir, receiver: node.Sel.Name, name: name})
+		return typeName{dir: dir, receiver: node.Sel.Name}, true
 	default:
-		return funcRef{}, false
+		return typeName{}, false
 	}
 }
 

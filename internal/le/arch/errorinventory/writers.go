@@ -89,11 +89,13 @@ var findingMessageFields = []string{
 	"Code",
 	"Detail",
 	"Details",
+	"Err",
 	"Excerpt",
 	"Fix",
 	"Issue",
 	"Message",
 	"Msg",
+	"PanicValue",
 	"Reason",
 	"Segment",
 	"SourceToken",
@@ -102,7 +104,7 @@ var findingMessageFields = []string{
 
 // findingIdentityFields names every text field of an ./le finding type that
 // says where the finding is, what it is about or which kind it is, and so is
-// no message. Every string or []string field of a finding type is in exactly
+// no message. Every string, []string or *opererr.Error field is in exactly
 // one of the two lists, and TestEveryFindingTextFieldIsClassified reads the
 // tree to hold that, so a new text field cannot escape findingMessageFields
 // unclassified.
@@ -131,6 +133,7 @@ var findingIdentityFields = []string{
 	"Path",
 	"Pkg",
 	"RID",
+	"Replacement",
 	"Rule",
 	"Section",
 	"Severity",
@@ -198,8 +201,9 @@ type writer struct {
 // row limited by within comes before the row of the same writer that is
 // not. A SurfaceTooling writer matches only under internal/le, and every
 // other writer only outside it: le's own stderr is development output, not a
-// product surface. The writers take a string or a plain error, so each is
-// judged by how its message argument was built (classify.go).
+// product surface. Each writer is judged by how its message argument was
+// built (classify.go), including LocalRefusal on either side of its move
+// from rendered text to *opererr.Error.
 var writers = []writer{
 	{surface: SurfaceLocalCLI, shape: shapeCall, path: dispatchPath, ident: "reportDispatchError", message: span{0, 1}},
 	{surface: SurfaceLocalCLI, shape: shapeCall, path: commandPath, ident: "LocalRefusal", message: span{1, 2}},

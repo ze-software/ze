@@ -1,3 +1,7 @@
+// Design: docs/contributing/error-inventory.md -- finding message field coverage.
+//
+// Related: writers.go -- finding message fields and renderer declarations.
+
 package archerrorinventory
 
 import (
@@ -29,9 +33,8 @@ const findingTypesFloor = 20
 // renderer its package declares. A new finding type, or a new text field,
 // that no list accounts for is red here until someone classifies it, so it
 // cannot leave the inventory in silence. A text field is one written string
-// or []string, or a type the same package declares as one of those; a type
-// imported from another package is not resolved, and no finding type uses
-// one for text today. Method: parse every non-test Go file under
+// or []string, or a type the same package declares as one of those. The
+// check also covers *opererr.Error fields. Method: parse every non-test Go file under
 // internal/le (no type check, so it stays fast), outside testdata, then
 // judge each directory once all of its files are read.
 func TestEveryFindingTextFieldIsClassified(t *testing.T) {
@@ -93,11 +96,17 @@ func TestEveryFindingTextFieldIsClassified(t *testing.T) {
 // internal/le directory.
 type findingPackage struct {
 	// findings maps each finding struct type to its declaration.
-	findings map[string]*ast.StructType
+	findings map[string]findingDecl
 	// textTypes holds the types the package declares as string or []string.
 	textTypes map[string]bool
 	// renderers holds each function as Name and each method as Recv.Name.
 	renderers map[string]bool
+}
+
+// findingDecl retains the declaring file's imports for typed error fields.
+type findingDecl struct {
+	fields *ast.FieldList
+	file   *sourceFile
 }
 
 // readFindingPackages parses every non-test Go file under internal/le,
@@ -133,7 +142,7 @@ func readFindingPackages(root string) (map[string]*findingPackage, error) {
 		dir := filepath.ToSlash(rel)
 		pkg := packages[dir]
 		if pkg == nil {
-			pkg = &findingPackage{findings: map[string]*ast.StructType{}, textTypes: map[string]bool{}, renderers: map[string]bool{}}
+			pkg = &findingPackage{findings: map[string]findingDecl{}, textTypes: map[string]bool{}, renderers: map[string]bool{}}
 			packages[dir] = pkg
 		}
 		pkg.add(file)
@@ -162,7 +171,11 @@ func (pkg *findingPackage) add(file *ast.File) {
 					continue
 				}
 				if structType, isStruct := typeSpec.Type.(*ast.StructType); isStruct {
-					pkg.findings[typeSpec.Name.Name] = structType
+					var index treeIndex
+					pkg.findings[typeSpec.Name.Name] = findingDecl{
+						fields: structType.Fields,
+						file:   &sourceFile{imports: index.importNames(file)},
+					}
 				}
 			}
 		}
@@ -185,13 +198,15 @@ func rendererName(fn *ast.FuncDecl) string {
 // judgeFindingType reports each text field of the finding type dir.name
 // that no list classifies, and the type itself when it declares no message
 // field and no renderer words it, or declares one and is listed anyway.
-func judgeFindingType(t *testing.T, dir, name string, structType *ast.StructType, textTypes map[string]bool) {
+func judgeFindingType(t *testing.T, dir, name string, finding findingDecl, textTypes map[string]bool) {
 	t.Helper()
 	key := dir + "." + name
 	messageFields := 0
-	for _, field := range structType.Fields.List {
+	for _, field := range finding.fields.List {
 		if !isTextType(field.Type, textTypes) {
-			continue
+			if !finding.file.isOperatorErrorType(field.Type) {
+				continue
+			}
 		}
 		for _, fieldName := range field.Names {
 			if slices.Contains(findingMessageFields, fieldName.Name) {

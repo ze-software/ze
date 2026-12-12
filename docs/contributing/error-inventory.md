@@ -91,10 +91,15 @@ declared once, in the `writers` table of
 `internal/le/arch/errorinventory/writers.go`, each with its surface and the
 arguments that carry the message. A new writer helper is one row there.
 
-The writers take a string or a plain error, so a site is `typed` when its
+The local CLI writer `command.LocalRefusal` takes a `*opererr.Error`.
+The inventory checks its argument so it can also judge earlier revisions
+that passed formatted text. The parser uses `command.LocalUsage` to display
+help and syntax instructions. Those displays are outside the refusal table.
+
+For writers that accept text or a plain error, a site is `typed` when its
 message argument was built from the operator error type with a fix: an
 `opererr.New` or `opererr.Wrap` call whose fix is not the empty literal, a
-name bound to one, a parameter or variable declared `*opererr.Error`, or a
+name bound to one, a parameter, variable or field declared `*opererr.Error`, or a
 function of the tree that answers only operator errors. Its text reaches the
 writer through `.Error()`, a format, a concatenation or a `textbuf` chain.
 `.Problem()`, `.Why()` and `.Fix()` each drop the rest of the error, so a
@@ -128,7 +133,12 @@ unresolved receiver remains plain.
 The scan reads every build-tag variant. If more than one declaration has the
 same receiver type and method name, that method remains unproved rather than
 selecting one platform's implementation by source order.
-<!-- source: internal/le/arch/errorinventory/classify.go -- localBinding, function -->
+The same receiver lookup applies to direct fields. For example, the inventory
+counts `outcome.refusal` as typed when the declared type of `outcome` has
+one struct declaration and its `refusal` field has type `*opererr.Error`.
+The inventory resolves imports in the file that declares the field. A type
+with several build variants supplies no proof.
+<!-- source: internal/le/arch/errorinventory/classify.go -- localBinding, function, receiverType, operatorErrorField -->
 
 ### Adding a writer
 
@@ -149,7 +159,7 @@ else in the package changes. The row says:
 | Field | What it holds |
 |-------|---------------|
 | `surface` | the surface the message reaches; a new surface is a new `Surface` value and its count line |
-| `shape` | how the writer is called: a function (`shapeCall`), an unexported method (`shapeMethod`: any call of that method name inside the package at `path`, on any receiver expression, because the syntax cannot name the receiver's type; `receiver` only names the row in the report), a print to `os.Stderr` (`shapeStderrPrint`, `shapeStderrMethod`), a composite literal of a type (`shapeLiteral`), or a composite literal of an `./le` struct type whose name ends in `Finding` that sets a message field (`shapeFinding`). The message fields are the one list `findingMessageFields` beside it: the fields whose text the report prints as the finding (`Message`, `Detail`, `Reason`, `Fix` and the rest), never its place, subject or category. A literal that sets none of them, such as the key `Finding{Path, Package, Name}` or a zero `Finding{}`, is no message site; a positional literal sets every field and counts. Every `string` or `[]string` field of a finding type is named by exactly one of `findingMessageFields` and `findingIdentityFields`, and `TestEveryFindingTextFieldIsClassified` reads the tree to hold that, so a new text field is red until it is classified. A finding type that declares no message field is worded by its report's renderer instead, and is named with that renderer in `rendererWordedFindings`: today `compoundguard.Finding` (`CheckReport.Text`), `unreadleaves.Finding` and `citation.DanglingFinding` (each package's `Report.Text`), `citation.AnchorFinding` (`AnchorReport.Text`), and `weakened.renamedFinding` (`renamedLines`). Their literals are no message site, and no writer row reads a renderer, so the inventory does not judge those five reports' wording. The same test refuses a finding type that declares no message field and is not in that list |
+| `shape` | how the writer is called: a function (`shapeCall`), an unexported method (`shapeMethod`: any call of that method name inside the package at `path`, on any receiver expression, because the syntax cannot name the receiver's type; `receiver` only names the row in the report), a print to `os.Stderr` (`shapeStderrPrint`, `shapeStderrMethod`), a composite literal of a type (`shapeLiteral`), or a composite literal of an `./le` struct type whose name ends in `Finding` that sets a message field (`shapeFinding`). The message fields are the one list `findingMessageFields` beside it: the fields whose text the report prints as the finding (`Message`, `Detail`, `Reason`, `Fix` and the rest), never its place, subject or category. A literal that sets none of them, such as the key `Finding{Path, Package, Name}` or a zero `Finding{}`, is no message site; a positional literal sets every field and counts. Every `string`, `[]string` or `*opererr.Error` field of a finding type is named by exactly one of `findingMessageFields` and `findingIdentityFields`, and `TestEveryFindingTextFieldIsClassified` reads the tree to hold that, so a new text field is red until it is classified. A finding type that declares no message field is worded by its report's renderer instead, and is named with that renderer in `rendererWordedFindings`: today `compoundguard.Finding` (`CheckReport.Text`), `unreadleaves.Finding` and `citation.DanglingFinding` (each package's `Report.Text`), `citation.AnchorFinding` (`AnchorReport.Text`), and `weakened.renamedFinding` (`renamedLines`). Their literals are no message site, and no writer row reads a renderer, so the inventory does not judge those five reports' wording. The same test refuses a finding type that declares no message field and is not in that list |
 | `path`, `ident` | the import path and name the call or type resolves to; an unexported helper is matched in its own package |
 | `message` | the span of arguments or literal elements that carry the message: from `first` up to but excluding `last`, `last` 0 meaning through the end |
 | `within` | optional: limit the row to these directories, placed before a broader row of the same writer |

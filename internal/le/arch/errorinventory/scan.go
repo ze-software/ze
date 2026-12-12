@@ -60,11 +60,22 @@ type functionResult struct {
 	position int
 }
 
-// methodName selects a method only after its receiver's concrete type is known.
-type methodName struct {
+// typeName identifies a receiver type in the package that declares it.
+type typeName struct {
 	dir      string
 	receiver string
-	name     string
+}
+
+// typeRef keeps the imports used to spell a field's declared type.
+type typeRef struct {
+	decl ast.Expr
+	file *sourceFile
+}
+
+// methodName selects a method only after its receiver's concrete type is known.
+type methodName struct {
+	typeName
+	name string
 }
 
 // treeIndex is every parsed file and the declarations the classifier
@@ -79,6 +90,7 @@ type treeIndex struct {
 	// funcs maps a directory to its package-level functions (no receiver).
 	funcs   map[string]map[string]funcRef
 	methods map[methodName][]funcRef
+	types   map[typeName][]typeRef
 	// constants maps a directory to the value of each constant it declares.
 	constants map[string]map[string]ast.Expr
 	// findingTypes maps an ./le directory to the struct types it declares
@@ -305,6 +317,7 @@ func indexTree(tree string, overlay map[string]overlayFile) (*treeIndex, error) 
 		packageNames: make(map[string]string),
 		funcs:        make(map[string]map[string]funcRef),
 		methods:      make(map[methodName][]funcRef),
+		types:        make(map[typeName][]typeRef),
 		constants:    make(map[string]map[string]ast.Expr),
 		findingTypes: make(map[string]map[string]bool),
 		typedFuncs:   make(map[functionResult]bool),
@@ -332,7 +345,7 @@ func indexTree(tree string, overlay map[string]overlayFile) (*treeIndex, error) 
 	return index, nil
 }
 
-// addDeclarations records a file's package-level functions, constants and,
+// addDeclarations records a file's package-level functions, types, constants and,
 // under internal/le, its finding struct types.
 func (index *treeIndex) addDeclarations(file *sourceFile) {
 	for _, decl := range file.ast.Decls {
@@ -350,7 +363,8 @@ func (index *treeIndex) addDeclarations(file *sourceFile) {
 				if !ok {
 					continue
 				}
-				key := methodName{dir: file.dir, receiver: name.Name, name: node.Name.Name}
+				owner := typeName{dir: file.dir, receiver: name.Name}
+				key := methodName{typeName: owner, name: node.Name.Name}
 				index.methods[key] = append(index.methods[key], funcRef{decl: node, file: file})
 				continue
 			}
@@ -364,8 +378,8 @@ func (index *treeIndex) addDeclarations(file *sourceFile) {
 	}
 }
 
-// addGenDecl records the constants with a value of their own, and the
-// finding struct types, one declaration group holds.
+// addGenDecl records the constants with a value of their own and all
+// named types, including each build variant of a declaration.
 func (index *treeIndex) addGenDecl(file *sourceFile, gen *ast.GenDecl) {
 	for _, spec := range gen.Specs {
 		switch node := spec.(type) {
@@ -383,6 +397,8 @@ func (index *treeIndex) addGenDecl(file *sourceFile, gen *ast.GenDecl) {
 				index.constants[file.dir][name.Name] = node.Values[i]
 			}
 		case *ast.TypeSpec:
+			key := typeName{dir: file.dir, receiver: node.Name.Name}
+			index.types[key] = append(index.types[key], typeRef{decl: node.Type, file: file})
 			if !underAny(file.dir, []string{toolingDir}) {
 				continue
 			}
