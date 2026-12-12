@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -165,6 +166,22 @@ func lgTLSPersisted09(environment []string, dir string, cert, key []byte) (err e
 	return nil
 }
 
+// lgTLSConfig09 omits the TLS leaf unless the listener explicitly opts out.
+func lgTLSConfig09(port int, plaintext bool) string {
+	var cfg textbuf.Buffer
+	cfg.Str(lgStatusBGP).Str(`environment {
+	looking-glass {
+		enabled true
+		auth-mode open
+		server main {
+			ip 127.0.0.1;
+			port `).Int(int64(port)).Str(";\n")
+	if plaintext {
+		cfg.Str("\t\t\ttls false;\n")
+	}
+	return cfg.Str("\t\t}\n\t}\n}\n").String()
+}
+
 func lgTLSDefaultOn09(ctx context.Context, _ []string) error {
 	root, err := os.MkdirTemp("", "ze-lg-tls-default-")
 	if err != nil {
@@ -183,29 +200,8 @@ func lgTLSDefaultOn09(ctx context.Context, _ []string) error {
 	if err != nil {
 		return err
 	}
-	defaultConfig := fmt.Sprintf(`environment {
-	looking-glass {
-		enabled true
-		auth-mode open
-		server main {
-			ip 127.0.0.1;
-			port %d;
-		}
-	}
-}
-`, lgPort)
-	plaintextConfig := fmt.Sprintf(`environment {
-	looking-glass {
-		enabled true
-		auth-mode open
-		server main {
-			ip 127.0.0.1;
-			port %d;
-			tls false;
-		}
-	}
-}
-`, lgPort)
+	defaultConfig := lgTLSConfig09(lgPort, false)
+	plaintextConfig := lgTLSConfig09(lgPort, true)
 	defaultPath := filepath.Join(adminDir, "lg-default.conf")
 	plaintextPath := filepath.Join(adminDir, "lg-plaintext.conf")
 	if err := os.WriteFile(defaultPath, []byte(defaultConfig), 0o600); err != nil {

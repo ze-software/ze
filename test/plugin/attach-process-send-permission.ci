@@ -16,7 +16,9 @@
 #
 # How "peer 127.0.0.2 received nothing" is proven, since the peer harness has no
 # absence-on-wire primitive: by ze's OWN per-peer record, `updates-sent` from
-# `show bgp peer <addr> detail`, baselined AFTER both End-of-RIB markers are on
+# `show bgp | limit peer <addr> | extensive`, read by a separate observer
+# without update permission. The injector may see only its permitted peer.
+# Both counters are baselined AFTER the two End-of-RIB markers are on
 # the wire and re-read after the announce has quiesced. It is the counter
 # reactor_notify.go increments once per UPDATE that reached a peer's socket, so an
 # unchanged value is ze stating it wrote nothing to that peer. The refusal WARN
@@ -51,6 +53,12 @@ EOF_PEER
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
+	endpoint send-permission-counters {
+		external {
+			run "le test fixture plugin/attach-process-send-counters";
+		}
+		encoding json;
+	}
 	endpoint send-permission-injector {
 		external {
 			run "le test fixture plugin/attach-process-send-permission";

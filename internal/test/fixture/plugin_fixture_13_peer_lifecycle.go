@@ -228,10 +228,20 @@ func lifecycleSurvivesUnrelatedCommit(ctx context.Context, plugin *sdk.Plugin, d
 // session, not a new one.
 func lifecycleCreatedPeerKept(ctx context.Context, plugin *sdk.Plugin, after string) error {
 	for range 12 {
-		state, present := peerState13(ctx, plugin, lifecycleCreatedPeer)
+		// While reload changes the bus grants, show bgp refuses inspection.
+		// Count only a readable snapshot. A missing or down peer in any of
+		// the twelve snapshots still fails immediately.
+		result := pollCommand13(ctx, plugin, "show bgp | extensive", 40, plugin01PollDelay, func(result commandResult13) bool {
+			return result.err == nil || !strings.Contains(result.err.Error(), "configuration reload is in progress")
+		})
+		if err := requireDone13("inspect the created peer after "+after, result); err != nil {
+			return err
+		}
+		row, present := peerRows13(result)[lifecycleCreatedPeer].(map[string]any)
 		if !present {
 			return fmt.Errorf("after %s the created peer is gone", after)
 		}
+		state, _ := row[fieldPeerState].(string)
 		if state != "established" {
 			return fmt.Errorf("after %s the created peer is %q", after, state)
 		}

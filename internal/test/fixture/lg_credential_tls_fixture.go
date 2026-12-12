@@ -26,6 +26,10 @@ import (
 )
 
 const (
+	// The status endpoint reads the router identity from show bgp. Supply
+	// that identity without configuring a peer or opening a BGP listener.
+	lgStatusBGP = "bgp {\n\trouter-id 192.0.2.1\n\tsession {\n\t\tasn { local 65000; }\n\t}\n}\n"
+
 	//nolint:gosec // G101: a synthetic secret for this fixture's own looking glass
 	ac21Secret = "ac21-lg-s3cret"
 	ac21LeafCN = "ac21 lg leaf"
@@ -86,7 +90,7 @@ func ac21RunStorelessStdin(ctx context.Context, dir string) error {
 		Str(";\n\t\t}\n\t\tserver good {\n\t\t\tip 127.0.0.1;\n\t\t\tport ").Int(int64(goodPort)).
 		Str(";\n\t\t\ttls false;\n\t\t}\n\t}\n}\n")
 
-	cfgText := cfg.String()
+	cfgText := cfg.Str(lgStatusBGP).String()
 	env := daemonEnvironment(os.Environ(), dir, daemonStoreDisk)
 	valOut, valErr := ac21RunZe(ctx, env, cfgText, commandOutcomeConfigDirectory, "validate", "-")
 	if valErr == nil {
@@ -140,6 +144,7 @@ func ac21RunMemoryStore(ctx context.Context, dir string) error {
 		Str(";\n\t\t}\n\t}\n}\n")
 
 	cfgPath := filepath.Join(dir, "mem.conf")
+	cfg.Str(lgStatusBGP)
 	if err := os.WriteFile(cfgPath, []byte(cfg.String()), 0o600); err != nil {
 		return err
 	}
@@ -186,6 +191,7 @@ func ac21RunDiskExplicitStart(ctx context.Context, dir string) error {
 		Int(int64(goodPort)).Str(";\n\t\t}\n\t}\n}\n")
 
 	cfgPath := filepath.Join(dir, "disk.conf")
+	cfg.Str(lgStatusBGP)
 	if err := os.WriteFile(cfgPath, []byte(cfg.String()), 0o600); err != nil {
 		return err
 	}
@@ -249,6 +255,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 			cfg.Str("\t\tserver unsafe {\n\t\t\tip 0.0.0.0;\n\t\t\tport ").Int(int64(badPort)).Str(";\n\t\t\ttls false;\n\t\t}\n")
 		}
 		cfg.Str("\t}\n}\n")
+		cfg.Str(lgStatusBGP)
 		return cfg.String()
 	}
 

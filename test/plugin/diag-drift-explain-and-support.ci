@@ -253,7 +253,7 @@ must(manifest.get("archive-octets", 0) > 0, f"daemon support archive missing oct
 
 # Also verify local route collects all 7 core runtime modules into a file cleanly.
 local_out = subprocess.check_output(
-    ["ze", "request", "support", "archive", "--module", ",".join(core_live_modules), "--json", "--output", "."],
+    ["ze", "request", "support", "archive", "--module", ",".join(core_live_modules), "--output", ".", "|", "json"],
     text=True,
 )
 local_manifest = json.loads(local_out)

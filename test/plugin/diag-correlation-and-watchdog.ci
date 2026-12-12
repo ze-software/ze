@@ -284,11 +284,25 @@ log_entries = log_fail.get("entries") or []
 must(len(log_entries) >= 1, f"show log recent | limit operation {op_failed} empty: {log_fail}")
 must(all(e.get("operation-id") == op_failed for e in log_entries), f"log op-id mismatch: {log_entries}")
 
-# Verify show errors and show event recent accept | limit operation <id> cleanly.
-err_q = cli_json(f"show errors | limit operation {op_failed}")
-must(isinstance(err_q.get("errors"), list), f"show errors | operation: {err_q}")
-ev_q = cli_json(f"show event recent | limit operation {op_applied}")
-must(isinstance(ev_q.get("events"), list), f"show event recent | operation: {ev_q}")
+# An operation in reload history need not be in the issue or event ring.
+# Check the owner before selecting. A held ID must return its exact rows,
+# and an absent ID must produce the owner's refusal, never a silent empty list.
+def check_operation(command, key, operation):
+    rows = cli_json(command).get(key)
+    must(isinstance(rows, list), f"{command} missing {key}: {rows}")
+    matching = [row for row in rows if row.get("operation-id") == operation]
+    query = f"{command} | limit operation {operation}"
+    if matching:
+        selected = cli_json(query).get(key)
+        must(selected == matching, f"{query}: {selected} != {matching}")
+    else:
+        result = subprocess.run(["ze", "cli", "-c", query + " | json"], capture_output=True, text=True)
+        must(result.returncode == 1 and not result.stdout, f"{query} did not refuse: {result}")
+        must(f'{command} holds no operation "{operation}"' in result.stderr, f"{query}: {result.stderr}")
+        must(f"fix: {command}" in result.stderr, f"{query} missing recovery: {result.stderr}")
+
+check_operation("show errors", "errors", op_failed)
+check_operation("show event recent", "events", op_applied)
 
 # 8. Verify blank | operation returns a structured operator error refusal.
 bad_pipe = subprocess.run(["ze", "cli", "-c", "show log recent | limit operation"], capture_output=True, text=True)

@@ -49,11 +49,16 @@ func init() {
 		[]string{eventUpdate, eventState},
 		[]sdk.MessageSendDecl{
 			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
-			{Message: "cli:show bgp"},
+			{Message: busMsgShowBGP},
 			{Message: observerSendQuiesce},
 			{Message: observerSendShutdown},
 		},
 		sendPermission02,
+	), StopsDaemon)
+	Register("plugin/attach-process-send-counters", eventObserverWithSends02(
+		"send-permission-counters", nil,
+		[]sdk.MessageSendDecl{{Message: busMsgShowBGP}, {Message: observerSendShutdown}},
+		sendCounters02,
 	), StopsDaemon)
 	Register("plugin/attach-process-unattached-served", eventObserver02("unattached-served", []string{eventUpdate, eventState}, unattachedServed02), StopsDaemon)
 	Register("plugin/attach-process-unattached-silent", eventObserver02("unattached-silent", []string{eventUpdate, eventState}, unattachedSilent02), StopsDaemon)
@@ -671,7 +676,8 @@ func runtimeSubscribe02(ctx context.Context, plugin *sdk.Plugin, events <-chan s
 	return waitForShutdown02(ctx, shutdown, 15*time.Second)
 }
 
-func peerCounter02(ctx context.Context, plugin *sdk.Plugin, peer, field string) (int, error) {
+func peerUpdatesSent02(ctx context.Context, plugin *sdk.Plugin, peer string) (int, error) {
+	const field = "updates-sent"
 	peers, err := peerFields02(ctx, plugin, peer)
 	if err != nil {
 		return 0, err
@@ -680,35 +686,49 @@ func peerCounter02(ctx context.Context, plugin *sdk.Plugin, peer, field string) 
 	if !ok {
 		return 0, fmt.Errorf("SEND-PERMISSION: no detail row for %s", peer)
 	}
+	if _, exists := row[field]; !exists {
+		return 0, fmt.Errorf("SEND-PERMISSION: no %s for %s", field, peer)
+	}
 	return int02(row[field]), nil
 }
 
-func sendPermission02(ctx context.Context, plugin *sdk.Plugin, events <-chan string, shutdown <-chan struct{}) error {
+const (
+	sendBaseline02 = "send-permission.baseline"
+	sendSettled02  = "send-permission.settled"
+	sendChecked02  = "send-permission.checked"
+)
+
+// The injector's send grant also limits which peers it may inspect. Read
+// both counters from a separate process that cannot send BGP updates.
+func sendCounters02(ctx context.Context, plugin *sdk.Plugin, _ <-chan string, shutdown <-chan struct{}) error {
 	const permitted = "127.0.0.1"
 	const unattached = "127.0.0.2"
-	const route = "nhop 101.1.101.1 nlri add 203.0.113.0/24"
 	if !eorSent02(ctx, plugin, "*", 2, 60) {
 		return fmt.Errorf("SEND-PERMISSION: both peers must send their End-of-RIB first")
 	}
-	before, err := peerCounter02(ctx, plugin, unattached, "updates-sent")
+	permittedBefore, err := peerUpdatesSent02(ctx, plugin, permitted)
 	if err != nil {
 		return err
 	}
-	if _, _, err := plugin.UpdateRoute(ctx, "*", "update text "+route); err != nil {
+	before, err := peerUpdatesSent02(ctx, plugin, unattached)
+	if err != nil {
 		return err
 	}
-	if err := quiesce02(ctx, plugin); err != nil {
+	if err := os.WriteFile(sendBaseline02, nil, 0o600); err != nil {
 		return err
 	}
-	permittedSent, err := peerCounter02(ctx, plugin, permitted, "updates-sent")
+	if err := waitForMarker02(ctx, sendSettled02); err != nil {
+		return err
+	}
+	permittedSent, err := peerUpdatesSent02(ctx, plugin, permitted)
 	if err != nil {
 		return fmt.Errorf("SEND-PERMISSION: the peer that grants send [ update ] received nothing: %w", err)
 	}
-	if permittedSent < 1 {
-		return errors.New("SEND-PERMISSION: the peer that grants send [ update ] received nothing: <nil>")
+	if permittedSent <= permittedBefore {
+		return errors.New("SEND-PERMISSION: the peer that grants send [ update ] received nothing after End-of-RIB")
 	}
 	fmt.Fprintln(os.Stderr, "SEND-PERMISSION: announce reached the attached peer")
-	after, err := peerCounter02(ctx, plugin, unattached, "updates-sent")
+	after, err := peerUpdatesSent02(ctx, plugin, unattached)
 	if err != nil {
 		return err
 	}
@@ -716,6 +736,35 @@ func sendPermission02(ctx context.Context, plugin *sdk.Plugin, events <-chan str
 		return fmt.Errorf("SEND-PERMISSION: the unattached peer was sent %d update(s)", after-before)
 	}
 	fmt.Fprintln(os.Stderr, "SEND-PERMISSION: the unattached peer was sent nothing")
+	if err := os.WriteFile(sendChecked02, nil, 0o600); err != nil {
+		return err
+	}
+	return waitForShutdown02(ctx, shutdown, 15*time.Second)
+}
+
+func sendPermission02(ctx context.Context, plugin *sdk.Plugin, events <-chan string, shutdown <-chan struct{}) error {
+	const unattached = "127.0.0.2"
+	const route = "nhop 101.1.101.1 nlri add 203.0.113.0/24"
+	if err := waitForMarker02(ctx, sendBaseline02); err != nil {
+		return err
+	}
+	// The counter observer has both baselines. Check the permitted peer
+	// through the injector's own grant before sending the UPDATE.
+	if !eorSent02(ctx, plugin, addrLoopback, 1, 60) {
+		return errors.New("SEND-PERMISSION: the injector did not see the permitted peer's End-of-RIB")
+	}
+	if _, _, err := plugin.UpdateRoute(ctx, "*", "update text "+route); err != nil {
+		return err
+	}
+	if err := quiesce02(ctx, plugin); err != nil {
+		return err
+	}
+	if err := os.WriteFile(sendSettled02, nil, 0o600); err != nil {
+		return err
+	}
+	if err := waitForMarker02(ctx, sendChecked02); err != nil {
+		return err
+	}
 	_, _, refusalErr := plugin.UpdateRoute(ctx, unattached, "update text "+route)
 	refusal := ""
 	if refusalErr != nil {

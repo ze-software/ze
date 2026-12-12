@@ -63,7 +63,7 @@ expect=stdout:contains=WARN  [doctor-dns-source-interface-silent] system dns-sou
 expect=stdout:contains=fix: show system dns
 reject=stdout:contains=doctor-runtime-not-checked
 
-cmd=foreground:seq=4:exec=ze doctor --json:exit=0
+cmd=foreground:seq=4:exec=ze doctor | json:exit=0
 expect=stdout:contains="code": "doctor-dns-source-interface-silent"
 expect=stdout:contains="fix": "show system dns"
 reject=stdout:contains=doctor-runtime-not-checked
