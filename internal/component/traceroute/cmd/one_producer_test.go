@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
@@ -13,7 +14,7 @@ import (
 // which showTracerouteLocal prints) answer through one producer.
 //
 // Method: each refused request must carry the same reason on both routes,
-// the local line being "show traceroute: <reason>". A traced path is not
+// the local line being "error: <reason>". A traced path is not
 // compared: it needs raw sockets and live hops.
 func TestSameQuestionPairsOneProducer(t *testing.T) {
 	for _, words := range [][]string{
@@ -29,7 +30,10 @@ func TestSameQuestionPairsOneProducer(t *testing.T) {
 		if resp.Status != plugin.StatusError || local.Code != 1 {
 			t.Fatalf("%q: daemon status %q, local code %d, want both refused", words, resp.Status, local.Code)
 		}
-		if want := "show traceroute: " + resp.Error + "\n"; local.Diagnostic != want {
+		if !strings.HasPrefix(resp.Error, "show traceroute could not read the request\n") || !strings.HasSuffix(resp.Error, "\nfix: show traceroute help") {
+			t.Errorf("%q: incomplete refusal %q", words, resp.Error)
+		}
+		if want := "error: " + resp.Error + "\n"; local.Diagnostic != want {
 			t.Errorf("%q: local refusal %q, want the daemon reason %q", words, local.Diagnostic, want)
 		}
 	}
