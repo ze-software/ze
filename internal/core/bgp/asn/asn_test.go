@@ -2,6 +2,8 @@ package asn
 
 import (
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -62,6 +64,32 @@ func TestParseRejects(t *testing.T) {
 	for _, text := range cases {
 		if got, err := Parse(text); err == nil {
 			t.Errorf("Parse(%q) = %d, want an error", text, got)
+		}
+	}
+}
+
+// TestParseClassifiesDecimalOverflow checks the error a command can inspect
+// without parsing the operator's token a second time. An oversized asdot field
+// is a different fault even when its digits alone would overflow 32 bits.
+func TestParseClassifiesDecimalOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		overflow bool
+	}{
+		{"4294967296", true},
+		{"99999999999999999999", true},
+		{"-1", false},
+		{"one", false},
+		{"4294967296.1", false},
+		{"1.65536", false},
+	} {
+		// RFC 5396 Section 2 names the plain and dotted forms.
+		_, err := Parse(tc.text)
+		if err == nil {
+			t.Fatalf("Parse(%q) accepted invalid input", tc.text)
+		}
+		if got := errors.Is(err, strconv.ErrRange); got != tc.overflow {
+			t.Errorf("Parse(%q) decimal overflow = %t, want %t", tc.text, got, tc.overflow)
 		}
 	}
 }

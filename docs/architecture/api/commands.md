@@ -3359,7 +3359,7 @@ same resolver (`Dispatcher.ReadStreamLine`), and so do the daemon's SSH
 formatters: the hub hands the SSH server the dispatcher's resolver
 (`Dispatcher.LineResolver`, `zessh.Server.SetLineResolver`), the exec
 channel's formatter reads the line with it (`command.RenderOptions.Resolve`,
-`command.CanonicalLineWith`), and each session model it builds
+`command.canonicalLineWith`), and each session model it builds
 (`cli.Model.SetLineResolver`) reads both its formatter's line and a monitor
 line with it, so a formatter and the dispatcher never read one line as two
 commands. The web formatters read with it too: the hub hands the web's editor
@@ -3378,7 +3378,7 @@ paths its process recorded and the model declares (`dispatchedCommand`),
 which knows literal paths only and no alias.
 <!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine, ReadDispatchLineWith, CommandResolver, DispatchLine -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
-<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine, CanonicalLineWith, judgeCommandTail, judgeTail, judgeDeclaredLimits, dispatchedCommand -->
+<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine, canonicalLineWith, judgeCommandTail, judgeTail, judgeDeclaredLimits, dispatchedCommand -->
 <!-- source: internal/component/plugin/server/handler.go -- Dispatcher.LineResolver -->
 <!-- source: internal/component/ssh/ssh.go -- Server.SetLineResolver -->
 <!-- source: internal/component/cli/model_monitor.go -- Model.SetLineResolver -->
@@ -3391,7 +3391,7 @@ which knows literal paths only and no alias.
 
 | Step | What `Dispatch` does with a piped line |
 |------|----------------------------------------|
-| Arguments | the words after the command the dispatcher runs are judged first, by the line reader every consumer reads through (`ReadDispatchLineWith` with the dispatcher's own resolver here, `command.CanonicalLine` on the other routes), before the chain is checked against the command's operations: a word a keyword of the model claims stays an argument; one word that names a view of the command (one of its pipe operations or pipe aliases) is rewritten into that pipe stage, so `show bmp peers` runs as `show bmp \| peers`; a declared retired spelling that matches the whole leftover answers with its own why and fix (the why followed by what each kind of a more specific typed pattern that refused the word expected), even when it holds a view word (`show bgp rib best status`); a pipe operation typed inside a longer line that no retired spelling matched is refused, its fix the line in pipe form; and each `\| limit <key> <value>` the command declares, as the partition hands it to the command (one a pipe alias expands into included), whose key declares a value kind is judged by that kind, a refused value answered with the kind's problem, why and fix and an accepted typed one replaced by its canonical spelling. An empty value (`\| limit name ""`), which the partition refuses on every route, is judged by the key's kind too, in the order the operations were typed, so a typed key answers its kind's refusal rather than the partition's sentence; an untyped key, a `\| limit` typed after an operation that acts on the answer, and a kind that accepts the empty value keep the partition's refusal. The line is scanned once; only a line the judgment rewrote is read again. A client's invocation flag (`command.FlagShaped`) is no word of the command's grammar, and neither is its value: the word written after `=` (`--path=<store>`), or the word typed after the flag (`--path <store>`) only when the command path declares that flag as taking a value (`registry.RegisterCommandFlags`, by exact path, a `FlagSpec` whose `ValueHint` is not `FlagValueNone`; `show data list`, `show data cat` and `show data check` declare `--path`). The judgment leaves them out and keeps them on the line where they were typed, so `show data cat --path <store> <key>` keeps `--path <store>` for the daemon's flag refusal and the local route while `<key>` is judged. A flag the path does not declare as taking a value stands alone, and the word typed after it stays a word of the command, judged like any other; but when the line holds a flag the path does not declare at all and the judgment would refuse its other words, the line is kept as typed, so the flag is answered by name where it is read (the daemon's flag refusal, `unexpected flag "--limit"` for `show route --limit 50`, or the local handler that reads it) rather than refused as a line the operator never typed. Every command then has its leftover words (the words no keyword claimed and no open positional leaf took) matched with its retired spellings when it declares any, then one word taken as its default selector's value when it declares one and the key's kind accepts it, and anything else refused, whatever the command declares: no word reaches `ValidateArgs` or the handler unless a leaf or a modifier group of the command takes it. The refusal of a command with no default selector names its views (its pipe operations that take no argument and its own pipe aliases, read from their registrations), so `show host bogus` lists `cpu`, `kernel` and the other sections, and its fix is the first view in pipe form, or the `\| limit` form where the command has `\| limit` keys |
+| Arguments | the words after the command the dispatcher runs are judged first, by the line reader every consumer reads through (`ReadDispatchLineWith` with the dispatcher's own resolver here, `command.CanonicalLine` on the other routes), before the chain is checked against the command's operations: a word a keyword of the model claims stays an argument; one word that names a view of the command (one of its pipe operations or pipe aliases) is rewritten into that pipe stage, so `show bmp peers` runs as `show bmp \| peers`; a declared retired spelling that matches the whole leftover answers with its own why and fix (the why followed by what each kind of a more specific typed pattern that refused the word expected), even when it holds a view word (`show bgp rib best status`); a pipe operation typed inside a longer line that no retired spelling matched is refused, its fix the line in pipe form; and each `\| limit <key> <value>` the command declares, as the partition hands it to the command (one a pipe alias expands into included), whose key declares a value kind is judged by that kind, a refused value answered with the kind's problem, why and fix and an accepted typed one replaced by its canonical spelling. An empty value (`\| limit name ""`), which the partition refuses on every route, is judged by the key's kind too, in the order the operations were typed, so a typed key answers its kind's refusal rather than the partition's sentence; an untyped key, a `\| limit` typed after an operation that acts on the answer, and a kind that accepts the empty value keep the partition's refusal. The line is scanned once; only a line the judgment rewrote is read again. A client's invocation flag (`command.FlagShaped`) is no word of the command's grammar, and neither is its value: the word written after `=` (`--path=<store>`), or the word typed after the flag (`--path <store>`) only when the command path declares that flag as taking a value (`registry.RegisterCommandFlags`, by exact path, a `FlagSpec` whose `ValueHint` is not `FlagValueNone`; `show data list`, `show data cat` and `show data check` declare `--path`). The judgment leaves them out and keeps them on the line where they were typed, so `show data cat --path <store> <key>` keeps `--path <store>` for the daemon's flag refusal and the local route while `<key>` is judged. A flag the path does not declare as taking a value stands alone, and the word typed after it stays a word of the command, judged like any other; but when the line holds a flag the path does not declare at all and the judgment would refuse its other words, the line is kept as typed, so the flag is answered by name where it is read (the daemon's flag refusal, `unexpected flag "--limit"` for `show route --limit 50`, or the local handler that reads it) rather than refused as a line the operator never typed. Every command then has its leftover words (the words no keyword claimed and no open positional leaf took) matched with its retired spellings when it declares any, then one word taken as its default selector's value when it declares one and the key's kind accepts it, and anything else refused, whatever the command declares: no word reaches `ValidateArgs` or the handler unless a leaf or a modifier group of the command takes it. The refusal of a command with no default selector names its views (its pipe operations that take no argument and its own pipe aliases, read from their registrations), so `show host bogus` lists `cpu`, `kernel` and the other sections, and its fix uses the `\| limit` form where the command has `\| limit` keys. A view fix keeps the view named by the first leftover word unless that word is a credential. Otherwise it suggests the first view in sorted order |
 | Accounting | starts on the line as read, the rewritten pipe form included, chain included, masked by `config.DisplayCommand` (a line the reader refused is accounted as typed); a typed accountant receives its tokens: the command's words, then a `\|` token, the name and the argument words of each operation |
 | Authorization | a string authorizer receives the line as read; a typed one the command, its arguments, then the chain tokens, for authorization only. Read-only is the command path's flag, and a chain never changes it |
 | Handler | receives the operations the command declares, in the order typed, in `CommandContext.PipeOperations` and `ValidatedArgs.PipeOperations`, and never as arguments. An override's answer is held to its generic's shape (`command.CheckOverrideAnswer`). An answer the handler delivers as a generator of rows is judged without being read: it is rows, which a `count` override never answers, and its rows are not counted |
@@ -3790,8 +3790,11 @@ whose model declares no definition as on any other, and
 `TestRegistryWalkStrayWord` types two stray words after every registered
 command to hold it. For a command with no default selector the refusal's why
 names its views, read from its pipe-filter and pipe-alias registrations
-(`commandViews`), and its fix is the first of them in pipe form, so
-`show host bogus` answers with `cpu`, `kernel` and the other sections. Each
+(`commandViews`). When the first leftover word names a view, the fix keeps
+that view in pipe form (`show bmp peers 192.0.2.1` gets `show bmp | peers`).
+A credential value never selects a view. Otherwise the fix uses the first
+view in sorted order, so `show host bogus` lists `cpu`, `kernel` and the
+other sections and suggests `show host | cpu`. Each
 route then invokes the handler only with the tokens of the value it got.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTail, leftoverWords, guardAnswers, loneKeywordValue, selectorStage, leftoverRefusal, writeLeftoverWords, keywordOnlyTaker, commandViews -->
 <!-- source: internal/component/command/dispatch_line.go -- CommandResolution -->
@@ -5848,24 +5851,25 @@ unreadable chain never reads as an empty answer.
 
 ## Managed Config RPCs
 
-The hub's device registry, fleet reporting, metric history, and alarm surface
-expose eleven builtin RPCs on every command surface: `ze-managed:fleet-devices` serves
-`show fleet devices` as a table; `ze-managed:fleet-device` serves
-`show fleet device | limit name <name>` as a document;
-`ze-managed:fleet-device-inventory` serves
-`show fleet device inventory | limit name <name>` as a document;
-`ze-managed:fleet-device-health` serves `show fleet device health | limit name <name>`
-as a document; `ze-managed:fleet-health` serves `show fleet health` as a
-document; `ze-managed:show-fleet-sample-latest` serves `show fleet sample latest` as
-a table; `ze-managed:show-fleet-sample-series` serves `show fleet sample series` as a
-table; `ze-managed:show-fleet-sample-storage` serves `show fleet sample storage`
-as a document; `ze-managed:show-fleet-alarm` serves `show fleet alarm` as a
-tabulated envelope; `ze-managed:show-fleet-alarm-history` serves
-`show fleet alarm history | limit name <name>` as a tabulated envelope; and
-`ze-managed:show-fleet-audit` serves `show fleet audit` as a table
-(`ShapeTab`). Each per-device display command registers the `limit` pipe
-operation (`Keys: []string{"name"}`) so Tab after `| limit ` offers `name`. The device table declares the `label` pipe operation with a
-`key=value` argument; multiple label operations select rows matching every pair.
+The hub exposes eleven built-in RPCs for the device registry, fleet reports,
+metric history, alarms and audit. The registry and report commands use these
+RPCs on every command surface.
+
+| Command | RPC | Shape |
+|---------|-----|-------|
+| `show fleet devices` | `ze-managed:fleet-devices` | table |
+| `show fleet device \| limit name <name>` | `ze-managed:fleet-device` | document |
+| `show fleet device inventory \| limit name <name>` | `ze-managed:fleet-device-inventory` | document |
+| `show fleet device health \| limit name <name>` | `ze-managed:fleet-device-health` | document |
+| `show fleet health` | `ze-managed:fleet-health` | document |
+
+The three per-device commands offer `name` on Tab after `| limit `. A lone
+device name supplies that key, so `show fleet device edge-01` runs as
+`show fleet device | limit name edge-01`. The child commands `inventory`
+and `health` take precedence. The device table accepts
+`show fleet devices | limit label site=lon` or `show fleet devices site=lon`.
+Repeat `| limit label <key=value>` to require every pair.
+
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),
 `connected`, and `received-at` fields, preserving the last accepted snapshot
@@ -5877,20 +5881,22 @@ a read error when the registry or required device data is unavailable, and the
 per-device commands refuse unknown device names with `show fleet devices` as the
 fix.
 
-The three fleet metric history subjects (`show fleet sample latest`,
-`show fleet sample series`, and `show fleet sample storage`) take no positional
-arguments or YANG input leaves; narrowing, time bounds, reduction, point
-budgeting, and ranking are registered as command-specific pipe operations via
-`RegisterPipeFilters`:
+The table for the remaining six RPCs lists each
+command's registered pipe operations after the pipe character. Each keyed
+filter takes its own `| limit` stage. For example,
+`show fleet audit edge-01 | limit type config.fetch` uses the default
+`device` key for `edge-01`. The same shorthand applies to sample latest,
+sample series and open alarms. Alarm history uses `name` instead. The
+sample commands declare no positional arguments or YANG input leaves.
 
-| Command | Shape | Command-specific pipes | Notes |
+| Command and RPC name | Shape | Command-specific pipes | Notes |
 |---------|-------|------------------------|-------|
-| `show fleet sample latest` | table | `device <name>`, `label <key=value>`, `figure <name>`, `reduce`, `rank <figure>` | Authorized device scope is projected locally before filtering, ranking, or reducing. `rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). `device`/`label` after `reduce` is refused. |
-| `show fleet sample series` | table | `device <name>`, `label <key=value>`, `figure <name>`, `from <RFC3339>`, `until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
-| `show fleet sample storage` | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
-| `show fleet alarm` | tab (`ShapeTab`) | `severity <level>`, `kind <kind>`, `device <name>`, `hidden <true\|false>`, `cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `hidden true` selects hidden rows, `hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
-| `show fleet alarm history` | tab (`ShapeTab`) | `limit name <name>`, `cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
-| `show fleet audit` | tab (`ShapeTab`) | `device <name>`, `type <event-type>`, `since <RFC3339>`, `until <RFC3339>` | Scans one pinned published hub audit generation newest-first (`seq` descending). Authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
+| `show fleet sample latest` (`ze-managed:show-fleet-sample-latest`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit rank <figure>`, `reduce` | Authorized device scope is projected locally before filtering, ranking, or reducing. `limit rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). Apply `limit device`, `limit label` and `limit rank` before `reduce`. |
+| `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
+| `show fleet sample storage` (`ze-managed:show-fleet-sample-storage`) | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
+| `show fleet alarm` (`ze-managed:show-fleet-alarm`) | tab (`ShapeTab`) | `limit severity <level>`, `limit kind <kind>`, `limit device <name>`, `limit hidden <true\|false>`, `limit cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `limit hidden true` selects hidden rows, `limit hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
+| `show fleet alarm history` (`ze-managed:show-fleet-alarm-history`) | tab (`ShapeTab`) | `limit name <name>`, `limit cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
+| `show fleet audit` (`ze-managed:show-fleet-audit`) | named envelope (`ShapeTab`) | `limit device <name>`, `limit type <event-type>`, `limit since <RFC3339>`, `limit until <RFC3339>` | The `entries` array holds matching rows from one pinned published hub audit generation, newest first (`seq` descending). The hub authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
 
 On managed devices, each feature that contributes metric readings registers a
 hidden read-only command under `show fleet source <owner>` (`host`, `iface`,

@@ -133,8 +133,8 @@ func init() {
 //   - with a colon, IPv6: groups of one to four hex digits joined by colons,
 //     with no leading zero in a group, at most one `::`, which may start the
 //     text, and a single colon that may end it; at most eight groups, and at
-//     most six beside a `::`, because netip writes `::` only for two or more
-//     zero groups; a dotted IPv4 tail is not taken;
+//     most six beside a `::`, which netip writes for the first longest run
+//     of at least two zero groups; a dotted IPv4 tail is not taken;
 //   - a mask only after a whole address written in that grammar, its text the
 //     start of some length up to the address's bit length at which the address
 //     has no host bits (`10.0.0.0/2` begins `10.0.0.0/20`).
@@ -218,40 +218,94 @@ func octetText(text string) bool {
 // ipv6Fragment reports whether address, which holds a colon, begins an IPv6
 // address as netip prints one (checkIPPrefixFragment states the grammar).
 func ipv6Fragment(address string) bool {
-	if strings.Count(address, "::") > 1 {
+	if address == ":" {
+		return true
+	}
+	trailing := strings.HasSuffix(address, ":") && !strings.HasSuffix(address, "::")
+	if trailing {
+		address = strings.TrimSuffix(address, ":")
+	}
+	left, right, compressed := strings.Cut(address, "::")
+	before, ok := readIPv6Groups(left)
+	if !ok {
 		return false
 	}
-	if strings.Contains(address, ":::") {
+	if !compressed {
+		return before.canFinish(trailing)
+	}
+	// A zero next to :: would be part of the compressed run.
+	if before.endsZero {
 		return false
 	}
-	compressed := strings.Contains(address, "::")
-	if strings.HasPrefix(address, ":") && !compressed && address != ":" {
+	if strings.HasPrefix(right, "0") {
 		return false
 	}
-	groups := 0
-	for group := range strings.SplitSeq(address, ":") {
-		if group == "" {
+	after, ok := readIPv6Groups(right)
+	if !ok {
+		return false
+	}
+	// Give :: every place still available. A following run may tie it,
+	// but an earlier run would win a tie.
+	available := 8 - before.count - after.count
+	if trailing {
+		available--
+	}
+	return available >= max(2, before.longest+1, after.longest)
+}
+
+// ipv6Groups describes the explicit groups on one side of ::. Its zero
+// value describes an empty side.
+type ipv6Groups struct {
+	count    int
+	longest  int // longest run of zero groups
+	endsZero bool
+}
+
+func readIPv6Groups(text string) (ipv6Groups, bool) {
+	var groups ipv6Groups
+	if text == "" {
+		return groups, true
+	}
+	run := 0
+	for group := range strings.SplitSeq(text, ":") {
+		if !hexGroupText(group) {
+			return ipv6Groups{}, false
+		}
+		groups.count++
+		if group != "0" {
+			run = 0
 			continue
 		}
-		if !hexGroupText(group) {
-			return false
+		run++
+		groups.longest = max(groups.longest, run)
+	}
+	groups.endsZero = run > 0
+	return groups, true
+}
+
+// canFinish reports whether groups can begin a printed address before any
+// :: has been typed. A visible run of two or more zeros needs a longer run
+// later, separated by a nonzero group (1:0:0: can grow into 1:0:0:1::).
+func (groups ipv6Groups) canFinish(trailing bool) bool {
+	remaining := 8 - groups.count
+	if groups.longest < 2 {
+		if trailing {
+			return remaining > 0
 		}
-		groups++
+		return remaining >= 0
 	}
-	groupsMax := 8
-	if compressed {
-		groupsMax = 6
+	if groups.endsZero {
+		remaining--
 	}
-	// A text that ends with one colon after a group owes one more group.
-	if strings.HasSuffix(address, ":") && !strings.HasSuffix(address, "::") {
-		groups++
-	}
-	return groups <= groupsMax
+	return remaining > groups.longest
 }
 
 // hexGroupText reports whether text is an IPv6 group as netip prints one: one
 // to four lower-case hex digits with no leading zero.
 func hexGroupText(text string) bool {
+	if text == "" {
+		return false
+	}
 	if len(text) > 4 {
 		return false
 	}
@@ -279,6 +333,11 @@ func maskFragment(address, mask string) bool {
 		return false
 	}
 	if addr.Zone() != "" {
+		return false
+	}
+	// A slash ends the address. The hex groups in ::ffff:1:2 can grow
+	// into ::ffff:1:2:3, but netip prints the mapped address with dots.
+	if addr.Is4In6() {
 		return false
 	}
 	for bits := 0; bits <= addr.BitLen(); bits++ {

@@ -235,7 +235,7 @@ func TestStage2DepthMutualExclusionAndPartitionHelpers(t *testing.T) {
 }
 
 // TestPipeEngineStage2OperatorsEndToEnd exercises Stage 2 operators end to end
-// across ApplyPipesWithOptions, RenderRecordsWithOptions, ServeLocalWithOptions,
+// across applyPipesWithOptions, RenderRecordsWithOptions, ServeLocalWithOptions,
 // and RegisterStdoutWidthFunc.
 // VALIDATES: Wiring Test for Stage 2 operators across whole-document, streamed, and local-data paths.
 // PREVENTS: Stage 2 operators working only in isolated helpers without reaching real entry points.

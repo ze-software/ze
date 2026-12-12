@@ -1,0 +1,93 @@
+# Test: SSH shorthand for a BMP branch and an L2TP view, plus family validation.
+# QUESTION: Does the SSH dispatcher resolve each provider's view and family
+# vocabulary, including its refusal when a word is left over?
+# WHY NOT A UNIT TEST: The SSH route combines the compiled command tree, BMP's
+# live alias, L2TP's own operation and the independent family declarations.
+# VALIDATES: spec-cli-command-rationalization-families AC-9, AC-10 and AC-11.
+# PREVENTS: a shorthand silently returning the overview, a family being judged
+# by another command's kind, or a fix suggesting an unrelated BMP branch.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	bmp {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+l2tp {
+	enabled true
+	shared-secret stats-secret
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	hostname r1-isis
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# The peers alias selects the array itself. Compare the bytes, then check
+# both complete answers so the overview's empty arrays cannot satisfy it.
+cmd=foreground:seq=2:exec=le test fixture daemon/same-answer '[]' "show bmp | peers | json compact" "show bmp peers | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=3:exec=ze cli -c "show bmp | peers | json compact":exit=0
+expect=stdout:pattern=^\[\]\n$
+cmd=foreground:seq=4:exec=ze cli -c "show bmp peers | json compact":exit=0
+expect=stdout:pattern=^\[\]\n$
+
+# L2TP's overview uses tunnel-count instead of tunnels-active.
+cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"tunnels-active":0' "show l2tp | statistics | json compact" "show l2tp statistics | json compact":exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=6:exec=ze cli -c "show neighbor | limit family foo":exit=1
+expect=stderr:contains=unknown neighbor family foo
+expect=stderr:contains=Registered neighbor families are all, any, ipv4, ipv6
+expect=stderr:contains=fix: show neighbor | limit family ipv4
+
+# IS-IS accepts the slash spelling. Its passive interface has no adjacency.
+cmd=foreground:seq=7:exec=ze cli -c "show isis route | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:contains={"pipe":[{"arg":"family ipv4/unicast","op":"limit"}],"routes":[]}
+cmd=foreground:seq=8:exec=ze cli -c "show isis route | limit family ipv99":exit=1
+expect=stderr:contains=unknown IS-IS route family ipv99
+expect=stderr:contains=Registered IS-IS route families are ipv4, ipv4-unicast, ipv4/unicast, ipv6, ipv6-unicast, ipv6/unicast
+expect=stderr:contains=fix: show isis route | limit family ipv6
+
+# A branch name followed by an address is no longer a lone view word.
+cmd=foreground:seq=9:exec=ze cli -c "show bmp peers 192.0.2.1":exit=1
+expect=stderr:contains=holds the words peers 192.0.2.1, which show bmp does not take
+expect=stderr:contains=show bmp declares no argument, view or retired spelling that takes them
+expect=stderr:contains=fix: show bmp | peers

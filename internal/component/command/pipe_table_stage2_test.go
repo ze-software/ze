@@ -109,7 +109,7 @@ func TestPipeTableDepthSummariesAndExpansion(t *testing.T) {
 			]
 		}`
 
-		depth1, errMsg := ApplyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "1"}, {kind: pipeText}}, nil, nil, RenderOptions{})
+		depth1, errMsg := applyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "1"}, {kind: pipeText}}, nil, nil, RenderOptions{})
 		if errMsg != "" {
 			t.Fatalf("depth 1 error: %s", errMsg)
 		}
@@ -120,7 +120,7 @@ func TestPipeTableDepthSummariesAndExpansion(t *testing.T) {
 			t.Errorf("depth 1 should not expand peer rows:\n%s", depth1)
 		}
 
-		depth2, errMsg := ApplyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "2"}, {kind: pipeTable}}, nil, nil, RenderOptions{})
+		depth2, errMsg := applyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "2"}, {kind: pipeTable}}, nil, nil, RenderOptions{})
 		if errMsg != "" {
 			t.Fatalf("depth 2 error: %s", errMsg)
 		}
@@ -132,7 +132,7 @@ func TestPipeTableDepthSummariesAndExpansion(t *testing.T) {
 			t.Errorf("depth 2 should summarize caps cell as 2 fields:\n%s", depth2)
 		}
 
-		depth3, errMsg := ApplyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "3"}, {kind: pipeTable}}, nil, nil, RenderOptions{})
+		depth3, errMsg := applyPipesWithOptions(payload, []pipeOp{{kind: pipeDepth, arg: "3"}, {kind: pipeTable}}, nil, nil, RenderOptions{})
 		if errMsg != "" {
 			t.Fatalf("depth 3 error: %s", errMsg)
 		}
@@ -144,7 +144,7 @@ func TestPipeTableDepthSummariesAndExpansion(t *testing.T) {
 			t.Errorf("depth 3 should summarize depth-3 extra object as 4 fields:\n%s", depth3)
 		}
 
-		rec, errMsg := ApplyPipesWithOptions(payload, []pipeOp{{kind: pipeRecursive}, {kind: pipeTable}}, nil, nil, RenderOptions{})
+		rec, errMsg := applyPipesWithOptions(payload, []pipeOp{{kind: pipeRecursive}, {kind: pipeTable}}, nil, nil, RenderOptions{})
 		if errMsg != "" {
 			t.Fatalf("recursive error: %s", errMsg)
 		}

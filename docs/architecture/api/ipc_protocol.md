@@ -862,7 +862,7 @@ count pipes report their actual selected output before final presentation.
 A failed command keeps its completed data on stdout and exits with status 1.
 <!-- source: internal/component/ssh/answer.go -- writeExecAnswer, writeExecRecords, writeExecDocument, execAnswerCompletion -->
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
-<!-- source: internal/component/command/render_counted_document.go -- RenderCountedDocument -->
+<!-- source: internal/component/command/render_counted_document.go -- RenderCountedDocumentWithOptions -->
 
 A counted document is rendered before transport writes start. A pipe refusal
 therefore receives a complete failure frame with its reason. A failed transport

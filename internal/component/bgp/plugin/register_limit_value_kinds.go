@@ -158,18 +158,16 @@ const reasonASNumberTooLarge = "The number is larger than 4294967295, the larges
 func checkASNumber(value string) (string, command.ValueVerdict, string) {
 	number, err := asn.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed, asNumberRefusal(value)
+		return "", command.ValueMalformed, asNumberRefusal(err)
 	}
 	var tb textbuf.Buffer
 	return tb.Uint32(number).String(), command.ValueAccepted, ""
 }
 
-// asNumberRefusal answers the reason for a value asn.Parse refused: a value
-// strconv reads as a decimal number too large for 32 bits gets
-// reasonASNumberTooLarge, and any other value "", because the kind's form
-// sentence already says what an AS number is.
-func asNumberRefusal(value string) string {
-	if _, err := strconv.ParseUint(value, 10, 32); errors.Is(err, strconv.ErrRange) {
+// asNumberRefusal reports decimal overflow from asn.Parse. The kind's form
+// sentence covers other faults without echoing the operator's input.
+func asNumberRefusal(err error) string {
+	if errors.Is(err, strconv.ErrRange) {
 		return reasonASNumberTooLarge
 	}
 	return ""
@@ -181,7 +179,7 @@ func asNumberRefusal(value string) string {
 func checkNonzeroASNumber(value string) (string, command.ValueVerdict, string) {
 	number, err := asn.Parse(value)
 	if err != nil {
-		return "", command.ValueMalformed, asNumberRefusal(value)
+		return "", command.ValueMalformed, asNumberRefusal(err)
 	}
 	if number == 0 {
 		return "", command.ValueMalformed, ""

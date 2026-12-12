@@ -487,6 +487,40 @@ func TestLeftoverRefusalNamesTheViews(t *testing.T) {
 	}
 }
 
+// TestLeftoverFixKeepsDeclaredView asks which view a refusal suggests when
+// the operator followed a registered alias with an extra argument.
+//
+// VALIDATES: AC-10, the fix runs the requested view in pipe form.
+// PREVENTS: suggesting the alphabetically first branch of a different query.
+func TestLeftoverFixKeepsDeclaredView(t *testing.T) {
+	tailFixture(t)
+	RegisterAliases([]string{tailPlainCommand}, Alias{Name: "tailview", Expansion: "get peers"})
+	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
+	for _, tc := range []struct{ input, want string }{
+		{"show tailplain TAILVIEW 192.0.2.1", "show tailplain | tailview"},
+		{"show tailplain password tailview", "show tailplain | peers"},
+		{"show tailtest tailview 192.0.2.1", "show tailtest | limit name <name>"},
+	} {
+		_, err := CanonicalLine(tc.input)
+		if got := operatorError(t, err).Fix(); got != tc.want {
+			t.Errorf("fix for %q = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	// The leaf consumes "password", so the first leftover word looks
+	// exactly like a declared view but is a credential.
+	leaf := mustArgDef(NewStringArg("interface", nil, nil, ArgOptions{}))
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{leaf}, nil })
+	_, err := CanonicalLine("show tailplain password tailview extra")
+	refusal := operatorError(t, err)
+	if strings.Contains(refusal.Problem(), "tailview") || !strings.Contains(refusal.Problem(), "holds the words <redacted> extra") {
+		t.Errorf("problem = %q, want the credential masked", refusal.Problem())
+	}
+	if refusal.Fix() != "show tailplain password | peers" {
+		t.Errorf("fix = %q, want the fallback view with its pipe intact", refusal.Fix())
+	}
+}
+
 // TestCanonicalLineLimitValueJudgedByKind asks whether a typed
 // `| limit <key> <value>` is refused by its key's kind with problem, why and
 // fix, and replaced by the canonical value when accepted; an untyped key keeps

@@ -526,7 +526,7 @@ func takesFreeText(defs []command.ArgDef) bool {
 
 // TestRegistryWalkStrayWord types, after every registered command, a word for
 // each leaf it declares and two words more, and requires the line judgment
-// (command.CanonicalLineWith) to refuse the line with an operator error.
+// (command.ReadDispatchLineWith) to refuse the line with an operator error.
 //
 // Each line is judged under the command it was typed for, resolved by the walk
 // (registryWalk.resolveLine) as the daemon's dispatcher resolves it: the
@@ -564,10 +564,10 @@ func TestRegistryWalkStrayWord(t *testing.T) {
 		}
 		probed++
 		line := strayLine(path, held.defs)
-		answered, err := command.CanonicalLineWith(line, walk.resolveLine)
+		answered, err := command.ReadDispatchLineWith(line, walk.resolveLine)
 		if err == nil {
 			lines = append(lines, censusLine("stray-word", path, held.channel,
-				"kept the words after its grammar: "+strconv.Quote(line)+" answered "+strconv.Quote(answered)))
+				"kept the words after its grammar: "+strconv.Quote(line)+" answered "+strconv.Quote(answered.Text())))
 			continue
 		}
 		if _, operator := errors.AsType[*opererr.Error](err); !operator {

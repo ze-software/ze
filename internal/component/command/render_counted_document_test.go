@@ -13,8 +13,8 @@ import (
 // A new count result must not wrap the sum of selected and retained refused
 // records. These are opaque input counts, never proof of native ownership.
 func TestCountedDocumentRefusesOutcomeOverflow(t *testing.T) {
-	rendered, answer, err := RenderCountedDocument("show cleanup | count | json", "",
-		`{"cleanup":[{"id":1},{"id":2}]}`, 0, ^uint64(0))
+	rendered, answer, err := RenderCountedDocumentWithOptions("show cleanup | count | json", "",
+		`{"cleanup":[{"id":1},{"id":2}]}`, 0, ^uint64(0), RenderOptions{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exceed the answer counter limit")
 	assert.Contains(t, err.Error(), "ze show errors")
@@ -30,7 +30,7 @@ func TestCountedDocumentPresentationKeepsOriginalOutcome(t *testing.T) {
 	const document = `{"cleanup": [{"id":1}, {"id":2}]}`
 	for _, format := range []string{"raw", "json"} {
 		t.Run(format, func(t *testing.T) {
-			rendered, answer, err := RenderCountedDocument("show cleanup | "+format, "", document, 7, 3)
+			rendered, answer, err := RenderCountedDocumentWithOptions("show cleanup | "+format, "", document, 7, 3, RenderOptions{})
 			require.NoError(t, err)
 			assert.Equal(t, rpc.AnswerTypeDocument, answer.Type)
 			assert.Equal(t, uint64(7), answer.Count)
@@ -57,7 +57,7 @@ func TestCountedDocumentRefusalHasNoRenderedPayload(t *testing.T) {
 		{name: "unsupported shape", command: "show cleanup | count", document: `{"label":"no rows"}`, problem: "count needs rows"},
 	} {
 		t.Run(question.name, func(t *testing.T) {
-			rendered, answer, err := RenderCountedDocument(question.command, "", question.document, 7, 0)
+			rendered, answer, err := RenderCountedDocumentWithOptions(question.command, "", question.document, 7, 0, RenderOptions{})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), question.problem)
 			assert.Empty(t, rendered)

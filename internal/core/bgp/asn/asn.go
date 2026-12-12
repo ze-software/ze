@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // firstFourByteAS is the lowest AS number that does not fit in 16 bits.
@@ -117,10 +119,24 @@ func parseNotation(token string) (Notation, error) {
 	return NotationPlain, fmt.Errorf("invalid as-notation %q: expected %s, %s, or %s", token, TokenPlain, TokenDot, TokenDotPlus)
 }
 
+// decimalRangeError keeps the original parse failure available to callers
+// while rendering the AS number range in the operator's message.
+type decimalRangeError struct {
+	text  string
+	cause error
+}
+
+func (e *decimalRangeError) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("invalid AS number ").Quoted(e.text).Str(": an AS number is 0 to ").Uint32(maxASNumber).String()
+}
+
+func (e *decimalRangeError) Unwrap() error { return e.cause }
+
 // Parse returns the AS number a textual representation names, in any of the
 // three RFC 5396 notations. A token that holds a period is read as asdot or
 // asdot+. RFC 5396 Section 2 spells those two the same way. Every other token
-// is read as asplain.
+// is read as asplain. Only asplain overflow matches strconv.ErrRange.
 //
 // Parse is the only place in Ze that turns AS number text into a number. Every
 // surface therefore accepts the same spellings.
@@ -131,7 +147,7 @@ func Parse(text string) (uint32, error) {
 		// A decimal number past 32 bits is a number the operator typed, so the
 		// refusal names the range rather than claiming it is not a number.
 		if errors.Is(err, strconv.ErrRange) {
-			return 0, fmt.Errorf("invalid AS number %q: an AS number is 0 to %d", text, uint32(maxASNumber))
+			return 0, &decimalRangeError{text: text, cause: err}
 		}
 		if err != nil {
 			return 0, fmt.Errorf("invalid AS number %q: expected a decimal number or the asdot form X.Y", text)

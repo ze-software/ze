@@ -81,16 +81,16 @@ type tailVerdict struct {
 // CanonicalLine is idempotent: the line it answers holds no word after its
 // command that it would rewrite again. Safe for concurrent use.
 func CanonicalLine(input string) (string, error) {
-	return CanonicalLineWith(input, dispatchedCommand)
+	return canonicalLineWith(input, dispatchedCommand)
 }
 
-// CanonicalLineWith is CanonicalLine with the command resolved by resolve: a
+// canonicalLineWith is CanonicalLine with the command resolved by resolve: a
 // formatter inside the daemon passes its dispatcher's resolver
 // (Dispatcher.LineResolver, through RenderOptions.Resolve), so it judges the
 // line under the command the dispatcher runs, a selector typed inside a
 // builtin and a plugin's deprecated alias included. Safe for concurrent use
 // when resolve is.
-func CanonicalLineWith(input string, resolve CommandResolver) (string, error) {
+func canonicalLineWith(input string, resolve CommandResolver) (string, error) {
 	line, scanErr, err := readDispatchLine(input, resolve)
 	// refuse-by-default: guards ReadDispatchLine -- a line the scanner refuses is answered by its reader with the column; no word of it can be judged here.
 	if scanErr != nil {
@@ -1283,7 +1283,20 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	case len(keys) > 0:
 		writeLimitUsage(&fix, path, keys[0])
 	case len(views) > 0:
-		fix.Str(" | ").Str(views[0])
+		// Keep the requested view when an extra word prevented the
+		// lone-view rewrite. Never read a credential as a view name.
+		view := views[0]
+		if !typedAfterCredentialKeyword(line, line.leftoverAt[0]) {
+			if index, found := slices.BinarySearch(views, strings.ToLower(line.leftover[0])); found {
+				view = views[index]
+			}
+		}
+		// Only the kept words came from the operator. Redacting the
+		// registered stage with them would mask the pipe itself when
+		// the last kept word was a credential keyword.
+		var viewFix textbuf.Buffer
+		viewFix.Str(redact.Command(fix.String())).Str(" | ").Str(view)
+		return opererr.New(problem.String(), why.String(), viewFix.String())
 	}
 	// The fix repeats the words the grammar took, so a secret among them is
 	// masked as every echo of a line is (redact.Command).

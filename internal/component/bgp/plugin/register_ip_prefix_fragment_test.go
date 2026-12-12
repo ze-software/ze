@@ -37,6 +37,13 @@ func TestIPPrefixFragmentEdges(t *testing.T) {
 		{"2001:db8::/32", "2001:db8::/32"},
 		{"::", "::"},
 		{":", ":"},
+		{"::1", "::1"},
+		{"2001:0:db", "2001:0:db"},
+		{"1:0:0:", "1:0:0:"}, // can still grow into 1:0:0:1::
+		{"1:0:0:1::", "1:0:0:1::"},
+		{"1::2:0:0:3:4", "1::2:0:0:3:4"},
+		{"::ffff:1:2", "::ffff:1:2"}, // can still grow into ::ffff:1:2:3
+		{"::ffff:0:0:0:", "::ffff:0:0:0:"},
 		{"1:2:3:4:5:6:7:", "1:2:3:4:5:6:7:"},
 		{"1:2:3:4:5:6::", "1:2:3:4:5:6::"},
 	} {
@@ -65,9 +72,20 @@ func TestIPPrefixFragmentEdges(t *testing.T) {
 		"1::2::",           // two ::
 		"1:::",             // three colons
 		":1",               // a single leading colon
-		"fe80::1%eth0",     // a zone
-		"::ffff:1.2.3.4",   // a dotted IPv4 tail
-		"12345:",           // a group of five digits
+		":1::",             // a later :: cannot repair the first colon
+		":1::2",
+		"::0:", // a zero group beside :: belongs inside it
+		"1:0::2:",
+		"1::0",
+		"2001:0:0:1:2:3:", // no room for a longer run
+		"1:0:0:1::2:3",    // netip compresses the first of two equal runs
+		"1:2:3:0:0:",      // the next nonzero group leaves only two places
+		"1:0:0::",
+		"1::2:0:0:0:",    // the later run is longer even before the last group
+		"::ffff:1:2/",    // the slash fixes an address netip prints with dots
+		"fe80::1%eth0",   // a zone
+		"::ffff:1.2.3.4", // a dotted IPv4 tail
+		"12345:",         // a group of five digits
 	} {
 		_, verdict, _ := checkIPPrefixFragment(value)
 		assert.NotEqual(t, command.ValueAccepted, verdict, "%q", value)

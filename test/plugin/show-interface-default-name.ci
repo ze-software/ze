@@ -1,0 +1,43 @@
+# Test: show interface uses name as its default selector over SSH.
+# QUESTION: Does the shorthand answer the same interface row as the name pipe?
+# WHY NOT A UNIT TEST: The live SSH route must match a device the kernel backend
+# discovered in the guest. The private namespace contains both eth0 and lo.
+# VALIDATES: spec-cli-command-rationalization-families AC-9.
+# PREVENTS: returning every device when a single name follows show interface.
+
+option=timeout:value=60s
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:address=192.0.2.1/24
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=2:exec=le test fixture daemon/same-answer '"name":"eth0"' "show interface | limit name eth0 | json compact" "show interface eth0 | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=3:exec=ze cli -c "show interface eth0 | json compact":exit=0
+expect=stdout:contains="name":"eth0"
+reject=stdout:contains="name":"lo"

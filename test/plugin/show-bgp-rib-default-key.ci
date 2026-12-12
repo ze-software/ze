@@ -140,6 +140,18 @@ expect=stderr:contains="show bgp rib 192.0.2.*"
 expect=stderr:contains=| limit peer selects
 expect=stderr:contains=fix: show bgp rib | limit peer 192.0.2.*
 
-cmd=stop:seq=13:name=daemon:signal=term
-cmd=stop:seq=14:name=peer2
-cmd=stop:seq=15:name=peer1
+# Neither text can begin an IPv6 prefix as Ze prints it. A later double
+# colon cannot repair a single leading colon, and with only two groups left
+# no run of zeros can be longer than the pair already written out.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rib :1::2":exit=1
+expect=stderr:contains="show bgp rib :1::2"
+expect=stderr:contains=IPv6 groups
+expect=stderr:contains=fix: show bgp rib | limit longest-match
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rib 2001:0:0:1:2:3:":exit=1
+expect=stderr:contains="show bgp rib 2001:0:0:1:2:3:"
+expect=stderr:contains=IPv6 groups
+expect=stderr:contains=fix: show bgp rib | limit longest-match
+
+cmd=stop:seq=15:name=daemon:signal=term
+cmd=stop:seq=16:name=peer2
+cmd=stop:seq=17:name=peer1

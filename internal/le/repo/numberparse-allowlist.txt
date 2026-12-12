@@ -72,6 +72,8 @@
 2 internal/component/bgp/reactor/config.go
 2 internal/component/bgp/route/route_flowspec.go
 2 internal/component/bgp/route/route_labeled.go
+# checkUnsignedID bounds a generic decimal command identifier to 32 bits. AS number kinds use asn.Parse.
+1 internal/component/command/value_kind_generic.go
 # parseDeliveryQueueMax reads bus > endpoint > delivery-queue-max (a queue slot ceiling in 64..1048576), not an AS number.
 1 internal/component/config/bus_validate.go
 1 internal/component/config/cli/cmd_validate.go

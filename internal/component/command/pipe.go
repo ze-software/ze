@@ -109,7 +109,7 @@ type RenderOptions struct {
 	// Orientation selects horizontal, transposed, vertical, or automatic layout.
 	Orientation TableOrientation
 	// Resolve is the resolver the formatter reads the line with
-	// (CanonicalLineWith). A daemon surface passes its dispatcher's
+	// (canonicalLineWith). A daemon surface passes its dispatcher's
 	// (Dispatcher.LineResolver), so the formatter and the dispatcher read one
 	// line as one command. Nil reads it with this process's own resolver
 	// (CanonicalLine), the answer for a process that holds no dispatcher: the
@@ -465,13 +465,13 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 // because which fields to answer with is a question the operator asked out
 // loud rather than a rendering choice.
 func ApplyPipes(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder) (string, string) {
-	return ApplyPipesWithOptions(output, ops, meta, columns, RenderOptions{})
+	return applyPipesWithOptions(output, ops, meta, columns, RenderOptions{})
 }
 
-// ApplyPipesWithOptions is ApplyPipes with explicit human-rendering options
+// applyPipesWithOptions is ApplyPipes with explicit human-rendering options
 // (terminal width, nesting depth, and table orientation). Structured formats
 // ignore opts.
-func ApplyPipesWithOptions(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder, opts RenderOptions) (string, string) {
+func applyPipesWithOptions(output string, ops []pipeOp, meta pipeChainMeta, columns []ColumnOrder, opts RenderOptions) (string, string) {
 	style := applyRenderOptions(tableStyle{orders: columns}, opts, 0)
 	return applyPipesStyled(output, ops, meta, style)
 }
@@ -2006,7 +2006,7 @@ func ProcessStandalonePipesChecked(operators string, opts ...RenderOptions) (for
 	}
 	meta := collectPipeMeta(ops)
 	return func(input string) string {
-		result, applyErr := ApplyPipesWithOptions(input, ops, meta, nil, renderOpts)
+		result, applyErr := applyPipesWithOptions(input, ops, meta, nil, renderOpts)
 		if applyErr != "" {
 			return pipeError(applyErr)
 		}

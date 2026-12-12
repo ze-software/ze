@@ -9,18 +9,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// RenderCountedDocument renders a completed document through a remote pipe
-// chain. Presentation preserves its original counts. A selection or count
+// RenderCountedDocumentWithOptions renders a completed document through a
+// remote pipe chain with explicit terminal width, depth and orientation.
+// Presentation preserves its original counts. A selection or count
 // operator reports the count its actual output earned before final presentation.
 // Original refused records remain refused. The caller MUST retain the
 // producer's failure and warning beside this result. No transport I/O happens
 // here, so a pipe refusal remains distinct from a later failed write.
-func RenderCountedDocument(input, sessionFormat, document string, count, faults uint64) (string, RecordAnswer, error) {
-	return RenderCountedDocumentWithOptions(input, sessionFormat, document, count, faults, RenderOptions{})
-}
-
-// RenderCountedDocumentWithOptions is RenderCountedDocument with explicit
-// human-rendering options (terminal width, nesting depth, and orientation).
 func RenderCountedDocumentWithOptions(
 	input, sessionFormat, document string,
 	count, faults uint64,
@@ -105,7 +100,7 @@ func prepareDocumentPipesWithOptions(input, sessionFormat string, saveAllowed bo
 	if resolve == nil {
 		resolve = dispatchedCommand
 	}
-	canonical, err := CanonicalLineWith(input, resolve)
+	canonical, err := canonicalLineWith(input, resolve)
 	if err != nil {
 		return documentPipePlan{}, err.Error()
 	}
