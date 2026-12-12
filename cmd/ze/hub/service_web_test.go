@@ -55,31 +55,46 @@ func TestServiceRegistry_BuildsWeb(t *testing.T) {
 	}
 }
 
-// TestAdminTreeMergesVisiblePluginCommands checks the web admin console's tree
-// producer against a live plugin registry: a plugin command with no YANG node
-// appears in the tree answered for the next request, a hidden one never does,
-// the shared YANG tree is never written, and a command the plugin no longer
-// registers is gone from the next answer.
+// TestAdminTreeFillsPluginHelpFromTheRegistry checks the web admin console's
+// tree producer against a live plugin registry, in the state every daemon
+// holds: each plugin command is the path of a ze:command node, so the YANG
+// tree holds its node whether or not its plugin runs. The console offers the
+// node before the plugin registers and after it goes away. While the plugin is
+// registered, the help it declared fills the node's empty summary on the tree
+// answered for the next request, the text of a hidden command is not read,
+// and the shared YANG tree is never written.
 //
-// VALIDATES: G2 of spec-command-surface-parity: adminCommandTrees overlays the
-// registry per request (command.OverlayCommandPaths of VisibleCommandEntries).
-// PREVENTS: a plugin command running from every other surface and missing from
-// the admin console, and a startup-built tree that ignores later plugins.
-func TestAdminTreeMergesVisiblePluginCommands(t *testing.T) {
+// VALIDATES: adminCommandTrees reads the registry per request only for the
+// help a node does not declare (command.OverlayCommandPaths of
+// VisibleCommandEntries), and adds no node.
+// PREVENTS: a plugin command's Stage 1 summary missing from the console when
+// its node declares no ze:help, a departed plugin's text staying on the
+// console, and a request writing the shared tree.
+func TestAdminTreeFillsPluginHelpFromTheRegistry(t *testing.T) {
 	const visible = "show zz-admin-fixture visible"
 	const hidden = "show zz-admin-fixture hidden"
 	base := &command.Node{Children: map[string]*command.Node{
-		"show": {Name: "show", Children: map[string]*command.Node{"version": {Name: "version", WireMethod: "ze-system:version"}}},
+		"show": {Name: "show", Children: map[string]*command.Node{
+			"version": {Name: "version", WireMethod: "ze-system:version"},
+			"zz-admin-fixture": {Name: "zz-admin-fixture", Children: map[string]*command.Node{
+				"visible": {Name: "visible", WireMethod: "ze-zz-admin-fixture:visible"},
+				"hidden":  {Name: "hidden", Hidden: true, WireMethod: "ze-zz-admin-fixture:hidden"},
+			}},
+		}},
 	}}
 	d := pluginserver.NewDispatcher()
 	trees := adminCommandTrees(base, func() []command.CommandEntry { return d.Registry().VisibleCommandEntries() })
 
-	if hasAdminPath(trees(), visible) {
-		t.Fatal("the fixture command is in the tree before any plugin registered it")
+	before := adminNode(trees(), visible)
+	if before == nil {
+		t.Fatalf("the console does not offer %q before its plugin registered, though the YANG tree holds its node", visible)
+	}
+	if before.ShortHelp != "" {
+		t.Fatalf("%q carries help %q before any plugin declared it", visible, before.ShortHelp)
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-admin-fixture"})
 	for _, res := range d.Registry().Register(fixture, []pluginserver.CommandDef{
-		{Name: visible, ShortHelp: "A fixture command with no YANG node."},
+		{Name: visible, ShortHelp: "A fixture command whose node declares no summary."},
 		{Name: hidden, ShortHelp: "A hidden fixture command.", Hidden: true},
 	}) {
 		if !res.OK {
@@ -88,22 +103,26 @@ func TestAdminTreeMergesVisiblePluginCommands(t *testing.T) {
 	}
 
 	tree := trees()
-	if !hasAdminPath(tree, visible) {
-		t.Errorf("%q is missing from the admin tree after its plugin registered it", visible)
+	if got := adminNode(tree, visible).ShortHelp; got != "A fixture command whose node declares no summary." {
+		t.Errorf("%q help = %q, want the summary its plugin declared", visible, got)
 	}
-	if hasAdminPath(tree, hidden) {
-		t.Errorf("hidden %q is in the admin tree", hidden)
+	if got := adminNode(tree, hidden).ShortHelp; got != "" {
+		t.Errorf("hidden %q took the registry's text %q", hidden, got)
 	}
-	if !hasAdminPath(tree, "show version") {
-		t.Error("the YANG command show version is missing from the overlaid tree")
+	if adminNode(tree, "show version") == nil {
+		t.Error("the YANG command show version is missing from the tree")
 	}
-	if _, written := base.Children["show"].Children["zz-admin-fixture"]; written {
-		t.Error("the overlay wrote the plugin command into the shared YANG tree")
+	if got := adminNode(base, visible).ShortHelp; got != "" {
+		t.Errorf("the producer wrote %q into the shared YANG tree", got)
 	}
 
 	d.Registry().Unregister(fixture, []string{visible, hidden})
-	if hasAdminPath(trees(), visible) {
-		t.Errorf("%q stayed in the admin tree after its plugin went away", visible)
+	after := adminNode(trees(), visible)
+	if after == nil {
+		t.Fatalf("%q left the console when its plugin went away, though the YANG tree holds its node", visible)
+	}
+	if after.ShortHelp != "" {
+		t.Errorf("%q kept its departed plugin's text %q", visible, after.ShortHelp)
 	}
 
 	if static := adminCommandTrees(base, nil)(); static != base {
@@ -111,14 +130,7 @@ func TestAdminTreeMergesVisiblePluginCommands(t *testing.T) {
 	}
 }
 
-// hasAdminPath answers whether each word of path is a child of the one before.
-func hasAdminPath(tree *command.Node, path string) bool {
-	node := tree
-	for word := range strings.FieldsSeq(path) {
-		if node == nil {
-			return false
-		}
-		node = node.Children[word]
-	}
-	return node != nil
+// adminNode answers the node path names in tree, or nil when tree holds none.
+func adminNode(tree *command.Node, path string) *command.Node {
+	return command.FindNode(tree, strings.Fields(path))
 }

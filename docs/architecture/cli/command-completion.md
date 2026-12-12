@@ -26,10 +26,11 @@ every producer below for its list and compares it with the predicate.
 | Surface | Producer | How it stays live |
 |---------|----------|-------------------|
 | entry source | `VisibleCommandEntries()` returns every command `ListedOnDaemonSurfaces` lists (no `Hidden` one) as a `command.CommandEntry` | RLock over the registry map, mirroring `All()` and `Complete()` |
-| injection | `MergeCommandPaths` splits each command name on spaces and inserts tree nodes | preserves existing dispatch and argument metadata, fills each empty help field, and marks every merged leaf as a command |
-| SSH | `pluginAwareCommandCompleter` overlays the per-session YANG tree | every completion and explanation reads the live registry; queries retain the authenticated session context and policy |
-| Web | `pluginAwareCommandCompleter` builds a throwaway overlay per `/cli/complete` request, with YANG winning a name collision; the browser CLI offers registered streams | the shared YANG tree stays immutable; `WithArgCompletion` copies one snapshot of builtin/plugin paths before attaching caller-bound argument producers |
-| Web admin | `adminCommandTrees` (`cmd/ze/hub/service_web.go`) answers, per request, `command.OverlayCommandPaths` of the YANG tree and `VisibleCommandEntries()`: a copy of each node on a merged path, every other subtree shared, with every streaming-only command removed (`streamingPathsOff`) | the shared YANG tree is never written, so a plugin that exited is gone on the next request |
+| help fill | `OverlayCommandPaths` copies the node each entry names, fills each help field the node leaves empty, and adds no node: every plugin command is the path of a `ze:command` node the YANG tree already holds | the base tree is never written; an entry whose path the tree does not hold, such as a streaming-only command a one-shot surface removed, adds nothing |
+| injection | `MergeCommandPaths` splits each command name on spaces and inserts tree nodes, for the attached console's tree, which lacks the nodes of an external plugin's modules | preserves existing dispatch and argument metadata, fills each empty help field, and marks every merged leaf as a command |
+| SSH | `pluginAwareCommandCompleter` reads a per-request copy of the per-session YANG tree with the registry's help filled in | every completion and explanation reads the live registry; queries retain the authenticated session context and policy |
+| Web | `pluginAwareCommandCompleter` reads the same per-request copy for each `/cli/complete` request; the browser CLI offers registered streams | the shared YANG tree stays immutable; `WithArgCompletion` copies one snapshot of builtin/plugin paths before attaching caller-bound argument producers |
+| Web admin | `adminCommandTrees` (`cmd/ze/hub/service_web.go`) answers, per request, `command.OverlayCommandPaths` of the YANG tree and `VisibleCommandEntries()`, with every streaming-only command removed first (`streamingPathsOff`) | the shared YANG tree is never written; a plugin command is offered whether or not its plugin runs, and running it then answers the dispatcher's refusal naming the plugin and its fix (`docs/architecture/api/commands.md`, "Plugin Command Completion") |
 | MCP, REST, gRPC | `buildCommandMeta` (`cmd/ze/hub/command_meta.go`) lists the dispatcher's commands (builtins and the local-data commands it serves) and the plugin commands `ListedOnDaemonSurfaces` lists, minus every streaming-only command (`streamingPathsOff`) | built from the live dispatcher on each list call |
 | `ze cli` (attached console) | `BuildRuntimeTreeFromDispatch` (`internal/component/cli/client/main.go`): the daemon's `system command list`, plus every local-data command `AnswerSurface` offers on `SurfaceCLI` (offering the declared `DaemonPath` for offline-root registrations instead of the offline root) | built at attach; offline-root local-data paths are excluded because the console dispatches through the daemon |
 
@@ -61,9 +62,10 @@ its typed path and existing schema visibility. A command the tree does not hold
 reaches it through the merge above, with the same texts.
 <!-- source: internal/component/cli/client/main.go -- applyCommandText, nodeAtPath -->
 
-A plugin command can never overwrite a builtin's `WireMethod`, its summary, or
+A plugin command can never overwrite a node's `WireMethod`, its summary, or
 its long help. `MergeCommandPaths` writes each of the two help fields only on a
-leaf it creates, or on one whose own copy of that field is empty. The completer
+leaf it creates, or on one whose own copy of that field is empty, and
+`OverlayCommandPaths` writes them only on a copied node whose field is empty. The completer
 offers a node on name prefix, visibility and `backendAllowed`, and never
 requires `WireMethod`, so a completion-only node surfaces. YANG `ze:hidden true`
 hides a command or grouping and its descendants. Merges and overlays retain
@@ -325,9 +327,10 @@ binds the optional looking-glass, web, and MCP management services.
 `WaitForStartupComplete` returns. The MCP `tools/list` endpoint therefore cannot <!-- doc-links: ignore (JSON-RPC method name, not a repository path) -->
 answer before the initial registry freeze.
 
-Web still builds a live per-request overlay so plugins that a reload adds or
-removes are visible. A one-time build snapshot would become stale after a reload.
-SSH has the same liveness because it rebuilds its whole tree per session.
+The YANG tree already holds every plugin command's node, so what web reads per
+request is the registry's help: a plugin that a reload adds or removes changes
+the text a node without its own help shows, and a one-time snapshot would keep
+a departed plugin's text. SSH reads the same per-request copy.
 
 The attached console of `ze start --cli` builds its tree once, when `runYANGConfig`
 attaches it. The operator detaches and attaches again to see the commands of a
@@ -375,7 +378,7 @@ plugin a later reload added.
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandComplete, handleArgComplete, commandRows -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- completePluginRestart -->
 <!-- source: internal/plugins/irr/register_commands.go -- completeASSetArgument -->
-<!-- source: cmd/ze/hub/session_factory.go -- mergePluginCommands -->
+<!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: internal/component/cli/client/inject.go -- wireDaemonArgCompletion -->
 <!-- source: internal/component/command/arg_completion.go -- ArgumentSuggestions -->
 

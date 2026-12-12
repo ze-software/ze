@@ -38,7 +38,11 @@ func (p sshCompletionPolicy) Authorize(username, remote, line string, _ bool) bo
 // TestSSHCompletionBindsCallerContextAndLiveRegistry enters through the real
 // session model factory and dispatcher, then reads a real plugin mux answer.
 // Reader denial and session cancellation cannot turn into argument candidates.
+// The plugin is an external one, so the module it brings is published first:
+// its command is the path of a ze:command node of the session's tree, where the
+// argument producer hangs, whether or not the plugin has registered it.
 func TestSSHCompletionBindsCallerContextAndLiveRegistry(t *testing.T) {
+	publishFixtureCommands(t, "ssh-completion", []rpc.CommandDecl{{Name: "show ssh completion"}})
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)

@@ -781,19 +781,25 @@ func forceExitOnSignal(sigCh <-chan os.Signal) {
 	}
 }
 
-// adminCommandTrees is the web admin console's command tree producer. It
-// answers, for each request, base (the YANG operational command tree, which
-// holds every builtin, local and local-data command under its YANG path) with
-// the plugin commands entries lists overlaid on a copy
-// (command.OverlayCommandPaths). entries is the registry's
-// VisibleCommandEntries, which asks the surface predicate
-// (command.ListedOnDaemonSurfaces), so a plugin command with no YANG node is
-// offered, a hidden one is not, and a plugin that registered or exited since
-// startup is reflected on the next request. base is shared and never written.
-// A nil entries (web-only mode, no plugin registry) answers base alone. Either
-// way a streaming command declared streaming-only is removed first
-// (streamingPathsOff): the console runs a command once, and such a command
-// has no one-shot answer.
+// adminCommandTrees is the web admin console's command tree producer. base is
+// the YANG operational command tree, and it holds every command: each builtin,
+// local and local-data command, and each plugin command, under its YANG path,
+// since a plugin command is the path of a ze:command node (an external
+// plugin's modules are published before the web service is built). So the
+// console offers a plugin command whether or not its plugin runs, and running
+// one whose plugin does not run answers the dispatcher's refusal naming that
+// plugin and how to run it (pluginserver.ForwardToPlugin, dispatchPlugin).
+//
+// What the registry adds is help: for each request, the producer answers base
+// with the ShortHelp and Description of each command entries lists filled into
+// its node where the node declares none (command.OverlayCommandPaths, on a
+// copy, adding no node). entries is the registry's VisibleCommandEntries, read
+// per request because an external plugin declares its texts at Stage 1, after
+// this tree is built. base is shared and never written. A nil entries
+// (web-only mode, no plugin registry) answers base alone. Either way a
+// streaming command declared streaming-only is removed first
+// (streamingPathsOff): the console runs a command once, and such a command has
+// no one-shot answer, and the overlay adds no removed path back.
 func adminCommandTrees(base *command.Node, entries func() []command.CommandEntry) zeweb.AdminCommandTree {
 	base = command.WithoutCommandPaths(base, streamingPathsOff(command.SurfaceWebAdmin))
 	if entries == nil {

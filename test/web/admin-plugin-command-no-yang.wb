@@ -1,11 +1,14 @@
-# Test: a plugin command with no YANG node is offered and runs from the admin console
+# Test: a plugin command is offered and runs from the admin console
 # VALIDATES: spec-command-surface-parity, web admin arm for plugin commands.
 # The fakeenrich test plugin declares `show test enrich` in its Stage 1
-# registration (internal/test/plugins/fakeenrich, commandDecls) and no YANG
-# module holds that path. The admin tree is the YANG tree overlaid per request
-# with the daemon's plugin commands (cmd/ze/hub/service_web.go
-# adminCommandTrees), so `/admin/show/test` lists `enrich`, and executing it
-# returns the plugin's answer, whose `source` is `fakeenrich-handler`.
+# registration (internal/test/plugins/fakeenrich, commandDecls), and, as every
+# plugin command must since spec-cli-command-rationalization-families AC-89,
+# its module ze-fakeenrich-cmd.yang holds the ze:command node of that path.
+# The admin tree is that YANG tree, with the registry's help filled into nodes
+# that declare none (cmd/ze/hub/service_web.go adminCommandTrees), so
+# `/admin/show/test` lists `enrich`, and executing it returns the plugin's
+# answer, whose `source` is `fakeenrich-handler`. The file name predates
+# AC-89, when the path had no node.
 # PREVENTS: the admin console offering only YANG nodes, so a third-party
 # plugin's command is reachable from SSH and the API but not from the web.
 

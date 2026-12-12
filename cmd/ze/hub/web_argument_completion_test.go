@@ -50,11 +50,18 @@ func TestWebCompletionUsesLiveArgumentProducer(t *testing.T) {
 	assert.Nil(t, command.FindNode(tree, []string{"request", "browser-completion", "probe"}).ValueHints)
 }
 
-// TestWebExplanationTracksPluginRegistration uses the same registry overlay as
-// completion, so a departed plugin cannot retain stale command documentation.
+// TestWebExplanationTracksPluginRegistration reads the explanation through the
+// same per-request copy as completion, on a plugin command whose node declares
+// no description: the explanation its plugin declared answers while the
+// plugin is registered, and a departed plugin cannot retain it.
 func TestWebExplanationTracksPluginRegistration(t *testing.T) {
+	tree := &command.Node{Children: map[string]*command.Node{
+		"show": {Name: "show", Children: map[string]*command.Node{
+			"example": {Name: "example", WireMethod: "ze-example:show"},
+		}},
+	}}
 	live := []command.CommandEntry{{Name: "show example", Description: "Read the example plugin's state."}}
-	completer := newPluginAwareCommandCompleter(nil, func() []command.CommandEntry { return live }, nil, command.SurfaceWebCompletion)
+	completer := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry { return live }, nil, command.SurfaceWebCompletion)
 	text, found := completer.Explain("show example")
 	assert.True(t, found)
 	assert.Equal(t, live[0].Description, text)
@@ -62,4 +69,5 @@ func TestWebExplanationTracksPluginRegistration(t *testing.T) {
 	text, found = completer.Explain("show example")
 	assert.False(t, found)
 	assert.Empty(t, text)
+	assert.Empty(t, tree.Children["show"].Children["example"].Description, "the explanation must not be written into the shared tree")
 }

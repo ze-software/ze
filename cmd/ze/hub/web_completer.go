@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/api/commands.md -- plugin command completion injection
 // Overview: service_web.go -- web service that builds the completer
-// Related: session_factory.go -- the SSH counterpart (mergePluginCommands)
+// Related: session_factory.go -- the SSH counterpart (buildSessionModelFactory)
 package hub
 
 import (
@@ -11,17 +11,17 @@ import (
 )
 
 // pluginAwareCommandCompleter serves operational completions from an immutable
-// YANG command tree PLUS a live overlay of plugin-registered commands rebuilt on
-// every request. The web command tree is long-lived and shared, so plugin
-// commands are deliberately NOT merged into it (that would race with other
-// readers and, worse, go stale). Instead a throwaway overlay tree is built per
-// request from the current registry, so a plugin that registered or exited since
-// the last keystroke is reflected immediately -- this is the spec's R-1
-// mitigation ("clear and rebuild on re-registration") and also covers the R-2
-// startup race (plugins register after the web service is built; the first
-// requests simply see fewer commands). The overlay is a handful of nodes and
-// completion runs at human-typing frequency, so the per-request cost is
-// negligible. SSH uses the same live overlay with a session-bound query.
+// YANG command tree, which holds every command, plugin commands included (each
+// is the path of a ze:command node). For each request it reads a throwaway
+// copy of that tree (command.OverlayCommandPaths): the help each registered
+// plugin command declared fills its node where the node declares none, and the
+// request-owned argument producers hang on the copy. The tree is long-lived
+// and shared, so neither is written into it: that would race with other
+// readers and keep a departed plugin's text. A plugin that registers after the
+// tree is built (every external plugin declares at Stage 1) has its texts on
+// the next request. The copy is a handful of nodes and completion runs at
+// human-typing frequency, so the per-request cost is negligible. SSH uses the
+// same completer with a session-bound query.
 type pluginAwareCommandCompleter struct {
 	base      *command.Node                     // YANG tree; never mutated
 	entries   func() []command.CommandEntry     // live, non-Hidden plugin commands
@@ -36,9 +36,8 @@ func newPluginAwareCommandCompleter(tree *command.Node, entries func() []command
 }
 
 // Complete satisfies zeweb.CommandCompleter (cli.Completion is a type alias of
-// contract.Completion). YANG completions win on name collision, preserving
-// builtin precedence at the completion layer; plugin entries only add tokens the
-// YANG tree did not already offer for this input.
+// contract.Completion). The tokens are the YANG tree's; a plugin entry adds
+// none, and its help never replaces the help a node declares.
 func (c *pluginAwareCommandCompleter) Complete(input string) []cli.Completion {
 	return c.completer().Complete(input)
 }
@@ -51,8 +50,9 @@ func (c *pluginAwareCommandCompleter) GhostText(input string) string {
 	return c.completer().GhostText(input)
 }
 
-// Explain reads the same live overlay as Complete, preserving builtin help
-// precedence and removing a departed plugin's explanation on the next request.
+// Explain reads the same per-request copy as Complete: a node's own
+// explanation wins, and a departed plugin's Stage 1 explanation is gone on the
+// next request.
 func (c *pluginAwareCommandCompleter) Explain(input string) (string, bool) {
 	return c.completer().Explain(input)
 }

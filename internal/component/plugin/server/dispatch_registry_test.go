@@ -224,11 +224,13 @@ func TestEngineOpBatchValidateJSONFallback(t *testing.T) {
 	prev := rpc.GetBatchValidator()
 	defer rpc.RegisterBatchValidator(prev)
 
-	// Unregistered: fail closed with an explicit error.
+	// Unregistered: fail closed with an explicit error. No running plugin has
+	// registered the receive-store command, so the forward answers the
+	// refusal of a plugin command whose plugin does not run (forwardRefusal).
 	rpc.RegisterBatchValidator(nil)
 	_, err := s.dispatchPluginRPCDirect(t.Context(), proc, rpc.MethodBatchValidate, json.RawMessage(`{"decisions":[]}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not registered")
+	assert.Contains(t, err.Error(), `the command "`+rpc.BatchValidateCommand+`" is not available`)
 
 	// Registered: the validator receives the round-tripped decision and its
 	// result marshals back through directResultResponse. Existing verdict keys

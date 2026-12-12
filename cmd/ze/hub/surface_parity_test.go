@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/infra"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/config/yang/cli" // show yang ...: local-data commands only cmd/ze links otherwise
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -29,16 +28,28 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/completion"
 	"github.com/ze-software/ze/internal/test/userns"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// The fixture plugin: one visible command with no YANG node and one hidden
-// command. These are the only command paths this file spells; every other
-// command comes from a registry.
+// The fixture plugin, an external plugin: one visible command and one hidden
+// command, each the path of a ze:command node of the module the plugin brings
+// (surfaceFixtureCommands). These are the only command paths this file spells;
+// every other command comes from a registry.
 const (
 	surfaceFixturePlugin  = "zz-surface-fixture"
 	surfaceFixtureVisible = "show zz-surface-fixture visible"
 	surfaceFixtureHidden  = "show zz-surface-fixture hidden"
 )
+
+// surfaceFixtureCommands answers the fixture plugin's Stage 1 command
+// declarations. The module publishFixtureCommands publishes for them marks the
+// hidden one's node ze:hidden, as the declaration marks it Hidden.
+func surfaceFixtureCommands() []rpc.CommandDecl {
+	return []rpc.CommandDecl{
+		{Name: surfaceFixtureVisible, ShortHelp: "A fixture command of an external plugin."},
+		{Name: surfaceFixtureHidden, ShortHelp: "A hidden fixture command.", Hidden: true},
+	}
+}
 
 // TestEveryCommandOnEverySurface walks every command every registry declares
 // and asks each operator surface's own producer whether it offers it, then
@@ -47,28 +58,44 @@ const (
 // Method: a daemon dispatcher is built by pluginserver.NewServer from the
 // linked registrations, the way the daemon builds it, and every internal
 // plugin's Stage 1 commands plus a fixture plugin are registered into its
-// command registry. A surface offers a command when its producer lists it AND,
-// for a surface that executes through the daemon, the dispatcher can serve it:
-// a listed command the dispatcher refuses is an offer the surface cannot keep.
+// command registry. The fixture plugin is an external one, so its module is
+// published before the server is built, as the daemon publishes it before it
+// builds its server and its command trees. A surface offers a command when its
+// producer lists it AND, for a surface that executes through the daemon, the
+// dispatcher can serve it: a listed command the dispatcher refuses is an offer
+// the surface cannot keep.
+//
+// Shell completion (`ze completion words`) runs in a process of its own, which
+// publishes no external plugin's module, while its producer here runs in the
+// test's process and reads the module set yang.DefaultLoader answers. So its
+// answers are read before the fixture's module is published (shellListing).
 //
 // VALIDATES: AC-1, AC-2, AC-3 and AC-11 of spec-command-surface-parity: every
 // registration is classified from its registry, with no exception list.
 // PREVENTS: a surface that omits a command it can serve, or lists one it cannot.
 func TestEveryCommandOnEverySurface(t *testing.T) {
+	// The registrations are read from the compiled-in module set: the fixture's
+	// two are added by collectCommandRegistrations whatever the set holds.
+	schema, err := yangloader.DefaultLoader()
+	if err != nil {
+		t.Fatalf("YANG schema: %v", err)
+	}
+	regs := collectCommandRegistrations(t, schema, cli.RegisteredViews())
+	shellListed := shellListing(t, regs)
+
+	publishFixtureCommands(t, surfaceFixturePlugin, surfaceFixtureCommands())
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	if err != nil {
 		t.Fatalf("daemon dispatcher: %v", err)
 	}
 	t.Cleanup(server.Stop)
-	d := server.Dispatcher()
-
-	schema, err := yangloader.DefaultLoader()
-	if err != nil {
-		t.Fatalf("YANG schema: %v", err)
-	}
-	registerStage1Commands(t, d)
-	regs := collectCommandRegistrations(t, schema, cli.RegisteredViews())
+	registerStage1Commands(t, server.Dispatcher())
 	arms := surfaceArms(t, server)
+	// The shell arm surfaceArms builds asks the shell producer lazily, so in
+	// this process it would read the published fixture module, which the
+	// shell's own process never holds: the answers read before the publish
+	// replace it.
+	arms[command.SurfaceShell] = surfaceArm{listed: shellListed, served: func(string) bool { return true }}
 	for _, failure := range surfaceFailures(regs, arms) {
 		t.Error(failure)
 	}
@@ -158,13 +185,13 @@ func surfaceArms(t *testing.T, server *pluginserver.Server) map[command.Surface]
 	d := server.Dispatcher()
 	served := dispatcherServes(d)
 
-	// SSH: the per-session tree, session_factory.go buildCommandTree and
-	// mergePluginCommands.
+	// SSH: the per-session tree, session_factory.go buildCommandTree. It holds
+	// every plugin command's node, and the session completer's per-request
+	// overlay adds none (command.OverlayCommandPaths).
 	sshTree, err := buildCommandTree()
 	if err != nil {
 		t.Fatalf("ssh command tree: %v", err)
 	}
-	mergePluginCommands(sshTree, infra.HookParams{APIServer: func() *pluginserver.Server { return server }})
 
 	// Web admin: the per-request tree service_web.go's adminCommandTrees hands
 	// HandleAdminView and HandleAdminExecute, with the live plugin overlay.
@@ -298,6 +325,26 @@ func newShellWords(t *testing.T) *shellWords {
 	return &shellWords{t: t, seen: make(map[string][]string)}
 }
 
+// shellListing asks the shell producer now, with the module set the process
+// holds at the call, whether it offers each registration's path, and answers
+// those answers. A path it was not asked about is an error of the check, never
+// an answer of "not offered".
+func shellListing(t *testing.T, regs []command.CommandRegistration) func(path string) bool {
+	t.Helper()
+	shell := newShellWords(t)
+	listed := make(map[string]bool, len(regs))
+	for _, reg := range regs {
+		listed[reg.Path] = shell.offers(reg.Path)
+	}
+	return func(path string) bool {
+		offered, asked := listed[path]
+		if !asked {
+			t.Errorf("shell completion was not asked about %q before the fixture module was published", path)
+		}
+		return offered
+	}
+}
+
 // offers answers whether shell completion of the words before the last one
 // offers the last one.
 func (w *shellWords) offers(path string) bool {
@@ -428,10 +475,14 @@ func registerStage1Commands(t *testing.T, d *pluginserver.Dispatcher) {
 		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: surfaceFixturePlugin})
-	for _, res := range d.Registry().Register(fixture, []pluginserver.CommandDef{
-		{Name: surfaceFixtureVisible, ShortHelp: "A fixture command with no YANG node."},
-		{Name: surfaceFixtureHidden, ShortHelp: "A hidden fixture command.", Hidden: true},
-	}) {
+	decls := surfaceFixtureCommands()
+	fixtureDefs := make([]pluginserver.CommandDef, 0, len(decls))
+	for i := range decls {
+		fixtureDefs = append(fixtureDefs, pluginserver.CommandDef{
+			Name: decls[i].Name, ShortHelp: decls[i].ShortHelp, Hidden: decls[i].Hidden,
+		})
+	}
+	for _, res := range d.Registry().Register(fixture, fixtureDefs) {
 		if !res.OK {
 			t.Fatalf("fixture plugin command %q: %s", res.Name, res.Error)
 		}
@@ -439,9 +490,9 @@ func registerStage1Commands(t *testing.T, d *pluginserver.Dispatcher) {
 }
 
 // collectCommandRegistrations enumerates every command from its registry:
-// builtin RPCs under their YANG paths, local and local-data handlers, plugin
-// Stage 1 declarations with no YANG node, streaming prefixes and CLI live
-// views. A path declared by two sources keeps the first kind in that order.
+// builtin RPCs under their YANG paths, local and local-data handlers, an
+// external plugin's Stage 1 declarations (the fixture's), streaming prefixes
+// and CLI live views. A path declared by two sources keeps the first kind in that order.
 func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, views []cli.ViewInfo) []command.CommandRegistration {
 	t.Helper()
 	var regs []command.CommandRegistration

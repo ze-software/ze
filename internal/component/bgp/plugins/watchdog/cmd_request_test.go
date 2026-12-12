@@ -41,9 +41,9 @@ func TestWatchdogCommandsPassTheirYANGArguments(t *testing.T) {
 	for _, line := range lines {
 		_, err := server.Dispatcher().Dispatch(ctx, line)
 		// Only ForwardToPlugin, which runs after the arguments are judged,
-		// says the plugin may not be running; a line no YANG node took is
+		// answers that the command is not available; a line no YANG node took is
 		// refused by the dispatcher with other words.
-		if !errors.Is(err, pluginserver.ErrUnknownCommand) || !strings.Contains(err.Error(), "plugin may not be running") {
+		if !errors.Is(err, pluginserver.ErrUnknownCommand) || !strings.Contains(err.Error(), " is not available: ") {
 			t.Errorf("%q: want the forward to answer that no plugin serves it, got %v", line, err)
 		}
 	}

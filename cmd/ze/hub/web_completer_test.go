@@ -18,38 +18,65 @@ func hasCompletion(comps []cli.Completion, text string) bool {
 	return false
 }
 
-// TestPluginAwareCommandCompleterIsLive verifies the web completer overlays
-// plugin commands from the CURRENT source on every request: a command that
-// appears after the completer is built shows up, and one that later disappears
-// (its plugin exited) is gone -- without rebuilding the completer. This is the
-// spec's R-1 mitigation (clear and rebuild on re-registration) and closes AC-3
-// for the web surface.
+// completionHelp answers the summary of the completion whose text is text,
+// and whether one was offered.
+func completionHelp(comps []cli.Completion, text string) (string, bool) {
+	for _, s := range comps {
+		if s.Text == text {
+			return s.ShortHelp, true
+		}
+	}
+	return "", false
+}
+
+// TestPluginAwareCommandCompleterIsLive verifies the web completer reads the
+// CURRENT registry on every request, in the state every daemon holds: the
+// YANG tree holds the plugin command's node whether or not its plugin runs, so
+// the command is offered throughout, and the summary its plugin declared fills
+// the node's empty summary while the plugin is registered and is gone once it
+// exits -- without rebuilding the completer.
 //
-// VALIDATES: AC-1 (web) + AC-3 (web) -- live register/unregister in completion.
-// PREVENTS: a stale snapshot that keeps offering commands of exited plugins.
+// VALIDATES: completion offers a plugin command from its node, and reads its
+// registered help per request (command.OverlayCommandPaths).
+// PREVENTS: a stale snapshot that keeps a departed plugin's text, and a
+// registry entry adding a token the YANG tree does not hold.
 func TestPluginAwareCommandCompleterIsLive(t *testing.T) {
 	tree := &command.Node{Children: map[string]*command.Node{
-		"show": {Name: "show", Children: map[string]*command.Node{}},
+		"show": {Name: "show", Children: map[string]*command.Node{
+			"myplugin": {Name: "myplugin", Children: map[string]*command.Node{
+				"thing": {Name: "thing", WireMethod: "ze-myplugin:thing"},
+			}},
+		}},
 	}}
 	var live []command.CommandEntry
 	c := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry { return live }, nil, command.SurfaceWebCompletion)
 
-	// Nothing registered yet: only the YANG surface (empty under show).
+	// Nothing registered yet: the node is offered, with no summary.
+	if help, offered := completionHelp(c.Complete("show myplugin "), "thing"); !offered || help != "" {
+		t.Fatalf("before registration: thing offered=%v help=%q, want offered with no help", offered, help)
+	}
+
+	// Register: the summary appears on the next request, no rebuild, and an
+	// entry the tree holds no node for adds no token.
+	live = []command.CommandEntry{
+		{Name: "show myplugin thing", ShortHelp: "plugin cmd"},
+		{Name: "show myplugin ghost", ShortHelp: "no node"},
+	}
 	comps := c.Complete("show myplugin ")
-	if len(comps) != 0 {
-		t.Fatalf("expected no completions before registration, got %v", comps)
+	if help, offered := completionHelp(comps, "thing"); !offered || help != "plugin cmd" {
+		t.Fatalf("after registration: thing offered=%v help=%q, want the plugin's summary", offered, help)
+	}
+	if hasCompletion(comps, "ghost") {
+		t.Errorf("an entry with no node was offered: %v", comps)
 	}
 
-	// Register: the command appears immediately, no rebuild.
-	live = []command.CommandEntry{{Name: "show myplugin thing", ShortHelp: "plugin cmd"}}
-	if comps := c.Complete("show myplugin "); !hasCompletion(comps, "thing") {
-		t.Fatalf("registered plugin command 'thing' missing: %v", comps)
-	}
-
-	// Unregister (plugin exited): the command disappears on the next request.
+	// Unregister (plugin exited): the node stays, its plugin's text goes.
 	live = nil
-	if comps := c.Complete("show myplugin "); hasCompletion(comps, "thing") {
-		t.Errorf("unregistered plugin command 'thing' still offered: %v", comps)
+	if help, offered := completionHelp(c.Complete("show myplugin "), "thing"); !offered || help != "" {
+		t.Errorf("after exit: thing offered=%v help=%q, want offered with no help", offered, help)
+	}
+	if got := tree.Children["show"].Children["myplugin"].Children["thing"].ShortHelp; got != "" {
+		t.Errorf("the completer wrote %q into the shared tree", got)
 	}
 }
 

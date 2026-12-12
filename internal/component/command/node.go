@@ -205,10 +205,11 @@ func BuildTree(rpcs []RPCInfo, readOnly bool) *Node {
 	return root
 }
 
-// CommandEntry is a minimal command descriptor for injecting plugin-registered
-// commands into the operational command tree for tab-completion. Plugin commands
-// dispatch through the plugin registry (not a YANG WireMethod); these entries
-// exist only so the commands surface in completion and help.
+// CommandEntry is a registered command as a command tree reads it: its path
+// and the two help texts its registration declared. MergeCommandPaths grafts
+// it onto a tree that may lack its node (a tree built from what one process
+// holds); OverlayCommandPaths only fills the help of the node a daemon tree
+// already holds.
 type CommandEntry struct {
 	Name        string // full command path, space-separated (e.g. "show bgp irr")
 	ShortHelp   string // the one-line summary shown alongside the completion
@@ -266,13 +267,25 @@ func MergeCommandPaths(root *Node, entries []CommandEntry) {
 	}
 }
 
-// OverlayCommandPaths answers base with each entry's command path merged in,
-// as MergeCommandPaths merges it, and leaves base untouched: every node on a
-// merged path is copied, and every other subtree is shared with base. A
-// surface that keeps one long-lived tree and must show the live plugin
-// registry on each request (the web admin console) reads the answer for that
-// request only, so it never races another reader of base and never goes stale.
-// A nil base answers a tree holding the entries alone.
+// OverlayCommandPaths answers base with a copy of the node each entry's path
+// names, and leaves base untouched: every node on such a path is copied, and
+// every other subtree is shared with base. A surface that keeps one long-lived
+// tree reads the answer for one request only, so it never races another
+// reader of base, and a writer of the answer (the argument hints
+// WireArgCompletion hangs) never writes base.
+//
+// It adds no node. Every command a plugin registers is the path of a
+// ze:command node (Stage 1 refuses one that is not: refuseNodelessCommands in
+// plugin/server), so base already holds each entry's node, whether or not its
+// plugin runs. An entry whose path base does not hold adds nothing, so a path
+// a surface removed (WithoutCommandPaths, a streaming-only command on a
+// one-shot surface) stays removed.
+//
+// On the copied node, each of the entry's two help texts fills only a field
+// the node leaves empty: a ze:command node with no ze:help (a warning, not a
+// refusal, when the module loads) or no description shows the text the
+// plugin declared at Stage 1, and the node's own text always wins. A nil base
+// answers a tree with no node.
 func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 	if base == nil {
 		base = &Node{}
@@ -281,28 +294,27 @@ func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 	copied := map[*Node]bool{root: true}
 	for _, e := range entries {
 		parts := splitFields(e.Name)
+		if len(parts) == 0 {
+			continue
+		}
+		if FindNode(root, parts) == nil {
+			continue // no node: nothing to copy and no help to fill
+		}
 		current := root
-		for i, part := range parts {
-			child, ok := current.Children[part]
-			if !ok {
-				child = &Node{Name: part, Hidden: current.Hidden, Children: make(map[string]*Node)}
-				copied[child] = true
-			}
+		for _, part := range parts {
+			child := current.Children[part]
 			if !copied[child] {
 				child = copyNodeForOverlay(child)
 				copied[child] = true
 			}
 			current.Children[part] = child
-			if i == len(parts)-1 {
-				child.completionCommand = true
-				if child.ShortHelp == "" {
-					child.ShortHelp = e.ShortHelp
-				}
-				if child.Description == "" {
-					child.Description = e.Description
-				}
-			}
 			current = child
+		}
+		if current.ShortHelp == "" {
+			current.ShortHelp = e.ShortHelp
+		}
+		if current.Description == "" {
+			current.Description = e.Description
 		}
 	}
 	return root
@@ -311,7 +323,7 @@ func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 // WithoutCommandPaths answers base with each path's node, and the subtree
 // under it, removed, and leaves base untouched: every node on a removed path
 // is copied, and every other subtree is shared with base, as
-// OverlayCommandPaths does. A path base does not hold removes nothing, and
+// OverlayCommandPaths does, which adds back no path this removed. A path base does not hold removes nothing, and
 // when base holds none of the paths the answer is base itself. A
 // surface that must not offer a command the shared tree holds (a one-shot
 // surface and a streaming-only command) reads the answer.

@@ -13,13 +13,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
-	"github.com/ze-software/ze/internal/component/command"
+	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -55,7 +56,16 @@ func (a completionAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.Auth
 // the real request factory, real dispatcher and real plugin mux. It checks live
 // registration/retirement, both authorization layers, quote-preserving argument
 // tails and caller cancellation without invoking the operational target.
+// The plugin is an external one, so the module it brings is published first,
+// and the completion source reads the command tree of the published module set,
+// as the web server builds it (service_web.go): the plugin's command is the path
+// of a ze:command node there, where the argument producer hangs, whether or not
+// the plugin has registered it.
 func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
+	publishFixtureCommands(t, "completion-parity", []rpc.CommandDecl{{Name: "show parity sample"}})
+	resolved, err := yangloader.DefaultLoader()
+	require.NoError(t, err)
+	commandTree := yangloader.BuildCommandTree(resolved)
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
@@ -99,7 +109,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 		}
 	}()
 	policy := &completionPolicy{t: t}
-	source := webCompletionSource(&command.Node{}, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
+	source := webCompletionSource(commandTree, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
 	handler := zeweb.HandleCLICompleteWithSource(nil, source, serverOperationalCommand(server), nil, nil)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
 	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, handler, nil)
@@ -121,14 +131,14 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 	allowed := request(t.Context(), "operator", "show parity sample pr", false)
 	require.Equal(t, http.StatusOK, allowed.Code)
 	assert.JSONEq(t, `[{"text":"private-value","description":"Live plugin value","type":"value"}]`, allowed.Body.String())
-	first := <-inputs
+	first := receiveCompletionInput(t, inputs)
 	assert.Equal(t, "show parity sample", first.Command)
 	assert.Empty(t, first.Args)
 	assert.Equal(t, "pr", first.Peer)
 	quoted := request(t.Context(), "operator", `show parity sample "two words|one" `, false)
 	require.Equal(t, http.StatusOK, quoted.Code)
 	assert.Contains(t, quoted.Body.String(), "private-value")
-	second := <-inputs
+	second := receiveCompletionInput(t, inputs)
 	assert.Equal(t, []string{"two words|one"}, second.Args)
 	assert.Empty(t, second.Peer)
 	for _, username := range []string{"reader", "rpc-denied"} {
@@ -148,5 +158,24 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 	case extra := <-inputs:
 		t.Fatalf("denied, canceled or retired completion reached plugin: %+v", extra)
 	default:
+	}
+}
+
+// completionInputWait bounds how long receiveCompletionInput waits for the
+// plugin worker to read a completion request.
+const completionInputWait = 5 * time.Second
+
+// receiveCompletionInput answers the next completion request the plugin worker
+// read, and fails the test when none arrives within completionInputWait, so a
+// completion that never reaches the plugin reports instead of hanging the
+// package until its timeout.
+func receiveCompletionInput(t *testing.T, inputs <-chan rpc.ExecuteCommandInput) rpc.ExecuteCommandInput {
+	t.Helper()
+	select {
+	case input := <-inputs:
+		return input
+	case <-time.After(completionInputWait):
+		t.Fatalf("the plugin received no completion request within %s", completionInputWait)
+		return rpc.ExecuteCommandInput{}
 	}
 }

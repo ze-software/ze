@@ -94,9 +94,12 @@ func commandFormParameters(defs []command.ArgDef) []CommandParameter {
 type CommandDispatcher = plugin.CommandDispatcher
 
 // AdminCommandTree answers the command tree the admin console shows for one
-// request. The hub's source answers the YANG operational command tree with the
-// live plugin registry overlaid (command.OverlayCommandPaths), so a plugin
-// command with no YANG node is offered and one that exited is not.
+// request. The hub's source answers the YANG operational command tree, which
+// holds every command, plugin commands included, with the help each registered
+// plugin command declared filled into its node where the node declares none
+// (command.OverlayCommandPaths). A plugin command is offered whether or not its
+// plugin runs; running it while the plugin does not run answers the
+// dispatcher's refusal naming the plugin and how to run it.
 type AdminCommandTree func() *command.Node
 
 // StaticCommandTree answers tree on every request: the source for a console
@@ -110,10 +113,10 @@ func StaticCommandTree(tree *command.Node) AdminCommandTree {
 // render a form in the detail panel.
 //
 // trees answers the tree for each request: the YANG operational command tree
-// (builtin, local and local-data commands under their YANG paths) with the
-// plugin commands the surface predicate lists overlaid, and with every
-// streaming-only command removed, since the console runs a command once. The
-// handler reads its
+// (builtin, local, local-data and plugin commands under their YANG paths),
+// with the help registered plugin commands declared filled into nodes that
+// declare none, and with every streaming-only command removed, since the
+// console runs a command once. The handler reads its
 // shape for the navigation columns and its two help texts for the command
 // form, so the page shows the same summary and explanation every other surface
 // shows. A nil tree serves an empty console rather than panicking.
@@ -185,7 +188,8 @@ func HandleAdminView(renderer *Renderer, trees AdminCommandTree) http.HandlerFun
 // values the handler reads are the inputs the form printed. A nil tree reads no
 // value, which is what the form offers no input for. The command still runs
 // through dispatch with the caller's identity, so authorization applies to a
-// plugin command the overlay added exactly as to a builtin.
+// plugin command exactly as to a builtin, and a plugin command whose plugin
+// does not run answers the dispatcher's refusal, which the result shows.
 //
 // Content negotiation: JSON requests receive the raw command output as
 // a JSON object with "command", "output", and "error" fields.

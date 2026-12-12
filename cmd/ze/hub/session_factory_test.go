@@ -16,7 +16,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
@@ -28,23 +27,39 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// TestMergePluginCommandsNilSafe verifies the SSH per-session merge is a no-op
-// (never panics, never mutates) when the dispatcher is not yet reachable. This
-// is the early-startup race: a session factory is built before the reactor wires
-// the API server, so params.APIServer / the server may be nil on the first tab.
+// TestSessionCompletionWithNoAPIServerYet verifies the SSH session's completer
+// answers from the YANG tree alone, never panicking, when the dispatcher is not
+// yet reachable. This is the early-startup race: a session factory is built
+// before the reactor wires the API server, so params.APIServer, or the server
+// it answers, may be nil on the first tab. The session has an executor, so the
+// argument producer closure is built and its no-server branch runs.
 //
 // VALIDATES: R-2 -- completion degrades gracefully during the startup window.
 // PREVENTS: a nil-deref crash on the SSH session goroutine at daemon start.
-func TestMergePluginCommandsNilSafe(t *testing.T) {
-	tree := &command.Node{Children: map[string]*command.Node{}}
+func TestSessionCompletionWithNoAPIServerYet(t *testing.T) {
+	for name, params := range map[string]infra.HookParams{
+		"no server source":                {},
+		"server source answers no server": {APIServer: func() *pluginserver.Server { return nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+			require.NoError(t, err)
+			server.SetExecutorFactory(func(_ context.Context, _, _ string, _ plugin.Authorizer) zessh.CommandExecutor {
+				return func(string) (*plugin.RenderedResponse, error) {
+					return &plugin.RenderedResponse{Output: `{}`}, nil
+				}
+			})
+			created, createErr := buildSessionModelFactory(server, params, nil, nil)(
+				t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{})
+			require.NoError(t, createErr)
+			model, ok := created.(cli.Model)
+			require.True(t, ok, "session model type = %T, want cli.Model", created)
+			t.Cleanup(func() { require.NoError(t, model.Close()) })
 
-	mergePluginCommands(tree, infra.HookParams{}) // APIServer field nil
-	mergePluginCommands(tree, infra.HookParams{   // APIServer returns nil server
-		APIServer: func() *pluginserver.Server { return nil },
-	})
-
-	if len(tree.Children) != 0 {
-		t.Errorf("nil command source must not add nodes, got %v", tree.Children)
+			model.SetInput("show ")
+			model.UpdateCompletions()
+			assert.NotEmpty(t, model.Completions(), "the YANG tree alone completes the words after show")
+		})
 	}
 }
 

@@ -299,30 +299,6 @@ func buildCommandTree() (*command.Node, error) {
 	return tree, nil
 }
 
-// mergePluginCommands injects plugin-registered commands into the completion
-// tree so tab-completion offers them alongside YANG-backed commands. Entries
-// come from the live dispatcher's command registry (Hidden commands excluded),
-// resolved lazily via params.APIServer so this works even though the session
-// factory is built before the dispatcher is wired: the per-session closure runs
-// after post-start, when the registry is populated. A nil dispatcher (no plugin
-// engine, e.g. early startup) is a no-op, leaving the YANG-only tree intact.
-// The live session completer overlays these entries and authenticated argument
-// producers at each request; this helper also serves registry-coverage probes.
-func mergePluginCommands(tree *command.Node, params infra.HookParams) {
-	if params.APIServer == nil {
-		return
-	}
-	srv := params.APIServer()
-	if srv == nil {
-		return
-	}
-	d := srv.Dispatcher()
-	if d == nil {
-		return
-	}
-	command.MergeCommandPaths(tree, d.Registry().VisibleCommandEntries())
-}
-
 // configuredLoginMode answers the committed environment/ssh/login-mode value,
 // read at each login so a commit applies to the next one. An empty answer
 // means the leaf is not set, and the YANG default (operational) applies.

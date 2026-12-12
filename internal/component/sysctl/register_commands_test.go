@@ -30,7 +30,7 @@ func forwardedToNoPlugin(err error) bool {
 	if !errors.Is(err, pluginserver.ErrUnknownCommand) {
 		return false
 	}
-	return strings.Contains(err.Error(), "plugin may not be running")
+	return strings.Contains(err.Error(), " is not available: ")
 }
 
 // TestSetSysctlPassesItsYANGArguments drives each form of `set sysctl` an

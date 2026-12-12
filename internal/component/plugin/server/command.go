@@ -2339,11 +2339,12 @@ func (d *Dispatcher) dispatchSubsystem(ctx *CommandContext, handler *SubsystemHa
 
 // ForwardToPlugin routes a command to a plugin process by exact name lookup.
 // Used by proxy handlers that bridge CLI builtins to plugin commands.
-// Returns ErrUnknownCommand if the command is not registered (plugin may not be running).
+// When no running plugin registers command, it answers forwardRefusal: an
+// operator error naming the plugin and how to run it, wrapping ErrUnknownCommand.
 func (d *Dispatcher) ForwardToPlugin(cmdCtx *CommandContext, command string, args []string, peerSelector string) (*plugin.Response, error) {
 	cmd := d.registry.Lookup(command)
 	if cmd == nil {
-		return nil, fmt.Errorf("plugin command %q not registered (plugin may not be running): %w", command, ErrUnknownCommand)
+		return nil, forwardRefusal(cmdCtx, command)
 	}
 	return d.routeToProcess(cmdCtx, cmd, args, peerSelector)
 }
@@ -2358,7 +2359,7 @@ func (d *Dispatcher) ForwardToPlugin(cmdCtx *CommandContext, command string, arg
 func (d *Dispatcher) ForwardToPluginWithPipe(cmdCtx *CommandContext, name string, args []string, pipe []command.PipeOperation, peerSelector string) (*plugin.Response, error) {
 	cmd := d.registry.Lookup(name)
 	if cmd == nil {
-		return nil, fmt.Errorf("plugin command %q not registered (plugin may not be running): %w", name, ErrUnknownCommand)
+		return nil, forwardRefusal(cmdCtx, name)
 	}
 	return d.routeToProcessWithEvents(cmdCtx, cmd, args, pipe, peerSelector, false)
 }
@@ -2370,7 +2371,7 @@ func (d *Dispatcher) ForwardToPluginWithPipe(cmdCtx *CommandContext, name string
 func (d *Dispatcher) ForwardToPluginAfterEvents(cmdCtx *CommandContext, command string, args []string, peerSelector string) (*plugin.Response, error) {
 	cmd := d.registry.Lookup(command)
 	if cmd == nil {
-		return nil, fmt.Errorf("plugin command %q not registered (plugin may not be running): %w", command, ErrUnknownCommand)
+		return nil, forwardRefusal(cmdCtx, command)
 	}
 	return d.routeToProcessWithEvents(cmdCtx, cmd, args, cmdCtx.PipeOperations(), peerSelector, true)
 }
@@ -2442,6 +2443,11 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 		// stopping before the selector never reaches an all-effect.
 		if err := d.incompleteCommand(lowerInput); err != nil {
 			return nil, err
+		}
+		// A line on the node of an external plugin's module is that plugin's
+		// command: every surface offers it, and the plugin is not running.
+		if refusal, reached := externalCommandRefusal(lowerInput); reached {
+			return nil, refusal
 		}
 		all := d.registry.All()
 		names := make([]string, len(all))

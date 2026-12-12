@@ -30,8 +30,8 @@
 # stopped creating tasks at all would pass.
 #
 # WHY THERE IS A PEER HERE: `clear bgp rib in` is dispatched to the bgp-rib
-# plugin, and until a session exists the dispatcher answers "plugin command not
-# registered (plugin may not be running)" -- a tool-level error that has nothing
+# plugin, and until a session exists the dispatcher answers "the command ... is
+# not available: plugin ... is not running" -- a tool-level error that has nothing
 # to do with the task-support gate and would fail this run for the wrong reason.
 # `wait-tool` cannot close that window: it proves the command is LISTED from the
 # command registry, not that the plugin serving it is up. An established session
@@ -122,9 +122,11 @@ reject=stderr:pattern=code \-32602
 reject=stderr:pattern=unknown tool
 # The forbidden command was not quietly refused instead of run, and it really
 # reached its plugin rather than dying on an unregistered-command error. The
-# live spelling is the dispatcher's own, `plugin command %q not registered
-# (plugin may not be running)` (internal/component/plugin/server/command.go),
-# which the line below matches.
+# live spelling is the dispatcher's own, `the command %q is not available:`
+# (forwardRefusal, internal/component/plugin/server/plugin_command_absence.go),
+# which the second line below matches. The first keeps every other
+# "not registered" refusal (an engine route, an event, an address family) a
+# failure of this run.
 #
 # `reject=stderr:pattern=does not support task-augmented calls` stood here and
 # cannot fire on this build. It was live once: a 2026-07-29 build refused a
@@ -138,6 +140,7 @@ reject=stderr:pattern=unknown tool
 # answers code=ok with a result, and that result spells "resultType":"complete"
 # and no taskId.
 reject=stderr:pattern=not registered
+reject=stderr:pattern=is not available:
 cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --tasks:stdin=mcp:timeout=25s
 expect=exit:code=0
 # The forbidden call was DISPATCHED and answered inline: a JSON-RPC success, not

@@ -958,7 +958,7 @@ daemon route like every other caller path (`command.CallerPath`).
 One predicate, `command.AnswerSurface`, answers for a command and a surface
 whether the surface must offer it, must not, or offers it with a qualifier,
 and why. It reads only the registration: its kind, and the hidden, streaming,
-streaming-only, TUI-only, daemon-path and modeled declarations. Each surface producer asks it, and
+streaming-only, TUI-only and daemon-path declarations. Each surface producer asks it, and
 `TestEveryCommandOnEverySurface` (`cmd/ze/hub`) asks each producer and fails a
 gap or an offer the predicate refuses, naming the command, the surface, the
 kind and the expected answer.
@@ -968,8 +968,7 @@ kind and the expected answer.
 | Hidden (`ze:hidden true` on the command or an ancestor, or a plugin command declared `Hidden`) | Not offered | Not offered | Not offered. It still runs when typed in full |
 | Builtin RPC, local, local-data | Offered | Offered | Offered: the daemon serves each through its handler |
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
-| Plugin command (Stage 1 declaration) with no node in the shipped schema. Only an external plugin produces it: each command a compiled-in plugin declares is the path of a `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
-| Plugin command whose path is a schema node with no `ze:command` of its own (`Modeled`: the shipped schema holds a node for the path, and the `ze:command` sits on a node below it). No plugin produces it today: a compiled-in plugin's command must be a `ze:command` node path, and an external plugin's modules are not in the shipped schema. An external plugin that declares a prefix of its own node gets the row above | Offered | Offered: shell completion walks the shipped schema, which holds the node | Offered |
+| Plugin command (Stage 1 declaration) of an external plugin: the path of a `ze:command` node in a module the plugin brings (Stage 1 refuses a command that is no node path, `commands-are-nodes`), which the shipped schema does not hold. Each command a compiled-in plugin declares is the path of a shipped `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
 | Streaming (`RegisterStreamingHandler`) | Offered as a stream | Offered as a stream | By its one-shot declaration: `OneShotSample` offered, `OneShotStreamingOnly` not ("One-shot answer of a streaming command") |
 | A live view with no RPC | Offered as TUI-only, when `cli.RegisterView` declares it | Not offered | Not offered. An undeclared one fails the check. No view is TUI-only today |
 
@@ -3823,7 +3822,7 @@ rib out`, and with the selector also pre-matched R9 would judge the
 positional one as the family. The forwarder writes the family after its
 keyword because the model declares that leaf keyword-only, and R9 refuses a
 bare family as a word the command does not take.
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- ribClearHandoff -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- boundValuesHandoff, ribClearArgs -->
 
 R9 sends the plugin every result of its judgment, never the kept tokens
 alone: a forwarded word the tail judgment turns into a pipe stage (a view
@@ -4205,30 +4204,55 @@ argument; subsequent arguments use the argument-aware producer alone.
 
 ### Plugin Command Completion
 
-Plugin-registered commands (from the plugin `CommandRegistry`, not YANG) are
-absent from the YANG-derived command tree, so they are **injected into the
-interactive completion tree after the daemon starts**.
-`CommandRegistry.VisibleCommandEntries()` returns every non-`Hidden` command as a
-`command.CommandEntry{Name, Description}`; `command.MergeCommandPaths` inserts
-each path into the tree as completion-only nodes. The merge is non-destructive:
-an existing YANG node keeps its `WireMethod` and description, so a plugin command
-never shadows a builtin at the completion layer (mirroring dispatch precedence).
+Every plugin command is the path of a `ze:command` node: Stage 1 refuses an
+external plugin's command that is not (`refuseNodelessCommands`), and
+`TestEveryPluginCommandIsItsNodePath` holds the compiled-in plugins to it. An
+external plugin's modules are published before the daemon builds its command
+trees. So every daemon command tree (SSH, the web terminal, the web admin
+console) already holds each plugin command's node, whether or not its plugin
+runs, and the registry adds no node to it.
 
-The merged leaf is marked as a command even without a `WireMethod`. Its
-terminal arguments therefore remain attached to that command for completion
-and explanations. `OverlayCommandPaths` preserves this marker on its copied
-paths and leaves the base tree unchanged.
-<!-- source: internal/component/command/node.go -- MergeCommandPaths, OverlayCommandPaths -->
+What the registry still adds on those trees is help.
+`CommandRegistry.VisibleCommandEntries()` returns every non-`Hidden` command as
+a `command.CommandEntry{Name, ShortHelp, Description}`, the two texts its
+registration declared. `command.OverlayCommandPaths` answers, for one request,
+a copy of each entry's node with each text filled only where the node declares
+none, and shares every other subtree with the base tree, which it never writes.
+An entry whose path the tree does not hold adds nothing, so a streaming-only
+command a one-shot surface removed (`WithoutCommandPaths`) stays removed. A
+node's own `ze:help` summary and `description` always win.
+<!-- source: internal/component/command/node.go -- OverlayCommandPaths, CommandEntry -->
 
-- **SSH** keeps the YANG tree per session and overlays the live plugin registry
-  on each completion or explanation (`pluginAwareCommandCompleter`). Its
-  argument queries use the authenticated executor with the session's context
-  and authorization generation, so a departed plugin is absent immediately.
-- **Web** builds a throwaway overlay from the current registry for each
-  `/cli/complete` request (`web_completer.go` `pluginAwareCommandCompleter`).
-  The shared YANG tree stays immutable. The hub binds the web listener after
-  plugin startup and the initial registry freeze. The per-request overlay
-  reflects plugins that a later reload adds or removes.
+`command.MergeCommandPaths` is the grafting form, for a tree built from what
+one process holds: the attached console's tree, built from the compiled RPC
+list, lacks the nodes of an external plugin's modules, so it inserts the
+missing path. The merge is non-destructive: an existing node keeps its
+`WireMethod` and its help, and the leaf it creates is marked as a command even
+without a `WireMethod`, so its terminal arguments stay attached to it.
+<!-- source: internal/component/command/node.go -- MergeCommandPaths -->
+
+- **SSH** keeps the YANG tree per session and reads the registry's help on each
+  completion or explanation (`pluginAwareCommandCompleter`). Its argument
+  queries use the authenticated executor with the session's context and
+  authorization generation.
+- **Web** reads the same per-request copy for each `/cli/complete` request
+  (`web_completer.go` `pluginAwareCommandCompleter`). The shared YANG tree
+  stays immutable, and a departed plugin's text is gone on the next request.
+
+A plugin command is therefore offered while its plugin does not run (stopped,
+failed, still starting, or not configured). Running it answers an operator
+error that names the plugin and the fix, wrapping `ErrUnknownCommand`. For a
+compiled-in plugin, the builtin under the node forwards to the plugin
+(`ForwardToPlugin`), and `forwardRefusal` names the plugin that serves the
+command (`registry.UniqueSelectableCommandProvider`): the fix is `ze request
+plugin restart <endpoint>` when the configuration runs it under an endpoint,
+and `set bus endpoint <plugin> internal <plugin>` when none does. For an
+external plugin, a line no registered command reaches but that reaches a node
+of the plugin's module answers the same refusal with the restart of that
+plugin (`externalCommandRefusal`). A command no single compiled-in plugin
+serves names `ze show plugin list`.
+<!-- source: internal/component/plugin/server/plugin_command_absence.go -- forwardRefusal, externalCommandRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- ForwardToPlugin, dispatchPlugin -->
 
 SSH, web and the attached console share `command.ArgumentSuggestions`, the
 query writer and decoder for `system command complete args`. The daemon checks
@@ -4247,7 +4271,7 @@ queries remain failures rather than empty successful inventories.
 
 `Hidden` commands still dispatch when typed in full. A YANG command tree carries
 `ze:hidden true` on a command or ancestor through merged branches and copied
-overlays. A plugin declaration cannot make a schema-hidden path visible.
+nodes. A plugin declaration cannot make a schema-hidden path visible.
 They never appear in
 completion, in help, in the MCP `tools/list` result, or in the API command list. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 `buildCommandMeta` is the one producer of the last two surfaces, and it skips
@@ -4262,9 +4286,8 @@ checks schema visibility before publishing builtin, local or plugin paths.
 <!-- source: internal/component/plugin/server/system.go -- commandRows -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, appendPluginCommands -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths, CommandEntry -->
-<!-- source: cmd/ze/hub/session_factory.go -- mergePluginCommands (SSH per-session) -->
 <!-- source: internal/component/cli/client/main.go -- newAttachedModel, BuildRuntimeTreeFromDispatch -->
-<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter (web live overlay) -->
+<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter (SSH and web per-request copy) -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete, WaitForStartupComplete -->
 
@@ -4666,7 +4689,7 @@ retired spelling it declares, refused by every local route with
 <!-- source: internal/component/command/local_data.go -- ServeLocalWithOptions -->
 <!-- source: internal/component/iface/cli/main.go -- refuseUndefinedFlag -->
 <!-- source: internal/component/bgp/cli/decode_answer.go -- cmdDecode -->
-<!-- source: internal/plugins/help/register.go -- flagsHelpCommand, flagsHelpAI -->
+<!-- source: internal/plugins/help/register.go -- flagsHelpCommand -->
 <!-- source: internal/plugins/support/register.go -- init -->
 <!-- source: internal/component/command/command_scope.go -- RegisterDefaultSelector, DefaultSelectorForCommand, RegisterRetiredSpellings, MatchRetiredSpelling, RetiredRefusal -->
 <!-- source: internal/component/command/value_kind.go -- ValueCheck, RegisterValueKind, LookupValueKind, JudgeKeyValue, KindWhy, KindRefusal -->
@@ -4764,17 +4787,17 @@ declaration registries.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPathWords, claimedByParentGroup -->
 <!-- source: internal/component/command/modifier_claims.go -- ModifierClaims.claimsWord, RegisterModifierClaimSource -->
 
-The owner can supply an argument predicate. One accepted token after the parent
-keeps the parent's metadata; two or more tokens still meet the child floor.
-Quoted spaces remain inside that one argument, and virtual floor paths preserve
-that word with the shared invocation writer's quoting.
-The predicate runs under the registry's read lock, so it must be bounded, safe
-for concurrent use and must not call the declaration registries. An explicit
-declaration on that argument path still wins. `show bgp` registers its boundary
-with no predicate: the dispatcher judges every word typed after it by the
-command's own declarations before the pipe chain is checked, so no tail reaches
-the handler and no family token keeps the parent's metadata.
+Every other word typed after the parent meets the child floor, a one-word tail
+included, so no argument keeps the parent's metadata. A quoted word with spaces
+stays one word, and its virtual floor path preserves it with the shared
+invocation writer's quoting. An explicit declaration on that word's path still
+wins. A boundary takes no argument predicate: the dispatcher judges every word
+typed after a command by that command's own declarations before the pipe chain
+is checked, and rewrites the word into the pipe form or refuses it, so no tail
+reaches the handler. `show bgp ipv4 | summary` is answered with the retired
+spelling's fix, never with the parent's `| summary`.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
+<!-- source: internal/component/command/tail_judgment.go -- judgeCommandTail -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 
 #### Two packages, one path: empty is a floor and a disagreement is a defect
