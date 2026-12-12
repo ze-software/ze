@@ -80,6 +80,6 @@ expect=stderr:contains=OK: document -- a built payload is framed `top doc 0: 0:`
 expect=stderr:contains=OK: json -- plain SSH emitted clean JSON and opt-in framed `top doc 0: 0:` and `end 1 0 0:`
 expect=stderr:pattern=OK: streamed -- a walk of [0-9]+ records is framed
 expect=stderr:contains=OK: unknown -- a command text naming no command is the whole answer
-expect=stderr:pattern=OK: failed -- a failed command states its message as 31 BYTES, not the 29 characters
+expect=stderr:pattern=OK: failed -- a failed command states its message as 132 BYTES, not the 130 characters it decodes to
 expect=stderr:contains=OK: plain -- plain SSH received clean output with zero answer frame lines
 expect=stderr:contains=OK: opt-in -- a client sending ZE_ANSWER_FRAME=1 read every frame by arithmetic

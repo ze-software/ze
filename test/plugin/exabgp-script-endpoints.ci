@@ -115,9 +115,9 @@ for required in (
         raise SystemExit(f"migrated.conf missing required clause {required!r}:\n{out}")
 
 import re
-if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--encoder json \./p1\.sh"', out):
+if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--encoder json --api-endpoint p1=p1 --api-endpoint p2=p2 \./p1\.sh"', out):
     raise SystemExit(f"migrated.conf missing explicit --family flags on p1 run line:\n{out}")
-if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+\./p2\.sh"', out):
+if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--api-endpoint p1=p1 --api-endpoint p2=p2 \./p2\.sh"', out):
     raise SystemExit(f"migrated.conf missing explicit --family flags on p2 run line:\n{out}")
 for fam in ("--family ipv4/unicast", "--family ipv6/unicast"):
     if fam not in out:

@@ -160,8 +160,8 @@ with open("migrated.conf", "w", encoding="utf-8") as fh:
     fh.write(out)
 
 for expected in (
-    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh ./s1.sh"',
-    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh ./s2.sh"',
+    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 ./s1.sh"',
+    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 ./s2.sh"',
 ):
     if expected not in out:
         raise SystemExit(f"migrated.conf missing {expected!r}:\n{out}")
