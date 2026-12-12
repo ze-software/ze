@@ -17,6 +17,7 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
+| Empty named IPv4 and IPv6 interval sets matched no source packets on the Linux test server. | docs/architecture/firewall/table-ownership-and-shutdown-flush.md Empty interval sets | verified: ran the UDP probe below on Linux 7.3.0-ze, then repeated with both loopback addresses in the sets. | 2026-12-12 |
 | On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout. | docs/architecture/firewall/table-ownership-and-shutdown-flush.md Packet learning at capacity | verified: ran nft in an isolated network namespace on Linux 7.3.0-ze. A UDP input rule added the sender to a one-entry IPv4 set with a three-second timeout. Sent twice from 127.0.0.2 and once from 127.0.0.3. The original timer continued to decrease. With insertion and drop in one rule the listener received the third packet. With a jump to a chain containing the insertion followed by a separate drop rule, the drop counter reached three and the listener received nothing. | 2026-12-12 |
 | Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change. | internal/plugins/firewall/nft/backend_linux.go Apply, vendor/github.com/google/nftables/conn.go Flush and batch, https://github.com/torvalds/linux v6.12 net/netfilter/nf_tables_api.c nf_tables_commit | verified: backend, vendored client and kernel source | 2026-12-01 |
 | At each apply the nftables backend deletes every Ze table it is about to program that the kernel already holds, and adds it again in the same batch with its sets and their elements, so every named set is programmed whole from the configuration at every firewall apply. | internal/plugins/firewall/nft/backend_linux.go Apply, internal/plugins/firewall/nft/backend_linux.go shouldDeleteTable, internal/plugins/firewall/nft/backend_linux.go applyTable | verified: read the three functions | 2026-12-12 |
@@ -27,6 +28,16 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 | Only three match fields read a named set: an address match reads an `ipv4` or `ipv6` set, a port match an `inet-service` set, and an interface match an `ifname` set. No match reads a `mark` or `ether` set. | internal/component/firewall/validate.go validateSetFieldMatch, internal/component/firewall/explain.go | verified: read the pairing check, and the offline evaluator, which answers a `mark` or `ether` set as unevaluated | 2026-12-12 |
 | The firewall already chooses the kernel set flags itself for the sets it builds: an address match holding more than one prefix is lowered to an anonymous set with the constant and interval flags, and the CoPP neighbor sets and the IRR sets carry the interval flag. | internal/plugins/firewall/nft/lower_linux.go lowerAddrListMatch, internal/plugins/copp/translate.go, internal/component/firewall/plugins/irr/sets.go | verified: read the three producers | 2026-12-12 |
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
+
+## Empty interval sets
+
+In an isolated network namespace bring up loopback. In an inet input chain
+match UDP port 24444 with `ip saddr @hosts4 counter drop`, then
+`ip6 saddr @hosts6 counter drop`, then count and accept that port.
+Start with empty interval sets of type ipv4_addr and ipv6_addr.
+Send one datagram each to listeners on 127.0.0.1 and ::1. Both arrived.
+The counters read 0, 0, 2. Add each loopback address to its set and repeat.
+Neither datagram arrived. The cumulative counters read 1, 1, 2.
 
 ## Packet learning at capacity
 
