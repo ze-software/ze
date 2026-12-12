@@ -636,7 +636,7 @@ func promoteReloadCandidate(source reloadSource, store storage.Storage, configPa
 func promotionRefusal(cause error) error {
 	return opererr.Wrap(cause,
 		"reload: promote candidate: the change could not be saved, so ze refused it",
-		"ze keeps a change only once its config is saved, and puts back the config it ran before. What failed the save",
+		"ze puts back the config it ran before because the save failed",
 		"run ze doctor, fix what it reports (disk space, store integrity), then apply the change again")
 }
 

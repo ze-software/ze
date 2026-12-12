@@ -28,6 +28,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -39,6 +40,13 @@ import (
 // reloadFn is wired into every session editor as the reload notifier
 // (see newSessionEditor); nil leaves commits non-transactional.
 func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, recorder audit.Recorder, reloadFn func() error) zessh.SessionModelFactory {
+	return buildSSHSessionModels(srv, params, recorder, reloadFn, params.APIServer)
+}
+
+// The standalone server needs the dispatcher for live-view admission only.
+// Keep that separate from the hooks that enable plugin-aware completion and
+// command recognition.
+func buildSSHSessionModels(srv *zessh.Server, params infra.HookParams, recorder audit.Recorder, reloadFn func() error, liveViewServer func() *pluginserver.Server) zessh.SessionModelFactory {
 	log := slogutil.Logger("hub.session")
 
 	return func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer, request zessh.SessionRequest) (tea.Model, error) {
@@ -161,7 +169,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					}
 					// A typed line opens a live view only after the stream
 					// admission authorized it under this session's identity.
-					m.SetLiveViewAdmission(sshLiveViewAdmission(params.APIServer, username, remoteAddr, authorizer))
+					m.SetLiveViewAdmission(sshLiveViewAdmission(liveViewServer, username, remoteAddr, authorizer))
 					m.SetLoginWarnings(cliWarnings)
 					// SetStartMode, not SetMode: the session opens here, so
 					// the welcome follows it onto the operational prompt
@@ -207,7 +215,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		if monitorFn, ok := srv.MonitorFactoryForUser(username, remoteAddr, authorizer); ok {
 			m.SetMonitorFactory(monitorFn)
 		}
-		m.SetLiveViewAdmission(sshLiveViewAdmission(params.APIServer, username, remoteAddr, authorizer))
+		m.SetLiveViewAdmission(sshLiveViewAdmission(liveViewServer, username, remoteAddr, authorizer))
 		m.SetLoginWarnings(cliWarnings)
 		return m, nil
 	}

@@ -424,6 +424,18 @@ func AppendCommitWarnings(tb *textbuf.Buffer, warnings []string) {
 	}
 }
 
+// reloadFailure keeps the feedback row to one line. A multiline refusal
+// belongs in the wrapping viewport, just like a commit validation refusal.
+func reloadFailure(err error) commandResult {
+	var tb textbuf.Buffer
+	message := tb.Str("commit failed: ").Err(err).String()
+	header, _, multiline := strings.Cut(message, "\n")
+	if multiline {
+		return commandResult{statusMessage: header, output: message, revalidate: true}
+	}
+	return commandResult{statusMessage: header, refreshConfig: true, revalidate: true}
+}
+
 func (m *Model) commitCandidateAndReload(detail string) (commandResult, error) {
 	content, _, warnings, err := m.editor.StageCandidate(time.Now())
 	if err != nil {
@@ -431,12 +443,7 @@ func (m *Model) commitCandidateAndReload(detail string) (commandResult, error) {
 	}
 	m.searchCache = ""
 	if err := m.editor.notifyReload(true); err != nil {
-		var tb textbuf.Buffer
-		return commandResult{
-			statusMessage: tb.Str("commit failed: ").Err(err).String(),
-			refreshConfig: true,
-			revalidate:    true,
-		}, nil
+		return reloadFailure(err), nil
 	}
 	if err := m.editor.MarkCommittedContent(content); err != nil {
 		// The commit landed: what its cleanup left undone is a warning on it.
@@ -519,12 +526,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	if transactional && commitResult.Applied > 0 {
 		m.searchCache = ""
 		if err := m.editor.notifyReload(true); err != nil {
-			var tb3 textbuf.Buffer
-			return commandResult{
-				statusMessage: tb3.Str("commit failed: ").Err(err).String(),
-				refreshConfig: true,
-				revalidate:    true,
-			}, false, nil
+			return reloadFailure(err), false, nil
 		}
 		if err := m.editor.MarkCommittedContent(content); err != nil {
 			// The commit landed: what its cleanup left undone is a warning on it.

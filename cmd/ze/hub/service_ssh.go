@@ -307,6 +307,22 @@ func responseExecErr(resp *plugin.Response, formatted string) error {
 	return errStatusErrorNoMessage
 }
 
+// standaloneSSHSessionFactory supplies admission for registered live views.
+// This server does not install a generic monitor or streaming executor.
+func standaloneSSHSessionFactory(srv *zessh.Server, in *sshStandaloneInputs) zessh.SessionModelFactory {
+	server := in.APIServer
+	if server != nil {
+		srv.SetLineResolver(server.Dispatcher().LineResolver())
+	}
+	return buildSSHSessionModels(srv, infra.HookParams{
+		RunningConfig: in.ConfigOwner.runningConfig,
+		ConfigPath:    in.ConfigPath,
+		Store:         in.Storage,
+	}, in.Recorder, func() error {
+		return in.ConfigOwner.Reload(context.Background())
+	}, func() *pluginserver.Server { return server })
+}
+
 // sshBuildStandaloneImpl builds, wires (session model + dispatch executor), and
 // starts the ssh server for the no-bgp{} startup path, returning a shutdown
 // func (nil if ssh did not start). The caller (main.go) builds the AAA bundle
@@ -342,19 +358,7 @@ func sshBuildStandaloneImpl(in *sshStandaloneInputs) func() {
 		zessh.SetPanicMetrics(reg)
 	}
 
-	// The exec formatter and every session model read a line with the
-	// resolver of the dispatcher in.Dispatch runs on, set before the session
-	// model factory reads it and before Start.
-	srv.SetLineResolver(in.LineResolver)
-	// Wire session model factory so interactive SSH sessions work, and the
-	// dispatch executor for non-interactive exec commands.
-	srv.SetSessionModelFactory(buildSessionModelFactory(srv, infra.HookParams{
-		RunningConfig: in.ConfigOwner.runningConfig,
-		ConfigPath:    in.ConfigPath,
-		Store:         in.Storage,
-	}, in.Recorder, func() error {
-		return in.ConfigOwner.Reload(context.Background())
-	}))
+	srv.SetSessionModelFactory(standaloneSSHSessionFactory(srv, in))
 	srv.SetExecutorFactory(standaloneSSHExecutorFactory(in.Dispatch))
 
 	if startErr := srv.Start(context.Background(), nil, nil); startErr != nil {

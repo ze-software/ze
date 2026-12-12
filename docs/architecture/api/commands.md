@@ -3368,8 +3368,9 @@ the web CLI terminal, the supplied inspection, the tool pages, the
 related-tool overlay and each web CLI view's model read their formatter's
 line with it. The standalone SSH server, started with no BGP block, gets the
 same API server (`sshStandaloneInputs.APIServer`). Its dispatcher supplies
-the resolver and admits SSH streams and interactive live views under the
-session's identity and authorization policy. A reader that holds no
+the resolver and admits interactive live views under the session's identity
+and authorization policy. This server installs no generic monitor or
+streaming executor. A reader that holds no
 dispatcher (`command.ReadDispatchLine`, `command.CanonicalLine`,
 `command.ReadStreamLine`, and a formatter given no `RenderOptions.Resolve`,
 for a client process or the offline editor) resolves the command from the
@@ -3767,7 +3768,11 @@ credential keyword is named as `<redacted>`, as the quoted line masks it;
 `writeLeftoverWords`), whose why says what a refusing
 kind expected, and whose fix is the command with the words its grammar took
 (`request bgp rib withdraw protocol bmp 192.0.2.1`), in pipe form where the
-command has a view or `| limit` keys. A lone leftover word that exactly one
+command has a view or `| limit` keys. Before any suggested pipe, the generic
+fix shows the syntax of each required keyword-only leaf still missing.
+For example, `show bgp rib rpf ipv4/unicast 10.10.0.5` is refused with the
+fix `show bgp rib rpf family <family> address <address>`. The fix leaves the
+values for the operator to supply. A lone leftover word that exactly one
 `ze:keyword-only` leaf accepts, whose keyword the line does not hold, on a
 command with no default selector, is that leaf's value typed without its
 keyword (with the selector guarded, the bare word of the one reading above):

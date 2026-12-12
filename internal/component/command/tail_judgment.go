@@ -1172,13 +1172,12 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 // who typed a section as a word learns the ones that exist; the fix is the
 // command as typed (head, as pipeOperationRefusal writes it, so a selector
 // value typed inside the path stays where the operator put it: `request peer
-// edge1 pause`) with the words its grammar took, in pipe form with usage text or
-// its first view, never a refused word. The exceptions are a lone leftover
-// word that one keyword-only leaf takes (keywordOnlyTaker): it is the value of
-// a keyword the operator left out, so the fix types it after that keyword; and
-// a lone word a SelectByFirstAccepting selector refused, which the fix types
-// for the key a choice kind says it belongs to, after that key's type accepted
-// it (writeChoiceFix).
+// edge1 pause`) with the words its grammar took and usage for missing required
+// keywords, followed by the suggested pipe where one applies. When exactly
+// one keyword-only leaf takes a lone word (keywordOnlyTaker), the fix types
+// the word after its keyword. When a SelectByFirstAccepting selector refuses
+// a lone word, the fix types it for the key a choice kind says it belongs to
+// after that key's type accepts it (writeChoiceFix).
 func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, hasSelector bool, refused []KindRefusal) *opererr.Error {
 	var typed textbuf.Buffer
 	for _, word := range slices.Concat(line.head, line.tail) {
@@ -1254,6 +1253,24 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	for _, word := range line.kept {
 		fix.Byte(' ')
 		WriteInvocationValue(&fix, word)
+	}
+	// A bare value cannot fill a keyword-only leaf. Show the required
+	// syntax without assigning the refused words to particular leaves.
+	for i := range line.defs {
+		def := &line.defs[i]
+		if !def.mandatory {
+			continue
+		}
+		if !def.keywordOnly {
+			continue
+		}
+		if line.typed[def.name] {
+			continue
+		}
+		if slices.Contains(line.bound, def.name) {
+			continue
+		}
+		fix.Byte(' ').Str(keywordUsage(def))
 	}
 	keys := limitKeys(path)
 	switch key, keyed := selector.Key(); {

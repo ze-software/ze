@@ -281,10 +281,12 @@ above it, and the prompt row stays where the view counted it.
 A refused commit splits the same way: row 1 carries the header (how many
 errors and warnings block the commit), and the viewport carries the header
 and then each issue as its own block of lines, each ending with its `fix:`
-line (`CommitRefusal`).
+line (`CommitRefusal`). If the daemon refuses the reload with a multiline
+error, `reloadFailure` puts the first line on row 1 and the entire refusal
+in the wrapping viewport so the cause and fix remain readable.
 
 <!-- source: internal/component/cli/model_render.go -- setError, feedbackLine -->
-<!-- source: internal/component/cli/model_commands_commit.go -- CommitRefusal, commitValidationRefusal -->
+<!-- source: internal/component/cli/model_commands_commit.go -- CommitRefusal, commitValidationRefusal, reloadFailure -->
 
 A config-mode verb the session's profile denies is refused the same way, by
 an operator error of three lines: `command restricted by access control:

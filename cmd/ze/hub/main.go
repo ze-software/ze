@@ -1643,7 +1643,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			ConfigPath:    configPath,
 			EphemeralFile: ephemeralFile,
 			Dispatch:      sshDispatch,
-			LineResolver:  apiServer.Dispatcher().LineResolver(),
+			APIServer:     apiServer,
 			ConfigOwner:   sessionMutations,
 			Log:           slogutil.Logger("hub.ssh"),
 			Migrator:      lm,
