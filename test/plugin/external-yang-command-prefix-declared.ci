@@ -1,0 +1,34 @@
+# Question: does declaring a container that covers two served commands fail
+# both offline conformance and startup when the container has no command?
+# A unit cannot prove that the two binaries load the external module and
+# report the same missing node before the daemon starts serving commands.
+# VALIDATES: spec-cli-command-rationalization-families AC-43 and AC-91.
+# PREVENTS: treating a routing prefix as a command with a grammar.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=prefix.conf:terminator=EOF_CONF
+bus {
+	endpoint prefix-only {
+		external {
+			run "le test fixture plugin/external-yang commands-prefix";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze show plugin conformance run "le test fixture plugin/external-yang commands-prefix" name prefix-only:exit=1
+expect=stdout:pattern=commands-are-nodes +1 +fail
+expect=stdout:contains=plugin "prefix-only" declares command "show acme-monitor" at Stage 1, and no ze:command node has that path
+expect=stdout:contains=declare the node "show acme-monitor" in the command module plugin "prefix-only" sends at Stage 1
+
+cmd=foreground:seq=2:exec=ze start prefix.conf:timeout=30s
+expect=exit:code=1
+expect=stderr:contains=plugin "prefix-only" declares command "show acme-monitor" at Stage 1, and no ze:command node has that path
+expect=stderr:contains=a command with no node has no grammar
+expect=stderr:contains=declare the node "show acme-monitor" in the command module plugin "prefix-only" sends at Stage 1
+reject=stderr:contains=Ze running.
+reject=stderr:contains=FIXTURE: external-yang generation 1 ready
+reject=stderr:contains=ZE-OBSERVER-FAIL

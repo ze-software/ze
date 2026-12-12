@@ -372,6 +372,7 @@ Each `PipeDecl` has these fields:
 | `argument` | `string` | An operation: what the words after the name may be, one of `none`, `optional`, `text`, `count` (a positive whole number), `fields` (field names) or `path` |
 | `keys` | `[]string` | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
 | `key-values` | `[]KeyValueDecl` | The value kind of each key, `{key, kind}` (`{"key":"prefix","kind":"ip-prefix"}`): the check the daemon runs on `\| <name> <key> <value>` before your command runs. Permitted only where `keys` is; when present it types every key. An undeclared key, a key named twice and a kind no package in the build registers fail Stage 1 (the `command-declarations` check) |
+| `replaces-answer` | `boolean` | Set to `true` for a custom operation that replaces the answer with a view, such as totals. This is the last operation sent to the handler. Later generic operators run on that view. Stage 1 refuses the flag on an alias, `limit` or a generic override. Defaults to `false`. |
 
 An entry states exactly one of `expansion` and `argument`; both, or neither,
 is refused by name. With `argument` the entry is a pipe OPERATION the
@@ -381,9 +382,10 @@ and sends the operation in the `pipe` list of `execute-command`
 for an operation typed with none), which the Go SDK hands the
 `OnExecuteCommand` handler as its `pipe` parameter. The words never reach
 `args`, and the daemon runs every generic operation after them over the
-answer. A name a generic operator holds is refused, except `count`, `first`,
-`last` and `match`, which a command may override with the generic's own
-argument kind and answer shape. A name an alias of an overlapping path or a
+answer. A command may override a generic operator only where the catalog
+allows it. The override must keep the generic's argument kind and answer
+shape and cannot declare keys. The catalog determines which overrides
+replace the answer. A name an alias of an overlapping path or a
 global alias holds, a command path that already holds another owner's
 operations, one name twice in one message, and an operation or alias named
 like a child command of its command (a word typed after the command runs the

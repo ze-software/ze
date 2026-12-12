@@ -673,6 +673,7 @@ err := p.Run(ctx, &sdk.Registration{
 | `Argument` | string | Yes, for an operation | What the words after the name may be; see "Declaring a Pipe Operation for Your Command" |
 | `Keys` | []string | No (`Argument: "text"` only) | Key tokens accepted as the first word of a keyed operation (`\| limit <key> <value>`): 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes). Enables Tab completion and key validation |
 | `KeyValues` | []KeyValueDecl | Yes, where `Keys` is | The value kind of each key, `{Key, Kind}`: the check Ze runs on the value before your handler is asked. When present it types every key of `Keys`. Wire key `key-values`. See "Typing Your `limit` Keys, the One-Word Spelling and Retired Spellings" |
+| `ReplacesAnswer` | bool | No | Set `ReplacesAnswer: true` when your custom operation returns a view such as totals. Your handler receives operations through that view. Ze runs later generic operators on its answer. Stage 1 refuses this setting on an alias, `limit` or a generic override. Wire key `replaces-answer`. |
 
 Three rules decide whether your command CAN have an alias.
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases, checkAlias -->

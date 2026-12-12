@@ -1751,14 +1751,19 @@ calls `command.UnregisterPluginCommandDeclarations` beside it.
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 
-A declared alias resolves over the SSH exec channel and in the daemon-hosted
-interactive session, because the daemon expands the chain. It does not resolve
-in `ze cli` with no command argument. That process runs its own copy of the
-interactive model and expands the chain before it sends anything, and no plugin
-alias is registered there, so an operator reads
-`pipe error: unknown pipe operator: <name>` and Tab offers the name nowhere.
-`cliClient.StreamMonitor` has the same gap. The repair is a channel that carries
-the daemon's alias table to the client, and it is not built.
+A plugin's alias resolves wherever the daemon expands the chain. This includes
+SSH exec and the interactive session that `ze cli` opens over an SSH PTY when
+given no command argument. For streaming monitors, `cliClient.StreamMonitor`
+sends the entire line to the daemon and handles only the presentation suffix
+locally.
+
+An operational command typed in `ze config edit` takes a different path.
+The editor parses the chain locally, where the daemon's plugin aliases are
+unavailable. Tab omits them and typing one returns
+`pipe error: unknown pipe operator: <name>`.
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession, StreamMonitor -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
+<!-- source: internal/component/config/cli/cmd_edit.go -- sshCommandExecutor -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases -->
 

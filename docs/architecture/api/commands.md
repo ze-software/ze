@@ -4279,8 +4279,12 @@ compiled-in plugin, the builtin under the node forwards to the plugin
 (`ForwardToPlugin`), and `forwardRefusal` names the plugin that serves the
 command (`registry.UniqueSelectableCommandProvider`): the fix is `ze request
 plugin restart <endpoint>` when the configuration runs it under an endpoint,
-and `set bus endpoint <plugin> internal <plugin>` when none does. For an
-external plugin, a line no registered command reaches but that reaches a node
+and `set bus endpoint <plugin> internal <plugin>` when the process manager
+confirms that no endpoint runs it. Without a process manager the daemon
+cannot look up the endpoint, so the fix uses the implementation name in
+`ze request plugin restart <plugin>`.
+
+For an external plugin, a line no registered command reaches but that reaches a node
 of the plugin's module answers the same refusal with the restart of that
 plugin (`externalCommandRefusal`). A command no single compiled-in plugin
 serves names `ze show plugin list`.
@@ -4300,8 +4304,10 @@ the target command's policy before reading runtime values. Plugin completion
 inherits the caller's deadline and cancellation; denied, canceled and failed
 queries remain failures rather than empty successful inventories.
 - **Shell completion** (`ze completion words`) runs in a standalone CLI process
-  with no daemon, so it stays YANG-only; the daemon's `system command complete`
-  RPC completes plugin commands directly from the registry (`Registry().Complete`).
+  with no daemon, so it stays YANG-only. The daemon's `system command complete`
+  RPC matches the typed prefix against visible paths from `discoveredCommands`.
+  A builtin proxy and its registered provider contribute one candidate with
+  the builtin's summary and the live provider's instance name.
 - **The attached console** of `ze start --cli` asks the daemon for
   `system command list` at attach time. It filters the compiled RPC list against
   that answer, then injects each non-hidden plugin command

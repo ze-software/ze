@@ -1,0 +1,145 @@
+# Question: does a word after show bgp rib select the same received paths
+# as the explicit IP selector, with an actionable refusal for other words?
+# Only a live CLI can compare the bytes across SSH, dispatch and the RIB.
+# Two peers supply different covering prefixes so selecting a longest match
+# per peer would leak the /8 into the address answer.
+# VALIDATES: spec-cli-command-rationalization-families AC-63.
+# PREVENTS: treating every bare word as a prefix substring.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=update:value=send-route:prefix=10.10.0.0/24:origin-as=65001:next-hop=192.0.2.1:as-path=65001
+EOF_PEER1
+
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=update:value=send-route:prefix=10.0.0.0/8:origin-as=65002:next-hop=192.0.2.2:as-path=65002,65002
+EOF_PEER2
+
+tmpfs=rib.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 192.0.2.0/24 { next { interface lo { } } }
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer edge2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { remote 65002; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --mode sink --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 10.0.0.0/8 10.10.0.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib 10.10.0.1 | json compact":exit=0
+expect=stdout:contains=10.10.0.0/24
+reject=stdout:contains=10.0.0.0/8
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show bgp rib | limit longest-match 10.10.0.1 | json compact" "show bgp rib 10.10.0.1 | json compact":exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer 10.0.0.0/8 "show bgp rib | limit exact 10.0.0.0/8 | json compact" "show bgp rib 10.0.0.0/8 | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=9:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show bgp rib | limit prefix 10.10. | json compact" "show bgp rib 10.10. | json compact":exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib edge1":exit=1
+expect=stderr:contains="show bgp rib edge1"
+expect=stderr:contains=| limit peer selects
+expect=stderr:contains=fix: show bgp rib | limit peer edge1
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rib 65000":exit=1
+expect=stderr:contains="show bgp rib 65000"
+expect=stderr:contains=| limit asn selects
+expect=stderr:contains=fix: show bgp rib | limit asn 65000
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rib 192.0.2.*":exit=1
+expect=stderr:contains="show bgp rib 192.0.2.*"
+expect=stderr:contains=| limit peer selects
+expect=stderr:contains=fix: show bgp rib | limit peer 192.0.2.*
+
+cmd=stop:seq=13:name=daemon:signal=term
+cmd=stop:seq=14:name=peer2
+cmd=stop:seq=15:name=peer1
