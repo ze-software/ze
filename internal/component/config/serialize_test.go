@@ -592,6 +592,44 @@ func TestSerializeInlineNoCascade(t *testing.T) {
 	require.NotContains(t, output, "connection remote")
 }
 
+// VALIDATES: a lone presence flag reads as "then accept" on screen, with
+// or without columns, and reparses to the same tree. Files keep the block.
+// PREVENTS: folding a valued action, losing a comment or deactivation, or
+// hiding another action when printing a firewall term.
+func TestSerializeScreenPresenceFlag(t *testing.T) {
+	accept := Container()
+	accept.Presence = true
+	log := Container(Field("prefix", Leaf(TypeString)))
+	log.Presence = true
+	schema := NewSchema()
+	schema.Define("then", Container(Field("log", log), Field("accept", accept)))
+
+	const block = "then {\n\taccept\n}\n"
+	tree, err := NewParser(schema).Parse(block)
+	require.NoError(t, err)
+	require.Equal(t, block, FormFile.Serialize(tree, schema))
+	screen := FormScreen.Serialize(tree, schema)
+	require.Equal(t, "then accept\n", screen)
+	again, err := NewParser(schema).Parse(screen)
+	require.NoError(t, err)
+	require.True(t, TreeEqual(tree, again))
+	annotated := FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Changes: true})
+	gutter := strings.Repeat(" ", annotatedChangesWidth+annotatedColumnSpacing)
+	require.Equal(t, gutter+screen, annotated)
+
+	for _, input := range []string{
+		"then {\n\tlog\n\taccept\n}\n",
+		"then {\n\tinactive: accept\n}\n",
+		"then {\n\t# allow replies\n\taccept\n}\n",
+		"then {\n\tlog audit\n}\n",
+		"then {\n\tlog {\n\t\tprefix audit\n\t}\n}\n",
+	} {
+		other, err := NewParser(schema).Parse(input)
+		require.NoError(t, err, input)
+		require.Equal(t, input, FormScreen.Serialize(other, schema))
+	}
+}
+
 // TestSerializeInlineContainerChild verifies single container child is NOT inlined.
 //
 // VALIDATES: AC-9 -- container child does not trigger inline.

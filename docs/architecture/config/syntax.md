@@ -244,7 +244,11 @@ route 10.0.0.0/8 {
 }
 ```
 
-On the screen, the fold stops at one level. A container holding a container
+On the screen, the fold stops at one level. A bare presence flag counts as
+one statement. A firewall term with just `accept` under `then` reads
+`then accept`. The saved file and the change view keep the `then` block.
+If the flag is inactive, carries a comment or takes a value or a block,
+the screen keeps the braces too. A container holding another block always
 keeps its braces. So does a container holding two statements, or an entry
 with a value, such as a hop with a `weight` (the one entry of a grouped list
 is the exception, below). The parser reads the inline line through automatic
@@ -272,6 +276,7 @@ rows to lines (`unfolding`):
 | `hop 192.0.2.1` | `hop 192.0.2.1 {`, `}` | `hop 192.0.2.1 {` |
 | `next hop 192.0.2.1` | `next {`, `hop 192.0.2.1 {`, `}`, `}` | `hop 192.0.2.1 {` |
 | `next interface ppp0 2` | `next {`, `interface {`, `ppp0 2`, `}`, `}` | `ppp0 2` |
+| `then accept` | `then {`, `accept`, `}` | `accept` |
 | `bgp router-id 192.0.2.2`, opened as below | `bgp {`, `router-id 192.0.2.2`, `}` | `router-id 192.0.2.2` |
 
 A validation hint sits on the row of the statement its line ends on. The rows

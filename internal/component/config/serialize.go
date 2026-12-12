@@ -13,8 +13,9 @@ import (
 )
 
 // Form is the shape the hierarchical printer writes a tree in. The printer is
-// one walk (serializeNode); the form decides only whether a list entry may
-// leave its block. The parser reads both forms back to the same tree.
+// one walk (serializeNode). The form decides whether to shorten list entries
+// and containers holding a bare flag. The parser reads both forms back to
+// the same tree.
 //
 // Thomas's ruling (voice-transcribed): "Show compare never collapse, Save
 // document in the yang format don't collapse neither, The collapse is to help
@@ -37,8 +38,9 @@ const (
 	// (`hop 192.0.2.1`, keyOnlyListEntry), the one entry of a list the printer
 	// groups as its row on the list's own line (`interface ppp0 2`,
 	// ListPrintsOneRow), and a container holding only such an entry on that
-	// line (`next hop 192.0.2.1`, `next interface ppp0 2`). The editor's
-	// `show`, with or without metadata columns, `ze config show`, and the web
+	// line (`next hop 192.0.2.1`, `next interface ppp0 2`). A container with
+	// only a bare presence flag also prints on one line (`then accept`).
+	// The editor's `show`, with or without columns, `ze config show`, and the web
 	// terminal's `show` print it. The blame view (`SerializeBlame`) writes
 	// every container as a block while using the key-only and one-row list
 	// forms.
@@ -63,9 +65,9 @@ func (f Form) folds() bool {
 // "local {\n\tip 1.2.3.4\n}"). FormScreen writes a container inline for one
 // list entry too: a key-only entry ("next hop 192.0.2.1" instead of
 // "next {\n\thop 192.0.2.1 {\n\t}\n}"), or the one row of a list the printer
-// would group ("next interface ppp0 2", ListPrintsOneRow). A container child,
-// a list entry with a block beneath it and repeated Flex children keep the
-// block form, so a container holding a container never folds.
+// would group ("next interface ppp0 2", ListPrintsOneRow). A bare presence
+// flag ("then accept") ends the path too. A child block never folds into
+// its parent, even when the child itself prints on one line.
 const maxInlineDepth = 1
 
 // CanInlineContainer reports whether FormFile writes a container on one line:
@@ -123,8 +125,11 @@ func (f Form) canInlineContainer(tree *Tree, node *ContainerNode) bool {
 	// subsystem level under `environment { log }`) keeps its block:
 	// parseContainer reads a brace-less child only when the container
 	// declares it, so the inline form of an undeclared name would not parse.
-	// A container child keeps the block too: the fold stops at one level.
 	switch child := node.Get(name).(type) {
+	case *ContainerNode:
+		// A bare presence flag has no block beneath it. parseContainer
+		// reads "then accept" as the same flag as "then { accept; }".
+		return f.folds() && child.Presence && tree.values[name] == configTrue
 	case *LeafNode:
 		_, held := tree.values[name]
 		return held
@@ -346,7 +351,8 @@ func listKeyImplicit(node *ListNode, key string) bool {
 
 // serializeContainerInline writes a container Form.canInlineContainer accepted
 // on one line, without braces: "containerName childName value\n" for its one
-// leaf, and in FormScreen "containerName listName key\n" for its one key-only
+// leaf, and in FormScreen "then accept\n" for a bare presence flag,
+// "containerName listName key\n" for its one key-only
 // list entry or "containerName listName key value\n" for the one row of a
 // grouped list, with the container's own comments above the line and after it.
 // It takes no form: the tree holds one printed statement, and the caller's
@@ -369,8 +375,8 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 }
 
 // writeInlineContainerChild writes the one statement of an inline container:
-// " name value" for a leaf, " name key" for a key-only list entry, " name key
-// value" for the one row of a grouped list. Caller
+// " name" for a flag, " name value" for a leaf, " name key" for a key-only
+// list entry, " name key value" for the one row of a grouped list. Caller
 // holds child.mu.RLock. The child is always one the schema declares:
 // Form.canInlineContainer refuses a container whose one statement is not.
 func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode) {
@@ -418,7 +424,7 @@ func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *L
 	return false
 }
 
-// writeInlineLeaf writes a leaf value inline (without prefix or newline).
+// writeInlineLeaf writes a leaf value or a bare flag inline (without prefix or newline).
 // Returns true if the child had data and was written.
 //
 // Caller MUST hold tree.mu.RLock() -- this helper reads tree.values and
@@ -426,6 +432,11 @@ func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *L
 // would attempt to re-acquire the lock).
 func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool {
 	switch n := node.(type) {
+	case *ContainerNode:
+		if n.Presence && tree.values[name] == configTrue {
+			b.Str(" ").Str(name)
+			return true
+		}
 	case *LeafNode:
 		if v, ok := tree.values[name]; ok {
 			b.Str(" ")
