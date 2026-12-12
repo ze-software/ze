@@ -28,7 +28,7 @@ import (
 // replays the Adj-RIB-Out of a peer the operator may never have named.
 func TestClearBgpRibOutFamilyBeforeSelector(t *testing.T) {
 	d, _ := ribClearDispatcher(t)
-	assertLeftoverRefusal(t, d, cmdRibClearOut+" ipv4/unicast *", cmdRibClearOut,
+	assertLeftoverRefusal(t, d, cmdRibClearOut+" ipv4/unicast *", cmdRibClearOut, "ipv4/unicast",
 		"; ipv4/unicast is a value of family, typed after its keyword",
 		cmdRibClearOut+" * family ipv4/unicast")
 
