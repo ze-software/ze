@@ -2,30 +2,31 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | New firewall capability VyOS offers (country-code match) and Ze lacks; nothing shipped is wrong without it, so it is post-release feature work. |
 | RFC gaps | - |
-| Depends | - |
+| Depends | `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-12 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**Revision owed (2026-12-12).** This skeleton owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md`. The eighth ruling of `plan/records/ruling-policy-address-group-everywhere.md` puts every named definition under `policy`, and the firewall keeps no named set of its own. A list fed by country data therefore becomes a member source of `policy address-group`, registered through the foundation's member-source registry beside `cidr`, `dns` and `url`, never a firewall set or a plugin with a set kind of its own. A rule then reaches it by `@name` like any group. The spec owes `agrees` rows for the 2026-12-12 rows of `docs/architecture/config/yang-config-design.md` that begin "Every named definition a config references by `@name` lives under `policy`" and "An address group names each source of its members". The text below predates these rulings.
+Define a registration-country list once. For example, write
+`policy { address-group home { country [ NL BE ]; } address-group abroad { country [ US ]; } }`.
+A term with `when { source-address @home; destination-address @abroad; }`
+requires both matches. The codes describe registration, not a device's location.
 
-An operator wants to match traffic by the country of its source or destination
-address: allow management access only from home countries, drop inbound traffic
-from a list of countries, steer traffic for one country through a policy route.
-Ze gains `source-country` and `destination-country` leaves (a list of ISO 3166
-codes, with an optional inversion) in the firewall `from` block. A plugin keeps
-the address sets for each country list current from a data source and refreshes
-them on a timer.
+Register `country` in the foundation's member-source registry in
+`internal/core/policygroup`. The address-group plugin owns the source and
+shares the remote-group scheduler, store, reader and status command.
+One source per group applies to country data too. Use a separate group for
+literal exceptions. Only leaves able to follow changing data can name it.
 
 ## Owner Decision
 
@@ -40,10 +41,10 @@ licence, for data the RIR files already give).
 
 ### Architecture Docs
 - [ ] `ai/doors/forwarding.md` - the firewall table registry is process-local; a forked producer needs an RPC
-- [ ] `docs/architecture/firewall/firewall-domain-group.md` - why a set-populating feature is its own plugin, and how its sets meet the operator's tables
-  → Decision: a timer-owning firewall feature runs as its own plugin under `internal/component/firewall/plugins/`
+- [ ] `docs/architecture/firewall/firewall-domain-group.md` - how the old DNS owner supplied kernel sets
+  → Decision: the shared address-group owner replaces that process-local path
 - [ ] `docs/architecture/firewall/firewall-irr.md` - the other set-populating plugin
-- [ ] `plan/post-release/features/spec-firewall-remote-group.md` - URL-sourced sets, the fetch mechanism option (a) would share
+- [ ] `plan/post-release/features/spec-firewall-remote-group.md` - URL-sourced sets, the fetch and publication machinery used here
 
 ## Current Behavior (MANDATORY)
 
@@ -55,23 +56,85 @@ licence, for data the RIR files already give).
 
 **Behavior to preserve:** IRR and domain groups.
 
-**Behavior to change:** add country sets.
+**Behavior to change:** add a country source to policy groups.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Provided sets | `config.go` `domainSetMatch`, `MatchInSet.ProvidedType`; `firewall.RegisterTables` | A plugin registers sets; operator terms match them by a name both sides derive from one function | Extends: a third owner, `firewall-geoip` |
-| IPv6 twin expansion | `config.go` `providedV6Twin`, `expandProvidedTermV6` | Hand list of owner set prefixes | Replaces the hand list with a registration each owner makes, so the third owner edits no central list (`ai/rules/principles.md`) |
-| Set-populating plugins | `internal/component/firewall/plugins/domain/`, `.../irr/` | Own process, timer, RPC to their data source, doctor check | Extends: same shape for the GeoIP plugin |
-| Remote groups (design) | `plan/post-release/features/spec-firewall-remote-group.md` | URL-fetched address lists: fetch, read cap, last-good cache on disk, retry sooner than the full interval | Extends (D1): the RIR fetch reuses its fetch, cache and error posture. If that spec has not landed when this one starts, the fetch is built in the shape that spec describes so the two converge rather than duplicate |
+| Current DNS provider | `internal/component/firewall/config.go` `domainSetMatch` and `providedV6Twin` | Supplies sets by family | Replaced by remote-group before this work. No country-specific branch goes in the firewall. |
+| Policy groups | Foundation, typed registry and member sources | Resolves a name and enforces one source | Register country membership and its source identity. |
+| Address-group owner | Remote-group, steps 3 through 14 | Publishes and follows versioned datasets | Extend its fetch, retry, storage, notice and doctor paths. Keep separate accepted inputs for the five registries. |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for country. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list of only empty definitions is still refused. A configured source is a definition even before it yields an address. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The keyword remains a standalone literal. Source failure never synthesizes it. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Literal nobody on a blocking rule is still valid. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "a deny, drop or reject rule that names an address group holding `none` is accepted and blocks nobody" | agrees | A group with explicit nobody is valid on a blocking rule and contributes no addresses. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Every named definition a config references by `@name` lives under `policy`" | agrees | The definition belongs to policy. The firewall builds a set per referring table and family. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "An address group names each source of its members by the form of its entries" | agrees | The country source is distinct from literal cidr entries and DNS names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "A list may name a defined empty group alongside other members" | agrees | An empty placeholder alongside an address remains valid. An unknown name still fails. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The firewall retains its existing backend selection. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "by one verdict that is the same at each" | agrees | Configuration checks agree at validate, commit, reload and start. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall verifier decides backend support. No YANG backend annotation is added. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Every data-plane selector names the plane it programs" | agrees | No new data plane selector. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP export step changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No change to export policy compilation. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "are BGP engine steps compiled into" | agrees | No change to automatic BGP filters. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "use standard last-write-wins folding" | agrees | No next-hop assignment. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Explicit next-hop addresses in" | agrees | No change to next-hop rewriting. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | No change to forwarded routes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Every automatic filter-chain member Ze inserts" | agrees | No new export step. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Ze always starts. The configuration of one service never makes" | agrees | A refresh failure keeps the last accepted data and reports the source failure. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "is superseded for the start: ze starts, that feature stays off" | agrees | No optional service acquires a kernel-only configuration. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The essential services, which are the interfaces, the firewall, the FIB" | agrees | Invalid firewall rules fail the start. Waiting for a missing input follows the remote-group cold-start rule. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "ze keeps only the management plane running" | agrees | No plugin mandatory default changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "reaches the peers without the reactor lock" | agrees | No change to peer iteration. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No peer definition is changed. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP retry behavior changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "This was chosen over comma text such as the port leaves use" | agrees | Group references remain members of the shared leaf-list. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Table-0 MPLS ingress pushes flow through" | agrees | No MPLS changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "may name them with no definition" | agrees | The owner registers its source. No source-specific lookup is added to the config engine. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "A BGP prefix-list entry may name an address group" | agrees | No change to prefix bounds. A prefix-list cannot follow this live source. |
+| `docs/architecture/firewall/firewall-domain-group.md` | Design decisions | shared policy and firewall contracts | "Replace `firewall domain-group` with an address group" | agrees | The DNS source belongs to the policy group owner. No table-local DNS definition is introduced. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "The pipe wins: a command path names the subject and stops" | agrees | `show policy address-group` is one subject; one group is `\| limit name <group>`, its members `\| get members` |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Every pipe operation has a generic implementation that works on any answer" | agrees | No pipe operation is replaced |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "reserve storage for its restart marker before it is needed" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | A group's row (scalars beside its member lists) renders by that rule |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "continues to confine" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "are declarative through configuration editing and" | agrees | Different subject; groups are configuration, and `update`/`clear` act on fetched data, not on configuration |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "they change the machine's state directly, in place of the Unix commands" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Each operational subject owns one rich, logically nested data tree" | agrees | `show policy address-group` answers one tree with registry details under each country group and per group its source, counts, times, last outcome and next attempt by default, its members one level down |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "are standard pipe commands across subjects" | agrees | No path-baked `summary` or `detail` subcommand |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "fits the terminal horizontally" | agrees | Rendered by the shared renderer |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Identity-keyed maps no longer exist" | agrees | Rows carry a `name` field; no map keyed by group name |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Carry both fields with distinct meanings on all five commands" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Uniform route payload shape and pipe lookup" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "declares one default selector" | agrees | `show policy address-group` declares `name` its default selector, declared with its pipe filters, so `show policy address-group drop-list` runs as `\| limit name drop-list` |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "names a view that command registers" | agrees | The command registers no view named like a group; a group named like a view is reached with the full pipe |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | `update` and `clear` declare a mandatory `name` leaf; a second word is refused by the dispatcher |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the type of the key's value, and has its default key" | agrees | The `name` key's type is "a sourced group of the running config"; a value it refuses is refused with the fix naming the configured groups, never answered with no rows (remote-group AC-24) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is a registered BGP address-family name only" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A retired spelling whose word stands for the value of one of the command's" | agrees | `show firewall domain-group` is removed, not retired: pre-release, no alias is kept (remote-group R-9) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A command may not register a view" | agrees | No view shares a name with a child command |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Every engine operation names the message it carries or" | agrees | The notice is a declared send of the owner and a declared receive of the firewall; the state RPCs are existing operations |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The firewall relies on it, and the generation gap still recovers a notice lost across a restart (remote-group AC-22) |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "a plugin that only an optional dependency edge loads" | agrees | The owner is loaded by its own written configuration (`policy address-group` with a source), never by a dependency edge: the firewall does not depend on it, it reads the store |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A configured object whose name is the word of a child command" | agrees | The group name is selected through the pipe. No child command overrides a configured name. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | No change to the BGP RIB command. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The standard pipe processes the group selection before the view. |
 
 ## Design: RIR statistics source
 
 1. **What is fetched.** The five RIRs' `delegated-<rir>-extended-latest` files, from each registry's published statistics URL. The default URL list is the plugin's own, and the operator can override each URL or point at a local file (for an air-gapped box or a mirror). Each RIR publishes a checksum file beside it; where one exists the download is checked against it.
-2. **Format.** Pipe-separated lines: `registry|cc|type|start|value|date|status|...`. The version line, the summary lines and comments are skipped. Only `ipv4` and `ipv6` records with status `allocated` or `assigned` count; `available` and `reserved` carry no country. For IPv4, `value` is an address count that need not be a power of two, so a record becomes the range start to start plus count minus one, merged into the interval set as a range. For IPv6, `value` is a prefix length. The parser is checked against the file each RIR publishes today, and a record it cannot read fails the whole file, never a shorter list.
-3. **Building sets.** The five files are merged into one map from country code to IPv4 and IPv6 ranges; each country list the config names becomes one interval set per family, its name derived from the list and family (AC-1, AC-2).
-4. **Refresh.** The RIRs publish daily. The plugin refreshes on a timer (default once a day, operator-settable), fetching each RIR independently. A failed fetch retries sooner than the full interval, as the remote-group design does. A refresh swaps set elements atomically.
+2. **Format.** Pipe-separated lines: `registry|cc|type|start|value|date|status|...`. The version line, the summary lines and comments are skipped. Only `ipv4` and `ipv6` records with status `allocated` or `assigned` count; `available` and `reserved` carry no country. For IPv4, `value` is an address count that need not be a power of two, so a record becomes the range start to start plus count minus one, converted into an exact cover of aligned prefixes without rounding outwards. For IPv6, `value` is a prefix length. The parser is checked against the file each RIR publishes today, and a record it cannot read fails the whole file, never a shorter list.
+3. **Building sets.** Only after each registry has a valid input are the five files merged into one map from country code to IPv4 and IPv6 ranges; each country list the config names becomes one interval set per family, named by the forwarding consumer from the group and family (AC-1, AC-2).
+4. **Refresh.** The RIRs publish daily. The owner refreshes on a timer (default once a day, operator-settable), fetching each RIR independently. A failed fetch retries sooner than the full interval, as the remote-group design does. A refresh swaps set elements atomically.
 5. **Last good copy.** Each RIR's last good file is kept in the plugin's persistent state (SDK `StatePut`, never `os.WriteFile`, `ai/doors/system.md`), so a restart with the registries unreachable still has sets.
 6. **Failure reporting.** One RIR failing keeps that RIR's last good data and the others' fresh data; the warning, `ze doctor` and the status command name the RIR, the URL, the age of its data and the fix. A file that fails its checksum or its parse is treated as a failed fetch.
 7. **Status.** A status command reports, per RIR, the last successful fetch, the file date, the record count and the last error, from every command surface.
@@ -80,44 +143,75 @@ licence, for data the RIR files already give).
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Config: `source-country` or `destination-country` in a term's `from` block; RIR URL overrides and the refresh interval under the plugin's own container.
+
+Validate the codes against an embedded list of assigned two-letter country
+codes. Reject duplicates and unknown codes. A proposed `invert yes` beside
+`country` selects the complement of the union in each family. Derive this
+only after validating the complete input. Never invert missing data.
 
 ### Transformation Path
-1. Parser builds a provided-set match whose name derives from the country list and family, never from the rule.
-2. The plugin fetches the five RIR statistics files (or loads its last good copies), parses them, builds interval sets per country list and family, and registers them.
-3. `ApplyAll` merges them into the operator's table; a refresh replaces set elements atomically.
 
-### Boundaries Crossed
-| Boundary | How | Verified |
-|----------|-----|----------|
-| Plugin → firewall registry | RPC when forked, as the domain plugin does | No |
-| Plugin → RIR statistics | HTTPS fetch per RIR, or a local file the operator names | No |
-| Plugin → persistent state | SDK `StateGet`/`StatePut` for each RIR's last good file | No |
+1. The address-group owner shares one download per registry across groups.
+   Under `system address-group`, a keyed `registry` selects one HTTPS mirror
+   or one local file. Read it with the remote fetch size limit. Check the
+   registry identifier, record totals, range overflow, prefix lengths and
+   checksum before replacing that registry's stored input. Reject partial
+   files. Retain the source location with each input to prevent reuse after
+   an operator changes the mirror.
+2. Build the union and optional complement as exact prefix covers. Apply
+   the remote-group bound per family after expansion. Fail the refresh on
+   overflow or an unexpectedly empty result. Keep the previous generation.
+3. Include codes, inversion and registry locations in the source identity.
+   Use the remote-group dataset, pointer, generation and notice sequence.
+   Restore the selected inputs with their group. The firewall reads them
+   through its ordinary policy group path. No plugin imports the firewall.
+4. Extend `show policy address-group` with registry status and expose
+   refresh failures through the existing owner diagnostics.
 
-### Integration Points
-- `parseFromBlock`, the provided-set registry, `ApplyAll`
+### Changed-Wire Census
+
+**Search evidence:** Searched internal, pkg, cmd, test and docs for `source-country`, `destination-country`, `geoip`, `domainSetMatch`, `parseFromBlock`. Positive control `internal/component/firewall/config.go` `parseFromBlock`. The new fields have no existing carriers.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|---|---|---|---|---|
+| `country`, `invert` and registry overrides | writer | operator, `geoip-source-destination.ci`, configuration clients | AC-1, AC-4 | New source, ordinary address match preserved. |
+| `country`, `invert` and registry overrides | reader | address-group YANG and source registration in `internal/plugins/addressgroup`, external schema clients | AC-1, AC-4 | New source, ordinary address match preserved. |
+| Registry statistics and checksums | writer | five registries, mirror or local fixture | AC-9, AC-10 | External input, reject incomplete changes. |
+| Registry statistics and checksums | reader | owner registry parser and integrity check | AC-9, AC-10 | External input, reject incomplete changes. |
+| Accepted registry snapshots | writer | owner refresh worker | AC-5, AC-11 | New input keys. The firewall reads the existing dataset format. |
+| Accepted registry snapshots | reader | owner restart and backup restore | AC-5, AC-11 | New input keys. The firewall reads the existing dataset format. |
+| Registry status rows | writer | owner show provider | AC-12 | Add nested rows under the country group. |
+| Registry status rows | reader | CLI, API clients and external automation | AC-12 | Add nested rows under the country group. |
+
+## Risks & Assumptions
+
+A partial download could make an inverted group match most addresses.
+AC-6 and AC-10 exercise the failure before inversion. The proposed
+registry URLs, checksums and formats must be checked against a dated
+fixture for each registry before implementation. No live feed is needed
+for a repeatable test.
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `source-country` in config | → | firewall-geoip set build and merge | `test/firewall/geoip-source-destination.ci` (proposed) |
+| `country [ NL ]` and `source-address @home` | → | owner publication and firewall read | `test/firewall/geoip-source-destination.ci` (proposed) |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | One term with `source-country NL` and `destination-country US` | Two distinct sets are matched, the source set holds only NL ranges and the destination set only US ranges, and a packet must satisfy both (VyOS `92c2d6ec5`: one set name for both sides, so one constraint silently overwrote the other) | - |
-| AC-2 | The same country list used in two rules | One set is shared; its name derives from the list and family | - |
-| AC-3 | IPv4 and IPv6 | Each family gets its own set, and an `inet` table term gets its IPv6 twin through the owner registration | - |
-| AC-4 | Inverted match | Matches addresses outside the listed countries | - |
-| AC-5 | One or more RIRs unreachable at refresh | That RIR's last good data stays in force with the other RIRs' fresh data, a warning is logged, and `ze doctor` reports the RIR, its URL, the age of its data and the fix | - |
-| AC-6 | No RIR data at first start (unreachable and no last good copy) | The tables that name a country set are held back and the commit reports it with the fix; never an empty set that silently matches nothing | - |
-| AC-7 | Unknown country code | Refused at verify | - |
-| AC-8 | VPP backend | Refused at verify (named sets are already refused by the VPP verifier) | - |
-| AC-9 | An RIR file with an IPv4 record whose count is not a power of two, an IPv6 record, and `available` and `reserved` records | The IPv4 record becomes its exact range, the IPv6 record its prefix, and the `available` and `reserved` records add nothing | - |
-| AC-10 | An RIR file truncated, failing its checksum, or carrying a line the parser cannot read | Treated as a failed fetch: the last good copy stays, never a shorter list | - |
-| AC-11 | Restart with the registries unreachable | Sets are built from the persisted last good copies | - |
-| AC-12 | Status command from every surface | Per RIR: last successful fetch, file date, record count, last error | - |
+| AC-1 | One term with `source-address @home` (NL only) and `destination-address @abroad` (US) | Two distinct sets are matched, the source set holds only NL ranges and the destination set only US ranges, and a packet must satisfy both (VyOS `92c2d6ec5`: one set name for both sides, so one constraint silently overwrote the other) | Unrelated rules keep their own group matches. |
+| AC-2 | The same country list used in two rules | One set per table and family is shared by references to that group | The same name in another table needs a separate set because nftables scopes sets by table. |
+| AC-3 | IPv4 and IPv6 | Each family gets its own set, and an `inet` table term gets its IPv6 twin through the forwarding consumer | Each family retains its own prefixes because key widths differ. |
+| AC-4 | `country [ NL ]; invert yes` | Matches addresses outside the listed countries | Unrelated groups keep their original polarity. |
+| AC-5 | One or more RIRs unreachable at refresh | That RIR's last good data stays in force with the other RIRs' fresh data, a warning is logged, and `ze doctor` reports the RIR, its URL, the age of its data and the fix | Previously accepted data for the failed registry stays active to preserve coverage. |
+| AC-6 | No RIR data at first start (unreachable and no last good copy) | A live commit referencing unavailable data fails with the update command. At cold start the affected table waits for all five inputs under the remote-group rule; never an empty set that silently matches nothing | Tables with complete data continue to serve. |
+| AC-7 | Unknown country code | Verify names the invalid code and lists the accepted uppercase spelling in its fix | Other valid country groups still validate independently. |
+| AC-8 | VPP backend | The VPP verifier identifies the unsupported group and suggests switching to the kernel backend | Supported kernel rules continue to work. |
+| AC-9 | An RIR file with an IPv4 record whose count is not a power of two, an IPv6 record, and `available` and `reserved` records | The IPv4 record becomes its exact range, the IPv6 record its prefix, and the `available` and `reserved` records add nothing | Records outside the requested countries stay in the input cache for other groups. |
+| AC-10 | An RIR file truncated, failing its checksum, or carrying a line the parser cannot read | Treated as a failed fetch: the last good copy stays, never a shorter list | The last complete generation remains active to avoid partial coverage. |
+| AC-11 | Restart with the registries unreachable | Sets are built from the persisted last good copies | Existing accepted inputs survive downtime. |
+| AC-12 | Status command from every surface | Per RIR: last successful fetch, file date, record count, last error | Other address-group status fields keep their existing meaning. |
 
 ## 🧪 TDD Test Plan
 
@@ -132,21 +226,48 @@ licence, for data the RIR files already give).
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `geoip-source-destination` | `test/firewall/geoip-source-destination.ci` | AC-1 with a fixture data source | |
+| `geoip-refresh` | `test/plugin/geoip-refresh.ci` | AC-5, AC-6 and AC-9 through AC-12 with five local fixtures and a restart. |
+| `geoip-invalid` | `test/parse/geoip-invalid.ci` | AC-7, AC-8, two sources and a reference from a service list. |
+| `geoip-invert` | `test/firewall/geoip-invert.ci` | AC-2 through AC-4 including adjacent ranges, both families and separate tables. |
+
+## Subsystems changed
+- `internal/plugins/addressgroup` - source registration, parser, scheduler, state and commands.
+- `internal/component/firewall` - tests of ordinary address group consumption.
+- `test/firewall` - kernel behavior with local data.
+
+## Design presentation
+
+### What changes
+
+The proposed `country` source matches the registration country of an allocation.
+It does not establish the location of the person sending a packet.
+
+### Before and after
+
+1. Today the operator must assemble prefixes. With `policy { address-group home { country [ NL BE ]; } }`, the owner keeps the list up to date. A term uses `source-address @home`.
+2. With `country [ NL ]; invert yes`, a destination match selects addresses outside those ranges. An unavailable feed never becomes a match for every address.
+
+### Alternatives set aside
+
+A separate country plugin duplicates refresh and storage. Dedicated firewall
+keywords would bypass the policy registry. The owner selected RIR data
+over an MMDB dependency.
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Country source spelling and inversion | `country [ NL BE ]; invert yes` on the group (recommended), or a separate `country-except` source | open |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** -- YANG leaves, owner registration replacing `providedV6Twin`, failing `.ci`
-2. **Phase: Plugin** -- RIR fetch and parse, set build, refresh, persistence, status, doctor
-3. **Phase: Failure paths** -- AC-5, AC-6, AC-10, AC-11
-
-## Files to Modify
-- `internal/component/firewall/config.go`, `validate.go`
-- `internal/component/firewall/yang/ze-firewall-conf.yang`
-- `docs/guide/firewall.md`
-
-## Files to Create
-- `internal/component/firewall/plugins/geoip/` - the plugin
-- `test/firewall/geoip-source-destination.ci`
+1. **Wiring**. Register the source, exercise the shared reader and test both address fields.
+2. **Data**. Validate inputs, compute both families and implement inversion. Test zero and maximum counts, endpoint overflow and non-power-of-two ranges.
+3. **Refresh**. Persist, restore and publish. Verify failures and status. Document registration country and inversion in `docs/guide/firewall.md`.
 
 ## VyOS reference
 
