@@ -17,6 +17,9 @@ func TestCachedWriteBoundaryRefusesPartialTupleAndMissingCompletion(t *testing.T
 	input := RelayStoredRouteInput{Destination: "192.0.2.7", DestinationOwner: math.MaxUint64, DestinationSession: math.MaxUint64 - 1, DeadlineMS: time.Now().Add(time.Second).UnixMilli()}
 	raw, err := json.Marshal(input)
 	require.NoError(t, err)
+	// The decoder records the presence of constraints on the wire, even
+	// though the caller assembled the input directly.
+	input.constraintsPresent = true
 	var decoded RelayStoredRouteInput
 	require.NoError(t, json.Unmarshal(raw, &decoded))
 	require.Equal(t, input, decoded)
