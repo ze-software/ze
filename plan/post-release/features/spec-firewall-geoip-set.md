@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | New firewall capability VyOS offers (country-code match) and Ze lacks; nothing shipped is wrong without it, so it is post-release feature work. |
+| Release reason | New registration-country matches are a post-release firewall feature. |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
@@ -70,6 +70,15 @@ licence, for data the RIR files already give).
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Require the saved input manifests, chunks and group pointers and refuse missing or inconsistent records before publication. |
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "stage the selected configuration with its filter inputs" | agrees | Stage registry inputs alongside group data and configuration and use the remote owner’s live restore barrier. |
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "Keep the BGP graceful-restart marker beside the database" | agrees | Different subject |
+| `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs` | "installs it on the running listener at that reload" | agrees | Different subject |
+| `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs` | "Allow first provisioning and later edits" | agrees | Different subject |
+| `docs/architecture/fleet-alarms.md` | Design decisions | `pkg/zefs` | "After the configured offline grace period from declaration" | agrees | Different subject |
+| `docs/architecture/firewall/firewall-domain-group.md` | Facts | `internal/plugins/addressgroup` | "All five delegated-extended feeds at the RIPE mirror fit below 64 MiB and matched companion MD5 files. Headers used versions 2 and 2.3. Data rows had seven or eight fields and statuses allocated, assigned, available or reserved." | agrees | Test each observed variant and refuse inconsistent or oversized downloads. |
+| `standards/rir/short/rir-statistics-exchange-format.md` | Compliance Checklist | `internal/plugins/addressgroup` | "[RIR-STATISTICS-EXCHANGE-FORMAT-3.3-1] [INFO] This count does not have to represent a CIDR range." | agrees | Convert the exact IPv4 range (AC-9). |
+| `standards/rir/short/rir-statistics-exchange-format.md` | Compliance Checklist | `internal/plugins/addressgroup` | "[RIR-STATISTICS-EXCHANGE-FORMAT-3.3-2] [INFO] In the case of an IPv6 address the value will be the CIDR prefix length" | agrees | Reject invalid IPv6 lengths (AC-9). |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for country. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list of only empty definitions is still refused. A configured source is a definition even before it yields an address. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The keyword remains a standalone literal. Source failure never synthesizes it. |
@@ -131,11 +140,12 @@ licence, for data the RIR files already give).
 
 ## Design: RIR statistics source
 
-1. **What is fetched.** The five RIRs' `delegated-<rir>-extended-latest` files, from each registry's published statistics URL. The default URL list is the plugin's own, and the operator can override each URL or point at a local file (for an air-gapped box or a mirror). Each RIR publishes a checksum file beside it; where one exists the download is checked against it.
-2. **Format.** Pipe-separated lines: `registry|cc|type|start|value|date|status|...`. The version line, the summary lines and comments are skipped. Only `ipv4` and `ipv6` records with status `allocated` or `assigned` count; `available` and `reserved` carry no country. For IPv4, `value` is an address count that need not be a power of two, so a record becomes the range start to start plus count minus one, converted into an exact cover of aligned prefixes without rounding outwards. For IPv6, `value` is a prefix length. The parser is checked against the file each RIR publishes today, and a record it cannot read fails the whole file, never a shorter list.
+1. **What is fetched.** Default to `https://ftp.ripe.net/pub/stats/<rir>/delegated-<rir>-extended-latest` for afrinic, apnic, arin, lacnic and ripencc. Require a companion `.md5` at the same location, including overrides. Accept one digest in either observed syntax, ignoring the filename. Use it only for transfer consistency. Enforce HTTPS certificate and host verification, the remote URL restrictions and a 4 KiB checksum limit. Local overrides use the same checks on a regular file under an operator-provisioned read-only import directory, rejecting symlinks and path traversal.
+2. **Format.** Pipe-separated lines: `registry|cc|type|start|value|date|status|...`. Follow the RIR Statistics Exchange Format §§3.1–3.4 in `standards/rir/short/rir-statistics-exchange-format.md`. Read one version 2 or 2.3 header, validate totals including ASN with one summary per type in any order, ignore comments and accept an optional opaque ID. Only `ipv4` and `ipv6` records with status `allocated` or `assigned` count; `available` and `reserved` are never selected. For IPv4, `value` is an address count that need not be a power of two, so a record becomes the range start to start plus count minus one, converted into an exact cover of aligned prefixes without rounding outwards. For IPv6, `value` is a prefix length. A record it cannot read fails the whole file, never a shorter list.
 3. **Building sets.** Only after each registry has a valid input are the five files merged into one map from country code to IPv4 and IPv6 ranges; each country list the config names becomes one interval set per family, named by the forwarding consumer from the group and family (AC-1, AC-2).
-4. **Refresh.** The RIRs publish daily. The owner refreshes on a timer (default once a day, operator-settable), fetching each RIR independently. A failed fetch retries sooner than the full interval, as the remote-group design does. A refresh swaps set elements atomically.
+4. **Refresh.** The owner refreshes on a timer (default once a day, operator-settable), fetching each RIR independently. A failed fetch retries sooner than the full interval, as the remote-group design does. A refresh swaps set elements atomically.
 5. **Last good copy.** Each RIR's last good file is kept in the plugin's persistent state (SDK `StatePut`, never `os.WriteFile`, `ai/doors/system.md`), so a restart with the registries unreachable still has sets.
+   Register owner-only keys in `pkg/zefs` and grants with `statestore.RegisterPluginKeys`. Stream each validated input into immutable 256 KiB chunks (at most 256) at `meta/address-group/rir/{registry}/{digest}/{index}` using the SDK. Last, replace one 16 KiB maximum manifest at `meta/address-group/rir-current/{registry}` with location, SHA-256, byte length, chunk count, serial and accepted time. Serialize writers per registry. No pointer changes on a failed chunk or manifest write. Verify length, digest and parser invariants after reassembly. Pin manifests and chunks for readers, backup and staged restore. Collect unreferenced chunks after success and on startup once no reader, writer or restore holds them. Stage and validate all selected inputs before switching on restore. Rollback keeps the old manifests and group pointers. The firewall has no grant for raw input.
 6. **Failure reporting.** One RIR failing keeps that RIR's last good data and the others' fresh data; the warning, `ze doctor` and the status command name the RIR, the URL, the age of its data and the fix. A file that fails its checksum or its parse is treated as a failed fetch.
 7. **Status.** A status command reports, per RIR, the last successful fetch, the file date, the record count and the last error, from every command surface.
 8. **Limit, stated in the guide.** An RIR record gives the country the block is registered to, not where its addresses are used. The operator guide says so, so nobody reads a country set as geolocation.
@@ -158,7 +168,8 @@ only after validating the complete input. Never invert missing data.
    checksum before replacing that registry's stored input. Reject partial
    files. Retain the source location with each input to prevent reuse after
    an operator changes the mirror.
-2. Build the union and optional complement as exact prefix covers. Apply
+   Deliver `system/address-group` as an additional read-only candidate section to the firewall. The shared identity function reads those overrides in registry order on verify, startup, reload and restore. Re-evaluate dependent groups even on a mirror-only diff. A mismatched identity follows the remote missing-data path. Reject stale worker results and keep the previous enforced view on a failed reload.
+2. Require at least one selected record across both families before inversion. A valid code with no records alone fails even under inversion. A missing family in a nonempty union has the full family as its complement. Build the union and optional complement as exact prefix covers. Apply
    the remote-group bound per family after expansion. Fail the refresh on
    overflow or an unexpectedly empty result. Keep the previous generation.
 3. Include codes, inversion and registry locations in the source identity.
@@ -200,17 +211,17 @@ for a repeatable test.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | One term with `source-address @home` (NL only) and `destination-address @abroad` (US) | Two distinct sets are matched, the source set holds only NL ranges and the destination set only US ranges, and a packet must satisfy both (VyOS `92c2d6ec5`: one set name for both sides, so one constraint silently overwrote the other) | Unrelated rules keep their own group matches. |
+| AC-1 | One term with `source-address @home` (NL only) and `destination-address @abroad` (US) | Two distinct sets are matched, the source set holds only NL ranges and the destination set only US ranges, and a packet must satisfy both | Unrelated rules keep their own group matches. |
 | AC-2 | The same country list used in two rules | One set per table and family is shared by references to that group | The same name in another table needs a separate set because nftables scopes sets by table. |
 | AC-3 | IPv4 and IPv6 | Each family gets its own set, and an `inet` table term gets its IPv6 twin through the forwarding consumer | Each family retains its own prefixes because key widths differ. |
-| AC-4 | `country [ NL ]; invert yes` | Matches addresses outside the listed countries | Unrelated groups keep their original polarity. |
+| AC-4 | `country [ NL ]; invert yes` | Matches addresses outside the listed countries. A selection with zero records refuses publication before inversion | Unrelated groups keep their original polarity. |
 | AC-5 | One or more RIRs unreachable at refresh | That RIR's last good data stays in force with the other RIRs' fresh data, a warning is logged, and `ze doctor` reports the RIR, its URL, the age of its data and the fix | Previously accepted data for the failed registry stays active to preserve coverage. |
 | AC-6 | No RIR data at first start (unreachable and no last good copy) | A live commit referencing unavailable data fails with the update command. At cold start the affected table waits for all five inputs under the remote-group rule; never an empty set that silently matches nothing | Tables with complete data continue to serve. |
 | AC-7 | Unknown country code | Verify names the invalid code and lists the accepted uppercase spelling in its fix | Other valid country groups still validate independently. |
 | AC-8 | VPP backend | The VPP verifier identifies the unsupported group and suggests switching to the kernel backend | Supported kernel rules continue to work. |
 | AC-9 | An RIR file with an IPv4 record whose count is not a power of two, an IPv6 record, and `available` and `reserved` records | The IPv4 record becomes its exact range, the IPv6 record its prefix, and the `available` and `reserved` records add nothing | Records outside the requested countries stay in the input cache for other groups. |
 | AC-10 | An RIR file truncated, failing its checksum, or carrying a line the parser cannot read | Treated as a failed fetch: the last good copy stays, never a shorter list | The last complete generation remains active to avoid partial coverage. |
-| AC-11 | Restart with the registries unreachable | Sets are built from the persisted last good copies | Existing accepted inputs survive downtime. |
+| AC-11 | Restart with the registries unreachable | Sets are built from the persisted last good copies | Corrupt or missing chunks, a crash before the manifest swap and a mirror-only change never expose partial or mismatched data. |
 | AC-12 | Status command from every surface | Per RIR: last successful fetch, file date, record count, last error | Other address-group status fields keep their existing meaning. |
 
 ## 🧪 TDD Test Plan
@@ -221,6 +232,7 @@ for a repeatable test.
 | `TestGeoIPSetNamesPerSide` | `internal/component/firewall/config_test.go` | AC-1, AC-2 | |
 | `TestGeoIPSourceParse` | plugin package | RIR file parse, AC-7, AC-9, AC-10 | |
 | `TestGeoIPRefreshKeepsLastGood` | plugin package | AC-5, AC-11 | |
+| `TestRegistryManifestRestore`, `TestRegistryMirrorOnlyChange` | plugin and firewall packages | AC-5, AC-11 including failures, cleanup and rollback | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -232,7 +244,8 @@ for a repeatable test.
 
 ## Subsystems changed
 - `internal/plugins/addressgroup` - source registration, parser, scheduler, state and commands.
-- `internal/component/firewall` - tests of ordinary address group consumption.
+- `internal/component/firewall` - read candidate mirror overrides to compute source identity.
+- `pkg/zefs` - bounded registry manifest and chunk keys.
 - `test/firewall` - kernel behavior with local data.
 
 ## Design presentation
