@@ -532,6 +532,29 @@ Each `ConfigSection` has:
 |-------|------|-------------|
 | `root` | `string` | Config root name (e.g., `"bgp"`) |
 | `data` | `string` | JSON-encoded config data |
+| `resolved` | `string` | JSON array of resolved references for a projected root. Omitted for other roots |
+
+If your external module uses a projected type, request the enclosing root
+in `wants-config`. Keep the tokens in `data` unchanged. Read `resolved` as a
+complete replacement for this root, including on verify and apply. An empty
+array clears previous answers. Refuse the callback if a required answer is
+missing or malformed. Never infer permission from the original token.
+
+Each record has a `source`, a `path` and ordered `values`. Each path segment
+gives `module` and `name`. List segments also give `keys` in schema order,
+each with `module`, `name` and `value`. Records follow schema path order,
+then instance order. Each selected token keeps its original zero-based
+`position`, including when other union branches have no record.
+
+The `policy-address-group` source gives each value a `token`, a `kind`
+(`literal`, `literal-none`, `group`, `group-none` or `empty-group`) and
+ordered `ipv4` and `ipv6` prefix arrays. The `has-ipv4` and `has-ipv6`
+flags describe membership before inversion. If `inverted` is true the
+arrays already hold the complement for each represented family.
+<!-- source: internal/component/config/yang/projection_walk.go -- projectionRecord, projectionSegment, projectionValue -->
+<!-- source: internal/component/config/yang/projection.go -- ProjectionAnswer, Project -->
+<!-- source: internal/component/policy/register_projection.go -- projectAddressGroup -->
+<!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionMixed -->
 
 **Wire example:**
 

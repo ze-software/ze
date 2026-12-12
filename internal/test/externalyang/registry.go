@@ -17,6 +17,7 @@ import (
 type ConfigDeclaration struct {
 	Plugin           string
 	Module           Module
+	WantsConfig      []string
 	ParticipantNodes []rpc.ParticipantNodeDecl
 }
 
@@ -57,6 +58,7 @@ func (r *configDeclarationRegistry) register(declaration ConfigDeclaration) erro
 		r.modules = make(map[string]ConfigDeclaration)
 	}
 	declaration.ParticipantNodes = slices.Clone(declaration.ParticipantNodes)
+	declaration.WantsConfig = slices.Clone(declaration.WantsConfig)
 	r.modules[declaration.Module.Name] = declaration
 	return nil
 }
@@ -65,6 +67,7 @@ func (r *configDeclarationRegistry) snapshot() []ConfigDeclaration {
 	declarations := make([]ConfigDeclaration, 0, len(r.modules))
 	for _, declaration := range r.modules {
 		declaration.ParticipantNodes = slices.Clone(declaration.ParticipantNodes)
+		declaration.WantsConfig = slices.Clone(declaration.WantsConfig)
 		declarations = append(declarations, declaration)
 	}
 	slices.SortFunc(declarations, func(a, b ConfigDeclaration) int {

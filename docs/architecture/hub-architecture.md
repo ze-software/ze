@@ -159,25 +159,22 @@ third-party plugin extends the configuration schema without rebuilding Ze. The
 order is the one "Startup Flow Diagram" draws, and "What the daemon does at
 start" under it names the code.
 
-With no daemon running, Ze starts no external plugin (owner ruling, Thomas,
-2026-11-16: "plugin command requiring external plugins which can not be started
-from the code when no daemon is running to pass it to are not available, for
-command built-in then yes you should run them as we can look them up in the
-yang hardcoded in the binary"). The commands that parse a config with no daemon
-(`ze config validate` and the other offline config commands) go through one
-shared step, `config.SchemaWithDeclaredPlugins`: the first pass, which gives
-the names of the declared external plugins, then the full parse against the
-compiled-in schema. A section only an external plugin's schema defines is
-refused there, and the refusal says that the config declares those plugins,
-that Ze reads their schema when `ze start` runs them, and the command that
-gets a running Ze to check it. `ze config validate <file>` asks the running Ze
-first for such a config, sending the file's content, and falls to that refusal
-only when no Ze answers (`yang-config-design.md`, "`ze config validate` asks
-the running Ze first"). So `ze start` accepts a config that a command with no
-daemon calls not available; that command never accepts one that `ze start`
-refuses. In a process whose module set is already
-fixed, which a running daemon is, the step starts no program either: a command
-the daemon serves is answered from the set the daemon joined when it started.
+With no daemon running, an external plugin cannot serve commands (owner
+ruling, Thomas, 2026-11-16: "plugin command requiring external plugins which
+can not be started from the code when no daemon is running to pass it to are
+not available, for command built-in then yes you should run them as we can
+look them up in the yang hardcoded in the binary").
+
+An offline command can still validate a configuration that includes an
+external plugin. For such a file, `ze config validate` asks the running Ze
+first. If no daemon answers, `config.SchemaWithDeclaredPlugins` uses the
+first pass to identify the external programs. Each runs in declaration mode
+and exits after sending its Stage 1 declaration. Ze joins the returned YANG
+modules and checks each plugin's requested sections before the full parse.
+Ze then checks references and resolves the values the plugin would receive
+from that same configuration. Validation invokes neither configure nor
+verify. A failed query or join stops validation. The running daemon uses
+the declarations it already holds.
 `docs/architecture/config/yang-config-design.md`, "Who publishes", holds the
 cases.
 <!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins -->

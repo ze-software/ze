@@ -11,6 +11,8 @@ import (
 // with each owner's exact accepted module and the outcome provider's real name.
 func TestConfigDeclarationsRetainFixtureOrigins(t *testing.T) {
 	want := []ConfigDeclaration{
+		AddressConfig(),
+		AddressRules(),
 		{Plugin: "acme-chrony", Module: Augment()},
 		{Plugin: "acme-leafref", Module: Leafref()},
 		{Plugin: "acme-monitor", Module: Valid()},
@@ -27,6 +29,25 @@ func TestConfigDeclarationsRetainFixtureOrigins(t *testing.T) {
 	}
 	if outcome.Module.Name != "ze-answer-outcome-web-conf" {
 		t.Errorf("outcome module = %q, want ze-answer-outcome-web-conf", outcome.Module.Name)
+	}
+}
+
+// VALIDATES: the sweep and the SDK each own their copy of the root request.
+// PREVENTS: an omitted-root test changing the next declaration.
+func TestAddressConfigWantsOwned(t *testing.T) {
+	var registry configDeclarationRegistry
+	address := AddressConfig()
+	if err := registry.register(address); err != nil {
+		t.Fatal(err)
+	}
+	address.WantsConfig[0] = "changed"
+	snapshot := registry.snapshot()
+	if !reflect.DeepEqual(snapshot, []ConfigDeclaration{AddressConfig()}) {
+		t.Fatal("registration kept the caller's roots")
+	}
+	snapshot[0].WantsConfig[0] = "changed"
+	if !reflect.DeepEqual(registry.snapshot(), []ConfigDeclaration{AddressConfig()}) {
+		t.Fatal("snapshot changed the registered roots")
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -76,7 +77,9 @@ func TestReloadFilterRestoreCutsOverAfterOwnerApplyBeforeCommit(t *testing.T) {
 
 func TestRestoreOperationDeliversExplicitRemovedSection(t *testing.T) {
 	r := &serverFilterRestore{plan: FilterRestorePlan{OwnerRoots: map[string]string{"owner": "system/irr"}}}
-	operations, err := r.operations()
+	schema, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	operations, err := r.operations(schema)
 	require.NoError(t, err)
 	require.Len(t, operations, 1)
 	var sections []rpc.ConfigSection

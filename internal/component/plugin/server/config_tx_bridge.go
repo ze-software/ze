@@ -436,8 +436,8 @@ func (b *configTxBridge) subscribeOperationDecompose(parentCtx context.Context, 
 		out, err := conn.SendConfigOperationDecompose(rpcCtx, &rpc.ConfigOperationDecomposeInput{
 			TransactionID: ev.TransactionID,
 			Root:          ev.Root,
-			Active:        rpc.ConfigSection{Root: ev.Root, Data: ev.ActiveRoot},
-			Candidate:     rpc.ConfigSection{Root: ev.Root, Data: ev.CandidateRoot},
+			Active:        rpc.ConfigSection{Root: ev.Root, Data: ev.ActiveRoot, Resolved: ev.ActiveResolved},
+			Candidate:     rpc.ConfigSection{Root: ev.Root, Data: ev.CandidateRoot, Resolved: ev.CandidateResolved},
 			Diff:          diffSectionToDiffRPCSection(ev.Diff),
 			// The commit's disturbed addresses ride to the plugin with its
 			// own diff: a binder whose address moves has no diff of its own
@@ -1177,9 +1177,10 @@ func diffSectionsToDiffRPCSections(diffs []transaction.DiffSection) []rpc.Config
 
 func diffSectionToDiffRPCSection(d transaction.DiffSection) rpc.ConfigDiffSection {
 	return rpc.ConfigDiffSection{
-		Root:    d.Root,
-		Added:   d.Added,
-		Removed: d.Removed,
-		Changed: d.Changed,
+		Root:     d.Root,
+		Added:    d.Added,
+		Removed:  d.Removed,
+		Changed:  d.Changed,
+		Resolved: d.Resolved,
 	}
 }

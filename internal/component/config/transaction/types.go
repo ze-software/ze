@@ -29,12 +29,14 @@ type ConfigOperationApplyEvent struct {
 
 // ConfigOperationDecomposeEvent asks one plugin to decompose a root diff.
 type ConfigOperationDecomposeEvent struct {
-	TransactionID string      `json:"transaction-id"`
-	Root          string      `json:"root"`
-	ActiveRoot    string      `json:"active-root,omitempty"`
-	CandidateRoot string      `json:"candidate-root,omitempty"`
-	Diff          DiffSection `json:"diff"`
-	DeadlineMS    int64       `json:"deadline-ms,omitempty"`
+	TransactionID     string      `json:"transaction-id"`
+	Root              string      `json:"root"`
+	ActiveRoot        string      `json:"active-root,omitempty"`
+	CandidateRoot     string      `json:"candidate-root,omitempty"`
+	ActiveResolved    string      `json:"active-resolved,omitempty"`
+	CandidateResolved string      `json:"candidate-resolved,omitempty"`
+	Diff              DiffSection `json:"diff"`
+	DeadlineMS        int64       `json:"deadline-ms,omitempty"`
 	// DisturbedAddresses carries the local addresses this commit takes off
 	// the host, so a plugin that binds one can stop before it goes and start
 	// after it comes back (docs/architecture/config/apply-ordering.md).
@@ -167,8 +169,9 @@ type RollbackAck struct {
 // Mirrors rpc.ConfigDiffSection but lives in the transaction package
 // to avoid an import cycle between transaction and plugin/rpc.
 type DiffSection struct {
-	Root    string `json:"root"`
-	Added   string `json:"added,omitempty"`
-	Removed string `json:"removed,omitempty"`
-	Changed string `json:"changed,omitempty"`
+	Resolved string `json:"resolved,omitempty"` // Full replacement for this participant only.
+	Root     string `json:"root"`
+	Added    string `json:"added,omitempty"`
+	Removed  string `json:"removed,omitempty"`
+	Changed  string `json:"changed,omitempty"`
 }

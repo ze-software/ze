@@ -619,11 +619,15 @@ whose active entry names an object the artifact lacks is refused before any
 write, naming the hash. `Backup` and import write every `object/*` key before
 any other key, so an interrupted walk leaves an unreferenced object, never an
 entry naming a missing one. Restore parses the selected text
-with the available schema and asks each filter owner to validate the saved
-inputs the configuration requires. Source selection owns those bytes before
+with the available schema. It checks the external endpoints' projected
+references against that snapshot without running a program named in the
+archive. Each registered filter owner validates the saved inputs that its
+configuration requires. Source selection owns those bytes before
 closing the archive. Missing or invalid required records refuse before a
 destination write.
 <!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs, viewRestoreSource -->
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- ReadSelectedRestoreSource -->
+<!-- source: internal/component/config/plugin_verify.go -- CheckEndpointSections -->
 <!-- source: internal/component/config/storage/import_source.go -- openCheckedBlobFile -->
 
 A private manifest binds the captured records and the planned native writes

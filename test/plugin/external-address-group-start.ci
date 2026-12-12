@@ -1,0 +1,45 @@
+# Test: does the external plugin receive matching data and answers at configure?
+# Only a live SDK callback can prove what crossed the process boundary.
+# VALIDATES: spec-policy-address-group AC-26.
+# PREVENTS: delivering the policy root, flattening keys or shifting union positions.
+
+tmpfs=ze.conf:terminator=EOF_CONF
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.1 2001:db8::/48 ]; }
+    address-group spare { }
+    address-group closed { cidr [ none ]; }
+}
+acme-access {
+    from @noc;
+    zone west {
+        id edge;
+        host none;
+        match [ @spare any @closed 192.0.2.7 ];
+        member @spare { }
+        member @noc { }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start ze.conf:timeout=30s
+await=stderr:contains=FIXTURE: external-yang generation 1 ready:then=stop
+expect=exit:code=0
+expect=stderr:contains=FIXTURE: external-yang configure sections=1
+expect=stderr:contains=FIXTURE: external-yang configure root=acme-access leaves=[acme-access/from=@noc
+expect=stderr:contains=acme-access/zone/west id edge/host=none
+expect=stderr:contains=acme-access/zone/west id edge/match/0=@spare acme-access/zone/west id edge/match/1=any acme-access/zone/west id edge/match/2=@closed acme-access/zone/west id edge/match/3=192.0.2.7/32
+expect=stderr:contains=resolved=[{\"source\":\"policy-address-group\",\"path\":[{\"module\":\"acme-access-conf\",\"name\":\"acme-access\"},{\"module\":\"acme-access-conf\",\"name\":\"from\"}],\"values\":[{\"position\":0,\"token\":\"@noc\",\"kind\":\"group\",\"ipv4\":[\"192.0.2.1/32\"],\"ipv6\":[\"2001:db8::/48\"],\"inverted\":false,\"has-ipv4\":true,\"has-ipv6\":true}]}
+expect=stderr:contains={\"module\":\"acme-access-conf\",\"name\":\"zone\",\"keys\":[{\"module\":\"acme-access-conf\",\"name\":\"label\",\"value\":\"west\"},{\"module\":\"acme-access-conf\",\"name\":\"id\",\"value\":\"edge\"}]},{\"module\":\"acme-access-rules-conf\",\"name\":\"host\"}],\"values\":[{\"position\":0,\"token\":\"none\",\"kind\":\"literal-none\",\"ipv4\":[],\"ipv6\":[]
+expect=stderr:contains={\"module\":\"acme-access-rules-conf\",\"name\":\"match\"}],\"values\":[{\"position\":0,\"token\":\"@spare\",\"kind\":\"empty-group\",\"ipv4\":[],\"ipv6\":[],\"inverted\":false,\"has-ipv4\":false,\"has-ipv6\":false},{\"position\":2,\"token\":\"@closed\",\"kind\":\"group-none\",\"ipv4\":[],\"ipv6\":[],\"inverted\":false,\"has-ipv4\":false,\"has-ipv6\":false},{\"position\":3,\"token\":\"192.0.2.7/32\",\"kind\":\"literal\",\"ipv4\":[\"192.0.2.7/32\"],\"ipv6\":[]
+expect=stderr:contains={\"module\":\"acme-access-rules-conf\",\"name\":\"member\",\"keys\":[{\"module\":\"acme-access-rules-conf\",\"name\":\"source\",\"value\":\"@spare\"}]},{\"module\":\"acme-access-rules-conf\",\"name\":\"source\"}],\"values\":[{\"position\":0,\"token\":\"@spare\",\"kind\":\"empty-group\",\"ipv4\":[],\"ipv6\":[]
+expect=stderr:contains={\"module\":\"acme-access-rules-conf\",\"name\":\"member\",\"keys\":[{\"module\":\"acme-access-rules-conf\",\"name\":\"source\",\"value\":\"@noc\"}]},{\"module\":\"acme-access-rules-conf\",\"name\":\"source\"}],\"values\":[{\"position\":1,\"token\":\"@noc\",\"kind\":\"group\",\"ipv4\":[\"192.0.2.1/32\"],\"ipv6\":[\"2001:db8::/48\"]
+reject=stderr:contains=\"token\":\"any\"
+reject=stderr:contains=root=policy
+reject=stderr:contains=policy/address-group
+reject=stderr:pattern=ZE-OBSERVER-FAIL

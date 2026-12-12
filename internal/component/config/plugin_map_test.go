@@ -6,8 +6,52 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/core/configorder"
 )
+
+// VALIDATES: a key can have the same spelling as its sibling's order field.
+// PREVENTS: losing a reference at startup or treating its fields as an order.
+func TestTreeFromPluginMapReferenceKeys(t *testing.T) {
+	for _, names := range [][]string{{"@noc"}, {"@noc", "noc", "@spare"}} {
+		root := NewTree()
+		for _, name := range names {
+			entry := NewTree()
+			entry.Set("label", name)
+			root.AddListEntry("member", name, entry)
+		}
+		native := root.ToPluginMap()
+		encoded, err := json.Marshal(native)
+		require.NoError(t, err)
+		var wire map[string]any
+		require.NoError(t, json.Unmarshal(encoded, &wire))
+		for _, input := range []map[string]any{native, wire} {
+			tree, err := TreeFromPluginMap(input)
+			require.NoError(t, err)
+			ordered := tree.GetListOrdered("member")
+			require.Len(t, ordered, len(names))
+			for i, entry := range ordered {
+				require.Equal(t, names[i], entry.Key)
+			}
+			require.Equal(t, native, tree.ToPluginMap())
+		}
+	}
+}
+
+// VALIDATES: the reserved sibling of a list still carries only a valid order.
+// PREVENTS: accepting a malformed order as an entry or dropping a bad record.
+func TestTreeFromPluginMapMalformedOrder(t *testing.T) {
+	for _, order := range []any{"noc", nil, map[string]any{}, []any{false}, []any{"unknown"}} {
+		_, err := TreeFromPluginMap(map[string]any{
+			"member":                       map[string]any{"noc": map[string]any{}},
+			configorder.OrderKey("member"): order,
+		})
+		require.Error(t, err, "accepted order %#v", order)
+	}
+	_, err := TreeFromPluginMap(map[string]any{configorder.OrderKey("member"): []string{"noc"}})
+	require.ErrorContains(t, err, "order has no keyed list")
+}
 
 // Reconstructing a delivered section must preserve policy order and leaf-list
 // boundaries on both transport forms. Repeated sequence members remain repeated.

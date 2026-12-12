@@ -1,0 +1,81 @@
+# Test: does a live editor use the external leaf's type for completion and commits?
+# The SSH editor and the receiving SDK process use the daemon's joined schema.
+# VALIDATES: spec-policy-address-group AC-26 and AC-27.
+# PREVENTS: missing Tab matches, stale inverted answers and an invented absent root.
+
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=access.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc {
+        cidr [ 0.0.0.0/1 128.0.0.0/2 ];
+        invert yes;
+    }
+}
+EOF_CONF
+
+tmpfs=access.script:terminator=EOF_SCRIPT
+send set acme-access from @noc
+send commit now
+wait Session committed:
+send delete policy address-group noc cidr 0.0.0.0/1
+send delete policy address-group noc cidr 128.0.0.0/2
+send set policy address-group noc cidr 0.0.0.0/0
+send commit now
+wait Session committed:
+send delete policy address-group noc cidr 0.0.0.0/0
+send set policy address-group noc cidr 0.0.0.0/1
+send set acme-access target edge
+send commit now
+wait Session committed:
+send set policy address-group north cidr 192.0.2.7
+send commit now
+wait Session committed:
+send delete acme-access from
+send commit now
+wait Session committed:
+input set acme-access from @n
+key tab
+wait @noc
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start access.conf:timeout=90s
+expect=stderr:contains=FIXTURE: external-yang configure sections=0
+reject=stderr:contains=external-yang configure root=acme-access
+expect=stderr:pattern=external-yang verify root=acme-access .*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\\"192\.0\.0\.0/2\\"\],\\"ipv6\\":\[\],\\"inverted\\":true,\\"has-ipv4\\":true,\\"has-ipv6\\":false
+expect=stderr:pattern=external-yang apply root=acme-access .*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\\"192\.0\.0\.0/2\\"\],\\"ipv6\\":\[\],\\"inverted\\":true,\\"has-ipv4\\":true,\\"has-ipv6\\":false
+expect=stderr:pattern=external-yang verify root=acme-access .*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\],\\"ipv6\\":\[\],\\"inverted\\":true,\\"has-ipv4\\":true,\\"has-ipv6\\":false
+expect=stderr:pattern=external-yang apply root=acme-access added=\[\] removed=\[\] changed=\[\] resolved=.*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\],\\"ipv6\\":\[\],\\"inverted\\":true,\\"has-ipv4\\":true,\\"has-ipv6\\":false
+expect=stderr:pattern=external-yang verify root=acme-access .*target=edge.*\\"128\.0\.0\.0/1\\"
+expect=stderr:pattern=external-yang apply root=acme-access .*target=edge.*\\"128\.0\.0\.0/1\\"
+expect=stderr:contains=external-yang verify root=acme-access leaves=[acme-access/target=edge] resolved=[]
+expect=stderr:pattern=external-yang apply root=acme-access .*removed=\[acme-access/from=@noc\] changed=\[\] resolved=\[\]
+reject=stderr:pattern=(?s)(external-yang verify root=acme-access .*){5}
+reject=stderr:pattern=(?s)(external-yang apply root=acme-access .*){5}
+reject=stderr:pattern=external-yang .*root=policy
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 access.conf access.script:timeout=75s
+expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed

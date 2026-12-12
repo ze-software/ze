@@ -142,11 +142,35 @@ change and is absent is not delivered at all.
 <!-- source: internal/component/plugin/server/reload_tx.go -- buildTxInputs -->
 <!-- source: internal/component/config/transaction/orchestrator.go -- checkOperationRootCoverage -->
 
-The engine sends section verify only to participants whose declared
-`ConfigRoots` or `WantsConfig` match a nonempty diff. Each receives only those
-diffs and must answer exactly once. A participant with no matching diff gets
-no section verify and owes no section ack; it may still receive operation
-events. Apply is never sent unless every section verifier has accepted.
+An external endpoint can request a section whose values depend on another
+root. For example, changing the addresses in a group can change the meaning
+of an unchanged `@noc` token. On commit and SIGHUP, the engine uses the
+endpoint's held schema to compare the answers from the running and candidate
+trees. A change to an unrelated group leaves those answers unchanged. An
+inferred read gives the endpoint no claim on the dependency and sends none
+of its raw configuration.
+
+The engine sends section verify only to participants with a matching change.
+Each sees the candidate sections and must answer exactly once. An endpoint
+with a changed projection receives its own section even when the raw edit
+affected only the dependency. Apply carries one diff per affected root.
+Its `resolved` field replaces the complete set of answers for that root,
+alongside any raw `added`, `removed` or `changed` fields. Removing the root
+sends `{}` as the verify data and `[]` as the replacement answers. Other
+participants see only their own changes. A participant without a matching
+change can still receive operation events. An edit to inactive members can
+leave a changed leaf absent in both visible trees. Its owner still receives
+an empty section so it can verify the change without seeing private data.
+
+An unresolved reference refuses the transaction before apply. Apply waits
+for every section verifier to accept. If a later step rejects the reload,
+the engine uses the same schema with the two trees reversed, so a section
+owner receives its previous data and answers together.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointDiffs, BuildReloadSections -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- reloadConfigSections, restoreReload -->
+<!-- source: internal/component/config/transaction/orchestrator.go -- Participant.FilterDiffs -->
+<!-- test: internal/component/plugin/server/reload_projection_test.go TestExternalProjectionTransition -->
+<!-- test: internal/component/plugin/server/reload_projection_test.go TestProjectionCompensation -->
 
 A section verify answer may also replace its plugin's OPEN capabilities.
 The bridge stages each answer without changing the live injector. Once all
@@ -368,6 +392,16 @@ another transaction's lock, and a queued SIGHUP sees shutdown begin while
 another transaction still holds the lock.
 <!-- source: internal/component/plugin/server/reload.go -- setCancel -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
+
+A reload retains the joined schema for the whole acceptance scope.
+Configure and restore use the endpoint's plan from that schema to build
+a section from the selected snapshot. Compensation retains the same
+generation when it rebuilds the previous sections.
+<!-- source: internal/component/plugin/server/reload_tx.go -- DeferReloadAcceptance, schemaForReload -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- restoreRemovedPlugin -->
+<!-- source: internal/component/plugin/server/restore_reload.go -- operations -->
+<!-- test: internal/component/plugin/server/startup_projection_test.go TestRestoreOperationProjection -->
 
 An input-bearing config restore enrolls the saved record's owners even when
 the candidate config map is unchanged. Each owner verifies its candidate
@@ -641,6 +675,12 @@ order. An absent order stays absent, and malformed order is refused rather than
 substituted with Go map iteration order. The wire format does not distinguish a
 container containing only objects from a keyed list, so those objects expose
 both tree views to the schema-specific parser.
+The order array is a sibling of the list. Inside a list with a delivered
+order, or a single entry, a key such as `@noc` names an entry object.
+It remains distinct from an entry named `noc` in the same list.
+<!-- test: internal/component/config/plugin_map_test.go TestTreeFromPluginMapReferenceKeys -->
+<!-- test: internal/component/config/plugin_map_test.go TestTreeFromPluginMapMalformedOrder -->
+
 The wire shape also cannot distinguish a scalar string from a singleton
 leaf-list. Both views retain the complete token.
 <!-- source: internal/component/config/plugin_map.go -- TreeFromPluginMap -->
@@ -1559,6 +1599,19 @@ returns a slice of `ConfigOperation` values. Each operation carries
 its `Owner` field so the executor knows which plugin to contact for apply and
 rollback.
 <!-- source: internal/component/plugin/server/reload_tx.go -- buildTxInputs, marshalOperationRoot -->
+
+An external decomposer receives the active section with its previous
+`resolved` answers and the candidate section with its replacement answers.
+The server uses the same schema for both snapshots. If only the answers
+change, the section data stays identical and the diff carries the root and
+the replacement answers. Other owners of that root see only their own
+changes. If an owner supplies operations for any root, those operations
+must also cover each owned root whose answers changed. The coordinator
+refuses an incomplete plan before apply.
+<!-- source: internal/component/plugin/server/reload_tx.go -- decomposeRoots, decomposeRoot -->
+<!-- source: internal/component/plugin/server/config_tx_bridge.go -- subscribeOperationDecompose -->
+<!-- test: internal/component/plugin/server/reload_projection_operation_test.go TestProjectedOperationSnapshots -->
+<!-- test: internal/component/plugin/server/reload_projection_operation_test.go TestProjectionOperationCoverage -->
 
 Decomposers are selective: `decomposeIfaceOperations` returns nil unless the diff
 touches addresses or managed interface types. `decomposeBGPOperations` returns nil

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -77,24 +78,29 @@ func (s *Server) ReloadConfigWithFilterRestore(ctx context.Context, newTree map[
 	}
 	plan.OwnerRoots = maps.Clone(plan.OwnerRoots)
 	restore := &serverFilterRestore{plan: plan, ctx: ctx, candidate: newTree}
-	operations, err := restore.operations()
-	if err != nil {
-		return err
-	}
 	ctx = context.WithValue(ctx, serverFilterRestoreKey{}, restore)
-	return s.reloadConfig(ctx, newTree, selection, true, operations)
+	return s.reloadConfig(ctx, newTree, selection, true, nil)
 }
 
-func (r *serverFilterRestore) operations() ([]transaction.ConfigOperation, error) {
+func (r *serverFilterRestore) operations(schema *yang.Resolved) ([]transaction.ConfigOperation, error) {
 	operations := make([]transaction.ConfigOperation, 0, len(r.plan.OwnerRoots))
 	for _, owner := range slices.Sorted(maps.Keys(r.plan.OwnerRoots)) {
 		root := r.plan.OwnerRoots[owner]
-		sections, err := config.BuildPluginConfigSections(r.candidate, []string{root})
+		sections, err := config.BuildEndpointSections(schema.Projection(owner), nil, r.candidate, []string{root})
 		if err != nil {
 			return nil, err
 		}
 		if len(sections) == 0 {
-			sections = []rpc.ConfigSection{{Root: root, Data: "{}"}}
+			// A staged input owner always gets a replacement, even when
+			// neither snapshot contains its section.
+			clear := rpc.ConfigSection{Root: root, Data: "{}"}
+			if plan := schema.Projection(owner); plan != nil {
+				clear.Resolved, err = plan.Project(root, nil)
+				if err != nil {
+					return nil, err
+				}
+			}
+			sections = []rpc.ConfigSection{clear}
 		}
 		data, err := json.Marshal(sections)
 		if err != nil {

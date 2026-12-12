@@ -25,8 +25,9 @@ import (
 // public configuration; reconstruction MUST restore intent after ordinary keys.
 func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 	type pendingMap struct {
-		source map[string]any
-		target *Tree
+		source    map[string]any
+		target    *Tree
+		entryKeys bool
 	}
 	root := NewTree()
 	pending := []pendingMap{{source: m, target: root}}
@@ -50,12 +51,15 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 					return nil, errMalformedListKeyRecord(value)
 				}
 			}
-			if after, ok := strings.CutPrefix(key, configorder.KeyPrefix); ok {
-				listName := after
-				if _, ok := item.source[listName].(map[string]any); !ok {
-					return nil, fmt.Errorf("%s: order has no keyed list", key)
+			// Order belongs beside the list. Inside the list, @noc and noc
+			// can both be entry keys, each with its own object.
+			if !item.entryKeys {
+				if listName, ok := strings.CutPrefix(key, configorder.KeyPrefix); ok {
+					if _, ok := item.source[listName].(map[string]any); !ok {
+						return nil, fmt.Errorf("%s: order has no keyed list", key)
+					}
+					continue
 				}
-				continue
 			}
 			switch v := value.(type) {
 			case string:
@@ -69,7 +73,6 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 			case map[string]any:
 				child := NewTree()
 				item.target.SetContainer(key, child)
-				pending = append(pending, pendingMap{source: v, target: child})
 				entries := 0
 				allMaps := true
 				for name, entry := range v {
@@ -101,7 +104,10 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 					}
 					item.target.setListEntryKeyLocked(key, name, written)
 				}
-				_, ordered := item.source[configorder.OrderKey(key)]
+				ordered := false
+				if !item.entryKeys {
+					_, ordered = item.source[configorder.OrderKey(key)]
+				}
 				if ordered {
 					entries, err := configorder.Entries(item.source, key, "")
 					if err != nil {
@@ -111,6 +117,11 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 						item.target.listOrder[key] = append(item.target.listOrder[key], entry.Key)
 					}
 				}
+				// Only a complete delivered order or a single entry identifies
+				// the entry map. A container can also hold only objects.
+				pending = append(pending, pendingMap{
+					source: v, target: child, entryKeys: allMaps && (ordered || entries == 1),
+				})
 				if !allMaps {
 					continue
 				}

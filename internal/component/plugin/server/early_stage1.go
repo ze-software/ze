@@ -27,6 +27,9 @@ type EarlyDeclaration struct {
 	// in the order it lists them. They are empty when the declaration carries
 	// none, and when Err is set.
 	Schemas []rpc.SchemaDecl
+	// WantsConfig lists explicit section requests only. Inferred reads stay
+	// in the host's projection plan.
+	WantsConfig []string
 	// ParticipantNodes, Sends, and Receives are the bus declarations carried
 	// by the plugin's Stage 1 declaration, recorded before the full parse so
 	// bus validation, implied views, and compilation know external endpoints.
@@ -129,6 +132,7 @@ func HoldDeclaredPlugins(ctx context.Context, spawner DeclaredSpawner, configs [
 			continue
 		}
 		declarations[i].Schemas = input.Schemas
+		declarations[i].WantsConfig = input.WantsConfig
 		declarations[i].ParticipantNodes = input.ParticipantNodes
 		declarations[i].Sends = input.Sends
 		declarations[i].Receives = input.Receives

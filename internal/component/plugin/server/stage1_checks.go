@@ -18,6 +18,7 @@ import (
 	"fmt"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -424,7 +425,24 @@ var stage1Checks = []stage1Check{
 		// declares no log line.
 		name: "schema-unchanged", section: sectionStage1, phase: stage1PhaseSink,
 		live: func(e *engineStartupSink, input *rpc.DeclareRegistrationInput) error {
-			return refuseChangedSchema(e.proc.Config(), input.Schemas)
+			cfg := e.proc.Config()
+			if err := refuseChangedSchema(cfg, input.Schemas); err != nil {
+				return err
+			}
+			if cfg.RunsExternalProgram() {
+				selected, scoped := e.s.pluginConfigureConfig(e.proc)
+				if !scoped {
+					schema, err := yang.DefaultLoader()
+					if err != nil {
+						return err
+					}
+					selected.schema = schema
+				}
+				if plan := selected.schema.Projection(cfg.Name); plan != nil {
+					return plan.CheckRoots(input.WantsConfig)
+				}
+			}
+			return nil
 		},
 		daemonState: "it compares the declared YANG modules with the ones the daemon read from the plugin when it started",
 	},

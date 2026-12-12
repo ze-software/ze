@@ -861,6 +861,22 @@ not treat a read timeout as an acknowledgement or a message boundary.
 <!-- source: internal/test/fixture/plugin_fixture_external_yang_unheld.go -- unheld-validate variant -->
 <!-- source: internal/test/fixture/register_external_yang.go -- init -->
 
+The `address` variant imports `policy:address-member` in its own module
+and in an augment. It requests only `acme-access`. Each callback prints
+the `resolved` field when present, including `[]` when the last answer
+is removed. The `address-wrong-root` variant requests only `policy` to
+check that Ze refuses the missing request for `acme-access`.
+<!-- source: internal/test/externalyang/register_address.go -- AddressConfig, AddressRules -->
+<!-- source: internal/test/fixture/plugin_fixture_external_yang.go -- externalYANGFinish -->
+
+`le test fixture storage/address-restore-live <ssh-port>` restores
+`group.conf`, `both.conf`, `other.conf` and `clear.conf` into the running
+daemon's `access.conf` through SSH. Each source changes the referenced
+group, both the group and the plugin settings, an unrelated group, or
+removes the reference. The test checks the callbacks on the same process
+across all four restores.
+<!-- source: internal/test/fixture/storage_address_restore.go -- storageAddressRestore -->
+
 Five UI session fixtures start a daemon with `plugin/external-yang` and drive an interactive SSH terminal or `show` commands against the published external module set: `ui/external-yang-session-editor` (editor completion, `?`, range refusal), `ui/external-yang-daemon-schema` (`show schema list`, `show yang tree config`), `ui/external-yang-session-save` (commit in a session, stop, and restart on the same disk store), `ui/external-yang-command-help` (YANG command help precedence over Stage 1 help), and `ui/external-yang-command-completion` (Tab completion of plugin commands and argument leaves).
 <!-- source: internal/test/fixture/ui_fixture_external_yang_session.go -- externalYANGSessionEditor, externalYANGDaemonSchema -->
 <!-- source: internal/test/fixture/ui_fixture_external_yang_save.go -- externalYANGSessionSave -->

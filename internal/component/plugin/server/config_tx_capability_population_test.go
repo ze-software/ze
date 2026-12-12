@@ -44,7 +44,7 @@ func TestCapabilityTransactionVerifierPopulation(t *testing.T) {
 			affected := make([]affectedPlugin, 0, len(plugins))
 			for _, pd := range plugins {
 				proc := s.procManager.Load().GetProcess(pd.name)
-				sections, err := reloadConfigSections(newTree, diff, proc.Registration())
+				sections, _, err := reloadConfigSections(nil, oldTree, newTree, diff, proc.Registration())
 				if err != nil {
 					t.Fatal(err)
 				}

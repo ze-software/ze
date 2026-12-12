@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -53,6 +54,8 @@ const reloadCompletionBudget = 90 * time.Second
 // Ownership is per participant: a transaction changing another root must still
 // accept the unchanged participants' pending configuration.
 type reloadAcceptance struct {
+	schema         *yang.Resolved
+	schemaErr      error
 	mu             sync.Mutex
 	completionGate chan struct{}
 	server         *Server
@@ -87,12 +90,27 @@ func (s *Server) DeferReloadAcceptance(ctx context.Context) (context.Context, fu
 	if pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance); pending != nil && pending.server == s {
 		return ctx, func(bool) error { return nil }
 	}
+	schema, err := yang.DefaultLoader()
+	return s.newReloadAcceptance(ctx, schema, err)
+}
+
+// schemaForReload returns the generation held for the whole transaction.
+// A standalone configure has no reload scope and captures its own generation.
+func schemaForReload(ctx context.Context) (*yang.Resolved, error) {
+	if pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance); pending != nil {
+		return pending.schema, pending.schemaErr
+	}
+	return yang.DefaultLoader()
+}
+
+func (s *Server) newReloadAcceptance(ctx context.Context, schema *yang.Resolved, schemaErr error) (context.Context, func(bool) error) {
 	lifetime := s.Context()
 	if lifetime == nil {
 		// A server used without Start has no processes; its caller owns lifetime.
 		lifetime = context.WithoutCancel(ctx)
 	}
 	pending := &reloadAcceptance{
+		schema: schema, schemaErr: schemaErr,
 		server: s, lifetime: lifetime, done: make(chan struct{}),
 		completionGate: make(chan struct{}, 1),
 	}
@@ -453,6 +471,7 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 			}
 			// The owner verifies the staged root through its named operation.
 			// Other roots and read recipients keep the ordinary verify path.
+			delete(participant.Projected, root)
 			participant.ConfigRoots = slices.DeleteFunc(participant.ConfigRoots, func(candidate string) bool { return root == candidate })
 			participant.WantsConfig = slices.DeleteFunc(participant.WantsConfig, func(candidate string) bool { return root == candidate })
 			verifySections[participant.Name] = slices.DeleteFunc(verifySections[participant.Name], func(section rpc.ConfigSection) bool { return root == section.Root })
@@ -631,7 +650,12 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 		}
 		defer close(done)
 
+		schema, err := schemaForReload(ctx)
+		if err != nil {
+			return nil, err
+		}
 		plan := &operationPlan{
+			schema:        schema,
 			gateway:       gateway,
 			txID:          req.TransactionID,
 			runningTree:   runningTree,
@@ -642,7 +666,7 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 			failedCh:      decomposeFailedCh,
 		}
 
-		changedRoots := sortedDiffRoots(req.Diffs)
+		changedRoots := sortedDiffRoots(req.Diffs, participants)
 		operations, err := plan.decomposeRoots(ctx, changedRoots, nil)
 		if err != nil {
 			return nil, err
@@ -668,6 +692,7 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 // operationPlan holds what every decompose call in one transaction shares, so
 // the call itself carries only what changes between roots.
 type operationPlan struct {
+	schema        *yang.Resolved
 	gateway       transaction.EventGateway
 	txID          string
 	runningTree   map[string]any
@@ -678,12 +703,8 @@ type operationPlan struct {
 	failedCh      <-chan transaction.ConfigOperationDecomposeAck
 }
 
-// decomposeRoots asks each root in turn for the operations it owns, and
-// returns them in root order.
-//
-// A root with no diff is asked once, with an empty diff section. That is the
-// binder whose own config did not change while the address it binds moves, and
-// the caller passes a root of that shape only once an address is disturbed.
+// decomposeRoots orders the requests by root. A projected change belongs to
+// one endpoint, even if other endpoints also decompose the same root.
 func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []string) ([]transaction.ConfigOperation, error) {
 	retainedRoots, _ := ctx.Value(retainedOperationRootsKey{}).(map[string]bool)
 	var operations []transaction.ConfigOperation
@@ -691,7 +712,6 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 		if retainedRoots[root] {
 			continue
 		}
-		decomposer, _ := transaction.OperationDecomposerFor(root)
 		activeRoot, err := marshalOperationRoot(p.runningTree, root)
 		if err != nil {
 			return nil, err
@@ -700,58 +720,95 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 		if err != nil {
 			return nil, err
 		}
-		sections := p.diffs[root]
-		if len(sections) == 0 {
-			sections = []transaction.DiffSection{{Root: root}}
+		req := transaction.DecomposeRequest{
+			TransactionID: p.txID, Root: root,
+			ActiveRoot: activeRoot, CandidateRoot: candidateRoot,
+			DisturbedAddresses: disturbed,
 		}
-		for _, diff := range sections {
-			ops, err := p.decomposeRoot(ctx, root, activeRoot, candidateRoot, diff, disturbed, decomposer)
-			if err != nil {
-				return nil, err
+		decomposer, registered := transaction.OperationDecomposerFor(root)
+		if registered {
+			for _, diff := range bindingDiffs(root, p.diffs[root], disturbed) {
+				req.Diff = diff
+				ops, err := decomposer(ctx, req)
+				if err != nil {
+					return nil, err
+				}
+				operations = append(operations, ops...)
 			}
-			operations = append(operations, ops...)
+		}
+		for _, participant := range p.participants {
+			if !decomposesRoot(participant, root) {
+				continue
+			}
+			plan := p.schema.Projection(participant.Name)
+			if registered && plan == nil {
+				continue
+			}
+			sections := participant.OwnedDiffs(root, p.diffs)
+			for _, diff := range bindingDiffs(root, sections, disturbed) {
+				req.Diff = diff
+				ops, err := p.decomposeRoot(ctx, participant.Name, plan, req)
+				if err != nil {
+					return nil, err
+				}
+				operations = append(operations, ops...)
+			}
 		}
 	}
 	return operations, nil
 }
 
-// decomposeRoot asks one root for its operations, through its in-process
-// decomposer where it registered one and over the plugin event where the
-// declaration is all the engine has.
-func (p *operationPlan) decomposeRoot(ctx context.Context, root, activeRoot, candidateRoot string, diff transaction.DiffSection, disturbed []string, decomposer transaction.OperationDecomposer) ([]transaction.ConfigOperation, error) {
-	if decomposer != nil {
-		return decomposer(ctx, transaction.DecomposeRequest{
-			TransactionID:      p.txID,
-			Root:               diff.Root,
-			ActiveRoot:         activeRoot,
-			CandidateRoot:      candidateRoot,
-			Diff:               diff,
-			DisturbedAddresses: disturbed,
-		})
+// A binder with no change of its own still answers for a disturbed address.
+func bindingDiffs(root string, sections []transaction.DiffSection, disturbed []string) []transaction.DiffSection {
+	if len(sections) == 0 && len(disturbed) > 0 {
+		return []transaction.DiffSection{{Root: root}}
 	}
+	return sections
+}
 
-	participant, ok := decomposingParticipantForRoot(p.participants, root)
-	if !ok {
-		return nil, nil
+func decomposesRoot(participant transaction.Participant, root string) bool {
+	if !slices.Contains(participant.ConfigRoots, root) {
+		return false
 	}
-	if p.gateway == nil {
-		return nil, fmt.Errorf("plugin %s declares operation decomposition for root %s but no event gateway is available", participant.Name, root)
-	}
-	payload, err := json.Marshal(transaction.ConfigOperationDecomposeEvent{
-		TransactionID:      p.txID,
-		Root:               root,
-		ActiveRoot:         activeRoot,
-		CandidateRoot:      candidateRoot,
-		Diff:               diff,
-		DisturbedAddresses: disturbed,
+	return slices.ContainsFunc(participant.ConfigOperations, func(decl transaction.ConfigOperationDecl) bool {
+		return decl.Decompose && decl.Root == root
 	})
+}
+
+// decomposeRoot pairs each section with answers from its own snapshot. A
+// plugin can retain the active answers for undo until the transaction settles.
+func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *yang.ProjectionPlan, req transaction.DecomposeRequest) ([]transaction.ConfigOperation, error) {
+	if p.gateway == nil {
+		return nil, fmt.Errorf("plugin %s declares operation decomposition for root %s but no event gateway is available", owner, req.Root)
+	}
+	event := transaction.ConfigOperationDecomposeEvent{
+		TransactionID:      p.txID,
+		Root:               req.Root,
+		ActiveRoot:         req.ActiveRoot,
+		CandidateRoot:      req.CandidateRoot,
+		Diff:               req.Diff,
+		DisturbedAddresses: req.DisturbedAddresses,
+	}
+	if plan != nil {
+		active, err := plan.Project(req.Root, config.PluginConfigMap(p.runningTree))
+		if err != nil {
+			return nil, err
+		}
+		candidate, err := plan.Project(req.Root, config.PluginConfigMap(p.candidateTree))
+		if err != nil {
+			return nil, err
+		}
+		event.ActiveResolved = active
+		event.CandidateResolved = candidate
+	}
+	payload, err := json.Marshal(event)
 	if err != nil {
-		return nil, fmt.Errorf("marshal operation decompose %s: %w", root, err)
+		return nil, fmt.Errorf("marshal operation decompose %s: %w", req.Root, err)
 	}
-	if _, err := p.gateway.EmitConfigEvent(transaction.EventOperationDecomposeFor(participant.Name), payload); err != nil {
-		return nil, fmt.Errorf("emit operation decompose %s: %w", root, err)
+	if _, err := p.gateway.EmitConfigEvent(transaction.EventOperationDecomposeFor(owner), payload); err != nil {
+		return nil, fmt.Errorf("emit operation decompose %s: %w", req.Root, err)
 	}
-	return waitDecomposeAck(ctx, participant.Name, root, p.okCh, p.failedCh)
+	return waitDecomposeAck(ctx, owner, req.Root, p.okCh, p.failedCh)
 }
 
 // bindingRoots returns the roots the second pass asks: the roots with a diff,
@@ -819,24 +876,13 @@ func checkDisturbanceSettled(disturbed []string, operations []transaction.Config
 
 // sortedDiffRoots returns the config roots this transaction has a diff on, in
 // a fixed order so two runs plan the same operations in the same sequence.
-func sortedDiffRoots(diffs map[string][]transaction.DiffSection) []string {
-	roots := make([]string, 0, len(diffs))
-	for root := range diffs {
-		roots = append(roots, root)
+func sortedDiffRoots(diffs map[string][]transaction.DiffSection, participants []transaction.Participant) []string {
+	roots := slices.Collect(maps.Keys(diffs))
+	for _, participant := range participants {
+		roots = slices.AppendSeq(roots, maps.Keys(participant.Projected))
 	}
 	slices.Sort(roots)
-	return roots
-}
-
-func decomposingParticipantForRoot(participants []transaction.Participant, root string) (transaction.Participant, bool) {
-	for _, participant := range participants {
-		for _, decl := range participant.ConfigOperations {
-			if decl.Decompose && decl.Root == root {
-				return participant, true
-			}
-		}
-	}
-	return transaction.Participant{}, false
+	return slices.Compact(roots)
 }
 
 func trySendDecomposeAck(done <-chan struct{}, ch chan<- transaction.ConfigOperationDecomposeAck, ack transaction.ConfigOperationDecomposeAck, txID, eventType string) {
@@ -948,23 +994,9 @@ func marshalOperationRoot(tree map[string]any, root string) (string, error) {
 // slice, the diff map the orchestrator expects, and the per-plugin verify
 // sections the RPC bridge hands back to SendConfigVerify.
 //
-// Participants are derived from the affected plugin registrations and
-// sorted so the "bgp" participant (if present) comes last. The orchestrator
-// emits events in participant order, and the bridge's synchronous dispatch
-// loop then applies to plugins in that order -- matching the legacy
-// reload.go semantic where BGP's peer reconciliation ran after every other
-// plugin committed.
-//
-// The diff map is taken straight from the same buildDiffSections helper
-// the legacy reload path used, so the shape of Added/Removed/Changed is
-// identical between the two paths.
-//
-// verifySections carries the per-plugin candidate subtree sections (built
-// by reload.go via ExtractConfigSubtree + WantsConfigRoots) straight
-// through to the bridge. The orchestrator's VerifyEvent payload carries
-// only the neutral diff representation, which is not the candidate shape
-// the SDK's OnConfigVerify contract expects; forwarding the sections
-// out-of-band preserves the contract without changing the orchestrator.
+// The shared diff map holds only ordinary changes. FilterDiffs overlays
+// each participant's answers there on a private copy. Verify receives the
+// full sections built from the same snapshot via the bridge.
 //
 // Wildcard config roots (["*"]) are expanded to the concrete (sorted)
 // list of roots present in the diff, because Participant.FilterDiffs does exact
@@ -1017,6 +1049,7 @@ func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff) ([]transa
 		})
 		participants = append(participants, transaction.Participant{
 			Name:             ap.proc.Name(),
+			Projected:        maps.Clone(ap.projected),
 			ConfigRoots:      expandWildcardRoots(owned, allRoots),
 			WantsConfig:      slices.Clone(reg.ConfigReads),
 			ConfigOperations: reg.ConfigOperations,

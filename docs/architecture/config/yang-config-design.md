@@ -618,6 +618,26 @@ The daemon and offline config commands publish external schemas once in
 their own processes. Offline config commands read Stage 1 declarations in
 query mode. The plugin exits after supplying its declaration.
 
+Both paths supply the explicit `wants-config` requests to
+`config.PublishExternalDeclarations`. During the join, Ze records the
+declaring endpoint of each external module. When two plugins augment the
+same container, the module of the leaf tells Ze which endpoint owns a
+failed reference, even if a list stores that leaf only as its key.
+Before publication, Ze builds a projection plan for each endpoint with
+projected leaves. Omitting the enclosing root from the request refuses
+the declaration and names the path and root. The same check runs on
+restart. The plans belong to the linked schema, so a reader that keeps
+that schema also keeps its plans. A plan's read dependencies grant no
+ownership and do not change the declared requests.
+
+Offline validation uses the same candidate for reference checks and for
+the host projections on all queried endpoints. For example, a change to
+the membership of a referenced group is visible to the projection even
+when the plugin's own section is unchanged. No callback runs.
+<!-- source: internal/component/config/yang/projection.go -- WithProjections, CheckRoots, ValidateProjections -->
+<!-- source: internal/component/config/yang/validator_instance.go -- appendError -->
+<!-- source: internal/component/config/validate_sections.go -- validateCustomSectionsSchema -->
+
 | Process | The module set it parses against | Caller |
 |---------|----------------------------------|--------|
 | The daemon, at `ze start` | The compiled-in set joined to the module of each declared external plugin, read from its live Stage 1 declaration | `joinDeclaredPlugins` in `cmd/ze/hub` |
@@ -1158,6 +1178,7 @@ the list present after its last member is removed. An absent leaf-list
 gets no check. For example, `policy-address-group` refuses a present empty
 list at a consumer and accepts one under a group's own `cidr`.
 <!-- source: internal/component/config/yang/reference_context.go -- ReferenceContext, RejectsEmptyLeafList -->
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 <!-- test: internal/component/config/yang/reference_typedef_test.go TestReferenceEmptyListSchema -->
 
 <!-- source: internal/component/config/yang/compiler/emit_type.go -- emitTypedefChain -->
@@ -1165,6 +1186,49 @@ list at a consumer and accepts one under a group's own `cidr`.
 <!-- source: internal/component/config/yang/reference_source.go -- ReferenceSourceValues -->
 <!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceWalk -->
 <!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceConflict -->
+
+### External reference projections
+
+An external program can use a shared type without a resolver in the program.
+The component that owns the reference registers a read and a function with
+`RegisterProjectionSource`. For example, the address group source reads
+`policy` from the same snapshot as the requested section. It calls
+`policygroup.ResolveStatic` once for the selected siblings. Live sources
+fail this check.
+
+`NewProjectionPlan` takes one endpoint's module names, explicit requests
+and joined schema. It checks all branches before any values exist. A leaf
+in an augment belongs to the module that instantiated it, even when its
+parent or grouping comes from another module. The endpoint must request
+the enclosing root in `wants-config`. The plan holds its schema and
+callbacks for that generation. A read can invalidate an answer. It grants
+no ownership and sends no section or diff from the dependency.
+
+`Project` takes the full active configuration in plugin map form. It emits
+records in qualified schema path order, then instance order. Each path
+includes the module and local name of each data node and the enclosing
+list keys in schema order. A key has its own record, even if the entry
+holds the key only in its map address. Its position is the entry's
+zero-based index among siblings. A leaf-list keeps the original positions
+of the selected tokens. For example, if `any` picks a different union
+branch in `[ any @noc ]`, the answer for `@noc` has position 1.
+An empty array clears all previous answers for a section. A section with
+no projection contract has no companion.
+
+<!-- source: internal/component/config/yang/projection.go -- RegisterProjectionSource, NewProjectionPlan, Project -->
+<!-- source: internal/component/config/yang/projection_walk.go -- project, emit -->
+<!-- source: internal/component/policy/register_projection.go -- projectAddressGroup -->
+<!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionMixed -->
+<!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionKeys -->
+
+The section builder omits an absent root on initial delivery. On removal
+it sends `{}` for data and `[]` for projected values. The diff builder
+compares the active and candidate answers for a single endpoint. It adds
+a changed answer once, including when the root also has raw changes.
+Swapping the snapshots builds the reverse replacement.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections, BuildEndpointDiffs -->
+<!-- test: internal/component/config/plugin_projection_test.go TestEndpointSectionRemoval -->
+<!-- test: internal/component/config/plugin_projection_test.go TestEndpointDiffMerge -->
 
 ### Layer 2: Custom Validators (`ze:validate`)
 

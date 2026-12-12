@@ -67,7 +67,7 @@ func TestReloadConfigSectionsDeliversReadersWhole(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sections, err := reloadConfigSections(tree, tc.diff, tc.reg)
+			sections, _, err := reloadConfigSections(nil, nil, tree, tc.diff, tc.reg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +99,7 @@ func TestReloadConfigSectionsAbsentRoots(t *testing.T) {
 	}
 	removed := &config.ConfigDiff{Removed: map[string]any{"bfd": map[string]any{}}}
 
-	sections, err := reloadConfigSections(tree, removed, reader)
+	sections, _, err := reloadConfigSections(nil, removed.Removed, tree, removed, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestReloadConfigSectionsAbsentRoots(t *testing.T) {
 		t.Fatalf("deleted bfd delivered %q, want {}", sections[1].Data)
 	}
 
-	sections, err = reloadConfigSections(map[string]any{"bfd": map[string]any{"x": 1}}, changedAt("bfd/x"), reader)
+	sections, _, err = reloadConfigSections(nil, nil, map[string]any{"bfd": map[string]any{"x": 1}}, changedAt("bfd/x"), reader)
 	if err != nil {
 		t.Fatal(err)
 	}

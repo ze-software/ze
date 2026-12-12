@@ -292,20 +292,24 @@ func publishSweepModules(t *testing.T, modules []configyang.ExternalModule) {
 		return
 	}
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
+	wants := make(map[string][]string)
 	for _, declaration := range externalyang.ConfigDeclarations() {
-		if len(declaration.ParticipantNodes) == 0 {
-			continue
-		}
 		selected := slices.ContainsFunc(modules, func(module configyang.ExternalModule) bool {
 			return module.Plugin == declaration.Plugin && module.Module == declaration.Module.Name
 		})
-		if selected {
+		if !selected {
+			continue
+		}
+		if len(declaration.WantsConfig) != 0 {
+			wants[declaration.Plugin] = append(wants[declaration.Plugin], declaration.WantsConfig...)
+		}
+		if len(declaration.ParticipantNodes) != 0 {
 			config.RecordExternalBusDecl(config.ExternalBusDecl{
 				Endpoint: declaration.Plugin, ParticipantNodes: declaration.ParticipantNodes,
 			})
 		}
 	}
-	if err := config.PublishExternalModules(modules); err != nil {
+	if err := config.PublishExternalDeclarations(modules, wants); err != nil {
 		t.Fatalf("publish the registered external fixture modules: %v", err)
 	}
 }

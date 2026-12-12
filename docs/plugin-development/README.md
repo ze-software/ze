@@ -231,8 +231,8 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `sdk.FamilyDecl` | Address family declaration (`Name` + `Mode`) |
 | `sdk.CommandDecl` | `Name` gives the command path. Optional fields describe the answer, completion, examples, failures and timeout. The command's YANG node defines its help, visibility and arguments |
 | `sdk.SchemaDecl` | One YANG module the plugin brings (`Module` + `Namespace` + `YANGText` + `Handlers`). `Registration.Schemas` holds one entry for each module |
-| `sdk.ConfigSection` | Config section (`Root` + `Data`) |
-| `sdk.ConfigDiffSection` | Config diff (`Root` + `Added` + `Removed` + `Changed`) |
+| `sdk.ConfigSection` | Config section (`Root`, `Data` and optional `Resolved`) |
+| `sdk.ConfigDiffSection` | Config diff (`Root`, `Added`, `Removed`, `Changed` and optional `Resolved`) |
 | `sdk.CapabilityDecl` | BGP capability for OPEN injection |
 | `sdk.RegistryCommand` | Command in the shared registry |
 <!-- source: pkg/plugin/sdk/sdk_types.go -- Registration, FamilyDecl, CommandDecl, SchemaDecl, ConfigSection, ConfigDiffSection, CapabilityDecl, RegistryCommand -->

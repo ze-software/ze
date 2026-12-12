@@ -176,3 +176,20 @@ func TestConfigRefusalIsNotFatalWithoutTheFlag(t *testing.T) {
 	assert.NoError(t, s.startupErr,
 		"a plugin that did not ask for a fatal refusal must not stop ze")
 }
+
+// VALIDATES: The host refuses a broken section before any Stage 2 request.
+// PREVENTS: A plugin starting with no restrictions after a serialization failure.
+func TestConfigureSectionBuildFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	s, proc, pluginMux := newStage2Server(t, ctx)
+	proc.SetRegistration(&plugin.PluginRegistration{WantsConfigRoots: []string{"example"}})
+	s.reactor = &mockReloadReactor{tree: map[string]any{"example": make(chan int)}}
+	err := s.deliverConfigRPC(ctx, proc)
+	require.ErrorContains(t, err, "marshal example config")
+	select {
+	case req := <-pluginMux.Requests():
+		t.Fatalf("unexpected request after section build failure: %v", req)
+	default:
+	}
+}

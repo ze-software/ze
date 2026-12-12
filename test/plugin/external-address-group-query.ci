@@ -1,0 +1,72 @@
+# Test: does offline validation use an external module's imported address member?
+# The real query must run in declaration mode even when validation fails.
+# VALIDATES: spec-policy-address-group AC-26.
+# PREVENTS: skipping the imported reference or starting the external service.
+
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=query.run:terminator=EOF_RUN
+if [ "$ZE_PLUGIN_MODE" != "declare" ]; then
+    echo started > started.marker
+    exit 1
+fi
+echo declared > "$1.marker"
+exec le test fixture plugin/external-yang "$2"
+EOF_RUN
+
+tmpfs=valid.conf:terminator=EOF_VALID
+bus { endpoint acme-access { external { run "sh query.run valid address"; } encoding json; } }
+policy { address-group noc { cidr [ 198.51.100.0/24 ]; } }
+acme-access { from @noc; }
+EOF_VALID
+
+tmpfs=unknown.conf:refused=config-yang-reference:terminator=EOF_UNKNOWN
+bus { endpoint acme-access { external { run "sh query.run unknown address"; } encoding json; } }
+policy { address-group noc { cidr [ 198.51.100.0/24 ]; } }
+acme-access { from @nco; }
+EOF_UNKNOWN
+
+tmpfs=empty.conf:refused=config-yang-reference:terminator=EOF_EMPTY
+bus { endpoint acme-access { external { run "sh query.run empty address"; } encoding json; } }
+policy { address-group standby { } }
+acme-access { from @standby; }
+EOF_EMPTY
+
+tmpfs=host.conf:terminator=EOF_HOST
+bus { endpoint acme-access { external { run "sh query.run host address"; } encoding json; } }
+bgp { router-id 10.0.0.1; }
+acme-access { from 192.0.2.7; }
+EOF_HOST
+
+tmpfs=missing.conf:terminator=EOF_MISSING
+bus { endpoint acme-access { external { run "sh query.run missing address-wrong-root"; } encoding json; } }
+EOF_MISSING
+
+cmd=foreground:seq=1:exec=ze config validate valid.conf:exit=0
+expect=stdout:contains=configuration valid: valid.conf
+expect=stdout:contains=queried external plugins: acme-access
+
+cmd=foreground:seq=2:exec=ze config validate unknown.conf:exit=1
+expect=stdout:pattern=acme-access from.*nco
+expect=stdout:contains=fix: set policy address-group nco cidr <prefix>, or delete acme-access from @nco
+
+cmd=foreground:seq=3:exec=ze config validate empty.conf:exit=1
+expect=stdout:contains=acme-access from names only empty address groups: @standby
+expect=stdout:contains=fix: set policy address-group standby cidr <prefix>
+
+cmd=foreground:seq=4:exec=ze config validate host.conf:exit=0
+expect=stdout:contains=configuration valid: host.conf
+cmd=foreground:seq=5:exec=ze cli -c "show config dump host.conf | json":exit=0
+expect=stdout:contains="192.0.2.7/32"
+reject=stdout:contains="192.0.2.7"
+
+cmd=foreground:seq=6:exec=ze config validate missing.conf:exit=1
+expect=stdout:contains=acme-access-conf:acme-access/acme-access-conf:from
+expect=stdout:contains=add "acme-access" to wants-config
+
+expect=file:path=valid.marker:exists=true
+expect=file:path=unknown.marker:exists=true
+expect=file:path=empty.marker:exists=true
+expect=file:path=host.marker:exists=true
+expect=file:path=missing.marker:exists=true
+expect=file:path=started.marker:absent=true

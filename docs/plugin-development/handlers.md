@@ -81,6 +81,7 @@ p.OnConfigure(func(sections []sdk.ConfigSection) error {
 |-------|------|-------------|
 | `Root` | `string` | Config root name (e.g., `"bgp"`) |
 | `Data` | `string` | JSON-encoded config data |
+| `Resolved` | `string` | Read-only JSON array for a root with [projected references](protocol.md#stage-2-config-engine-to-plugin) |
 
 Return `nil` to accept the config, or an error to reject (aborts startup).
 
@@ -270,6 +271,12 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error {
 | `Added` | `string` | JSON-encoded added config |
 | `Removed` | `string` | JSON-encoded removed config |
 | `Changed` | `string` | JSON-encoded changed config |
+| `Resolved` | `string` | Full replacement of the projected values. `[]` clears them |
+
+A change to a referenced definition can produce a diff with only `Root` and
+`Resolved`. When the root has projected references, refuse missing or malformed
+answers even if the config data alone would be valid.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointDiffs -->
 
 ### DeclareAppliesNothing
 

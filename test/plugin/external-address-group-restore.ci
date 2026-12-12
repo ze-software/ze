@@ -1,0 +1,158 @@
+# Test: does a live restore replace an external plugin's address answers?
+# Only the daemon can publish the source store and deliver it over the live SDK.
+# VALIDATES: spec-policy-address-group AC-26.
+# PREVENTS: applying raw data alone or retaining answers after removal.
+
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=access.conf:terminator=EOF_ACCESS
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.1 ]; }
+}
+acme-access { from @noc; target probe; }
+EOF_ACCESS
+
+tmpfs=group.conf:terminator=EOF_GROUP
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.2 ]; }
+}
+acme-access { from @noc; target probe; }
+EOF_GROUP
+
+tmpfs=both.conf:terminator=EOF_BOTH
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.3 ]; }
+}
+acme-access { from @noc; target edge; }
+EOF_BOTH
+
+tmpfs=other.conf:terminator=EOF_OTHER
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.3 ]; }
+    address-group other { cidr [ 192.0.2.4 ]; }
+}
+acme-access { from @noc; target edge; }
+EOF_OTHER
+
+tmpfs=clear.conf:terminator=EOF_CLEAR
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+bus {
+    endpoint acme-access {
+        external { run "le test fixture plugin/external-yang address"; }
+        encoding json;
+    }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.3 ]; }
+    address-group other { cidr [ 192.0.2.4 ]; }
+}
+acme-access { target edge; }
+EOF_CLEAR
+
+cmd=foreground:seq=1:exec=ze start access.conf:timeout=90s
+expect=stderr:pattern=external-yang configure root=acme-access .*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\\"192\.0\.2\.1/32\\"\]
+expect=stderr:pattern=external-yang verify root=acme-access leaves=\[acme-access/from=@noc acme-access/target=probe\] resolved=.*\\"192\.0\.2\.2/32\\"
+expect=stderr:pattern=external-yang apply root=acme-access added=\[\] removed=\[\] changed=\[\] resolved=.*\\"192\.0\.2\.2/32\\"
+expect=stderr:pattern=external-yang verify root=acme-access leaves=\[acme-access/from=@noc acme-access/target=edge\] resolved=.*\\"192\.0\.2\.3/32\\"
+expect=stderr:pattern=external-yang apply root=acme-access .*acme-access/target/new=edge .*acme-access/target/old=probe\] resolved=.*\\"192\.0\.2\.3/32\\"
+expect=stderr:contains=external-yang verify root=acme-access leaves=[acme-access/target=edge] resolved=[]
+expect=stderr:pattern=external-yang apply root=acme-access .*removed=\[acme-access/from=@noc\] changed=\[\] resolved=\[\]
+reject=stderr:pattern=(?s)(external-yang verify root=acme-access .*){4}
+reject=stderr:pattern=(?s)(external-yang apply root=acme-access .*){4}
+reject=stderr:pattern=external-yang .*root=policy
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+
+cmd=foreground:seq=2:exec=le test fixture storage/address-restore-live $PORT2:timeout=75s
+expect=exit:code=0
+expect=stdout:contains=OK: address-restore-live
+expect=key:path=file/active/access.conf:contains=target edge
+expect=key:path=meta/config/access.conf/candidate:absent=true

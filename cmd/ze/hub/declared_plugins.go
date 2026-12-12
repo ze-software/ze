@@ -76,10 +76,12 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 	declarations := pluginserver.HoldDeclaredPlugins(ctx, spawner,
 		pluginServerConfigs(firstPass.External, firstPass.ConfigDir),
 		zeconfig.EnvironmentEntries(firstPass.Environment))
+	wants := make(map[string][]string, len(declarations))
 	for _, declaration := range declarations {
 		if declaration.Err != nil {
 			continue
 		}
+		wants[declaration.Plugin] = declaration.WantsConfig
 		zeconfig.RecordExternalBusDecl(zeconfig.ExternalBusDecl{
 			Endpoint:         declaration.Plugin,
 			ParticipantNodes: declaration.ParticipantNodes,
@@ -90,7 +92,7 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 	// Published even when no plugin declared a module: the set is then
 	// recorded as holding no external module, which is what a plugin
 	// restarted later is compared with.
-	if err := zeconfig.PublishExternalModules(declaredModules(declarations)); err != nil {
+	if err := zeconfig.PublishExternalDeclarations(declaredModules(declarations), wants); err != nil {
 		return declarations, err
 	}
 	return declarations, nil

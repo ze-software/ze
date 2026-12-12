@@ -284,7 +284,13 @@ func ReadSelectedRestoreSource(ctx context.Context, path, sourceName, deviceName
 		if err != nil {
 			return nil, err
 		}
-		return config.BuildPluginConfigSections(tree.ToPluginMap(), roots)
+		snapshot := tree.ToPluginMap()
+		if err := config.CheckEndpointSections(nil, snapshot); err != nil {
+			return nil, err
+		}
+		// Saved input selectors are compiled-in readers. Only these readers
+		// share the union of their registered roots during source selection.
+		return config.BuildPluginConfigSections(snapshot, roots)
 	})
 }
 

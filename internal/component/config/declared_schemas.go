@@ -107,8 +107,8 @@ type DeclaredSchemas struct {
 	// of, less the ones the daemon started with that declaration and that
 	// declared no module (RecordStartedPlugins).
 	plugins []string
-	// offline is true in a process whose module set this file fixed to the
-	// compiled-in one: a command that runs with no daemon. It is false in a
+	// offline is true when a command fixed the module set by querying its
+	// declared plugins, including a command that declared none. It is false in a
 	// process whose set was fixed before this file read a config, as a
 	// running daemon's is.
 	offline bool
@@ -143,14 +143,8 @@ func (d *DeclaredSchemas) WithoutSchema() []string {
 	return slices.Clone(d.plugins)
 }
 
-// Offline reports whether the step ran in a command with no daemon: a process
-// whose module set this file fixed to the compiled-in one. It is false in a
-// running daemon, whose set was fixed before this file read a config.
-//
-// It is the one answer to "is there a daemon in this process" for a caller
-// that reads a declared plugin from its program only inside one: with no
-// daemon ze starts no external plugin (`show plugin declarations config`,
-// through readConfiguredPlugins).
+// Offline reports whether a command fixed the module set without a daemon.
+// A running daemon already holds its external declarations.
 func (d *DeclaredSchemas) Offline() bool {
 	return d.offline
 }
@@ -331,8 +325,7 @@ func ExternalPluginNames(names []string) string {
 // declaredStep records what this file did to the process's module set.
 var declaredStep struct {
 	mu sync.Mutex
-	// fixedHere is true once this file fixed the process's module set to the
-	// compiled-in one, which only a process with no daemon in it lets it do.
+	// fixedHere records that this step published the offline module set.
 	fixedHere bool
 	// started is the external plugins the daemon in this process started at
 	// boot, with what each declared (RecordStartedPlugins). It is nil in a
@@ -448,31 +441,18 @@ func HasUnresolvedExternalPlugins(sources ...ConfigSource) bool {
 // config schema of. It is the one step every command that parses a config
 // with no daemon calls, in place of YANGSchema, before it parses.
 //
-// It starts no program, in any process (owner ruling: with no daemon running
-// ze starts no external plugin, and what needs one is not available then).
-//
 //  1. FirstPass reads the plugin declarations of each source.
-//  2. In a process whose module set is not fixed yet (yang.ModuleSetFixed), a
-//     command that runs with no daemon, the set is fixed to the compiled-in
-//     one. In a process whose set is already fixed, a running daemon that
-//     joined its plugins' modules when it started, nothing is published.
-//  3. The schema of the process's set is answered, for the full parse.
-//
-// A section only an external plugin's schema defines is therefore refused by
-// the full parse of a command with no daemon, as a name the schema does not
-// define, and DeclaredSchemas.ParseRefusal says why and names the command that
-// gets a running ze to check it: `ze config validate <file>`, which asks the
-// daemon first, for a command that asked none, and the fix of the failed ask
-// for one that did (Unanswered). Inside a daemon the same section parses when the
-// daemon started with the plugin, and is refused naming the restart when it
-// did not. A plugin the daemon started that declared no module is never named
-// there: it defines no section (RecordStartedPlugins).
+//  2. Unless the module set is already fixed, query the programs in
+//     declaration mode and publish the joined schema and projection plans.
+//     A running daemon keeps the set it joined at startup.
+//  3. Return the schema for the full parse. DeclaredSchemas.ParseRefusal
+//     explains an unknown section when a plugin's schema was unavailable.
 //
 // A source the first pass refuses declares nothing here: the caller's full
 // parse refuses the same `plugin` or `environment` block with the message it
 // always gave.
 //
-// The error is a schema that does not build.
+// A failed query or join stops the parse.
 //
 // The caller MUST call it before the first full parse of the process. Safe
 // for concurrent use.
@@ -527,7 +507,7 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 		for _, bd := range busDecls {
 			RecordExternalBusDecl(bd)
 		}
-		if err := PublishExternalModules(modules); err != nil {
+		if err := PublishExternalDeclarations(modules, queried.wants); err != nil {
 			return nil, err
 		}
 		declaredStep.fixedHere = true
@@ -581,6 +561,7 @@ func LookupConfigFamily(name string) (family.Family, bool) {
 type queriedDeclarations struct {
 	names    []string
 	families []rpc.FamilyDecl
+	wants    map[string][]string
 }
 
 // queryExternalDeclarations asks each declared external program for its Stage 1
@@ -597,7 +578,7 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 	}
 	var modules []yang.ExternalModule
 	busDecls := make([]ExternalBusDecl, 0, len(externals))
-	var queried queriedDeclarations
+	queried := queriedDeclarations{wants: make(map[string][]string, len(externals))}
 
 	for _, pc := range externals {
 		q := plugin.QueryDeclaration(context.Background(), pc, budget)
@@ -638,6 +619,7 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 			Receives:         q.Declaration.Receives,
 		})
 		queried.names = append(queried.names, pc.Name)
+		queried.wants[pc.Name] = q.Declaration.WantsConfig
 		queried.families = append(queried.families, q.Declaration.Families...)
 	}
 	return modules, busDecls, queried, nil

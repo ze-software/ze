@@ -897,6 +897,15 @@ module ze-plugin-callback {
                          reordered list travels inside it.";
                     ze:help "JSON-encoded config data for this root";
                 }
+                leaf resolved {
+                    type string { length "2..max"; }
+                    description
+                        "Ze supplies this JSON array for a root with projected references.
+                         It replaces all previous answers for this root. An empty array
+                         clears them. The plugin must refuse missing or malformed answers
+                         for a projected root and must keep data unchanged.";
+                    ze:help "Read-only reference values for this root.";
+                }
             }
             list bus-catalog {
                 key "message";

@@ -1096,6 +1096,9 @@ const (
 type ConfigSection struct {
 	Root string `json:"root"` // Config root name (e.g., "bgp")
 	Data string `json:"data"` // JSON-encoded config data
+	// Resolved replaces this root's projected values. A projected root MUST
+	// carry a JSON array, including [] to clear all previous values.
+	Resolved string `json:"resolved,omitempty"`
 }
 
 // ConfigureInput is the input for ze-plugin-callback:configure (Stage 2).
@@ -1847,6 +1850,9 @@ type ConfigDiffSection struct {
 	Added   string `json:"added,omitempty"`   // JSON-encoded added config
 	Removed string `json:"removed,omitempty"` // JSON-encoded removed config
 	Changed string `json:"changed,omitempty"` // JSON-encoded changed config
+	// Resolved replaces this root's projected values. A projected root MUST
+	// carry a JSON array, including [] to clear all previous values.
+	Resolved string `json:"resolved,omitempty"`
 }
 
 // ConfigApplyInput is the input for ze-plugin-callback:config-apply.

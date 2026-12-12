@@ -625,6 +625,12 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		}
 	}
 
+	schema, schemaErr := schemaForReload(ctx)
+	if schemaErr != nil {
+		return schemaErr
+	}
+	selected.schema = schema
+
 	// Step (a): Spawn processes via PluginManager (ProcessSpawner).
 	if s.spawner == nil {
 		return errNoProcessspawnerSetCallSetprocessspawner
@@ -928,7 +934,15 @@ func (s *Server) handleProcessStartupRPC(proc *process.Process) {
 // handshakes). A restart passes its handshake bound (restartHandshake) and nil.
 func (s *Server) handleProcessStartupRPCWithin(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator) {
 	scoped := []*process.Process{proc}
-	if err := s.bindConfigureConfig(scoped, s.currentConfigureConfig()); err != nil {
+	selected := s.currentConfigureConfig()
+	schema, err := schemaForReload(ctx)
+	if err != nil {
+		logger().Error("plugin Configure schema unavailable", "plugin", proc.Name(), "error", err,
+			"code", diagnostic.CodeDoctorInternalDefect)
+		return
+	}
+	selected.schema = schema
+	if err := s.bindConfigureConfig(scoped, selected); err != nil {
 		logger().Error("plugin Configure scope refused", "plugin", proc.Name(), "error", err)
 		return
 	}
@@ -1450,9 +1464,8 @@ func (s *Server) deliverConfigRPC(ctx context.Context, proc *process.Process) er
 
 // deliverConfigRPCWithCoordinator sends configuration to a plugin via RPC
 // (Stage 2). Sends ze-plugin-callback:configure RPC to the plugin. Returns a
-// non-nil error (aborting the shared driver) only when the send fails; a
-// build-sections error is logged and delivery proceeds with whatever sections
-// were built.
+// non-nil error if building any section fails or the RPC fails. Never send
+// a partial configuration after a failed build.
 func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator) error {
 	return s.deliverConfigRPCWithRefresh(ctx, proc, coord, false)
 }
@@ -1476,12 +1489,17 @@ func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.
 	// and recovery callbacks use their process-owned selection throughout.
 	if !scoped {
 		selected = s.currentConfigureConfig()
+		schema, err := schemaForReload(ctx)
+		if err != nil {
+			return err
+		}
+		selected.schema = schema
 	}
 	if len(reg.WantsConfigRoots) > 0 && selected.tree != nil {
 		var err error
-		sections, err = config.BuildPluginConfigSections(selected.tree, reg.WantsConfigRoots)
+		sections, err = config.BuildEndpointSections(selected.schema.Projection(proc.Name()), nil, selected.tree, reg.WantsConfigRoots)
 		if err != nil {
-			logger().Error("deliverConfigRPC: build config sections", "plugin", proc.Name(), "error", err)
+			return fmt.Errorf("build sections for plugin %q: %w", proc.Name(), err)
 		}
 	}
 	restore := selected.restore

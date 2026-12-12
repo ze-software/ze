@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configorder"
@@ -190,11 +191,15 @@ func VerifyPluginConfigMapTransition(previousTree, configTree map[string]any) []
 	if err := refuseRedistributeRulesMap(configTree); err != nil {
 		errs = append(errs, err)
 	}
+	if err := CheckEndpointSections(previousTree, configTree); err != nil {
+		errs = append(errs, err)
+	}
 	for _, reg := range registry.AllWithoutYANG() {
 		if reg.InProcessConfigVerifier == nil || len(reg.ConfigRoots) == 0 {
 			continue
 		}
-		sections, err := buildPluginConfigSectionsTransition(previousTree, configTree, reg.ConfigSectionRoots())
+		// Compiled-in verifiers receive their explicit read sections.
+		sections, err := BuildEndpointSections(nil, previousTree, configTree, reg.ConfigSectionRoots())
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", reg.Name, err))
 			continue
@@ -209,24 +214,20 @@ func VerifyPluginConfigMapTransition(previousTree, configTree map[string]any) []
 	return errs
 }
 
-func buildPluginConfigSectionsTransition(previousTree, configTree map[string]any, roots []string) ([]rpc.ConfigSection, error) {
-	sections := make([]rpc.ConfigSection, 0, len(roots))
-	for _, root := range roots {
-		subtree := ExtractConfigSubtree(configTree, root)
-		if subtree == nil {
-			if previousTree == nil || ExtractConfigSubtree(previousTree, root) == nil {
-				continue
-			}
-			sections = append(sections, rpc.ConfigSection{Root: root, Data: "{}"})
-			continue
-		}
-		data, err := json.Marshal(subtree)
-		if err != nil {
-			return nil, fmt.Errorf("marshal %s config: %w", root, err)
-		}
-		sections = append(sections, rpc.ConfigSection{Root: root, Data: string(data)})
+// CheckEndpointSections validates external projections without running plugin
+// callbacks. Static verification and restore MUST use the candidate snapshot.
+func CheckEndpointSections(previous, candidate map[string]any) error {
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		return err
 	}
-	return sections, nil
+	for _, endpoint := range schema.ProjectionEndpoints() {
+		plan := schema.Projection(endpoint)
+		if _, err := BuildEndpointSections(plan, previous, candidate, plan.Roots()); err != nil {
+			return fmt.Errorf("%s: %w", endpoint, err)
+		}
+	}
+	return nil
 }
 
 // JoinPluginConfigVerifyErrors converts verifier errors into a single message
@@ -246,22 +247,103 @@ func JoinPluginConfigVerifyErrors(errs []error) error {
 	return errors.New(b.String())
 }
 
-// BuildPluginConfigSections builds the ConfigSection payload expected by
-// OnConfigVerify from a full candidate config tree and declared config roots.
+// BuildPluginConfigSections builds initial sections for a compiled-in reader.
+// External endpoints MUST use BuildEndpointSections with their held plan.
 func BuildPluginConfigSections(configTree map[string]any, roots []string) ([]rpc.ConfigSection, error) {
+	return BuildEndpointSections(nil, nil, configTree, roots)
+}
+
+// BuildEndpointSections pairs each requested section with answers from the
+// same immutable snapshot. Callers MUST pass the endpoint's plan from the
+// joined schema, nil for no contract. A nil previous means initial delivery.
+func BuildEndpointSections(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string) ([]rpc.ConfigSection, error) {
+	return BuildReloadSections(plan, previous, candidate, roots, nil)
+}
+
+// BuildReloadSections also delivers changed roots that are absent from both
+// visible trees. Editing only inactive members still selects the leaf owner.
+// Callers MUST supply the held plan and mark only effective changes.
+func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string, changed map[string]bool) ([]rpc.ConfigSection, error) {
+	active := PluginConfigMap(candidate)
+	before := PluginConfigMap(previous)
 	sections := make([]rpc.ConfigSection, 0, len(roots))
 	for _, root := range roots {
-		subtree := ExtractConfigSubtree(configTree, root)
+		subtree := extractVisibleSubtree(active, root)
+		section := rpc.ConfigSection{Root: root}
+		if plan != nil {
+			resolved, err := plan.Project(root, active)
+			if err != nil {
+				return nil, err
+			}
+			section.Resolved = resolved
+		}
 		if subtree == nil {
-			continue
+			if !changed[root] {
+				if extractVisibleSubtree(before, root) == nil {
+					continue
+				}
+			}
+			section.Data = "{}"
+		} else {
+			data, err := json.Marshal(subtree)
+			if err != nil {
+				return nil, fmt.Errorf("marshal %s config: %w", root, err)
+			}
+			section.Data = string(data)
 		}
-		data, err := json.Marshal(subtree)
-		if err != nil {
-			return nil, fmt.Errorf("marshal %s config: %w", root, err)
-		}
-		sections = append(sections, rpc.ConfigSection{Root: root, Data: string(data)})
+		sections = append(sections, section)
 	}
 	return sections, nil
+}
+
+// BuildEndpointDiffs merges projected changes into one endpoint's ordinary
+// diffs. Pass nil ordinary to select changed projections alone. Callers MUST
+// pass the same plan for both snapshots and swap snapshots for undo.
+func BuildEndpointDiffs(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string, ordinary []rpc.ConfigDiffSection) ([]rpc.ConfigDiffSection, error) {
+	requested := make(map[string]bool, len(roots))
+	for _, root := range roots {
+		requested[root] = true
+	}
+	indices := make(map[string]int, len(ordinary))
+	var diffs []rpc.ConfigDiffSection
+	for _, raw := range ordinary {
+		if !requested[raw.Root] {
+			continue
+		}
+		if _, duplicate := indices[raw.Root]; duplicate {
+			return nil, fmt.Errorf("duplicate configuration diff for root %q", raw.Root)
+		}
+		raw.Resolved = ""
+		indices[raw.Root] = len(diffs)
+		diffs = append(diffs, raw)
+	}
+	if plan == nil {
+		return diffs, nil
+	}
+	before := PluginConfigMap(previous)
+	active := PluginConfigMap(candidate)
+	for _, root := range roots {
+		if !requested[root] {
+			continue
+		}
+		delete(requested, root)
+		resolved, err := plan.Project(root, active)
+		if err != nil {
+			return nil, err
+		}
+		if i, changed := indices[root]; changed {
+			diffs[i].Resolved = resolved
+			continue
+		}
+		old, err := plan.Project(root, before)
+		if err != nil {
+			return nil, err
+		}
+		if old != resolved {
+			diffs = append(diffs, rpc.ConfigDiffSection{Root: root, Resolved: resolved})
+		}
+	}
+	return diffs, nil
 }
 
 // ExtractConfigSubtree extracts a subtree visible to plugins and wraps it in
@@ -274,7 +356,10 @@ func BuildPluginConfigSections(configTree map[string]any, roots []string) ([]rpc
 // it has to refuse. Every list NESTED in the extracted subtree already carries
 // its own order, because the subtree carries the container that holds both.
 func ExtractConfigSubtree(configTree map[string]any, path string) any {
-	configTree = PluginConfigMap(configTree)
+	return extractVisibleSubtree(PluginConfigMap(configTree), path)
+}
+
+func extractVisibleSubtree(configTree map[string]any, path string) any {
 	if path == "*" {
 		return configTree
 	}
@@ -293,6 +378,7 @@ func ExtractConfigSubtree(configTree map[string]any, path string) any {
 		}
 		parent = m
 		current = m[part]
+		// refuse-by-default: guards BuildReloadSections -- nil marks an absent root so the caller omits it initially and sends {} on removal
 		if current == nil {
 			return nil
 		}

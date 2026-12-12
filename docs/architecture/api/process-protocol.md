@@ -598,6 +598,14 @@ section.
 <!-- source: internal/component/pki/register_local_ca_projection.go -- init -->
 <!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPCWithCoordinator -->
 
+A requested section with projected references carries a read-only `resolved`
+JSON string alongside `root` and `data`. Ze builds both from the same active
+snapshot. A build failure stops delivery before the configure callback.
+See [Stage 2](../../plugin-development/protocol.md#stage-2-config-engine-to-plugin)
+for the record format and refusal rules.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections -->
+<!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPCWithRefresh -->
+
 **A Stage 2 error response is a REFUSAL, and a dead transport is not.** A
 plugin that cannot take the configuration it was sent answers `#<id> error`
 with the reason. The engine reads that response, stops the plugin, and stops ze
@@ -6178,6 +6186,13 @@ its roots and the restart that applies the change at startup:
 | `added` | `string` | JSON-encoded added config |
 | `removed` | `string` | JSON-encoded removed config |
 | `changed` | `string` | JSON-encoded changed config |
+| `resolved` | `string` | Complete JSON array for projected roots. `[]` clears previous answers |
+
+A dependency can change only the answers. In that case the recipient gets
+a diff with `root` and `resolved` alone. The dependency gives no access to
+its own data or changes.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointDiffs -->
+<!-- test: internal/component/config/plugin_projection_test.go TestEndpointDiffProjection -->
 
 **Writer judgement and FIB process transitions on reload:**
 

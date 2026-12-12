@@ -1,0 +1,100 @@
+# Test: does a running external plugin see one replacement per effective change?
+# Drive the daemon's reload path from a real process and observe a second process.
+# VALIDATES: spec-policy-address-group AC-26.
+# PREVENTS: stale answers, extra policy deliveries and applying a refused candidate.
+
+option=timeout:value=60s
+
+stdin=ze-bgp:terminator=EOF_START
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy { address-group noc { cidr [ 192.0.2.1 ]; } }
+acme-access { from @noc; target probe; }
+EOF_START
+
+tmpfs=group.conf:terminator=EOF_GROUP
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy { address-group noc { cidr [ 192.0.2.2 ]; } }
+acme-access { from @noc; target probe; }
+EOF_GROUP
+
+tmpfs=both.conf:terminator=EOF_BOTH
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy { address-group noc { cidr [ 192.0.2.3 ]; } }
+acme-access { from @noc; target edge; }
+EOF_BOTH
+
+tmpfs=other.conf:terminator=EOF_OTHER
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.3 ]; }
+    address-group other { cidr [ 192.0.2.4 ]; }
+}
+acme-access { from @noc; target edge; }
+EOF_OTHER
+
+tmpfs=refuse.conf:terminator=EOF_REFUSE
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.5 ]; }
+    address-group other { cidr [ 192.0.2.4 ]; }
+}
+acme-access { from @noc; target refuse-me; }
+EOF_REFUSE
+
+tmpfs=clear.conf:terminator=EOF_CLEAR
+bus {
+    endpoint live-stages { external { run "le test fixture reload/live-stages stages.script"; } encoding json; }
+    endpoint acme-access { external { run "le test fixture plugin/external-yang address"; } encoding json; }
+}
+policy {
+    address-group noc { cidr [ 192.0.2.3 ]; }
+    address-group other { cidr [ 192.0.2.4 ]; }
+}
+acme-access { target edge; }
+EOF_CLEAR
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+reload group.conf
+has show system reload | status => "last-outcome":"applied"
+reload both.conf
+has show system reload | status => "last-outcome":"applied"
+reload other.conf
+has show system reload | status => "last-outcome":"applied"
+reload refuse.conf
+has show system reload | status => "last-outcome":"failed"
+reload clear.conf
+has show system reload | status => "last-outcome":"applied"
+say ADDRESS-GROUP: changes applied and refusal checked
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=ADDRESS-GROUP: changes applied and refusal checked
+expect=stderr:pattern=external-yang configure root=acme-access .*\\"token\\":\\"@noc\\",\\"kind\\":\\"group\\",\\"ipv4\\":\[\\"192.0.2.1/32\\"\]
+expect=stderr:pattern=external-yang verify root=acme-access leaves=\[acme-access/from=@noc acme-access/target=probe\] resolved=.*\\"192.0.2.2/32\\"
+expect=stderr:pattern=external-yang apply root=acme-access added=\[\] removed=\[\] changed=\[\] resolved=.*\\"192.0.2.2/32\\"
+expect=stderr:pattern=external-yang verify root=acme-access leaves=\[acme-access/from=@noc acme-access/target=edge\] resolved=.*\\"192.0.2.3/32\\"
+expect=stderr:pattern=external-yang apply root=acme-access .*acme-access/target/new=edge .*acme-access/target/old=probe\] resolved=.*\\"192.0.2.3/32\\"
+expect=stderr:pattern=external-yang verify root=acme-access .*target=refuse-me.*\\"192.0.2.5/32\\"
+expect=stderr:contains=external-yang verify root=acme-access leaves=[acme-access/target=edge] resolved=[]
+expect=stderr:pattern=external-yang apply root=acme-access .*removed=\[acme-access/from=@noc\] changed=\[\] resolved=\[\]
+reject=stderr:pattern=(?s)(external-yang verify root=acme-access .*){5}
+reject=stderr:pattern=(?s)(external-yang apply root=acme-access .*){4}
+reject=stderr:pattern=external-yang apply root=acme-access .*(refuse-me|192.0.2.5/32)
+reject=stderr:pattern=external-yang .*root=policy
+reject=stderr:pattern=ZE-OBSERVER-FAIL

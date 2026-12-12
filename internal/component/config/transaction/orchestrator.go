@@ -85,6 +85,7 @@ var ErrShutdown = errors.New("config transaction canceled by shutdown")
 
 // Participant describes a plugin participating in a config transaction.
 type Participant struct {
+	Projected        map[string]string // Replacement JSON by affected owned root. Nil for ordinary participants.
 	Name             string
 	ConfigRoots      []string // Roots this plugin owns.
 	WantsConfig      []string // Roots this plugin reads (not owner).
@@ -811,6 +812,24 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 	return &TxResult{State: StateCommitted, Operations: sorted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
 }
 
+// OwnedDiffs returns the effective sections for one of this participant's
+// ConfigRoots. Callers MUST check ownership before asking for the root.
+// A projected change alone creates a section only for this participant.
+func (p Participant) OwnedDiffs(root string, allDiffs map[string][]DiffSection) []DiffSection {
+	sections := allDiffs[root]
+	resolved, projected := p.Projected[root]
+	if !projected {
+		return sections
+	}
+	// The shared diff has at most one section per root.
+	section := DiffSection{Root: root}
+	if len(sections) > 0 {
+		section = sections[0]
+	}
+	section.Resolved = resolved
+	return []DiffSection{section}
+}
+
 // FilterDiffs returns the diff sections this participant receives, deduplicating
 // roots in ConfigRoots and WantsConfig. A nonempty result defines section verify
 // participation, for both the coordinator and bridges staging verify answers.
@@ -818,10 +837,11 @@ func (p Participant) FilterDiffs(allDiffs map[string][]DiffSection) []DiffSectio
 	seen := make(map[string]bool, len(p.ConfigRoots)+len(p.WantsConfig))
 	var result []DiffSection
 	for _, root := range p.ConfigRoots {
-		if sections, ok := allDiffs[root]; ok && !seen[root] {
-			seen[root] = true
-			result = append(result, sections...)
+		if seen[root] {
+			continue
 		}
+		seen[root] = true
+		result = append(result, p.OwnedDiffs(root, allDiffs)...)
 	}
 	for _, root := range p.WantsConfig {
 		if sections, ok := allDiffs[root]; ok && !seen[root] {
@@ -952,7 +972,7 @@ func (o *TxCoordinator) checkOperationRootCoverage(ops []ConfigOperation, diffs 
 		// A root it reads (WantsConfig) is another plugin's: it reaches the
 		// reader's verify through FilterDiffs, and the owner applies it.
 		for _, root := range p.ConfigRoots {
-			for _, section := range diffs[root] {
+			for _, section := range p.OwnedDiffs(root, diffs) {
 				if _, ok := owned[section.Root]; ok {
 					continue
 				}

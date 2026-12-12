@@ -3,7 +3,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -210,7 +210,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		return errors.Join(s.restoreOriginalJournals(pending, undo, undo.before, nil), pending.completeBatchesBounded(false))
 	}
 	if undo.restored == nil {
-		restoreCtx, _ := s.DeferReloadAcceptance(pending.lifetime)
+		restoreCtx, _ := s.newReloadAcceptance(pending.lifetime, pending.schema, pending.schemaErr)
 		restoring, _ := restoreCtx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 		s.seedReloadTransactions(restoreCtx)
 		for name := range pending.operationOwners() {
@@ -255,11 +255,12 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 				continue
 			}
 			participant.proc = current
-			sections, err := reloadConfigSections(undo.before, pluginDiff, current.Registration())
+			sections, projected, err := reloadConfigSections(pending.schema.Projection(current.Name()), undo.after, undo.before, pluginDiff, current.Registration())
 			if err != nil {
 				return errors.Join(err, restoring.finishWithLock(false, false))
 			}
 			participant.sections = sections
+			participant.projected = projected
 			affected = append(affected, participant)
 		}
 		// Restore the pre-reload bus config and tree before running reverse
@@ -345,30 +346,62 @@ func (a *reloadAcceptance) completeBatchesBounded(accepted bool) error {
 // a bfd edit must reach BGP, with the bgp section, to be checked at all. A root
 // absent from the tree that did not change is not delivered, so a reader is
 // never told its own root was deleted.
-func reloadConfigSections(tree map[string]any, diff *config.ConfigDiff, reg *plugin.PluginRegistration) ([]rpc.ConfigSection, error) {
-	roots := reg.WantsConfigRoots
-	whole := false
-	if len(reg.ConfigReads) > 0 {
-		whole = slices.ContainsFunc(roots, func(root string) bool { return rootHasChanges(diff, root) })
+//
+// The caller MUST pass the same endpoint plan for the forward and reverse
+// transition. Inferred reads only invalidate the answer on a requested root.
+func reloadConfigSections(plan *yang.ProjectionPlan, previous, tree map[string]any, diff *config.ConfigDiff, reg *plugin.PluginRegistration) ([]rpc.ConfigSection, map[string]string, error) {
+	changed := make(map[string]bool)
+	var invalidated []string
+	hasChanges := func(root string) bool { return rootHasChanges(diff, root) }
+	for _, root := range reg.WantsConfigRoots {
+		if hasChanges(root) {
+			changed[root] = true
+		}
+		if plan == nil {
+			continue
+		}
+		if changed[root] {
+			invalidated = append(invalidated, root)
+			continue
+		}
+		if slices.ContainsFunc(plan.Reads(root), hasChanges) {
+			invalidated = append(invalidated, root)
+		}
 	}
-	var sections []rpc.ConfigSection
-	for _, root := range roots {
-		changed := rootHasChanges(diff, root)
-		if !changed && !whole {
-			continue
-		}
-		subtree := ExtractConfigSubtree(tree, root)
-		if subtree == nil {
-			if changed {
-				sections = append(sections, rpc.ConfigSection{Root: root, Data: "{}"})
-			}
-			continue
-		}
-		data, err := json.Marshal(subtree)
+	if len(invalidated) > 0 {
+		answers, err := config.BuildEndpointDiffs(plan, previous, tree, invalidated, nil)
 		if err != nil {
-			return nil, fmt.Errorf("marshal %s config: %w", root, err)
+			return nil, nil, err
 		}
-		sections = append(sections, rpc.ConfigSection{Root: root, Data: string(data)})
+		for _, answer := range answers {
+			changed[answer.Root] = true
+		}
 	}
-	return sections, nil
+	if len(changed) == 0 {
+		return nil, nil, nil
+	}
+	roots := reg.WantsConfigRoots
+	if len(reg.ConfigReads) == 0 {
+		roots = slices.DeleteFunc(slices.Clone(roots), func(root string) bool { return !changed[root] })
+	}
+	sections, err := config.BuildReloadSections(plan, previous, tree, roots, changed)
+	if err != nil {
+		return nil, nil, err
+	}
+	// ConfigReads can add unchanged sections to verify. Only changed roots
+	// may contribute an effective diff to apply.
+	var projected map[string]string
+	for _, section := range sections {
+		if section.Resolved == "" {
+			continue
+		}
+		if !changed[section.Root] {
+			continue
+		}
+		if projected == nil {
+			projected = make(map[string]string)
+		}
+		projected[section.Root] = section.Resolved
+	}
+	return sections, projected, nil
 }

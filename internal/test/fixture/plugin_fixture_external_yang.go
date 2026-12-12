@@ -105,9 +105,20 @@ const externalYANGRoot = "acme-monitor"
 const externalYANGLeafrefRoot = "acme-leafref"
 
 var externalYANGParticipant = externalyang.ParticipantConfig()
+var externalYANGAddress = externalyang.AddressConfig()
 
 // externalYANGVariants maps the run-line argument to its variant.
 var externalYANGVariants = map[string]externalYANGVariant{
+	"address": {
+		schema: externalYANGAddress.Module,
+		wants:  externalYANGAddress.WantsConfig,
+		extra:  []externalyang.Module{externalyang.AddressRules().Module},
+	},
+	"address-wrong-root": {
+		schema:        externalYANGAddress.Module,
+		wants:         []string{"policy"},
+		stage1Refused: true,
+	},
 	"valid": {
 		schema: externalyang.Valid(),
 		wants:  []string{externalYANGRoot},
@@ -374,10 +385,18 @@ func externalYANGChildPath(path, segment string) string {
 
 // externalYANGSay prints one line of what the plugin received, where the
 // daemon relays it and a .ci reads it.
-func externalYANGSay(event, root string, leaves []string) {
+func externalYANGSay(event, root string, leaves []string, resolved string) {
 	var line textbuf.Buffer
 	line.Str("FIXTURE: external-yang ").Str(event).Str(" root=").Str(root)
-	line.Str(" leaves=[").Join(leaves, " ").Str("]\n")
+	line.Str(" leaves=[").Join(leaves, " ").Byte(']')
+	externalYANGFinish(&line, resolved)
+}
+
+func externalYANGFinish(line *textbuf.Buffer, resolved string) {
+	if resolved != "" {
+		line.Str(" resolved=").Str(resolved)
+	}
+	line.Byte('\n')
 	line.StdErr() //nolint:errcheck // fixture progress output
 }
 
@@ -411,7 +430,7 @@ func externalYANGConfigure(sections []sdk.ConfigSection) error {
 		if err != nil {
 			return fmt.Errorf("configure root %s: %w", section.Root, err)
 		}
-		externalYANGSay("configure", section.Root, leaves)
+		externalYANGSay("configure", section.Root, leaves, section.Resolved)
 	}
 	return nil
 }
@@ -424,7 +443,7 @@ func externalYANGVerify(sections []sdk.ConfigSection) error {
 		if err != nil {
 			return fmt.Errorf("verify root %s: %w", section.Root, err)
 		}
-		externalYANGSay("verify", section.Root, leaves)
+		externalYANGSay("verify", section.Root, leaves, section.Resolved)
 		for _, leaf := range leaves {
 			if strings.HasSuffix(leaf, "/target="+externalYANGRefusedTarget) {
 				return errors.New("acme-monitor cannot probe target " + externalYANGRefusedTarget)
@@ -452,8 +471,8 @@ func externalYANGApply(sections []sdk.ConfigDiffSection) error {
 		var line textbuf.Buffer
 		line.Str("FIXTURE: external-yang apply root=").Str(section.Root)
 		line.Str(" added=[").Join(added, " ").Str("] removed=[").Join(removed, " ")
-		line.Str("] changed=[").Join(changed, " ").Str("]\n")
-		line.StdErr() //nolint:errcheck // fixture progress output
+		line.Str("] changed=[").Join(changed, " ").Byte(']')
+		externalYANGFinish(&line, section.Resolved)
 	}
 	return nil
 }

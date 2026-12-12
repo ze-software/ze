@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -23,7 +24,8 @@ type removalRecoveryContextKey struct{}
 // configureConfig belongs to an actual Configure lifetime, not a process name.
 // A selected candidate does not acquire recovery's fatal-policy exemption.
 type configureConfig struct {
-	tree map[string]any
+	schema *yang.Resolved
+	tree   map[string]any
 	// initialBoot declares a boot phase; only runPluginPhase sets it. It is the
 	// one answer to "is this the boot start": only a boot phase shares
 	// declarations held before this config was parsed, and only a boot phase
@@ -45,6 +47,13 @@ func (s *Server) currentConfigureConfig() configureConfig {
 // bindConfigureConfig owns one Configure scope for each process. After success,
 // the caller MUST clear that exact set after Configure and failure-policy readers finish.
 func (s *Server) bindConfigureConfig(procs []*process.Process, selected configureConfig) error {
+	if selected.schema == nil {
+		schema, err := yang.DefaultLoader()
+		if err != nil {
+			return err
+		}
+		selected.schema = schema
+	}
 	if selected.tree != nil {
 		scope, err := captureCandidateDissemination(selected.tree)
 		if err != nil {
@@ -556,13 +565,18 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 			return err
 		}
 	}
-	var tree map[string]any
+	if attempt.scope != nil {
+		ctx = context.WithValue(ctx, reloadAcceptanceKey{}, attempt.scope)
+	}
+	var replaced, tree map[string]any
 	if s.reactor != nil {
 		tree = s.reactor.GetConfigTree()
 	}
 	for pending := s.txLock.pendingCompensation; pending != nil; {
 		pending.mu.Lock()
 		if pending.compensation != nil {
+			ctx = context.WithValue(ctx, reloadAcceptanceKey{}, pending)
+			replaced = pending.compensation.after
 			tree = pending.compensation.before
 		}
 		previous := pending.previous
@@ -612,7 +626,11 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	if reg == nil || conn == nil {
 		return fmt.Errorf("cannot restore plugin %q without its registration and connection", proc.Name())
 	}
-	sections, err := config.BuildPluginConfigSections(tree, reg.WantsConfigRoots)
+	schema, err := schemaForReload(ctx)
+	if err != nil {
+		return err
+	}
+	sections, err := config.BuildEndpointSections(schema.Projection(proc.Name()), replaced, tree, reg.WantsConfigRoots)
 	if err != nil {
 		return err
 	}
@@ -621,7 +639,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 		return err
 	}
 	scoped := []*process.Process{proc}
-	if err := s.bindConfigureConfig(scoped, configureConfig{tree: tree, recovering: true}); err != nil {
+	if err := s.bindConfigureConfig(scoped, configureConfig{schema: schema, tree: tree, recovering: true}); err != nil {
 		return err
 	}
 	// Only admission uses the transaction's budget. Once admitted, hold the

@@ -198,6 +198,14 @@ func validateCustomSectionsSchema(tree *Tree, leftOut func([]string) error) ([]S
 	snapshot := tree.ToPluginMap()
 	found = append(found, referenceFailures(validator, snapshot, leftOut)...)
 	if len(found) == 0 {
+		// Only offline commands query plugins. The daemon checks each
+		// owner when building its sections, after excluding failed owners.
+		declaredStep.mu.Lock()
+		queried := declaredStep.queried
+		declaredStep.mu.Unlock()
+		if err := validator.ValidateProjections(queried, snapshot); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrCustomValidation, err)
+		}
 		return nil, nil
 	}
 

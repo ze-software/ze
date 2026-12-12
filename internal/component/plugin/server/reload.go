@@ -35,8 +35,9 @@ var (
 // by walking WantsConfigRoots over the diff) and reload_tx.go (which converts
 // it into transaction participants + diffs).
 type affectedPlugin struct {
-	proc     *process.Process
-	sections []rpc.ConfigSection
+	proc      *process.Process
+	sections  []rpc.ConfigSection
+	projected map[string]string
 }
 
 type reloadCallerContextKey struct{}
@@ -477,6 +478,16 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if s.reactor == nil {
 		return errNoReactorConfigured
 	}
+	if acceptance.schemaErr != nil {
+		return acceptance.schemaErr
+	}
+	if restore != nil {
+		operations, err := restore.operations(acceptance.schema)
+		if err != nil {
+			return err
+		}
+		inputOperations = append(inputOperations, operations...)
+	}
 	retryingRestore := s.txLock.pendingCompensation != nil
 	if err := s.retryReloadCompensation(); err != nil {
 		return err
@@ -647,13 +658,13 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				continue
 			}
 
-			sections, err := reloadConfigSections(newTree, pluginDiff, reg)
+			sections, projected, err := reloadConfigSections(acceptance.schema.Projection(proc.Name()), running, newTree, pluginDiff, reg)
 			if err != nil {
 				return errors.Join(err, s.autoStopPluginNames(autoLoaded))
 			}
 
 			if len(sections) > 0 || inputOwners[proc.Name()] {
-				affected = append(affected, affectedPlugin{proc: proc, sections: sections})
+				affected = append(affected, affectedPlugin{proc: proc, sections: sections, projected: projected})
 			}
 		}
 	}
