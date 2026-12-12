@@ -256,6 +256,138 @@ func commandPlugins(declared []declaredModule) string {
 	return strings.Join(plugins, ", ")
 }
 
+// CommandHelpNode is one node of a module's command tree whose two help texts
+// an operator reads: a ze:command node, or a container on the way to one. Its
+// texts are the ones the module wrote on the node.
+type CommandHelpNode struct {
+	// Path is the command the node stands for, as an operator types it.
+	Path string
+	// Module is the module that wrote the node.
+	Module string
+	// Command says the node carries ze:command.
+	Command bool
+	// Shared says a module compiled into ze declares a node at the same path.
+	// BuildCommandTree gives a container the first summary any module writes
+	// for it (mergeHelpText), so that module may give the node its summary,
+	// and the build judges it there.
+	Shared bool
+	// Summary is the node's ze:help, and Explanation its description.
+	Summary     string
+	Explanation string
+}
+
+// CommandHelpNodes answers the nodes of schema whose help texts the modules
+// in modules write, sorted by path, then by module: each ze:command node one
+// of them wrote, and each container on the way to such a node that one of
+// them wrote, a node a module adds by augment included. external names the
+// modules other external plugins brought, and every other -cmd module of
+// schema is compiled into ze: a container one of those declares is Shared. A
+// ze:command node takes its summary from its own module alone, so it is
+// judged whatever else declares its path.
+//
+// The walks are explicit stacks, and each climb is bounded by the depth the
+// walk that found its node traversed, because an external module chooses the
+// depth.
+func CommandHelpNodes(schema *Resolved, modules, external []string) []CommandHelpNode {
+	compiled := compiledCommandPaths(schema, modules, external)
+	seen := map[CommandHelpNode]bool{}
+	var nodes []CommandHelpNode
+	for _, name := range schema.moduleNamesBySuffix(cmdModuleSuffix) {
+		root := schema.ModuleRoot(name)
+		if !root.Valid() {
+			continue
+		}
+		pending := []Cursor{root}
+		for len(pending) > 0 {
+			entry := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			for child := range entry.Children() {
+				if child.Node().Config != model.False {
+					continue
+				}
+				pending = append(pending, child)
+				if GetCommandExtension(child.Node()) == "" {
+					continue
+				}
+				if !slices.Contains(modules, definingModule(child)) {
+					continue
+				}
+				for node := child; node.Node() != nil; node = node.Parent() {
+					helpNode, written := writtenHelpNode(node, modules, compiled)
+					if !written {
+						continue
+					}
+					if seen[helpNode] {
+						continue
+					}
+					seen[helpNode] = true
+					nodes = append(nodes, helpNode)
+				}
+			}
+		}
+	}
+	slices.SortFunc(nodes, func(a, b CommandHelpNode) int {
+		if order := strings.Compare(a.Path, b.Path); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Module, b.Module)
+	})
+	return nodes
+}
+
+// writtenHelpNode answers the node at entry as CommandHelpNodes reports it,
+// and whether one of modules wrote it. compiled holds the paths of the
+// containers the modules compiled into ze declare.
+func writtenHelpNode(entry Cursor, modules []string, compiled map[string]bool) (CommandHelpNode, bool) {
+	writer := definingModule(entry)
+	if !slices.Contains(modules, writer) {
+		return CommandHelpNode{}, false
+	}
+	path := commandWords(entry)
+	node := entry.Node()
+	return CommandHelpNode{
+		Path:        path,
+		Module:      writer,
+		Command:     GetCommandExtension(node) != "",
+		Shared:      compiled[path],
+		Summary:     GetHelpExtension(node.Extensions),
+		Explanation: node.Description,
+	}, true
+}
+
+// compiledCommandPaths answers the path of each `config false` container that
+// a -cmd module compiled into ze writes: a module of schema that is neither in
+// modules nor in external. The walk is an explicit stack.
+func compiledCommandPaths(schema *Resolved, modules, external []string) map[string]bool {
+	paths := map[string]bool{}
+	for _, name := range schema.moduleNamesBySuffix(cmdModuleSuffix) {
+		root := schema.ModuleRoot(name)
+		if !root.Valid() {
+			continue
+		}
+		pending := []Cursor{root}
+		for len(pending) > 0 {
+			entry := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			for child := range entry.Children() {
+				if child.Node().Config != model.False {
+					continue
+				}
+				pending = append(pending, child)
+				writer := definingModule(child)
+				if slices.Contains(modules, writer) {
+					continue
+				}
+				if slices.Contains(external, writer) {
+					continue
+				}
+				paths[commandWords(child)] = true
+			}
+		}
+	}
+	return paths
+}
+
 // declaresTreeCommand reports whether a module entry declares a command the
 // tree reads: a ze:command on a container reached, as BuildCommandTree reaches
 // it, through `config false` containers alone. The walk is an explicit stack,

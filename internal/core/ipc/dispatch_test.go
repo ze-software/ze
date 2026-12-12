@@ -122,7 +122,7 @@ func TestRPCDispatchCodedError(t *testing.T) {
 	d := NewRPCDispatcher()
 
 	err := d.Register("ze-bgp:peer-teardown", func(_ string, _ json.RawMessage) (any, error) {
-		return nil, rpc.NewCodedError("command-not-available", `command "show bgp rib" not available (plugin may not be running)`)
+		return nil, rpc.NewCodedError("command-not-available", `the command "show bgp rib" is not available: plugin "bgp-rib" serves it and is not running (stopped, failed, or still starting)`)
 	})
 	require.NoError(t, err)
 
@@ -140,7 +140,7 @@ func TestRPCDispatchCodedError(t *testing.T) {
 		Message string `json:"message"`
 	}
 	require.NoError(t, json.Unmarshal(errResp.Params, &detail))
-	assert.Equal(t, `command "show bgp rib" not available (plugin may not be running)`, detail.Message)
+	assert.Equal(t, `the command "show bgp rib" is not available: plugin "bgp-rib" serves it and is not running (stopped, failed, or still starting)`, detail.Message)
 }
 
 // TestRPCDispatchInvalidMethod verifies error for malformed method names.

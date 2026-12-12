@@ -54,10 +54,9 @@ func startMockSourcePlugin(
 	proc.SetConn(muxPluginConn(t, engineEnd))
 	markProcessRunning(t, proc)
 
-	results := d.Registry().Register(proc, []CommandDef{{
-		Name:   cmdName,
-		Hidden: true,
-	}})
+	// Whether the source is hidden is its node's ze:hidden, never the
+	// registration's (AC-100).
+	results := d.Registry().Register(proc, []CommandDef{{Name: cmdName}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -117,6 +116,14 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 	require.NoError(t, d.RegisterWithOptions("show fleet source", noop, "No owner", RegisterOptions{Hidden: true}))
 	require.NoError(t, d.RegisterWithOptions("show fleet source host extra", noop, "Multi-token", RegisterOptions{Hidden: true}))
 	require.NoError(t, d.RegisterWithOptions("show fleet", noop, "Fleet status", RegisterOptions{ReadOnly: true}))
+	// The source container carries ze:hidden, as `show fleet source` does in
+	// ze, so every plugin source below it is hidden through its ancestor.
+	bindCommandNodes(d.Registry(),
+		commandNodeFixture{path: "show fleet source", hidden: true},
+		commandNodeFixture{path: "show fleet source iface"},
+		commandNodeFixture{path: "show fleet source bgp-rib"},
+		commandNodeFixture{path: "show fleet source bgp-peer"},
+	)
 
 	// Running plugin registering the same proxy command (dedup) and a standalone plugin source.
 	startMockSourcePlugin(t, d, "iface", "show fleet source iface", func(context.Context, *rpc.ExecuteCommandInput) []byte {
@@ -128,12 +135,18 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 
 	// Stopped plugin process MUST NOT be discovered.
 	stoppedProc := process.NewProcess(plugin.PluginConfig{Name: "stopped-source"})
-	res := d.Registry().Register(stoppedProc, []CommandDef{{Name: "show fleet source bgp-peer", Hidden: true}})
+	res := d.Registry().Register(stoppedProc, []CommandDef{{Name: "show fleet source bgp-peer"}})
 	require.True(t, res[0].OK, res[0].Error)
 
 	// Verify operator-discovery hides every hidden plugin source while full
 	// discovery still finds all live owners in deterministic sorted order.
-	assert.Empty(t, d.Registry().VisibleCommandEntries(), "hidden plugin sources must stay out of visible discovery")
+	// Every plugin source's row of `system command list` is marked hidden, so
+	// no client tree offers it (injectPluginCommands skips a hidden row).
+	pluginSources := d.Registry().All()
+	require.Len(t, pluginSources, 3)
+	for _, source := range pluginSources {
+		assert.True(t, source.Hidden, "hidden plugin source %q must stay out of visible discovery", source.Name)
+	}
 	assert.Empty(t, d.Registry().Complete("show fleet source"), "hidden plugin sources must stay out of completion")
 
 	owners := discoverFleetSampleSources(d)

@@ -110,16 +110,6 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		// Get executors from the server.
 		executor := srv.ExecutorForUser(sessionCtx, username, remoteAddr, authorizer)
 		if params.APIServer != nil {
-			entries := func() []command.CommandEntry {
-				server := params.APIServer()
-				if server == nil {
-					return nil
-				}
-				if server.Dispatcher() == nil {
-					return nil
-				}
-				return server.Dispatcher().Registry().VisibleCommandEntries()
-			}
 			var arguments func(*command.Node) *command.Node
 			if executor != nil {
 				query := func(line string) (string, error) {
@@ -138,7 +128,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					return server.WithArgCompletion(base, query)
 				}
 			}
-			cmdCompleter = newPluginAwareCommandCompleter(cmdTree, entries, arguments, command.SurfaceSSH)
+			cmdCompleter = newPluginAwareCommandCompleter(cmdTree, arguments, command.SurfaceSSH)
 		}
 
 		// Try to create editor-capable model.

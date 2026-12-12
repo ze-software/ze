@@ -38,12 +38,14 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "unified-fixture"})
 	require.NoError(t, pm.AddProcess("unified-fixture", proc))
+	// The plugin command's two texts are those of its node (AC-99).
+	bindCommandNodes(d.Registry(), commandNodeFixture{
+		path: pluginCmdPath, summary: "Fixture summary", explanation: "Fixture detail",
+	})
 	results := d.Registry().Register(proc, []CommandDef{{
-		Name:        pluginCmdPath,
-		ShortHelp:   "Fixture summary",
-		Description: "Fixture detail",
-		Args:        "<target>",
-		Timeout:     7 * time.Second,
+		Name:    pluginCmdPath,
+		Args:    "<target>",
+		Timeout: 7 * time.Second,
 	}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "plugin fixture command must register: %s", results[0].Error)

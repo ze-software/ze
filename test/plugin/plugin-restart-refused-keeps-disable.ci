@@ -85,9 +85,11 @@ CMD_YANG = """module ze-ci-plugin-restart-refused-keeps-disable-cmd {
         config false;
         container crash-loop {
             config false;
+            ze:help "Commands of the crash-loop test plugin.";
             container status {
                 config false;
                 ze:command "ze-ci-plugin-restart-refused-keeps-disable:show-crash-loop-status";
+                ze:help "Run this command of the test plugin.";
             }
         }
     }

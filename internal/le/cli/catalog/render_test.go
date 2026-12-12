@@ -493,6 +493,12 @@ module catalog-hidden-failures-cmd {
    container no-failure { config false; ze:command "fixture:hidden-no-failure";
     ze:help "Hidden schema command without failure.";
    }
+   container plugin-declared { config false;
+    ze:help "Hidden plugin command with failure.";
+   }
+   container plugin-silent { config false;
+    ze:help "Hidden plugin command without failure.";
+   }
   }
  }
 }`))
@@ -511,19 +517,19 @@ module catalog-hidden-failures-cmd {
 			RunEngine:   func(net.Conn) int { return 0 },
 			CLIHandler:  func([]string) int { return 0 },
 			Commands: []rpc.CommandDecl{
+				// The two plugin commands below state no summary and no
+				// hidden flag: their nodes, under the ze:hidden grouping of
+				// the module above, carry both (spec
+				// cli-command-rationalization-families AC-99, AC-100).
 				{
-					Name:      "request zz-cat-hidden plugin-declared",
-					ShortHelp: "Hidden plugin command with failure.",
-					Hidden:    true,
+					Name: "request zz-cat-hidden plugin-declared",
 					Failures: []rpc.CommandFailureDecl{{
 						Message: "plugin hidden worker failed",
 						Fix:     "ze request plugin restart zz-cat-hidden-fixture",
 					}},
 				},
 				{
-					Name:      "request zz-cat-hidden plugin-silent",
-					ShortHelp: "Hidden plugin command without failure.",
-					Hidden:    true,
+					Name: "request zz-cat-hidden plugin-silent",
 				},
 				{
 					Name:      "show zz-cat-visible with-failure",

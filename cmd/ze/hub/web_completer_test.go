@@ -29,84 +29,43 @@ func completionHelp(comps []cli.Completion, text string) (string, bool) {
 	return "", false
 }
 
-// TestPluginAwareCommandCompleterIsLive verifies the web completer reads the
-// CURRENT registry on every request, in the state every daemon holds: the
-// YANG tree holds the plugin command's node whether or not its plugin runs, so
-// the command is offered throughout, and the summary its plugin declared fills
-// the node's empty summary while the plugin is registered and is gone once it
-// exits -- without rebuilding the completer.
+// TestPluginAwareCommandCompleterReadsTheNode verifies the completer answers a
+// plugin command's summary, explanation and hidden flag from the node of its
+// path in the YANG tree alone: the tree holds every plugin command's node
+// whether or not its plugin runs, and no registry entry is read (spec
+// cli-command-rationalization-families AC-99, AC-102).
 //
-// VALIDATES: completion offers a plugin command from its node, and reads its
-// registered help per request (command.OverlayCommandPaths).
-// PREVENTS: a stale snapshot that keeps a departed plugin's text, and a
-// registry entry adding a token the YANG tree does not hold.
-func TestPluginAwareCommandCompleterIsLive(t *testing.T) {
+// VALIDATES: completion offers a plugin command with its node's ze:help,
+// Explain answers its node's description, and a node carrying ze:hidden is not
+// offered.
+// PREVENTS: a second source of help text beside the node, and the terminal
+// offering a command its node hides.
+func TestPluginAwareCommandCompleterReadsTheNode(t *testing.T) {
 	tree := &command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{
 			"myplugin": {Name: "myplugin", Children: map[string]*command.Node{
-				"thing": {Name: "thing", WireMethod: "ze-myplugin:thing"},
+				"thing": {
+					Name: "thing", WireMethod: "ze-myplugin:thing",
+					ShortHelp: "Show the thing.", Description: "One row for each thing.",
+				},
+				"secret": {
+					Name: "secret", WireMethod: "ze-myplugin:secret",
+					ShortHelp: "Show the secret.", Hidden: true,
+				},
 			}},
 		}},
 	}}
-	var live []command.CommandEntry
-	c := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry { return live }, nil, command.SurfaceWebCompletion)
+	c := newPluginAwareCommandCompleter(tree, nil, command.SurfaceWebCompletion)
 
-	// Nothing registered yet: the node is offered, with no summary.
-	if help, offered := completionHelp(c.Complete("show myplugin "), "thing"); !offered || help != "" {
-		t.Fatalf("before registration: thing offered=%v help=%q, want offered with no help", offered, help)
-	}
-
-	// Register: the summary appears on the next request, no rebuild, and an
-	// entry the tree holds no node for adds no token.
-	live = []command.CommandEntry{
-		{Name: "show myplugin thing", ShortHelp: "plugin cmd"},
-		{Name: "show myplugin ghost", ShortHelp: "no node"},
-	}
 	comps := c.Complete("show myplugin ")
-	if help, offered := completionHelp(comps, "thing"); !offered || help != "plugin cmd" {
-		t.Fatalf("after registration: thing offered=%v help=%q, want the plugin's summary", offered, help)
+	if help, offered := completionHelp(comps, "thing"); !offered || help != "Show the thing." {
+		t.Fatalf("thing offered=%v help=%q, want offered with its node's summary", offered, help)
 	}
-	if hasCompletion(comps, "ghost") {
-		t.Errorf("an entry with no node was offered: %v", comps)
+	if hasCompletion(comps, "secret") {
+		t.Errorf("a node carrying ze:hidden was offered: %v", comps)
 	}
-
-	// Unregister (plugin exited): the node stays, its plugin's text goes.
-	live = nil
-	if help, offered := completionHelp(c.Complete("show myplugin "), "thing"); !offered || help != "" {
-		t.Errorf("after exit: thing offered=%v help=%q, want offered with no help", offered, help)
-	}
-	if got := tree.Children["show"].Children["myplugin"].Children["thing"].ShortHelp; got != "" {
-		t.Errorf("the completer wrote %q into the shared tree", got)
-	}
-}
-
-// TestPluginAwareCommandCompleterYANGWins verifies the immutable YANG tree is
-// never shadowed by a plugin entry that names the same token, preserving builtin
-// precedence at the completion layer.
-//
-// VALIDATES: AC-5 -- YANG-backed commands keep their description/behavior.
-// PREVENTS: a plugin entry overwriting a builtin's help text in completion.
-func TestPluginAwareCommandCompleterYANGWins(t *testing.T) {
-	tree := &command.Node{Children: map[string]*command.Node{
-		"show": {Name: "show", Children: map[string]*command.Node{
-			"status": {Name: "status", ShortHelp: "YANG status"},
-		}},
-	}}
-	c := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry {
-		return []command.CommandEntry{{Name: "show status", ShortHelp: "PLUGIN"}}
-	}, nil, command.SurfaceWebCompletion)
-
-	comps := c.Complete("show ")
-	var count int
-	for _, s := range comps {
-		if s.Text == "status" {
-			count++
-			if s.ShortHelp != "YANG status" {
-				t.Errorf("YANG description overridden by plugin: %q", s.ShortHelp)
-			}
-		}
-	}
-	if count != 1 {
-		t.Errorf("expected exactly one 'status' completion (deduped), got %d", count)
+	text, found := c.Explain("show myplugin thing")
+	if !found || text != "One row for each thing." {
+		t.Errorf("Explain = %q, %v, want the node's description", text, found)
 	}
 }

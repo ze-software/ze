@@ -1981,21 +1981,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// generation is the authentication source; a reload candidate in
 		// ConfigProvider cannot invalidate a session or admit a login before the
 		// transaction commits.
-		PowerUsers:        zefsAuthUsers,
-		LocalUsersLive:    liveAcceptedLocalUsers,
-		EventRing:         apiServer.EventRing(),
-		WebPortalServices: webPortalServices,
-		// Plugin-registered commands for web tab-completion and the admin
-		// console tree. Startup has frozen the initial command registry. Resolve
-		// each request lazily so plugin additions and removals from reload are
-		// visible. This mirrors the SSH per-session merge.
-		WebCommands: func() []command.CommandEntry {
-			d := apiServer.Dispatcher()
-			if d == nil {
-				return nil
-			}
-			return d.Registry().VisibleCommandEntries()
-		},
+		PowerUsers:         zefsAuthUsers,
+		LocalUsersLive:     liveAcceptedLocalUsers,
+		EventRing:          apiServer.EventRing(),
+		WebPortalServices:  webPortalServices,
 		WebArgumentTree:    apiServer.WithArgCompletion,
 		OperationalCommand: serverOperationalCommand(apiServer),
 		// MCP is built through the registry (service_mcp.go, //go:build ze_mcp)

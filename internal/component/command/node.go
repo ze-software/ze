@@ -206,10 +206,10 @@ func BuildTree(rpcs []RPCInfo, readOnly bool) *Node {
 }
 
 // CommandEntry is a registered command as a command tree reads it: its path
-// and the two help texts its registration declared. MergeCommandPaths grafts
-// it onto a tree that may lack its node (a tree built from what one process
-// holds); OverlayCommandPaths only fills the help of the node a daemon tree
-// already holds.
+// and the two help texts of its node. MergeCommandPaths grafts it onto a tree
+// that may lack its node (a tree built from what one process holds, such as
+// the `ze cli` client's from the daemon's rows); OverlayCommandPaths reads its
+// path alone and copies the node a daemon tree already holds.
 type CommandEntry struct {
 	Name        string // full command path, space-separated (e.g. "show bgp irr")
 	ShortHelp   string // the one-line summary shown alongside the completion
@@ -226,14 +226,18 @@ type CommandEntry struct {
 // command can never overwrite a builtin's metadata, and dispatch precedence
 // (builtins win over plugin commands) holds at the completion layer too.
 //
-// The two fields are decided separately because they are declared separately.
-// A plugin that states a summary and no explanation fills the summary alone.
-// A builtin that already states a summary still takes the plugin's
-// explanation when it has none of its own.
+// The merge grafts the node of a command the tree lacks: the `ze cli`
+// client's tree, built from the daemon's rows, and the local-data commands.
+// The two texts an entry carries are the ones the daemon read from the
+// command's own node (the ze:help and description of its ze:command
+// container), never a text a plugin declared, so the merge is no second
+// source of help (spec cli-command-rationalization-families AC-99, AC-102).
+// Each field is still applied only where the node holds none, so a node the
+// tree already holds keeps its own text.
 //
 // Entries whose Name is empty after whitespace splitting are skipped, and a nil
 // root is a no-op. Called after the YANG-derived tree is built to surface
-// plugin-registered commands (which are otherwise absent from tab-completion).
+// commands that tree lacks (which are otherwise absent from tab-completion).
 func MergeCommandPaths(root *Node, entries []CommandEntry) {
 	if root == nil {
 		return
@@ -281,11 +285,12 @@ func MergeCommandPaths(root *Node, entries []CommandEntry) {
 // a surface removed (WithoutCommandPaths, a streaming-only command on a
 // one-shot surface) stays removed.
 //
-// On the copied node, each of the entry's two help texts fills only a field
-// the node leaves empty: a ze:command node with no ze:help (a warning, not a
-// refusal, when the module loads) or no description shows the text the
-// plugin declared at Stage 1, and the node's own text always wins. A nil base
-// answers a tree with no node.
+// It reads each entry's path alone. The copied node carries the base node's
+// own texts: the node is the one declaration of a command's help, so no text
+// an entry carries is written onto it (spec
+// cli-command-rationalization-families AC-102). Its one caller is
+// WithArgCompletion, which hangs a request's argument producers on the copy.
+// A nil base answers a tree with no node.
 func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 	if base == nil {
 		base = &Node{}
@@ -298,7 +303,7 @@ func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 			continue
 		}
 		if FindNode(root, parts) == nil {
-			continue // no node: nothing to copy and no help to fill
+			continue // no node: nothing to copy
 		}
 		current := root
 		for _, part := range parts {
@@ -309,12 +314,6 @@ func OverlayCommandPaths(base *Node, entries []CommandEntry) *Node {
 			}
 			current.Children[part] = child
 			current = child
-		}
-		if current.ShortHelp == "" {
-			current.ShortHelp = e.ShortHelp
-		}
-		if current.Description == "" {
-			current.Description = e.Description
 		}
 	}
 	return root

@@ -37,9 +37,11 @@ CMD_YANG = """module ze-ci-failure-policy-respawn-false-reload-cmd {
         config false;
         container respawn-false {
             config false;
+            ze:help "Commands of the respawn-false test plugin.";
             container status {
                 config false;
                 ze:command "ze-ci-failure-policy-respawn-false-reload:show-respawn-false-status";
+                ze:help "Run this command of the test plugin.";
             }
         }
     }
@@ -47,9 +49,11 @@ CMD_YANG = """module ze-ci-failure-policy-respawn-false-reload-cmd {
         config false;
         container respawn-false {
             config false;
+            ze:help "Commands of the respawn-false test plugin.";
             container exit {
                 config false;
                 ze:command "ze-ci-failure-policy-respawn-false-reload:request-respawn-false-exit";
+                ze:help "Run this command of the test plugin.";
             }
         }
     }

@@ -15,6 +15,7 @@ import (
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -523,7 +524,10 @@ func names(filters []command.PipeFilter) []string {
 // TestHelpCommandIncludesDeclaredFailures verifies that `ze help command '|' json`
 // and `--verbose` include declared failures for visible built-in and plugin
 // commands, omit `"failures"` and `failures:` when a command declares none, and
-// keep `Hidden: true` plugin commands absent from the operator listing.
+// keep plugin commands whose node carries ze:hidden absent from the operator
+// listing. Each synthetic plugin command's summary and hidden flag are
+// statements of its node in a -cmd fixture module, never of its declaration
+// (spec cli-command-rationalization-families AC-99, AC-100).
 //
 // VALIDATES: AC-1, AC-2 -- live catalog JSON and verbose failure projection with hidden omission.
 // PREVENTS: declared failures failing to surface in `ze help command` or hidden commands leaking in.
@@ -548,6 +552,23 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 		},
 	)
 
+	t.Cleanup(yangtest.UseModule(t, "help-failure-fixture-cmd.yang", `
+module help-failure-fixture-cmd {
+ namespace "urn:test:help-failure-fixture"; prefix hff;
+ import ze-extensions { prefix ze; }
+ container show { config false;
+  container zz-help-failure { config false;
+   container visible { config false; ze:help "Visible command with declared failures."; }
+   container plain { config false; ze:help "Visible command without failures."; }
+  }
+ }
+ container request { config false;
+  container zz-help-failure { config false;
+   container secret { config false; ze:hidden true; ze:help "Hidden command with declared failures."; }
+  }
+ }
+}`))
+
 	require.NoError(t, pluginregistry.Register(pluginregistry.Registration{
 		Name:        "zz-help-failure-fixture",
 		Description: "Fixture for help command failure declarations",
@@ -555,8 +576,7 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 		CLIHandler:  func([]string) int { return 0 },
 		Commands: []rpc.CommandDecl{
 			{
-				Name:      visiblePath,
-				ShortHelp: "Visible command with declared failures.",
+				Name: visiblePath,
 				Failures: []rpc.CommandFailureDecl{
 					{
 						Message: "refresh worker missing",
@@ -570,13 +590,10 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 				},
 			},
 			{
-				Name:      plainPath,
-				ShortHelp: "Visible command without failures.",
+				Name: plainPath,
 			},
 			{
-				Name:      hiddenPath,
-				ShortHelp: "Hidden command with declared failures.",
-				Hidden:    true,
+				Name: hiddenPath,
 				Failures: []rpc.CommandFailureDecl{
 					{
 						Message: "internal replay refused",
@@ -588,7 +605,8 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 	}))
 
 	// JSON output carries failures for visible built-in and plugin commands,
-	// omits "failures" for undeclared commands, and hides Hidden: true commands.
+	// omits "failures" for undeclared commands, and hides a command whose node
+	// carries ze:hidden.
 	var jsonOut bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommandJSON(&jsonOut, nil))
 
@@ -602,7 +620,7 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 	}
 
 	_, hiddenPresent := rawByPath[hiddenPath]
-	assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command '|' json")
+	assert.False(t, hiddenPresent, "a command whose node carries ze:hidden must stay omitted from ze help command '|' json")
 	require.Len(t, command.DeclaredForCommand(hiddenPath).Failures, 1,
 		"hidden command failures must remain readable via command.DeclaredForCommand")
 
@@ -649,7 +667,8 @@ func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
 	assert.False(t, hasWhy, "empty why must be omitted from JSON")
 
 	// Verbose output renders failures: block for declared commands, omits it
-	// for undeclared commands, and continues hiding Hidden: true commands.
+	// for undeclared commands, and continues hiding a command whose node
+	// carries ze:hidden.
 	var verboseOut bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommand(&verboseOut, []string{"zz-help-failure", "--verbose"}))
 	verbose := verboseOut.String()

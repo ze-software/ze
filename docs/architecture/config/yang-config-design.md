@@ -1731,8 +1731,13 @@ summary alone, and the interactive CLI says that the command declares none.
 <!-- source: internal/component/cli/model_keys.go -- revealExplanation -->
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- judgePair -->
 
-An empty `ze:help` is a defect. Every list that names the command shows a
-blank cell, and `validateNode` warns for each one by path.
+A command node with no `ze:help`, or a blank one, is refused, so no list
+shows a blank cell. A compiled module is refused when ze is built, by
+`./le doc yang-contract help-shape`. An external plugin's module is refused at
+Stage 1 by the `help-texts` check, which names the plugin, the module and the
+node path; a container a module compiled into ze also declares takes its
+summary from there.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
 
 Two modules can contribute the same command path. `mergeHelpText` decides each
 of the two fields on its own, in three cases:

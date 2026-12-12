@@ -224,7 +224,6 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 					{
 						Name:      hiddenCmd,
 						ShortHelp: "Hidden command with declared examples.",
-						Hidden:    true,
 						Examples:  hiddenExamples,
 					},
 					{
@@ -240,6 +239,12 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		})
 
 		s, spawner := newLifecycleStartupServer(t)
+		// The hidden command is hidden by ze:hidden on its node (AC-100).
+		bindCommandNodes(s.dispatcher.Registry(),
+			commandNodeFixture{path: visibleCmd, summary: "Visible command with declared examples."},
+			commandNodeFixture{path: hiddenCmd, summary: "Hidden command with declared examples.", hidden: true},
+			commandNodeFixture{path: undeclaredCmd, summary: "Visible command without examples."},
+		)
 		configs := []plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}}
 		require.NoError(t, s.runPluginPhase(configs))
 
@@ -266,9 +271,15 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		}
 		assert.Equal(t, wantHidden, hidData[fieldExamples])
 
-		for _, visible := range s.dispatcher.Registry().VisibleCommandEntries() {
-			assert.NotEqual(t, hiddenCmd, visible.Name)
+		hidden := s.dispatcher.Registry().Lookup(hiddenCmd)
+		require.NotNil(t, hidden)
+		assert.True(t, hidden.Hidden, "hidden command's row must be marked hidden, so no client tree lists it")
+		offered := make(map[string]bool)
+		for _, completion := range s.dispatcher.Registry().Complete("") {
+			offered[completion.Value] = true
 		}
+		assert.True(t, offered[visibleCmd], "visible command must be offered")
+		assert.False(t, offered[hiddenCmd], "hidden command must stay out of visible entries")
 
 		// Undeclared command omits "examples" key.
 		noneResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, undeclaredCmd), leafName)

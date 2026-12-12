@@ -2,7 +2,6 @@
 package server
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,7 +11,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestHiddenSchemaCommandsKeepDispatchButHideDiscovery exercises the alias
@@ -35,6 +33,12 @@ module hidden-projection-cmd {
    container plugin { config false; ze:hidden true;
     ze:help "Hidden plugin"; description "The hidden plugin.";
    }
+   container dynamic { config false;
+    ze:help "Visible dynamic command";
+   }
+   container concealed { config false; ze:hidden true;
+    ze:help "Hidden by its node";
+   }
   }
  }
 }`))
@@ -53,31 +57,28 @@ module hidden-projection-cmd {
 	require.NoError(t, loadBuiltinsWithAliases(dispatcher, registrations, yang.WireMethodToPaths(schema),
 		yang.PathToDescription(schema), yang.PathToHelp(schema), yang.PathToArgDefs(schema), yang.BuildCommandTree(schema)))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "hidden-projection"})
+	// Each plugin command's summary and hidden flag are its node's
+	// (spec cli-command-rationalization-families AC-99, AC-100).
 	results := dispatcher.Registry().Register(proc, []CommandDef{
-		{Name: "show visibility plugin", ShortHelp: "Hidden by schema"},
-		{Name: "show visibility dynamic", ShortHelp: "Visible dynamic command"},
-		{Name: "show visibility sdkhidden", ShortHelp: "Hidden by SDK", Hidden: true},
+		{Name: "show visibility plugin"},
+		{Name: "show visibility dynamic"},
+		{Name: "show visibility concealed"},
 	})
 	for _, result := range results {
 		require.True(t, result.OK, result.Error)
 	}
 	t.Run("rows", func(t *testing.T) {
-		rows := make(map[string]Completion)
-		for record := range rpc.HeldRecords(commandRows(dispatcher, false)) {
-			require.Nil(t, record.Fault)
-			var row Completion
-			require.NoError(t, json.Unmarshal(record.Item, &row))
-			rows[row.Value] = row
-		}
+		rows := commandListRows(t, dispatcher)
 		require.True(t, rows["show visibility secret"].Hidden)
 		require.True(t, rows["show visibility plugin"].Hidden)
-		require.True(t, rows["show visibility sdkhidden"].Hidden)
+		require.True(t, rows["show visibility concealed"].Hidden)
 		require.False(t, rows["show visibility public"].Hidden)
 		require.False(t, rows["show visibility dynamic"].Hidden)
 	})
 	t.Run("plugin-discovery", func(t *testing.T) {
-		entries := dispatcher.Registry().VisibleCommandEntries()
-		require.Equal(t, []command.CommandEntry{{Name: "show visibility dynamic", ShortHelp: "Visible dynamic command"}}, entries)
+		require.Equal(t, []Completion{{
+			Value: "show visibility dynamic", ShortHelp: "Visible dynamic command", Source: "hidden-projection",
+		}}, dispatcher.Registry().Complete("show visibility "))
 		require.NotNil(t, dispatcher.Registry().Lookup("show visibility plugin"))
 	})
 	t.Run("typed-dispatch", func(t *testing.T) {

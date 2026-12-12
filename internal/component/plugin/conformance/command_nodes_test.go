@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,4 +52,31 @@ func TestRunJudgesTheCommandNodesOfTheDeclaredModules(t *testing.T) {
 		`" in module "acme-monitor-cmd", and declares no command at Stage 1 that reaches it`)
 	assert.NotEmpty(t, row.Fix, "a failed row names the change that fixes it")
 	assert.Equal(t, ExitViolation, unserved.ExitCode())
+}
+
+// VALIDATES: AC-98 through `ze show plugin conformance run`: the help-texts
+// row fails, with the daemon's refusal and its fix, a declaration whose
+// command module brings a ze:command node with no ze:help summary.
+// PREVENTS: the checker passing a plugin the daemon refuses at Stage 1, or a
+// command node loading with a blank cell in every list.
+func TestRunFailsTheHelpTextsRowForANodeWithNoSummary(t *testing.T) {
+	declaration := commandModulesDeclaration(externalyang.CommandStatus, externalyang.CommandTarget)
+	summary := `ze:help "` + externalyang.StatusSummary + `";`
+	removed := 0
+	for i := range declaration.Schemas {
+		if strings.Contains(declaration.Schemas[i].YANGText, summary) {
+			declaration.Schemas[i].YANGText = strings.Replace(declaration.Schemas[i].YANGText, summary, "", 1)
+			removed++
+		}
+	}
+	require.Equal(t, 1, removed, "the command module no longer carries the status summary this test removes")
+
+	report := runTarget(t, writes(string(declarationBytes(t, declaration))), testBudget)
+	row := rowNamed(t, report, "help-texts")
+	require.Equal(t, VerdictFail, row.Verdict, "reason %q", row.Reason)
+	assert.Equal(t, stageOne, row.Stage)
+	assert.Contains(t, row.Reason, `plugin "conformance-subject" brings node "`+externalyang.CommandStatus+
+		`" in module "acme-monitor-cmd" with no ze:help summary`)
+	assert.Contains(t, row.Fix, "add a ze:help statement of one sentence")
+	assert.Equal(t, ExitViolation, report.ExitCode())
 }

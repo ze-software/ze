@@ -351,16 +351,18 @@ func collectCommands() ([]commandEntry, error) {
 // a column order and an address field, and this catalog answered that the
 // command does not exist.
 //
-// A HIDDEN declaration is skipped. This catalog is the operator's list, and the
-// daemon already keeps a hidden command out of VisibleCommandEntries and out of
-// completion (internal/component/plugin/server/command_registry.go), so
-// publishing one here would be the only surface offering it.
+// A command whose node, or an ancestor, carries ze:hidden is skipped
+// (HiddenAtPath). This catalog is the operator's list, and the daemon already
+// keeps a hidden command out of completion and out of every command list
+// (internal/component/plugin/server/command_registry.go), so publishing one
+// here would be the only surface offering it.
 //
-// The YANG node wins wherever one exists. A plugin command can be modeled and
-// still carry no wire method, when its ze:command sits on a child below its
-// path, so it reaches this function with an authored summary, long help and
-// grammar already written. Taking the declaration's texts over those would publish the
-// plugin's one-line summary in place of the model's, and drop the grammar.
+// The node is the one source of a command's summary and explanation (spec
+// cli-command-rationalization-families AC-99): the texts the declaration still
+// carries are not read. A plugin command can be modeled and still carry no
+// wire method, when its ze:command sits on a child below its path, so it
+// reaches this function with an authored summary, long help and grammar
+// already written.
 //
 // For a command no node models, Usage carries the invocation form the plugin
 // declares and Grammar stays EMPTY. A plugin declares its arguments as text, so
@@ -374,7 +376,10 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 			if command.HiddenAtPath(tree, strings.Fields(decl.Name)) {
 				continue
 			}
-			if decl.Name == "" || decl.Hidden || seen[decl.Name] {
+			if decl.Name == "" {
+				continue
+			}
+			if seen[decl.Name] {
 				continue
 			}
 			mode := "daemon"
@@ -382,11 +387,9 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 				mode = "read-only"
 			}
 			e := commandEntry{
-				Path:        decl.Name,
-				ShortHelp:   decl.ShortHelp,
-				Description: decl.Description,
-				Mode:        mode,
-				Usage:       pluginUsage(decl.Name, decl.Args),
+				Path:  decl.Name,
+				Mode:  mode,
+				Usage: pluginUsage(decl.Name, decl.Args),
 			}
 			if node := findNode(tree, decl.Name); node != nil {
 				e.ShortHelp = node.ShortHelp

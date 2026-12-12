@@ -142,13 +142,18 @@ type Completion struct {
 
 // CommandDef describes a command to register.
 // Passed from process to registry during registration.
+//
+// Register does NOT read ShortHelp, Description or Hidden: a command's two
+// help texts and its hidden flag are its node's, read from the bound tree.
+// The three fields go with the Stage 1 fields they were copied from (spec
+// cli-command-rationalization-families AC-97).
 type CommandDef struct {
 	Name        string        // Command name (e.g., "myapp status")
-	ShortHelp   string        // One-line summary, shown wherever the command appears on one line
-	Description string        // Long explanation, printed by this command's own help page. Empty = the plugin declared none
+	ShortHelp   string        // Not read: the node's ze:help is the summary
+	Description string        // Not read: the node's description is the explanation
 	Args        string        // Usage hint (e.g., "<component>")
 	Completable bool          // Process handles arg completion
-	Hidden      bool          // Hidden from completion and help (works when typed in full)
+	Hidden      bool          // Not read: HiddenAtPath over the node decides
 	Timeout     time.Duration // Per-command timeout (0 = default 30s)
 }
 
@@ -166,15 +171,18 @@ type RegisterResult struct {
 type RegisteredCommand struct {
 	Name      string
 	LowerName string // Pre-lowercased at registration for dispatch matching (zero alloc per lookup)
-	ShortHelp string // One-line summary (CommandDecl.ShortHelp)
-	// Description is the explanation this command's own help page prints
-	// (CommandDecl.Description). Empty means the plugin declared none, and the
-	// help page then prints the summary alone. It is NEVER read as a summary,
-	// and no one-line surface reads it at all.
-	Description  string
-	Args         string           // Usage hint (e.g., "<component>")
-	Completable  bool             // Process handles arg completion
-	Hidden       bool             // Hidden from completion and help (works when typed in full)
+	ShortHelp string // One-line summary: the ze:help of the command's node in the bound tree
+	// Description is the explanation this command's own help page prints: the
+	// description statement of the command's node in the bound tree. Empty
+	// means the node declares none, and the help page then prints the summary
+	// alone. It is NEVER read as a summary, and no one-line surface reads it.
+	Description string
+	Args        string // Usage hint (e.g., "<component>")
+	Completable bool   // Process handles arg completion
+	// Hidden is HiddenAtPath over the bound tree: the command's node or an
+	// ancestor carries ze:hidden. Hidden from completion and help, and still
+	// dispatched when typed in full.
+	Hidden       bool
 	Timeout      time.Duration    // Per-command timeout
 	Process      *process.Process // Owning process
 	RegisteredAt time.Time
@@ -188,7 +196,8 @@ type CommandRegistry struct {
 	builtins   map[string]bool               // lowercase builtin names (cannot be shadowed)
 	deprecated map[string]*deprecatedAlias   // old lowercase name → alias
 	// commandTree is immutable schema metadata, bound before process commands
-	// register. SDK declarations can hide a command but cannot unhide its path.
+	// register. The node of a command's path is the only source of its two help
+	// texts and its hidden flag.
 	commandTree *command.Node
 
 	// deprecatedWarned tracks old command names that have already logged a
@@ -266,19 +275,26 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 			timeout = DefaultCommandTimeout
 		}
 
-		hidden := def.Hidden
-		if command.HiddenAtPath(r.commandTree, strings.Fields(def.Name)) {
-			hidden = true
+		// The node of the command's path is the one declaration of its two
+		// help texts and its hidden flag (spec
+		// cli-command-rationalization-families AC-99, AC-100): the texts and the
+		// flag the plugin's Stage 1 entry still carries are not read. Stage 1
+		// refuses a command that is not a node's path (refuseNodelessCommands),
+		// so a missing node holds no text to show.
+		path := strings.Fields(def.Name)
+		var shortHelp, description string
+		if node := command.FindNode(r.commandTree, path); node != nil {
+			shortHelp, description = node.ShortHelp, node.Description
 		}
 		// Register
 		r.commands[key] = &RegisteredCommand{
 			Name:         def.Name,
 			LowerName:    key,
-			ShortHelp:    def.ShortHelp,
-			Description:  def.Description,
+			ShortHelp:    shortHelp,
+			Description:  description,
 			Args:         def.Args,
 			Completable:  def.Completable,
-			Hidden:       hidden,
+			Hidden:       command.HiddenAtPath(r.commandTree, path),
 			Timeout:      timeout,
 			Process:      proc,
 			RegisteredAt: now,
@@ -685,46 +701,6 @@ func (r *CommandRegistry) CommandCountsByProcess() map[string]int {
 		counts[cmd.Process.Name()]++
 	}
 	return counts
-}
-
-// VisibleCommandEntries returns completion-tree entries for every registered
-// command that command.ListedOnDaemonSurfaces lists: the surface predicate, not
-// this registry, decides, and it lists no hidden command, so a hidden one never
-// surfaces in tab-completion or help (it still dispatches when typed in full via
-// Lookup). Every daemon surface that lists plugin commands (the SSH tree, the
-// web admin tree, the web terminal completer) reads this one answer.
-// Used to inject plugin-registered commands into the operational command tree
-// (command.MergeCommandPaths) so interactive tab-completion offers them, matching
-// the shell-completion path that already reads Complete().
-//
-// Each entry carries both help texts, under the names both packages spell them
-// with: ShortHelp for the summary and Description for the explanation.
-// MergeCommandPaths fills each field on its own, so a command that declared a
-// summary and no explanation fills the summary alone.
-func (r *CommandRegistry) VisibleCommandEntries() []command.CommandEntry {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	entries := make([]command.CommandEntry, 0, len(r.commands))
-	for _, cmd := range r.commands {
-		listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
-			Path: cmd.Name, Kind: command.KindPlugin, Hidden: cmd.Hidden,
-		})
-		if err != nil {
-			// A plugin registration always has a kind and every daemon surface
-			// answers it alike, so only a defect in the predicate lands here.
-			panic("BUG: VisibleCommandEntries: " + err.Error())
-		}
-		if !listed {
-			continue
-		}
-		entries = append(entries, command.CommandEntry{
-			Name:        cmd.Name,
-			ShortHelp:   cmd.ShortHelp,
-			Description: cmd.Description,
-		})
-	}
-	return entries
 }
 
 // Complete returns commands matching the partial input.

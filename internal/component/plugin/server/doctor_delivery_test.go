@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
@@ -24,8 +25,8 @@ func TestCommandRefusalRecordedAtRegistration(t *testing.T) {
 	owner := process.NewProcess(plugin.PluginConfig{Name: "first"})
 	late := process.NewProcess(plugin.PluginConfig{Name: "second"})
 
-	registerProcessCommands(registry, commandModelHelp{}, owner, &plugin.PluginRegistration{Commands: []string{"show alpha"}})
-	registerProcessCommands(registry, commandModelHelp{}, late, &plugin.PluginRegistration{
+	registerProcessCommands(registry, owner, &plugin.PluginRegistration{Commands: []string{"show alpha"}})
+	registerProcessCommands(registry, late, &plugin.PluginRegistration{
 		Commands:               []string{"show alpha", "show beta"},
 		CommandDeprecatedNames: map[string][]string{"show beta": {"show alpha"}},
 	})
@@ -234,35 +235,45 @@ func TestConfigUnappliedRecordedOnCommitFailure(t *testing.T) {
 }
 
 // TestPluginCommandTakesTheHelpItsYANGNodeDeclares proves the help a plugin's
-// command is registered with: where the YANG node of the command declares a
-// text it wins over the plugin's Stage 1 text, and each half the node leaves
-// empty keeps the plugin's own.
+// command is registered with through registerProcessCommands: the texts of the
+// YANG node of its path, and never the plugin's Stage 1 texts, so a half the
+// node leaves empty stays empty.
 //
-// VALIDATES: spec-plugin-external-yang-at-startup AC-30, "where both give help,
-// the YANG text is shown", for every surface that reads the registry (MCP,
-// REST, gRPC, `system command help`).
-// PREVENTS: an external plugin's Stage 1 summary shown on the API surfaces in
-// place of the ze:help its own command module declares.
-// Method: one model with a summary and no explanation for one path, and none
-// for another, asked for both halves.
+// VALIDATES: spec-plugin-external-yang-at-startup AC-30, "the YANG text is
+// shown", and spec cli-command-rationalization-families AC-99, the node is the
+// only source, for every surface that reads the registry (MCP, REST, gRPC,
+// `system command help`).
+// PREVENTS: an external plugin's Stage 1 text shown on the API surfaces in
+// place of, or beside, what its own command module declares.
+// Method: a bound tree whose node declares a summary and no explanation, a
+// registration whose Stage 1 maps state both texts, and a second command the
+// tree holds no node for.
 func TestPluginCommandTakesTheHelpItsYANGNodeDeclares(t *testing.T) {
-	model := commandModelHelp{
-		summary:     map[string]string{"show acme status": "yang summary"},
-		explanation: map[string]string{},
+	registry := newCommandRegistry()
+	registry.setCommandTree(&command.Node{Children: map[string]*command.Node{
+		"show": {Name: "show", Children: map[string]*command.Node{
+			"acme": {Name: "acme", Children: map[string]*command.Node{
+				"status": {Name: "status", WireMethod: "ze-acme:status", ShortHelp: "yang summary"},
+			}},
+		}},
+	}})
+	registerProcessCommands(registry, process.NewProcess(plugin.PluginConfig{Name: "acme"}), &plugin.PluginRegistration{
+		Commands:           []string{"show acme status", "show acme other"},
+		CommandShortHelp:   map[string]string{"show acme status": "stage one summary", "show acme other": "stage one summary"},
+		CommandDescription: map[string]string{"show acme status": "stage one explanation"},
+	})
+	status := registry.Lookup("show acme status")
+	if status == nil || status.ShortHelp != "yang summary" {
+		t.Fatalf("show acme status = %+v, want the YANG summary", status)
 	}
-	summary, explanation := model.texts("show acme status", "stage one summary", "stage one explanation")
-	if summary != "yang summary" {
-		t.Errorf("summary = %q, want the YANG one", summary)
+	if status.Description != "" {
+		t.Errorf("explanation = %q, want none: the node declares none", status.Description)
 	}
-	if explanation != "stage one explanation" {
-		t.Errorf("explanation = %q, want the plugin's: the YANG declares none", explanation)
+	other := registry.Lookup("show acme other")
+	if other == nil || other.ShortHelp != "" || other.Description != "" {
+		t.Errorf("a path the tree holds no node for = %+v, want no text", other)
 	}
-	summary, explanation = model.texts("show acme other", "stage one summary", "")
-	if summary != "stage one summary" || explanation != "" {
-		t.Errorf("a path the YANG does not declare = (%q, %q), want the plugin's texts", summary, explanation)
-	}
-	summary, _ = commandModelHelp{}.texts("show acme status", "stage one summary", "")
-	if summary != "stage one summary" {
-		t.Errorf("no model = %q, want the plugin's summary", summary)
+	if status.Hidden {
+		t.Error("show acme status is hidden, though its node carries no ze:hidden")
 	}
 }

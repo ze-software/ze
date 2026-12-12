@@ -11,6 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	// Registers ze-cli-show-cmd, which gives the verb show its summary in
+	// every ze build: the test plugin's command module leaves that shared
+	// verb to it, and the help-texts row judges the module as ze does.
+	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )

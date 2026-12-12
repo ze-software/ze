@@ -7,19 +7,17 @@ package hub
 import (
 	"context"
 
-	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 )
 
 // webCompletionSource shares immutable metadata, binding I/O only to the caller
-// authenticated for this request. Web-only mode has no runtime producer.
-func webCompletionSource(tree *command.Node, entries func() []command.CommandEntry, arguments func(*command.Node, command.ArgumentQuery) *command.Node, dispatch plugin.CommandDispatcher) zeweb.CommandCompleterFactory {
+// authenticated for this request. Web-only mode has no runtime producer: a nil
+// arguments hangs no argument hint, and the tree still answers every command
+// and its help.
+func webCompletionSource(tree *command.Node, arguments func(*command.Node, command.ArgumentQuery) *command.Node, dispatch plugin.CommandDispatcher) zeweb.CommandCompleterFactory {
 	return func(ctx context.Context, caller plugin.CallerIdentity) zeweb.CommandCompleter {
-		if entries == nil {
-			return cli.NewCommandCompleter(tree)
-		}
 		var hints func(*command.Node) *command.Node
 		if arguments != nil {
 			query := func(line string) (string, error) {
@@ -29,6 +27,6 @@ func webCompletionSource(tree *command.Node, entries func() []command.CommandEnt
 			}
 			hints = func(base *command.Node) *command.Node { return arguments(base, query) }
 		}
-		return newPluginAwareCommandCompleter(tree, entries, hints, command.SurfaceWebCompletion)
+		return newPluginAwareCommandCompleter(tree, hints, command.SurfaceWebCompletion)
 	}
 }

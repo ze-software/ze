@@ -5,7 +5,8 @@
 // plugin declares. Such a path reaches no YANG command tree and no local command
 // registry, so before this the catalog answered that the command did not exist.
 // The subject is a probe plugin registered for the test, whose command is
-// declared on its registry.Registration.Commands and nowhere else.
+// declared on its registry.Registration.Commands, and whose node, in a -cmd
+// fixture module, carries its summary and no ze:command.
 // PREVENTS: a published catalog that silently omits every purely
 // plugin-provided command. It answered 270 commands at ze_core,ze_bgp and named
 // no `show bgp rpki` path, while the plugin declared a shape and a column order
@@ -29,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -39,7 +41,7 @@ import (
 // command.DeclaredForCommand answers a path from whichever channel declares
 // it, so an in-tree declaration would answer the probe with the plugin route
 // broken, as it came to answer `show bgp rpki`.
-func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
+func registerDeclarationProbe(t *testing.T, name string, decl *rpc.CommandDecl) {
 	t.Helper()
 	if shape, declared := command.ShapeForCommand(decl.Name); declared {
 		t.Fatalf("an in-tree package declares shape %s for %q, so the probe would not reach Registration.Commands",
@@ -61,7 +63,7 @@ func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
 		Description: "Probe for a command declared only on its plugin registration",
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
-		Commands:    []rpc.CommandDecl{decl},
+		Commands:    []rpc.CommandDecl{*decl},
 	}); err != nil {
 		t.Fatalf("register probe plugin %s: %v", name, err)
 	}
@@ -70,14 +72,27 @@ func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
 func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 	const (
 		probePath    = "show zz-help-plugin probe"
-		probeSummary = "Probe command declared only on its plugin registration."
+		probeSummary = "Probe command summary its node declares."
 	)
+	// The probe's node carries its summary as ze:help and no ze:command, so no
+	// wire method names it, and the declaration states no summary: a match can
+	// only come from the node, the one source of a command's help (spec
+	// cli-command-rationalization-families AC-99).
+	t.Cleanup(yangtest.UseModule(t, "help-plugin-probe-cmd.yang", `
+module help-plugin-probe-cmd {
+ namespace "urn:test:help-plugin-probe"; prefix hpp;
+ import ze-extensions { prefix ze; }
+ container show { config false;
+  container zz-help-plugin { config false;
+   container probe { config false; ze:help "`+probeSummary+`"; }
+  }
+ }
+}`))
 	// Neither alphabetical nor any order a reader could build, so a match can
 	// only come from the declaration.
 	probeColumns := []string{"state", "address", "uptime"}
-	registerDeclarationProbe(t, "zz-help-plugin-probe", rpc.CommandDecl{
+	registerDeclarationProbe(t, "zz-help-plugin-probe", &rpc.CommandDecl{
 		Name:          probePath,
-		ShortHelp:     probeSummary,
 		Shape:         "tab",
 		Columns:       probeColumns,
 		AddressFields: []string{"address"},
@@ -94,9 +109,10 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
-	// The probe's command has no YANG node and no in-tree declaration
-	// (registerDeclarationProbe checks the second), so its entry can only have
-	// come from registry.Registration.Commands.
+	// The probe's node carries no ze:command, so no wire method names it, and
+	// it has no in-tree declaration (registerDeclarationProbe checks the
+	// second), so its entry can only have come from
+	// registry.Registration.Commands, with its summary from its node.
 	probe, found := byPath[probePath]
 	require.True(t, found, "the catalog names no %q, so the plugin's Registration.Commands did not reach it", probePath)
 	assert.Empty(t, probe.WireMethod, "%q publishes a wire method, and only its plugin registration names it", probePath)
@@ -126,9 +142,10 @@ func TestHelpCommandNamesAPluginCommand(t *testing.T) {
 	assert.NotEmpty(t, entry.ShortHelp, "%q publishes no summary", path)
 	assert.NotEmpty(t, entry.PipeOperations, "%q publishes no operator", path)
 
-	// A hidden declaration stays out. The daemon keeps it out of
-	// VisibleCommandEntries and out of completion, so a catalog an operator
-	// reads would be the only surface offering it.
+	// A command whose node carries ze:hidden stays out (claim-replay's node in
+	// ze-rib-cmd.yang does). The daemon marks its command list row hidden and
+	// keeps it out of completion, so a catalog an operator reads would be the only
+	// surface offering it.
 	_, hidden := byPath["request bgp adj-rib-in claim-replay"]
 	assert.False(t, hidden, "a hidden plugin command reached the published catalog")
 

@@ -1045,18 +1045,24 @@ func TestOnRegistrationRefusesConflictingShapeDeclaration(t *testing.T) {
 		"the refused plugin left its registry row behind")
 }
 
-// TestPluginHelpDeclarationReachesTheCommandTree proves a plugin's two help
-// texts cross the process boundary and arrive at the two fields the command
-// tree reads.
+// TestPluginCommandHelpComesFromItsNodeNotItsDeclaration proves a plugin
+// command's two help texts are those of the node of its path, carried in full
+// to the registry and to the `system command list` row a client grafts onto
+// its tree, and that the two texts the plugin's Stage 1 entry still states
+// reach neither.
 //
 // The method is the whole Stage 1 handshake: a plugin declares a summary and an
-// explanation, and the test reads what the registry holds and what
-// MergeCommandPaths writes into the tree the completer and the help page read.
+// explanation, the registry's bound tree holds the command's node with another
+// summary and another two-line explanation, and the test reads what the
+// registry holds and what the command list rows carry.
 //
-// VALIDATES: AC-7, the carrying side.
-// PREVENTS: a boundary that validates both texts and stores one of them, which
-// leaves every plugin command with the explanation the plugin never sent.
-func TestPluginHelpDeclarationReachesTheCommandTree(t *testing.T) {
+// VALIDATES: spec cli-command-rationalization-families AC-99 (the node is the
+// one source of both texts), and AC-7's carrying side under it: both texts of
+// the node arrive, the explanation with its newline.
+// PREVENTS: a declared text shown in place of the node's, and a carrier that
+// stores one of the two texts, which leaves every plugin command with an
+// explanation its node never declared.
+func TestPluginCommandHelpComesFromItsNodeNotItsDeclaration(t *testing.T) {
 	snap := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
@@ -1064,15 +1070,17 @@ func TestPluginHelpDeclarationReachesTheCommandTree(t *testing.T) {
 	const pluginName = "lifecycle-help"
 	const commandName = "show lifecycle help"
 	const summary = "Show the lifecycle help fixture."
-	const explanation = "The fixture declares two help texts.\nThis is the second line of the explanation."
+	const explanation = "The fixture's node declares two help texts.\nThis is the second line of the explanation."
+	const declaredSummary = "The summary the Stage 1 entry declares."
+	const declaredExplanation = "The explanation the Stage 1 entry declares."
 
 	registerLifecyclePlugin(t, pluginName, nil, func(conn net.Conn) int {
 		p := sdk.NewWithConn(pluginName, conn)
 		err := p.Run(context.Background(), &sdk.Registration{
 			Commands: []sdk.CommandDecl{{
 				Name:        commandName,
-				ShortHelp:   summary,
-				Description: explanation,
+				ShortHelp:   declaredSummary,
+				Description: declaredExplanation,
 			}},
 		})
 		if err != nil {
@@ -1082,6 +1090,8 @@ func TestPluginHelpDeclarationReachesTheCommandTree(t *testing.T) {
 	})
 
 	s, _ := newLifecycleStartupServer(t)
+	bindCommandNodes(s.dispatcher.Registry(),
+		commandNodeFixture{path: commandName, summary: summary, explanation: explanation})
 	if err := s.runPluginPhase([]plugin.PluginConfig{
 		{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON},
 	}); err != nil {
@@ -1093,49 +1103,46 @@ func TestPluginHelpDeclarationReachesTheCommandTree(t *testing.T) {
 		t.Fatalf("the registry holds no %q", commandName)
 	}
 	if registered.ShortHelp != summary {
-		t.Errorf("registered summary = %q, want %q", registered.ShortHelp, summary)
+		t.Errorf("registered summary = %q, want the node's %q", registered.ShortHelp, summary)
 	}
 	if registered.Description != explanation {
-		t.Errorf("registered explanation = %q, want %q", registered.Description, explanation)
+		t.Errorf("registered explanation = %q, want the node's %q", registered.Description, explanation)
 	}
 
-	tree := &command.Node{Children: map[string]*command.Node{}}
-	command.MergeCommandPaths(tree, s.dispatcher.Registry().VisibleCommandEntries())
-	node := tree.Children["show"].Children["lifecycle"].Children["help"]
-	if node.ShortHelp != summary {
-		t.Errorf("tree summary = %q, want %q", node.ShortHelp, summary)
-	}
-	if node.Description != explanation {
-		t.Errorf("tree explanation = %q, want %q", node.Description, explanation)
-	}
+	row := commandListRows(t, s.dispatcher)[commandName]
+	assert.Equal(t, Completion{Value: commandName, ShortHelp: summary, Description: explanation}, row,
+		"the command list row carries the node's two texts, and no declared one")
 }
 
-// TestPluginWithNoHelpDeclarationKeepsItsSummary proves the zero value of the
-// explanation is the refusal all the way through the boundary, not a blank
-// summary.
+// TestPluginCommandNodeWithNoExplanationKeepsItsSummary proves the zero value
+// of the explanation is the absence of one all the way through, not a blank
+// summary: a node that declares a summary and no description is listed with
+// that summary and no explanation, whatever the plugin's Stage 1 entry says.
 //
-// The method is the declaration a plugin compiled before `description` existed
-// sends: a summary and nothing else.
+// The method is a plugin whose entry declares a summary of its own and no
+// explanation, and a node that declares another summary and no description.
 //
-// VALIDATES: AC-7, the zero-value half.
+// VALIDATES: spec cli-command-rationalization-families AC-99, and AC-7's
+// zero-value half under it.
 // PREVENTS: the failure recorded in plan/journal/field-carries-two-meanings.md,
-// where the second field on a cross-process contract empties the first one for
-// every peer that predates it.
-func TestPluginWithNoHelpDeclarationKeepsItsSummary(t *testing.T) {
+// where the second field on a cross-process contract empties the first one,
+// and a declared summary shown in place of the node's.
+func TestPluginCommandNodeWithNoExplanationKeepsItsSummary(t *testing.T) {
 	snap := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
 
 	const pluginName = "lifecycle-help-absent"
 	const commandName = "show lifecycle silent"
-	const summary = "Show the fixture that declares no explanation."
+	const summary = "Show the fixture whose node declares no explanation."
+	const declaredSummary = "The summary the Stage 1 entry declares."
 
 	registerLifecyclePlugin(t, pluginName, nil, func(conn net.Conn) int {
 		p := sdk.NewWithConn(pluginName, conn)
 		err := p.Run(context.Background(), &sdk.Registration{
 			Commands: []sdk.CommandDecl{{
 				Name:      commandName,
-				ShortHelp: summary,
+				ShortHelp: declaredSummary,
 			}},
 		})
 		if err != nil {
@@ -1145,6 +1152,7 @@ func TestPluginWithNoHelpDeclarationKeepsItsSummary(t *testing.T) {
 	})
 
 	s, _ := newLifecycleStartupServer(t)
+	bindCommandNodes(s.dispatcher.Registry(), commandNodeFixture{path: commandName, summary: summary})
 	if err := s.runPluginPhase([]plugin.PluginConfig{
 		{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON},
 	}); err != nil {
@@ -1156,21 +1164,15 @@ func TestPluginWithNoHelpDeclarationKeepsItsSummary(t *testing.T) {
 		t.Fatalf("the registry holds no %q", commandName)
 	}
 	if registered.ShortHelp != summary {
-		t.Errorf("registered summary = %q, want the summary the plugin sent", registered.ShortHelp)
+		t.Errorf("registered summary = %q, want the node's %q", registered.ShortHelp, summary)
 	}
 	if registered.Description != "" {
 		t.Errorf("registered explanation = %q, want empty", registered.Description)
 	}
 
-	tree := &command.Node{Children: map[string]*command.Node{}}
-	command.MergeCommandPaths(tree, s.dispatcher.Registry().VisibleCommandEntries())
-	node := tree.Children["show"].Children["lifecycle"].Children["silent"]
-	if node.ShortHelp != summary {
-		t.Errorf("tree summary = %q, want the summary the plugin sent", node.ShortHelp)
-	}
-	if node.Description != "" {
-		t.Errorf("tree explanation = %q, want empty", node.Description)
-	}
+	row := commandListRows(t, s.dispatcher)[commandName]
+	assert.Equal(t, Completion{Value: commandName, ShortHelp: summary}, row,
+		"the command list row carries the node's summary and no explanation")
 }
 
 // TestValidateHelpDecls checks the bound and the control-character refusal on
@@ -1753,7 +1755,6 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 				{
 					Name:      hiddenCmd,
 					ShortHelp: "Hidden command with declared failures.",
-					Hidden:    true,
 					Failures:  hiddenFailures,
 				},
 				{
@@ -1769,6 +1770,12 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	})
 
 	s, spawner := newLifecycleStartupServer(t)
+	// The hidden command is hidden by ze:hidden on its node (AC-100).
+	bindCommandNodes(s.dispatcher.Registry(),
+		commandNodeFixture{path: visibleCmd, summary: "Visible command with declared failures."},
+		commandNodeFixture{path: hiddenCmd, summary: "Hidden command with declared failures.", hidden: true},
+		commandNodeFixture{path: undeclaredCmd, summary: "Visible command without failures."},
+	)
 	configs := []plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}}
 	require.NoError(t, s.runPluginPhase(configs))
 
@@ -1796,9 +1803,15 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	}
 	assert.Equal(t, wantHidden, hidData[fieldFailures])
 
-	for _, visible := range s.dispatcher.Registry().VisibleCommandEntries() {
-		assert.NotEqual(t, hiddenCmd, visible.Name, "hidden command must stay out of visible entries")
+	hidden := s.dispatcher.Registry().Lookup(hiddenCmd)
+	require.NotNil(t, hidden)
+	assert.True(t, hidden.Hidden, "hidden command's row must be marked hidden, so no client tree lists it")
+	offered := make(map[string]bool)
+	for _, completion := range s.dispatcher.Registry().Complete("") {
+		offered[completion.Value] = true
 	}
+	assert.True(t, offered[visibleCmd], "visible command must be offered")
+	assert.False(t, offered[hiddenCmd], "hidden command must stay out of visible entries")
 
 	// Undeclared command omits "failures" key completely.
 	noneResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, undeclaredCmd), leafName)

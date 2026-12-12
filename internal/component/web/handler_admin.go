@@ -94,10 +94,11 @@ func commandFormParameters(defs []command.ArgDef) []CommandParameter {
 type CommandDispatcher = plugin.CommandDispatcher
 
 // AdminCommandTree answers the command tree the admin console shows for one
-// request. The hub's source answers the YANG operational command tree, which
-// holds every command, plugin commands included, with the help each registered
-// plugin command declared filled into its node where the node declares none
-// (command.OverlayCommandPaths). A plugin command is offered whether or not its
+// request. The hub's source answers the static YANG operational command tree,
+// which holds every command, plugin commands included, with every
+// streaming-only command removed. Each command shows the ze:help and
+// description of its own node: nothing is filled into a node from the plugin
+// registry. A plugin command is offered whether or not its
 // plugin runs; running it while the plugin does not run answers the
 // dispatcher's refusal naming the plugin and how to run it.
 type AdminCommandTree func() *command.Node
@@ -114,9 +115,8 @@ func StaticCommandTree(tree *command.Node) AdminCommandTree {
 //
 // trees answers the tree for each request: the YANG operational command tree
 // (builtin, local, local-data and plugin commands under their YANG paths),
-// with the help registered plugin commands declared filled into nodes that
-// declare none, and with every streaming-only command removed, since the
-// console runs a command once. The handler reads its
+// each node carrying its own two texts, with every streaming-only command
+// removed, since the console runs a command once. The handler reads its
 // shape for the navigation columns and its two help texts for the command
 // form, so the page shows the same summary and explanation every other surface
 // shows. A nil tree serves an empty console rather than panicking.

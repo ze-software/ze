@@ -1780,14 +1780,14 @@ two declarations, and neither is derived from the other.
 The key is `description` and NOT `help`, because `help` already names the summary
 in a `Completion` row on this same boundary. One spelling, one meaning.
 
-An absent `description` is what every plugin written before the key existed
-sends. It renders as summary-present and explanation-absent, and it MUST NOT
-render as a blank summary. The engine carries the two texts in two maps
-(`PluginRegistration.CommandShortHelp`, `PluginRegistration.CommandDescription`)
-and writes them into `RegisteredCommand.ShortHelp` and
-`RegisteredCommand.Description`. `VisibleCommandEntries` then hands both to
-`command.MergeCommandPaths`, which fills each field of the command tree on its
-own. This package and the command package both spell them `ShortHelp` and
+No surface shows a text the entry carries. A command's two help texts are the
+`ze:help` and `description` of its `ze:command` node: `CommandRegistry.Register`
+reads them from the node of the command's path in the tree bound to the
+registry into `RegisteredCommand.ShortHelp` and `RegisteredCommand.Description`,
+and its hidden flag from `HiddenAtPath` over the same tree.
+`command.MergeCommandPaths` only grafts a node a client tree lacks (the `ze cli`
+client's, from the daemon's `system command list` rows), carrying the node's
+texts. This package and the command package both spell them `ShortHelp` and
 `Description`.
 
 `validateHelpDecls` reads both texts where `validateShapeDecls` reads the
@@ -1805,7 +1805,8 @@ its YANG node: `PathToDescription` and `PathToHelp` build the two maps
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateHelpDecls, validateDeclaredText, registrationFromRPC -->
-<!-- source: internal/component/plugin/server/command_registry.go -- RegisteredCommand, VisibleCommandEntries -->
+<!-- source: internal/component/plugin/server/command_registry.go -- Register, RegisteredCommand -->
+<!-- source: internal/component/command/node.go -- MergeCommandPaths -->
 <!-- source: internal/component/config/yang/command.go -- PathToDescription, PathToHelp -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
 
@@ -4717,12 +4718,13 @@ classes:
   through hidden `request bgp rib reconcile-export-local <destination>
   <peer-owner> <session-id>` (`ribevents.ReconcileExportLocalCommand`).
 
-`bgp-rib` declares `reconcile-export-local` with `Hidden: true` in
-`commandDecls()` and returns `{"replayed": N, "refused": R,
+`reconcile-export-local` is hidden by `ze:hidden` on its node in the `bgp-rib`
+command module (`ze-rib-cmd.yang`), and returns `{"replayed": N, "refused": R,
 "skipped_unrecorded": M}`. It replays recorded entries over `update-route` with
 pre-policy `stampReplayInput` (failing closed on `ribOutInputUnrecorded`) and
 `bgptypes.ReconcileMeta` (`reconcile: true`). Unchanged local wire signatures
 are suppressed, and genuine policy denials withdraw held routes.
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- reconcile-export-local -->
 <!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionTx, NotifyDefinitionsChanged, NotifyDefinitionChange, DefinitionSends -->
 <!-- source: internal/core/bgp/events/events.go -- EventFilterDefinitionChanged, FilterDefinitionChanged, FilterDefinitionPhaseApply, FilterDefinitionPhaseRollback, FilterDefinitionPhaseCommit -->
 <!-- source: internal/component/bgp/plugin/register.go -- bgpBusReceives -->

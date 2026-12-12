@@ -84,9 +84,11 @@ CMD_YANG = """module ze-ci-plugin-restart-external-nonblocking-cmd {
         config false;
         container sibling-plugin {
             config false;
+            ze:help "Commands of the sibling-plugin test plugin.";
             container status {
                 config false;
                 ze:command "ze-ci-plugin-restart-external-nonblocking:show-sibling-plugin-status";
+                ze:help "Run this command of the test plugin.";
             }
         }
     }

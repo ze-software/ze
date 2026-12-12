@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/commands.md -- a plugin command whose plugin does not run
 // Related: command.go -- ForwardToPlugin and dispatchPlugin, the two routes that answer these refusals
+// Related: server.go -- wrapHandler, the plugin-to-engine route that answers them under command-not-available
 // Related: stage1_commands.go -- refuseNodelessCommands, why every plugin command has a node
 // Related: register_plugin_restart.go -- request plugin restart, the fix the refusals name
 
@@ -100,6 +101,25 @@ func externalCommandRefusal(lowerInput string) (refusal error, reached bool) {
 	}
 	owner := owners[nodes[i].Module]
 	return pluginNotRunningRefusal(nodes[i].Path, owner, restartPluginFix(owner)), true
+}
+
+// absentCommandRefusal answers the refusal of the command name whose handler,
+// run from the plugin-to-engine route (wrapHandler), answered err, an error
+// that wraps ErrUnknownCommand: the refusal the CLI route gives the same
+// command. An operator error is that refusal already (forwardRefusal), and
+// is answered unchanged, its problem, why and fix as its producer wrote them.
+// A bare ErrUnknownCommand is answered as the CLI route answers the command
+// when its plugin does not run: the refusal of the external plugin whose
+// module wrote its node (externalCommandRefusal), or else the forward's
+// refusal, which names the compiled-in plugin serving it (forwardRefusal).
+func absentCommandRefusal(ctx *CommandContext, name string, err error) error {
+	if _, operator := errors.AsType[*opererr.Error](err); operator {
+		return err
+	}
+	if refusal, reached := externalCommandRefusal(strings.ToLower(name)); reached {
+		return refusal
+	}
+	return forwardRefusal(ctx, name)
 }
 
 // pluginNotRunningRefusal is the refusal of the command name, which the

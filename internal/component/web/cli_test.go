@@ -536,7 +536,8 @@ func TestCLICompleteOperationalIncludesPluginCommand(t *testing.T) {
 	mgr, schema, _, _ := setupCLITest(t)
 
 	// A YANG-derived tree has a "show" grouping node; inject a plugin command
-	// under it exactly as the daemon does from CommandRegistry.VisibleCommandEntries.
+	// under it through command.MergeCommandPaths, as the `ze cli` client grafts
+	// the rows of `system command list`.
 	tree := &command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{}},
 	}}

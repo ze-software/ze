@@ -47,10 +47,10 @@
 # module, whose ze:command node is the path of the command it declares, so the
 # commands-are-nodes entry of the Stage 1 table passes and the doctor-checks
 # entry is the only one the refused declaration fails. Every container a module
-# adds carries its ze:help summary, as every command node owes one: a node with
-# none is named by path in a WARN line on stderr (validateNode,
-# internal/component/config/yang/command.go), and a reject reads stderr too, so
-# a module without them is the test's defect, not ze's.
+# adds carries its ze:help summary, as every command node owes one: a node with none
+# refuses the plugin at Stage 1 (the help-texts entry, refuseUnsummarizedCommandNodes,
+# internal/component/plugin/server/stage1_help.go), so a module without them is
+# the test's defect, not ze's.
 
 # A doctor check whose diagnostic code lacks the doctor- prefix. The daemon
 # refuses it at Stage 1 (validateDoctorCheckDecls,

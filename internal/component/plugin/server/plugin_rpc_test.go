@@ -78,24 +78,27 @@ func TestCommandDefConstruction(t *testing.T) {
 
 // TestCommandDefRegistration verifies CommandDef structs work with CommandRegistry.
 //
-// VALIDATES: Direct struct construction integrates with registry registration.
+// VALIDATES: Direct struct construction integrates with registry registration,
+// and the registered command carries the summary of the node of its path.
 // PREVENTS: Mismatch between struct fields and registry expectations.
 func TestCommandDefRegistration(t *testing.T) {
 	registry := newCommandRegistry()
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "request reload", summary: "Reload config"},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-plugin"})
 
 	defs := []CommandDef{
 		{
 			Name:        "show status",
-			ShortHelp:   "Show status",
 			Args:        "<component>",
 			Completable: true,
 			Timeout:     DefaultCommandTimeout,
 		},
 		{
-			Name:      "request reload",
-			ShortHelp: "Reload config",
-			Timeout:   60 * time.Second,
+			Name:    "request reload",
+			Timeout: 60 * time.Second,
 		},
 	}
 

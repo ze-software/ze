@@ -853,8 +853,9 @@ stays untouched so BMP and MRT record the drained bytes actually transmitted.
 
 To sweep held `ribOut` routes across all up peers on a drain scope transition,
 `bgp-rib` registers the hidden internal command
-`request bgp rib drain-replay generation <G> epoch <N> [cut <M>]` (declared with
-`Hidden: true`, no YANG RPC):
+`request bgp rib drain-replay generation <G> epoch <N> [cut <M>]` (hidden by
+`ze:hidden` on its node in the `bgp-rib` command module, `ze-rib-cmd.yang`, no
+YANG RPC):
 
 - Acquires `peerMu.Lock()` (write lock) to check and update the monotonic
   snapshot epoch `(generation, counter)` on `RIBManager` and snapshot every up
@@ -877,6 +878,7 @@ To sweep held `ribOut` routes across all up peers on a drain scope transition,
 <!-- source: internal/component/bgp/drainverdict/rewrite.go -- Growth, Rewrite, RewriteAttrs, WithholdReplay -->
 <!-- source: internal/component/bgp/plugins/rib/rib_drain.go -- drainReplayCommand, drainReplayWalk, collectGroupedRibOutRoutesForDrainLocked, drainReplayRequestMeta -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- RIBManager.handleSent, commandDecls -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- drain-replay -->
 <!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- RIBManager.handleSentStructured -->
 <!-- test: internal/component/bgp/plugins/rib/rib_drain_test.go -- TestRIBDrainReplayCommand, TestRIBDrainWalkIncludesIneligible, TestRIBOutInternsUndrainedAttrs -->
 
@@ -886,8 +888,9 @@ To reconcile non-selected, non-config-static locally originated Adj-RIB-Out
 entries after a committed export-policy reload without duplicating ordinary
 selected output or configured static routes, `bgp-rib` registers the hidden
 internal command `request bgp rib reconcile-export-local <destination>
-<peer-owner> <session-id>` (`ribevents.ReconcileExportLocalCommand`, declared
-with `Hidden: true` and `Shape: shapeMap` in `commandDecls()`, no YANG RPC):
+<peer-owner> <session-id>` (`ribevents.ReconcileExportLocalCommand`, hidden by
+`ze:hidden` on its node in `ze-rib-cmd.yang`, declared with `Shape: shapeMap`
+in `commandDecls()`, no YANG RPC):
 
 - Snapshots `selectedDispatch` ownership outside `peerMu` (preserving the
   `d.mu` / `peerMu` non-nesting order) and checks peer liveness and session
@@ -905,6 +908,7 @@ with `Hidden: true` and `Shape: shapeMap` in `commandDecls()`, no YANG RPC):
   `bgptypes.ReconcileMeta` (`reconcile: true`), and returns
   `{"replayed": N, "refused": R, "skipped_unrecorded": M}`.
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReconcileExportLocalCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- reconcile-export-local -->
 <!-- source: internal/component/bgp/types/types.go -- ReconcileMeta, NLRIBatch -->
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- DispatchNLRIGroups, reconcileFromMeta -->
 <!-- source: internal/component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, collectReconcileExportLocalLocked, resendReconcileLocalGroups -->
@@ -940,8 +944,9 @@ output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
   `errReplayReceiptOvertaken` instead of `nil`. `replayConfiguredSent` keeps
   the key at the head of `state.pending` so the destination worker retries
   after `selectedDispatchRetry` and re-reads the current SENT or pending row.
-- **Hidden `request bgp rib refeed-local`:** declared with `Hidden: true` and
-  `Shape: shapeMap` (`ribevents.RefeedLocalCommand`), taking
+- **Hidden `request bgp rib refeed-local`:** hidden by `ze:hidden` on its node
+  in `ze-rib-cmd.yang`, declared with `Shape: shapeMap`
+  (`ribevents.RefeedLocalCommand`), taking
   `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
   It validates the live tuple through `currentRefreshSession(..., true)` (for
   both ordinary and non-ordinary destinations), selects direct rows
@@ -952,14 +957,16 @@ output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
   carries `sent-owner-message` and no `replay` marker, with no BoRR, EoRR, or
   EoR markers. Warnings or writer errors report the row as not rebuilt with an
   operator error.
-- **Hidden `request bgp rib refresh-selected`:** declared with `Hidden: true`
-  and `Shape: shapeMap` (`ribevents.RefreshSelectedCommand`), taking the same
+- **Hidden `request bgp rib refresh-selected`:** hidden by `ze:hidden` on its
+  node in `ze-rib-cmd.yang`, declared with `Shape: shapeMap`
+  (`ribevents.RefreshSelectedCommand`), taking the same
   `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`
   grammar. It checks `r.selectedDispatch != nil` and `currentRefreshSession(..., true)`,
   calls `selectedDispatch.requestRefresh`, and answers only after
   `barrierDestinations` settles that destination (surfacing a fatal dispatcher
   error with `ze request plugin restart <configured-name>`).
 <!-- source: internal/core/bgp/ribevents/replay.go -- RefeedLocalCommand, RefreshSelectedCommand -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- refeed-local, refresh-selected -->
 <!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry -->
 <!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- handleSentStructured -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- handleSent, commandDecls -->

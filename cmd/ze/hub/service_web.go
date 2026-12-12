@@ -148,7 +148,6 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		deps.ConfigOwner,
 		deps.PowerUsers,
 		deps.LocalUsersLive,
-		deps.WebCommands,
 		deps.WebArgumentTree,
 		deps.OperationalCommand,
 		deps.Streams,
@@ -252,8 +251,7 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 		fmt.Fprintf(os.Stderr, "warning: web power-user auth unavailable: %v\n", powerErr)
 	}
 	localUsersLive := liveLocalUsers(powerUsers, noConfigUsers, slogutil.Logger("hub.web.auth"))
-	webCommands := func() []command.CommandEntry { return commands.Dispatcher().Registry().VisibleCommandEntries() }
-	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, webCommands, commands.WithArgCompletion, serverOperationalCommand(commands))
+	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, commands.WithArgCompletion, serverOperationalCommand(commands))
 	if webSrv == nil {
 		return 1
 	}
@@ -324,7 +322,7 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 //
 // powerUsers is the caller's zefs snapshot, used to NAME those accounts for the
 // UI. It never decides who may log in; localUsersLive already carries them.
-func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), commandEntries func() []command.CommandEntry, argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, streams ...plugin.CommandStreamHandlers) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
+func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, streams ...plugin.CommandStreamHandlers) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
 	if insecureWeb {
 		authorizer = nil
 	}
@@ -489,7 +487,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// register after the web service is built, and may come and go), so the
 	// YANG tree stays immutable and completion always reflects the current
 	// registry. YANG-only when there is no plugin source (web-only mode).
-	completionSource := webCompletionSource(commandTree, commandEntries, argumentTree, dispatch)
+	completionSource := webCompletionSource(commandTree, argumentTree, dispatch)
 	// Create CLI completer for Tab/? autocomplete.
 	completer, err := cli.NewCompleter()
 	if err != nil {
@@ -515,7 +513,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// The graphical YANG editor is primary. The unfinished Workbench requires
 	// ze.web.ui-mode=workbench or an explicit current browser switch cookie.
 	uiMode := zeweb.GetUIMode()
-	adminTrees := adminCommandTrees(commandTree, commandEntries)
+	adminTrees := adminCommandTrees(commandTree)
 	finderHandler := zeweb.HandleFragment(renderer, schema, tree, editorMgr, insecureWeb, authorizer, adminTrees)
 	workbenchHandler := zeweb.HandleWorkbench(renderer, schema, tree, editorMgr, insecureWeb,
 		zeweb.WithDispatch(dispatch), zeweb.WithBroker(broker), zeweb.WithPowerUsers(powerUserNames),
@@ -643,9 +641,9 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	loginHandler := zeweb.LoginHandlerWithAudit(sessionStore, webAuth, recorder)
 	assetHandler := http.StripPrefix("/assets/", renderer.AssetHandler())
 
-	// The admin console's tree: the YANG operational command tree with the live
-	// plugin registry overlaid per request (adminCommandTrees). Each command's
-	// declared summary and explanation reach its form. A loader failure
+	// The admin console's tree: the YANG operational command tree
+	// (adminCommandTrees). Each command's summary and explanation reach its
+	// form from its node. A loader failure
 	// disabled the server above rather than serving broken admin links.
 	adminViewHandler := zeweb.HandleAdminView(renderer, adminTrees)
 	adminExecHandler := zeweb.HandleAdminExecute(renderer, dispatch, adminTrees)
@@ -790,22 +788,14 @@ func forceExitOnSignal(sigCh <-chan os.Signal) {
 // one whose plugin does not run answers the dispatcher's refusal naming that
 // plugin and how to run it (pluginserver.ForwardToPlugin, dispatchPlugin).
 //
-// What the registry adds is help: for each request, the producer answers base
-// with the ShortHelp and Description of each command entries lists filled into
-// its node where the node declares none (command.OverlayCommandPaths, on a
-// copy, adding no node). entries is the registry's VisibleCommandEntries, read
-// per request because an external plugin declares its texts at Stage 1, after
-// this tree is built. base is shared and never written. A nil entries
-// (web-only mode, no plugin registry) answers base alone. Either way a
-// streaming command declared streaming-only is removed first
-// (streamingPathsOff): the console runs a command once, and such a command has
-// no one-shot answer, and the overlay adds no removed path back.
-func adminCommandTrees(base *command.Node, entries func() []command.CommandEntry) zeweb.AdminCommandTree {
-	base = command.WithoutCommandPaths(base, streamingPathsOff(command.SurfaceWebAdmin))
-	if entries == nil {
-		return zeweb.StaticCommandTree(base)
-	}
-	return func() *command.Node { return command.OverlayCommandPaths(base, entries()) }
+// Each node carries its command's two help texts and its ze:hidden, so base
+// alone answers what the console shows (spec
+// cli-command-rationalization-families AC-99, AC-102), in web-only mode and
+// beside a running daemon alike. A streaming command declared streaming-only
+// is removed (streamingPathsOff): the console runs a command once, and such a
+// command has no one-shot answer. base is shared and never written.
+func adminCommandTrees(base *command.Node) zeweb.AdminCommandTree {
+	return zeweb.StaticCommandTree(command.WithoutCommandPaths(base, streamingPathsOff(command.SurfaceWebAdmin)))
 }
 
 // committedBaselineTree parses the committed config into the live baseline

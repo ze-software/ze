@@ -25,18 +25,21 @@ every producer below for its list and compares it with the predicate.
 
 | Surface | Producer | How it stays live |
 |---------|----------|-------------------|
-| entry source | `VisibleCommandEntries()` returns every command `ListedOnDaemonSurfaces` lists (no `Hidden` one) as a `command.CommandEntry` | RLock over the registry map, mirroring `All()` and `Complete()` |
-| help fill | `OverlayCommandPaths` copies the node each entry names, fills each help field the node leaves empty, and adds no node: every plugin command is the path of a `ze:command` node the YANG tree already holds | the base tree is never written; an entry whose path the tree does not hold, such as a streaming-only command a one-shot surface removed, adds nothing |
-| injection | `MergeCommandPaths` splits each command name on spaces and inserts tree nodes, for the attached console's tree, which lacks the nodes of an external plugin's modules | preserves existing dispatch and argument metadata, fills each empty help field, and marks every merged leaf as a command |
-| SSH | `pluginAwareCommandCompleter` reads a per-request copy of the per-session YANG tree with the registry's help filled in | every completion and explanation reads the live registry; queries retain the authenticated session context and policy |
-| Web | `pluginAwareCommandCompleter` reads the same per-request copy for each `/cli/complete` request; the browser CLI offers registered streams | the shared YANG tree stays immutable; `WithArgCompletion` copies one snapshot of builtin/plugin paths before attaching caller-bound argument producers |
-| Web admin | `adminCommandTrees` (`cmd/ze/hub/service_web.go`) answers, per request, `command.OverlayCommandPaths` of the YANG tree and `VisibleCommandEntries()`, with every streaming-only command removed first (`streamingPathsOff`) | the shared YANG tree is never written; a plugin command is offered whether or not its plugin runs, and running it then answers the dispatcher's refusal naming the plugin and its fix (`docs/architecture/api/commands.md`, "Plugin Command Completion") |
+| registry rows | `system command list` (`commandRows`) answers one row for every builtin and every registered plugin command, each with its node's two texts and its `hidden` flag (`ze:hidden` on the node or an ancestor); the registry's `Complete()` offers the plugin commands that are not hidden | read under the registry's lock when the answer is written, so a plugin that registers or goes away changes the next answer |
+| argument copy | `WithArgCompletion` copies the nodes of the paths that complete arguments (`OverlayCommandPaths`) and hangs one request's argument producers on the copy. The copy carries the base node's own texts and adds no node | the base tree is never written; a path the tree does not hold, such as a streaming-only command a one-shot surface removed, adds nothing |
+| injection | `MergeCommandPaths` splits each command name on spaces and inserts tree nodes, for the attached console's tree, which lacks the nodes of an external plugin's modules | preserves existing dispatch and argument metadata, writes a text only on a leaf it creates or one whose field is empty, and marks every merged leaf as a command. The texts are those of the daemon's `system command list` rows, which the daemon read from the node |
+| SSH | `pluginAwareCommandCompleter` reads the per-session YANG tree, less the streaming-only commands, with no registry entries | every completion and explanation reads the node's texts and `ze:hidden`; queries retain the authenticated session context and policy |
+| Web | `pluginAwareCommandCompleter` reads the shared YANG tree the same way for each `/cli/complete` request, in web-only mode too; the browser CLI offers registered streams | the shared YANG tree stays immutable; `WithArgCompletion` copies one snapshot of builtin/plugin paths before attaching caller-bound argument producers |
+| Web admin | `adminCommandTrees` (`cmd/ze/hub/service_web.go`) answers the YANG tree with every streaming-only command removed (`streamingPathsOff`), and no registry entries | the shared YANG tree is never written; a plugin command is offered whether or not its plugin runs, and running it then answers the dispatcher's refusal naming the plugin and its fix (`docs/architecture/api/commands.md`, "Plugin Command Completion") |
 | MCP, REST, gRPC | `buildCommandMeta` (`cmd/ze/hub/command_meta.go`) lists the dispatcher's commands (builtins and the local-data commands it serves) and the plugin commands `ListedOnDaemonSurfaces` lists, minus every streaming-only command (`streamingPathsOff`) | built from the live dispatcher on each list call |
 | `ze cli` (attached console) | `BuildRuntimeTreeFromDispatch` (`internal/component/cli/client/main.go`): the daemon's `system command list`, plus every local-data command `AnswerSurface` offers on `SurfaceCLI` (offering the declared `DaemonPath` for offline-root registrations instead of the offline root) | built at attach; offline-root local-data paths are excluded because the console dispatches through the daemon |
 
 <!-- source: internal/component/command/surface.go -- AnswerSurface, ListedOnDaemonSurfaces -->
-<!-- source: internal/component/plugin/server/command_registry.go -- VisibleCommandEntries -->
+<!-- source: internal/component/plugin/server/system.go -- commandRows -->
+<!-- source: internal/component/plugin/server/command_registry.go -- Complete -->
 <!-- source: internal/component/command/node.go -- OverlayCommandPaths -->
+<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion -->
+<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter -->
 <!-- source: cmd/ze/hub/service_web.go -- adminCommandTrees -->
 <!-- source: cmd/ze/hub/streaming_surface.go -- streamingPathsOff -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
@@ -65,7 +68,8 @@ reaches it through the merge above, with the same texts.
 A plugin command can never overwrite a node's `WireMethod`, its summary, or
 its long help. `MergeCommandPaths` writes each of the two help fields only on a
 leaf it creates, or on one whose own copy of that field is empty, and
-`OverlayCommandPaths` writes them only on a copied node whose field is empty. The completer
+`OverlayCommandPaths` writes neither: a copied node keeps the base node's
+texts. The completer
 offers a node on name prefix, visibility and `backendAllowed`, and never
 requires `WireMethod`, so a completion-only node surfaces. YANG `ze:hidden true`
 hides a command or grouping and its descendants. Merges and overlays retain
@@ -77,9 +81,11 @@ full path remains available for execution.
 <!-- source: internal/component/command/valuehints.go -- MergeYANGNodes, mergeChildren -->
 
 The dispatcher binds the schema tree before plugin command registration. Each
-registered command's hidden fact combines its SDK declaration with the visibility
-of its schema path. Builtin and local-data rows carry that fact too, so help,
-completion and API metadata read the same visibility.
+registered command's hidden fact is the visibility of its schema path alone:
+`ze:hidden` on its node or an ancestor, read through `HiddenAtPath`. Its two
+help texts are that node's too, read through `FindNode`, and nothing the
+plugin declared at Stage 1 is read. Builtin and local-data rows carry the same
+fact, so help, completion and API metadata read the same visibility.
 <!-- source: internal/component/plugin/server/command.go -- LoadBuiltins, loadBuiltinsWithAliases -->
 <!-- source: internal/component/plugin/server/command_registry.go -- Register -->
 <!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData -->
@@ -87,8 +93,9 @@ completion and API metadata read the same visibility.
 
 A `command.CommandEntry` carries both fields. `ShortHelp` is the one-line
 summary and `Description` is the long explanation the command's own help page prints.
-They are decided one at a time, so a plugin that states a summary and no
-explanation fills the summary alone.
+Each field carries what the command's node declares, and nothing is filled
+from a plugin.
+<!-- source: internal/component/command/node.go -- CommandEntry -->
 
 ## What Tab and `?` reveal
 
@@ -327,10 +334,11 @@ binds the optional looking-glass, web, and MCP management services.
 `WaitForStartupComplete` returns. The MCP `tools/list` endpoint therefore cannot <!-- doc-links: ignore (JSON-RPC method name, not a repository path) -->
 answer before the initial registry freeze.
 
-The YANG tree already holds every plugin command's node, so what web reads per
-request is the registry's help: a plugin that a reload adds or removes changes
-the text a node without its own help shows, and a one-time snapshot would keep
-a departed plugin's text. SSH reads the same per-request copy.
+The YANG tree already holds every plugin command's node, and the node holds
+the command's only help texts and its hidden flag, so neither web nor SSH
+reads help from the registry. What web reads per request is the argument
+producers `WithArgCompletion` hangs on a request-owned copy, bound to the
+caller of that request. SSH reads its per-session YANG tree the same way.
 
 The attached console of `ze start --cli` builds its tree once, when `runYANGConfig`
 attaches it. The operator detaches and attaches again to see the commands of a

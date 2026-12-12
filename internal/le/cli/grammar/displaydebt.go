@@ -198,9 +198,9 @@ func collectVisibleCommands(commandTree *command.Node) []visibleCommand {
 	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for i := range registration.Commands {
 			decl := &registration.Commands[i]
-			if decl.Hidden {
-				continue
-			}
+			// HiddenAtPath below is the only hidden source: the node of the
+			// command's path decides (spec cli-command-rationalization-families
+			// AC-100).
 			path := normalizeGrammarPath(decl.Name)
 			if path == "" {
 				continue

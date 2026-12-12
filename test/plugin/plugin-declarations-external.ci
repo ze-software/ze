@@ -56,9 +56,9 @@
 # the command it declares, as Stage 1 requires of every declared command
 # (commands-are-nodes, refuseNodelessCommands). Every container the module adds
 # carries its ze:help summary, as every command node owes one: a node with none
-# is named by path in a WARN line on stderr (validateNode,
-# internal/component/config/yang/command.go), and a reject reads stderr too, so
-# a module without them is the test's defect, not ze's.
+# refuses the plugin at Stage 1 (the help-texts entry, refuseUnsummarizedCommandNodes,
+# internal/component/plugin/server/stage1_help.go), so a module without them is
+# the test's defect, not ze's.
 tmpfs=marker.sh:terminator=EOF_MARKER
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-$1.marker"

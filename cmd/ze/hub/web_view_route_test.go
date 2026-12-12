@@ -34,7 +34,7 @@ func TestWebCLIViewActionRouteRefusesUnknownHandle(t *testing.T) {
 	users := []authz.UserConfig{{Name: "view-operator", Hash: bcryptHash(t, "synthetic-view-password")}}
 	liveUsers := func() ([]authz.UserConfig, error) { return users, nil }
 	server, broker, manager := startWebServer(store, "config.conf", []string{"127.0.0.1:0"}, false, "",
-		nil, nil, nil, nil, nil, nil, users, liveUsers, nil, nil, nil)
+		nil, nil, nil, nil, nil, nil, users, liveUsers, nil, nil)
 	require.NotNil(t, server)
 	service := newWebService(server, broker, manager)
 	t.Cleanup(func() {

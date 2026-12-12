@@ -101,7 +101,7 @@ type Entry struct {
 }
 
 // HiddenFailureEntry describes one hidden command (schema-hidden via ze:hidden
-// or plugin-declared with Hidden: true) that declares operational failure
+// on its node or an ancestor) that declares operational failure
 // modes. Generated documentation renders these entries in a dedicated section
 // outside the operator verb tables and total.
 type HiddenFailureEntry struct {
@@ -286,14 +286,16 @@ func labelLocalRoute(entries []Entry, path string) {
 // nor the local command registry, and both catalogs named none of them however
 // much each declared.
 //
-// A HIDDEN declaration is skipped, because the daemon already keeps one out of
-// VisibleCommandEntries and out of completion, and this catalog is what the
-// website and the wiki publish to an operator.
+// A command whose node, or an ancestor, carries ze:hidden is skipped
+// (HiddenAtPath), because the daemon already keeps one out of completion and
+// out of every command list, and this catalog is what the website and the
+// wiki publish to an operator.
 //
-// The YANG node wins wherever one exists. A plugin command can be modeled and
-// still carry no wire method, when its ze:command sits on a child below its
-// path, so it arrives with an authored summary, long help and grammar already
-// written.
+// The node is the one source of a command's summary and explanation (spec
+// cli-command-rationalization-families AC-99): the texts the declaration
+// still carries are not read. A plugin command can be modeled and still carry
+// no wire method, when its ze:command sits on a child below its path, so it
+// arrives with an authored summary, long help and grammar already written.
 func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []Entry {
 	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
@@ -301,7 +303,10 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 			if command.HiddenAtPath(tree, strings.Fields(decl.Name)) {
 				continue
 			}
-			if decl.Name == "" || decl.Hidden || seen[decl.Name] {
+			if decl.Name == "" {
+				continue
+			}
+			if seen[decl.Name] {
 				continue
 			}
 			mode := "daemon"
@@ -309,11 +314,9 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 				mode = "read-only"
 			}
 			entry := Entry{
-				Path:        decl.Name,
-				ShortHelp:   decl.ShortHelp,
-				Description: decl.Description,
-				Mode:        mode,
-				Usage:       pluginUsage(decl.Name, decl.Args),
+				Path:  decl.Name,
+				Mode:  mode,
+				Usage: pluginUsage(decl.Name, decl.Args),
 			}
 			if node := findNode(tree, decl.Name); node != nil {
 				entry.ShortHelp = node.ShortHelp
@@ -344,7 +347,7 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 }
 
 // CollectHiddenFailures gathers every hidden command (built-in schema-hidden
-// via ze:hidden or plugin-declared with Hidden: true) that declares at least
+// via ze:hidden on its node or an ancestor) that declares at least
 // one operational failure mode, sorted deterministically by command path.
 //
 // Visible commands and hidden commands with no declared failures are omitted so
@@ -381,7 +384,7 @@ func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]boo
 			if decl.Name == "" {
 				continue
 			}
-			if !isHiddenPluginCommand(tree, decl.Name, decl.Hidden) {
+			if !command.HiddenAtPath(tree, strings.Fields(decl.Name)) {
 				continue
 			}
 			key := normalizedCatalogPath(decl.Name)
@@ -392,8 +395,8 @@ func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]boo
 			if len(failures) == 0 {
 				continue
 			}
-			shortHelp := decl.ShortHelp
-			if node := findNode(tree, decl.Name); node != nil && node.ShortHelp != "" {
+			var shortHelp string
+			if node := findNode(tree, decl.Name); node != nil {
 				shortHelp = node.ShortHelp
 			}
 			hidden = append(hidden, HiddenFailureEntry{
@@ -406,13 +409,6 @@ func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]boo
 		}
 	}
 	return hidden
-}
-
-func isHiddenPluginCommand(tree *command.Node, path string, declHidden bool) bool {
-	if declHidden {
-		return true
-	}
-	return command.HiddenAtPath(tree, strings.Fields(path))
 }
 
 func appendYANGHiddenFailures(

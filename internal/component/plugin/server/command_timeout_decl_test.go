@@ -31,7 +31,7 @@ func registerDeclaredCommands(t *testing.T, registry *CommandRegistry, commands 
 	require.NoError(t, validateTimeoutDecls(commands))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "query"})
 	registration := registrationFromRPC(&rpc.DeclareRegistrationInput{Commands: commands})
-	registerProcessCommands(registry, commandModelHelp{}, proc, registration)
+	registerProcessCommands(registry, proc, registration)
 }
 
 // TestDeclaredCommandTimeoutReachesTheRegistry declares a bound on one

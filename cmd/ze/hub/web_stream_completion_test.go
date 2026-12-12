@@ -22,8 +22,8 @@ func TestWebTerminalCompletionIncludesDaemonStreams(t *testing.T) {
 	schema, err := yangloader.DefaultLoader()
 	require.NoError(t, err)
 	tree := yangloader.BuildCommandTree(schema)
-	terminal := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry { return nil }, nil, command.SurfaceWebCompletion)
-	admin := adminCommandTrees(tree, nil)()
+	terminal := newPluginAwareCommandCompleter(tree, nil, command.SurfaceWebCompletion)
+	admin := adminCommandTrees(tree)()
 	prefixes := pluginserver.StreamingOnlyPrefixes()
 	require.NotEmpty(t, prefixes)
 	for _, prefix := range prefixes {

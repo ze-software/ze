@@ -87,11 +87,17 @@ func TestDispatcherRefusesAPluginCommandPrefix(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	require.NoError(t, d.Register("show widget builtin", handler, "test"))
+	// A plugin command is hidden by ze:hidden on its node (AC-100).
+	bindCommandNodes(d.Registry(),
+		commandNodeFixture{path: "show widget plugin", summary: "visible plugin form"},
+		commandNodeFixture{path: "show widget secret", summary: "hidden plugin form", hidden: true},
+		commandNodeFixture{path: "debug vault dump", summary: "hidden only", hidden: true},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "widget-proc"})
 	results := d.Registry().Register(proc, []CommandDef{
-		{Name: "show widget plugin", ShortHelp: "visible plugin form"},
-		{Name: "show widget secret", ShortHelp: "hidden plugin form", Hidden: true},
-		{Name: "debug vault dump", ShortHelp: "hidden only", Hidden: true},
+		{Name: "show widget plugin"},
+		{Name: "show widget secret"},
+		{Name: "debug vault dump"},
 	})
 	for _, result := range results {
 		require.True(t, result.OK, "%s: %s", result.Name, result.Error)

@@ -43,9 +43,11 @@ CMD_YANG = """module ze-ci-failure-policy-restart-bound-reload-cmd {
         config false;
         container crash-loop {
             config false;
+            ze:help "Commands of the crash-loop test plugin.";
             container status {
                 config false;
                 ze:command "ze-ci-failure-policy-restart-bound-reload:show-crash-loop-status";
+                ze:help "Run this command of the test plugin.";
             }
         }
     }

@@ -32,15 +32,15 @@ import (
 // adapters convert it to api.CommandMeta / zemcp.CommandInfo.
 type commandMeta struct {
 	Name string // dispatch path, e.g. "show bgp rib rpf"
-	// ShortHelp is the command's one-line summary, from its YANG ze:help
-	// extension or from the plugin's own declaration. Every surface that shows
-	// the command on one line reads it.
+	// ShortHelp is the command's one-line summary, the ze:help extension of
+	// its YANG node, a plugin command's included. Every surface that shows the
+	// command on one line reads it.
 	ShortHelp string
-	// Description is the explanation the command declares with the YANG
-	// description statement, or that a
-	// plugin sends as CommandDecl.Description. Only a per-command help page reads
-	// it: the OpenAPI operation description, and the MCP tool description. It
-	// is NEVER read as a summary. Empty means none was declared.
+	// Description is the explanation the command's YANG node declares with
+	// the description statement, a plugin command's included. Only a
+	// per-command help page reads it: the OpenAPI operation description, and
+	// the MCP tool description. It is NEVER read as a summary. Empty means
+	// none was declared.
 	Description string
 	ReadOnly    bool               // true if a read-only command
 	Params      []commandParam     // exact CLI leaves, or RPC input when no CLI definitions exist
@@ -199,24 +199,19 @@ func buildCommandMeta(
 		infos = append(infos, info)
 	}
 
-	// A plugin-registered command carries a name, a summary and an explanation.
-	// The dispatcher entry wins on every field it has, because it is a strict
+	// A plugin-registered command carries a name, and the summary, explanation
+	// and hidden flag the registry read from the node of its path. The
+	// dispatcher entry wins on every field it has, because it is a strict
 	// superset: YANG help, read-only, params, task-support, ui-resource and
-	// selector handling. What the plugin supplies that the dispatcher can lack
-	// is either half of the help, when the YANG node declares neither. The
-	// dispatcher reads both halves from pathToDesc and pathToHelp in
-	// LoadBuiltins. Each half is filled on its own, so a command with a YANG
-	// summary and a plugin explanation keeps both.
+	// selector handling. Both read their texts from the same node, so a
+	// duplicate adds nothing and is skipped.
 	for _, cmd := range pluginCmds {
-		// A plugin sets Hidden to remove a command from the operator-facing
-		// surfaces. This list is the only source for three of them, the MCP
-		// tools/list result and the REST and gRPC command lists, so it asks the
-		// surface predicate, as VisibleCommandEntries does for the trees, and a
-		// hidden command reaches none of them.
-		//
-		// The skip is at the top of the loop, because the duplicate branch below
-		// fills help text on a dispatcher entry. That entry keeps the command
-		// visible.
+		// A command whose node, or an ancestor, carries ze:hidden is removed
+		// from the operator-facing surfaces. This list is the only source for
+		// three of them, the MCP tools/list result and the REST and gRPC command
+		// lists, so it asks the surface predicate, as the `ze cli` client does
+		// for its tree (injectPluginCommands), and a hidden command reaches none
+		// of them.
 		listed, err := command.ListedOnDaemonSurfaces(command.CommandRegistration{
 			Path: cmd.Name, Kind: command.KindPlugin, Hidden: cmd.Hidden,
 		})
@@ -228,13 +223,7 @@ func buildCommandMeta(
 		if !listed {
 			continue
 		}
-		if i, dup := byName[strings.ToLower(cmd.Name)]; dup {
-			if infos[i].ShortHelp == "" {
-				infos[i].ShortHelp = cmd.ShortHelp
-			}
-			if infos[i].Description == "" {
-				infos[i].Description = cmd.Description
-			}
+		if _, dup := byName[strings.ToLower(cmd.Name)]; dup {
 			continue
 		}
 		// A command only a plugin serves, an external plugin's own, takes from

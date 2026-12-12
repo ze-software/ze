@@ -42,7 +42,7 @@ func TestWebTopRunCompletesLiveArguments(t *testing.T) {
 		return []pluginserver.Completion{{Value: "private-value", ShortHelp: "Live sample"}}
 	}}))
 	tree := &command.Node{Children: map[string]*command.Node{"show": {Children: map[string]*command.Node{"parity": {Children: map[string]*command.Node{"sample": {}}}}}}}
-	source := webCompletionSource(tree, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
+	source := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithSource(completer, source, serverOperationalCommand(server), mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
@@ -165,7 +165,7 @@ func TestWebTopRunCompletionRetainsDenial(t *testing.T) {
 		return nil
 	}}))
 	tree := &command.Node{Children: map[string]*command.Node{"show": {Children: map[string]*command.Node{"parity": {Children: map[string]*command.Node{"sample": {}}}}}}}
-	source := webCompletionSource(tree, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
+	source := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithSource(completer, source, serverOperationalCommand(server), mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })

@@ -95,7 +95,6 @@ type Server struct {
 	committed         committedRecord  // the daemon's last committed config transaction (doctor_delivery.go)
 	reactor           plugin.ReactorLifecycle
 	dispatcher        *Dispatcher
-	commandHelp       commandModelHelp                              // YANG help texts of the kept module set (doctor_delivery.go)
 	rpcDispatcher     *ipc.RPCDispatcher                            // Wire method dispatch for socket clients
 	rpcHandlers       map[string]func(json.RawMessage) (any, error) // Lazily collected from registry
 	rpcHandlersOnce   sync.Once
@@ -395,10 +394,11 @@ func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) 
 		ctx.pipeOperations = validated.PipeOperations()
 		resp, err := handler(ctx, validated)
 		if err != nil {
-			// Use CLI-facing command name, not internal plugin command name
+			// The code stays command-not-available (wire contract); the text
+			// is the refusal the CLI route gives the same command, which names
+			// the plugin that serves it and how to run it.
 			if errors.Is(err, ErrUnknownCommand) {
-				return nil, rpc.NewCodedError("command-not-available",
-					fmt.Sprintf("command %q not available (plugin may not be running)", cliCommand))
+				return nil, rpc.NewCodedError("command-not-available", absentCommandRefusal(ctx, cliCommand, err).Error())
 			}
 			return nil, err
 		}
@@ -478,9 +478,6 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		return nil, fmt.Errorf("YANG command tree: %w", err)
 	}
 	commands := yang.BuildCommandMetadata(schema)
-	// A plugin's commands are listed with these same texts when it registers
-	// them (registerProcessCommands): the set is kept, so they cannot go stale.
-	s.commandHelp = commandModelHelp{summary: commands.Descriptions, explanation: commands.Help}
 	// Every dispatch route (command.ValidateModelArgs, the tail judgment)
 	// judges a line against this same model: its argument definitions, its
 	// modifier-group claims and its declared paths. Seeding all three here

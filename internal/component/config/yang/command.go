@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 
@@ -236,8 +235,6 @@ func BuildCommandTree(schema *Resolved) *command.Node {
 	inheritArgDefs(root, nil)
 	inheritCommandHidden(root)
 
-	validateTreeOf(schema, root)
-
 	return root
 }
 
@@ -347,62 +344,6 @@ func argDefNamed(defs []command.ArgDef, name string) bool {
 		}
 	}
 	return false
-}
-
-// validatedTree is the module set whose command tree validateTreeOf judged
-// last. A process judges its compiled-in set, then, when it publishes the
-// modules of external plugins, the joined set, so a command an external
-// plugin brings is judged as a compiled-in one is. nil until the first build.
-var validatedTree struct {
-	mu  sync.Mutex
-	set *Resolved
-}
-
-// validateTreeOf runs validateNode over root, the tree of schema, unless the
-// tree of that same set was the last one judged. Safe for concurrent use.
-func validateTreeOf(schema *Resolved, root *command.Node) {
-	validatedTree.mu.Lock()
-	defer validatedTree.mu.Unlock()
-	if validatedTree.set == schema {
-		return
-	}
-	validatedTree.set = schema
-	validateNode(root, "")
-}
-
-// validateCommandTree walks the merged command tree and warns about nodes
-// that have no summary after all modules have been merged. A node is expected
-// to take a ze:help summary from at least one contributing module.
-// BuildCommandTree calls it through validateTreeOf, once for each module set.
-func validateCommandTree(root *command.Node) {
-	validateNode(root, "")
-}
-
-// validateNode judges a command node's two help fields separately. They answer
-// different questions, so an empty one does not mean the same thing in each.
-//
-// A node with no summary shows a blank cell in every list and every completion
-// candidate that names it. It is named here.
-//
-// A node with no long explanation is a node nobody has written detail for. Its
-// help page prints the summary alone, which is a complete answer, so nothing
-// is logged. A line for each of those would fill the log and tell an operator
-// nothing they can act on.
-func validateNode(node *command.Node, prefix string) {
-	if node == nil {
-		return
-	}
-	for name, child := range node.Children {
-		path := name
-		if prefix != "" {
-			var tb textbuf.Buffer
-			path = tb.Str(prefix).Byte(' ').Str(name).String()
-		}
-		if child.ShortHelp == "" {
-			slog.Warn("YANG command node missing ze:help summary", "path", path)
-		}
-		validateNode(child, path)
-	}
 }
 
 // mergeYANGEntry recursively walks a YANG entry's children and merges them

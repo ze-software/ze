@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -102,11 +103,13 @@ func assertSameNames(t *testing.T, path, subject string, want, got []string) {
 // confusing message; this states the requirement where a reader of this package
 // meets it.
 //
-// The probe plugin registered here is the subject. Its command has no YANG
-// node and no in-tree declaration, which the test checks before it reads the
-// catalog, so its row reaches the catalog through appendPluginCommands alone
-// and its shape, column order and address field through
-// registry.Registration.Commands alone. `show bgp rpki` was the subject until
+// The probe plugin registered here is the subject. Its command's node, in a
+// -cmd fixture module, carries its summary as ze:help and no ze:command, so no
+// wire method names it, and it has no in-tree declaration, which the test
+// checks before it reads the catalog: its row reaches the catalog through
+// appendPluginCommands alone, its summary from its node alone (spec
+// cli-command-rationalization-families AC-99), and its shape, column order and
+// address field through registry.Registration.Commands alone. `show bgp rpki` was the subject until
 // it gained a YANG node with a builtin RPC (ze-bgp:show-rpki) and declared its
 // shape in-tree at init (command.RegisterDeclaredShapes in its register.go):
 // its row now comes from the YANG loop and its declaration from the in-tree
@@ -119,14 +122,25 @@ func assertSameNames(t *testing.T, path, subject string, want, got []string) {
 func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 	const (
 		probePath    = "show zz-catalog-plugin probe"
-		probeSummary = "Probe command declared only on its plugin registration."
+		probeSummary = "Probe command summary its node declares."
 	)
+	// The declaration states no summary, so a match can only come from the
+	// node, the one source of a command's help.
+	t.Cleanup(yangtest.UseModule(t, "catalog-plugin-probe-cmd.yang", `
+module catalog-plugin-probe-cmd {
+ namespace "urn:test:catalog-plugin-probe"; prefix cpp;
+ import ze-extensions { prefix ze; }
+ container show { config false;
+  container zz-catalog-plugin { config false;
+   container probe { config false; ze:help "`+probeSummary+`"; }
+  }
+ }
+}`))
 	// Neither alphabetical nor any order a reader could build, so a match can
 	// only come from the declaration.
 	probeColumns := []string{"state", "address", "uptime"}
-	registerDeclarationProbe(t, "zz-catalog-plugin-probe", rpc.CommandDecl{
+	registerDeclarationProbe(t, "zz-catalog-plugin-probe", &rpc.CommandDecl{
 		Name:          probePath,
-		ShortHelp:     probeSummary,
 		Shape:         "tab",
 		Columns:       probeColumns,
 		AddressFields: []string{"address"},
@@ -149,7 +163,7 @@ func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 		assertSameOrders(t, probePath, [][]string{probeColumns}, entry.ColumnOrders)
 		assertSameNames(t, probePath, "address field", []string{"address"}, entry.AddressFields)
 		if entry.ShortHelp != probeSummary {
-			t.Errorf("%q publishes summary %q, and its plugin registration declares %q",
+			t.Errorf("%q publishes summary %q, and its node declares %q",
 				probePath, entry.ShortHelp, probeSummary)
 		}
 		break
@@ -187,7 +201,7 @@ func TestWikiCatalogNamesAPluginCommand(t *testing.T) {
 // command.DeclaredForCommand answers a path from whichever channel declares
 // it, so an in-tree declaration would answer the probe with the plugin route
 // broken, as it came to answer `show bgp rpki`.
-func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
+func registerDeclarationProbe(t *testing.T, name string, decl *rpc.CommandDecl) {
 	t.Helper()
 	if shape, declared := command.ShapeForCommand(decl.Name); declared {
 		t.Fatalf("an in-tree package declares shape %s for %q, so the probe would not reach Registration.Commands",
@@ -209,7 +223,7 @@ func registerDeclarationProbe(t *testing.T, name string, decl rpc.CommandDecl) {
 		Description: "Probe for a command declared only on its plugin registration",
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
-		Commands:    []rpc.CommandDecl{decl},
+		Commands:    []rpc.CommandDecl{*decl},
 	}); err != nil {
 		t.Fatalf("register probe plugin %s: %v", name, err)
 	}

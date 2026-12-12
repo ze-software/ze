@@ -45,6 +45,13 @@
 # await-answer barrier is bounded by half the test's budget
 # (WaitBudget(50), 30s); the gone check by 10s. All fit in 60s.
 
+# Linux-only: the kill this test proves is superviseExit's, a pluginExitGrace
+# after the stop, which only Linux gives (stopGivesExitGrace,
+# internal/component/plugin/process/exitwait_linux.go). Elsewhere the stop
+# kills the plugin's group at once (exitwait_other.go), so generation 1 never
+# runs on past its closed connection, writes no held marker, and
+# plugin/restart-generation-gone has no kill to prove and refuses.
+option=needs-linux
 option=timeout:value=60s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass

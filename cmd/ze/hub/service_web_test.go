@@ -55,56 +55,81 @@ func TestServiceRegistry_BuildsWeb(t *testing.T) {
 	}
 }
 
-// TestAdminTreeFillsPluginHelpFromTheRegistry checks the web admin console's
-// tree producer against a live plugin registry, in the state every daemon
-// holds: each plugin command is the path of a ze:command node, so the YANG
-// tree holds its node whether or not its plugin runs. The console offers the
-// node before the plugin registers and after it goes away. While the plugin is
-// registered, the help it declared fills the node's empty summary on the tree
-// answered for the next request, the text of a hidden command is not read,
-// and the shared YANG tree is never written.
+// TestAdminTreeShowsTheNodeTexts checks the web admin console's tree producer
+// in the state every daemon holds: each plugin command is the path of a
+// ze:command node, so the YANG tree holds its node whether or not its plugin
+// runs. The console offers the node before the plugin registers and after it
+// goes away. It shows the summary and the explanation a node declares, and no
+// text a plugin's registration carries: a node that declares a summary shows
+// it in place of a different one registered for its path, and a node that
+// declares none shows none, while the plugin is registered and after it went.
 //
-// VALIDATES: adminCommandTrees reads the registry per request only for the
-// help a node does not declare (command.OverlayCommandPaths of
-// VisibleCommandEntries), and adds no node.
-// PREVENTS: a plugin command's Stage 1 summary missing from the console when
-// its node declares no ze:help, a departed plugin's text staying on the
-// console, and a request writing the shared tree.
-func TestAdminTreeFillsPluginHelpFromTheRegistry(t *testing.T) {
+// VALIDATES: adminCommandTrees answers the YANG tree's own nodes with their
+// ze:help and description, reads nothing from the plugin command registry,
+// and adds no node (spec cli-command-rationalization-families AC-99, AC-102).
+// PREVENTS: a node's declared texts missing from the console, a text a
+// plugin registered shown on the console, and a request writing the shared
+// YANG tree.
+func TestAdminTreeShowsTheNodeTexts(t *testing.T) {
 	const visible = "show zz-admin-fixture visible"
 	const hidden = "show zz-admin-fixture hidden"
+	const described = "show zz-admin-fixture described"
+	const nodeSummary = "Show the state the admin fixture's node declares."
+	const nodeExplanation = "The explanation the admin fixture's node declares."
 	base := &command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{
 			"version": {Name: "version", WireMethod: "ze-system:version"},
 			"zz-admin-fixture": {Name: "zz-admin-fixture", Children: map[string]*command.Node{
 				"visible": {Name: "visible", WireMethod: "ze-zz-admin-fixture:visible"},
 				"hidden":  {Name: "hidden", Hidden: true, WireMethod: "ze-zz-admin-fixture:hidden"},
+				"described": {
+					Name: "described", WireMethod: "ze-zz-admin-fixture:described",
+					ShortHelp: nodeSummary, Description: nodeExplanation,
+				},
 			}},
 		}},
 	}}
 	d := pluginserver.NewDispatcher()
-	trees := adminCommandTrees(base, func() []command.CommandEntry { return d.Registry().VisibleCommandEntries() })
+	trees := adminCommandTrees(base)
 
 	before := adminNode(trees(), visible)
 	if before == nil {
 		t.Fatalf("the console does not offer %q before its plugin registered, though the YANG tree holds its node", visible)
 	}
 	if before.ShortHelp != "" {
-		t.Fatalf("%q carries help %q before any plugin declared it", visible, before.ShortHelp)
+		t.Fatalf("%q carries help %q its node does not declare", visible, before.ShortHelp)
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-admin-fixture"})
 	for _, res := range d.Registry().Register(fixture, []pluginserver.CommandDef{
 		{Name: visible, ShortHelp: "A fixture command whose node declares no summary."},
 		{Name: hidden, ShortHelp: "A hidden fixture command.", Hidden: true},
+		{
+			Name:        described,
+			ShortHelp:   "A registered summary the node does not carry.",
+			Description: "A registered explanation the node does not carry.",
+		},
 	}) {
 		if !res.OK {
 			t.Fatalf("fixture command %q: %s", res.Name, res.Error)
 		}
 	}
 
+	// The node is the one source of a command's help (spec
+	// cli-command-rationalization-families AC-99, AC-102): the node's texts
+	// reach the console, and the texts registered above reach nothing.
 	tree := trees()
-	if got := adminNode(tree, visible).ShortHelp; got != "A fixture command whose node declares no summary." {
-		t.Errorf("%q help = %q, want the summary its plugin declared", visible, got)
+	shown := adminNode(tree, described)
+	if shown == nil {
+		t.Fatalf("the console does not offer %q, though the YANG tree holds its node", described)
+	}
+	if shown.ShortHelp != nodeSummary {
+		t.Errorf("%q help = %q, want the summary its node declares, %q", described, shown.ShortHelp, nodeSummary)
+	}
+	if shown.Description != nodeExplanation {
+		t.Errorf("%q explanation = %q, want the one its node declares, %q", described, shown.Description, nodeExplanation)
+	}
+	if got := adminNode(tree, visible).ShortHelp; got != "" {
+		t.Errorf("%q help = %q, want none: its node declares none", visible, got)
 	}
 	if got := adminNode(tree, hidden).ShortHelp; got != "" {
 		t.Errorf("hidden %q took the registry's text %q", hidden, got)
@@ -116,7 +141,7 @@ func TestAdminTreeFillsPluginHelpFromTheRegistry(t *testing.T) {
 		t.Errorf("the producer wrote %q into the shared YANG tree", got)
 	}
 
-	d.Registry().Unregister(fixture, []string{visible, hidden})
+	d.Registry().Unregister(fixture, []string{visible, hidden, described})
 	after := adminNode(trees(), visible)
 	if after == nil {
 		t.Fatalf("%q left the console when its plugin went away, though the YANG tree holds its node", visible)
@@ -125,8 +150,8 @@ func TestAdminTreeFillsPluginHelpFromTheRegistry(t *testing.T) {
 		t.Errorf("%q kept its departed plugin's text %q", visible, after.ShortHelp)
 	}
 
-	if static := adminCommandTrees(base, nil)(); static != base {
-		t.Error("with no plugin registry the producer did not answer the YANG tree itself")
+	if static := adminCommandTrees(base)(); static != base {
+		t.Error("the producer answered a copy of a YANG tree that holds no streaming-only path to remove, want the tree itself")
 	}
 }
 

@@ -1156,9 +1156,10 @@ package and the command when they disagree.
 
 It fails the other way too. The published catalog is generated FROM the
 registration, so a command on the registration that the runner never declares is
-a phantom on the website, and a `Shape`, a `Columns` or a `Hidden` the two
-literals spell differently is a catalog describing an answer the daemon does not
-give. The gate pairs one runner literal to one registration literal per package,
+a phantom on the website, and a `Shape` or a `Columns` the two literals spell
+differently is a catalog describing an answer the daemon does not give. The
+catalog reads whether a command is hidden from the `ze:hidden` of its node,
+never from either literal. The gate pairs one runner literal to one registration literal per package,
 and refuses a package that builds two of either rather than pooling both sides
 and answering that they agree.
 

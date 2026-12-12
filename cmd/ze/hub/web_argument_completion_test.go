@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -39,7 +40,7 @@ func TestWebCompletionUsesLiveArgumentProducer(t *testing.T) {
 			}},
 		}},
 	}}
-	completer := webCompletionSource(tree, func() []command.CommandEntry { return nil }, server.WithArgCompletion, serverDispatcher(server, "web"))(t.Context(), plugin.CallerIdentity{Username: "operator"})
+	completer := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))(t.Context(), plugin.CallerIdentity{Username: "operator"})
 	assert.True(t, hasCompletion(completer.Complete("request browser-completion probe "), "alpha"))
 	live = "beta"
 	assert.False(t, hasCompletion(completer.Complete("request browser-completion probe "), "alpha"))
@@ -50,24 +51,42 @@ func TestWebCompletionUsesLiveArgumentProducer(t *testing.T) {
 	assert.Nil(t, command.FindNode(tree, []string{"request", "browser-completion", "probe"}).ValueHints)
 }
 
-// TestWebExplanationTracksPluginRegistration reads the explanation through the
-// same per-request copy as completion, on a plugin command whose node declares
-// no description: the explanation its plugin declared answers while the
-// plugin is registered, and a departed plugin cannot retain it.
-func TestWebExplanationTracksPluginRegistration(t *testing.T) {
+// TestWebExplanationReadsTheNode reads the web terminal's explanation of two
+// plugin commands whose registrations complete their arguments, so the
+// completer answers each from the per-request copy WithArgCompletion makes of
+// its node. Each registration carries an explanation of its own: the node
+// that declares a description answers that description, and the node that
+// declares none answers no explanation, since the node is the one source of a
+// command's help (spec cli-command-rationalization-families AC-99, AC-102).
+// MUTATION: have CommandRegistry.Register keep def.Description and restore
+// the help fill AC-102 deleted, so the per-request copy takes the
+// registration's explanation where its node declares none; "show bare" then
+// answers the registration's text.
+func TestWebExplanationReadsTheNode(t *testing.T) {
+	const nodeExplanation = "Read the example plugin's state."
+	const registeredExplanation = "An explanation the registration carries and the node does not."
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
 	tree := &command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{
-			"example": {Name: "example", WireMethod: "ze-example:show"},
+			"example": {Name: "example", WireMethod: "ze-example:show", Description: nodeExplanation},
+			"bare":    {Name: "bare", WireMethod: "ze-example:bare"},
 		}},
 	}}
-	live := []command.CommandEntry{{Name: "show example", Description: "Read the example plugin's state."}}
-	completer := newPluginAwareCommandCompleter(tree, func() []command.CommandEntry { return live }, nil, command.SurfaceWebCompletion)
+	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-web-explanation-fixture"})
+	for _, res := range server.Dispatcher().Registry().Register(fixture, []pluginserver.CommandDef{
+		{Name: "show example", Description: registeredExplanation, Completable: true},
+		{Name: "show bare", Description: registeredExplanation, Completable: true},
+	}) {
+		require.True(t, res.OK, "fixture command %q: %s", res.Name, res.Error)
+	}
+	completer := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))(t.Context(), plugin.CallerIdentity{Username: "operator"})
 	text, found := completer.Explain("show example")
 	assert.True(t, found)
-	assert.Equal(t, live[0].Description, text)
-	live = nil
-	text, found = completer.Explain("show example")
-	assert.False(t, found)
+	assert.Equal(t, nodeExplanation, text)
+	text, found = completer.Explain("show bare")
+	assert.False(t, found, "a node that declares no description answered %q", text)
 	assert.Empty(t, text)
-	assert.Empty(t, tree.Children["show"].Children["example"].Description, "the explanation must not be written into the shared tree")
+	assert.Empty(t, tree.Children["show"].Children["bare"].Description, "the explanation must not be written into the shared tree")
 }

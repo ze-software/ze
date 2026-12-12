@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -100,6 +101,62 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 			assert.Contains(t, refusal.Problem(), `"`+tc.command+`"`)
 			assert.Contains(t, refusal.Problem(), tc.problem)
 			assert.Equal(t, tc.fix, refusal.Fix())
+		})
+	}
+}
+
+// TestPluginRouteAnswersTheRefusalTheCLIRouteGives drives the plugin-to-engine
+// command route (wrapHandler) for a compiled-in plugin command whose plugin
+// does not run: the builtin that forwards to it meets forwardRefusal, and a
+// handler may answer a bare ErrUnknownCommand.
+//
+// VALIDATES: AC-101. The route keeps the command-not-available code, and its
+// message is word for word the refusal the CLI route gives the same command
+// (ForwardToPlugin, forwardRefusal), naming the plugin endpoint that serves it
+// and the restart that runs it, whether the handler answered that operator
+// error or a bare ErrUnknownCommand.
+// PREVENTS: a plugin reading `command "..." not available (plugin may not be
+// running)`, which names no plugin and no fix.
+func TestPluginRouteAnswersTheRefusalTheCLIRouteGives(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const (
+		implementation = "zz-route-fixture"
+		path           = "show zz-route-fixture state"
+	)
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        implementation,
+		Description: "test plugin serving one command it has not registered",
+		Commands:    []rpc.CommandDecl{{Name: path, ShortHelp: "Show the fixture state."}},
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+	}))
+
+	s := &Server{dispatcher: NewDispatcher()}
+	s.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "edge-route", Internal: true, Run: implementation}}))
+	_, cliErr := s.dispatcher.ForwardToPlugin(&CommandContext{Server: s}, path, nil, "")
+	require.ErrorIs(t, cliErr, ErrUnknownCommand)
+	want := cliErr.Error()
+	require.Contains(t, want, `plugin "edge-route" serves it and is not running`)
+	require.Contains(t, want, "ze request plugin restart edge-route")
+
+	handlers := map[string]Handler{
+		"forwarding builtin": func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			return s.dispatcher.ForwardToPlugin(ctx, path, nil, "")
+		},
+		"bare unknown command": func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			return nil, ErrUnknownCommand
+		},
+	}
+	for name, handler := range handlers {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.wrapHandler(handler, path, true)("m", nil)
+			coded, isCoded := errors.AsType[*rpc.CodedError](err)
+			require.True(t, isCoded, "the route answered no coded error: %v", err)
+			assert.Equal(t, "command-not-available", coded.Code)
+			assert.Equal(t, want, coded.Error())
 		})
 	}
 }

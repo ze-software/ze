@@ -119,13 +119,6 @@ type serviceDeps struct {
 	LocalUsersLive    func() ([]authz.UserConfig, error)
 	EventRing         *pluginserver.EventRing
 	WebPortalServices []webPortalService
-	// WebCommands sources plugin-registered commands (Hidden excluded) for the
-	// web terminal's tab-completion. The hub builds web after plugin startup and
-	// the initial command-registry freeze. The lazy function lets each completion
-	// request reflect additions and removals from reload. The generic command
-	// type preserves the always-on registry boundary. `nil` leaves web
-	// completion YANG-only.
-	WebCommands func() []command.CommandEntry
 	// WebArgumentTree attaches live daemon argument hints on a request-owned
 	// overlay. Nil is the web-only mode with no daemon argument producers.
 	WebArgumentTree func(*command.Node, command.ArgumentQuery) *command.Node

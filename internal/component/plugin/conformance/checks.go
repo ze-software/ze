@@ -12,8 +12,11 @@ package conformance
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -269,9 +272,18 @@ func judgedRow(evidence *Evidence, verdict *plugin.DeclarationVerdict, row Row) 
 	if verdict.Err == nil {
 		return row
 	}
-	var fix textbuf.Buffer
 	row.Verdict = VerdictFail
 	row.Reason = verdict.Err.Error()
+	// A refusal that is an operator error names its own fix, the exact change
+	// the daemon's refusal tells the operator to make (a ze:help added to a
+	// named node, for one): the row carries that fix, and its reason stops
+	// before the fix line the error renders last, so the fix is stated once.
+	if refusal, operator := errors.AsType[*opererr.Error](verdict.Err); operator {
+		row.Reason = strings.TrimSuffix(row.Reason, "\nfix: "+refusal.Fix())
+		row.Fix = refusal.Fix()
+		return row
+	}
+	var fix textbuf.Buffer
 	row.Fix = fix.Str("change the declaration the plugin writes so the daemon accepts it: the rule is in ").
 		Str(protocolPage).Str(", ").Quoted(verdict.Section).String()
 	return row

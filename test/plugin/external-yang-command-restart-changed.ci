@@ -22,9 +22,11 @@
 # records StopRestartFailed, internal/component/plugin/server/reload_tx.go).
 # The first generation's commands were released before the second one's
 # handshake (releasePluginRegistrations, called from restartPluginProcess),
-# and the refused second generation registered none, so the dispatcher holds
-# no command under `show acme-monitor` and answers "unknown command" for any
-# argument (Dispatcher.dispatchPlugin): the argument check of
+# and the refused second generation registered none, so no running plugin
+# answers `show acme-monitor target` and any argument meets the refusal of a
+# command whose plugin is not running, which wraps "unknown command"
+# (pluginNotRunningRefusal, internal/component/plugin/server/
+# plugin_command_absence.go): the argument check of
 # Dispatcher.routeToProcessWithEvents is reached only through a registered
 # command. Had the changed module been taken, a 12-character name would be
 # refused naming 1..8, which the last step rejects.
@@ -43,6 +45,13 @@
 # PREVENTS: a restarted plugin changing the command model of a running ze, or
 #   its refusal naming no module.
 
+# Linux-only: the line "generation 2 was refused" is the last one the refused
+# process writes, after its connection closed. Only on Linux does a stop give a
+# forked plugin pluginExitGrace before the kill of its group
+# (stopGivesExitGrace, internal/component/plugin/process/exitwait_linux.go);
+# elsewhere the stop kills the group at once and that last line races the kill
+# (exitwait_other.go; docs/architecture/api/process-protocol.md).
+option=needs-linux
 option=timeout:value=90s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass

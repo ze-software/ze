@@ -14,15 +14,20 @@ import (
 
 // TestCommandRegistry_Register verifies command registration.
 //
-// VALIDATES: Commands can be registered with name, description, and options.
+// VALIDATES: Commands can be registered with name and options, and carry the
+// summary of the node of their path.
 // PREVENTS: Silent failures on registration, missing metadata.
 func TestCommandRegistry_Register(t *testing.T) {
 	registry := newCommandRegistry()
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "request reload", summary: "Reload config"},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	results := registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "request reload", ShortHelp: "Reload config", Timeout: 60 * time.Second},
+		{Name: "show status"},
+		{Name: "request reload", Timeout: 60 * time.Second},
 	})
 
 	if len(results) != 2 {
@@ -207,72 +212,71 @@ func TestCommandRegistry_Complete(t *testing.T) {
 	}
 }
 
-// completeTexts returns the completion texts a TreeCompleter offers for input,
-// mapped to their descriptions. Shared by the injection tests below.
-func completeTexts(tree *command.Node, input string) map[string]string {
-	out := map[string]string{}
-	for _, c := range command.NewTreeCompleter(tree).Complete(input) {
-		out[c.Text] = c.Description
-	}
-	return out
-}
-
 // TestCommandRegistryInjectsIntoCompletionTree verifies plugin-registered
-// commands surface in tab-completion after injection into the command tree.
+// commands reach the rows the `ze cli` client grafts onto its completion tree
+// (`system command list`, injectPluginCommands), and the registry's own
+// completion, each with the summary of its node.
 //
-// VALIDATES: AC-1 -- registered plugin commands appear in the completion tree.
+// VALIDATES: AC-1 -- registered plugin commands appear in completion.
 // PREVENTS: plugin commands that dispatch but never surface in tab-completion.
 func TestCommandRegistryInjectsIntoCompletionTree(t *testing.T) {
-	registry := newCommandRegistry()
+	dispatcher := NewDispatcher()
+	registry := dispatcher.Registry()
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "show statistics", summary: "Show statistics"},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "show statistics", ShortHelp: "Show statistics"},
+		{Name: "show status"},
+		{Name: "show statistics"},
 	})
 
-	tree := &command.Node{Children: map[string]*command.Node{
-		"show": {Name: "show", Children: map[string]*command.Node{}},
-	}}
-	command.MergeCommandPaths(tree, registry.VisibleCommandEntries())
+	rows := commandListRows(t, dispatcher)
+	assert.Equal(t, Completion{Value: "show status", ShortHelp: "Show status"}, rows["show status"])
+	assert.Equal(t, Completion{Value: "show statistics", ShortHelp: "Show statistics"}, rows["show statistics"])
 
-	got := completeTexts(tree, "show st")
-	if got["status"] != "Show status" {
-		t.Errorf("status missing/wrong description: %v", got)
+	offered := make(map[string]string)
+	for _, c := range registry.Complete("show st") {
+		offered[c.Value] = c.ShortHelp
 	}
-	if got["statistics"] != "Show statistics" {
-		t.Errorf("statistics missing/wrong description: %v", got)
-	}
+	assert.Equal(t, map[string]string{"show status": "Show status", "show statistics": "Show statistics"}, offered)
 }
 
-// TestHiddenCommandExcludedFromInjectedTree verifies a Hidden command is absent
-// from the injected completion tree but still dispatches when typed in full.
+// TestHiddenCommandExcludedFromInjectedTree verifies a command whose node
+// carries ze:hidden is marked hidden on the row the `ze cli` client grafts
+// from (it skips such a row, injectPluginCommands) and is absent from the
+// registry's completion, but still dispatches when typed in full.
 // (The sibling TestHiddenCommandExcludedFromCompletion covers the registry
-// Complete() path used by shell completion; this covers the tree path used by
-// interactive SSH/web completion via VisibleCommandEntries + MergeCommandPaths.)
+// Complete() path alone.)
 //
 // VALIDATES: AC-2 -- Hidden suppresses completion, not execution.
 // PREVENTS: a Hidden command leaking into tab-completion, or becoming
 // un-runnable.
 func TestHiddenCommandExcludedFromInjectedTree(t *testing.T) {
-	registry := newCommandRegistry()
+	dispatcher := NewDispatcher()
+	registry := dispatcher.Registry()
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Visible"},
+		commandNodeFixture{path: "show statistics", summary: "Hidden one", hidden: true},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Visible"},
-		{Name: "show statistics", ShortHelp: "Hidden one", Hidden: true},
+		{Name: "show status"},
+		{Name: "show statistics"},
 	})
 
-	tree := &command.Node{Children: map[string]*command.Node{
-		"show": {Name: "show", Children: map[string]*command.Node{}},
-	}}
-	command.MergeCommandPaths(tree, registry.VisibleCommandEntries())
+	rows := commandListRows(t, dispatcher)
+	assert.Equal(t, Completion{Value: "show status", ShortHelp: "Visible"}, rows["show status"],
+		"visible command missing from the rows, or marked hidden")
+	assert.True(t, rows["show statistics"].Hidden, "Hidden command's row is not marked hidden: %v", rows)
 
-	got := completeTexts(tree, "show st")
-	if _, ok := got["status"]; !ok {
-		t.Errorf("visible command missing from completion: %v", got)
+	offered := make(map[string]bool)
+	for _, c := range registry.Complete("show st") {
+		offered[c.Value] = true
 	}
-	if _, ok := got["statistics"]; ok {
-		t.Errorf("Hidden command leaked into completion: %v", got)
-	}
+	assert.True(t, offered["show status"], "visible command missing from completion: %v", offered)
+	assert.False(t, offered["show statistics"], "Hidden command leaked into completion: %v", offered)
 	// Still dispatchable when typed in full.
 	if registry.Lookup("show statistics") == nil {
 		t.Error("Hidden command must still be found by Lookup")
@@ -280,32 +284,34 @@ func TestHiddenCommandExcludedFromInjectedTree(t *testing.T) {
 }
 
 // TestUnregisteredCommandRemovedFromCompletion verifies a command that has been
-// unregistered (its process exited) is absent from a freshly rebuilt tree.
+// unregistered (its process exited) is absent from the rows a client builds
+// its completion tree from, and from the registry's completion.
 //
 // VALIDATES: AC-3 -- unregistering removes the command from completion.
 // PREVENTS: stale completions for commands whose owning plugin is gone.
 func TestUnregisteredCommandRemovedFromCompletion(t *testing.T) {
-	registry := newCommandRegistry()
+	dispatcher := NewDispatcher()
+	registry := dispatcher.Registry()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
+		{Name: "show status"},
 	})
 
 	// Present before unregister.
-	tree := &command.Node{Children: map[string]*command.Node{"show": {Name: "show"}}}
-	command.MergeCommandPaths(tree, registry.VisibleCommandEntries())
-	if _, ok := completeTexts(tree, "show ")["status"]; !ok {
+	if _, ok := commandListRows(t, dispatcher)["show status"]; !ok {
 		t.Fatal("command should be present before unregister")
 	}
+	require.Len(t, registry.Complete("show "), 1, "command should be offered before unregister")
 
 	registry.unregisterAll(proc)
 
-	// A tree rebuilt from current registry state (as each SSH session does) no
-	// longer offers it.
-	fresh := &command.Node{Children: map[string]*command.Node{"show": {Name: "show"}}}
-	command.MergeCommandPaths(fresh, registry.VisibleCommandEntries())
-	if _, ok := completeTexts(fresh, "show ")["status"]; ok {
-		t.Error("unregistered command still present in rebuilt completion tree")
+	// The rows read from current registry state (as each client attach does)
+	// no longer carry it.
+	if _, ok := commandListRows(t, dispatcher)["show status"]; ok {
+		t.Error("unregistered command still present in the command list rows")
+	}
+	if offered := registry.Complete("show "); len(offered) != 0 {
+		t.Errorf("unregistered command still offered by completion: %v", offered)
 	}
 }
 
@@ -751,10 +757,15 @@ func TestHiddenCommandExcludedFromCompletion(t *testing.T) {
 	registry := newCommandRegistry()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "show internal", summary: "Internal diagnostics", hidden: true},
+		commandNodeFixture{path: "show statistics", summary: "Show statistics"},
+	)
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "show internal", ShortHelp: "Internal diagnostics", Hidden: true},
-		{Name: "show statistics", ShortHelp: "Show statistics"},
+		{Name: "show status"},
+		{Name: "show internal"},
+		{Name: "show statistics"},
 	})
 
 	completions := registry.Complete("show ")

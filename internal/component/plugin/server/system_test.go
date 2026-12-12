@@ -431,10 +431,16 @@ func TestCommandRowsCarryDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A plugin command's two texts are those of its node (AC-99).
+	bindCommandNodes(d.Registry(),
+		commandNodeFixture{path: "request explained", summary: "Explained plugin command",
+			explanation: "The explanation a plugin declares."},
+		commandNodeFixture{path: "request bare", summary: "Bare plugin command"},
+	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 	for _, result := range d.Registry().Register(proc, []CommandDef{
-		{Name: "request explained", ShortHelp: "Explained plugin command", Description: "The explanation a plugin declares."},
-		{Name: "request bare", ShortHelp: "Bare plugin command"},
+		{Name: "request explained"},
+		{Name: "request bare"},
 	}) {
 		require.True(t, result.OK, "register %s: %s", result.Name, result.Error)
 	}

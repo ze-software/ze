@@ -541,9 +541,10 @@ declares, and `addYANGParams` writes the summary as the property's JSON Schema
 `docs/architecture/api/commands.md` names every surface and the half
 it reads.
 
-A command that a plugin registers with `Hidden` never becomes a tool.
-`buildCommandMeta` skips it, so the tool list and the completion tree hide the
-same commands.
+A command whose node, or an ancestor, carries `ze:hidden` never becomes a
+tool, a plugin's command as any other: a plugin declares no hidden flag of its
+own. `buildCommandMeta` skips it, so the tool list and the completion tree hide
+the same commands.
 
 The command list is the dispatcher's, so every command the daemon serves is a
 tool: the builtin RPCs, and the local and local-data commands it serves through

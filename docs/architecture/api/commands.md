@@ -965,7 +965,7 @@ kind and the expected answer.
 
 | Registration | SSH, browser CLI completion, `ze cli` | Shell completion (`ze <verb>`) | Web admin, MCP, REST, gRPC |
 |--------------|---------------|--------------------------------|--------------------------------------------|
-| Hidden (`ze:hidden true` on the command or an ancestor, or a plugin command declared `Hidden`) | Not offered | Not offered | Not offered. It still runs when typed in full |
+| Hidden (`ze:hidden true` on the command or an ancestor, for a plugin command as for any other) | Not offered | Not offered | Not offered. It still runs when typed in full |
 | Builtin RPC, local, local-data | Offered | Offered | Offered: the daemon serves each through its handler |
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
 | Plugin command (Stage 1 declaration) of an external plugin: the path of a `ze:command` node in a module the plugin brings (Stage 1 refuses a command that is no node path, `commands-are-nodes`), which the shipped schema does not hold. Each command a compiled-in plugin declares is the path of a shipped `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
@@ -3911,8 +3911,9 @@ word after it as its value, except where it is typed in a value position, when
 it is a spare word for the open leaf that accepts it: the keyword typed twice
 in a row with a word after the second (`delete container volume name instance
 instance web` is the volume `instance` of the container `web`, as the usage
-`name <volume> instance <container>` writes it), and the keyword of a leaf
-already bound typed last (`... name instance web instance`, the same volume).
+`name <name> instance <instance>` derived from the node writes it), and the
+keyword of a leaf already bound typed last (`... name instance web instance`,
+the same volume).
 Either reading would otherwise leave the line complete with two values
 swapped. A flag's keyword is never a value, and a keyword typed twice with a
 value after each stays the duplicate-keyword fault. `ValidateArgs` and the
@@ -4212,32 +4213,42 @@ trees. So every daemon command tree (SSH, the web terminal, the web admin
 console) already holds each plugin command's node, whether or not its plugin
 runs, and the registry adds no node to it.
 
-What the registry still adds on those trees is help.
-`CommandRegistry.VisibleCommandEntries()` returns every non-`Hidden` command as
-a `command.CommandEntry{Name, ShortHelp, Description}`, the two texts its
-registration declared. `command.OverlayCommandPaths` answers, for one request,
-a copy of each entry's node with each text filled only where the node declares
-none, and shares every other subtree with the base tree, which it never writes.
-An entry whose path the tree does not hold adds nothing, so a streaming-only
-command a one-shot surface removed (`WithoutCommandPaths`) stays removed. A
-node's own `ze:help` summary and `description` always win.
+Nor does the registry add help to them. The node is the one
+declaration of a plugin command's summary (`ze:help`), its explanation
+(`description`) and its hidden flag (`ze:hidden` on it or an ancestor), so the
+tree alone answers all three. The registry reads the same node: `Register`
+takes a command's two texts from the node of its path in the tree bound to
+the registry (`FindNode`) and its hidden flag from `HiddenAtPath` over that
+tree, and holds no text the plugin declared.
+<!-- source: internal/component/plugin/server/command_registry.go -- Register, RegisteredCommand -->
+
+`command.OverlayCommandPaths` copies the node of each path it is given and
+shares every other subtree with the base tree, which it never writes. It reads
+each entry's path alone and fills no text: the copy carries the base node's
+own texts. Its one caller is `WithArgCompletion`, which hangs one request's
+argument producers on the copy. A path the tree does not hold adds nothing, so
+a streaming-only command a one-shot surface removed (`WithoutCommandPaths`)
+stays removed.
 <!-- source: internal/component/command/node.go -- OverlayCommandPaths, CommandEntry -->
+<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion -->
 
 `command.MergeCommandPaths` is the grafting form, for a tree built from what
 one process holds: the attached console's tree, built from the compiled RPC
 list, lacks the nodes of an external plugin's modules, so it inserts the
-missing path. The merge is non-destructive: an existing node keeps its
-`WireMethod` and its help, and the leaf it creates is marked as a command even
-without a `WireMethod`, so its terminal arguments stay attached to it.
+missing path from the daemon's `system command list` rows, whose texts are the
+ones the daemon read from the node. The merge is non-destructive: an existing
+node keeps its `WireMethod` and its help, and the leaf it creates is marked as
+a command even without a `WireMethod`, so its terminal arguments stay attached
+to it.
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
 
-- **SSH** keeps the YANG tree per session and reads the registry's help on each
-  completion or explanation (`pluginAwareCommandCompleter`). Its argument
-  queries use the authenticated executor with the session's context and
-  authorization generation.
-- **Web** reads the same per-request copy for each `/cli/complete` request
-  (`web_completer.go` `pluginAwareCommandCompleter`). The shared YANG tree
-  stays immutable, and a departed plugin's text is gone on the next request.
+- **SSH** keeps the YANG tree per session, less the streaming-only commands,
+  and answers each completion or explanation from it
+  (`pluginAwareCommandCompleter`). Its argument queries use the authenticated
+  executor with the session's context and authorization generation.
+- **Web** answers each `/cli/complete` request from the shared YANG tree the
+  same way (`web_completer.go` `pluginAwareCommandCompleter`), with the
+  argument producers on a request-owned copy. The shared tree stays immutable.
 
 A plugin command is therefore offered while its plugin does not run (stopped,
 failed, still starting, or not configured). Running it answers an operator
@@ -4251,7 +4262,14 @@ external plugin, a line no registered command reaches but that reaches a node
 of the plugin's module answers the same refusal with the restart of that
 plugin (`externalCommandRefusal`). A command no single compiled-in plugin
 serves names `ze show plugin list`.
-<!-- source: internal/component/plugin/server/plugin_command_absence.go -- forwardRefusal, externalCommandRefusal -->
+
+A plugin that sends the same command to the engine over its RPC connection
+gets the same refusal, word for word, under the code `command-not-available`:
+the route answers the operator error the handler returned as it stands, and a
+bare `ErrUnknownCommand` with the refusal the CLI route gives the command
+(`absentCommandRefusal`).
+<!-- source: internal/component/plugin/server/plugin_command_absence.go -- forwardRefusal, externalCommandRefusal, absentCommandRefusal -->
+<!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
 <!-- source: internal/component/plugin/server/command.go -- ForwardToPlugin, dispatchPlugin -->
 
 SSH, web and the attached console share `command.ArgumentSuggestions`, the
@@ -4269,17 +4287,17 @@ queries remain failures rather than empty successful inventories.
   travel on that answer, so the tree carries the summary and the explanation. A
   plugin a later reload adds is absent until the operator attaches again.
 
-`Hidden` commands still dispatch when typed in full. A YANG command tree carries
+Hidden commands still dispatch when typed in full. A YANG command tree carries
 `ze:hidden true` on a command or ancestor through merged branches and copied
-nodes. A plugin declaration cannot make a schema-hidden path visible.
-They never appear in
+nodes, and the node is the only source of the flag: a plugin declaration
+neither hides a command nor shows a hidden one. Hidden commands never appear in
 completion, in help, in the MCP `tools/list` result, or in the API command list. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 `buildCommandMeta` is the one producer of the last two surfaces, and it skips
 every hidden builtin or plugin command. Daemon command-list rows retain the
 hidden flag so attached clients apply the same rule. The help catalog also
 checks schema visibility before publishing builtin, local or plugin paths.
 
-<!-- source: internal/component/plugin/server/command_registry.go -- VisibleCommandEntries, Complete, Hidden -->
+<!-- source: internal/component/plugin/server/command_registry.go -- Complete, Hidden -->
 <!-- source: internal/component/config/yang/command.go -- BuildCommandTree, inheritCommandHidden -->
 <!-- source: internal/component/command/help.go -- HiddenAtPath, HelpEntries, listedChildren -->
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
@@ -4287,7 +4305,7 @@ checks schema visibility before publishing builtin, local or plugin paths.
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, appendPluginCommands -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths, CommandEntry -->
 <!-- source: internal/component/cli/client/main.go -- newAttachedModel, BuildRuntimeTreeFromDispatch -->
-<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter (SSH and web per-request copy) -->
+<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter (SSH and web, the YANG tree alone) -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete, WaitForStartupComplete -->
 
@@ -4445,8 +4463,19 @@ one command path. A collision leaves the first value in place and logs
 `YANG command help text mismatch` naming the field that collided.
 
 An empty `Description` is a command nobody has written an explanation for, and
-the help page prints its summary alone. An empty `ShortHelp` is a defect:
-`validateNode` names each one by path.
+the help page prints its summary alone. An empty `ShortHelp` is refused, and
+the refusal names the node. A module compiled into ze is refused when ze is
+built: `./le doc yang-contract help-shape` names each command node with no
+summary (`ruleMissingSummary`). An external plugin is refused at Stage 1: the
+`help-texts` entry of the Stage 1 table names the plugin, the module and the
+path of each ze:command node its `-cmd` modules write with no `ze:help`, or a
+blank one, and of each container on the way to one that no module compiled
+into ze also declares, and it holds the node texts to the bounds of the Stage 1
+texts (`refuseUnsummarizedCommandNodes`). `ze show plugin conformance run`
+reports the same verdict in its `help-texts` row.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/config/yang/join_command.go -- CommandHelpNodes -->
+<!-- source: internal/le/doc/yangcontract/helpshape.go -- ruleMissingSummary -->
 
 An RPC carries the same two texts, in the same two YANG statements.
 `ExtractRPCs` (`internal/component/config/yang/rpc.go`) writes them to
@@ -4473,14 +4502,21 @@ the same bytes on every run rather than the schema registry's map order.
 The `show schema methods` and `ze schema methods` tables print one line for each
 RPC. Both read the summary alone, as every other one-line surface does.
 
-A PLUGIN command carries the same two texts, declared in its Stage 1 message as
-`short-help` and `description`. `VisibleCommandEntries` reads both off the
-registry, and `MergeCommandPaths` fills each field of the tree on its own. A
-plugin that declares a summary and no explanation therefore fills the summary
-alone. The plugin server spells them `ShortHelp` and `Description` too, on
-`Completion` and on the dispatcher's builtin `Command`. The bound and the control-character
-refusal on a declared text are in
+A PLUGIN command carries the same two texts, in the same two statements: the
+`ze:help` and `description` of its `ze:command` node, in the plugin's `-cmd`
+module, as a compiled-in command declares them. The plugin's Stage 1 entry is
+no source of either text. `CommandRegistry.Register` reads both from the node
+of the command's path in the tree bound to the registry, and
+`Complete`, `command help` and `system command list` answer them from there. No tree is filled from the registry: a daemon tree already holds
+the node, and `MergeCommandPaths` grafts a missing node onto the `ze cli`
+client's tree with the texts the daemon's rows carry, which are the node's.
+The plugin server spells them `ShortHelp` and `Description` too, on
+`Completion` and on the dispatcher's builtin `Command`. The bounds Stage 1
+holds an external plugin's node texts to are in
 `docs/architecture/api/process-protocol.md`.
+<!-- source: internal/component/plugin/server/command_registry.go -- Register, Complete -->
+<!-- source: internal/component/command/node.go -- MergeCommandPaths -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
 
 `command help "<name>"` answers with both, under the `short-help` and
 `description` keys, for a builtin and for a plugin command alike.
@@ -4540,8 +4576,9 @@ surfaces.
 
 The machine surfaces carry the same pair. `commandMeta`
 (`cmd/ze/hub/command_meta.go`) holds both halves for the API and MCP listers.
-Its merge decides each half on its own, so a command with a YANG summary and a
-plugin explanation keeps both. JSON Schema already names the two roles, so the
+Both come from the command's node: a plugin command the dispatcher also lists
+keeps the dispatcher's entry, which read the same node, and a command only a
+plugin serves takes the two texts the registry read from its node. JSON Schema already names the two roles, so the
 mapping is one to one: `title` is short and `description` is long. A command
 that declares no explanation carries NO `description` key, never an empty one.
 
@@ -4574,7 +4611,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 
 <!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, PathToHelp -->
 <!-- source: internal/component/command/node.go -- Node, CommandEntry -->
-<!-- source: internal/component/plugin/server/command_registry.go -- RegisteredCommand, VisibleCommandEntries -->
+<!-- source: internal/component/plugin/server/command_registry.go -- RegisteredCommand -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
 
 ### Per-command declarations: what a command says about itself
@@ -5555,8 +5592,10 @@ rather than by reading its body, because one function answers one slice.
 Anything else is compared in BOTH directions and over every field an entry
 states. The published catalog is generated from the registration, so a command
 the registration carries and the runner never declares is a phantom on the
-website, and a `Shape`, a `Columns` or a `Hidden` the two spell differently is a
-catalog describing an answer the daemon does not give.
+website, and a `Shape` or a `Columns` the two spell differently is a catalog
+describing an answer the daemon does not give. Whether a command is hidden is
+no field of either literal the catalog reads: it reads the `ze:hidden` of the
+command's node or an ancestor (`HiddenAtPath`).
 
 The gate pairs ONE runner literal to ONE registration literal in a package, and
 it refuses a package that builds two of either rather than pooling both sides.
@@ -5580,10 +5619,11 @@ address field; both catalogs now include every visible plugin command.
 
 Two rules govern what such an entry carries.
 
-- A HIDDEN declaration is skipped by the two published catalogs, because the
-  daemon already keeps one out of `VisibleCommandEntries` and out of completion.
-  `./le cli list` keeps it, because that inventory answers what ze
-  REGISTERS. The plugin-to-plugin plumbing is hidden this way, for example
+- A command whose node, or an ancestor, carries `ze:hidden` is skipped by the
+  two published catalogs (`HiddenAtPath`), because the daemon already keeps
+  one out of completion and out of every command list. `./le cli list` keeps
+  it, because that inventory answers what ze REGISTERS. The plugin-to-plugin
+  plumbing is hidden this way, by `ze:hidden` on its nodes, for example
   `request bgp adj-rib-in claim-replay`, `request bgp adj-rib-in replay routes`,
   `request bgp rib refeed-local`, and `request bgp rib refresh-selected`;
   `./le cli list` names every one. `request bgp adj-rib-in replay routes`
@@ -5594,16 +5634,18 @@ Two rules govern what such an entry carries.
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
   `last-cursor` tuple. `request bgp rib refeed-local` and
-  `request bgp rib refresh-selected` each declare `Hidden: true` and
-  `Shape: shapeMap` with the strict grammar
+  `request bgp rib refresh-selected` are each hidden by `ze:hidden` on their
+  nodes in the `bgp-rib` command module, and each declare `Shape: shapeMap`
+  with the strict grammar
   `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`:
   `refeed-local` rebuilds direct local rows (`LocalOrigin && !ConfigStatic && !Selected`)
   unbracketed as bound Expected non-replay writes preserving `nhop set self`,
   while `refresh-selected` queues a family refresh on the ordinary selected
   dispatcher and answers only after that destination settles.
-- The YANG node WINS wherever one exists. A plugin command can be modeled and
-  still carry no wire method, so it arrives
-  with an authored summary, long help and grammar already written. For a command
+- The summary and the long help are the YANG node's alone: the catalogs read
+  no text from the declaration. A plugin command can be modeled and still
+  carry no wire method, so it arrives with an authored summary, long help and
+  grammar already written. For a command
   no node models, `usage` carries the invocation form the plugin declares and
   `grammar` stays empty: a plugin declares its arguments as text, and a token
   list built from that text would state kinds nobody declared. A declared
@@ -5616,8 +5658,8 @@ Two rules govern what such an entry carries.
 
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, handleBgpCommandHelp -->
 <!-- source: internal/le/cli/list/commandlist.go -- Collect, Answer -->
-<!-- source: internal/le/cli/catalog/catalog.go -- Collect -->
-<!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
+<!-- source: internal/le/cli/catalog/catalog.go -- Collect, appendPluginCommands, appendPluginHiddenFailures -->
+<!-- source: internal/plugins/help/help_command.go -- collectCommands, appendPluginCommands, pipeOperationsFor -->
 
 #### A plugin declares its own answer shape
 
@@ -5788,9 +5830,9 @@ budgeting, and ranking are registered as command-specific pipe operations via
 
 On managed devices, each feature that contributes metric readings registers a
 hidden read-only command under `show fleet source <owner>` (`host`, `iface`,
-`bgp-peer`, `bgp-rib`, `l2tp`, `pppoe`) with `ze:hidden true` in YANG and, for
-forkable plugins (`iface`, `bgp-rib`), `Hidden: true` in its Stage 1
-`CommandDecl`. Hidden omits these source commands from operator discovery and
+`bgp-peer`, `bgp-rib`, `l2tp`, `pppoe`), hidden by the `ze:hidden true` of its
+YANG node alone, a forkable plugin's (`iface`, `bgp-rib`) included: its Stage 1
+`CommandDecl` is no source of the flag. Hidden omits these source commands from operator discovery and
 completion across all surfaces while allowing the managed session's
 `FleetSampleCollector` to enumerate live owners from the full command registry
 and dispatch each read-only snapshot across either an in-process handler or a

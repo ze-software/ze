@@ -43,7 +43,7 @@ func observeTopicOSPF(stage string) error {
 			return err
 		}
 		answer, err := showcaseCLI("show ospf neighbor | json | no-more")
-		if err != nil && strings.Contains(answer+err.Error(), "plugin may not be running") {
+		if err != nil && strings.Contains(answer+err.Error(), "is not available: ") {
 			return nil
 		}
 		if err != nil {

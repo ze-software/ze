@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -24,8 +25,10 @@ import (
 // and `--verbose` include declared canonical examples for real built-in and
 // local commands (`help command`, `system command help`) as well as synthetic
 // plugin commands, omit `"examples"` and `examples:` when a command declares
-// none, and keep `Hidden: true` plugin commands omitted from the operator
-// listing.
+// none, and keep plugin commands whose node carries ze:hidden omitted from the
+// operator listing. Each synthetic plugin command's summary and hidden flag are
+// statements of its node in a -cmd fixture module, never of its declaration
+// (spec cli-command-rationalization-families AC-99, AC-100).
 //
 // VALIDATES: spec-cli-catalog-and-pipe-gates AC-3 -- live catalog JSON and
 // verbose example projection with hidden omission.
@@ -80,6 +83,23 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 			},
 		)
 
+		t.Cleanup(yangtest.UseModule(t, "help-example-fixture-cmd.yang", `
+module help-example-fixture-cmd {
+ namespace "urn:test:help-example-fixture"; prefix hef;
+ import ze-extensions { prefix ze; }
+ container show { config false;
+  container zz-help-example { config false;
+   container visible { config false; ze:help "Visible command with declared examples."; }
+   container plain { config false; ze:help "Visible command without examples."; }
+  }
+ }
+ container request { config false;
+  container zz-help-example { config false;
+   container secret { config false; ze:hidden true; ze:help "Hidden command with declared examples."; }
+  }
+ }
+}`))
+
 		require.NoError(t, pluginregistry.Register(pluginregistry.Registration{
 			Name:        "zz-help-example-fixture",
 			Description: "Fixture for help command example declarations",
@@ -87,8 +107,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 			CLIHandler:  func([]string) int { return 0 },
 			Commands: []rpc.CommandDecl{
 				{
-					Name:      visiblePath,
-					ShortHelp: "Visible command with declared examples.",
+					Name: visiblePath,
 					Examples: []rpc.CommandExampleDecl{
 						{
 							Command: visiblePath,
@@ -101,13 +120,10 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 					},
 				},
 				{
-					Name:      plainPath,
-					ShortHelp: "Visible command without examples.",
+					Name: plainPath,
 				},
 				{
-					Name:      hiddenPath,
-					ShortHelp: "Hidden command with declared examples.",
-					Hidden:    true,
+					Name: hiddenPath,
 					Examples: []rpc.CommandExampleDecl{
 						{
 							Command: hiddenPath,
@@ -131,7 +147,7 @@ func TestHelpCommandIncludesDeclaredExamples(t *testing.T) {
 		}
 
 		_, hiddenPresent := rawByPath[hiddenPath]
-		assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command '|' json")
+		assert.False(t, hiddenPresent, "a command whose node carries ze:hidden must stay omitted from ze help command '|' json")
 		require.Len(t, command.DeclaredForCommand(hiddenPath).Examples, 1,
 			"hidden command examples must remain readable via command.DeclaredForCommand")
 

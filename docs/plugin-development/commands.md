@@ -985,11 +985,14 @@ Write the help in the `-cmd` module: `ze:help` for the one-line summary and
 `description` for the longer text, on each command container and each
 argument leaf. The usage of a refused line is derived from the leaves: its
 `fix:` line names each argument by what its type accepts, as above. A plugin
-writes no help command of its own. `ShortHelp` and `Description` on the
-Stage 1 entry are the help of a command no module defines. Where the module
-and the Stage 1 entry both give a text, every surface shows the module's: the
-session menu and its explanation, `system command help`, and the MCP, REST and
-gRPC command lists. A text the module leaves empty is filled from the entry.
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/doctor_delivery.go -- commandModelHelp.texts -->
-<!-- source: internal/test/externalyang/externalyang.go -- commandsText -->
+writes no help command of its own. Every command a plugin declares is the path
+of a node in its `-cmd` module (Stage 1 refuses one that is not), and that
+node's `ze:help` and `description` are the command's only help, and its
+`ze:hidden` the only way to hide it. No help text and no hidden flag on the
+Stage 1 entry reaches any surface: every surface shows the module's, the
+session menu and its explanation, `system command help`, and the MCP, REST and gRPC command
+lists. Stage 1 refuses a command node of an external plugin that has no
+`ze:help`, naming the module and the node.
+<!-- source: internal/component/plugin/server/command_registry.go -- Register -->
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->

@@ -17,6 +17,8 @@ import (
 )
 
 // probeCommandsText is a -cmd module of an external plugin with two commands.
+// Each node of its own carries a ze:help summary, as the help-texts check
+// requires; the shared verb show takes the one ze holds.
 const probeCommandsText = `module acme-probe-cmd {
     namespace "urn:acme:probe:cmd";
     prefix probecmd;
@@ -25,13 +27,16 @@ const probeCommandsText = `module acme-probe-cmd {
         config false;
         container acme-probe {
             config false;
+            ze:help "Inspect the acme probe.";
             container status {
                 config false;
                 ze:command "probecmd:show-status";
+                ze:help "Show the probe status.";
             }
             container target {
                 config false;
                 ze:command "probecmd:show-target";
+                ze:help "Show one probe target.";
                 leaf name { type string; }
             }
         }

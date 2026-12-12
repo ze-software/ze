@@ -1122,8 +1122,9 @@ disconnect.
 
 Each feature that supplies readings registers a hidden read-only command under
 `show fleet source <owner>` (`host`, `iface`, `bgp-peer`, `bgp-rib`, `l2tp`,
-`pppoe`) in its own YANG schema and, for forkable plugins (`iface`, `bgp-rib`),
-in its Stage 1 `CommandDecl` list with `Hidden: true`. `FleetSampleCollector`
+`pppoe`) in its own YANG schema, hidden by the `ze:hidden` of its YANG node
+alone, a forkable plugin's (`iface`, `bgp-rib`) included: its Stage 1
+`CommandDecl` is no source of the flag. `FleetSampleCollector`
 enumerates live owners from the device dispatcher's full registry (including
 hidden entries), dispatches each owner once per tick with a bounded per-source
 timeout across either the in-process handler or `PluginConn` execute-command

@@ -48,10 +48,9 @@ func startForkedFleetSourcePlugin(
 	proc.SetConn(pluginipc.NewMuxPluginConn(mux))
 	proc.SetRunning(true)
 
-	results := d.Registry().Register(proc, []pluginserver.CommandDef{{
-		Name:   cmdName,
-		Hidden: true,
-	}})
+	// The source is hidden by the ze:hidden of `show fleet source` in
+	// ze-host-cmd, the node of its path's ancestor, never by its registration.
+	results := d.Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdName}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -120,8 +119,13 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 		},
 	)
 
-	// Hidden forked source must stay out of operator-visible plugin discovery.
-	assert.Empty(t, deviceServer.Dispatcher().Registry().VisibleCommandEntries())
+	// Hidden forked source must stay out of operator-visible plugin discovery:
+	// its `system command list` row is marked hidden, which every client tree
+	// skips, and completion does not offer it.
+	forkedSource := deviceServer.Dispatcher().Registry().Lookup("show fleet source bgp-rib")
+	require.NotNil(t, forkedSource)
+	assert.True(t, forkedSource.Hidden, "the forked source's node inherits ze:hidden from show fleet source")
+	assert.Empty(t, deviceServer.Dispatcher().Registry().Complete("show fleet source"))
 
 	// 2. Hub-side ManagedServer with deterministic step clock (1-minute slots).
 	base := time.Now().UTC().Truncate(time.Minute)

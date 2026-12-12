@@ -47,9 +47,10 @@ option=env:var=ze.plugin.query.timeout:value=2s
 # that declares brings the -cmd module whose ze:command node is the path of its
 # command, as Stage 1 requires of every declared command (commands-are-nodes).
 # Every container the module adds carries its ze:help summary, as every command
-# node owes one: a node with none is named by path in a WARN line on stderr
-# (validateNode, internal/component/config/yang/command.go), and a reject reads
-# stderr too, so a module without them is the test's defect, not ze's.
+# node owes one: a node with none
+# refuses the plugin at Stage 1 (the help-texts entry, refuseUnsummarizedCommandNodes,
+# internal/component/plugin/server/stage1_help.go), so a module without them is
+# the test's defect, not ze's.
 tmpfs=declares.sh:terminator=EOF_DECLARES
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-declares-$1.marker"

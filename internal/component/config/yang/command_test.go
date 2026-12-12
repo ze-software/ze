@@ -1522,24 +1522,6 @@ func TestBuildCommandTreeEnsureExists(t *testing.T) {
 	assert.Equal(t, []string{"kernel"}, bridgeAddr.Backend, "bridge > name > address must have kernel backend")
 }
 
-func TestValidateCommandTreeWarnsMissingDescription(t *testing.T) {
-	var buf bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	defer slog.SetDefault(old)
-
-	root := &command.Node{Children: map[string]*command.Node{
-		"show":    {Name: "show", ShortHelp: "Has description"},
-		"request": {Name: "request"},
-	}}
-
-	validateCommandTree(root)
-
-	assert.NotContains(t, buf.String(), "path=show", "described nodes produce no warning")
-	assert.Contains(t, buf.String(), "YANG command node missing ze:help summary")
-	assert.Contains(t, buf.String(), "path=request")
-}
-
 func TestMergeYANGEntryWarnsOnDescriptionMismatch(t *testing.T) {
 	var buf bytes.Buffer
 	old := slog.Default()
@@ -2254,17 +2236,35 @@ func alwaysOnCmdYANGFiles(t *testing.T) []string {
 	return files
 }
 
+// assertEveryCommandNodeHasSummary walks every node under root, through all
+// Children at every depth, and fails for each node whose ShortHelp (the
+// ze:help summary) is blank, naming the node by its space-joined path. root
+// itself is the unnamed tree root and is not judged. The recursion is bounded
+// by the nesting depth of the YANG command modules the tree was built from.
+func assertEveryCommandNodeHasSummary(t *testing.T, root *command.Node, prefix string) {
+	t.Helper()
+	for name, child := range root.Children {
+		path := name
+		if prefix != "" {
+			path = prefix + " " + name
+		}
+		assert.NotEmpty(t, strings.TrimSpace(child.ShortHelp), "command node %q must carry a ze:help summary", path)
+		assertEveryCommandNodeHasSummary(t, child, path)
+	}
+}
+
 // TestStrippedCoreCommandModulesCarryAllSummaries loads every always-on
 // *-cmd.yang module from plugin/all/all.go (no ze_bgp or other feature gates)
 // and verifies BuildCommandTree produces non-empty help texts on `request` and
-// `show policy` with zero missing-summary or mismatch warnings.
+// `show policy`, a ze:help summary on every node of the tree, and zero
+// help-text mismatch warnings.
 //
 // VALIDATES: Stripped ze_core builds carry both ze:help and description for
-// `request` and `show policy` and emit zero `YANG command node missing ze:help
-// summary` warnings on BuildCommandTree.
-// PREVENTS: Regression where `request` or `show policy` depends on a ze_bgp
-// module for its summary, causing startup WARN lines on stripped builds and
-// commands like `ze pipe json compact`.
+// `request` and `show policy`, and the tree BuildCommandTree produces carries
+// a ze:help summary on every node.
+// PREVENTS: Regression where `request`, `show policy` or any other command
+// node depends on a ze_bgp module for its summary, leaving a blank help cell
+// on stripped builds for commands like `ze pipe json compact`.
 func TestStrippedCoreCommandModulesCarryAllSummaries(t *testing.T) {
 	cmdFiles := alwaysOnCmdYANGFiles(t)
 	require.NotEmpty(t, cmdFiles, "always-on plugin/all/all.go must yield at least one *-cmd.yang module")
@@ -2299,7 +2299,7 @@ func TestStrippedCoreCommandModulesCarryAllSummaries(t *testing.T) {
 	assert.NotEmpty(t, showPolicy.Description, "show policy must carry description in stripped builds")
 	assert.NotEqual(t, showPolicy.ShortHelp, showPolicy.Description, "show policy description must differ from ze:help")
 
-	assert.NotContains(t, buf.String(), "YANG command node missing ze:help summary")
+	assertEveryCommandNodeHasSummary(t, tree, "")
 	assert.NotContains(t, buf.String(), "YANG command help text mismatch")
 }
 
@@ -2351,7 +2351,7 @@ func TestFullBuildRequestAndShowPolicyMergeCleanly(t *testing.T) {
 	assert.NotNil(t, showPolicy.Children["test"], "ze-policy-cmd test child must merge under show policy")
 	assert.NotNil(t, showPolicy.Children["routes"], "ze-policyroute-cmd routes child must merge under show policy")
 
-	assert.NotContains(t, buf.String(), "YANG command node missing ze:help summary")
+	assertEveryCommandNodeHasSummary(t, tree, "")
 	assert.NotContains(t, buf.String(), "YANG command help text mismatch")
 }
 

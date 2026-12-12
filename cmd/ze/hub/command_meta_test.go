@@ -73,23 +73,28 @@ func TestBuildCommandMeta_DedupeIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// VALIDATES: when the dispatcher entry has no help (the YANG node carries no
-// description, so pathToDesc yields ""), the plugin's description fills the gap
-// instead of being dropped.
-// PREVENTS: dedupe silently losing the only help text a command has.
-func TestBuildCommandMeta_PluginHelpFillsEmptyDispatcherHelp(t *testing.T) {
+// VALIDATES: when a command is in both lists, the entry carries the
+// dispatcher's texts alone, which are its node's, even where the node has
+// none: the registry entry of the same path adds no text (spec
+// cli-command-rationalization-families AC-102).
+// PREVENTS: the duplicate branch filling a text from a second source, so the
+// lists would show a text the node does not declare.
+func TestBuildCommandMeta_PluginDuplicateFillsNoHelp(t *testing.T) {
 	const name = "show isis hostname"
 
 	got := buildCommandMeta(
 		[]*pluginserver.Command{{Name: name, ShortHelp: ""}},
-		[]*pluginserver.RegisteredCommand{{Name: name, ShortHelp: "plugin help"}},
+		[]*pluginserver.RegisteredCommand{{Name: name, ShortHelp: "plugin help", Description: "plugin explanation"}},
 		nil, nil, nil)
 
 	if len(got) != 1 {
 		t.Fatalf("merged list length = %d, want 1", len(got))
 	}
-	if got[0].ShortHelp != "plugin help" {
-		t.Errorf("ShortHelp = %q, want the plugin description to fill the empty dispatcher help", got[0].ShortHelp)
+	if got[0].ShortHelp != "" {
+		t.Errorf("ShortHelp = %q, want the dispatcher's empty summary kept", got[0].ShortHelp)
+	}
+	if got[0].Description != "" {
+		t.Errorf("Description = %q, want the dispatcher's empty explanation kept", got[0].Description)
 	}
 }
 
@@ -151,15 +156,14 @@ func TestBuildCommandMeta_OrderIsDeterministic(t *testing.T) {
 	}
 }
 
-// TestBuildCommandMeta_SkipsHiddenPluginCommand covers the Hidden flag a plugin
-// sets on a CommandDecl.
+// TestBuildCommandMeta_SkipsHiddenPluginCommand covers the Hidden flag the
+// registry reads from the ze:hidden of a plugin command's node.
 //
 // VALIDATES: a plugin command with Hidden true is absent from the merged list,
 // and a non-hidden sibling from the same plugin is present.
 // PREVENTS: a hidden command reaching the MCP tools/list result and the API
 // command list. buildCommandMeta is the single source for both surfaces.
-// VisibleCommandEntries hides the command from the completion tree, and every
-// MCP client still saw it.
+// The completion tree hid the command, and every MCP client still saw it.
 func TestBuildCommandMeta_SkipsHiddenPluginCommand(t *testing.T) {
 	got := buildCommandMeta(
 		[]*pluginserver.Command{{Name: "show bgp"}},
@@ -232,17 +236,17 @@ func TestBuildCommandMeta_UIResourceSurvivesDedupe(t *testing.T) {
 }
 
 // TestBuildCommandMetaCarriesBothHelpTexts proves two things. The neutral
-// metadata carries the summary and the explanation as two fields. The plugin
-// gap-fill decides each of them on its own.
+// metadata carries the summary and the explanation as two fields. A command in
+// both lists keeps the dispatcher's two texts, each as the node declares it.
 //
 // The dispatcher's two fields come from YANG, through LoadBuiltins reading
-// PathToDescription and PathToHelp. A plugin sends its own pair on CommandDecl.
-// A command with a YANG summary and a plugin explanation keeps both.
+// PathToDescription and PathToHelp. The registry reads a plugin command's pair
+// from the same node, so a duplicate entry fills nothing.
 //
 // VALIDATES: story 7 and story 8 upstream of MCP and OpenAPI, which read this
 // type.
-// PREVENTS: the explanation being dropped at the merge, and the gap-fill
-// overwriting one half because the other was empty.
+// PREVENTS: the explanation being dropped at the merge, and a duplicate filling
+// one half the node leaves empty.
 func TestBuildCommandMetaCarriesBothHelpTexts(t *testing.T) {
 	const yangOnly = "show isis neighbor"
 	const halfEach = "show widget status"
@@ -272,14 +276,14 @@ func TestBuildCommandMetaCarriesBothHelpTexts(t *testing.T) {
 		t.Errorf("Description = %q, want the YANG explanation with its newline", yang.Description)
 	}
 
-	// The dispatcher declared a summary and no explanation, so the plugin fills
-	// the explanation and does NOT replace the summary.
+	// The dispatcher declared a summary and no explanation, so the entry keeps
+	// that summary and no explanation: the duplicate fills neither half.
 	half := byName[halfEach]
 	if half.ShortHelp != "Show the widget state." {
 		t.Errorf("ShortHelp = %q, want the dispatcher summary to win", half.ShortHelp)
 	}
-	if half.Description != "The widget count is since the last clear." {
-		t.Errorf("Description = %q, want the plugin explanation to fill the empty half", half.Description)
+	if half.Description != "" {
+		t.Errorf("Description = %q, want the dispatcher's empty explanation kept", half.Description)
 	}
 
 	only := byName[pluginOnly]

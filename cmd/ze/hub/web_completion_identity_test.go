@@ -60,9 +60,12 @@ func (a completionAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.Auth
 // and the completion source reads the command tree of the published module set,
 // as the web server builds it (service_web.go): the plugin's command is the path
 // of a ze:command node there, where the argument producer hangs, whether or not
-// the plugin has registered it.
+// the plugin has registered it. The node carries the explanation the explain
+// request reads: a command's help comes from its node alone, never from its
+// registration (spec cli-command-rationalization-families AC-99).
 func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
-	publishFixtureCommands(t, "completion-parity", []rpc.CommandDecl{{Name: "show parity sample"}})
+	const explanation = "Read the selected sample."
+	publishFixtureCommands(t, "completion-parity", []rpc.CommandDecl{{Name: "show parity sample", Description: explanation}})
 	resolved, err := yangloader.DefaultLoader()
 	require.NoError(t, err)
 	commandTree := yangloader.BuildCommandTree(resolved)
@@ -109,7 +112,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 		}
 	}()
 	policy := &completionPolicy{t: t}
-	source := webCompletionSource(commandTree, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
+	source := webCompletionSource(commandTree, server.WithArgCompletion, serverDispatcher(server, "web"))
 	handler := zeweb.HandleCLICompleteWithSource(nil, source, serverOperationalCommand(server), nil, nil)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
 	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, handler, nil)
@@ -126,7 +129,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 		return w
 	}
 	assert.JSONEq(t, `[]`, request(t.Context(), "operator", "show parity sample ", false).Body.String())
-	registrations := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show parity sample", Completable: true, Description: "Read the selected sample."}})
+	registrations := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show parity sample", Completable: true, Description: explanation}})
 	require.True(t, registrations[0].OK, registrations[0].Error)
 	allowed := request(t.Context(), "operator", "show parity sample pr", false)
 	require.Equal(t, http.StatusOK, allowed.Code)

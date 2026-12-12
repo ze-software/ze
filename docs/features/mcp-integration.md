@@ -29,8 +29,9 @@ the live command list at `tools/list` time. Groups with named actions expose an 
 `action` enum; selector parameters appear only where the command supports them.
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, groupCommands, buildToolDef -->
 
-A plugin command registered with `Hidden` true reaches no tool list. The flag
-already removed the command from completion and from help, and `buildCommandMeta`
+A command whose node, or an ancestor, carries `ze:hidden` reaches no tool
+list, a plugin's command as any other. The flag already removed the command
+from completion and from help, and `buildCommandMeta`
 is the one source both the MCP tool list and the API command list read, so the
 skip covers both surfaces.
 

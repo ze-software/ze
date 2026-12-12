@@ -3,41 +3,50 @@ package command
 import "testing"
 
 // TestOverlayCommandPathsLeavesBaseUntouched checks the per-request overlay
-// every daemon command tree reads: the answer copies the node an entry names
-// and fills only the help fields that node leaves empty, the node's own help
-// and wire method are kept, and the base keeps exactly its own nodes and help.
+// WithArgCompletion reads: the answer copies the node an entry names, the
+// copy carries the node's own help and wire method and none of the entry's
+// texts, an empty help field of the node stays empty, and the base keeps
+// exactly its own nodes and help.
 //
-// VALIDATES: OverlayCommandPaths fills a ze:command node's missing help from
-// the registry entry on a copy, without writing to the shared tree.
-// PREVENTS: a plugin's Stage 1 text overwriting the help its node declares,
-// and two requests racing on one map of the shared tree.
+// VALIDATES: OverlayCommandPaths writes no help on the copy it answers: the
+// node is the one declaration of a command's help (spec
+// cli-command-rationalization-families AC-102).
+// PREVENTS: a registry entry's text replacing or filling the help a node
+// declares, and two requests racing on one map of the shared tree.
 func TestOverlayCommandPathsLeavesBaseUntouched(t *testing.T) {
 	base := &Node{Children: map[string]*Node{
 		"show": {Name: "show", Children: map[string]*Node{
 			"version": {Name: "version", ShortHelp: "builtin help", WireMethod: "ze-system:version"},
-			"zz":      {Name: "zz", Children: map[string]*Node{"plugin": {Name: "plugin", WireMethod: "ze-zz:plugin"}}},
+			"zz": {Name: "zz", Children: map[string]*Node{"plugin": {
+				Name: "plugin", WireMethod: "ze-zz:plugin",
+				ShortHelp: "node help", Description: "node explanation",
+			}}},
 		}},
 	}}
 
 	got := OverlayCommandPaths(base, []CommandEntry{
-		{Name: "show zz plugin", ShortHelp: "plugin help", Description: "plugin explanation"},
-		{Name: "show version", ShortHelp: "plugin must not win", Description: "plugin explanation"},
+		{Name: "show zz plugin", ShortHelp: "entry help", Description: "entry explanation"},
+		{Name: "show version", ShortHelp: "entry must not win", Description: "entry explanation"},
 	})
 
 	leaf := got.Children["show"].Children["zz"].Children["plugin"]
-	if leaf.ShortHelp != "plugin help" || leaf.Description != "plugin explanation" {
-		t.Errorf("show zz plugin help = %q / %q, want the entry's two texts filling the node's empty fields", leaf.ShortHelp, leaf.Description)
+	if leaf == base.Children["show"].Children["zz"].Children["plugin"] {
+		t.Error("the overlay answered the base tree's show zz plugin, want a copy")
+	}
+	if leaf.ShortHelp != "node help" || leaf.Description != "node explanation" || leaf.WireMethod != "ze-zz:plugin" {
+		t.Errorf("show zz plugin = %q / %q %q, want the node's two texts and wire method, never the entry's",
+			leaf.ShortHelp, leaf.Description, leaf.WireMethod)
 	}
 	version := got.Children["show"].Children["version"]
 	if version.ShortHelp != "builtin help" || version.WireMethod != "ze-system:version" {
 		t.Errorf("show version = %q %q, want the node's help and wire method kept", version.ShortHelp, version.WireMethod)
 	}
-	if version.Description != "plugin explanation" {
-		t.Errorf("show version description = %q, want the entry's explanation filling the empty field", version.Description)
+	if version.Description != "" {
+		t.Errorf("show version description = %q, want the node's empty field left empty, not filled from the entry", version.Description)
 	}
 
-	if h := base.Children["show"].Children["zz"].Children["plugin"].ShortHelp; h != "" {
-		t.Errorf("the overlay wrote %q into the base tree's show zz plugin", h)
+	if h := base.Children["show"].Children["zz"].Children["plugin"].ShortHelp; h != "node help" {
+		t.Errorf("the overlay changed the base tree's show zz plugin summary to %q", h)
 	}
 	if d := base.Children["show"].Children["version"].Description; d != "" {
 		t.Errorf("the overlay wrote %q into the base tree's show version", d)
