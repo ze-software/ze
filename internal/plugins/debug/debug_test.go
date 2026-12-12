@@ -372,7 +372,7 @@ func TestDebugProfileDeleteMissingRefused(t *testing.T) {
 	if answer.Payload != nil {
 		t.Errorf("delete of a missing profile answered %v, want no answer", answer.Payload)
 	}
-	const want = "error: no debug profile named \"never-saved\"; run 'show debug profile' to list the stored profiles\n"
+	const want = "error: no debug profile named \"never-saved\"\nList the stored profiles to choose a name\nfix: show debug profile\n"
 	if answer.Diagnostic != want {
 		t.Errorf("diagnostic %q, want %q", answer.Diagnostic, want)
 	}

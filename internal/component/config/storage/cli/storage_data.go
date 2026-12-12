@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -32,12 +33,12 @@ const (
 	showDataCatFix        = "show data cat | limit key <key>"
 )
 
-// storageRefusal is the answer when the store could not be opened or read. It
-// carries the line the printers write for the same failure, so both spellings
-// of the failure agree. The handler writes nothing itself
-// (command.LocalDataHandler).
 func storageRefusal(err error) command.LocalAnswer {
-	return command.LocalRefusal(2, command.LocalErrorLine(err))
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return command.LocalRefusal(2, refusal)
+	}
+	return command.LocalRefusal(2, opererr.Wrap(err, "The configuration store could not be read.",
+		"Check the store path and its read permissions", "ze doctor"))
 }
 
 // dataList answers `show data list [prefix]`: the keys the store holds.
@@ -157,7 +158,7 @@ func dataRegistered(validated command.ValidatedArgs) command.LocalAnswer {
 // (command.LocalDataHandler).
 func catAnswer(storePath string, args []string) command.LocalAnswer {
 	if len(args) != 1 {
-		return command.LocalRefusal(1, "usage: ze data cat <key>\n")
+		return command.LocalUsage(1, "usage: ze data cat <key>\n")
 	}
 
 	s, err := openStore(storePath, false)
@@ -188,41 +189,41 @@ func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 	if len(remaining) > 0 {
 		var what textbuf.Buffer
 		what.Str(cmdShowDataCat).Str(": unexpected argument ").Quoted(textbuf.Join(remaining, " "))
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			what.String(),
 			"show data cat takes one storage key, typed after the command or as | limit key <key>, and --path <store>",
 			showDataCatFix,
-		)))
+		))
 	}
 	ops := validated.PipeOperations()
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
 		}
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			cmdShowDataCat+": unknown pipe operation "+op.Name,
 			"the command supports only | limit key <key>",
 			showDataCatFix,
-		)))
+		))
 	}
 	keys := command.PipeKeyValues(ops, pipeOpLimit, keywordKey)
 	if len(keys) == 0 {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			cmdShowDataCat+": a storage key is required",
 			"show data cat prints one stored value; run show data list to list available keys",
 			showDataCatFix,
-		)))
+		))
 	}
 	key := keys[0]
 	for _, candidate := range keys[1:] {
 		if candidate != key {
 			var what textbuf.Buffer
 			what.Str(cmdShowDataCat).Str(": conflicting storage keys ").Str(key).Str(" and ").Str(candidate)
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				what.String(),
 				"show data cat prints one stored value",
 				cmdShowDataCat+" | "+pipeOpLimit+" "+keywordKey+" "+candidate,
-			)))
+			))
 		}
 	}
 	answer := catAnswer(storePath, []string{key})
@@ -241,5 +242,5 @@ func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
 		Int(command.BlobRemoteOctetsMax).Str(" a remote answer carries")
 	why.Str("remote command responses bound raw blob payloads")
 	fix.Str("run 'ze data cat ").Str(key).Str("' on the host that holds the store")
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(what.String(), why.String(), fix.String())))
+	return command.LocalRefusal(1, opererr.New(what.String(), why.String(), fix.String()))
 }

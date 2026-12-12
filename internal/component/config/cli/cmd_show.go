@@ -162,10 +162,10 @@ func sourceEditorAnswer(ed *editor.Editor, name string, path []string) command.L
 		if len(path) == 0 {
 			return command.LocalAnswer{Payload: command.Blob(ed.DisplayContentAtPath(nil))}
 		}
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(exitError, opererr.New(
 			name+": the configuration does not parse",
 			"A subtree cannot be selected until the source can be parsed.",
-			"ze show config supplied validation help")))
+			"ze show config supplied validation help"))
 	}
 	if len(path) == 0 {
 		return command.LocalAnswer{Payload: command.Blob(ed.DisplayContentAtPath(nil))}
@@ -173,10 +173,10 @@ func sourceEditorAnswer(ed *editor.Editor, name string, path []string) command.L
 	subtree := ed.DisplayTreeAtPath(path)
 	if subtree == nil {
 		var b textbuf.Buffer
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(exitError, opererr.New(
 			b.Str("path not found: ").Join(path, " ").String(),
 			"No subtree at that path exists in the supplied configuration.",
-			"ze show config supplied source help")))
+			"ze show config supplied source help"))
 	}
 	return command.LocalAnswer{Payload: command.Blob(ed.DisplayContentAtPath(path))}
 }

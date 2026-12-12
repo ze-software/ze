@@ -171,7 +171,7 @@ func requestDivergenceRevertLocal(validated command.ValidatedArgs) int {
 func revertLocal(validated command.ValidatedArgs, ask daemonroute.Ask) command.LocalAnswer {
 	client, version, hubVersion, refusal := revertArgs(validated)
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	folder := resolve.StoreDir("")
 	store, err := storage.Open(folder)
@@ -179,22 +179,22 @@ func revertLocal(validated command.ValidatedArgs, ask daemonroute.Ask) command.L
 		return revertThroughDaemon(folder, err, ask, client, version, hubVersion)
 	}
 	if err != nil {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(2, opererr.Wrap(err,
 			revertProblem(client),
 			"the store of this host could not be opened, and it keeps the copy the decision is stored with",
-			"ze doctor")))
+			"ze doctor"))
 	}
 	if closeErr := store.Close(); closeErr != nil {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.Wrap(closeErr,
+		return command.LocalRefusal(2, opererr.Wrap(closeErr,
 			revertProblem(client),
 			"the store of this host was opened to find the hub, and could not be closed again",
-			"ze doctor")))
+			"ze doctor"))
 	}
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+	return command.LocalRefusal(1, opererr.New(
 		revertProblem(client),
 		"the hub is stopped: a revert is decided by the running hub, which records it in its audit log and offers it to "+
 			client+" when it fetches, and a client fetches nothing from a stopped hub. Start the hub, then run the revert again",
-		"ze start")))
+		"ze start"))
 }
 
 // revertThroughDaemon sends the revert of client at version and hubVersion to
@@ -211,18 +211,18 @@ func revertThroughDaemon(folder string, busy error, ask daemonroute.Ask, client,
 	err := daemonroute.Send(ask, filepath.Join(folder, storage.TreeName), line.String(), &reverted)
 	if unanswered, ok := errors.AsType[*daemonroute.Unanswered](err); ok {
 		refusal := daemonroute.UnansweredRefusal("ze "+divergenceCommandOf(pathDivergenceRevert, client), busy, unanswered)
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(revertDaemonRefusal(client, err)))
+		return command.LocalRefusal(1, revertDaemonRefusal(client, err))
 	}
 	// Guard: client is empty in every JSON document of another shape, so only
 	// the answer of this revert passes.
 	if reverted.Client != client {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(2, opererr.New(
 			"ze "+divergenceCommandOf(pathDivergenceRevert, client)+": the daemon's answer does not say what it did",
 			revertUnknown(client),
-			divergenceShowCommand(client))))
+			divergenceShowCommand(client)))
 	}
 	return command.LocalAnswer{Payload: reverted}
 }
@@ -478,7 +478,7 @@ func updateDivergenceAdoptLocal(validated command.ValidatedArgs) int {
 func adoptLocal(validated command.ValidatedArgs, ask daemonroute.Ask) command.LocalAnswer {
 	client, version, refusal := adoptArgs(validated)
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	folder := resolve.StoreDir("")
 	store, err := storage.Open(folder)
@@ -486,22 +486,22 @@ func adoptLocal(validated command.ValidatedArgs, ask daemonroute.Ask) command.Lo
 		return adoptThroughDaemon(folder, err, ask, client, version)
 	}
 	if err != nil {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(2, opererr.Wrap(err,
 			adoptProblem(client),
 			"the store of this host could not be opened, and it keeps both the copy and the configuration it would become",
-			"ze doctor")))
+			"ze doctor"))
 	}
 	if closeErr := store.Close(); closeErr != nil {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.Wrap(closeErr,
+		return command.LocalRefusal(2, opererr.Wrap(closeErr,
 			adoptProblem(client),
 			"the store of this host was opened to find the hub, and could not be closed again",
-			"ze doctor")))
+			"ze doctor"))
 	}
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+	return command.LocalRefusal(1, opererr.New(
 		adoptProblem(client),
 		"the hub is stopped: an adopt is taken by the running hub, which records it in its audit log and tells "+
 			client+" to fetch the adopted configuration. Start the hub, then run the adopt again",
-		"ze start")))
+		"ze start"))
 }
 
 // adoptThroughDaemon sends the adopt of client at version to the daemon that
@@ -516,18 +516,18 @@ func adoptThroughDaemon(folder string, busy error, ask daemonroute.Ask, client, 
 	err := daemonroute.Send(ask, filepath.Join(folder, storage.TreeName), line.String(), &adopted)
 	if unanswered, ok := errors.AsType[*daemonroute.Unanswered](err); ok {
 		refusal := daemonroute.UnansweredRefusal("ze "+divergenceCommandOf(pathDivergenceAdopt, client), busy, unanswered)
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(adoptDaemonRefusal(client, err)))
+		return command.LocalRefusal(1, adoptDaemonRefusal(client, err))
 	}
 	// Guard: client is empty in every JSON document of another shape, so only
 	// the answer of this adopt passes.
 	if adopted.Client != client {
-		return command.LocalRefusal(2, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(2, opererr.New(
 			"ze "+divergenceCommandOf(pathDivergenceAdopt, client)+": the daemon's answer does not say what it did",
 			"whether the hub now serves the held configuration of "+client+" is not known; it does when the list no longer names "+client,
-			pathDivergenceList)))
+			pathDivergenceList))
 	}
 	return command.LocalAnswer{Payload: adopted}
 }

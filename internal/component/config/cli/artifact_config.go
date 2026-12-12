@@ -15,15 +15,17 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func artifactConfigs(ctx context.Context, owner *artifact.Owner, user string, args command.ValidatedArgs) (plugin.ResponseData, error) {
 	var rows []configListRow
 	err := owner.ViewStore(ctx, user, artifactValue(args, "artifact"), func(source storage.Storage) error {
-		var err error
-		rows, err = configListRows(source, false)
-		return err
+		var refusal *opererr.Error
+		rows, refusal = configListRows(source, false)
+		if refusal != nil {
+			return refusal
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -60,7 +62,6 @@ func artifactDiff(ctx context.Context, owner *artifact.Owner, user string, args 
 			return err
 		}
 		var inputs diffInputs
-		var diagnostic textbuf.Buffer
 		if hasOther {
 			other, err = storage.StoredConfigName(source, other)
 			if err != nil {
@@ -75,10 +76,10 @@ func artifactDiff(ctx context.Context, owner *artifact.Owner, user string, args 
 			inputs.second, inputs.secondErr = readDiffSource(source, name)
 			inputs.firstName, inputs.secondName = other, name
 		} else {
-			var code int
-			inputs, code = readDiffInputs(source, []string{revision, name}, &diagnostic)
-			if code != exitOK {
-				return errors.New(diagnostic.String())
+			var refusal *opererr.Error
+			inputs, refusal = readDiffInputs(source, []string{revision, name})
+			if refusal != nil {
+				return refusal
 			}
 		}
 		if len(inputs.first) > artifact.TextBytesMax {
@@ -87,9 +88,9 @@ func artifactDiff(ctx context.Context, owner *artifact.Owner, user string, args 
 		if len(inputs.second) > artifact.TextBytesMax {
 			return fmt.Errorf("configuration %s exceeds the 4 MiB workspace text limit", inputs.secondName)
 		}
-		diff, code := compareDiffInputs(inputs, &diagnostic)
-		if code != exitOK {
-			return errors.New(diagnostic.String())
+		diff, refusal := compareDiffInputs(inputs)
+		if refusal != nil {
+			return refusal
 		}
 		encoded, err := json.Marshal(diffAnswer(diff).Payload)
 		payload = plugin.RawJSON(encoded)

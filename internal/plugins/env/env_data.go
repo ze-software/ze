@@ -90,30 +90,30 @@ func dataGet(validated command.ValidatedArgs) command.LocalAnswer {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
 		}
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			cmdShowEnvGet+": unknown pipe operation "+op.Name,
 			"the command supports only | limit name <name>",
 			showEnvGetFix,
-		)))
+		))
 	}
 	names := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
 	if len(names) == 0 {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			cmdShowEnvGet+": an environment variable name is required",
 			"show env get prints one registered variable; run show env list to list all registered names",
 			showEnvGetFix,
-		)))
+		))
 	}
 	key := names[0]
 	for _, candidate := range names[1:] {
 		if candidate != key {
 			var what textbuf.Buffer
 			what.Str(cmdShowEnvGet).Str(": conflicting variable names ").Str(key).Str(" and ").Str(candidate)
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				what.String(),
 				"show env get prints one registered environment variable",
 				cmdShowEnvGet+" | "+pipeOpLimit+" "+limitKeyName+" "+candidate,
-			)))
+			))
 		}
 	}
 	for _, row := range envRows(true) {
@@ -121,7 +121,7 @@ func dataGet(validated command.ValidatedArgs) command.LocalAnswer {
 			return command.LocalAnswer{Payload: map[string]any{keyVariables: []envRow{row}}}
 		}
 	}
-	return command.LocalRefusal(1, command.LocalErrorLine(unknownVariable(key)))
+	return command.LocalRefusal(1, unknownVariable(key))
 }
 
 // registeredNamesListed bounds the registered names an unknown-variable

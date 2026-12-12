@@ -56,5 +56,5 @@ expect=stdout:contains="password": "/* SECRET-DATA */"
 reject=stdout:contains=$2a$04$
 cmd=foreground:seq=4:exec=ze cli -c "show config dump":exit=1
 expect=stderr:contains=show config dump needs a config file to read
-expect=stderr:contains=  show config running
+expect=stderr:contains=fix: show config running
 cmd=stop:seq=5:name=daemon:signal=term

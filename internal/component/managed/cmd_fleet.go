@@ -431,11 +431,11 @@ func answerFleetStatusWith(validated command.ValidatedArgs, ask daemonAsk) comma
 		case strings.EqualFold(op.Name, pipeOpSummary):
 			wantSummary = true
 		default:
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				showFleetCommand+": unknown pipe operation "+op.Name,
 				"show fleet supports only | status and | summary",
 				showFleetCommand+" | "+pipeOpStatus,
-			)))
+			))
 		}
 	}
 
@@ -471,13 +471,19 @@ func storeFleetStatus(daemonAnswered bool, report clientReport) command.LocalAns
 			showFleetCommand+": the store was not read",
 			"the store of this host could not be opened, so whether the device follows a hub is unknown",
 			"ze doctor")
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	defer store.Close() //nolint:errcheck // read-only handle, nothing to flush
 
 	status, err := readFleetStatus(store, frozenHandle(daemonAnswered, store))
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return command.LocalRefusal(1, refusal)
+		}
+		return command.LocalRefusal(1, opererr.Wrap(err,
+			"the fleet status could not be read",
+			"whether this device follows a hub is unknown",
+			fixCheckStore))
 	}
 	status.DaemonAnswered = daemonAnswered
 	status.Client = report.client
@@ -967,7 +973,7 @@ func changeFleetLocal(path string, ask daemonroute.Ask, change stoppedChange) co
 			path+": the store was not opened",
 			"the store of this host holds the managed flag, so the device stands with its hub as it did before the command",
 			"ze doctor")
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	defer store.Close() //nolint:errcheck // the one write of this command returned before the close
 
@@ -975,7 +981,7 @@ func changeFleetLocal(path string, ask daemonroute.Ask, change stoppedChange) co
 	var refusal *opererr.Error
 	changed, refusal = change(store)
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	return command.LocalAnswer{Payload: changed}
 }
@@ -988,10 +994,10 @@ func changeFleetThroughDaemon(path, folder string, busy error, ask daemonroute.A
 	err := daemonroute.Send(ask, filepath.Join(folder, storage.TreeName), path, &changed)
 	if unanswered, ok := errors.AsType[*daemonroute.Unanswered](err); ok {
 		refusal := daemonroute.UnansweredRefusal("ze "+path, busy, unanswered)
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(fleetDaemonRefusal(path, err)))
+		return command.LocalRefusal(1, fleetDaemonRefusal(path, err))
 	}
 	// Guard: client is empty in every JSON document of another shape, so only
 	// an answer a fleet handler gave passes.
@@ -1000,7 +1006,7 @@ func changeFleetThroughDaemon(path, folder string, busy error, ask daemonroute.A
 			path+": the daemon's answer does not say what it did",
 			"whether this device left or rejoined the fleet is not known",
 			fixShowFleet)
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	return command.LocalAnswer{Payload: changed}
 }

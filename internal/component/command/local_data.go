@@ -93,7 +93,13 @@ type LocalAnswer struct {
 // LocalRefusal records a handler's inability to answer: no payload, the exit
 // code, and the operator error with its recovery action. A completed check's
 // negative verdict uses LocalAnswer directly; it was able to answer.
-func LocalRefusal(code int, diagnostic string) LocalAnswer {
+func LocalRefusal(code int, refusal *opererr.Error) LocalAnswer {
+	return LocalAnswer{Code: code, Diagnostic: LocalErrorLine(refusal)}
+}
+
+// LocalUsage returns a usage page or a parser diagnostic verbatim. A help
+// request can succeed while a syntax error exits with a nonzero code.
+func LocalUsage(code int, diagnostic string) LocalAnswer {
 	return LocalAnswer{Code: code, Diagnostic: diagnostic}
 }
 
@@ -520,14 +526,13 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	// pattern or range constrained nothing here: `show env get` with a
 	// 129-character name reached the handler although the leaf says 1..128.
 	//
-	// The refusal is a value like a handler's own, printed by the same
-	// writeLocalDiagnostic, so this route and the handler's refusals reach the
-	// operator on one channel and no refusal text is written below the route.
+	// The route writes the argument refusal on the same channel as the
+	// handler's diagnostic, adding the command's help hint when needed.
 	validated, argErr := validateLocalArgs(words, args)
+	// refuse-by-default: guards writeLocalRefusal -- the route writes the argument error to stderr and exits 1 before the handler runs
 	if argErr != nil {
-		refusal := LocalRefusal(1, localRefusal(path, argErr))
-		writeLocalDiagnostic(refusal.Diagnostic)
-		return "", refusal.Code, true
+		writeLocalRefusal(path, argErr)
+		return "", 1, true
 	}
 
 	// The PAYLOAD decides whether there is an answer to render, and the CODE

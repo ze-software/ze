@@ -117,16 +117,16 @@ func writePasswordWeaknesses(diag *textbuf.Buffer, weaknesses []string) {
 
 // setFormRefusal names the flat form fmt met, why fmt cannot format it, and
 // the command that converts it to the hierarchical form fmt formats.
-func setFormRefusal(source string, form config.ConfigFormat) error {
+func setFormRefusal(source string, form config.ConfigFormat) *opererr.Error {
 	formName := formSet
 	if form == config.FormatSetMeta {
 		formName = "set-meta"
 	}
-	var b textbuf.Buffer
-	return errors.New(b.Str(source).Str(" is written in the ").Str(formName).
-		Str(" form, and ze config fmt formats only the hierarchical form.\n").
-		Str("Convert it to the hierarchical form first:\n  ze config migrate ").
-		Str(formKeyword).Str(" ").Str(formHierarchical).Str(" ").Str(source).String())
+	var fix textbuf.Buffer
+	fix.Str("ze config migrate ").Str(formKeyword).Byte(' ').Str(formHierarchical).Byte(' ')
+	command.WriteInvocationValue(&fix, source)
+	return opererr.New(source+" is written in the "+formName+" form.",
+		"ze config fmt formats only the hierarchical form. Convert the configuration first.", fix.String())
 }
 
 // cmdFmt is `ze config fmt`: the answer of `show config fmt`, printed.
@@ -188,10 +188,8 @@ func fmtLeafArgs(validated command.ValidatedArgs) ([]string, *command.LocalAnswe
 		}
 		option := "--" + leaf
 		if slices.Contains(words, option) {
-			var reason textbuf.Buffer
-			reason.Str("error: ").Str(leaf).Str(" and ").Str(option).
-				Str(" make the same choice; give only one of them\n")
-			refusal := command.LocalRefusal(exitError, reason.String())
+			refusal := command.LocalRefusal(exitError, opererr.New(leaf+" and "+option+" make the same choice",
+				"Give only one spelling of this option.", "ze config fmt "+option+" <file>"))
 			return nil, &refusal
 		}
 		options = append(options, option)
@@ -218,15 +216,15 @@ func fmtAnswer(route command.Route, args []string) command.LocalAnswer {
 	// into diag. `-h` asked for the page, so it succeeds as it always did.
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return command.LocalRefusal(exitOK, diag.String())
+			return command.LocalUsage(exitOK, diag.String())
 		}
-		return command.LocalRefusal(exitError, diag.String())
+		return command.LocalUsage(exitError, diag.String())
 	}
 
 	if fs.NArg() < 1 {
 		diag.Str("error: missing config file (use - for stdin)\n")
 		writeFmtUsage(&diag)
-		return command.LocalRefusal(exitError, diag.String())
+		return command.LocalUsage(exitError, diag.String())
 	}
 
 	configPath := fs.Arg(0)
@@ -236,19 +234,21 @@ func fmtAnswer(route command.Route, args []string) command.LocalAnswer {
 	// only the operator's own process rewrites a file. The dispatcher refuses
 	// the flag before this handler runs; this is the handler's own answer.
 	if *write && !route.CallerLocal() {
-		var reason textbuf.Buffer
-		reason.Str("error: show config fmt -w rewrites a file, which only the ze process the operator runs does; run 'ze show config fmt -w ").
-			Str(configPath).Str("' on the host that holds the file\n")
-		return command.LocalRefusal(exitError, reason.String())
+		var fix textbuf.Buffer
+		fix.Str("run 'ze show config fmt -w ")
+		command.WriteInvocationValue(&fix, configPath)
+		fix.Str("' on the host that holds the file")
+		return command.LocalRefusal(exitError, opererr.New("show config fmt -w rewrites a file",
+			"Only the local ze process can write the formatted configuration.", fix.String()))
 	}
-	readPath, err := command.CallerPath(route, "show config fmt", args, configPath)
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	readPath, pathRefusal := command.CallerPath(route, "show config fmt", args, configPath)
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 
 	input, err := cliio.ReadFile(readPath)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, configReadRefusal(configPath, err))
 	}
 	// The operator's own process asks the running ze to format a config that
 	// declares an external plugin (fmtAsking). The daemon is the process that
@@ -266,7 +266,11 @@ func fmtBytesAnswer(configPath string, input []byte, check, diff, write bool) co
 	var diag textbuf.Buffer
 	formatted, _, weaknesses, err := formatConfigBytes(configPath, input)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return command.LocalRefusal(exitError, refusal)
+		}
+		return command.LocalRefusal(exitError, opererr.Wrap(err, "The configuration could not be formatted.",
+			"Check the source before formatting it", validateFix(configPath)))
 	}
 	writePasswordWeaknesses(&diag, weaknesses)
 	return fmtFormattedAnswer(&diag, configPath, input, formatted, check, diff, write)
@@ -323,7 +327,7 @@ func fmtWriteAnswer(diag *textbuf.Buffer, configPath, formatted string, hasChang
 		refusal := opererr.Wrap(err, "The formatted configuration could not be saved to "+configPath+".",
 			"Check the destination's write access and free space before retrying; ze config fmt "+quotedPath+" prints the result without writing the file.",
 			"ze config fmt -w "+quotedPath)
-		return command.LocalRefusal(exitError, diag.String()+command.LocalErrorLine(refusal))
+		return warnedRefusal(exitError, diag.String(), refusal)
 	}
 	diag.Str("Formatted: ").Str(configPath).Byte('\n')
 	return command.LocalAnswer{Code: exitOK, Diagnostic: diag.String()}

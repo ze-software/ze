@@ -55,6 +55,38 @@ const (
 	keySource   = "source"
 )
 
+// warnedRefusal keeps advisory lines before the refusal, in emission order.
+func warnedRefusal(code int, warnings string, refusal *opererr.Error) command.LocalAnswer {
+	answer := command.LocalRefusal(code, refusal)
+	answer.Diagnostic = warnings + answer.Diagnostic
+	return answer
+}
+
+func configReadRefusal(path string, cause error) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		return refusal
+	}
+	return opererr.Wrap(cause, "Error reading config: "+path,
+		"Check the source and its read permissions", validateFix(path))
+}
+
+func configStoreRefusal(cause error) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		return refusal
+	}
+	return opererr.Wrap(cause, "The configuration store could not be opened.",
+		"The stored configurations are unavailable", "ze doctor")
+}
+
+// A plugin can supply its own recovery command. Keep it as the only fix.
+func impliedConfigRefusal(cause error, help string) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		return refusal
+	}
+	return opererr.Wrap(cause, "cannot display implied configuration",
+		"offline implied evaluation failed", help)
+}
+
 // withRuntimeStore runs fn against the process's config storage.
 //
 // It opens the store the `ze config` subcommands open when no store is handed
@@ -69,8 +101,7 @@ const (
 func withRuntimeStore(configPath, named string, fn func(storage.Storage) command.LocalAnswer) command.LocalAnswer {
 	store, err := storage.OpenReadOnly(resolve.StoreDir(configPath), resolve.StoreDir(named))
 	if err != nil {
-		var tb textbuf.Buffer
-		return command.LocalRefusal(exitError, tb.Str("error: config storage: ").Str(err.Error()).Byte('\n').String())
+		return command.LocalRefusal(exitError, configStoreRefusal(err))
 	}
 	defer func() {
 		if err := store.Close(); err != nil {
@@ -122,28 +153,24 @@ func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 	// process, so it cannot say what a running daemon applied. The refusal
 	// names the daemon-side command that can.
 	if configPath == "" {
-		return command.LocalRefusal(1,
-			"error: show config dump needs a config file to read (use - for stdin).\n"+
-				"To see the configuration the running daemon applied, run:\n"+
-				"  show config running\n")
+		return command.LocalRefusal(1, opererr.New("show config dump needs a config file to read (use - for stdin).",
+			"The running daemon can show the configuration it applied.", "show config running"))
 	}
 
-	readPath, err := command.CallerPath(validated.Route(), "show config dump", args, configPath)
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	readPath, pathRefusal := command.CallerPath(validated.Route(), "show config dump", args, configPath)
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 
-	var diag textbuf.Buffer
-	// The operator's own process asks the running ze about a config that
-	// declares an external plugin; the daemon route asks nobody (dumpAsking).
-	res, code := dumpAsking(configPath, readPath, stripPrivate, validated.Route(), "", routeAsk, &diag)
-	if code != 0 {
-		return command.LocalRefusal(code, diag.String())
+	outcome := routedDump(configPath, readPath, stripPrivate, validated.Route(), "", routeAsk)
+	if outcome.answer.Code != exitOK {
+		return outcome.answer
 	}
+	res, warnings := outcome.result, outcome.answer.Diagnostic
 	// A config that resolved can still carry parse warnings: they travel
 	// beside the payload, and the local route prints them before it.
 	if !hasPipeOperation(validated.PipeOperations(), pipeOpImplied) {
-		return command.LocalAnswer{Payload: res.dumpMap, Diagnostic: diag.String()}
+		return command.LocalAnswer{Payload: res.dumpMap, Diagnostic: warnings}
 	}
 
 	cfgTree := res.tree
@@ -151,11 +178,11 @@ func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 		var treeErr error
 		cfgTree, treeErr = treeFromImpliedConfigMap(res.dumpMap)
 		if treeErr != nil {
-			return command.LocalRefusal(exitError, diag.String()+command.LocalErrorLine(opererr.Wrap(
+			return warnedRefusal(exitError, warnings, opererr.Wrap(
 				treeErr,
 				"cannot build configuration tree for implied view",
 				"the resolved configuration could not be projected into a tree",
-				"ze show config dump help")))
+				"ze show config dump help"))
 		}
 	}
 	report, err := config.BuildImpliedReport(cfgTree, config.ImpliedOptions{
@@ -163,22 +190,14 @@ func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 		ConfigFile: readPath,
 	})
 	if err != nil {
-		fix := "ze show config dump help"
-		if op, ok := errors.AsType[*opererr.Error](err); ok && op.Fix() != "" {
-			fix = op.Fix()
-		}
-		return command.LocalRefusal(exitError, diag.String()+command.LocalErrorLine(opererr.Wrap(
-			err,
-			"cannot display implied configuration",
-			"offline implied evaluation failed",
-			fix)))
+		return warnedRefusal(exitError, warnings, impliedConfigRefusal(err, "ze show config dump help"))
 	}
 	return command.LocalAnswer{
 		Payload: config.ImpliedEnvelope{
 			Config:  res.dumpMap,
 			Implied: report,
 		},
-		Diagnostic: diag.String(),
+		Diagnostic: warnings,
 	}
 }
 
@@ -191,12 +210,12 @@ func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 func dataList(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) != 0 {
-		return command.LocalRefusal(exitError, "usage: show config list\n")
+		return command.LocalUsage(exitError, "usage: show config list\n")
 	}
 	return withRuntimeStore("", "", func(store storage.Storage) command.LocalAnswer {
 		rows, err := configListRows(store, true)
 		if err != nil {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+			return command.LocalRefusal(exitError, err)
 		}
 		return command.LocalAnswer{Payload: map[string]any{"configs": rows}}
 	})
@@ -212,11 +231,12 @@ func dataList(validated command.ValidatedArgs) command.LocalAnswer {
 func dataHistory(validated command.ValidatedArgs) command.LocalAnswer {
 	args := fileLeafTokens(validated)
 	if len(args) != 1 {
-		return command.LocalRefusal(exitError, "error: requires exactly one config file\n")
+		return command.LocalRefusal(exitError, opererr.New("requires exactly one config file",
+			"History lists the revisions stored beside one configuration.", "ze config history <file>"))
 	}
 	if cliio.IsStdin(args[0]) {
-		return command.LocalRefusal(exitError,
-			"error: history needs on-disk revision history; a config read from stdin (\"-\") has none\n")
+		return command.LocalRefusal(exitError, opererr.New("history needs on-disk revision history",
+			"A config read from stdin (\"-\") has none.", "ze config history <file>"))
 	}
 
 	// The store opened is the one beside the named file, so on the daemon
@@ -226,15 +246,16 @@ func dataHistory(validated command.ValidatedArgs) command.LocalAnswer {
 	// into a configuration directory would open a store the confinement never
 	// judged. The revisions and the draft are named by that same path, since
 	// the store refuses a name outside its own folder.
-	storeBeside, err := command.CallerPath(validated.Route(), "show config history", args, args[0])
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	storeBeside, pathRefusal := command.CallerPath(validated.Route(), "show config history", args, args[0])
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 
 	return withRuntimeStore(storeBeside, args[0], func(store storage.Storage) command.LocalAnswer {
 		rows, err := configHistoryRows(store, storeBeside)
 		if err != nil {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+			return command.LocalRefusal(exitError, opererr.Wrap(err, "The configuration history could not be read.",
+				"Check the stored configuration name", cmdShowConfigList))
 		}
 
 		return command.LocalAnswer{Payload: map[string]any{"revisions": rows}}
@@ -250,17 +271,19 @@ func dataHistory(validated command.ValidatedArgs) command.LocalAnswer {
 func dataValidate(validated command.ValidatedArgs) command.LocalAnswer {
 	args := fileLeafTokens(validated)
 	if len(args) == 0 {
-		return command.LocalRefusal(exitError, "error: missing config file (use - for stdin)\n")
+		return command.LocalRefusal(exitError, opererr.New("missing config file (use - for stdin)",
+			"Validation needs a configuration source.", "ze config validate <file>"))
 	}
 	if len(args) > 1 {
 		var reason textbuf.Buffer
-		reason.Str("error: show config validation takes one config file, got ").Int(int64(len(args))).Byte('\n')
-		return command.LocalRefusal(exitError, reason.String())
+		reason.Str("show config validation takes one config file, got ").Int(int64(len(args)))
+		return command.LocalRefusal(exitError, opererr.New(reason.String(),
+			"Validate each configuration separately.", "ze config validate <file>"))
 	}
 
 	data, selected, err := readValidationSource(validated.Route(), validated.Tokens(), args[0], validated.Flag("pending"))
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, err)
 	}
 
 	vctx := daemonOrDetachedValidationContext()
@@ -312,17 +335,9 @@ func fileLeafTokens(validated command.ValidatedArgs) []string {
 func dataDiff(validated command.ValidatedArgs) command.LocalAnswer {
 	args, err := diffCallerPaths(validated)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, err)
 	}
-	var diag textbuf.Buffer
-	// The operator's own process asks the running ze about two configs of
-	// which one declares an external plugin; the daemon route asks nobody
-	// (diffAsking). The words are the ones the operator typed.
-	diff, code := diffAsking(nil, args, strings.Join(validated.Tokens(), " "), validated.Route(), "", routeAsk, &diag)
-	if diff == nil {
-		return command.LocalRefusal(code, diag.String())
-	}
-	return diffAnswer(diff)
+	return routedDiff(nil, args, strings.Join(validated.Tokens(), " "), validated.Route(), "", routeAsk).answer()
 }
 
 // The three keys of the comparison document (diffAnswer). Together they are
@@ -390,7 +405,7 @@ func diffLeafTokens(validated command.ValidatedArgs) []string {
 //
 // A call with other than two words is answered unchanged: readDiffInputs refuses
 // the count with its usage line, which says more than a path refusal would.
-func diffCallerPaths(validated command.ValidatedArgs) ([]string, error) {
+func diffCallerPaths(validated command.ValidatedArgs) ([]string, *opererr.Error) {
 	tokens := diffLeafTokens(validated)
 	if len(tokens) != 2 {
 		return tokens, nil
@@ -401,9 +416,9 @@ func diffCallerPaths(validated command.ValidatedArgs) ([]string, error) {
 			words[i] = word
 			continue
 		}
-		path, err := command.CallerPath(validated.Route(), "show config diff", tokens, word)
-		if err != nil {
-			return nil, err
+		path, pathRefusal := command.CallerPath(validated.Route(), "show config diff", tokens, word)
+		if pathRefusal != nil {
+			return nil, pathRefusal
 		}
 		words[i] = path
 	}

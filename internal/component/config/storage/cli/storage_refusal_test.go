@@ -9,14 +9,14 @@ import (
 )
 
 // TestShowDataListRefusalIsReturned proves `show data list` answers a store it
-// cannot open with the printers' error line and exit code 2, in the
-// LocalAnswer rather than written by the handler.
-// Method: a --path naming nothing, compared with the line built from the same
-// stat error.
+// cannot open with the full cause, recovery command and exit code 2.
+// Method: a --path naming nothing, compared with the same stat failure.
 func TestShowDataListRefusalIsReturned(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent.zefs")
 	_, statErr := os.Stat(path)
-	want := "error: open " + path + ": " + statErr.Error() + "\n"
+	want := "error: The configuration store could not be read.\n" +
+		"Check the store path and its read permissions: open " + path + ": " + statErr.Error() + "\n" +
+		"fix: ze doctor\n"
 
 	answer := dataList(commandtest.Args("--path", path))
 	if answer.Payload != nil || answer.Code != 2 {

@@ -211,9 +211,17 @@ const daemonFixLabel = "fix: "
 // the config at path, with a placeholder for a config with no file.
 func validateFix(path string) string {
 	if namesConfigFile(path) {
-		return localValidate + " " + path
+		return configValidateLine(path)
 	}
 	return localValidate + " " + placeholderConfigFile
+}
+
+// configValidateLine keeps the supplied filename or stdin token as one argument.
+func configValidateLine(path string) string {
+	var line textbuf.Buffer
+	line.Str(localValidate).Byte(' ')
+	command.WriteInvocationValue(&line, path)
+	return line.String()
 }
 
 // stdinValidateFix is the fix line the producers of dump, fmt and graph end a
@@ -242,7 +250,7 @@ func fixNamingFile(diag, path string) string {
 	if head != "" && !strings.HasSuffix(head, "\n") {
 		return diag
 	}
-	return head + "fix: " + localValidate + " " + path + diag[len(body):]
+	return head + daemonFixLabel + configValidateLine(path) + diag[len(body):]
 }
 
 // writeDaemonWarnings writes the lines a daemon command wrote beside an answer
@@ -315,8 +323,7 @@ func fmtAsking(configPath string, input []byte, check, diff, write bool, user st
 			return fmtFormattedAnswer(&diag, configPath, input, string(formatted), check, diff, write), nil
 		},
 		refusal: func(text string) command.LocalAnswer {
-			return command.LocalRefusal(exitError,
-				command.LocalErrorLine(daemonRefusal(configSubject(configPath), validateFix(configPath), text)))
+			return command.LocalRefusal(exitError, daemonRefusal(configSubject(configPath), validateFix(configPath), text))
 		},
 	}
 	answer := route.answer(user, ask)
@@ -344,8 +351,7 @@ func graphAsking(path string, data []byte, user string, ask daemonAsk) command.L
 			return command.LocalAnswer{Payload: graph, Code: exitOK, Diagnostic: diag.String()}, nil
 		},
 		refusal: func(text string) command.LocalAnswer {
-			return command.LocalRefusal(exitError,
-				command.LocalErrorLine(daemonRefusal(configSubject(path), validateFix(path), text)))
+			return command.LocalRefusal(exitError, daemonRefusal(configSubject(path), validateFix(path), text))
 		},
 	}
 	answer := route.answer(user, ask)
@@ -357,8 +363,7 @@ func graphAsking(path string, data []byte, user string, ask daemonAsk) command.L
 // refusal holds a nonzero code and no result.
 type dumpOutcome struct {
 	result dumpResult
-	diag   string
-	code   int
+	answer command.LocalAnswer
 }
 
 // dumpAsking answers the dump of the config at configPath, read from readPath
@@ -369,26 +374,28 @@ type dumpOutcome struct {
 // an external plugin. On the daemon route nothing is asked: the daemon is the
 // process that answers.
 func dumpAsking(configPath, readPath string, stripPrivate bool, route command.Route, user string, ask daemonAsk, diag *textbuf.Buffer) (dumpResult, int) {
+	outcome := routedDump(configPath, readPath, stripPrivate, route, user, ask)
+	diag.Str(outcome.answer.Diagnostic)
+	return outcome.result, outcome.answer.Code
+}
+
+func routedDump(configPath, readPath string, stripPrivate bool, route command.Route, user string, ask daemonAsk) dumpOutcome {
 	data, err := cliio.ReadFile(readPath)
 	if err != nil {
-		diag.Str("Error reading config: ").Err(err).Byte('\n')
-		return dumpResult{}, 1
+		return dumpOutcome{answer: command.LocalRefusal(1, configReadRefusal(configPath, err))}
 	}
 	local := func() dumpOutcome {
 		var own textbuf.Buffer
-		result, err := resolveDumpBytes(data, stripPrivate, &own)
-		if err != nil {
-			own.Str(command.LocalErrorLine(err))
-			return dumpOutcome{diag: own.String(), code: 1}
+		result, refusal := resolveDumpBytes(data, stripPrivate, &own)
+		if refusal != nil {
+			answer := warnedRefusal(1, own.String(), refusal)
+			answer.Diagnostic = fixNamingFile(answer.Diagnostic, configPath)
+			return dumpOutcome{answer: answer}
 		}
-		return dumpOutcome{result: result, diag: own.String()}
+		return dumpOutcome{result: result, answer: command.LocalAnswer{Diagnostic: own.String()}}
 	}
 	if !route.CallerLocal() {
-		// The daemon read the file the operator named, so its refusal names
-		// that file in the fix, as the operator's own route does, never stdin.
-		outcome := local()
-		diag.Str(fixNamingFile(outcome.diag, configPath))
-		return outcome.result, outcome.code
+		return local()
 	}
 	var options, flags []string
 	if stripPrivate {
@@ -401,7 +408,7 @@ func dumpAsking(configPath, readPath string, stripPrivate bool, route command.Ro
 		question: question,
 		sources:  []config.ConfigSource{{Text: string(data), Path: configPath}},
 		local:    local,
-		refuses:  func(outcome dumpOutcome) bool { return outcome.code != 0 },
+		refuses:  func(outcome dumpOutcome) bool { return outcome.answer.Code != 0 },
 		drawn: func(verdict daemonVerdict) (dumpOutcome, error) {
 			result, err := daemonDump(verdict.body, string(data), configPath, stripPrivate)
 			if err != nil {
@@ -409,16 +416,16 @@ func dumpAsking(configPath, readPath string, stripPrivate bool, route command.Ro
 			}
 			var warned textbuf.Buffer
 			writeDaemonWarnings(&warned, verdict.warnings)
-			return dumpOutcome{result: result, diag: warned.String()}, nil
+			return dumpOutcome{result: result, answer: command.LocalAnswer{Diagnostic: warned.String()}}, nil
 		},
 		refusal: func(text string) dumpOutcome {
 			refused := daemonRefusal(configSubject(configPath), validateFix(configPath), text)
-			return dumpOutcome{diag: command.LocalErrorLine(refused), code: 1}
+			answer := command.LocalRefusal(1, refused)
+			answer.Diagnostic = fixNamingFile(answer.Diagnostic, configPath)
+			return dumpOutcome{answer: answer}
 		},
 	}
-	outcome := routed.answer(user, ask)
-	diag.Str(fixNamingFile(outcome.diag, configPath))
-	return outcome.result, outcome.code
+	return routed.answer(user, ask)
 }
 
 // daemonDump reads the document a daemon answered for a dump of text, the
@@ -517,11 +524,11 @@ func documentPlugins(document map[string]any, text, path string) []dumpPlugin {
 }
 
 // diffOutcome is one comparison with the lines the operator reads beside it.
-// A refusal holds a nonzero code and no diff.
+// A refusal carries no diff.
 type diffOutcome struct {
-	diff *config.ConfigDiff
-	diag string
-	code int
+	diff    *config.ConfigDiff
+	diag    string
+	refusal *opererr.Error
 }
 
 // diffAsking answers the comparison `ze config diff` and `ze show config diff`
@@ -533,14 +540,32 @@ type diffOutcome struct {
 // operator's own route the running ze compares two configs of which one
 // declares an external plugin. On the daemon route nothing is asked.
 func diffAsking(store storage.Storage, args []string, typed string, route command.Route, user string, ask daemonAsk, diag *textbuf.Buffer) (*config.ConfigDiff, int) {
-	inputs, code := readDiffInputs(store, args, diag)
-	if code != exitOK {
-		return nil, code
+	outcome := routedDiff(store, args, typed, route, user, ask)
+	if outcome.refusal != nil {
+		diag.Str(command.LocalErrorLine(outcome.refusal))
+		return nil, exitError
+	}
+	diag.Str(outcome.diag)
+	return outcome.diff, exitOK
+}
+
+func (outcome diffOutcome) answer() command.LocalAnswer {
+	if outcome.refusal != nil {
+		return command.LocalRefusal(exitError, outcome.refusal)
+	}
+	answer := diffAnswer(outcome.diff)
+	answer.Diagnostic = outcome.diag
+	return answer
+}
+
+func routedDiff(store storage.Storage, args []string, typed string, route command.Route, user string, ask daemonAsk) diffOutcome {
+	inputs, refusal := readDiffInputs(store, args)
+	if refusal != nil {
+		return diffOutcome{refusal: refusal}
 	}
 	local := func() diffOutcome {
-		var own textbuf.Buffer
-		diff, code := compareDiffInputs(inputs, &own)
-		return diffOutcome{diff: diff, diag: own.String(), code: code}
+		diff, refusal := compareDiffInputs(inputs)
+		return diffOutcome{diff: diff, refusal: refusal}
 	}
 	asks := route.CallerLocal()
 	if inputs.secondErr != nil {
@@ -549,9 +574,7 @@ func diffAsking(store storage.Storage, args []string, typed string, route comman
 		asks = false
 	}
 	if !asks {
-		outcome := local()
-		diag.Str(outcome.diag)
-		return outcome.diff, outcome.code
+		return local()
 	}
 	routed := routedAnswer[diffOutcome]{
 		question: diffQuestion(store, inputs, typed),
@@ -568,17 +591,15 @@ func diffAsking(store storage.Storage, args []string, typed string, route comman
 			}
 			var warned textbuf.Buffer
 			writeDaemonWarnings(&warned, verdict.warnings)
-			return diffOutcome{diff: diff, diag: warned.String(), code: exitOK}, nil
+			return diffOutcome{diff: diff, diag: warned.String()}, nil
 		},
 		refusal: func(text string) diffOutcome {
 			// A comparison has two sides, so the fix names neither.
 			refused := daemonRefusal("the two configs", validateFix(""), text)
-			return diffOutcome{diag: command.LocalErrorLine(refused), code: exitError}
+			return diffOutcome{refusal: refused}
 		},
 	}
-	outcome := routed.answer(user, ask)
-	diag.Str(outcome.diag)
-	return outcome.diff, outcome.code
+	return routed.answer(user, ask)
 }
 
 // diffQuestion is what `ze config diff` asks the running ze about inputs: the

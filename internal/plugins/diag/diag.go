@@ -65,15 +65,15 @@ func runWgKeypair(validated command.ValidatedArgs) command.LocalAnswer {
 	fs.Usage = func() { diag.WriteString(wgKeypairUsage) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return command.LocalRefusal(0, diag.String())
+			return command.LocalUsage(0, diag.String())
 		}
-		return command.LocalRefusal(1, diag.String())
+		return command.LocalUsage(1, diag.String())
 	}
 	if fs.NArg() > 0 {
 		refusal := opererr.New("request wireguard keypair: no arguments accepted",
 			"Usage: ze request wireguard keypair (the keys are made from random bytes alone, so nothing typed after the command is read)",
 			"ze request wireguard keypair")
-		return command.LocalRefusal(1, refusal.Error()+"\n")
+		return command.LocalRefusal(1, refusal)
 	}
 	private, err := wgtypes.GeneratePrivateKey()
 	if err != nil {
@@ -92,7 +92,7 @@ func wgRandomRefusal(err error) command.LocalAnswer {
 		"request wireguard keypair: no keypair was made",
 		"the system random source did not supply the bytes a private key needs",
 		"ze request wireguard keypair")
-	return command.LocalRefusal(1, refusal.Error()+"\n")
+	return command.LocalRefusal(1, refusal)
 }
 
 // drawWgKeypair draws a keypair as the two lines the command printed.

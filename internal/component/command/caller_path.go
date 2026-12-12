@@ -113,7 +113,7 @@ func confinedDirs() []string {
 //
 // commandPath and tokens are the command and the words the caller typed after
 // it: the refusal names the local `ze` command that reads any file.
-func CallerPath(route Route, commandPath string, tokens []string, path string) (string, error) {
+func CallerPath(route Route, commandPath string, tokens []string, path string) (string, *opererr.Error) {
 	if route.CallerLocal() {
 		return path, nil
 	}
@@ -201,7 +201,7 @@ func inside(dir, path string) bool {
 // callerPathOutside is the refusal of a named path the daemon route will not
 // read. It names the directories the daemon does read from, so the operator
 // can move the file there, and the local command that reads any file.
-func callerPathOutside(commandPath string, tokens []string, path string, dirs []string) error {
+func callerPathOutside(commandPath string, tokens []string, path string, dirs []string) *opererr.Error {
 	var reason textbuf.Buffer
 	reason.Str("reads ").Quoted(path).Str(" on the daemon's host, and the daemon reads only a file inside ")
 	if len(dirs) == 0 {
@@ -214,7 +214,7 @@ func callerPathOutside(commandPath string, tokens []string, path string, dirs []
 
 // callerPathRefusal owns the refusal both cases share and its local recovery
 // invocation. Private command content is masked before its words are quoted.
-func callerPathRefusal(commandPath string, tokens []string, reason string) error {
+func callerPathRefusal(commandPath string, tokens []string, reason string) *opererr.Error {
 	var local textbuf.Buffer
 	local.Str("ze ").Str(commandPath)
 	private := false

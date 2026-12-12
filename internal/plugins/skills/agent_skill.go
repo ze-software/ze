@@ -343,7 +343,7 @@ type agentChoice struct {
 // on create and show before the handler runs; this refuses again, so a route
 // that skipped the model answers the same. prefix is how the route spells a
 // command in its fix: "ze " at a shell, "" through the daemon.
-func selectedAgent(verb setupVerb, validated command.ValidatedArgs, prefix string) (agentChoice, error) {
+func selectedAgent(verb setupVerb, validated command.ValidatedArgs, prefix string) (agentChoice, *opererr.Error) {
 	value, given := validated.Value(leafAgent)
 	if !given {
 		return agentChoice{}, nil
@@ -483,12 +483,12 @@ type localRun struct {
 // variables, not Ze's, so they are read from the environment as they stand
 // (ai/rules/go-standards.md). Every path is made absolute, because a relative
 // HOME would otherwise change meaning with the working directory.
-func newLocalRun(verb setupVerb, path string, validated command.ValidatedArgs) (*localRun, error) {
+func newLocalRun(verb setupVerb, path string, validated command.ValidatedArgs) (*localRun, *opererr.Error) {
 	// A nil named harness on delete is every harness found, whether the
 	// operator typed `agent all` or no agent: selectedAgent answers both alike.
-	choice, err := selectedAgent(verb, validated, "ze ")
-	if err != nil {
-		return nil, err
+	choice, refusal := selectedAgent(verb, validated, "ze ")
+	if refusal != nil {
+		return nil, refusal
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -510,9 +510,9 @@ func newLocalRun(verb setupVerb, path string, validated command.ValidatedArgs) (
 	}
 	run.rerun = rerun.String()
 	for i := range harnesses {
-		place, err := placeOf(&harnesses[i], home)
-		if err != nil {
-			return nil, err
+		place, refusal := placeOf(&harnesses[i], home)
+		if refusal != nil {
+			return nil, refusal
 		}
 		run.places[harnesses[i].name] = place
 	}
@@ -520,7 +520,7 @@ func newLocalRun(verb setupVerb, path string, validated command.ValidatedArgs) (
 }
 
 // placeOf resolves where the harness's files are under home.
-func placeOf(h *harness, home string) (harnessPlace, error) {
+func placeOf(h *harness, home string) (harnessPlace, *opererr.Error) {
 	config := filepath.Join(home, filepath.FromSlash(h.configDefault))
 	if h.configVariable != "" {
 		// An empty value names no directory, so the default stands.
@@ -720,7 +720,7 @@ func exitCode(answer agentSkillAnswer) int {
 func localAnswer(verb setupVerb, path string, validated command.ValidatedArgs) command.LocalAnswer {
 	run, err := newLocalRun(verb, path, validated)
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+		return command.LocalRefusal(1, err)
 	}
 	answer := run.answer()
 	return command.LocalAnswer{Payload: answer, Code: exitCode(answer)}

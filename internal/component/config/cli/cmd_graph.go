@@ -57,24 +57,24 @@ func graphAnswer(route command.Route, args []string) command.LocalAnswer {
 	// into diag. `-h` asked for the page, so it succeeds as it always did.
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return command.LocalRefusal(exitOK, diag.String())
+			return command.LocalUsage(exitOK, diag.String())
 		}
-		return command.LocalRefusal(exitError, diag.String())
+		return command.LocalUsage(exitError, diag.String())
 	}
 
 	if fs.NArg() < 1 {
 		diag.Str("error: missing config file (use - for stdin)\n")
 		writeGraphUsage(&diag)
-		return command.LocalRefusal(exitError, diag.String())
+		return command.LocalUsage(exitError, diag.String())
 	}
 
-	readPath, err := command.CallerPath(route, "show config graph", args, fs.Arg(0))
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	readPath, pathRefusal := command.CallerPath(route, "show config graph", args, fs.Arg(0))
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 	data, err := cliio.ReadFile(readPath)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, configReadRefusal(fs.Arg(0), err))
 	}
 	// The operator's own process asks the running ze for the graph of a
 	// config that declares an external plugin (graphAsking). The daemon is the
@@ -95,24 +95,24 @@ func graphBytesAnswer(data []byte) command.LocalAnswer {
 	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data)})
 	if err != nil {
 		if opErr, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(opErr))
+			return command.LocalRefusal(exitError, opErr)
 		}
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(exitError, opererr.Wrap(err,
 			"The configuration schema could not be loaded.",
 			"The configuration could not be interpreted; no dependency graph was produced.",
-			"ze show doctor")))
+			"ze show doctor"))
 	}
 
 	p := config.NewParser(schema)
 	tree, err := p.Parse(string(data))
 	if err != nil {
 		if refusal := declaredParseExplanation(declared, err); refusal != nil {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(refusal))
+			return command.LocalRefusal(exitError, refusal)
 		}
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(exitError, opererr.Wrap(err,
 			"The configuration dependency graph could not be built.",
 			"The supplied configuration could not be parsed; no graph was produced.",
-			"ze config validate -")))
+			"ze config validate -"))
 	}
 
 	config.PruneInactive(tree, schema)
@@ -123,10 +123,10 @@ func graphBytesAnswer(data []byte) command.LocalAnswer {
 	enc := json.NewEncoder(&out)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(graph); err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(exitError, opererr.Wrap(err,
 			"The configuration dependency graph could not be encoded.",
 			"No complete JSON graph was produced.",
-			"ze show doctor")))
+			"ze show doctor"))
 	}
 
 	return command.LocalAnswer{Payload: command.Blob(out.Bytes()), Code: exitOK}

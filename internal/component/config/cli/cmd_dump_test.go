@@ -98,14 +98,11 @@ func TestDumpMaskFailureNeverPrintsTheSecret(t *testing.T) {
 		t.Cleanup(func() { dumpEncodeSecret = origEncode })
 
 		var diag textbuf.Buffer
-		res, err := resolveDumpBytes([]byte(dumpSecretConfig), false, &diag)
-		require.Error(t, err)
+		res, refusal := resolveDumpBytes([]byte(dumpSecretConfig), false, &diag)
+		require.NotNil(t, refusal)
 		assert.Nil(t, res.dumpMap)
-
-		opErr, ok := errors.AsType[*opererr.Error](err)
-		require.True(t, ok, "expected *opererr.Error, got: "+err.Error())
-		assert.Equal(t, "ze config dump --strip-private", opErr.Fix())
-		assert.NotContains(t, err.Error(), dumpMaskSecret)
+		assert.Equal(t, "ze config dump --strip-private", refusal.Fix())
+		assert.NotContains(t, refusal.Error(), dumpMaskSecret)
 		assert.NotContains(t, diag.String(), dumpMaskSecret)
 	})
 
@@ -151,16 +148,16 @@ func TestDumpMaskFailureNeverPrintsTheSecret(t *testing.T) {
 		assert.Equal(t, config.SecretDataPlaceholder, gotStripped)
 
 		var diagEncode textbuf.Buffer
-		resEncode, err := resolveDumpBytes([]byte(dumpSecretConfig), false, &diagEncode)
-		require.NoError(t, err)
+		resEncode, refusal := resolveDumpBytes([]byte(dumpSecretConfig), false, &diagEncode)
+		require.Nil(t, refusal)
 		encodedJSON, err := json.Marshal(resEncode.dumpMap)
 		require.NoError(t, err)
 		assert.Contains(t, string(encodedJSON), "$9$")
 		assert.NotContains(t, string(encodedJSON), dumpMaskSecret)
 
 		var diagStrip textbuf.Buffer
-		resStrip, err := resolveDumpBytes([]byte(dumpSecretConfig), true, &diagStrip)
-		require.NoError(t, err)
+		resStrip, refusal := resolveDumpBytes([]byte(dumpSecretConfig), true, &diagStrip)
+		require.Nil(t, refusal)
 		strippedJSON, err := json.Marshal(resStrip.dumpMap)
 		require.NoError(t, err)
 		assert.Contains(t, string(strippedJSON), config.SecretDataPlaceholder)

@@ -29,9 +29,9 @@ func (m *Model) loadFile(path, location, action string) (data []byte, resultErr 
 		}
 		return data, nil
 	case FilesystemAuthorityDaemon:
-		var err error
-		resolved, err = command.CallerPath(command.RouteRemote, "config edit", []string{path}, resolved)
-		if err != nil {
+		var refusal *opererr.Error
+		resolved, refusal = command.CallerPath(command.RouteRemote, "config edit", []string{path}, resolved)
+		if refusal != nil {
 			return nil, opererr.New("The selected configuration file cannot be loaded in this session.",
 				"The daemon reads only regular configuration files inside its configuration directories, excluding the store's private files. Paste the configuration instead.", fix)
 		}

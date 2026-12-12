@@ -698,7 +698,7 @@ func TestBuildSchemaRegistryRPCs(t *testing.T) {
 
 	// Verify key RPCs from each module
 	expected := []string{
-		"ze-bgp:peer-list", "ze-meta:bgp-help",
+		"ze-bgp:overview", "ze-meta:bgp-help",
 		"ze-cmd:bgp-subscribe", "ze-cmd:bgp-unsubscribe", "ze-bgp:commit",
 		"ze-plugin:system-help", "ze-plugin:system-version-software", "ze-plugin:system-daemon-status",
 		"ze-plugin:help", "ze-plugin:session-ping", "ze-plugin:session-bye",
@@ -710,6 +710,9 @@ func TestBuildSchemaRegistryRPCs(t *testing.T) {
 		if !wireSet[method] {
 			t.Errorf("expected %s in registry", method)
 		}
+	}
+	if wireSet["ze-bgp:peer-list"] {
+		t.Error("registry still advertises the retired peer-list RPC")
 	}
 }
 

@@ -29,11 +29,11 @@ import (
 func showInterfaceLocal(validated command.ValidatedArgs) (answer command.LocalAnswer) {
 	query, refusal := judgeShowInterface(validated)
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	closeBackend, loadRefusal := loadKernelBackend()
 	if loadRefusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(loadRefusal))
+		return command.LocalRefusal(1, loadRefusal)
 	}
 	defer func() {
 		if warning := closeBackend(); warning != nil {
@@ -46,17 +46,11 @@ func showInterfaceLocal(validated command.ValidatedArgs) (answer command.LocalAn
 // judgeShowInterface answers the query the judged line asks, or the refusal
 // of a token the judgment left or of its pipe operations. It reads no
 // backend, so showInterfaceLocal answers every refusal before it loads one.
-func judgeShowInterface(validated command.ValidatedArgs) (ifacepkg.ShowInterfaceQuery, error) {
+func judgeShowInterface(validated command.ValidatedArgs) (ifacepkg.ShowInterfaceQuery, *opererr.Error) {
 	if refusal := refuseShowInterfaceTokens(validated.Tokens()); refusal != nil {
 		return ifacepkg.ShowInterfaceQuery{}, refusal
 	}
-	// NewShowInterfaceQuery answers a *opererr.Error: returned as it is, its
-	// nil would reach the caller as a non-nil error and refuse every line.
-	query, refusal := ifacepkg.NewShowInterfaceQuery(validated.PipeOperations())
-	if refusal != nil {
-		return ifacepkg.ShowInterfaceQuery{}, refusal
-	}
-	return query, nil
+	return ifacepkg.NewShowInterfaceQuery(validated.PipeOperations())
 }
 
 // answerShowInterface answers query from the loaded backend: the payload the
@@ -64,7 +58,7 @@ func judgeShowInterface(validated command.ValidatedArgs) (ifacepkg.ShowInterface
 func answerShowInterface(query ifacepkg.ShowInterfaceQuery) command.LocalAnswer {
 	payload, refusal := query.Answer()
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	return command.LocalAnswer{Payload: payload}
 }
@@ -77,7 +71,7 @@ func answerShowInterface(query ifacepkg.ShowInterfaceQuery) command.LocalAnswer 
 // The judgment turned every other word into a view or a `| limit` value, or
 // refused it, so a token left over would be a word nobody judged, and it is
 // refused.
-func refuseShowInterfaceTokens(tokens []string) error {
+func refuseShowInterfaceTokens(tokens []string) *opererr.Error {
 	if len(tokens) == 0 {
 		return nil
 	}

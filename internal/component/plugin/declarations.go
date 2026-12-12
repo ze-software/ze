@@ -263,9 +263,9 @@ func dataDeclarations(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) > 0 {
 		var tb textbuf.Buffer
-		return declarationRefusal(errors.New(tb.Str("show plugin declarations takes no value, and ").
+		return command.LocalUsage(1, tb.Str("error: show plugin declarations takes no value, and ").
 			Str(args[0]).Str(" follows it: name a config file with ").Str(keywordConfig).
-			Str(" <path>").String()))
+			Str(" <path>\n").String())
 	}
 	return answerDeclarations(validated.Context(), "")
 }
@@ -282,14 +282,17 @@ func dataDeclarationsConfig(validated command.ValidatedArgs) command.LocalAnswer
 	// configuration from, and that is judged before the file is looked at, so
 	// a refusal says nothing about a file outside those directories.
 	if len(args) == 1 {
-		readPath, err := command.CallerPath(validated.Route(), "show plugin declarations config", args, args[0])
-		if err != nil {
-			return declarationRefusal(err)
+		readPath, refusal := command.CallerPath(validated.Route(), "show plugin declarations config", args, args[0])
+		if refusal != nil {
+			return command.LocalRefusal(1, refusal)
 		}
 		args = []string{readPath}
 	}
 	path, err := declarationConfigPath(args)
 	if err != nil {
+		if len(args) != 1 {
+			return command.LocalUsage(1, command.LocalErrorLine(err))
+		}
 		return declarationRefusal(err)
 	}
 	return answerDeclarations(validated.Context(), path)
@@ -354,7 +357,9 @@ func declarationRows(ctx context.Context, configPath string) ([]declarationRow, 
 	}
 	budget, err := declarationBudget()
 	if err != nil {
-		return nil, err
+		return nil, opererr.Wrap(err, "show plugin declarations requires a positive timeout",
+			"the query cannot start",
+			"ZE_PLUGIN_QUERY_TIMEOUT=5s ze show plugin declarations")
 	}
 
 	byName := inTreeDeclarationRows()
@@ -1040,5 +1045,10 @@ func readConfiguredPlugins(path string) (ConfiguredPlugins, error) {
 // answer and never the complaint (docs/architecture/api/commands.md). The
 // handler writes nothing itself (command.LocalDataHandler).
 func declarationRefusal(err error) command.LocalAnswer {
-	return command.LocalRefusal(1, command.LocalErrorLine(err))
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return command.LocalRefusal(1, refusal)
+	}
+	return command.LocalRefusal(1, opererr.Wrap(err, "show plugin declarations could not list the configured plugins",
+		"only the built-in plugins can be listed without reading the configuration",
+		"ze show plugin declarations"))
 }

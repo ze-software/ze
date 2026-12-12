@@ -33,5 +33,5 @@ func trendOfflineRefusal(unanswered command.DaemonUnanswered) *opererr.Error {
 // show host (runShowOfflineData), which would refuse trend as an unknown
 // inventory section and list the sections instead.
 func runShowTrendOffline(_ command.ValidatedArgs, unanswered command.DaemonUnanswered) command.LocalAnswer {
-	return command.LocalRefusal(1, command.LocalErrorLine(trendOfflineRefusal(unanswered)))
+	return command.LocalRefusal(1, trendOfflineRefusal(unanswered))
 }

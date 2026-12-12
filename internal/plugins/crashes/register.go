@@ -121,11 +121,11 @@ func offlineShowCrashes(validated command.ValidatedArgs, _ command.DaemonUnanswe
 	selection, refusal := CrashSelection(validated)
 	if refusal != "" {
 		problem := opererr.New("show crashes: "+refusal, "the listing names each stored report by its file name", SelectExample)
-		return command.LocalRefusal(1, command.LocalErrorLine(problem))
+		return command.LocalRefusal(1, problem)
 	}
 	crashlog.Init()
 	if unknown := RefuseUnknownReport(selection); unknown != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(unknown))
+		return command.LocalRefusal(1, unknown)
 	}
 	answer, found := ShowAnswer(selection)
 	if !found {

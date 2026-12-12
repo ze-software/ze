@@ -88,9 +88,9 @@ func completerFor(configPath string) (*cli.Completer, *config.Tree, int) {
 		return nil, nil, exitError
 	}
 
-	completer, tree, err := completerForBytes(data, configPath)
-	if err != nil {
-		helpfmt.WriteError(os.Stderr, false, "%v", err)
+	completer, tree, refusal := completerForBytes(data, configPath)
+	if refusal != nil {
+		helpfmt.WriteError(os.Stderr, false, "%v", refusal)
 		return nil, nil, exitError
 	}
 	return completer, tree, exitOK
@@ -99,7 +99,7 @@ func completerFor(configPath string) (*cli.Completer, *config.Tree, int) {
 // completerForBytes selects the available schema and parses caller-held bytes.
 // It starts no declared program and never renders private source fragments in
 // a refusal. Local files, stdin and supplied requests use this same policy.
-func completerForBytes(data []byte, label string) (*cli.Completer, *config.Tree, error) {
+func completerForBytes(data []byte, label string) (*cli.Completer, *config.Tree, *opererr.Error) {
 	// Before the completer is built: it takes the module set it finds, and
 	// this step fixes that set. With no daemon it is the compiled-in one: no
 	// plugin is started, so an external plugin's section is not completed.
@@ -123,7 +123,7 @@ func completerForBytes(data []byte, label string) (*cli.Completer, *config.Tree,
 
 // completionError retains typed location and schema constraints, never the
 // parser's source text, keyed path, supplied value or declared-program text.
-func completionError(err error, problem string) error {
+func completionError(err error, problem string) *opererr.Error {
 	var message textbuf.Buffer
 	message.Str("configuration completion: ").Str(problem)
 	line, _ := config.SplitLine(err)

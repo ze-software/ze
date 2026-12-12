@@ -270,9 +270,9 @@ func TestTheCommandRefusesEveryRouteButTheLocalOne(t *testing.T) {
 		})
 	}
 
-	require.NoError(t, refuseRemoteCaller(command.RouteLocal, "exit 0"))
-	require.Error(t, refuseRemoteCaller(command.RouteRemote, "exit 0"))
-	require.Error(t, refuseRemoteCaller(command.RouteUnspecified, "exit 0"))
+	require.Nil(t, refuseRemoteCaller(command.RouteLocal, "exit 0"))
+	require.NotNil(t, refuseRemoteCaller(command.RouteRemote, "exit 0"))
+	require.NotNil(t, refuseRemoteCaller(command.RouteUnspecified, "exit 0"))
 }
 
 // VALIDATES: a call whose run string no single token gave (no token, or

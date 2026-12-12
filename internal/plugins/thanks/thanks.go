@@ -111,10 +111,10 @@ func listHandler(source creditsSource) command.LocalDataHandler {
 		// Every binary links Go's own library, so a record that answers no
 		// work is a defect of the record, never a binary that carries none.
 		if len(works) == 0 {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				"ze thanks found no work in this binary's credits record",
 				"every binary carries at least Go's own library, so the build that made this binary is defective and must be redone",
-				"./le deps credits check")))
+				"./le deps credits check"))
 		}
 		rows := make([]workRow, 0, len(works))
 		for _, work := range works {
@@ -155,46 +155,46 @@ func licenceHandler(source creditsSource) command.LocalDataHandler {
 			} else {
 				fix.Str(" <work>")
 			}
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				"the limit operation is given more than once",
 				"the licence document narrows to one work at a time",
-				fix.String())))
+				fix.String()))
 		}
 		op := operations[0]
 		if !strings.EqualFold(op.Name, operationLimit) {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				"unknown pipe operation "+op.Name,
 				"narrow the licence document with | limit name <work>",
-				commandLicence+" | "+operationLimit+" "+keyName+" <work>")))
+				commandLicence+" | "+operationLimit+" "+keyName+" <work>"))
 		}
 		if len(op.Args) != 2 {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				"the limit operation requires name and one work value",
 				"quote a work name containing spaces so it passes as one value",
-				commandLicence+` | `+operationLimit+` `+keyName+` "Go standard library and runtime"`)))
+				commandLicence+` | `+operationLimit+` `+keyName+` "Go standard library and runtime"`))
 		}
 		if !strings.EqualFold(op.Args[0], keyName) {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				"limit does not accept key "+op.Args[0],
 				"only key name is supported on "+commandLicence,
-				commandLicence+" | "+operationLimit+" "+keyName+" <work>")))
+				commandLicence+" | "+operationLimit+" "+keyName+" <work>"))
 		}
 		// The credited-work kind judged the value's form before the handler
 		// ran, so an empty or malformed name never reaches here.
 		name := op.Args[1]
 		document, err := source.LicenceOf(name)
 		if errors.Is(err, credits.ErrUnknownWork) {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
+			return command.LocalRefusal(1, opererr.Wrap(err,
 				"no work named "+name+" is carried by this binary",
 				unknownWorkWhy(source),
-				commandList)))
+				commandList))
 		}
 		if errors.Is(err, credits.ErrNotRecorded) {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
+			return command.LocalRefusal(1, opererr.Wrap(err,
 				"no licence text of "+name+" is compiled into this binary",
 				"the binary links the module and the declaration it was built from has no entry for it, "+
 					"so it must be declared in website/data/dependencies.json and the binary rebuilt",
-				"./le deps credits update")))
+				"./le deps credits update"))
 		}
 		if err != nil {
 			return creditsRefusal("ze thanks licence", err)
@@ -287,14 +287,14 @@ func creditsRefusal(invocation string, cause error) command.LocalAnswer {
 	// links. The Go toolchain records it in every module-mode build, which is
 	// what the ./ze launcher of the Ze repository makes.
 	if errors.Is(cause, credits.ErrNoBuildInfo) {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(cause,
+		return command.LocalRefusal(1, opererr.Wrap(cause,
 			invocation+" cannot list the third-party works this binary carries",
 			"the list is read from the build information a module-mode build records, "+
 				"so this binary must be rebuilt from the Ze repository with the ./ze launcher",
-			"./ze thanks")))
+			"./ze thanks"))
 	}
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(cause,
+	return command.LocalRefusal(1, opererr.Wrap(cause,
 		invocation+" cannot list the third-party works this binary carries",
 		"the credits record compiled into this binary cannot be read, so it must be regenerated and the binary rebuilt from the Ze repository",
-		"./le deps credits update")))
+		"./le deps credits update"))
 }

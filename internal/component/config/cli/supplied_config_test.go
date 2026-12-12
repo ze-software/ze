@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // suppliedConfigAnswer uses the same registrations and model as local and
@@ -35,7 +37,10 @@ func suppliedConfigAnswerContext(t *testing.T, ctx context.Context, operation st
 	}
 	validated, err := command.ValidateModelArgs(path, tokens, nil)
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return command.LocalRefusal(1, refusal)
+		}
+		return suppliedRefusal(path, "arguments could not be bound", err)
 	}
 	return command.AnswerRemote(handler, validated.WithContext(ctx))
 }

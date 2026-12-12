@@ -185,8 +185,8 @@ func (q suppliedQuestion) line() (string, error) {
 	var line textbuf.Buffer
 	line.Str(q.byPath)
 	for _, file := range q.files {
-		resolved, err := command.CallerPath(command.RouteRemote, q.byPath, q.files, file)
-		if err != nil {
+		resolved, pathRefusal := command.CallerPath(command.RouteRemote, q.byPath, q.files, file)
+		if pathRefusal != nil {
 			return "", q.notSent(modelErr)
 		}
 		if q.fileLeaf {

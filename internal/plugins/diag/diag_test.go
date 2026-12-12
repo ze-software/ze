@@ -33,7 +33,7 @@ func TestRunWgKeypair_RejectsArgs(t *testing.T) {
 	if answer.Code != 1 || answer.Payload != nil {
 		t.Errorf("runWgKeypair(extra) = code %d payload %v, want a refusal with code 1", answer.Code, answer.Payload)
 	}
-	want := "request wireguard keypair: no arguments accepted\n" +
+	want := "error: request wireguard keypair: no arguments accepted\n" +
 		"Usage: ze request wireguard keypair (the keys are made from random bytes alone, so nothing typed after the command is read)\n" +
 		"fix: ze request wireguard keypair\n"
 	if answer.Diagnostic != want {

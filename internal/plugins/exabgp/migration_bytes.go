@@ -88,8 +88,8 @@ func migrationEnvironmentBytes(data []byte, _ string, dryRun, _ bool) command.Lo
 }
 
 func migrationRefusal(path, problem string, cause error) command.LocalAnswer {
-	return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(cause,
+	return command.LocalRefusal(exitError, opererr.Wrap(cause,
 		problem,
 		"Conversion needs valid ExaBGP input; no source file or running configuration is changed.",
-		path+" help")))
+		path+" help"))
 }

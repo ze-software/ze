@@ -144,7 +144,7 @@ func TestPrintedSchemaFormsStillRender(t *testing.T) {
 		{
 			name:    "methods",
 			run:     func() int { return cmdMethods(nil, nil) },
-			carries: []string{"Method", "Description", "ze-bgp:peer-list"},
+			carries: []string{"Method", "Description", "ze-bgp:overview"},
 		},
 	} {
 		t.Run(one.name, func(t *testing.T) {
@@ -152,6 +152,9 @@ func TestPrintedSchemaFormsStillRender(t *testing.T) {
 			printed := captureStdout(t, func() { code = one.run() })
 			if code != 0 {
 				t.Fatalf("ze schema %s exited %d", one.name, code)
+			}
+			if one.name == "methods" && strings.Contains(printed, "ze-bgp:peer-list") {
+				t.Error("printed methods still advertise the retired peer-list RPC")
 			}
 			for _, want := range one.carries {
 				if !strings.Contains(printed, want) {

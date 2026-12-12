@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,6 +16,23 @@ import (
 const producerRefusal = "Error resolving config\n" +
 	"The supplied configuration could not be resolved; no configuration dump was produced.: missing required bgp { } block\n" +
 	"fix: ze config validate -"
+
+// TestDiffRevisionFixQuotesFilename checks that the suggested history command
+// takes the same single filename as the failed comparison.
+func TestDiffRevisionFixQuotesFilename(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "edge west.conf")
+	_, refusal := readDiffInputs(nil, []string{"99", file})
+	require.NotNil(t, refusal)
+	assert.Equal(t, `ze config history "`+file+`"`, refusal.Fix())
+}
+
+// TestValidationFixQuotesFilename checks that the file substituted for stdin
+// remains one argument even when its name contains a pipe and quotes.
+func TestValidationFixQuotesFilename(t *testing.T) {
+	got := fixNamingFile(producerRefusal+"\n", `edge "west"|lab.conf`)
+	want := "\n" + `fix: ze config validate "edge \"west\"|lab.conf"` + "\n"
+	assert.True(t, strings.HasSuffix(got, want), "expected suffix %q in %q", want, got)
+}
 
 // TestFixNamingFileNamesTheFileTheOperatorGave proves the fix line of a
 // producer's refusal is rewritten only when it is the last line, names

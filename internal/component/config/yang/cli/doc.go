@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // formatDocCommand writes documentation for a specific command.
@@ -25,7 +26,8 @@ func formatDocCommand(w io.Writer, cliCommand string) error {
 		}
 	}
 
-	return fmt.Errorf("unknown command: %s", cliCommand)
+	return opererr.New("unknown command: "+cliCommand,
+		"Choose a command from the list documented by this binary.", "ze yang doc --list")
 }
 
 // formatDocList writes a list of all commands with descriptions.

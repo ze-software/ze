@@ -166,7 +166,7 @@ func detachedMutationAnswer(args command.ValidatedArgs, before, statement []byte
 		}
 	}()
 	if err := applyDetachedMutation(ed, tokens, mutation); err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, err)
 	}
 	return detachedEditorAnswer(path, ed, args.Flag("dry-run"))
 }

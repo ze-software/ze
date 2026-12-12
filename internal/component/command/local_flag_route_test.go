@@ -138,7 +138,7 @@ func TestLocalRoutesHandTheHelpFlagsToTheHandler(t *testing.T) {
 	var served ValidatedArgs
 	t.Cleanup(AddLocalDataForTest(flagRoutePath, func(validated ValidatedArgs) LocalAnswer {
 		served = validated
-		return LocalRefusal(0, "usage\n")
+		return LocalUsage(0, "usage\n")
 	}))
 	var code int
 	var handled bool

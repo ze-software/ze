@@ -91,10 +91,10 @@ type skillAnswer struct {
 func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
-		return command.LocalRefusal(0, usage())
+		return command.LocalUsage(0, usage())
 	}
 	if refusal := refuseSkillTokens(cmdShowSkills, args); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	entries := make([]diagnostic.SkillEntry, len(inventory))
 	for i, s := range inventory {
@@ -115,10 +115,10 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if wantsHelp(args) {
-		return command.LocalRefusal(0, usage())
+		return command.LocalUsage(0, usage())
 	}
 	if refusal := refuseSkillTokens(cmdShowSkill, args); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	ops := validated.PipeOperations()
 	full := false
@@ -128,31 +128,31 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		case strings.EqualFold(op.Name, pipeOpRecursive):
 			full = true
 		default:
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				cmdShowSkill+": unknown pipe operation "+op.Name,
 				"the command supports only | limit name <name> and | recursive",
 				showSkillFix,
-			)))
+			))
 		}
 	}
 	names := command.PipeKeyValues(ops, pipeOpLimit, leafName)
 	if len(names) == 0 {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			cmdShowSkill+": missing skill name",
 			"available: "+skillNames()+"; run show skills to list bundled skills",
 			showSkillFix,
-		)))
+		))
 	}
 	name := names[0]
 	for _, candidate := range names[1:] {
 		if candidate != name {
 			var what textbuf.Buffer
 			what.Str(cmdShowSkill).Str(": conflicting skill names ").Str(name).Str(" and ").Str(candidate)
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(1, opererr.New(
 				what.String(),
 				"show skill fetches one bundled skill at a time",
 				cmdShowSkill+" | "+pipeOpLimit+" "+leafName+" "+candidate,
-			)))
+			))
 		}
 	}
 
@@ -164,11 +164,11 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 		}
 	}
 	if found == nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			"unknown skill: "+name,
 			"available: "+skillNames(),
 			cmdShowSkills,
-		)))
+		))
 	}
 
 	file := found.File
@@ -178,11 +178,11 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 
 	content, err := skillFS.ReadFile(file)
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(1, opererr.Wrap(err,
 			"reading skill "+found.Name+" failed",
 			"the embedded skill document could not be read",
 			"reinstall or rebuild the ze binary",
-		)))
+		))
 	}
 	return command.LocalAnswer{Payload: skillAnswer{
 		Skill: skillDocument{Name: found.Name, Description: found.Description, Content: string(content)},
@@ -195,7 +195,7 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 // rendering flag `--json` with the pipe that renders JSON (`show skills |
 // json`), and the daemon refuses every flag itself. A word left over is one
 // nobody judged, so it is refused.
-func refuseSkillTokens(path string, tokens []string) error {
+func refuseSkillTokens(path string, tokens []string) *opererr.Error {
 	if len(tokens) == 0 {
 		return nil
 	}

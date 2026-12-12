@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // captureStdio runs fn with os.Stdout and os.Stderr redirected to pipes and
@@ -57,9 +59,11 @@ func drainPipe(read *os.File, text chan<- string) {
 // plain route and compare stderr, stdout and the exit code with the answer.
 func TestLocalDataRefusalIsReturnedNotWritten(t *testing.T) {
 	const reason = "error: the thing is missing\n" +
-		"hint: run 'ze show thing' to see what exists\n"
+		"hint: run 'ze show thing' to see what exists\n" +
+		"fix: ze show thing\n"
 	withLocalDataArgs(t, func(ValidatedArgs) LocalAnswer {
-		return LocalRefusal(2, reason)
+		return LocalRefusal(2, opererr.New("the thing is missing",
+			"hint: run 'ze show thing' to see what exists", "ze show thing"))
 	})
 
 	handler, trailing := LookupLocalData(strings.Fields(localDataArgsPath + " abcd"))

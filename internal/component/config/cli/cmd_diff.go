@@ -117,12 +117,10 @@ type diffInputs struct {
 // running ze about the two sides (diffAsking) reads them once and sends the
 // same bytes the local comparison would parse; standard input cannot be read
 // twice.
-//
-// A refusal goes into diag as whole lines, with a code that is not exitOK.
-func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) (diffInputs, int) {
+func readDiffInputs(store storage.Storage, args []string) (diffInputs, *opererr.Error) {
 	if len(args) != 2 {
-		diag.Str("error: requires exactly two config files, or revision number and config file\n")
-		return diffInputs{}, exitError
+		return diffInputs{}, opererr.New("requires exactly two config files, or revision number and config file",
+			"The comparison needs both a starting point and a target.", "ze config diff <file1> <file2>")
 	}
 
 	// Check if first arg is a revision number (diff against rollback)
@@ -137,8 +135,8 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 		if store == nil {
 			revisionStore, err = storage.OpenReadOnly(resolve.StoreDir(file2), resolve.StoreDir(file2))
 			if err != nil {
-				diag.Str("error: config diff history: ").Err(err).Byte('\n')
-				return diffInputs{}, exitError
+				return diffInputs{}, opererr.Wrap(err, "The configuration history could not be opened.",
+					"The requested revision cannot be read", configRollbackHistoryLine(file2))
 			}
 			defer revisionStore.Close() //nolint:errcheck // Read-only history.
 		} else {
@@ -146,8 +144,8 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 		}
 		resolved, data, err := resolveRollbackVersion(revisionStore, file2, n)
 		if err != nil {
-			diag.Str("error: ").Err(err).Byte('\n')
-			return diffInputs{}, exitError
+			return diffInputs{}, opererr.Wrap(err, "The configuration revision could not be read.",
+				"Choose an available revision", configRollbackHistoryLine(file2))
 		}
 		file1 = resolved
 		revisionData = data
@@ -163,8 +161,7 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 		var readErr error
 		firstData, readErr = readDiffSource(firstStore, file1)
 		if readErr != nil {
-			diag.Str("error: ").Str(file1).Str(": ").Err(readErr).Byte('\n')
-			return diffInputs{}, exitError
+			return diffInputs{}, configReadRefusal(file1, readErr)
 		}
 	}
 	// A revision compares against the current config its history belongs to:
@@ -174,8 +171,8 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 	if secondStore == nil && fromRevision {
 		stored, heldErr := fileNamesStoredConfig(revisionStore, file2)
 		if heldErr != nil {
-			diag.Str("error: config diff: ").Err(heldErr).Byte('\n')
-			return diffInputs{}, exitError
+			return diffInputs{}, opererr.Wrap(heldErr, "The current configuration could not be located.",
+				"The comparison needs a readable configuration", cmdShowConfigList)
 		}
 		if stored {
 			secondStore = revisionStore
@@ -193,16 +190,12 @@ func readDiffInputs(store storage.Storage, args []string, diag *textbuf.Buffer) 
 		secondName:   file2,
 		fromRevision: fromRevision,
 		secondErr:    secondReadErr,
-	}, exitOK
+	}, nil
 }
 
 // compareDiffInputs compares the two sides readDiffInputs read, with every
-// secret value masked, and answers the diff both spellings of the command
-// render (`ze config diff` and `show config diff`, through diffAsking).
-//
-// It writes nothing itself: a refusal goes into diag as whole lines, with a
-// nil diff, and each caller prints diag where its route puts diagnostics.
-func compareDiffInputs(inputs diffInputs, diag *textbuf.Buffer) (*config.ConfigDiff, int) {
+// secret value masked. Each route renders the refusal at its own boundary.
+func compareDiffInputs(inputs diffInputs) (*config.ConfigDiff, *opererr.Error) {
 	file1, file2 := inputs.firstName, inputs.secondName
 	firstData, secondData, secondReadErr := inputs.first, inputs.second, inputs.secondErr
 	sources := make([]config.ConfigSource, 0, 2)
@@ -213,34 +206,40 @@ func compareDiffInputs(inputs diffInputs, diag *textbuf.Buffer) (*config.ConfigD
 	schema, declared, err := config.SchemaWithDeclaredPlugins(sources...)
 	if err != nil {
 		if opErr, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
-			diag.Str(command.LocalErrorLine(opErr))
-			return nil, exitError
+			return nil, opErr
 		}
-		diag.Str("error: YANG schema: ").Err(err).Byte('\n')
-		return nil, exitError
+		return nil, opererr.Wrap(err, "The configuration schema could not be loaded.",
+			"Both configurations must use the same schema", "ze show doctor")
 	}
 
 	tree1, err := parseAndResolve(schema, firstData)
 	if err != nil {
-		diag.Str("error: ").Str(file1).Str(": ").Err(declared.Explain(err)).Byte('\n')
-		return nil, exitError
+		return nil, diffParseRefusal(file1, declared, err)
 	}
 	if secondReadErr != nil {
-		diag.Str("error: ").Str(file2).Str(": ").Err(secondReadErr).Byte('\n')
-		return nil, exitError
+		return nil, configReadRefusal(file2, secondReadErr)
 	}
 	tree2, err := parseAndResolve(schema, secondData)
 	if err != nil {
-		diag.Str("error: ").Str(file2).Str(": ").Err(declared.Explain(err)).Byte('\n')
-		return nil, exitError
+		return nil, diffParseRefusal(file2, declared, err)
 	}
-
 	diff, err := infra.DiffConfigs(schema, tree1, tree2)
 	if err != nil {
-		diag.Str("error: ").Err(err).Byte('\n')
-		return nil, exitError
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return nil, refusal
+		}
+		return nil, opererr.Wrap(err, "The configurations could not be compared.",
+			"No complete set of changes is available", "ze show doctor")
 	}
-	return diff, exitOK
+	return diff, nil
+}
+
+func diffParseRefusal(path string, declared *config.DeclaredSchemas, cause error) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](declared.Explain(cause)); ok {
+		return opererr.Wrap(refusal.Unwrap(), path+": "+refusal.Problem(), refusal.Why(), refusal.Fix())
+	}
+	return opererr.Wrap(cause, path+": configuration could not be compared.",
+		"Check the configuration syntax and dependencies", validateFix(path))
 }
 
 // resolveRollbackVersion resolves a revision number to its history entry key

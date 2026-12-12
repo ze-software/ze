@@ -16,12 +16,14 @@
 package cli
 
 import (
+	"errors"
 	"slices"
 	"sort"
 
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Row and field keys of the answers below. register.go declares the column
@@ -33,12 +35,12 @@ const (
 	keyDescription = "description"
 )
 
-// schemaRefusal is the answer when the schema registry could not be built. It
-// carries the line the printers write for the same failure, so both spellings
-// of the failure agree. The handler writes nothing itself
-// (command.LocalDataHandler).
 func schemaRefusal(err error) command.LocalAnswer {
-	return command.LocalRefusal(1, command.LocalErrorLine(err))
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return command.LocalRefusal(1, refusal)
+	}
+	return command.LocalRefusal(1, opererr.Wrap(err, "The schema registry could not be built.",
+		"No complete list of schema entries is available", "ze doctor"))
 }
 
 // dataList answers `show schema list`: every registered module.

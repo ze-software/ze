@@ -67,7 +67,7 @@ func runShowOfflineData(validated command.ValidatedArgs, _ command.DaemonUnanswe
 func evaluateOfflineHost(validated command.ValidatedArgs) command.LocalAnswer {
 	req, conflict := parseOfflineShowRequest(validated.PipeOperations())
 	if conflict != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(conflict))
+		return command.LocalRefusal(1, conflict)
 	}
 
 	data, err := hostinv.EvaluateShowHost(activeOfflineDetector(), req)
@@ -78,7 +78,7 @@ func evaluateOfflineHost(validated command.ValidatedArgs) command.LocalAnswer {
 		if !isRefusal {
 			panic("BUG: host.EvaluateShowHost answered an error that is not an operator error: " + err.Error())
 		}
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	return command.LocalAnswer{Payload: data, Code: 0}
 }

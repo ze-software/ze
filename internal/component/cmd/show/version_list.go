@@ -114,14 +114,14 @@ func showVersionListLocal(_ command.ValidatedArgs) int {
 	rows, err := produceVersionList(false)
 	if err != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
-			return command.PrintLocalAnswer(cmdShowVersionList, command.LocalRefusal(1, command.LocalErrorLine(opErr)))
+			return command.PrintLocalAnswer(cmdShowVersionList, command.LocalRefusal(1, opErr))
 		}
-		return command.PrintLocalAnswer(cmdShowVersionList, command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(
+		return command.PrintLocalAnswer(cmdShowVersionList, command.LocalRefusal(1, opererr.Wrap(
 			err,
 			"cannot list installed Ze releases",
 			"Ze could not inspect the installation directory",
 			"ze doctor",
-		))))
+		)))
 	}
 	return command.PrintLocalAnswer(cmdShowVersionList, command.LocalAnswer{
 		Payload: plugin.Map{"versions": rows},

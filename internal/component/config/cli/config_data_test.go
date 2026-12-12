@@ -68,8 +68,7 @@ func TestConfigDataRefusalsAreReturned(t *testing.T) {
 		{
 			name: "dump with no file", handler: dataDump, code: 1,
 			reason: "error: show config dump needs a config file to read (use - for stdin).\n" +
-				"To see the configuration the running daemon applied, run:\n" +
-				"  show config running\n",
+				"The running daemon can show the configuration it applied.\nfix: show config running\n",
 		},
 		{
 			name: "list with an argument", handler: dataList, args: []string{"extra"}, code: exitError,
@@ -77,23 +76,28 @@ func TestConfigDataRefusalsAreReturned(t *testing.T) {
 		},
 		{
 			name: "history with no file", handler: dataHistory, code: exitError,
-			reason: "error: requires exactly one config file\n",
+			reason: "error: requires exactly one config file\n" +
+				"History lists the revisions stored beside one configuration.\nfix: ze config history <file>\n",
 		},
 		{
 			name: "history of stdin", handler: dataHistory, args: []string{"-"}, code: exitError,
-			reason: "error: history needs on-disk revision history; a config read from stdin (\"-\") has none\n",
+			reason: "error: history needs on-disk revision history\n" +
+				"A config read from stdin (\"-\") has none.\nfix: ze config history <file>\n",
 		},
 		{
 			name: "validation with no file", handler: dataValidate, code: exitError,
-			reason: "error: missing config file (use - for stdin)\n",
+			reason: "error: missing config file (use - for stdin)\n" +
+				"Validation needs a configuration source.\nfix: ze config validate <file>\n",
 		},
 		{
 			name: "validation with two files", handler: dataValidate, args: []string{"a.conf", "b.conf"}, code: exitError,
-			reason: "error: show config validation takes one config file, got 2\n",
+			reason: "error: show config validation takes one config file, got 2\n" +
+				"Validate each configuration separately.\nfix: ze config validate <file>\n",
 		},
 		{
 			name: "diff with one file", handler: dataDiff, args: []string{"a.conf"}, code: exitError,
-			reason: "error: requires exactly two config files, or revision number and config file\n",
+			reason: "error: requires exactly two config files, or revision number and config file\n" +
+				"The comparison needs both a starting point and a target.\nfix: ze config diff <file1> <file2>\n",
 		},
 	}
 	for _, tt := range tests {

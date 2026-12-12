@@ -139,7 +139,7 @@ func TestExplainTwoCodes(t *testing.T) {
 	two := runQuiet(t, "config-parse", "config-yang-missing")
 	assert.Equal(t, 1, two.Code)
 	assert.Nil(t, two.Payload)
-	assert.Equal(t, "error: expected one diagnostic code, got 2\n", two.Diagnostic)
+	assert.Equal(t, "error: expected one diagnostic code, got 2\nEach request explains one code\nfix: show diagnostic config-parse\n", two.Diagnostic)
 }
 
 // TestExplainNoArgs checks no code is refused with exit code 1 and the usage

@@ -40,7 +40,7 @@ func TestOfflineFallbackReceivesTheCause(t *testing.T) {
 	var received DaemonUnanswered
 	mustRegisterOffline(t, func(_ ValidatedArgs, unanswered DaemonUnanswered) LocalAnswer {
 		received = unanswered
-		return LocalRefusal(1, "")
+		return LocalAnswer{Code: 1}
 	})
 	if path, covered := OfflineFallbackPath([]string{"show", "test", "local", "data", "args", "abcd"}); !covered || path != offlineCausePath {
 		t.Fatalf("OfflineFallbackPath = %q %v, want %q true", path, covered, offlineCausePath)
@@ -93,7 +93,7 @@ func TestOfflineFallbackRefusalGetsNoNote(t *testing.T) {
 	ran := 0
 	mustRegisterOffline(t, func(ValidatedArgs, DaemonUnanswered) LocalAnswer {
 		ran++
-		return LocalRefusal(1, "error: refused\n")
+		return LocalAnswer{Code: 1, Diagnostic: "error: refused\n"}
 	})
 	stderr := captureStderr(t, func() {
 		if code, _ := serveOfflineCause(offlineCausePath+" abcd", noListenerCause()); code != 1 {

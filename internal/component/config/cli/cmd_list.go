@@ -164,30 +164,30 @@ func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) co
 		if strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
 		}
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(exitError, opererr.New(
 			cmdShowConfigCat+": unknown pipe operation "+op.Name,
 			"the command supports only | limit id <id>",
 			showConfigCatFix(),
-		)))
+		))
 	}
 	ids := command.PipeKeyValues(ops, pipeOpLimit, limitKeyID)
 	if len(ids) == 0 {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(exitError, opererr.New(
 			cmdShowConfigCat+": a snapshot id is required",
 			"show config cat prints one stored configuration snapshot; run show config list to list available ids",
 			showConfigCatFix(),
-		)))
+		))
 	}
 	selected := ids[0]
 	for _, candidate := range ids[1:] {
 		if candidate != selected {
 			var what textbuf.Buffer
 			what.Str(cmdShowConfigCat).Str(": conflicting snapshot ids ").Str(selected).Str(" and ").Str(candidate)
-			return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(exitError, opererr.New(
 				what.String(),
 				"show config cat prints one stored configuration snapshot",
 				cmdShowConfigCat+" | "+pipeOpLimit+" "+limitKeyID+" "+candidate,
-			)))
+			))
 		}
 	}
 	return catAnswer(store, []string{selected})
@@ -198,24 +198,24 @@ func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) co
 // read-only. It writes nothing itself (command.LocalDataHandler).
 func catAnswer(store storage.Storage, args []string) command.LocalAnswer {
 	if len(args) != 1 {
-		return command.LocalRefusal(1, "usage: ze config cat <key>\n")
+		return command.LocalUsage(1, "usage: ze config cat <key>\n")
 	}
 	if store == nil {
 		var err error
 		store, err = storage.OpenReadOnly(resolve.StoreDir(""), resolve.StoreDir(""))
 		if err != nil {
-			var tb textbuf.Buffer
-			return command.LocalRefusal(exitError, tb.Str("error: config cat: ").Err(err).Byte('\n').String())
+			return command.LocalRefusal(exitError, configStoreRefusal(err))
 		}
 		defer store.Close() //nolint:errcheck // Read-only inspection.
 	}
 
 	data, err := store.ReadFile(args[0])
 	if errors.Is(err, fs.ErrNotExist) {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(unknownSnapshotRefusal(store, args[0])))
+		return command.LocalRefusal(exitError, unknownSnapshotRefusal(store, args[0]))
 	}
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return command.LocalRefusal(exitError, opererr.Wrap(err, "The stored configuration could not be read.",
+			"Choose a readable configuration from the store", cmdShowConfigList))
 	}
 	return command.LocalAnswer{Payload: command.Blob(data), Code: exitOK}
 }

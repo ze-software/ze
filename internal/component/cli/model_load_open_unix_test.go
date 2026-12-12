@@ -28,8 +28,8 @@ func TestLoadOpenPinsValidatedPath(t *testing.T) {
 			require.NoError(t, os.MkdirAll(publicDir, 0o700))
 			path := filepath.Join(publicDir, "section.conf")
 			require.NoError(t, os.WriteFile(path, []byte("inside"), 0o600))
-			resolved, err := command.CallerPath(command.RouteRemote, "config edit", nil, path)
-			require.NoError(t, err)
+			resolved, refusal := command.CallerPath(command.RouteRemote, "config edit", nil, path)
+			require.Nil(t, refusal)
 			targetDir := filepath.Join(root, "outside")
 			if replacement == "private" {
 				targetDir = filepath.Join(configDir, "database")

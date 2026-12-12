@@ -36,7 +36,7 @@ func registeredAnswer(pattern string) command.LocalAnswer {
 		if len(answer.Patterns) == 0 {
 			refusal := opererr.New("unknown storage key pattern "+pattern,
 				"this binary has no registered description for that exact pattern", "show data registered")
-			return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+			return command.LocalRefusal(1, refusal)
 		}
 	}
 	return command.LocalAnswer{Payload: answer}

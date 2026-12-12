@@ -107,7 +107,7 @@ func (k RegistrationKind) String() string {
 type CommandRegistration struct {
 	Path string
 	Kind RegistrationKind
-	// Hidden comes from the command's schema path or plugin declaration: it
+	// Hidden comes from the command's schema path. A hidden command
 	// runs when typed in full and is listed nowhere.
 	Hidden bool
 	// Streaming says a streaming handler (RegisterStreamingHandler) serves the

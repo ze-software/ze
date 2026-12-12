@@ -30,6 +30,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -55,10 +56,8 @@ const (
 // leafAndFlagRefusal answers a call that made one choice twice, once by the
 // leaf and once by its local option spelling.
 func leafAndFlagRefusal(leaf, option string) command.LocalAnswer {
-	var reason textbuf.Buffer
-	reason.Str("error: ").Str(leaf).Str(" and ").Str(option).
-		Str(" make the same choice; give only one of them\n")
-	return command.LocalRefusal(1, reason.String())
+	return command.LocalRefusal(1, opererr.New(leaf+" and "+option+" make the same choice",
+		"Both forms select the same option.", "Keep "+leaf+" and remove "+option+"."))
 }
 
 // optionGiven reports whether args hold the local option name, in any
@@ -73,11 +72,12 @@ func optionGiven(args []string, name string) bool {
 	})
 }
 
-// yangRefusal is the answer of a handler that could not build its payload: the
-// same "error: <reason>" line the printers write. The handler writes nothing
-// itself (command.LocalDataHandler).
 func yangRefusal(err error) command.LocalAnswer {
-	return command.LocalRefusal(1, command.LocalErrorLine(err))
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return command.LocalRefusal(1, refusal)
+	}
+	return command.LocalRefusal(1, opererr.Wrap(err, "The YANG description could not be produced.",
+		"Check the modules available to this binary", "ze doctor"))
 }
 
 // optionRefusal is the answer to an option the parser refused. A help request
@@ -88,11 +88,11 @@ func yangRefusal(err error) command.LocalAnswer {
 // operator reads what the printing form shows (helpColored).
 func optionRefusal(err error, page *helpfmt.Page, route command.Route) command.LocalAnswer {
 	if !errors.Is(err, flag.ErrHelp) {
-		return yangRefusal(err)
+		return command.LocalUsage(1, command.LocalErrorLine(err))
 	}
 	var help bytes.Buffer
 	page.WriteTo(&help, helpColored(route))
-	return command.LocalRefusal(0, help.String())
+	return command.LocalUsage(0, help.String())
 }
 
 // helpColored answers whether a help page is drawn with terminal colors: only
@@ -216,9 +216,9 @@ func docAnswer(args []string, route command.Route) command.LocalAnswer {
 	// a refused flag exits 2 as the flag package's own exit did.
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return command.LocalRefusal(0, diag.String())
+			return command.LocalUsage(0, diag.String())
 		}
-		return command.LocalRefusal(2, diag.String())
+		return command.LocalUsage(2, diag.String())
 	}
 
 	var out bytes.Buffer
@@ -230,7 +230,7 @@ func docAnswer(args []string, route command.Route) command.LocalAnswer {
 	}
 
 	if fs.NArg() < 1 {
-		return command.LocalRefusal(1, "Usage: ze yang doc <command> or ze yang doc --list\n")
+		return command.LocalUsage(1, "Usage: ze yang doc <command> or ze yang doc --list\n")
 	}
 
 	if err := formatDocCommand(&out, textbuf.Join(fs.Args(), " ")); err != nil {

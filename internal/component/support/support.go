@@ -126,20 +126,21 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 		return refusal
 	}
 	if req.help {
-		return command.LocalAnswer{Diagnostic: usageText()}
+		return command.LocalUsage(0, usageText())
 	}
 	if req.listModules {
 		return command.LocalAnswer{Payload: command.Blob(textbuf.Join(ModuleNames(), "\n") + "\n")}
 	}
 	if req.outputDir != "" && !route.CallerLocal() {
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			"--output names a directory on the caller's host, which the daemon cannot write",
 			"the daemon keeps the archive in its store and answers the key 'show data cat | limit key <key>' reads",
 			"omit --output, or run 'ze request support archive --output <dir>' on the host that should hold the file",
-		)))
+		))
 	}
 	if req.includeStr != "" && req.excludeStr != "" {
-		return command.LocalRefusal(1, "error: --module and --exclude are mutually exclusive\n")
+		return command.LocalRefusal(1, opererr.New("--module and --exclude are mutually exclusive",
+			"Select the modules to include or the modules to omit in a single request", archivePath+" help"))
 	}
 
 	var include, exclude []string
@@ -151,7 +152,8 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 	}
 	modules, errMsg := filterModules(include, exclude)
 	if errMsg != "" {
-		return command.LocalRefusal(1, "error: "+errMsg+"\n")
+		return command.LocalRefusal(1, opererr.New(errMsg,
+			"The archive can include only collectors this build provides", "ze request support archive --list-modules"))
 	}
 
 	reason := req.reason
@@ -164,15 +166,16 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 		var parseErr error
 		sinceTime, parseErr = parseSince(req.since)
 		if parseErr != nil {
-			return command.LocalRefusal(1, "error: --since: "+parseErr.Error()+"\n")
+			return command.LocalRefusal(1, opererr.Wrap(parseErr, "invalid --since value "+req.since,
+				"The log collectors need a time range", archivePath+" since 2h"))
 		}
 	}
 
 	configPath := req.configPath
 	if configPath != "" {
-		confined, err := command.CallerPath(route, archivePath, validated.Tokens(), configPath)
-		if err != nil {
-			return command.LocalRefusal(1, command.LocalErrorLine(err))
+		confined, pathErr := command.CallerPath(route, archivePath, validated.Tokens(), configPath)
+		if pathErr != nil {
+			return command.LocalRefusal(1, pathErr)
 		}
 		configPath = confined
 	}
@@ -188,7 +191,8 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 	}
 	manifest, err := collect(modules, opts, reason, req.outputDir)
 	if err != nil {
-		return command.LocalRefusal(1, "error: "+err.Error()+"\n")
+		return command.LocalRefusal(1, opererr.Wrap(err, "the support archive could not be written",
+			"Choose an existing directory with enough space and write permission", "ze request support archive --output <dir>"))
 	}
 	return command.LocalAnswer{Payload: ArchiveAnswer{SupportManifest: *manifest}}
 }
@@ -227,20 +231,20 @@ func Render(path string, payload any) int {
 func storeAnswer(ctx context.Context, modules map[string]moduleCollector, opts *collectOptions, reason string) command.LocalAnswer {
 	manifest, archive, err := collectToMemory(ctx, modules, opts, reason)
 	if err != nil {
-		return command.LocalRefusal(1, "error: "+err.Error()+"\n")
+		return command.LocalRefusal(1, opererr.Wrap(err, "the daemon could not build the support archive",
+			"The collection must finish while the request is active", archivePath))
 	}
 	if len(archive) > command.BlobRemoteOctetsMax {
 		var tb textbuf.Buffer
-		tb.Str("error: the support archive is ").Int(int64(len(archive))).Str(" bytes, more than the ").
-			Int(command.BlobRemoteOctetsMax).Str(" a remote answer carries; ").
-			Str("narrow it with module or exclude, or run 'ze request support archive --output <dir>' on the router\n")
-		return command.LocalRefusal(1, tb.String())
+		tb.Str("the support archive is ").Int(int64(len(archive))).Str(" bytes, more than the ").
+			Int(command.BlobRemoteOctetsMax).Str(" a remote answer carries")
+		return command.LocalRefusal(1, opererr.New(tb.String(),
+			"Narrow the collection with module or exclude, or run 'ze request support archive --output <dir>' on the router",
+			"ze request support archive --output <dir>"))
 	}
 	if err := statestore.Write(manifest.ArchiveKey, archive); err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: the support archive could not be stored under ").Str(manifest.ArchiveKey).Str(": ").Err(err).
-			Str("; run 'ze request support archive --output <dir>' on the router to write it to a file\n")
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, opererr.Wrap(err, "the support archive could not be stored under "+manifest.ArchiveKey,
+			"Run the command on the router to write the archive directly to a file", "ze request support archive --output <dir>"))
 	}
 	manifest.ArchiveOctets = len(archive)
 	return command.LocalAnswer{Payload: manifest}
@@ -292,7 +296,7 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 			continue
 		}
 		if i+1 >= len(args) {
-			return req, command.LocalRefusal(1, "error: "+args[i]+" requires a value\n"), true
+			return req, command.LocalUsage(1, "error: "+args[i]+" requires a value\n"), true
 		}
 		i++
 		if leaf == "" {
@@ -300,7 +304,7 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 			continue
 		}
 		if _, found := validated.Keyed(leaf); found {
-			return req, command.LocalRefusal(1, "error: "+args[i-1]+" and the "+leaf+" leaf make the same choice; give one of them\n"), true
+			return req, command.LocalUsage(1, "error: "+args[i-1]+" and the "+leaf+" leaf make the same choice; give one of them\n"), true
 		}
 		*fromLeaf[leaf] = args[i]
 	}
@@ -315,10 +319,10 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 // dash-leading token that is no flag's shape is refused with the usage.
 func positionalArgument(req *archiveRequest, token string) (command.LocalAnswer, bool) {
 	if strings.HasPrefix(token, "-") {
-		return command.LocalRefusal(1, "error: unknown flag: "+token+"\n"+usageText()), true
+		return command.LocalUsage(1, "error: unknown flag: "+token+"\n"+usageText()), true
 	}
 	if req.configPath != "" {
-		return command.LocalRefusal(1, "error: unexpected argument: "+token+"\n"+usageText()), true
+		return command.LocalUsage(1, "error: unexpected argument: "+token+"\n"+usageText()), true
 	}
 	req.configPath = token
 	return command.LocalAnswer{}, false

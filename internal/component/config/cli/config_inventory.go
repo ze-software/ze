@@ -25,7 +25,7 @@ type configListRow struct {
 // configListRows owns the active/draft census and optional loose-file scan.
 // An artifact asks only for its stored records, never nearby host files.
 // Any required read failure refuses the complete list, without partial rows.
-func configListRows(store storage.Storage, loose bool) ([]configListRow, error) {
+func configListRows(store storage.Storage, loose bool) ([]configListRow, *opererr.Error) {
 	rows := make([]configListRow, 0)
 	for _, prefix := range []string{zefs.KeyFileActive.Dir(), zefs.KeyFileDraft.Dir()} {
 		keys, err := store.List(prefix)
@@ -64,7 +64,7 @@ func configListRows(store storage.Storage, loose bool) ([]configListRow, error) 
 	return rows, nil
 }
 
-func configListFailure(err error) error {
+func configListFailure(err error) *opererr.Error {
 	return opererr.Wrap(err, "Configurations could not all be listed.",
 		"The complete configuration list is unknown; no partial list was returned", "ze doctor")
 }

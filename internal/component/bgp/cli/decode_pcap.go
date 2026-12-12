@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -47,31 +48,32 @@ type framedMessage struct {
 func decodePcapInput(args []string, request *decodeRequest, route command.Route) command.LocalAnswer {
 	if len(args) == 0 {
 		var tb textbuf.Buffer
-		tb.Str("error: ").Str(inputKeywordPcap).Str(" needs a capture path, or ").
-			Quoted(cliio.StdinToken).Str(" for standard input\n")
-		return command.LocalRefusal(1, tb.String())
+		tb.Str(inputKeywordPcap).Str(" needs a capture path, or ").
+			Quoted(cliio.StdinToken).Str(" for standard input")
+		return command.LocalRefusal(1, opererr.New(tb.String(),
+			"The decoder reads one capture at a time", "ze bgp decode pcap <path>"))
 	}
 	if len(args) > 1 {
 		var tb textbuf.Buffer
-		tb.Str("error: ").Str(inputKeywordPcap).Str(" takes one input, and ").Str(countWord(len(args))).
-			Str(" given: ").Str(strings.Join(quoteAll(args), " and ")).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		tb.Str(inputKeywordPcap).Str(" takes one input, and ").Str(countWord(len(args))).
+			Str(" given: ").Str(strings.Join(quoteAll(args), " and "))
+		return command.LocalRefusal(1, opererr.New(tb.String(),
+			"The decoder reads one capture at a time", "ze bgp decode pcap <path>"))
 	}
 	if cliio.IsStdin(args[0]) && !route.CallerLocal() {
 		return stdinRefusal(pathDecode + " " + inputKeywordPcap + " " + cliio.StdinToken)
 	}
 	// On the daemon route a capture is read only from where the daemon reads
 	// configuration (command.CallerPath).
-	readPath, err := command.CallerPath(route, pathDecode, []string{inputKeywordPcap, args[0]}, args[0])
-	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+	readPath, pathErr := command.CallerPath(route, pathDecode, []string{inputKeywordPcap, args[0]}, args[0])
+	if pathErr != nil {
+		return command.LocalRefusal(1, pathErr)
 	}
 
 	source, err := cliio.OpenReader(readPath)
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: open ").Str(args[0]).Str(": ").Err(err).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, opererr.Wrap(err, "open "+args[0],
+			"The capture could not be opened", "ze bgp decode pcap <readable-path>"))
 	}
 	defer func() { _ = source.Close() }()
 
@@ -85,9 +87,8 @@ func decodePcapInput(args []string, request *decodeRequest, route command.Route)
 func decodePcapStream(source io.Reader, name string, request *decodeRequest) command.LocalAnswer {
 	streams, report, err := pcap.Reassemble(source, bgpPort)
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: read ").Str(name).Str(": ").Err(err).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, opererr.Wrap(err, "read "+name,
+			"The decoder could not reassemble this capture", "ze bgp decode pcap <path>"))
 	}
 
 	var messages []framedMessage
@@ -108,8 +109,10 @@ func decodePcapStream(source io.Reader, name string, request *decodeRequest) com
 	writeAnomalies(&diag, report, skipped, incomplete)
 
 	if len(messages) == 0 {
-		diag.Str("error: no BGP message found in ").Str(name).Str(": ").Str(report.String()).Byte('\n')
-		return command.LocalRefusal(1, diag.String())
+		answer := command.LocalRefusal(1, opererr.New("no BGP message found in "+name+": "+report.String(),
+			"The capture needs a complete BGP message on TCP port 179", "ze bgp decode pcap <path>"))
+		answer.Diagnostic = diag.String() + answer.Diagnostic
+		return answer
 	}
 
 	decoded := make([]decodedMessage, 0, len(messages))
@@ -252,9 +255,8 @@ func hexOf(data []byte) string {
 func decodeHexStdin(request *decodeRequest) command.LocalAnswer {
 	data, err := cliio.ReadFile(cliio.StdinToken)
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: read standard input: ").Err(err).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, opererr.Wrap(err, "read standard input",
+			"The decoder could not read the hexadecimal messages", "ze bgp decode -"))
 	}
 
 	lines := strings.Split(string(data), "\n")
@@ -281,7 +283,8 @@ func decodeHexStdin(request *decodeRequest) command.LocalAnswer {
 	}
 
 	if decoded == 0 && failures == 0 {
-		return command.LocalRefusal(1, "error: standard input carried no hexadecimal message\n")
+		return command.LocalRefusal(1, opererr.New("standard input carried no hexadecimal message",
+			"Give one hexadecimal BGP message per line", "ze bgp decode --help"))
 	}
 	code := 0
 	if failures > 0 {

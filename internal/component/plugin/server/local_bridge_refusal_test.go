@@ -19,7 +19,7 @@ import (
 // <command>` prints "usage: ...".
 func TestLocalRefusalKeepsTheLocalText(t *testing.T) {
 	for _, diagnostic := range []string{"usage: show config list\n", "error: no such key\n"} {
-		resp, err := localAnswerResponse("show x", command.LocalRefusal(1, diagnostic))
+		resp, err := localAnswerResponse("show x", command.LocalAnswer{Code: 1, Diagnostic: diagnostic})
 		line, refused := plugin.RefusalLine(err)
 		if !refused {
 			t.Fatalf("refusal %q: error %v is not a plugin.RefusalError", diagnostic, err)
@@ -32,7 +32,7 @@ func TestLocalRefusalKeepsTheLocalText(t *testing.T) {
 		}
 	}
 
-	_, err := localAnswerResponse("show x", command.LocalRefusal(3, ""))
+	_, err := localAnswerResponse("show x", command.LocalAnswer{Code: 3})
 	if _, refused := plugin.RefusalLine(err); refused {
 		t.Errorf("a refusal with no text was carried as verbatim text: %v", err)
 	}

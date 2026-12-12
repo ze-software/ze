@@ -17,8 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Result keys every ping handler writes and reads.
@@ -166,7 +166,7 @@ func monitorPingArgsOf(validated command.ValidatedArgs) (monitorPingArgs, error)
 func handleShowPing(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	results, err := pingResults(validated)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+		return plugin.OperatorErrorResponse(err), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: results}, nil
 }
@@ -175,28 +175,27 @@ func handleShowPing(_ *pluginserver.CommandContext, validated command.ValidatedA
 const showPingPath = "show ping"
 
 // pingResults is the one producer of `show ping`: the daemon RPC and the
-// local no-daemon route (showPingLocal) both call it, and each says the
-// error its own way, as each always has.
-func pingResults(validated command.ValidatedArgs) (plugin.Map, error) {
+// local no-daemon route (showPingLocal) share the same operator error.
+func pingResults(validated command.ValidatedArgs) (plugin.Map, *opererr.Error) {
 	dest, count, timeout, opts, err := parsePingArgs(validated.Tokens())
 	if err != nil {
-		return nil, err
+		return nil, opererr.Wrap(err, showPingPath+" could not read the request",
+			"The command needs an IP address and valid probe options", showPingPath+" help")
 	}
 	results, err := doPing(dest, count, timeout, opts)
 	if err != nil {
-		return nil, err
+		return nil, opererr.Wrap(err, showPingPath+" could not complete the probes",
+			"The host could not collect a result for the requested destination", showPingPath+" 127.0.0.1")
 	}
 	return plugin.Map(results), nil
 }
 
 // pingAnswer is pingResults as the local route's answer: the payload, or the
-// refusal line the local route has always printed.
+// same refusal the daemon returns.
 func pingAnswer(validated command.ValidatedArgs) command.LocalAnswer {
 	results, err := pingResults(validated)
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("show ping: ").Err(err).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, err)
 	}
 	return command.LocalAnswer{Payload: results}
 }

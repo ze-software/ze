@@ -17,11 +17,10 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// fallbackProbePath is a real model path that ships no fallback of its own
-// (leaf name, length 1..128, mandatory), so a test registers one there, and
-// fallbackProbeLine is a line that satisfies its model.
+// fallbackProbePath is a real model path that ships no fallback of its own.
+// The metric name follows the path as its default selector.
 const (
-	fallbackProbePath = "show metrics name"
+	fallbackProbePath = "show metrics"
 	fallbackProbeLine = fallbackProbePath + " m"
 )
 
@@ -41,7 +40,7 @@ func recordFallback(t *testing.T) *handedCause {
 	if err := command.RegisterOfflineDataFallback(fallbackProbePath, func(_ command.ValidatedArgs, cause command.DaemonUnanswered) command.LocalAnswer {
 		handed.ran++
 		handed.cause = cause
-		return command.LocalRefusal(1, "")
+		return command.LocalAnswer{Code: 1}
 	}); err != nil {
 		t.Fatal(err)
 	}

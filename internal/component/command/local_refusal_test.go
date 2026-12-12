@@ -3,7 +3,27 @@ package command
 import (
 	"errors"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
+
+// TestLocalAnswerDiagnostics keeps the operator error whole, including the
+// underlying cause and final fix, and leaves a usage page byte-for-byte intact.
+func TestLocalAnswerDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	refusal := opererr.Wrap(errors.New("not found"), "cannot read the file", "the file is missing", "ze doctor")
+	want := "error: cannot read the file\nthe file is missing: not found\nfix: ze doctor\n"
+	if got := LocalRefusal(2, refusal); got != (LocalAnswer{Code: 2, Diagnostic: want}) {
+		t.Errorf("refusal = %+v, want code 2 and %q without payload", got, want)
+	}
+	for _, code := range []int{0, 1} {
+		const usage = "usage: ze doctor\n"
+		if got := LocalUsage(code, usage); got != (LocalAnswer{Code: code, Diagnostic: usage}) {
+			t.Errorf("usage = %+v, want code %d and %q without payload", got, code, usage)
+		}
+	}
+}
 
 // TestLocalRefusalNamesTheHelpForAMissingArgument proves a missing mandatory
 // argument tells the operator the command that lists every argument, and that

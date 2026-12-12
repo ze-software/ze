@@ -71,10 +71,10 @@ func dataEncode(args command.ValidatedArgs) command.LocalAnswer {
 }
 
 func netcapRefusal(problem string, cause error) command.LocalAnswer {
-	return command.LocalRefusal(1, command.LocalErrorLine(opererr.Wrap(cause,
+	return command.LocalRefusal(1, opererr.Wrap(cause,
 		"show data encode: "+problem,
 		"content is padded base64 input; capacity must hold all decoded bytes and the answer must fit one response",
-		"show data encode content <base64> part full")))
+		"show data encode content <base64> part full"))
 }
 
 // encodeNetcap is shared by the stdin/string adapter and every command

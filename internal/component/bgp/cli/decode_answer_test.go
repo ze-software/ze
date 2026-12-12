@@ -137,7 +137,7 @@ func TestShowBGPDecodeLocalOutputIsUnchanged(t *testing.T) {
 // in TestShowBGPDecodeLocalOutputIsUnchanged).
 func TestShowBGPDecodeUndecodedPayloadIsRefusedWithItsReason(t *testing.T) {
 	const want = "error: show bgp decode could not decode the payload: invalid hex: encoding/hex: " +
-		"invalid byte: U+005A 'Z'; give one BGP message in hexadecimal, as 'ze bgp decode --help' describes\n"
+		"invalid byte: U+005A 'Z'\nGive one BGP message in hexadecimal\nfix: ze bgp decode --help\n"
 
 	answer := dataDecode(judged(t, pathDecode, "ZZ"))
 	require.Nil(t, answer.Payload)
@@ -180,7 +180,7 @@ func TestShowBGPDecodeBadFlagIsRefusedNotExited(t *testing.T) {
 
 	answer = dataDecode(judged(t, pathDecode, "type", "open", "--keepalive", keepaliveHex))
 	require.Nil(t, answer.Payload)
-	require.Equal(t, "error: type is given twice, as a keyword and as an option; give it once\n", answer.Diagnostic)
+	require.Equal(t, "error: type is given twice\nThe keyword and the option set the same value\nfix: give type once, as a keyword or as an option\n", answer.Diagnostic)
 }
 
 // TestBGPToolsStdinFormsNeedTheLocalProcess proves a route with no standard
@@ -190,12 +190,13 @@ func TestBGPToolsStdinFormsNeedTheLocalProcess(t *testing.T) {
 	answer := answerDecode(command.ValidatedArgs{}, []string{"-"}, command.RouteRemote)
 	require.Nil(t, answer.Payload)
 	require.Equal(t, 1, answer.Code)
-	require.Equal(t, "error: show bgp decode - reads standard input, which reaches only the ze process "+
-		"the operator runs; run 'ze show bgp decode -' on the host that holds the input\n", answer.Diagnostic)
+	require.Equal(t, "error: show bgp decode - reads standard input\n"+
+		"Only the local ze process receives this input. Run the command on the host that holds it\nfix: ze show bgp decode -\n", answer.Diagnostic)
 
 	answer = answerDecode(command.ValidatedArgs{}, []string{"pcap", "-"}, command.RouteRemote)
 	require.Nil(t, answer.Payload)
-	require.Contains(t, answer.Diagnostic, "run 'ze show bgp decode pcap -'")
+	require.Equal(t, "error: show bgp decode pcap - reads standard input\n"+
+		"Only the local ze process receives this input. Run the command on the host that holds it\nfix: ze show bgp decode pcap -\n", answer.Diagnostic)
 
 	answer = answerEncode(command.ValidatedArgs{}, nil, command.RouteRemote)
 	require.Nil(t, answer.Payload)

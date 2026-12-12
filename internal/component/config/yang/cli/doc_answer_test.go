@@ -107,7 +107,8 @@ func TestShowYANGDocAnswersTheDocumentationText(t *testing.T) {
 		t.Errorf("doc with no command = %+v; want the usage line and code 1", usage)
 	}
 	unknown := docAnswer([]string{"no-such-command-xyz"}, command.RouteLocal)
-	if unknown.Payload != nil || unknown.Code != 1 || unknown.Diagnostic != "error: unknown command: no-such-command-xyz\n" {
+	if unknown.Payload != nil || unknown.Code != 1 || unknown.Diagnostic != "error: unknown command: no-such-command-xyz\n"+
+		"Choose a command from the list documented by this binary.\nfix: ze yang doc --list\n" {
 		t.Errorf("doc of an unknown command = %+v; want the error line and code 1", unknown)
 	}
 	help := docAnswer([]string{"-h"}, command.RouteLocal)

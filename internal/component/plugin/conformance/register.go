@@ -102,14 +102,14 @@ func init() {
 func dataConformance(validated command.ValidatedArgs) command.LocalAnswer {
 	run, found := validated.Value(leafCommand)
 	if !found {
-		return command.LocalRefusal(ExitNoRun, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(ExitNoRun, opererr.New(
 			"show plugin conformance run needs the run string as one quoted token",
 			"the words after run gave no single run string, so no program was named and nothing was started. "+
 				"Quote a run string that holds a space, and give the plugin name after the keyword name",
-			`ze show plugin conformance run "<run string>" name <plugin-name>`)))
+			`ze show plugin conformance run "<run string>" name <plugin-name>`))
 	}
 	if refusal := refuseRemoteCaller(validated.Route(), run); refusal != nil {
-		return command.LocalRefusal(ExitNoRun, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(ExitNoRun, refusal)
 	}
 
 	name, named := validated.Value(leafName)
@@ -118,20 +118,20 @@ func dataConformance(validated command.ValidatedArgs) command.LocalAnswer {
 	}
 	budget, err := plugin.QueryBudget()
 	if err != nil {
-		return command.LocalRefusal(ExitNoRun, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(ExitNoRun, opererr.Wrap(err,
 			"show plugin conformance run has no time budget to give the program",
 			"the budget is read from ze.plugin.query.timeout, and a program cannot answer in no time, so nothing was started",
-			localCommand("ZE_PLUGIN_QUERY_TIMEOUT=5s ", run))))
+			localCommand("ZE_PLUGIN_QUERY_TIMEOUT=5s ", run)))
 	}
 
 	// WorkDir stays empty, so the program starts in the caller's own
 	// directory and a relative path in the run string is read from there.
 	report, err := Run(validated.Context(), Target{Run: run, Name: name}, budget)
 	if err != nil {
-		return command.LocalRefusal(ExitNoRun, command.LocalErrorLine(opererr.Wrap(err,
+		return command.LocalRefusal(ExitNoRun, opererr.Wrap(err,
 			"show plugin conformance run could not complete the check",
 			"no complete conformance report was produced, so no verdict can be read",
-			"correct what the cause names, then run "+localCommand("", run)+" again")))
+			"correct what the cause names, then run "+localCommand("", run)+" again"))
 	}
 	return command.LocalAnswer{Payload: plugin.Map{keyChecks: report.Rows}, Code: report.ExitCode()}
 }
@@ -140,7 +140,7 @@ func dataConformance(validated command.ValidatedArgs) command.LocalAnswer {
 // answers nil for the operator's own process and a refusal for every other
 // route, the unmarked one included. The refusal names the reason and the
 // command to run instead.
-func refuseRemoteCaller(route command.Route, run string) error {
+func refuseRemoteCaller(route command.Route, run string) *opererr.Error {
 	if route.CallerLocal() {
 		return nil
 	}

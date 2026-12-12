@@ -172,7 +172,7 @@ func answerDivergenceShow(validated command.ValidatedArgs) command.LocalAnswer {
 func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk) command.LocalAnswer {
 	name, refusal := divergenceShowLimitName(validated)
 	if refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(1, refusal)
 	}
 	read := func(store storage.Storage, serves func(string) bool) (any, error) {
 		return readDivergenceDetail(store, name, serves)
@@ -276,19 +276,20 @@ func storeDivergence(path string, serves func(string) bool, read func(storage.St
 			path+": the store was not read",
 			"the store of this host could not be opened, and it keeps the copies of the configurations managed clients hold",
 			"ze doctor")
-		return command.LocalRefusal(2, command.LocalErrorLine(refusal))
+		return command.LocalRefusal(2, refusal)
 	}
 	defer store.Close() //nolint:errcheck // read-only handle, nothing to flush
 
 	if serves == nil {
-		serves, err = storedServedClients(store)
-		if err != nil {
-			return command.LocalRefusal(1, command.LocalErrorLine(err))
+		var refusal *opererr.Error
+		serves, refusal = storedServedClients(store)
+		if refusal != nil {
+			return command.LocalRefusal(1, refusal)
 		}
 	}
 	payload, err := read(store, serves)
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(divergenceReadRefusal(path, err)))
+		return command.LocalRefusal(1, divergenceReadRefusal(path, err))
 	}
 	return command.LocalAnswer{Payload: payload}
 }
@@ -324,7 +325,7 @@ func daemonServedClients() func(string) bool {
 // configuration: the clients its server blocks declare, read with the first
 // pass the daemon's managed server is built from. A store with no
 // configuration of its own declares none.
-func storedServedClients(store storage.Storage) (func(string) bool, error) {
+func storedServedClients(store storage.Storage) (func(string) bool, *opererr.Error) {
 	content, stored, err := activeConfig(store)
 	if err != nil {
 		return nil, opererr.Wrap(err,

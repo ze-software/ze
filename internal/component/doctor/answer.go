@@ -108,7 +108,7 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 		// it asked (`doctor | json` for the retired `--json`), not with the
 		// usage page: the page would not name the pipe.
 		if flagRefusal, isFlag := errors.AsType[*opererr.Error](err); isFlag {
-			return command.LocalRefusal(1, command.LocalErrorLine(flagRefusal))
+			return command.LocalRefusal(1, flagRefusal)
 		}
 		return doctorRefusal(route, err.Error())
 	}
@@ -145,7 +145,7 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 		// stdin stream to the dispatcher. The local route reads it unchanged.
 		resolved, pathErr := command.CallerPath(route, doctorPath, tokens, configPath)
 		if pathErr != nil {
-			return command.LocalRefusal(1, command.LocalErrorLine(pathErr))
+			return command.LocalRefusal(1, pathErr)
 		}
 		configPath = resolved
 	}
@@ -243,7 +243,7 @@ func readDoctorRequest(args []string) (doctorRequest, error) {
 func doctorRefusal(route command.Route, reason string) command.LocalAnswer {
 	var msg textbuf.Buffer
 	msg.Str("error: ").Str(reason).Byte('\n')
-	return command.LocalRefusal(1, msg.String()+doctorHelpText(route))
+	return command.LocalUsage(1, msg.String()+doctorHelpText(route))
 }
 
 // doctorHelpText renders the usage page, colored only for an operator's own

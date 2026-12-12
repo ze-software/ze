@@ -21,8 +21,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // argTimeout is the keyword for the per-probe timeout argument. The traceroute
@@ -60,7 +60,7 @@ const (
 func handleTraceroute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	result, err := tracerouteResults(validated)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+		return plugin.OperatorErrorResponse(err), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{
 		fieldHops: result.Hops,
@@ -82,28 +82,27 @@ type tracerouteResult struct {
 }
 
 // tracerouteResults is the one producer of `show traceroute`: the daemon RPC
-// and the local no-daemon route (showTracerouteLocal) both call it, and each
-// says the error its own way, as each always has.
-func tracerouteResults(validated command.ValidatedArgs) (tracerouteResult, error) {
+// and the local no-daemon route share both the result and the refusal.
+func tracerouteResults(validated command.ValidatedArgs) (tracerouteResult, *opererr.Error) {
 	req, err := parseTracerouteArgs(validated.Tokens())
 	if err != nil {
-		return tracerouteResult{}, err
+		return tracerouteResult{}, opererr.Wrap(err, showTraceroutePath+" could not read the request",
+			"The command needs an IP address and valid probe options", showTraceroutePath+" help")
 	}
 	hops, err := doTraceroute(req.target, req.maxHops, req.timeout, req.probes, req.opts)
 	if err != nil {
-		return tracerouteResult{}, err
+		return tracerouteResult{}, opererr.Wrap(err, showTraceroutePath+" could not complete the probes",
+			"The host could not collect a result for the requested destination", showTraceroutePath+" 127.0.0.1")
 	}
 	return tracerouteResult{Hops: hops, target: req.target.String()}, nil
 }
 
 // tracerouteAnswer is tracerouteResults as the local route's answer: the
-// payload, or the refusal line the local route has always printed.
+// payload, or the same refusal the daemon returns.
 func tracerouteAnswer(validated command.ValidatedArgs) command.LocalAnswer {
 	result, err := tracerouteResults(validated)
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("show traceroute: ").Err(err).Byte('\n')
-		return command.LocalRefusal(1, tb.String())
+		return command.LocalRefusal(1, err)
 	}
 	return command.LocalAnswer{Payload: result}
 }

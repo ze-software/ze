@@ -20,7 +20,7 @@ func TestServeLocalDecodesQuotedInvocationValues(t *testing.T) {
 		calls++
 		value, found := args.Keyed("content")
 		if !found {
-			return LocalRefusal(1, "content was not bound")
+			return LocalAnswer{Code: 1, Diagnostic: "content was not bound"}
 		}
 		received = value
 		return LocalAnswer{Payload: map[string]string{"content": value}}

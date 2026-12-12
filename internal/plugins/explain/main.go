@@ -37,7 +37,7 @@ type answer struct {
 func Run(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return command.LocalRefusal(1, usage())
+		return command.LocalUsage(1, usage())
 	}
 
 	var codes []string
@@ -45,7 +45,7 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 	for _, arg := range args {
 		switch arg {
 		case "help", "-h", "--help":
-			return command.LocalRefusal(0, usage())
+			return command.LocalUsage(0, usage())
 		default:
 			codes = append(codes, arg)
 		}
@@ -56,11 +56,12 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 	// (command.RefuseUndeclaredFlags): the retired `--json` with the fix
 	// `show diagnostic | json`. The daemon refuses every flag itself.
 	if len(codes) == 0 {
-		return command.LocalRefusal(1, "error: missing diagnostic code\n"+usage())
+		return command.LocalUsage(1, "error: missing diagnostic code\n"+usage())
 	}
 	if len(codes) > 1 {
 		var tb textbuf.Buffer
-		return command.LocalRefusal(1, tb.Str("error: expected one diagnostic code, got ").Int(int64(len(codes))).Byte('\n').String())
+		return command.LocalRefusal(1, opererr.New(tb.Str("expected one diagnostic code, got ").Int(int64(len(codes))).String(),
+			"Each request explains one code", "show diagnostic "+codes[0]))
 	}
 	code := codes[0]
 
@@ -71,11 +72,11 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 		if all := diagnostic.AllCodes(); len(all) > 0 {
 			why.Str("\nvalid codes: ").Join(all, ", ")
 		}
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(1, opererr.New(
 			"unknown diagnostic code: "+code,
 			why.String(),
 			"ze show diagnostic config-parse",
-		)))
+		))
 	}
 
 	return command.LocalAnswer{Payload: answer{

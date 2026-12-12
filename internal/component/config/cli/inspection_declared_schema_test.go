@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // TestConfigInspectionExplainsUnavailableExternalSchema verifies S-3 / AC-18
@@ -225,12 +224,7 @@ func inspectDeclaredSchema(t *testing.T, path, before, after string) command.Loc
 			require.NoError(t, store.WriteVersion("after.conf", []byte(before), time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)))
 			first = "1"
 		}
-		var diag textbuf.Buffer
-		diff, code := diffAsking(store, []string{first, "after.conf"}, first+" after.conf", command.RouteLocal, "", routeAsk, &diag)
-		if code != exitOK {
-			return command.LocalRefusal(code, diag.String())
-		}
-		return diffAnswer(diff)
+		return routedDiff(store, []string{first, "after.conf"}, first+" after.conf", command.RouteLocal, "", routeAsk).answer()
 	default:
 		t.Fatalf("unknown declared-schema inspection route %q", path)
 		return command.LocalAnswer{}

@@ -6,8 +6,6 @@
 package cli
 
 import (
-	"errors"
-
 	editor "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
@@ -38,9 +36,9 @@ func dataSource(args command.ValidatedArgs) command.LocalAnswer {
 		}
 		file = positional[0]
 	}
-	readPath, err := command.CallerPath(args.Route(), pathShowSource, args.Tokens(), file)
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	readPath, pathRefusal := command.CallerPath(args.Route(), pathShowSource, args.Tokens(), file)
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 	data, err := cliio.ReadFile(readPath)
 	if err != nil {
@@ -63,9 +61,9 @@ func fileToolAnswer(args command.ValidatedArgs, path string, produce suppliedPro
 		}
 		file = positional[0]
 	}
-	readPath, err := command.CallerPath(args.Route(), path, args.Tokens(), file)
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	readPath, pathRefusal := command.CallerPath(args.Route(), path, args.Tokens(), file)
+	if pathRefusal != nil {
+		return command.LocalRefusal(exitError, pathRefusal)
 	}
 	data, err := cliio.ReadFile(readPath)
 	if err != nil {
@@ -139,20 +137,20 @@ func sourceBytesAnswerWithPath(args command.ValidatedArgs, data []byte, name, co
 func sourceImpliedEditorAnswer(ed *editor.Editor, name, configFile string, path []string) command.LocalAnswer {
 	whole := ed.DisplayTreeAtPath(nil)
 	if whole == nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+		return command.LocalRefusal(exitError, opererr.New(
 			name+": the configuration does not parse",
 			"Implied configuration cannot be computed until the source parses cleanly.",
-			"ze config validate "+name)))
+			configValidateLine(name)))
 	}
 	targetTree := whole
 	if len(path) > 0 {
 		subtree := ed.DisplayTreeAtPath(path)
 		if subtree == nil {
 			var b textbuf.Buffer
-			return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
+			return command.LocalRefusal(exitError, opererr.New(
 				b.Str("path not found: ").Join(path, " ").String(),
 				"No subtree at that path exists in the supplied configuration.",
-				"ze show config source help")))
+				"ze show config source help"))
 		}
 		targetTree = subtree
 	}
@@ -161,15 +159,7 @@ func sourceImpliedEditorAnswer(ed *editor.Editor, name, configFile string, path 
 		ConfigFile: configFile,
 	})
 	if err != nil {
-		fix := "ze show config source help"
-		if op, ok := errors.AsType[*opererr.Error](err); ok && op.Fix() != "" {
-			fix = op.Fix()
-		}
-		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(
-			err,
-			"cannot display implied configuration",
-			"offline implied evaluation failed",
-			fix)))
+		return command.LocalRefusal(exitError, impliedConfigRefusal(err, "ze show config source help"))
 	}
 	return command.LocalAnswer{
 		Payload: config.ImpliedEnvelope{

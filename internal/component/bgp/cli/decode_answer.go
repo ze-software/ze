@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -52,11 +53,9 @@ const (
 // stdinRefusal is the answer of a form that reads standard input on a route
 // that has none. It names the local command, which is the fix.
 func stdinRefusal(invocation string) command.LocalAnswer {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(invocation).
-		Str(" reads standard input, which reaches only the ze process the operator runs; run 'ze ").
-		Str(invocation).Str("' on the host that holds the input\n")
-	return command.LocalRefusal(1, tb.String())
+	return command.LocalRefusal(1, opererr.New(invocation+" reads standard input",
+		"Only the local ze process receives this input. Run the command on the host that holds it",
+		"ze "+invocation))
 }
 
 // decodeAnswer is the answer of show bgp decode: one envelope key, so the text
@@ -141,11 +140,9 @@ func refuseUndecoded(answer command.LocalAnswer) command.LocalAnswer {
 	if len(decoded.Decode.Messages) != 1 {
 		return answer
 	}
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(pathDecode).Str(" could not decode the payload: ").
-		Str(decoded.Decode.Messages[0].Error).
-		Str("; give one BGP message in hexadecimal, as 'ze bgp decode --help' describes\n")
-	return command.LocalRefusal(answer.Code, tb.String())
+	return command.LocalRefusal(answer.Code, opererr.New(
+		pathDecode+" could not decode the payload: "+decoded.Decode.Messages[0].Error,
+		"Give one BGP message in hexadecimal", "ze bgp decode --help"))
 }
 
 // restWords answers the words a rest-of-line leaf took, split again: on the
@@ -179,10 +176,10 @@ func answerDecode(validated command.ValidatedArgs, words []string, route command
 	if cliio.IsStdin(first) {
 		if len(request.inputs) > 1 {
 			var tb textbuf.Buffer
-			tb.Str("error: ").Quoted(cliio.StdinToken).
-				Str(" reads every message from standard input, so it takes no further argument, and ").
-				Str(countWord(len(request.inputs) - 1)).Str(" given\n")
-			return command.LocalRefusal(1, tb.String())
+			tb.Quoted(cliio.StdinToken).Str(" takes no further argument, and ").
+				Str(countWord(len(request.inputs) - 1)).Str(" given")
+			return command.LocalRefusal(1, opererr.New(tb.String(),
+				"Standard input supplies every message", "ze bgp decode -"))
 		}
 		if !route.CallerLocal() {
 			return stdinRefusal(pathDecode + " " + cliio.StdinToken)
@@ -230,10 +227,10 @@ func parseDecode(validated command.ValidatedArgs, words []string, route command.
 		// The help page is what was asked for, so it exits 0, as the exiting
 		// parser this replaced did; a refused word exits 2, as it did too.
 		if errors.Is(err, flag.ErrHelp) {
-			refusal := command.LocalRefusal(0, diag.String())
+			refusal := command.LocalUsage(0, diag.String())
 			return decodeRequest{}, &refusal
 		}
-		refusal := command.LocalRefusal(2, diag.String())
+		refusal := command.LocalUsage(2, diag.String())
 		return decodeRequest{}, &refusal
 	}
 
@@ -248,15 +245,14 @@ func parseDecode(validated command.ValidatedArgs, words []string, route command.
 	if len(inputs) == 0 {
 		diag.Str("error: missing hex payload\n")
 		writeDecodeUsage(&diag)
-		refusal := command.LocalRefusal(1, diag.String())
+		refusal := command.LocalUsage(1, diag.String())
 		return decodeRequest{}, &refusal
 	}
 
 	named, err := parseDecodePlugins(plugins, route.CallerLocal())
 	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: ").Err(err).Byte('\n')
-		refusal := command.LocalRefusal(1, tb.String())
+		refusal := command.LocalRefusal(1, opererr.Wrap(err, "cannot use the requested BGP decoder",
+			"Every named plugin must be available on this route", "ze bgp decode --help"))
 		return decodeRequest{}, &refusal
 	}
 
@@ -332,18 +328,15 @@ func givenFlags(fs *flag.FlagSet) map[string]bool {
 // givenTwice refuses a choice made twice, once by its keyword and once by its
 // offline option.
 func givenTwice(leaf string) *command.LocalAnswer {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(leaf).
-		Str(" is given twice, as a keyword and as an option; give it once\n")
-	refusal := command.LocalRefusal(1, tb.String())
+	refusal := command.LocalRefusal(1, opererr.New(leaf+" is given twice",
+		"The keyword and the option set the same value", "give "+leaf+" once, as a keyword or as an option"))
 	return &refusal
 }
 
 // setRefusal refuses a keyword value the option would not take.
 func setRefusal(leaf string, err error) *command.LocalAnswer {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(leaf).Str(": ").Err(err).Byte('\n')
-	refusal := command.LocalRefusal(1, tb.String())
+	refusal := command.LocalRefusal(1, opererr.Wrap(err, "invalid value for "+leaf,
+		"The keyword must take a value the corresponding option accepts", "check the command's help for "+leaf))
 	return &refusal
 }
 

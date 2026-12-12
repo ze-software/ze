@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -135,7 +136,8 @@ func answerEncode(validated command.ValidatedArgs, words []string, route command
 
 	afi, safi, err := parseEncodingFamily(request.family)
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+		return command.LocalRefusal(1, opererr.Wrap(err, "unknown BGP address family "+request.family,
+			"Encoding requires a supported address family such as ipv4/unicast", "ze bgp encode --help"))
 	}
 
 	// Determine iBGP vs eBGP
@@ -165,7 +167,8 @@ func answerEncode(validated command.ValidatedArgs, words []string, route command
 		}
 	}
 	if err != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(err))
+		return command.LocalRefusal(1, opererr.Wrap(err, "cannot encode the route for "+request.family,
+			"The route must match the address family and its encoder", "ze bgp encode --help"))
 	}
 
 	// Note: updateBytes already includes the BGP header (from Update.Pack)
@@ -206,7 +209,7 @@ func parseEncode(validated command.ValidatedArgs, words []string, route command.
 	// Every refusal of the parser exits 1, the help page included, as it
 	// always did.
 	if err := fs.Parse(words); err != nil {
-		refusal := command.LocalRefusal(1, diag.String())
+		refusal := command.LocalUsage(1, diag.String())
 		return encodeRequest{}, &refusal
 	}
 	if refusal := applyEncodeLeaves(fs, validated); refusal != nil {
@@ -225,27 +228,27 @@ func parseEncode(validated command.ValidatedArgs, words []string, route command.
 	// No route on the line: the local process reads it from a piped standard
 	// input, and a terminal would block forever waiting for one.
 	if !route.CallerLocal() {
-		refusal := command.LocalRefusal(1, "error: missing route command: give the route after the command; "+
-			"reading it from standard input needs 'ze "+pathEncode+"' on the host that holds it\n")
+		refusal := command.LocalRefusal(1, opererr.New("missing route command: give the route after the command",
+			"Only the local ze process can read the route from standard input", "ze "+pathEncode))
 		return encodeRequest{}, &refusal
 	}
 	if encodeStdinIsTTY() {
 		diag.Str("error: missing route command\n")
 		writeEncodeUsage(&diag)
-		refusal := command.LocalRefusal(1, diag.String())
+		refusal := command.LocalUsage(1, diag.String())
 		return encodeRequest{}, &refusal
 	}
 	input, err := io.ReadAll(encodeStdin)
 	if err != nil {
-		diag.Str("error reading stdin: ").Err(err).Byte('\n')
-		refusal := command.LocalRefusal(1, diag.String())
+		refusal := command.LocalRefusal(1, opererr.Wrap(err, "cannot read the route from standard input",
+			"Encoding needs a route on the command line or on standard input", "ze bgp encode --help"))
 		return encodeRequest{}, &refusal
 	}
 	request.route = strings.TrimSpace(string(input))
 	if request.route == "" {
 		diag.Str("error: missing route command\n")
 		writeEncodeUsage(&diag)
-		refusal := command.LocalRefusal(1, diag.String())
+		refusal := command.LocalUsage(1, diag.String())
 		return encodeRequest{}, &refusal
 	}
 	return request, nil

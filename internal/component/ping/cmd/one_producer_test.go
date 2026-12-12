@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
@@ -15,7 +16,7 @@ import (
 // prints) answer through one producer.
 //
 // Method: a refused request must carry the same reason on both routes (the
-// local line is "show ping: <reason>"); an answered request over the fake ICMP
+// local line is "error: <reason>"); an answered request over the fake ICMP
 // connection must carry the same keys and the same status on both routes. The
 // RTT figures differ between two runs, so values that are measured are not
 // compared.
@@ -33,7 +34,10 @@ func TestSameQuestionPairsOneProducer(t *testing.T) {
 		if resp.Status != plugin.StatusError || local.Code != 1 {
 			t.Fatalf("%q: daemon status %q, local code %d, want both refused", words, resp.Status, local.Code)
 		}
-		if want := "show ping: " + resp.Error + "\n"; local.Diagnostic != want {
+		if !strings.HasPrefix(resp.Error, "show ping could not read the request\n") || !strings.HasSuffix(resp.Error, "\nfix: show ping help") {
+			t.Errorf("%q: incomplete refusal %q", words, resp.Error)
+		}
+		if want := "error: " + resp.Error + "\n"; local.Diagnostic != want {
 			t.Errorf("%q: local refusal %q, want the daemon reason %q", words, local.Diagnostic, want)
 		}
 	}

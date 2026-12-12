@@ -13,7 +13,7 @@ import (
 
 // readValidationSource judges the actual source selected by pending before it
 // reads bytes. A confined committed neighbor cannot authorize an escaping draft.
-func readValidationSource(route command.Route, tokens []string, file string, pending bool) ([]byte, string, error) {
+func readValidationSource(route command.Route, tokens []string, file string, pending bool) ([]byte, string, *opererr.Error) {
 	selected := file
 	if pending {
 		if cliio.IsStdin(file) {
@@ -22,9 +22,9 @@ func readValidationSource(route command.Route, tokens []string, file string, pen
 		}
 		selected += ".draft"
 	}
-	readPath, err := command.CallerPath(route, "show config validation", tokens, selected)
-	if err != nil {
-		return nil, "", err
+	readPath, pathRefusal := command.CallerPath(route, "show config validation", tokens, selected)
+	if pathRefusal != nil {
+		return nil, "", pathRefusal
 	}
 	data, err := cliio.ReadFile(readPath)
 	if err != nil {

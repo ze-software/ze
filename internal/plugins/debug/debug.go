@@ -23,6 +23,7 @@ import (
 	debugyang "github.com/ze-software/ze/internal/component/debug/yang"
 	"github.com/ze-software/ze/internal/core/duration"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -42,23 +43,10 @@ const (
 
 var debugStoreOverride string
 
-// refused answers a usage or validation refusal: exit code 1 and the lines of
-// text, each ending in a newline, that the local route prints on stderr.
-func refused(lines ...string) command.LocalAnswer {
-	var tb textbuf.Buffer
-	for _, line := range lines {
-		tb.Str(line).Byte('\n')
-	}
-	return command.LocalRefusal(1, tb.String())
-}
-
-// storeRefusal answers a debug.zefs read or write failure: exit code 2, the
-// error, and where to look.
+// storeRefusal distinguishes a storage failure from an invalid command.
 func storeRefusal(err error) command.LocalAnswer {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Err(err).Byte('\n')
-	tb.Str("check debug.zefs file permissions and available disk space\n")
-	return command.LocalRefusal(2, tb.String())
+	return command.LocalRefusal(2, opererr.Wrap(err, "cannot access debug.zefs",
+		"Check debug.zefs file permissions and available disk space", "ls -l "+debugStorePath()))
 }
 
 // changed answers a successful edit of the stored profile.
@@ -74,22 +62,6 @@ func saveAndApply(storePath string, p *Profile) error {
 	}
 	applyProfile(p)
 	return nil
-}
-
-// optionRefusal is a refused module option and the lines that explain it, as
-// the operator reads them.
-type optionRefusal struct{ lines []string }
-
-func (r *optionRefusal) Error() string { return textbuf.Join(r.lines, "\n") }
-
-func refuseOption(lines ...string) error { return &optionRefusal{lines: lines} }
-
-// optionAnswer turns a refused module option into the command's answer.
-func optionAnswer(err error) command.LocalAnswer {
-	if refusal, ok := errors.AsType[*optionRefusal](err); ok {
-		return refused(refusal.lines...)
-	}
-	return refused(err.Error())
 }
 
 // The leaves and the modifier group `set debug module` and `delete debug
@@ -116,9 +88,9 @@ type moduleOption struct {
 // Bare `set debug module <name>` enables debug for the subsystem at the default
 // level; the optional keyword adds/sets a level, flag, or scope.
 func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
-	module, option, err := moduleArgsOf(validated, verbSet)
-	if err != nil {
-		return optionAnswer(err)
+	module, option, refusal := moduleArgsOf(validated, verbSet)
+	if refusal != nil {
+		return *refusal
 	}
 	if module == "" || strings.ContainsAny(module, "/\x00") {
 		return invalidSubsystem(module)
@@ -131,7 +103,7 @@ func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
 	}
 	if option != nil {
 		if err := setModuleSetting(p, module, *option); err != nil {
-			return optionAnswer(err)
+			return command.LocalRefusal(1, err)
 		}
 	}
 	if err := saveAndApply(storePath, p); err != nil {
@@ -146,7 +118,7 @@ func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
 // handler parses as a modifier group's owner does. One command sets or
 // removes one option, so a second one is refused (refuseTrailingWords), and
 // so is a word that none of them takes.
-func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, option *moduleOption, err error) {
+func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, option *moduleOption, refusal *command.LocalAnswer) {
 	bare := validated.PositionalTokens()
 	var options []moduleOption
 	if level, typed := validated.Keyed(optLevel); typed {
@@ -157,7 +129,8 @@ func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, 
 	}
 	if at := slices.IndexFunc(bare, func(word string) bool { return strings.EqualFold(word, optScope) }); at >= 0 {
 		if len(bare) < at+3 {
-			return "", nil, refuseOption("usage: " + moduleOptionUsage(verb, optScope))
+			usage := command.LocalUsage(1, "usage: "+moduleOptionUsage(verb, optScope)+"\n")
+			return "", nil, &usage
 		}
 		options = append(options, moduleOption{keyword: optScope, values: []string{bare[at+1], bare[at+2]}})
 		bare = slices.Delete(bare, at, at+3)
@@ -168,13 +141,15 @@ func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, 
 		module, named, bare = bare[0], true, bare[1:]
 	}
 	if !named {
-		return "", nil, refuseOption("usage: " + moduleUsage(verb))
+		usage := command.LocalUsage(1, "usage: "+moduleUsage(verb)+"\n")
+		return "", nil, &usage
 	}
 	if len(bare) > 0 {
 		var tb textbuf.Buffer
-		return "", nil, refuseOption(tb.Str("error: unexpected word ").Quoted(bare[0]).Str(" after ").Str(verb).
-			Str(" debug module ").Str(module).Str(": the command takes a module name and at most one option (usage: ").
-			Str(moduleUsage(verb)).Str(")").String())
+		tb.Str("unexpected word ").Quoted(bare[0]).Str(" after ").Str(verb).Str(" debug module ").Str(module)
+		answer := command.LocalRefusal(1, opererr.New(tb.String(),
+			"The command takes a module name and at most one option", moduleUsage(verb)))
+		return "", nil, &answer
 	}
 	if len(options) == 0 {
 		return module, nil, nil
@@ -210,13 +185,14 @@ func moduleOptionUsage(verb, keyword string) string {
 }
 
 // setModuleSetting applies a level/flag/scope option for `set`.
-func setModuleSetting(p *Profile, module string, option moduleOption) error {
+func setModuleSetting(p *Profile, module string, option moduleOption) *opererr.Error {
 	switch option.keyword {
 	case optLevel:
 		level := option.values[0]
 		if !slogutil.ValidateLevel(level) {
 			var tb textbuf.Buffer
-			return refuseOption(tb.Str("error: invalid level ").Quoted(level).Str(" (valid: disabled, debug, info, warn, error)").String())
+			return opererr.New(tb.Str("invalid level ").Quoted(level).String(),
+				"Valid levels are disabled, debug, info, warn and error", moduleOptionUsage(verbSet, optLevel))
 		}
 		p.SetLevel(module, level)
 		return nil
@@ -224,12 +200,14 @@ func setModuleSetting(p *Profile, module string, option moduleOption) error {
 		flag := option.values[0]
 		if debugyang.HasModule(module) && !debugyang.ValidateFlag(module, flag) {
 			var tb textbuf.Buffer
-			lines := []string{tb.Str("error: unknown flag ").Quoted(flag).Str(" for ").Str(module).String()}
+			problem := tb.Str("unknown flag ").Quoted(flag).Str(" for ").Str(module).String()
+			why := "This module has no flags"
+			fix := "set debug module " + module
 			if valid := debugyang.FlagsFor(module); len(valid) > 0 {
-				tb.Reset()
-				lines = append(lines, tb.Str("valid flags: ").Join(valid, ", ").String())
+				why = "valid flags: " + strings.Join(valid, ", ")
+				fix += " flag " + valid[0]
 			}
-			return refuseOption(lines...)
+			return opererr.New(problem, why, fix)
 		}
 		if !p.HasFlag(module, flag) {
 			p.toggleFlag(module, flag)
@@ -239,7 +217,8 @@ func setModuleSetting(p *Profile, module string, option moduleOption) error {
 		kind, value := option.values[0], option.values[1]
 		if debugyang.HasModule(module) && !debugyang.ValidateScope(module, kind) {
 			var tb textbuf.Buffer
-			return refuseOption(tb.Str("error: unknown scope ").Quoted(kind).Str(" for ").Str(module).String())
+			return opererr.New(tb.Str("unknown scope ").Quoted(kind).Str(" for ").Str(module).String(),
+				"The module does not accept this scope", moduleOptionUsage(verbSet, optScope))
 		}
 		if !p.HasScope(module, kind, value) {
 			p.toggleScope(module, kind, value)
@@ -247,28 +226,30 @@ func setModuleSetting(p *Profile, module string, option moduleOption) error {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return refuseOption(tb.Str("unknown debug option: ").Str(option.keyword).String())
+	return opererr.New(tb.Str("unknown debug option: ").Str(option.keyword).String(),
+		"Set a level, a flag or a scope", moduleUsage(verbSet))
 }
 
 // refuseTrailingWords refuses any word after the `used` words one option
 // consumes. One command sets one option, so a second option written after the
 // first was dropped unreported before this check.
-func refuseTrailingWords(args []string, used int, usage string) error {
+func refuseTrailingWords(args []string, used int, usage string) *command.LocalAnswer {
 	if len(args) <= used {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return refuseOption(tb.Str("error: unexpected word ").Quoted(args[used]).Str(" after ").Join(args[:used], " ").
-		Str(": one command sets one option, so run one command per option (usage: ").Str(usage).Str(")").String())
+	tb.Str("unexpected word ").Quoted(args[used]).Str(" after ").Join(args[:used], " ")
+	answer := command.LocalRefusal(1, opererr.New(tb.String(), "Run one command per option", usage))
+	return &answer
 }
 
 // runDeleteModule handles `delete debug module <name> [flag <f> | scope <k> <v>]`.
 // Bare `delete debug module <name>` disables debug for the subsystem entirely;
 // the optional keyword removes just one flag or scope.
 func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
-	module, option, err := moduleArgsOf(validated, verbDelete)
-	if err != nil {
-		return optionAnswer(err)
+	module, option, refusal := moduleArgsOf(validated, verbDelete)
+	if refusal != nil {
+		return *refusal
 	}
 
 	storePath := debugStorePath()
@@ -288,7 +269,7 @@ func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
 		return changed(debugChange{Subject: subjectModule, Name: module, Result: resultDisabled})
 	}
 	if err := deleteModuleSetting(p, module, *option); err != nil {
-		return optionAnswer(err)
+		return command.LocalRefusal(1, err)
 	}
 	if err := saveAndApply(storePath, p); err != nil {
 		return storeRefusal(err)
@@ -298,7 +279,7 @@ func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
 
 // deleteModuleSetting removes a flag/scope option for `delete`. delete
 // declares no level leaf, so no level reaches here from the model.
-func deleteModuleSetting(p *Profile, module string, option moduleOption) error {
+func deleteModuleSetting(p *Profile, module string, option moduleOption) *opererr.Error {
 	switch option.keyword {
 	case optFlag:
 		if p.HasFlag(module, option.values[0]) {
@@ -312,22 +293,24 @@ func deleteModuleSetting(p *Profile, module string, option moduleOption) error {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return refuseOption(tb.Str("unknown debug option: ").Str(option.keyword).String())
+	return opererr.New(tb.Str("unknown debug option: ").Str(option.keyword).String(),
+		"Delete a flag or a scope", moduleUsage(verbDelete))
 }
 
 // runSetTimeout handles `set debug timeout <duration>`.
 func runSetTimeout(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return refused("usage: set debug timeout <duration>  (e.g. 30m, 1h, 90s, 0; seconds rounded up to minutes)")
+		return command.LocalUsage(1, "usage: set debug timeout <duration>  (e.g. 30m, 1h, 90s, 0; seconds rounded up to minutes)\n")
 	}
 
 	minutes, ok := duration.ParseMinutes(args[0])
 	if !ok {
-		return refused("error: invalid duration (use e.g. 30m, 1h, 90s, or 0 to disable; seconds rounded up to minutes)")
+		return command.LocalRefusal(1, opererr.New("invalid duration",
+			"Use 30m, 1h, 90s, or 0 to disable. Seconds round up to minutes", "set debug timeout 30m"))
 	}
 	if minutes > 1440 {
-		return refused("error: timeout must be at most 24h (1440m)")
+		return command.LocalRefusal(1, opererr.New("timeout must be at most 24h (1440m)", "The requested duration exceeds the maximum", "set debug timeout 24h"))
 	}
 
 	storePath := debugStorePath()
@@ -354,16 +337,16 @@ func runSetTimeout(validated command.ValidatedArgs) command.LocalAnswer {
 // declare the `name` kind, which refuses an empty word, so neither value is
 // judged a second time here.
 func runShowProfile(validated command.ValidatedArgs) command.LocalAnswer {
+	const profileUsage = "show debug profile | limit name <name>"
 	var name, subtree string
 	for _, op := range validated.PipeOperations() {
 		if !strings.EqualFold(op.Name, pipeOpLimit) {
-			var tb textbuf.Buffer
-			tb.Str("error: unknown pipe operation ").Str(op.Name).
-				Str("; use: show debug profile | limit name <name>")
-			return refused(tb.String())
+			return command.LocalRefusal(1, opererr.New("unknown pipe operation "+op.Name,
+				"Only limit selects a debug profile", profileUsage))
 		}
 		if len(op.Args) != 2 {
-			return refused("error: pipe filter limit requires <key> <value>; use: show debug profile | limit name <name>")
+			return command.LocalRefusal(1, opererr.New("pipe filter limit requires <key> <value>",
+				"Give a name or module and its value", profileUsage))
 		}
 		key := strings.ToLower(op.Args[0])
 		val := op.Args[1]
@@ -371,30 +354,28 @@ func runShowProfile(validated command.ValidatedArgs) command.LocalAnswer {
 		case limitKeyName:
 			if name != "" && name != val {
 				var tb textbuf.Buffer
-				tb.Str("error: conflicting profile names ").Quoted(name).Str(" and ").Quoted(val).
-					Str("; use: show debug profile | limit name ").Str(val)
-				return refused(tb.String())
+				tb.Str("conflicting profile names ").Quoted(name).Str(" and ").Quoted(val)
+				return command.LocalRefusal(1, opererr.New(tb.String(), "Select a single profile", "show debug profile | limit name "+val))
 			}
 			name = val
 		case limitKeyModule:
 			if subtree != "" && subtree != val {
 				var tb textbuf.Buffer
-				tb.Str("error: conflicting module filters ").Quoted(subtree).Str(" and ").Quoted(val).
-					Str("; use: show debug profile | limit name <name> | limit module ").Str(val)
-				return refused(tb.String())
+				tb.Str("conflicting module filters ").Quoted(subtree).Str(" and ").Quoted(val)
+				return command.LocalRefusal(1, opererr.New(tb.String(), "Select a single module prefix", profileUsage+" | limit module "+val))
 			}
 			subtree = val
 		default:
 			var tb textbuf.Buffer
-			tb.Str("error: unknown limit key ").Quoted(op.Args[0]).
-				Str(" (valid keys: name, module); use: show debug profile | limit name <name>")
-			return refused(tb.String())
+			tb.Str("unknown limit key ").Quoted(op.Args[0])
+			return command.LocalRefusal(1, opererr.New(tb.String(), "Valid keys are name and module", profileUsage))
 		}
 	}
 
 	if name == "" {
 		if subtree != "" {
-			return refused("error: limit module requires a profile name; use: show debug profile | limit name default | limit module <prefix>")
+			return command.LocalRefusal(1, opererr.New("limit module requires a profile name",
+				"The module prefix selects entries within one profile", "show debug profile | limit name default | limit module <prefix>"))
 		}
 		return profileList()
 	}
@@ -415,7 +396,7 @@ func showSaved(name, subtree string) command.LocalAnswer {
 			return storeRefusal(err)
 		}
 		if !slices.Contains(stored, name) {
-			return refused(unknownNameLine("profile", name, stored, "show debug profile | limit name "))
+			return command.LocalRefusal(1, unknownName("profile", name, stored, "show debug profile | limit name "))
 		}
 		p, err = loadProfile(storePath, name)
 		if err != nil {
@@ -429,7 +410,7 @@ func showSaved(name, subtree string) command.LocalAnswer {
 	if subtree != "" && len(entries) == 0 {
 		var fix textbuf.Buffer
 		fix.Str("show debug profile | limit name ").Str(name).Str(" | limit module ")
-		return refused(unknownNameLine("module prefix", subtree, p.ModuleNames(), fix.String()))
+		return command.LocalRefusal(1, unknownName("module prefix", subtree, p.ModuleNames(), fix.String()))
 	}
 	return command.LocalAnswer{Payload: debugModulesAnswer{Modules: entries}}
 }
@@ -437,20 +418,20 @@ func showSaved(name, subtree string) command.LocalAnswer {
 // namesListed bounds the names an unknown-name refusal lists.
 const namesListed = 16
 
-// unknownNameLine words the refusal of a `| limit` value naming nothing this
+// unknownName words the refusal of a `| limit` value naming nothing this
 // plugin holds: the value, the names it does hold (sorted, at most
 // namesListed), and the line that selects the first of them (fixPrefix plus
 // that name), or the listing when it holds none.
-func unknownNameLine(noun, value string, held []string, fixPrefix string) string {
+func unknownName(noun, value string, held []string, fixPrefix string) *opererr.Error {
 	names := slices.Clone(held)
 	slices.Sort(names)
 	var tb textbuf.Buffer
-	tb.Str("error: no ").Str(noun).Str(" ").Quoted(value)
+	problem := tb.Str("no ").Str(noun).Str(" ").Quoted(value).String()
 	if len(names) == 0 {
-		tb.Str(": none is stored; use: show debug profile")
-		return tb.String()
+		return opererr.New(problem, "none is stored", "show debug profile")
 	}
-	tb.Str(": the stored ones are ")
+	tb.Reset()
+	tb.Str("the stored ones are ")
 	for i, n := range names[:min(len(names), namesListed)] {
 		if i > 0 {
 			tb.Str(", ")
@@ -460,8 +441,7 @@ func unknownNameLine(noun, value string, held []string, fixPrefix string) string
 	if len(names) > namesListed {
 		tb.Str(" and ").Int(int64(len(names) - namesListed)).Str(" more")
 	}
-	tb.Str("; use: ").Str(fixPrefix).Str(names[0])
-	return tb.String()
+	return opererr.New(problem, tb.String(), fixPrefix+names[0])
 }
 
 // runSaveProfile handles `set debug profile name <name>`: save the current
@@ -469,7 +449,7 @@ func unknownNameLine(noun, value string, held []string, fixPrefix string) string
 func runSaveProfile(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return refused("usage: set debug profile name <name>")
+		return command.LocalUsage(1, "usage: set debug profile name <name>\n")
 	}
 	name := args[0]
 	storePath := debugStorePath()
@@ -486,14 +466,13 @@ func runSaveProfile(validated command.ValidatedArgs) command.LocalAnswer {
 func runRestoreProfile(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return refused("usage: set debug active name <name>")
+		return command.LocalUsage(1, "usage: set debug active name <name>\n")
 	}
 	name := args[0]
 	storePath := debugStorePath()
 	p, err := loadProfile(storePath, name)
 	if err != nil {
-		var tb textbuf.Buffer
-		return command.LocalRefusal(2, tb.Str("error: load profile ").Str(name).Str(": ").Err(err).Byte('\n').String())
+		return command.LocalRefusal(2, opererr.Wrap(err, "load profile "+name, "The stored profile could not be loaded", "show debug profile"))
 	}
 	applyProfile(p)
 	return changed(debugChange{Subject: subjectProfile, Name: name, Result: "applied"})
@@ -503,7 +482,7 @@ func runRestoreProfile(validated command.ValidatedArgs) command.LocalAnswer {
 func runDeleteProfileName(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return refused("usage: delete debug profile name <name>")
+		return command.LocalUsage(1, "usage: delete debug profile name <name>\n")
 	}
 	name := args[0]
 	storePath := debugStorePath()
@@ -513,9 +492,8 @@ func runDeleteProfileName(validated command.ValidatedArgs) command.LocalAnswer {
 		// and the store-failure advice would send them to file permissions.
 		if errors.Is(err, fs.ErrNotExist) {
 			var tb textbuf.Buffer
-			tb.Str("error: no debug profile named ").Quoted(name).
-				Str("; run 'show debug profile' to list the stored profiles")
-			return refused(tb.String())
+			tb.Str("no debug profile named ").Quoted(name)
+			return command.LocalRefusal(1, opererr.New(tb.String(), "List the stored profiles to choose a name", "show debug profile"))
 		}
 		return storeRefusal(err)
 	}
@@ -590,7 +568,8 @@ func loadOrNewProfile(storePath string) *Profile {
 // subsystems that exist.
 func invalidSubsystem(name string) command.LocalAnswer {
 	var tb textbuf.Buffer
-	lines := []string{tb.Str("error: unknown subsystem ").Quoted(name).String(), "valid subsystems:"}
+	problem := tb.Str("unknown subsystem ").Quoted(name).String()
+	lines := []string{"valid subsystems:"}
 	for _, info := range slogutil.Subsystems() {
 		tb.Reset()
 		if info.Description == "" {
@@ -600,7 +579,7 @@ func invalidSubsystem(name string) command.LocalAnswer {
 		}
 	}
 	lines = append(lines, "\nhierarchical prefixes also work (e.g., \"bgp\" enables all bgp.* subsystems)")
-	return refused(lines...)
+	return command.LocalRefusal(1, opererr.New(problem, strings.Join(lines, "\n"), "set debug module bgp"))
 }
 
 func debugStorePath() string {

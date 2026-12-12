@@ -43,7 +43,7 @@ func suppliedMigrationAnswer(t *testing.T, ctx context.Context, operation string
 	require.Empty(t, rest, "%s has no exact handler", path)
 	validated, err := command.ValidateModelArgs(path, tokens, nil)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		return migrationRefusal(path, "The supplied migration arguments are invalid", err)
 	}
 	return command.AnswerRemote(handler, validated.WithContext(ctx))
 }

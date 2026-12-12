@@ -141,7 +141,7 @@ func TestLocalAnswerResponseMapsEveryField(t *testing.T) {
 	// The local route's "error: " is left to the surface, which adds its own:
 	// SSH then prints "error: no such key", the local route's exact bytes,
 	// where carrying it printed "error: error: no such key".
-	resp, err := localAnswerResponse("show x", command.LocalRefusal(2, "error: no such key\n"))
+	resp, err := localAnswerResponse("show x", command.LocalAnswer{Code: 2, Diagnostic: "error: no such key\n"})
 	if err == nil || resp.Status != plugin.StatusError || resp.Error != "no such key" {
 		t.Fatalf("refusal: status %q error %q err %v", resp.Status, resp.Error, err)
 	}

@@ -87,17 +87,17 @@ func suppliedRefusal(path, problem string, cause error) command.LocalAnswer {
 	var message, fix textbuf.Buffer
 	message.Str(path).Str(": ").Str(problem)
 	fix.Str(path).Str(" help")
-	return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.Wrap(cause,
+	return command.LocalRefusal(exitError, opererr.Wrap(cause,
 		message.String(),
 		"This command inspects supplied bytes only; give padded base64 content and the declared keywords.",
-		fix.String())))
+		fix.String()))
 }
 
 func suppliedDump(args command.ValidatedArgs, data []byte, _ string) command.LocalAnswer {
 	var diag textbuf.Buffer
 	result, err := resolveDumpBytes(data, args.Flag(leafStripPrivate), &diag)
 	if err != nil {
-		return command.LocalRefusal(exitError, diag.String()+command.LocalErrorLine(err))
+		return warnedRefusal(exitError, diag.String(), err)
 	}
 	return command.LocalAnswer{Payload: result.dumpMap, Diagnostic: diag.String()}
 }
@@ -130,27 +130,30 @@ func suppliedDiff(_ command.ValidatedArgs, data []byte, _ string) command.LocalA
 	)
 	if err != nil {
 		if opErr, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(opErr))
+			return command.LocalRefusal(exitError, opErr)
 		}
 		return suppliedRefusal(path, "configuration schema is unavailable", err)
 	}
 	first, err := parseAndResolve(schema, before)
 	if err != nil {
 		if refusal := declaredParseExplanation(declared, err); refusal != nil {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(refusal))
+			return command.LocalRefusal(exitError, refusal)
 		}
 		return suppliedRefusal(path, "before configuration could not be parsed or resolved", err)
 	}
 	second, err := parseAndResolve(schema, after)
 	if err != nil {
 		if refusal := declaredParseExplanation(declared, err); refusal != nil {
-			return command.LocalRefusal(exitError, command.LocalErrorLine(refusal))
+			return command.LocalRefusal(exitError, refusal)
 		}
 		return suppliedRefusal(path, "after configuration could not be parsed or resolved", err)
 	}
 	diff, err := infra.DiffConfigs(schema, first, second)
 	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return command.LocalRefusal(exitError, refusal)
+		}
+		return suppliedRefusal(path, "configurations could not be compared", err)
 	}
 	return diffAnswer(diff)
 }

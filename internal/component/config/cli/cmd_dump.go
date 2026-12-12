@@ -259,11 +259,11 @@ func (r dumpResult) declaredPlugins() []dumpPlugin {
 // go into diag, whole lines, and each caller prints diag where its route puts
 // diagnostics: a data handler runs on routes that are not the operator's
 // terminal.
-func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dumpResult, error) {
+func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dumpResult, *opererr.Error) {
 	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data)})
 	if err != nil {
-		if _, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
-			return dumpResult{}, err
+		if op, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
+			return dumpResult{}, op
 		}
 		return dumpResult{}, opererr.Wrap(err, "The configuration schema could not be loaded.",
 			"The configuration could not be interpreted; no dump was produced.",
@@ -317,7 +317,11 @@ func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dum
 	dumpMap := tree.ToMap()
 	dumpMap["bgp"] = bgpTree
 	if err := maskMapValues(dumpMap, sensitiveKeys, mode); err != nil {
-		return dumpResult{}, err
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return dumpResult{}, refusal
+		}
+		return dumpResult{}, opererr.Wrap(err, "The configuration secrets could not be masked.",
+			"No dump was produced because it could expose credentials.", "ze show doctor")
 	}
 	return dumpResult{
 		dumpMap:       dumpMap,

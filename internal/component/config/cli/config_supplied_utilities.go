@@ -38,9 +38,9 @@ func suppliedCompletion(args command.ValidatedArgs, data []byte, name string) co
 	if err != nil {
 		return suppliedRefusal(path, "content must contain configuration and input strings", err)
 	}
-	completer, tree, err := completerForBytes(configuration, name)
-	if err != nil {
-		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
+	completer, tree, refusal := completerForBytes(configuration, name)
+	if refusal != nil {
+		return command.LocalRefusal(exitError, refusal)
 	}
 	context, _ := args.Keyed("context")
 	if args.Flag("ghost") {
@@ -77,7 +77,7 @@ func suppliedSecret(action, path string) command.LocalDataHandler {
 		var refusal *opererr.Error
 		answer, refusal = secretActions[action](value)
 		if refusal != nil {
-			return command.LocalRefusal(exitInvalid, command.LocalErrorLine(refusal))
+			return command.LocalRefusal(exitInvalid, refusal)
 		}
 		if err := args.Context().Err(); err != nil {
 			return suppliedRefusal(path, "request canceled", err)
