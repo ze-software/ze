@@ -180,6 +180,37 @@ func TestDataPlanePageMatchesDeclarations(t *testing.T) {
 	})
 }
 
+// VALIDATES: the reference includes ze:backend annotations below a Linux-only
+// list and on a Linux-only child of that list, even on a non-Linux host.
+// PREVENTS: regenerating the reference on a Mac deleting Linux rows, or a
+// documentation build making those nodes available to the runtime parser.
+func TestDataPlanePageKeepsOtherOSAnnotations(t *testing.T) {
+	const path = "interface/xfrm/unit/mirror"
+	render := func(goos string) string {
+		t.Helper()
+		restore := config.SetSchemaOSForTest(goos)
+		defer restore()
+		page, err := RenderDataPlanePage()
+		if err != nil {
+			t.Fatalf("render on %s: %v", goos, err)
+		}
+		schema, err := config.YANGSchema()
+		if err != nil {
+			t.Fatalf("runtime schema on %s: %v", goos, err)
+		}
+		if _, err := schema.Lookup(path); (err == nil) != (goos == "linux") {
+			t.Fatalf("runtime lookup of %s on %s: %v, want it available only on Linux", path, goos, err)
+		}
+		if !strings.Contains(page, codeSpan("/"+path)) {
+			t.Fatalf("reference on %s omits %s", goos, path)
+		}
+		return page
+	}
+	if render("linux") != render("darwin") {
+		t.Error("the data-plane reference depends on the host OS")
+	}
+}
+
 // assertFeatureMentioned verifies that page names feat's owner, config path,
 // explanation, and supported planes.
 func assertFeatureMentioned(t *testing.T, page, owner string, feat registry.DataPlaneFeature) {

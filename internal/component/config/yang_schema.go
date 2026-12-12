@@ -92,6 +92,19 @@ func YANGSchema() (*Schema, error) {
 	return yangSchemaCache.get(schemaFromResolved)
 }
 
+// YANGSchemaForDocumentation builds the declared tree for reference pages.
+// It keeps ze:os nodes at every depth, including children that a host build
+// prunes inside an already pruned parent. The result never enters the runtime
+// cache. Use YANGSchema for parsing and validation.
+func YANGSchemaForDocumentation() (*Schema, error) {
+	resolved, err := yang.DefaultLoader()
+	if err != nil {
+		return nil, err
+	}
+	builder := schemaBuilder{includeAllOS: true}
+	return builder.buildResolved(resolved)
+}
+
 // yangSchemaCache holds the plugin-free schema, built once per module set
 // DefaultLoader answers. A failed build is cached too: the same module set
 // cannot fail differently on a retry.
@@ -337,6 +350,7 @@ type schemaBuilder struct {
 	errors           []error
 	otherOSNodes     []otherOSNode
 	includeSource    bool
+	includeAllOS     bool
 }
 
 func (b *schemaBuilder) buildResolved(loader *yang.Resolved) (*Schema, error) {
@@ -430,7 +444,7 @@ func (b *schemaBuilder) yangToNode(cursor yang.Cursor, path string) Node {
 	// another OS rather than as an unknown field (os_restricted.go). It also
 	// keeps the node built, so LookupDeclared can answer what the schema
 	// declares about it, such as its defaults.
-	if requiredOS := getOSExtension(entry); requiredOS != "" && requiredOS != schemaOS {
+	if requiredOS := getOSExtension(entry); !b.includeAllOS && requiredOS != "" && requiredOS != schemaOS {
 		b.recordOtherOSNode(path, requiredOS, b.yangToNodeOfAnyOS(cursor, path))
 		return nil
 	}

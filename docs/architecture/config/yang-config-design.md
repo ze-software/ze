@@ -151,6 +151,13 @@ standard YANG tools ignore but ze interprets at runtime.
 The table is complete: it holds every extension the module declares, in name
 order. An extension that is absent here is a defect of this page.
 
+The data-plane reference lists backend restrictions for every operating
+system. Its generator builds a separate schema that keeps all `ze:os`
+nodes, even a restricted child inside a restricted parent. The parser
+continues to use the cached schema for the host.
+<!-- source: internal/component/config/yang_schema.go -- YANGSchemaForDocumentation, yangToNode, YANGSchema -->
+<!-- source: internal/le/doc/yangcontract/dataplane_page.go -- RenderDataPlanePage -->
+
 The loader refuses an extension statement that nothing declares. goyang keeps
 any `prefix:keyword` statement it does not know, and Ze's readers match an
 extension by its keyword, so a misspelled `ze:comand` or `ze:hepl` would load

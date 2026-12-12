@@ -85,10 +85,10 @@ type backendAnnotationRow struct {
 }
 
 // RenderDataPlanePage renders docs/guide/dataplane-features.md from the live
-// plugin registry and loaded YANG schema. Output is deterministic so exact byte
-// comparison detects any drift.
+// plugin registry and every declared YANG node, including nodes that the
+// host OS cannot configure. Exact byte comparison detects any drift.
 func RenderDataPlanePage() (string, error) {
-	schema, err := config.YANGSchema()
+	schema, err := config.YANGSchemaForDocumentation()
 	if err != nil {
 		return "", fmt.Errorf("load YANG schema: %w", err)
 	}
