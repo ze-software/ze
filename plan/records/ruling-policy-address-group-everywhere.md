@@ -65,3 +65,13 @@ Thomas wrote (voice-transcribed): "we should also move the definition within the
 ## Ninth ruling: member sources are named `cidr` and `dns`
 
 Shown that the group's member sources were named `address [ ... ]` and `domain-names [ ... ]`, which he found inconsistent, Thomas wrote (voice-transcribed): "can you use cidr for address and dns for hostname". An address group's literal prefixes and host addresses are written `cidr [ ... ]`, and the host names Ze resolves are written `dns [ ... ]`: `policy { address-group noc { cidr [ 198.51.100.0/24 192.0.2.7 ]; } address-group partners { dns [ api.partner.example ]; } }`. The fourth and fifth rulings stand; only the leaf names in their examples change. Recorded as the row of 2026-12-12 on `docs/architecture/config/yang-config-design.md` that begins "An address group names each source of its members by the form of its entries".
+
+## Tenth ruling, 2026-12-12, an empty group alongside other members
+
+Thomas wrote:
+
+> we allow an empty @name with other things .. having it pre-configured allow to only have to edit it when required
+
+An operator can define `policy { address-group standby { } }` and write `deny-from [ @standby 10.0.0.0/8 ]`. The rule blocks 10.0.0.0/8. Adding `cidr [ 192.0.2.7 ]` to `standby` makes the same rule block that host too. The operator edits only the group.
+
+This qualifies the third and fourth rulings. A defined empty group can contribute zero members to a mixed list. The earlier refusal still applies when the empty group stands alone. A missing definition remains an error. The sixth and seventh rulings still apply to explicit `none`.
