@@ -127,6 +127,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "A configured object whose name is the word of a child command" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout." | agrees | AC-8 checks both packet delivery and counters after exhausting the set. |
 
 ## Data Flow
 
@@ -140,10 +141,15 @@ action today. The historical claim that the flags are ignored is obsolete.
 3. Emit the insertion using the kernel dynamic-set operation. An existing
    key keeps its original expiry. A packet that does not match never inserts.
    Enforce the terminal action even on a full set or duplicate insertion.
-   Use a separate insertion rule followed by the original verdict rule
-   if the kernel stops evaluation on insertion failure. Evaluate logging
-   and counters only once. Prove the verdict with a full set before choosing
-   the single-rule form.
+   Match once and jump to a dedicated regular chain in the same table.
+   Its first rule performs only the insertion. Its next rule executes the
+   original modifiers and verdict once, without testing the match again.
+   This prevents saturation from skipping a drop and avoids repeating a
+   stateful match. Generate a collision-checked chain name per term and
+   family and include it in the same transaction. Allow accept, drop and
+   reject. Refuse a control transfer whose return point would change, with
+   the fix to split the term. Test the generated chain at the jump depth
+   limit before publication.
 4. Subsequent matches read the same table's set. A failed transaction
    leaves the previous rules and membership in place. Reject unsupported
    backend operations with the group, table and required capability.
@@ -185,7 +191,7 @@ durability must use a configured group instead.
 | AC-6 | IPv4-only action targeting IPv6 | Verification names both families and suggests a matching definition | Compatible IPv6 rules remain usable. |
 | AC-7 | Destination selector | Only the destination appears and matches later packets | The source is unaffected because it was not selected. |
 | AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and the set remains bounded | Prior live entries stay until expiry. |
-| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Failed reload retains them. | A table outside the rebuild keeps its keys. |
+| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Failed reload retains them. | A rejected candidate changes no keys. Every table actually rebuilt loses its learned entries. |
 
 ## TDD Test Plan
 

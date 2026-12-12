@@ -17,6 +17,7 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
+| On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout. | docs/architecture/firewall/table-ownership-and-shutdown-flush.md Packet learning at capacity | verified: ran nft in an isolated network namespace on Linux 7.3.0-ze. A UDP input rule added the sender to a one-entry IPv4 set with a three-second timeout. Sent twice from 127.0.0.2 and once from 127.0.0.3. The original timer continued to decrease. With insertion and drop in one rule the listener received the third packet. With a jump to a chain containing the insertion followed by a separate drop rule, the drop counter reached three and the listener received nothing. | 2026-12-12 |
 | Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change. | internal/plugins/firewall/nft/backend_linux.go Apply, vendor/github.com/google/nftables/conn.go Flush and batch, https://github.com/torvalds/linux v6.12 net/netfilter/nf_tables_api.c nf_tables_commit | verified: backend, vendored client and kernel source | 2026-12-01 |
 | At each apply the nftables backend deletes every Ze table it is about to program that the kernel already holds, and adds it again in the same batch with its sets and their elements, so every named set is programmed whole from the configuration at every firewall apply. | internal/plugins/firewall/nft/backend_linux.go Apply, internal/plugins/firewall/nft/backend_linux.go shouldDeleteTable, internal/plugins/firewall/nft/backend_linux.go applyTable | verified: read the three functions | 2026-12-12 |
 | A named set element's configured `timeout` reaches the kernel as that element's timeout only when its set carries `flags-timeout`; on a `flags-interval` address set it rides the interval's start element. | internal/component/firewall/config.go parseSetElements, internal/plugins/firewall/nft/lower_linux.go lowerSet, test/firewall/firewall-set-element-timeout.ci | verified: read the parser and the lowering; the functional test lists the element with its timeout in the kernel | 2026-12-12 |
@@ -26,6 +27,23 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 | Only three match fields read a named set: an address match reads an `ipv4` or `ipv6` set, a port match an `inet-service` set, and an interface match an `ifname` set. No match reads a `mark` or `ether` set. | internal/component/firewall/validate.go validateSetFieldMatch, internal/component/firewall/explain.go | verified: read the pairing check, and the offline evaluator, which answers a `mark` or `ether` set as unevaluated | 2026-12-12 |
 | The firewall already chooses the kernel set flags itself for the sets it builds: an address match holding more than one prefix is lowered to an anonymous set with the constant and interval flags, and the CoPP neighbor sets and the IRR sets carry the interval flag. | internal/plugins/firewall/nft/lower_linux.go lowerAddrListMatch, internal/plugins/copp/translate.go, internal/component/firewall/plugins/irr/sets.go | verified: read the three producers | 2026-12-12 |
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
+
+## Packet learning at capacity
+
+The following experiment tests the kernel behavior behind the proposed
+packet insertion action. Run it in a fresh Linux network namespace with
+loopback up. Bind a UDP listener to 127.0.0.1 port 24444. In an IPv4
+table create a set named `recent` of type `ipv4_addr` with flags
+`dynamic,timeout`, size 1 and timeout 3 seconds. Use an input chain
+with an accept policy. Send a datagram each second from 127.0.0.2,
+127.0.0.2 and 127.0.0.3 in that order. Read the set after each packet.
+
+1. With `udp dport 24444 add @recent { ip saddr } counter drop`, the
+   counter reached two. The third packet reached the listener.
+2. In a fresh namespace use `udp dport 24444 jump remember`. Put
+   `add @recent { ip saddr }` and `counter drop` on separate lines
+   in the regular chain `remember`. The counter reached three.
+   The listener received no packets.
 
 ## Rule 1: the backend loads on demand
 
